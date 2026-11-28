@@ -47,7 +47,7 @@ func init() {
 		"last_ip":       newest("ip_address"),
 		"last_platform": newest("platform"),
 		"last_player":   newest("device_name"),
-		"libraries":     `CASE WHEN json_extract(coalesce(a.service_settings,'{}'),'$.all_libraries')=1 THEN 1000000 ELSE json_array_length(coalesce(a.allowed_library_ids,'[]')) END`,
+		"libraries":     `CASE WHEN a.keeps_all_libraries=1 OR json_extract(coalesce(a.service_settings,'{}'),'$.all_libraries')=1 THEN 1000000 ELSE json_array_length(coalesce(a.allowed_library_ids,'[]')) END`,
 		"expires":       "a.access_expires_at",
 	}
 	for name, expr := range columns {
@@ -172,7 +172,7 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	query := `SELECT a.uuid,i.id,coalesce(a.external_username,''),coalesce(a.external_email,''),a.is_active,coalesce(a.allowed_library_ids,'[]'),coalesce(a.service_settings,'{}'),
+	query := `SELECT a.uuid,i.id,coalesce(a.external_username,''),coalesce(a.external_email,''),a.is_active,coalesce(a.allowed_library_ids,'[]'),` + accountSettingsSQL + `,
  a.access_expires_at,coalesce(a.external_user_id,''),coalesce(a.external_avatar_url,''),coalesce(parent.uuid,''),coalesce(parent.local_username,''),
  EXISTS(SELECT 1 FROM service_accounts dup WHERE dup.server_id=a.server_id AND dup.removed_at IS NULL AND dup.external_username=a.external_username AND dup.uuid<>a.uuid),
  coalesce(m.plays,0)+coalesce(h.plays,0) AS plays,CASE WHEN ? THEN coalesce(m.secs,0) END AS watch,

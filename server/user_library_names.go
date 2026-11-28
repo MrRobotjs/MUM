@@ -11,11 +11,12 @@ import (
 type userLibraryName struct {
 	ExternalID string
 	Name       string
+	Available  bool
 }
 
 // readUserLibraryNames lists a server's libraries in name order.
 func readUserLibraryNames(ctx context.Context, tx *sql.Tx, server int64) ([]userLibraryName, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT external_id,name FROM media_libraries WHERE server_id=? ORDER BY name COLLATE NOCASE,id`, server)
+	rows, err := tx.QueryContext(ctx, `SELECT external_id,name,is_available=1 FROM media_libraries WHERE server_id=? ORDER BY name COLLATE NOCASE,id`, server)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +24,7 @@ func readUserLibraryNames(ctx context.Context, tx *sql.Tx, server int64) ([]user
 	list := []userLibraryName{}
 	for rows.Next() {
 		var library userLibraryName
-		if err := rows.Scan(&library.ExternalID, &library.Name); err != nil {
+		if err := rows.Scan(&library.ExternalID, &library.Name, &library.Available); err != nil {
 			return nil, err
 		}
 		list = append(list, library)
@@ -32,13 +33,17 @@ func readUserLibraryNames(ctx context.Context, tx *sql.Tx, server int64) ([]user
 }
 
 // userLibraryDisplayNames turns an account's library grant into display
-// names from its own server only. An all-libraries grant shows every library;
+// names from its own server only. An all-libraries grant shows every library
+// the server still has;
 // a granted ID with no stored library keeps a visible placeholder instead of
 // being dropped or shown as a bare number.
 func userLibraryDisplayNames(libraries []userLibraryName, ids []string, all bool) []string {
 	names := []string{}
 	if all {
 		for _, library := range libraries {
+			if !library.Available {
+				continue
+			}
 			names = append(names, library.Name)
 		}
 		return names

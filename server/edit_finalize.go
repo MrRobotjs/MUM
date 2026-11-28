@@ -51,8 +51,21 @@ func finalizeEditProvider(ctx context.Context, tx *sql.Tx, b *editStored, index 
 			if err != nil {
 				return err
 			}
+			var kind string
+			if err := tx.QueryRowContext(ctx, "SELECT service_type FROM media_servers WHERE id=?", t.ServerID).Scan(&kind); err != nil {
+				return err
+			}
+			// A server without an all-libraries setting was given its current
+			// libraries as a list; MUM keeps the account on all of them.
+			all, keeps := b.Operation.HasAllLibraries, false
+			if listOnlyLibraries(kind) && all {
+				if resolved, err = availableLibraryIDs(ctx, tx, t.ServerID); err != nil {
+					return err
+				}
+				all, keeps = false, true
+			}
 			ids, _ := json.Marshal(resolved)
-			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET allowed_library_ids=?,service_settings=json_set(coalesce(service_settings,'{}'),'$.all_libraries',json(?),'$.library_policy_known',json('true')),updated_at=? WHERE uuid=?`, string(ids), strconv.FormatBool(b.Operation.HasAllLibraries), utcTimestamp(time.Now()), t.UUID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET allowed_library_ids=?,service_settings=json_set(coalesce(service_settings,'{}'),'$.all_libraries',json(?),'$.library_policy_known',json('true')),keeps_all_libraries=?,updated_at=? WHERE uuid=?`, string(ids), strconv.FormatBool(all), keeps, utcTimestamp(time.Now()), t.UUID); err != nil {
 				return err
 			}
 		}

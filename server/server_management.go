@@ -896,6 +896,11 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 						return err
 					}
 				}
+				if listOnlyLibraries(s.Type) && !isNew {
+					if err := releaseKeptAllLibraries(ctx, tx, s.ID, uuid, stored.Libraries, account.LibraryIDs); err != nil {
+						return err
+					}
+				}
 				if downloadRole != "" {
 					change, err := reconcileDownloadLabel(ctx, tx, s, downloadRole, uuid, account, now)
 					if err != nil {

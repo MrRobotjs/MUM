@@ -142,6 +142,9 @@ func (a *App) runClaimedServerRefresh(ctx context.Context, claim *serverRefreshC
 		}
 	}
 	if runErr == nil && claim.Scope == "libraries" {
+		if claim.Live == nil {
+			a.keepAllLibraries(ctx, server, claim.Actor, log)
+		}
 		runErr = a.refreshServerCatalogues(ctx, server, claim, log)
 	}
 	code, state, outcome := "SUCCEEDED", "succeeded", "succeeded"

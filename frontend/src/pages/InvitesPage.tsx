@@ -406,7 +406,7 @@ export const InvitesPage = () => {
   );
 
   return (
-    <div className="container mx-auto px-4 py-2 space-y-6">
+    <div className="space-y-6">
       {/* Header */}
       <PageHeader
         title={`Manage Invites (${pagination?.total_items ?? 0})`}

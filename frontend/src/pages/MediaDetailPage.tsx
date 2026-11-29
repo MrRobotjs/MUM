@@ -515,7 +515,7 @@ const MediaDetailPageView = () => {
 
   if (loading) {
     return (
-      <div className="container mx-auto px-4 py-8 space-y-6">
+      <div className="space-y-6">
         <Skeleton className="h-96 w-full rounded-xl" />
         <Skeleton className="h-12 w-full rounded-xl" />
         <Skeleton className="h-64 w-full rounded-xl" />
@@ -525,7 +525,7 @@ const MediaDetailPageView = () => {
 
   if (error || !mediaItem) {
     return (
-      <div className="container mx-auto px-4 py-8 space-y-6">
+      <div className="space-y-6">
         <Card className="border-destructive">
           <CardContent className="p-6 flex items-center gap-3">
             <FontAwesomeIcon icon={faTriangleExclamation} className="text-destructive" />
@@ -545,7 +545,7 @@ const MediaDetailPageView = () => {
   const serviceType = mediaItem.library?.server?.service_type;
 
   return (
-    <div className="container mx-auto px-4 py-8 space-y-6">
+    <div className="space-y-6">
       {/* Hero Header Section */}
       <Card className="bg-linear-to-r from-primary/10 to-secondary/10">
         <CardContent className="p-8">

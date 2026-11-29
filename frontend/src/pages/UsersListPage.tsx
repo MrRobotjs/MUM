@@ -636,7 +636,7 @@ export const UsersListPage = () => {
   const cardFields = optionFields('w-full');
 
   return (
-    <div className="container mx-auto px-4 py-2 space-y-6">
+    <div className="space-y-6">
       <PageHeader
         title={`Managed Users (${pagination?.total_items || 0})`}
         description="View and manage all users across your media services"

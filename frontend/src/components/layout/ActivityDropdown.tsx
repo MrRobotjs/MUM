@@ -54,7 +54,7 @@ export const ActivityDropdown = () => {
                 <Spinner className="mt-0.5 size-4 text-emerald-600" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-sm font-medium leading-none">
-                    {task.scope === 'users' ? 'Refreshing users list' : 'Refreshing libraries list'}
+                    {task.scope === 'users' ? 'Refreshing users list' : task.run_library_ids ? (task.run_library_ids.length === 1 ? 'Syncing a library' : `Syncing ${task.run_library_ids.length} libraries`) : 'Refreshing libraries list'}
                   </p>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(task.provider)}`}>
                     {getServiceIcon(task.provider, 'size-3')}

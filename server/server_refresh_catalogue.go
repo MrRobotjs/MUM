@@ -197,7 +197,11 @@ func (a *App) refreshOneCatalogue(ctx context.Context, library catalogueLibrary,
 		return err
 	}
 	log.addItems(refreshLogSuccess, library.Name+": "+plural(len(items), "item", "items")+" saved", fmt.Sprintf("%d added, %d updated, %d removed", added, updated, removed), changes, added+updated+removed)
-	if !claim.IncludeEpisodesAndTracks {
+	include := claim.IncludeEpisodesAndTracks
+	if claim.Children != nil {
+		include = claim.Children[library.External]
+	}
+	if !include {
 		return nil
 	}
 	shows, err := a.catalogueShows(ctx, library.ID)

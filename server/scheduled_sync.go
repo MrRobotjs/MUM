@@ -36,6 +36,10 @@ type scheduledSyncTask struct {
 	Attempts       int64   `json:"attempts"`
 	// Progress is how far a running refresh has got, or null.
 	Progress *refreshProgress `json:"progress"`
+	// For libraries: the libraries waiting to sync on their own, and those a
+	// running sync of chosen libraries reads (left out for a whole-server run).
+	QueuedLibraries []int64 `json:"queued_library_ids,omitempty"`
+	RunLibraries    []int64 `json:"run_library_ids,omitempty"`
 }
 
 func (a *App) StartScheduler() error {
@@ -92,6 +96,9 @@ func (a *App) StartScheduler() error {
 					if scope == "libraries" && s.ctx.Err() == nil {
 						if err := a.runDueLiveLibraryUpdate(s.ctx); err != nil && s.ctx.Err() == nil {
 							a.logger.Warn("Live library update failed", "code", consoleErrorCode(err))
+						}
+						if err := a.runDueLibraryRequest(s.ctx); err != nil && s.ctx.Err() == nil {
+							a.logger.Warn("Library sync failed", "code", consoleErrorCode(err))
 						}
 					}
 					select {
@@ -226,11 +233,16 @@ func (a *App) scheduledTasks(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		task.Enabled = true
+		var run []int64
+		if task.Scope == "libraries" {
+			task.QueuedLibraries, run = a.libraryRequestView(task.Server)
+		}
 		if task.State == "running" {
 			if runner != a.scheduler.runner {
 				task.State = "recovering"
 			} else {
 				task.Progress = a.currentRefreshProgress(task.Server, task.Scope)
+				task.RunLibraries = run
 			}
 		} else if !running {
 			task.State = "stopped"

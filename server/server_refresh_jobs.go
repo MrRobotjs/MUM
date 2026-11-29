@@ -12,6 +12,10 @@ type serverRefreshClaim struct {
 	Server, Revision, ConfigRevision, SettingsRevision int64
 	Scope, Actor, Token                                string
 	IncludeEpisodesAndTracks                           bool
+	// Requested is set for a run of libraries chosen on the Libraries page;
+	// Children then says, per library, whether to read its episodes or tracks.
+	Requested bool
+	Children  map[string]bool
 	// Live is set for a run started by changes the server announced: only
 	// these libraries, and in each only the listed shows' or albums'
 	// episodes or tracks (nil = all of them), are read again.
@@ -119,7 +123,11 @@ func (a *App) runClaimedServerRefresh(ctx context.Context, claim *serverRefreshC
 		// Only the announced libraries are read again; the server's list of
 		// libraries is left to the scheduled refresh.
 		server, runErr = a.loadServer(ctx, claim.Server)
-		log.add(refreshLogInformation, "Started by changes the server announced", "Only the libraries and shows that changed are read again.")
+		if claim.Requested {
+			log.add(refreshLogInformation, "Started from the Libraries page", "Only the chosen libraries are read again.")
+		} else {
+			log.add(refreshLogInformation, "Started by changes the server announced", "Only the libraries and shows that changed are read again.")
+		}
 	} else {
 		select {
 		case a.refreshListSlot <- struct{}{}:

@@ -1,6 +1,10 @@
 import { ServerUsersCard } from '../components/servers/ServerUsersCard';
 import { useServerRoutes } from '../lib/serverRoutes';
 import { ServerLibrariesCard } from '../components/servers/ServerLibrariesCard';
+import { SyncLibrariesDialog, useLibrariesSync } from '../components/servers/SyncLibrariesDialog';
+import { RefreshProgress } from '../components/settings/RefreshProgress';
+import { fetchServerLibraries } from '../lib/serverLibraries';
+import useSWR from 'swr';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {useAuth} from '../contexts/AuthContext';
@@ -168,9 +172,15 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
   const syncRun=useRef<{key:string;abort:AbortController}|null>(null);
   const [syncBusy,setSyncBusy]=useState<{key:string;scope:ServerSyncScope}|null>(null);
   const [syncNeedsReadKey,setSyncNeedsReadKey]=useState<string|null>(null);
-  const syncingLibraries=syncBusy?.key===syncPageKey&&syncBusy.scope==='libraries';
   const syncingUsers=syncBusy?.key===syncPageKey&&syncBusy.scope==='users';
   useEffect(()=>{liveSyncKey.current=syncPageKey;syncRun.current?.abort.abort();syncRun.current=null;setSyncBusy(null);return()=>{liveSyncKey.current='';syncRun.current?.abort.abort();};},[syncPageKey]);
+  // Sync libraries offers the Libraries page's choice and starts the same
+  // background run; that page's list (shared with it) says whether the server
+  // has episodes or tracks to offer. A finished run changes the counts here.
+  const librariesKey=section==='overview'&&isAdministrator&&actor?.uuid&&auth.accessToken&&numericServerId?['server-libraries',actor.uuid,auth.accessToken,numericServerId,'all'] as const:null;
+  const {data:librariesPage}=useSWR(librariesKey,([, , , id,records])=>fetchServerLibraries(id,records),{keepPreviousData:true});
+  const librariesSync=useLibrariesSync(numericServerId??0,()=>{void refresh().catch(()=>undefined);void refreshLibraries();});
+  const [chooseLibrariesSync,setChooseLibrariesSync]=useState(false);
 
   const serviceType = server?.service_type || 'unknown';
 
@@ -260,7 +270,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
     }catch(err){if(samePage()){setSyncNeedsReadKey(key);showError(err instanceof Error?err.message:'Synchronization could not be confirmed. Refresh saved data.');}}
     finally{if(syncRun.current?.key===key){syncRun.current=null;if(samePage())setSyncBusy(null);}}
   };
-  const syncUnavailable=!testKey||!server?.effective_active||testingConnection||syncingLibraries||syncingUsers||syncNeedsReadKey===syncPageKey||testNeedsReadKey===testKey;
+  const syncUnavailable=!testKey||!server?.effective_active||testingConnection||syncingUsers||syncNeedsReadKey===syncPageKey||testNeedsReadKey===testKey;
 
   if (!routes.loading && (!serverId || !numericServerId)) {
     return (
@@ -476,7 +486,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <TabHeading icon={faPlug} title="Actions" description="Test the connection, sync users and libraries, and import play history." />
-                <Button variant="outline" size="sm" disabled={testingConnection||syncingLibraries||syncingUsers} onClick={()=>void refreshAll().catch(()=>showError('Saved state could not be refreshed. Reload the page before another action.'))}>
+                <Button variant="outline" size="sm" disabled={testingConnection||syncingUsers} onClick={()=>void refreshAll().catch(()=>showError('Saved state could not be refreshed. Reload the page before another action.'))}>
                   <FontAwesomeIcon icon={faRotate} />
                   Refresh saved state
                 </Button>
@@ -490,7 +500,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
                   variant="outline"
                   size="sm"
                   onClick={handleTestConnection}
-                  disabled={!testKey || testNeedsReadKey===testKey || syncNeedsReadKey===syncPageKey || testingConnection || syncingLibraries || syncingUsers}
+                  disabled={!testKey || testNeedsReadKey===testKey || syncNeedsReadKey===syncPageKey || testingConnection || syncingUsers}
                 >
                   {testingConnection ? <><Spinner className="h-4 w-4" />Testing</> : <><FontAwesomeIcon icon={faPlug} />Test connection</>}
                 </Button>} />
@@ -501,10 +511,12 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
                   <Button variant="outline" size="sm" onClick={()=>void handleSync('users')} disabled={syncUnavailable}>
                     {syncingUsers ? <><Spinner className="h-4 w-4" />Syncing</> : <><FontAwesomeIcon icon={faUsers} />Sync users</>}
                   </Button>
-                  <Button variant="outline" size="sm" onClick={()=>void handleSync('libraries')} disabled={syncUnavailable}>
-                    {syncingLibraries ? <><Spinner className="h-4 w-4" />Syncing</> : <><FontAwesomeIcon icon={faDatabase} />Sync libraries</>}
+                  <Button variant="outline" size="sm" onClick={()=>setChooseLibrariesSync(true)} disabled={syncUnavailable||librariesSync.syncing||!librariesPage}>
+                    {librariesSync.syncing ? <><Spinner className="h-4 w-4" />Syncing</> : <><FontAwesomeIcon icon={faDatabase} />Sync libraries</>}
                   </Button>
                 </>} />
+              {librariesSync.running&&librariesSync.task?.progress&&<div className="max-w-md"><RefreshProgress scope="libraries" progress={librariesSync.task.progress} /></div>}
+              {librariesSync.waiting&&!librariesSync.running&&<p className="text-xs text-muted-foreground">Library sync waiting for another server&apos;s library sync to finish.</p>}
               {canImportHistory&&isAdministrator&&(<>
                 <Separator />
                 <SettingHeader title="Play history" icon={<SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faClockRotateLeft} className="w-4 h-4" /></SettingIcon>}
@@ -558,6 +570,9 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
             </Card>
           )
         ) : null}
+
+        <SyncLibrariesDialog open={chooseLibrariesSync} onOpenChange={setChooseLibrariesSync} serverName={librariesPage?.server_name ?? server.server_nickname ?? 'this server'}
+          episodesAndTracksSupported={librariesPage?.episodes_and_tracks_supported ?? false} onStart={include=>void librariesSync.start(include)} />
 
         {section === 'libraries' && numericServerId !== undefined ? (
           <ServerLibrariesCard serverId={numericServerId} serverSlug={serverId} serviceType={serviceType.toLowerCase()} syncDisabled={syncUnavailable} />

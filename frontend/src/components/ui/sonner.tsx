@@ -7,14 +7,15 @@ import {
 } from "@fortawesome/free-solid-svg-icons"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { Spinner } from "@/components/ui/spinner"
+import { useTheme } from "@/contexts/ThemeContext"
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  // Use the current theme from document element
-  const theme = document.documentElement.classList.contains('dark') ? 'dark' : 'light'
+  // Follows the app's theme setting, so toasts change with it.
+  const { theme } = useTheme()
 
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme={theme}
       className="toaster group"
       closeButton
       icons={{

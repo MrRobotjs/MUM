@@ -1,11 +1,10 @@
 import { appPaths, appLinks } from '../../router/appLinks';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { Link } from '@tanstack/react-router';
 import { sortFn_basic, sortFn_text, type SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBook, faFilm, faFolder, faImage, faLayerGroup, faMagnifyingGlass, faMusic, faRotate, faTv, faVideo, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
-import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { faBook, faFilm, faFolder, faImage, faLayerGroup, faMagnifyingGlass, faMusic, faHourglassHalf, faRotate, faTv, faVideo, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,8 +14,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useAuth } from '../../contexts/AuthContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
-import { fetchServerLibraries, startLibrariesRefresh, type ServerLibrary } from '../../lib/serverLibraries';
-import { useScheduledTasks } from '../../hooks/useScheduledTasks';
+import { fetchServerLibraries, startLibraryRefresh, type ServerLibrary } from '../../lib/serverLibraries';
+import { SyncLibrariesDialog, SyncLibraryDialog, useLibrariesSync } from './SyncLibrariesDialog';
 import { useAlerts } from '../../contexts/AlertContext';
 import { RefreshProgress } from '../settings/RefreshProgress';
 import { watchTime } from '../../lib/identityPlayTotals';
@@ -75,43 +74,30 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
   const key = isAdministrator && user?.uuid && session.accessToken ? ['server-libraries', user.uuid, session.accessToken, serverId, records] as const : null;
   const { data, error, isLoading, mutate } = useSWR(key, ([, , , id, r]) => fetchServerLibraries(id, r), { keepPreviousData: true });
 
-  // Sync libraries starts the server's libraries refresh, the run Scheduled
-  // Tasks shows; its state and progress come from the task list.
-  const { success, error: showError } = useAlerts();
-  const { tasks, refresh: refreshTasks } = useScheduledTasks();
-  const task = tasks.find(t => t.server_id === serverId && t.scope === 'libraries');
-  const running = task?.state === 'running';
-  // Due but not started: libraries sync one server at a time, so this one
-  // waits while another server's are syncing.
-  const waiting = task?.state === 'scheduled' && task.next_run_time !== null && Date.parse(task.next_run_time) <= Date.now();
+  // A finished sync changes the list: read it again.
+  const { task, running, waiting, syncing, start, refreshTasks } = useLibrariesSync(serverId, () => void mutate());
   const [chooseSync, setChooseSync] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const syncing = starting || running || waiting;
-  const startSync = async (includeEpisodesAndTracks: boolean) => {
-    setChooseSync(false);
-    setStarting(true);
+  // One library syncs on its own from its row: it waits behind any other
+  // library sync on this server, then runs in the background.
+  const { success, error: showError } = useAlerts();
+  const [chooseLibrary, setChooseLibrary] = useState<ServerLibrary | null>(null);
+  const [startingRows, setStartingRows] = useState<ReadonlySet<number>>(new Set());
+  const startLibrary = async (library: ServerLibrary, includeEpisodesAndTracks: boolean) => {
+    setStartingRows(rows => new Set(rows).add(library.id));
     try {
-      await startLibrariesRefresh(serverId, includeEpisodesAndTracks);
-      success('Library sync started. Its progress shows here and in the Activity menu.');
+      await startLibraryRefresh(library.id, includeEpisodesAndTracks);
+      success(`${library.name} will sync in the background. Its progress shows here and in the Activity menu.`);
       await refreshTasks().catch(() => undefined);
     } catch (err) {
-      setStarting(false);
       showError(err instanceof Error ? err.message : 'The library sync could not be started.');
+    } finally {
+      setStartingRows(rows => { const next = new Set(rows); next.delete(library.id); return next; });
     }
   };
-  // Starting lasts until the task list shows the run waiting or running.
-  useEffect(() => { if (running || waiting) setStarting(false); }, [running, waiting]);
-  useEffect(() => {
-    if (!starting) return;
-    const timer = setTimeout(() => setStarting(false), 30000);
-    return () => clearTimeout(timer);
-  }, [starting]);
-  // A finished sync changes the list: read it again.
-  const wasRunning = useRef(running);
-  useEffect(() => {
-    if (wasRunning.current && !running) void mutate();
-    wasRunning.current = running;
-  }, [running, mutate]);
+  // A whole-server sync covers every row; a sync of chosen libraries only those.
+  const chosenRun = running ? task?.run_library_ids ?? null : null;
+  const serverWide = syncing && chosenRun === null;
+  const queuedRows = task?.queued_library_ids;
 
   const live = data?.live ?? ['plex', 'jellyfin', 'emby', 'tofa'].includes(serviceType);
   // Watch time comes from MUM's recordings; it's left out when they aren't shown.
@@ -135,12 +121,30 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
     // The type icon leads each row; it has no label, so it isn't in Select columns.
     const icon = columnHelper.display({ id: 'icon', header: () => null, enableHiding: false, meta: { headClassName: 'w-12', cellClassName: 'w-12' },
       cell: ({ row }) => <FontAwesomeIcon icon={libraryTypeIcon(row.original.library_type)} fixedWidth className="h-5 w-5 text-muted-foreground" aria-label={typeLabel(row.original.library_type)} /> });
+    // Each row's sync button stays pinned to the right edge while the table
+    // scrolls sideways, so it is in view however wide the table is.
+    const syncButton = (library: ServerLibrary) => {
+      if (!library.sync_supported) return null;
+      const runningRow = chosenRun?.includes(library.id) ?? false;
+      const waitingRow = !runningRow && (queuedRows?.includes(library.id) ?? false);
+      const busy = runningRow || waitingRow || startingRows.has(library.id);
+      const label = runningRow ? `Syncing ${library.name}` : waitingRow ? `${library.name} is waiting to sync` : `Sync ${library.name}`;
+      return <Button variant="ghost" size="icon-sm" aria-label={label} title={label} disabled={syncDisabled || serverWide || busy}
+        onClick={() => library.sync_children ? setChooseLibrary(library) : void startLibrary(library, false)}>
+        {runningRow || startingRows.has(library.id) ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={waitingRow ? faHourglassHalf : faRotate} />}
+      </Button>;
+    };
+    const sync = columnHelper.display({ id: 'sync', header: () => <span className="sr-only">Sync</span>, enableHiding: false, enableSorting: false,
+      meta: { headClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)]',
+        cellClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)] group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]' },
+      cell: ({ row }) => syncButton(row.original) });
     return [icon, ...allColumns.filter(id => mumColumns || id !== 'watch').map(id => columnHelper.accessor(columnSort[id].value, {
       id, header: columnLabels[id], cell: info => cell(id, info.row.original), enableHiding: id !== 'library',
       sortFn: columnSort[id].text ? sortFn_text : sortFn_basic, sortUndefined: 'last', sortDescFirst: columnSort[id].descFirst ?? false,
       meta: { label: columnLabels[id], cellClassName: id === 'lastPlayed' ? 'account-history-title' : 'whitespace-nowrap' },
-    }))];
-  }, [serverSlug, serverId, formatTimestamp, formatRelative, mumColumns]);
+    })), sync];
+    // startLibrary only uses state setters and the alert and task helpers.
+  }, [serverSlug, serverId, formatTimestamp, formatRelative, mumColumns, chosenRun, queuedRows, startingRows, syncDisabled, serverWide]);
 
   const shown = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -195,7 +199,7 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
                 </TableRow>)}
               </TableHeader>
               <TableBody>
-                {table.getRowModel().rows.map(row => <TableRow key={row.id}>
+                {table.getRowModel().rows.map(row => <TableRow key={row.id} className="group">
                   {row.getVisibleCells().map(cell => <TableCell key={cell.id} className={cell.column.columnDef.meta?.cellClassName}><table.FlexRender cell={cell} /></TableCell>)}
                 </TableRow>)}
               </TableBody>
@@ -203,31 +207,10 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
           </div>
           : <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{search.trim() ? 'No libraries match this search.' : 'No libraries yet. Sync libraries to fetch them from this server.'}</div>}
       </CardContent>
-      <ResponsiveDialog
-        open={chooseSync}
-        onOpenChange={setChooseSync}
-        title="Sync Libraries"
-        description={`Choose what to sync for every library on ${data?.server_name ?? 'this server'}`}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setChooseSync(false)}>Cancel</Button>
-            <Button variant={data?.episodes_and_tracks_supported ? 'secondary' : 'default'} onClick={() => void startSync(false)}>Sync All</Button>
-            {data?.episodes_and_tracks_supported && <Button onClick={() => void startSync(true)}>Sync All + Episodes/Tracks</Button>}
-          </>
-        }
-      >
-        <div className="space-y-4 py-4">
-          <div className="space-y-2">
-            <h4 className="font-medium flex items-center gap-2"><FontAwesomeIcon icon={faLayerGroup} className="h-4 w-4" />Sync All</h4>
-            <p className="text-sm text-muted-foreground">Reads the server&apos;s list of libraries, then every library&apos;s items. Use this for a quick update.</p>
-          </div>
-          {data?.episodes_and_tracks_supported && <div className="space-y-2">
-            <h4 className="font-medium flex items-center gap-2"><FontAwesomeIcon icon={faTv} className="h-4 w-4" />Sync All + Episodes/Tracks</h4>
-            <p className="text-sm text-muted-foreground">Also reads every TV show&apos;s episodes and every album&apos;s tracks. This takes much longer.</p>
-          </div>}
-          <p className="text-sm text-muted-foreground">The sync runs in the background; you can leave this page. Its progress shows here and in the Activity menu, and its log in Scheduled Tasks.</p>
-        </div>
-      </ResponsiveDialog>
+      <SyncLibrariesDialog open={chooseSync} onOpenChange={setChooseSync} serverName={data?.server_name ?? 'this server'}
+        episodesAndTracksSupported={data?.episodes_and_tracks_supported ?? false} onStart={include => void start(include)} />
+      <SyncLibraryDialog library={chooseLibrary?.name ?? null} childItems={chooseLibrary?.sync_children ?? 'episodes'}
+        onOpenChange={open => { if (!open) setChooseLibrary(null); }} onStart={include => { if (chooseLibrary) void startLibrary(chooseLibrary, include); }} />
     </Card>
   );
 }

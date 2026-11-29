@@ -21,7 +21,7 @@ export {setAccessToken} from './src/store/authStore';
   }});
 }
 
-const library = (id, name, extra = {}) => ({id, external_id: String(id), name, library_type: 'movie', item_count: 10, parent_count: null, child_count: null, last_scanned: null, catalogue_synced: true,
+const library = (id, name, extra = {}) => ({id, external_id: String(id), name, library_type: 'movie', item_count: 10, parent_count: null, child_count: null, last_scanned: null, catalogue_synced: true, sync_supported: true, sync_children: null,
   plays: 1, watch_seconds: 60, last_streamed_at: null, last_played: null, ...extra});
 const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all',
   items: [library(1, 'TV Shows', {library_type: 'show', parent_count: 693, child_count: 11286}), library(2, 'anime', {item_count: null}), library(3, 'Movies')], ...extra});
@@ -41,7 +41,10 @@ test('server libraries table', async t => {
   await t.test('every column, libraries A–Z, and the records it asked for', () => {
     globalThis.librariesTable = {data: page()};
     const html = m.render();
-    assert.deepEqual(headers(html), ['', 'Library', 'Type', 'Items', 'Seasons / Albums', 'Episodes / Tracks', 'Last Streamed', 'Last Played', 'Plays', 'Watch Time']);
+    assert.deepEqual(headers(html), ['', 'Library', 'Type', 'Items', 'Seasons / Albums', 'Episodes / Tracks', 'Last Streamed', 'Last Played', 'Plays', 'Watch Time', 'Sync']);
+    // Each row's sync button is pinned to the right edge.
+    assert.match(html, /<th[^>]*class="[^"]*sticky right-0[^"]*"/);
+    assert.match(html, /aria-label="Sync Movies"/);
     // A type icon per library, and catalogue counts where known.
     assert.match(html, /data-icon="tv"/);
     assert.match(html, /data-icon="film"/);
@@ -97,5 +100,22 @@ test('server libraries table', async t => {
     assert.match(html, /Syncing…/);
     globalThis.librariesTable = {data: page(), tasks: [{server_id: 2, scope: 'libraries', state: 'scheduled', next_run_time: new Date(Date.now() + 3600000).toISOString(), progress: null}]};
     assert.doesNotMatch(m.render(), /Waiting|Syncing…/, 'the next scheduled run is an hour away');
+  });
+
+  await t.test('a row shows its own sync waiting or running', () => {
+    const progress = {library: 'Movies', phase: 'items', done: 4, total: 10, current: ''};
+    const scheduled = {server_id: 2, scope: 'libraries', state: 'scheduled', next_run_time: new Date(Date.now() + 3600000).toISOString(), progress: null, run_library_ids: null};
+    globalThis.librariesTable = {data: page({items: [library(1, 'Movies'), library(2, 'anime', {sync_supported: false})]}), tasks: [{...scheduled, queued_library_ids: [1]}]};
+    let html = m.render();
+    assert.match(html, /<button[^>]*aria-label="Movies is waiting to sync"[^>]*disabled=""/);
+    assert.doesNotMatch(html, /aria-label="Sync anime"/, 'a library that cannot sync alone has no button');
+    assert.doesNotMatch(html, /Syncing…/, 'the server button stays free while one library waits');
+    globalThis.librariesTable = {data: page({items: [library(1, 'Movies'), library(3, 'Films')]}), tasks: [{...scheduled, state: 'running', progress, queued_library_ids: [], run_library_ids: [1]}]};
+    html = m.render();
+    assert.match(html, /aria-label="Syncing Movies"/);
+    assert.match(html, /<button[^>]*aria-label="Sync Films"(?![^>]*disabled)/, 'another library can be queued meanwhile');
+    assert.match(html, /4 of 10 items/);
+    globalThis.librariesTable = {data: page({items: [library(3, 'Films')]}), tasks: [{...scheduled, state: 'running', progress, queued_library_ids: [], run_library_ids: null}]};
+    assert.match(m.render(), /<button[^>]*aria-label="Sync Films"[^>]*disabled=""/, 'a whole-server sync covers every row');
   });
 });

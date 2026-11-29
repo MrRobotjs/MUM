@@ -12,6 +12,8 @@ export type ServerLibrary = Readonly<{
   /** From a synced catalogue: seasons (shows) or albums, and episodes or tracks; null otherwise. */
   parent_count: number | null; child_count: number | null;
   plays: number; watch_seconds: number | null; last_streamed_at: string | null; last_played: ServerAccountPlay | null;
+  /** Whether the library can be synced on its own, and the episodes or tracks that sync can also read. */
+  sync_supported: boolean; sync_children: 'episodes' | 'tracks' | null;
 }>;
 export type ServerLibrariesPage = Readonly<{
   server_id: number; server_name: string; service_type: string; live: boolean; records: TimelineRecords; items: readonly ServerLibrary[];
@@ -26,12 +28,13 @@ const count = (v: unknown): v is number => Number.isSafeInteger(v) && (v as numb
 function library(value: unknown, seen: Set<number>): ServerLibrary {
   const v = value as Record<string, unknown>;
   if (!v || !count(v.id) || seen.has(v.id) || !text(v.external_id) || !text(v.name) || !optional(v.library_type) || !(v.item_count === null || count(v.item_count)) || !(v.parent_count === null || count(v.parent_count)) || !(v.child_count === null || count(v.child_count)) || !optional(v.last_scanned) ||
-      typeof v.catalogue_synced !== 'boolean' || !count(v.plays) || !(v.watch_seconds === null || count(v.watch_seconds)) || !optional(v.last_streamed_at)) throw new Error('Invalid server library');
+      typeof v.catalogue_synced !== 'boolean' || !count(v.plays) || !(v.watch_seconds === null || count(v.watch_seconds)) || !optional(v.last_streamed_at) ||
+      typeof v.sync_supported !== 'boolean' || !(v.sync_children === null || v.sync_children === 'episodes' || v.sync_children === 'tracks')) throw new Error('Invalid server library');
   seen.add(v.id);
   return Object.freeze({
     id: v.id, external_id: v.external_id, name: v.name, library_type: v.library_type as string | null, item_count: v.item_count as number | null, parent_count: v.parent_count as number | null, child_count: v.child_count as number | null, last_scanned: v.last_scanned as string | null,
     catalogue_synced: v.catalogue_synced, plays: v.plays, watch_seconds: v.watch_seconds as number | null, last_streamed_at: v.last_streamed_at as string | null,
-    last_played: serverPlay(v.last_played ?? null),
+    last_played: serverPlay(v.last_played ?? null), sync_supported: v.sync_supported, sync_children: v.sync_children as 'episodes' | 'tracks' | null,
   });
 }
 
@@ -53,4 +56,13 @@ export async function startLibrariesRefresh(server: number, includeEpisodesAndTr
   if (!Number.isSafeInteger(server) || server < 1) throw new Error('Invalid server');
   const { data } = await requestJson<{ data?: Record<string, unknown> }>(`/api/servers/${server}/refresh-libraries`, { method: 'POST', body: JSON.stringify({ include_episodes_and_tracks: includeEpisodesAndTracks }) });
   if (!data || data.server_id !== server || data.include_episodes_and_tracks !== includeEpisodesAndTracks) throw new Error('The sync could not be confirmed. Check Scheduled Tasks before starting another.');
+}
+
+// Syncs one library in the background: its items and, when asked, its
+// episodes or tracks. It waits for any other library sync on the server, then
+// shows its progress in the Activity menu.
+export async function startLibraryRefresh(library: number, includeEpisodesAndTracks: boolean): Promise<void> {
+  if (!Number.isSafeInteger(library) || library < 1) throw new Error('Invalid library');
+  const { data } = await requestJson<{ data?: Record<string, unknown> }>(`/api/libraries/${library}/refresh`, { method: 'POST', body: JSON.stringify({ include_episodes_and_tracks: includeEpisodesAndTracks }) });
+  if (!data || data.library_id !== library || data.include_episodes_and_tracks !== includeEpisodesAndTracks) throw new Error('The sync could not be confirmed. Check Scheduled Tasks before starting another.');
 }

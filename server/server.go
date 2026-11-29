@@ -82,6 +82,7 @@ type App struct {
 	plexCounts       plexCountCache
 	refreshProgress  refreshProgressBoard
 	liveLibraries    liveLibraryBoard
+	libraryRequests  libraryRequestBoard
 	healthNow        chan int64 // servers whose live connection connected or dropped
 	// statisticsSlots bounds concurrent server statistics reads.
 	statisticsSlots chan struct{}
@@ -307,6 +308,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 		handle("POST /api/libraries/{library}/media/{item}/"+c.Noun+"/purge", func(w http.ResponseWriter, r *http.Request) { a.purgeChildCatalogue(w, r, c) })
 	}
 	handle("POST /api/libraries/{library}/sync", a.syncLibraryCatalogue)
+	handle("POST /api/libraries/{library}/refresh", a.startLibraryRefresh)
 	handle("POST /api/libraries/{library}/purge", a.purgeLibraryCatalogue)
 	handle("GET /api/libraries/{library}/sync-status", a.librarySyncStatus)
 	handle("GET /api/libraries/{library}/stats", a.libraryStats)

@@ -147,6 +147,12 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 		item := map[string]any{"id": l.id, "external_id": l.external, "name": l.name, "library_type": nullableString(l.kind), "item_count": nullableCount(l.items),
 			"last_scanned": nullableString(l.scanned), "catalogue_synced": l.catalogued, "plays": 0, "watch_seconds": nil, "last_streamed_at": nil, "last_played": nil}
 		item["parent_count"], item["child_count"] = nil, nil
+		// Whether the library can be synced on its own, and the episodes or
+		// tracks that sync can also read.
+		item["sync_supported"], item["sync_children"] = catalogueLibrarySupported(kind, l.kind.String, l.external), nil
+		if c, ok := libraryChildCatalogue(kind, l.kind.String); ok {
+			item["sync_children"] = c.Noun
+		}
 		if l.catalogued && l.shows > 0 {
 			item["parent_count"], item["child_count"] = l.seasons, l.episodes
 		} else if l.catalogued && l.albums > 0 {

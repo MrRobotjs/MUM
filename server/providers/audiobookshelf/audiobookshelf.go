@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"app/server/providers/provider"
@@ -63,6 +64,8 @@ func (s *Server) Libraries(ctx context.Context) ([]provider.Library, error) {
 			ID        string `json:"id"`
 			Name      string `json:"name"`
 			MediaType string `json:"mediaType"`
+			// LastScan is when the library was last scanned, in Unix milliseconds.
+			LastScan *int64 `json:"lastScan"`
 		} `json:"libraries"`
 	}
 	if err := s.api(ctx, http.MethodGet, "/libraries", nil, &response); err != nil {
@@ -77,9 +80,32 @@ func (s *Server) Libraries(ctx context.Context) ([]provider.Library, error) {
 		if kind == "" {
 			kind = "book"
 		}
-		result = append(result, provider.Library{ID: l.ID, Name: l.Name, Type: kind})
+		library := provider.Library{ID: l.ID, Name: l.Name, Type: kind}
+		if l.LastScan != nil && *l.LastScan > 0 {
+			scanned := time.UnixMilli(*l.LastScan).UTC()
+			library.ScannedAt = &scanned
+		}
+		result = append(result, library)
 	}
 	return result, nil
+}
+
+// CountLibraries fills in each library's item count when libraries are
+// synced.
+func (s *Server) CountLibraries(ctx context.Context, libraries []provider.Library) error {
+	for n := range libraries {
+		var items struct {
+			Total *int64 `json:"total"`
+		}
+		if err := s.api(ctx, http.MethodGet, "/libraries/"+url.PathEscape(libraries[n].ID)+"/items?limit=1&page=0&minified=1", nil, &items); err != nil {
+			return err
+		}
+		if items.Total == nil || *items.Total < 0 {
+			return errors.New("missing Audiobookshelf library item count")
+		}
+		libraries[n].ItemCount = items.Total
+	}
+	return nil
 }
 
 func (s *Server) Users(ctx context.Context) ([]provider.User, error) {

@@ -27,7 +27,9 @@ func newDownloadPolicyFixture(t *testing.T, provider string) *downloadPolicyFixt
 		prefix = "/api"
 	}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" {
+		// Komga's series and book counts are searches sent as POST; they write nothing.
+		search := r.URL.Path == "/api/v1/series/list" || r.URL.Path == "/api/v1/books/list"
+		if r.Method != "GET" && !search {
 			f.writes.Add(1)
 			http.Error(w, "unexpected write", 500)
 			return
@@ -53,8 +55,14 @@ func newDownloadPolicyFixture(t *testing.T, provider string) *downloadPolicyFixt
 			fmt.Fprint(w, `{"libraries":[{"id":"movies","name":"Movies","mediaType":"book"}]}`)
 		case "/Library/libraries":
 			fmt.Fprint(w, `[{"id":2,"name":"Books","type":2}]`)
+		case "/Library/jump-bar", "/Stats/reading-counts":
+			fmt.Fprint(w, `[]`)
 		case "/api/v1/libraries":
 			fmt.Fprint(w, `[{"id":"movies","name":"Movies"}]`)
+		case "/api/v1/series/list", "/api/v1/books/list":
+			fmt.Fprint(w, `{"content":[],"totalElements":0}`)
+		case "/libraries/movies/items":
+			fmt.Fprint(w, `{"results":[],"total":0}`)
 		case "/Users", "/users", "/api/v2/users":
 			mode := f.mode.Load()
 			if mode == 5 {

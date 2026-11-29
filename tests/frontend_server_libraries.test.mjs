@@ -6,7 +6,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 // server, for the chosen records.
 const load = () => loadFrontend("export * from './src/lib/serverLibraries';export {setAccessToken} from './src/store/authStore';");
 
-const library = (extra = {}) => ({id: 5, external_id: '1', name: 'Movies', library_type: 'movie', item_count: 120, parent_count: null, child_count: null, last_scanned: '2026-11-01T00:00:00Z', catalogue_synced: true,
+const library = (extra = {}) => ({id: 5, external_id: '1', name: 'Movies', library_type: 'movie', item_count: 120, parent_count: null, child_count: null, last_scanned: '2026-11-01T00:00:00Z', server_scanned_at: '2026-10-30T00:00:00Z', reads: 11, last_read_on: '2025-08-08', catalogue_synced: true,
   plays: 7, watch_seconds: 3600, last_streamed_at: '2026-11-02T00:00:00Z', sync_supported: true, sync_children: null,
   last_played: {title: 'Arrival', parent_title: null, media_type: 'movie', source: 'mum', poster_url: '/api/activity/history-images/3?s=a&e=1&g=b', link: {library_id: 5, media_id: 9, episode_id: null}}, ...extra});
 const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all', items: [library()], episodes_and_tracks_supported: true, ...extra});
@@ -31,6 +31,8 @@ test('server libraries adapter', async t => {
     assert.equal(result.episodes_and_tracks_supported, true);
     assert.equal(result.items[0].sync_supported, true);
     assert.equal(result.items[0].sync_children, null);
+    assert.equal(result.items[0].server_scanned_at, '2026-10-30T00:00:00Z');
+    assert.deepEqual([result.items[0].reads, result.items[0].last_read_on], [11, '2025-08-08']);
   });
 
   await t.test('accepts libraries without plays or a known type', async () => {
@@ -49,7 +51,7 @@ test('server libraries adapter', async t => {
     await assert.rejects(m.fetchServerLibraries(2, 'both'));
     assert.equal(called, false);
     for (const bad of [page({server_id: 3}), page({records: 'mum'}), page({items: [library(), library()]}), page({items: [library({plays: -1})]}),
-      page({items: [library({name: 7})]}), page({items: [library({child_count: -2})]}), page({episodes_and_tracks_supported: undefined}), page({episodes_and_tracks_supported: 'yes'}), page({items: [library({parent_count: '3'})]}), page({items: [library({sync_supported: undefined})]}), page({items: [library({sync_children: 'seasons'})]}), page({items: [library({last_played: {title: 'x', source: 'other', media_type: '', parent_title: null}})]})]) {
+      page({items: [library({name: 7})]}), page({items: [library({child_count: -2})]}), page({episodes_and_tracks_supported: undefined}), page({episodes_and_tracks_supported: 'yes'}), page({items: [library({parent_count: '3'})]}), page({items: [library({sync_supported: undefined})]}), page({items: [library({server_scanned_at: 5})]}), page({items: [library({reads: -1})]}), page({items: [library({last_read_on: '2025-08-08T00:00:00Z'})]}), page({items: [library({sync_children: 'seasons'})]}), page({items: [library({last_played: {title: 'x', source: 'other', media_type: '', parent_title: null}})]})]) {
       globalThis.fetch = async () => Response.json({data: bad});
       await assert.rejects(m.fetchServerLibraries(2, 'all'), /Invalid/);
     }

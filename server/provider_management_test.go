@@ -46,6 +46,10 @@ func providerFixture(t *testing.T, kind string) (*httptest.Server, *atomic.Int32
 			fmt.Fprint(w, `[{"ItemId":"movies","Name":"Movies","CollectionType":"movies"}]`)
 		case "/Library/libraries":
 			fmt.Fprint(w, `[{"id":2,"name":"Books","type":2}]`)
+		case "/Library/jump-bar":
+			fmt.Fprint(w, `[{"size":7,"key":"b","title":"B"}]`)
+		case "/Stats/reading-counts":
+			fmt.Fprint(w, `[{"value":"2026-11-01T00:00:00Z","count":2,"format":1}]`)
 		case "/Users":
 			if mode.Load() == 1 {
 				http.Error(w, "fixture-secret must never reach browser", 500)

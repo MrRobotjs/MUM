@@ -21,7 +21,7 @@ export {setAccessToken} from './src/store/authStore';
   }});
 }
 
-const library = (id, name, extra = {}) => ({id, external_id: String(id), name, library_type: 'movie', item_count: 10, parent_count: null, child_count: null, last_scanned: null, catalogue_synced: true, sync_supported: true, sync_children: null,
+const library = (id, name, extra = {}) => ({id, external_id: String(id), name, library_type: 'movie', item_count: 10, parent_count: null, child_count: null, last_scanned: null, catalogue_synced: true, server_scanned_at: null, reads: null, last_read_on: null, sync_supported: true, sync_children: null,
   plays: 1, watch_seconds: 60, last_streamed_at: null, last_played: null, ...extra});
 const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all',
   items: [library(1, 'TV Shows', {library_type: 'show', parent_count: 693, child_count: 11286}), library(2, 'anime', {item_count: null}), library(3, 'Movies')], ...extra});
@@ -66,6 +66,27 @@ test('server libraries table', async t => {
   await t.test('no watch time where MUM has no recordings', () => {
     globalThis.librariesTable = {data: page({live: false, service_type: 'audiobookshelf'})};
     assert.ok(!headers(m.render('audiobookshelf')).includes('Watch Time'));
+  });
+
+  await t.test('each kind of server shows only what it has', () => {
+    const noSync = {sync_supported: false};
+    const kavita = page({service_type: 'kavita', live: false, items: [library(1, 'Books', {...noSync, library_type: 'book', item_count: 88, server_scanned_at: '2026-11-29T00:00:45Z', reads: 11, last_read_on: '2025-08-08'})]});
+    globalThis.librariesTable = {data: kavita};
+    let html = m.render('kavita');
+    assert.deepEqual(headers(html), ['', 'Library', 'Type', 'Series', 'Reads', 'Last Read', 'Last Scanned'], 'no sync column where no library can sync alone');
+    assert.match(html, /AT:2025-08-08/, 'the last read day is shown as a date');
+    assert.match(html, /AGO:2026-11-29T00:00:45Z/);
+    assert.match(html, /1 library • 88 series on Plex\+\+/);
+    globalThis.librariesTable = {data: page({service_type: 'komga', live: false, items: [library(1, 'comics', {...noSync, library_type: 'comic', item_count: 12, child_count: 599})]})};
+    html = m.render('komga');
+    assert.deepEqual(headers(html), ['', 'Library', 'Series', 'Books']);
+    assert.match(html, /599/);
+    globalThis.librariesTable = {data: page({service_type: 'audiobookshelf', live: false, items: [library(1, 'Books', {...noSync, library_type: 'book', item_count: 1})]})};
+    assert.deepEqual(headers(m.render('audiobookshelf')), ['', 'Library', 'Type', 'Items', 'Last Scanned', 'Last Listened', 'Last Played', 'Plays']);
+    globalThis.librariesTable = {data: page({service_type: 'romm', live: false, items: [library(1, 'PlayStation 2', {...noSync, library_type: 'rom', item_count: 6}), library(2, 'Games', {...noSync, library_type: 'rom', item_count: 0})]})};
+    html = m.render('romm');
+    assert.deepEqual(headers(html), ['', 'Platform', 'ROMs']);
+    assert.match(html, /2 platforms • 6 ROMs on Plex\+\+/);
   });
 
   await t.test('remembered hidden columns, never the library column', () => {

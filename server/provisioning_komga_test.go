@@ -53,7 +53,8 @@ func (f *komgaProvisionFixture) snapshot() map[string]any {
 func newKomgaProvisionFixture(t *testing.T, mode string) *komgaProvisionFixture {
 	f := &komgaProvisionFixture{mode: mode, allow: []string{}, exclude: []string{}}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-API-Key") != "fixture-secret" || r.URL.RawQuery != "" {
+		// Only a library's series and book counts are read with a query.
+		if r.Header.Get("X-API-Key") != "fixture-secret" || r.URL.RawQuery != "" && r.URL.RawQuery != "size=1" {
 			t.Error("bad auth or query credentials")
 			http.Error(w, "bad key", 401)
 			return
@@ -70,6 +71,8 @@ func newKomgaProvisionFixture(t *testing.T, mode string) *komgaProvisionFixture 
 		switch r.Method + " " + r.URL.Path {
 		case "GET /proxy/api/v1/libraries":
 			fmt.Fprint(w, `[{"id":"komga-shelf","name":"Comics"}]`)
+		case "POST /proxy/api/v1/series/list", "POST /proxy/api/v1/books/list":
+			fmt.Fprint(w, `{"content":[],"totalElements":2}`)
 		case "GET /proxy/api/v2/users":
 			if f.mode == "broken_prefix" {
 				http.NotFound(w, r)

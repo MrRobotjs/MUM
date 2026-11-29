@@ -103,6 +103,11 @@ type (
 	libraryReader interface {
 		Libraries(context.Context) ([]provider.Library, error)
 	}
+	// libraryCounter fills in library counts the list does not carry; it
+	// runs only when libraries are synced.
+	libraryCounter interface {
+		CountLibraries(context.Context, []provider.Library) error
+	}
 	userReader interface {
 		Users(context.Context) ([]provider.User, error)
 	}

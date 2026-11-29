@@ -133,13 +133,20 @@ func (p *serverConnection) Libraries(ctx context.Context) ([]ProviderLibrary, er
 	}
 	return nil, errors.New("provider is not implemented")
 }
+
+// validCalendarDay reports whether a value is a real YYYY-MM-DD day.
+func validCalendarDay(value string) bool {
+	day, err := time.Parse(time.DateOnly, value)
+	return err == nil && day.Format(time.DateOnly) == value
+}
+
 func validateLibraries(result []ProviderLibrary) ([]ProviderLibrary, error) {
 	seen := map[string]bool{}
 	if len(result) > 10000 {
 		return nil, errors.New("too many libraries in one synchronization")
 	}
 	for _, r := range result {
-		if r.ID == "" || strings.TrimSpace(r.Name) == "" || seen[r.ID] || r.ItemCount != nil && *r.ItemCount < 0 {
+		if r.ID == "" || strings.TrimSpace(r.Name) == "" || seen[r.ID] || r.ItemCount != nil && *r.ItemCount < 0 || r.ChildCount != nil && *r.ChildCount < 0 || r.Reads != nil && *r.Reads < 0 || r.LastReadOn != "" && !validCalendarDay(r.LastReadOn) {
 			return nil, errors.New("provider returned invalid or duplicate libraries")
 		}
 		seen[r.ID] = true

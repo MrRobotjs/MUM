@@ -56,7 +56,8 @@ func (f *absProvisionFixture) snapshot() map[string]any {
 func newABSProvisionFixture(t *testing.T, mode string) *absProvisionFixture {
 	f := &absProvisionFixture{mode: mode}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer fixture-secret" || r.URL.RawQuery != "" {
+		// Only a library's item count is read with a query.
+		if r.Header.Get("Authorization") != "Bearer fixture-secret" || r.URL.RawQuery != "" && r.URL.RawQuery != "limit=1&page=0&minified=1" {
 			t.Error("missing Bearer header or unexpected query")
 			http.Error(w, "bad key", 401)
 			return
@@ -73,6 +74,8 @@ func newABSProvisionFixture(t *testing.T, mode string) *absProvisionFixture {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /proxy/api/libraries":
 			fmt.Fprint(w, `{"libraries":[{"id":"abs-books","name":"Books","mediaType":"book"}]}`)
+		case "GET /proxy/api/libraries/abs-books/items":
+			fmt.Fprint(w, `{"results":[],"total":3}`)
 		case "GET /proxy/api/users":
 			if f.mode == "broken_prefix" {
 				http.NotFound(w, r)

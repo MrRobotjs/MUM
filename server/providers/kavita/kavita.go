@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"app/server/providers/provider"
 )
@@ -104,7 +105,7 @@ func (s *Server) Libraries(ctx context.Context) ([]provider.Library, error) {
 		ID          *int64          `json:"id"`
 		Name        string          `json:"name"`
 		Type        json.RawMessage `json:"type"`
-		SeriesCount *int64          `json:"seriesCount"`
+		LastScanned string          `json:"lastScanned"`
 	}
 	if err := s.api(ctx, http.MethodGet, "/Library/libraries", nil, &rows); err != nil {
 		return nil, err
@@ -130,9 +131,94 @@ func (s *Server) Libraries(ctx context.Context) ([]provider.Library, error) {
 				kind = "mixed"
 			}
 		}
-		result = append(result, provider.Library{ID: strconv.FormatInt(*r.ID, 10), Name: r.Name, Type: kind, ItemCount: r.SeriesCount})
+		result = append(result, provider.Library{ID: strconv.FormatInt(*r.ID, 10), Name: r.Name, Type: kind, ScannedAt: scanTime(r.LastScanned)})
 	}
 	return result, nil
+}
+
+// CountLibraries fills in each library's series count and its reads across
+// all users when libraries are synced.
+func (s *Server) CountLibraries(ctx context.Context, libraries []provider.Library) error {
+	for n := range libraries {
+		series, err := s.seriesCount(ctx, libraries[n].ID)
+		if err != nil {
+			return err
+		}
+		reads, last, err := s.libraryReads(ctx, libraries[n].ID)
+		if err != nil {
+			return err
+		}
+		libraries[n].ItemCount, libraries[n].Reads, libraries[n].LastReadOn = &series, &reads, last
+	}
+	return nil
+}
+
+// libraryReads totals a library's reads from Kavita's reads per day, counted
+// for every user when no user is named, and returns the latest day with one.
+func (s *Server) libraryReads(ctx context.Context, library string) (int64, string, error) {
+	var days []struct {
+		Value string `json:"value"`
+		Count *int64 `json:"count"`
+	}
+	if err := s.api(ctx, http.MethodGet, "/Stats/reading-counts?Libraries="+library, nil, &days); err != nil {
+		return 0, "", err
+	}
+	if days == nil {
+		return 0, "", errors.New("provider returned null reading counts")
+	}
+	var total int64
+	last := ""
+	for _, d := range days {
+		if d.Count == nil || *d.Count < 0 || len(d.Value) < len(time.DateOnly) {
+			return 0, "", errors.New("invalid Kavita reading count")
+		}
+		day := d.Value[:len(time.DateOnly)]
+		if _, err := time.Parse(time.DateOnly, day); err != nil {
+			return 0, "", errors.New("invalid Kavita reading day")
+		}
+		total += *d.Count
+		if *d.Count > 0 && day > last {
+			last = day
+		}
+	}
+	return total, last, nil
+}
+
+// seriesCount counts a library's series. Kavita's library list has no count;
+// its jump bar groups the library's series by first letter with a size each.
+func (s *Server) seriesCount(ctx context.Context, library string) (int64, error) {
+	var keys []struct {
+		Size *int64 `json:"size"`
+	}
+	if err := s.api(ctx, http.MethodGet, "/Library/jump-bar?libraryId="+library, nil, &keys); err != nil {
+		return 0, err
+	}
+	if keys == nil {
+		return 0, errors.New("provider returned null jump bar")
+	}
+	var total int64
+	for _, k := range keys {
+		if k.Size == nil || *k.Size < 0 {
+			return 0, errors.New("invalid Kavita jump bar size")
+		}
+		total += *k.Size
+	}
+	return total, nil
+}
+
+// scanTime reads a library's last scan time. Kavita writes it without a time
+// zone, in UTC; a scan that never happened is year 1.
+func scanTime(value string) *time.Time {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
+		if t, err := time.Parse(layout, value); err == nil {
+			if t.Year() < 2000 {
+				return nil
+			}
+			t = t.UTC()
+			return &t
+		}
+	}
+	return nil
 }
 
 func (s *Server) Users(ctx context.Context) ([]provider.User, error) {

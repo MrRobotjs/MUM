@@ -31,7 +31,8 @@ func extendedProviderFixture(t *testing.T, kind string) (*httptest.Server, *http
 		if kind == "romm" || kind == "audiobookshelf" {
 			key = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		}
-		if key != "fixture-secret" || r.URL.RawQuery != "" {
+		// Only library counts are read with a query.
+		if key != "fixture-secret" || r.URL.RawQuery != "" && r.URL.RawQuery != "size=1" && r.URL.RawQuery != "limit=1&page=0&minified=1" {
 			t.Error("missing header authentication or unexpected query credentials")
 			http.Error(w, "bad key", 401)
 			return
@@ -52,6 +53,12 @@ func extendedProviderFixture(t *testing.T, kind string) (*httptest.Server, *http
 			fmt.Fprint(w, `{"build":{"version":"1.24.1"}}`)
 		case "/proxy/api/v1/libraries":
 			fmt.Fprint(w, `[{"id":"shelf","name":"Comics"}]`)
+		case "/proxy/api/v1/series/list":
+			fmt.Fprint(w, `{"content":[],"totalElements":5}`)
+		case "/proxy/api/v1/books/list":
+			fmt.Fprint(w, `{"content":[],"totalElements":40}`)
+		case "/proxy/api/libraries/shelf/items":
+			fmt.Fprint(w, `{"results":[],"total":9}`)
 		case "/proxy/api/v2/users":
 			if mode.Load() == 3 {
 				fmt.Fprint(w, `[{"id":"reader","email":"reader@example.invalid"}]`)

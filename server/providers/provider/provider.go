@@ -54,6 +54,16 @@ type Library struct {
 	Name      string
 	Type      string
 	ItemCount *int64
+	// ChildCount is what the items hold, where the server counts it: the
+	// books in a comic library's series. Nil when it does not say.
+	ChildCount *int64
+	// ScannedAt is when the server last scanned the library, if it says.
+	ScannedAt *time.Time
+	// Reads is how many reads the server has counted in the library across
+	// all its users, and LastReadOn the day (YYYY-MM-DD) of the latest one.
+	// Nil and empty when the server does not report reading.
+	Reads      *int64
+	LastReadOn string
 }
 
 type UserAccess struct {

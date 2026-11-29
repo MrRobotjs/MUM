@@ -48,6 +48,10 @@ func newKavitaProvisionFixture(t *testing.T, mode string) *kavitaProvisionFixtur
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/Library/libraries":
 			fmt.Fprint(w, `[{"id":2,"name":"Books","type":2}]`)
+		case "GET /api/Library/jump-bar":
+			fmt.Fprint(w, `[{"size":4,"key":"a","title":"A"}]`)
+		case "GET /api/Stats/reading-counts":
+			fmt.Fprint(w, `[]`)
 		case "GET /api/Users":
 			if !f.confirmed || f.absent {
 				fmt.Fprint(w, `[]`)

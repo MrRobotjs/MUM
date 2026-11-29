@@ -93,6 +93,39 @@ func (s *Server) Libraries(ctx context.Context) ([]provider.Library, error) {
 	return result, nil
 }
 
+// CountLibraries fills in each library's series and book counts when
+// libraries are synced.
+func (s *Server) CountLibraries(ctx context.Context, libraries []provider.Library) error {
+	for n := range libraries {
+		series, err := s.count(ctx, "series", libraries[n].ID)
+		if err != nil {
+			return err
+		}
+		books, err := s.count(ctx, "books", libraries[n].ID)
+		if err != nil {
+			return err
+		}
+		libraries[n].ItemCount, libraries[n].ChildCount = &series, &books
+	}
+	return nil
+}
+
+// count reads how many series or books a library has from the first page of
+// a search limited to it.
+func (s *Server) count(ctx context.Context, kind, library string) (int64, error) {
+	var page struct {
+		Total *int64 `json:"totalElements"`
+	}
+	search := map[string]any{"condition": map[string]any{"libraryId": map[string]any{"operator": "is", "value": library}}}
+	if err := s.transport.JSON(ctx, http.MethodPost, s.url+"/api/v1/"+kind+"/list?size=1", s.authorize, search, &page); err != nil {
+		return 0, err
+	}
+	if page.Total == nil || *page.Total < 0 {
+		return 0, errors.New("missing Komga " + kind + " count")
+	}
+	return *page.Total, nil
+}
+
 func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 	var rows []struct {
 		ID        string    `json:"id"`

@@ -104,14 +104,14 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// From a synced catalogue: shows' distinct seasons and their episodes, or
-	// albums and their tracks.
-	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.external_id,l.name,l.library_type,coalesce(l.item_count,CASE WHEN l.catalogue_synced_at IS NOT NULL THEN l.catalogue_item_count END),l.last_scanned,l.catalogue_synced_at IS NOT NULL,
+	// albums and their tracks. Libraries no longer on the server are left out.
+	rows, err := tx.QueryContext(ctx, `SELECT l.id,l.external_id,l.name,l.library_type,coalesce(l.item_count,CASE WHEN l.catalogue_synced_at IS NOT NULL THEN l.catalogue_item_count END),l.last_scanned,l.catalogue_synced_at IS NOT NULL,l.child_item_count,l.server_scanned_at,l.server_reads,l.server_last_read_on,
 	 (SELECT count(*) FROM media_items s WHERE s.library_id=l.id AND s.parent_id IS NULL AND s.item_type='show'),
 	 (SELECT count(*) FROM (SELECT DISTINCT e.parent_id,e.season_number FROM media_items e WHERE e.library_id=l.id AND e.item_type='episode' AND e.season_number IS NOT NULL)),
 	 (SELECT count(*) FROM media_items e WHERE e.library_id=l.id AND e.item_type='episode'),
 	 (SELECT count(*) FROM media_items a WHERE a.library_id=l.id AND a.parent_id IS NULL AND a.item_type='album'),
 	 (SELECT count(*) FROM media_items t WHERE t.library_id=l.id AND t.item_type='track')
-	 FROM media_libraries l WHERE l.server_id=? ORDER BY lower(l.name),l.id`, server)
+	 FROM media_libraries l WHERE l.server_id=? AND l.is_available=1 ORDER BY lower(l.name),l.id`, server)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -119,15 +119,17 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 	type library struct {
 		id                                       int64
 		external, name                           string
-		kind, scanned                            sql.NullString
+		kind, scanned, serverScanned, lastRead   sql.NullString
 		items                                    sql.NullInt64 // the server's count, else the synced catalogue's
+		children                                 sql.NullInt64 // what the items hold, as the server counts it
+		reads                                    sql.NullInt64 // reads the server counted across its users
 		catalogued                               bool
 		shows, seasons, episodes, albums, tracks int64
 	}
 	var libraries []library
 	for rows.Next() {
 		var l library
-		if err := rows.Scan(&l.id, &l.external, &l.name, &l.kind, &l.items, &l.scanned, &l.catalogued, &l.shows, &l.seasons, &l.episodes, &l.albums, &l.tracks); err != nil {
+		if err := rows.Scan(&l.id, &l.external, &l.name, &l.kind, &l.items, &l.scanned, &l.catalogued, &l.children, &l.serverScanned, &l.reads, &l.lastRead, &l.shows, &l.seasons, &l.episodes, &l.albums, &l.tracks); err != nil {
 			rows.Close()
 			domainError(w, err)
 			return
@@ -145,8 +147,11 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 	items := []map[string]any{}
 	for _, l := range libraries {
 		item := map[string]any{"id": l.id, "external_id": l.external, "name": l.name, "library_type": nullableString(l.kind), "item_count": nullableCount(l.items),
-			"last_scanned": nullableString(l.scanned), "catalogue_synced": l.catalogued, "plays": 0, "watch_seconds": nil, "last_streamed_at": nil, "last_played": nil}
+			"last_scanned": nullableString(l.scanned), "server_scanned_at": nullableString(l.serverScanned), "reads": nullableCount(l.reads), "last_read_on": nullableString(l.lastRead), "catalogue_synced": l.catalogued, "plays": 0, "watch_seconds": nil, "last_streamed_at": nil, "last_played": nil}
 		item["parent_count"], item["child_count"] = nil, nil
+		if l.children.Valid {
+			item["child_count"] = l.children.Int64
+		}
 		// Whether the library can be synced on its own, and the episodes or
 		// tracks that sync can also read.
 		item["sync_supported"], item["sync_children"] = catalogueLibrarySupported(kind, l.kind.String, l.external), nil

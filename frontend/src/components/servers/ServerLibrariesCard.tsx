@@ -28,10 +28,21 @@ import { LastPlayed } from './LastPlayed';
 // only, for the chosen records. A server has few libraries, so
 // the whole list is read at once and sorted in the browser.
 
-type Column = 'library' | 'type' | 'items' | 'parents' | 'children' | 'lastStreamed' | 'lastPlayed' | 'plays' | 'watch';
-const columnLabels: Record<Column, string> = { library: 'Library', type: 'Type', items: 'Items', parents: 'Seasons / Albums', children: 'Episodes / Tracks', lastStreamed: 'Last Streamed', lastPlayed: 'Last Played',
-  plays: 'Plays', watch: 'Watch Time' };
-const allColumns = Object.keys(columnLabels) as Column[];
+type Column = 'library' | 'type' | 'items' | 'parents' | 'children' | 'reads' | 'lastRead' | 'scanned' | 'lastStreamed' | 'lastPlayed' | 'plays' | 'watch';
+const columnLabels: Record<Column, string> = { library: 'Library', type: 'Type', items: 'Items', parents: 'Seasons / Albums', children: 'Episodes / Tracks', reads: 'Reads', lastRead: 'Last Read', scanned: 'Last Scanned', lastStreamed: 'Last Streamed',
+  lastPlayed: 'Last Played', plays: 'Plays', watch: 'Watch Time' };
+// Each kind of server shows only what it has: streaming servers their plays
+// and watch time, book and comic servers their series, game servers their
+// platforms and ROMs.
+type Layout = Readonly<{ columns: readonly Column[]; labels?: Partial<Record<Column, string>>; library: [string, string]; item: [string, string] }>;
+const streamingLayout: Layout = { columns: ['library', 'type', 'items', 'parents', 'children', 'lastStreamed', 'lastPlayed', 'plays', 'watch'], library: ['library', 'libraries'], item: ['item', 'items'] };
+const layouts: Record<string, Layout> = {
+  kavita: { columns: ['library', 'type', 'items', 'reads', 'lastRead', 'scanned'], labels: { items: 'Series' }, library: ['library', 'libraries'], item: ['series', 'series'] },
+  komga: { columns: ['library', 'items', 'children'], labels: { items: 'Series', children: 'Books' }, library: ['library', 'libraries'], item: ['series', 'series'] },
+  audiobookshelf: { columns: ['library', 'type', 'items', 'scanned', 'lastStreamed', 'lastPlayed', 'plays'], labels: { lastStreamed: 'Last Listened' }, library: ['library', 'libraries'], item: ['item', 'items'] },
+  romm: { columns: ['library', 'items'], labels: { library: 'Platform', items: 'ROMs' }, library: ['platform', 'platforms'], item: ['ROM', 'ROMs'] },
+};
+const serverLayout = (serviceType: string) => layouts[serviceType] ?? streamingLayout;
 const recordsLabels: Record<TimelineRecords, string> = { all: 'All plays', mum: 'Recorded by MUM', server: 'From server history' };
 // Sorted by its value; a missing value comes last both ways, as on the Users page.
 const columnSort: Record<Column, { value: (library: ServerLibrary) => string | number | undefined; text?: boolean; descFirst?: boolean }> = {
@@ -40,6 +51,9 @@ const columnSort: Record<Column, { value: (library: ServerLibrary) => string | n
   items: { value: l => l.item_count ?? undefined, descFirst: true },
   parents: { value: l => l.parent_count ?? undefined, descFirst: true },
   children: { value: l => l.child_count ?? undefined, descFirst: true },
+  reads: { value: l => l.reads ?? undefined, descFirst: true },
+  lastRead: { value: l => l.last_read_on ?? undefined, descFirst: true },
+  scanned: { value: l => l.server_scanned_at ?? undefined, descFirst: true },
   lastStreamed: { value: l => l.last_streamed_at ?? undefined, descFirst: true },
   lastPlayed: { value: l => l.last_played ? (l.last_played.title || '').toLowerCase() : undefined, text: true },
   plays: { value: l => l.plays, descFirst: true },
@@ -102,6 +116,9 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
   const live = data?.live ?? ['plex', 'jellyfin', 'emby', 'tofa'].includes(serviceType);
   // Watch time comes from MUM's recordings; it's left out when they aren't shown.
   const mumColumns = live && records !== 'server';
+  const layout = serverLayout(data?.service_type ?? serviceType);
+  // The sync column only where a library can be synced on its own.
+  const anySync = data?.items.some(library => library.sync_supported) ?? false;
   const columns = useMemo(() => {
     const watch = (seconds: number | null) => seconds === null ? '—' : watchTime(String(seconds)).map(([value, unit]) => `${value} ${unit}`).join(' ');
     const cell = (column: Column, library: ServerLibrary) => {
@@ -112,6 +129,10 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
         case 'items': return library.item_count?.toLocaleString() ?? '—';
         case 'parents': return library.parent_count?.toLocaleString() ?? '—';
         case 'children': return library.child_count?.toLocaleString() ?? '—';
+        case 'reads': return library.reads?.toLocaleString() ?? '—';
+        // A day, not a moment: shown as that date wherever the viewer is.
+        case 'lastRead': return library.last_read_on ? formatTimestamp(library.last_read_on, 'date') : '—';
+        case 'scanned': return library.server_scanned_at ? <span title={formatTimestamp(library.server_scanned_at)}>{formatRelative(library.server_scanned_at)}</span> : '—';
         case 'lastStreamed': return library.last_streamed_at ? <span title={formatTimestamp(library.last_streamed_at)}>{formatRelative(library.last_streamed_at)}</span> : '—';
         case 'lastPlayed': return library.last_played ? <LastPlayed serverId={serverId} play={library.last_played} /> : '—';
         case 'plays': return library.plays.toLocaleString();
@@ -138,13 +159,14 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
       meta: { headClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)]',
         cellClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)] group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]' },
       cell: ({ row }) => syncButton(row.original) });
-    return [icon, ...allColumns.filter(id => mumColumns || id !== 'watch').map(id => columnHelper.accessor(columnSort[id].value, {
-      id, header: columnLabels[id], cell: info => cell(id, info.row.original), enableHiding: id !== 'library',
+    const label = (id: Column) => layout.labels?.[id] ?? columnLabels[id];
+    return [icon, ...layout.columns.filter(id => mumColumns || id !== 'watch').map(id => columnHelper.accessor(columnSort[id].value, {
+      id, header: label(id), cell: info => cell(id, info.row.original), enableHiding: id !== 'library',
       sortFn: columnSort[id].text ? sortFn_text : sortFn_basic, sortUndefined: 'last', sortDescFirst: columnSort[id].descFirst ?? false,
-      meta: { label: columnLabels[id], cellClassName: id === 'lastPlayed' ? 'account-history-title' : 'whitespace-nowrap' },
-    })), sync];
+      meta: { label: label(id), cellClassName: id === 'lastPlayed' ? 'account-history-title' : 'whitespace-nowrap' },
+    })), ...(anySync ? [sync] : [])];
     // startLibrary only uses state setters and the alert and task helpers.
-  }, [serverSlug, serverId, formatTimestamp, formatRelative, mumColumns, chosenRun, queuedRows, startingRows, syncDisabled, serverWide]);
+  }, [serverSlug, serverId, formatTimestamp, formatRelative, mumColumns, layout, anySync, chosenRun, queuedRows, startingRows, syncDisabled, serverWide]);
 
   const shown = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -166,7 +188,7 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <TabHeading icon={faLayerGroup} title="Libraries"
-            description={data ? `${count.toLocaleString()} librar${count === 1 ? 'y' : 'ies'} • ${totalItems.toLocaleString()} items on ${data.server_name}` : 'Libraries on this server'} />
+            description={data ? `${count.toLocaleString()} ${layout.library[count === 1 ? 0 : 1]} • ${totalItems.toLocaleString()} ${layout.item[totalItems === 1 ? 0 : 1]} on ${data.server_name}` : 'Libraries on this server'} />
           <div className="flex flex-wrap items-center gap-2">
             {live && <Select value={records} onValueChange={(value: TimelineRecords) => setRecords(value)}>
               <SelectTrigger className="w-56" aria-label="Records"><SelectValue /></SelectTrigger>

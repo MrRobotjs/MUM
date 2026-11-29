@@ -718,6 +718,14 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 		if err != nil {
 			return nil, err
 		}
+		if counter, ok := provider.module().(libraryCounter); ok {
+			if err = counter.CountLibraries(ctx, libs); err != nil {
+				return nil, err
+			}
+			if libs, err = validateLibraries(libs); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if users {
 		var reader libraryAwareUserReader
@@ -775,8 +783,12 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 				return err
 			}
 			for _, lib := range libs {
-				if _, err := tx.ExecContext(ctx, `INSERT INTO media_libraries(internal_id,server_id,external_id,name,library_type,item_count,last_scanned,is_available) VALUES(?,?,?,?,?,?,?,1)
-			 ON CONFLICT(server_id,external_id) DO UPDATE SET name=excluded.name,library_type=excluded.library_type,item_count=excluded.item_count,last_scanned=excluded.last_scanned,updated_at=excluded.last_scanned,is_available=1`, newUUID(), s.ID, lib.ID, lib.Name, lib.Type, lib.ItemCount, now); err != nil {
+				var scanned any
+				if lib.ScannedAt != nil {
+					scanned = utcTimestamp(*lib.ScannedAt)
+				}
+				if _, err := tx.ExecContext(ctx, `INSERT INTO media_libraries(internal_id,server_id,external_id,name,library_type,item_count,child_item_count,server_scanned_at,server_reads,server_last_read_on,last_scanned,is_available) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),?,1)
+			 ON CONFLICT(server_id,external_id) DO UPDATE SET name=excluded.name,library_type=excluded.library_type,item_count=excluded.item_count,child_item_count=excluded.child_item_count,server_scanned_at=excluded.server_scanned_at,server_reads=excluded.server_reads,server_last_read_on=excluded.server_last_read_on,last_scanned=excluded.last_scanned,updated_at=excluded.last_scanned,is_available=1`, newUUID(), s.ID, lib.ID, lib.Name, lib.Type, lib.ItemCount, lib.ChildCount, scanned, lib.Reads, lib.LastReadOn, now); err != nil {
 					return err
 				}
 			}

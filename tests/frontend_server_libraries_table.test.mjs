@@ -8,13 +8,15 @@ import {loadFrontend} from './frontendLoader.mjs';
 async function load() {
   return loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {ServerLibrariesCard} from './src/components/servers/ServerLibrariesCard';
-export const render=(serviceType='plex')=>renderToString(React.createElement(ServerLibrariesCard,{serverId:2,serverSlug:'plex/plex++',serviceType,onSync(){},syncing:false,syncDisabled:false}));
+export const render=(serviceType='plex')=>renderToString(React.createElement(ServerLibrariesCard,{serverId:2,serverSlug:'plex/plex++',serviceType,syncDisabled:false}));
 export {setAccessToken} from './src/store/authStore';
 `, {mock: {
-    filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|hooks\/useAccountDisplay$/.test(s),
+    filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/AlertContext$|hooks\/useAccountDisplay$|hooks\/useScheduledTasks$/.test(s),
     module: s => s === 'swr' ? 'export default (key)=>{globalThis.librariesTable.key=key;return {data:globalThis.librariesTable.data,isLoading:false,mutate:async()=>{}};};'
       : s === '@tanstack/react-router' ? 'export const Link=p=>p.children;'
       : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true});"
+      : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
+      : /useScheduledTasks$/.test(s) ? 'export const useScheduledTasks=()=>({tasks:globalThis.librariesTable.tasks??[],refresh:async()=>{}});'
       : "export const useAccountDisplay=()=>({formatTimestamp:v=>'AT:'+v,formatRelative:v=>'AGO:'+v});",
   }});
 }
@@ -75,5 +77,25 @@ test('server libraries table', async t => {
   await t.test('an empty server asks for a sync', () => {
     globalThis.librariesTable = {data: page({items: []})};
     assert.match(m.render(), /No libraries yet\. Sync libraries/);
+  });
+
+  await t.test('a running sync shows its progress and holds the button', () => {
+    const progress = {library: 'Movies', phase: 'items', done: 40, total: 120, current: ''};
+    globalThis.librariesTable = {data: page(), tasks: [{server_id: 2, scope: 'libraries', state: 'running', progress}]};
+    const html = m.render();
+    assert.match(html, /40 of 120 items/);
+    assert.match(html, /Syncing…/);
+    assert.match(html, /<button[^>]*disabled=""[^>]*>.*?Syncing…/s);
+    globalThis.librariesTable = {data: page(), tasks: [{server_id: 3, scope: 'libraries', state: 'running', progress}]};
+    assert.doesNotMatch(m.render(), /Syncing…|of 120 items/, 'a sync on another server');
+  });
+
+  await t.test('a sync waiting behind another server says so', () => {
+    globalThis.librariesTable = {data: page(), tasks: [{server_id: 2, scope: 'libraries', state: 'scheduled', next_run_time: new Date(Date.now() - 1000).toISOString(), progress: null}]};
+    const html = m.render();
+    assert.match(html, /Waiting for another server(&#x27;|')s library sync to finish/);
+    assert.match(html, /Syncing…/);
+    globalThis.librariesTable = {data: page(), tasks: [{server_id: 2, scope: 'libraries', state: 'scheduled', next_run_time: new Date(Date.now() + 3600000).toISOString(), progress: null}]};
+    assert.doesNotMatch(m.render(), /Waiting|Syncing…/, 'the next scheduled run is an hour away');
   });
 });

@@ -9,7 +9,7 @@ const load = () => loadFrontend("export * from './src/lib/serverLibraries';expor
 const library = (extra = {}) => ({id: 5, external_id: '1', name: 'Movies', library_type: 'movie', item_count: 120, parent_count: null, child_count: null, last_scanned: '2026-11-01T00:00:00Z', catalogue_synced: true,
   plays: 7, watch_seconds: 3600, last_streamed_at: '2026-11-02T00:00:00Z',
   last_played: {title: 'Arrival', parent_title: null, media_type: 'movie', source: 'mum', poster_url: '/api/activity/history-images/3?s=a&e=1&g=b', link: {library_id: 5, media_id: 9, episode_id: null}}, ...extra});
-const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all', items: [library()], ...extra});
+const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all', items: [library()], episodes_and_tracks_supported: true, ...extra});
 
 test('server libraries adapter', async t => {
   const before = {fetch: globalThis.fetch, window: globalThis.window};
@@ -28,6 +28,7 @@ test('server libraries adapter', async t => {
     assert.equal(result.items[0].last_played.link.media_id, 9);
     assert.equal(result.items[0].watch_seconds, 3600);
     assert.equal(result.items[0].parent_count, null);
+    assert.equal(result.episodes_and_tracks_supported, true);
   });
 
   await t.test('accepts libraries without plays or a known type', async () => {
@@ -46,9 +47,24 @@ test('server libraries adapter', async t => {
     await assert.rejects(m.fetchServerLibraries(2, 'both'));
     assert.equal(called, false);
     for (const bad of [page({server_id: 3}), page({records: 'mum'}), page({items: [library(), library()]}), page({items: [library({plays: -1})]}),
-      page({items: [library({name: 7})]}), page({items: [library({child_count: -2})]}), page({items: [library({parent_count: '3'})]}), page({items: [library({last_played: {title: 'x', source: 'other', media_type: '', parent_title: null}})]})]) {
+      page({items: [library({name: 7})]}), page({items: [library({child_count: -2})]}), page({episodes_and_tracks_supported: undefined}), page({episodes_and_tracks_supported: 'yes'}), page({items: [library({parent_count: '3'})]}), page({items: [library({last_played: {title: 'x', source: 'other', media_type: '', parent_title: null}})]})]) {
       globalThis.fetch = async () => Response.json({data: bad});
       await assert.rejects(m.fetchServerLibraries(2, 'all'), /Invalid/);
     }
+  });
+
+  await t.test('starts a sync of every library, with or without episodes and tracks', async () => {
+    const sent = [];
+    globalThis.fetch = async req => { sent.push({url: new URL(req.url).pathname, method: req.method, body: await req.json()}); return Response.json({data: {server_id: 2, include_episodes_and_tracks: true}}, {status: 202}); };
+    await m.startLibrariesRefresh(2, true);
+    globalThis.fetch = async req => { sent.push({url: new URL(req.url).pathname, method: req.method, body: await req.json()}); return Response.json({data: {server_id: 2, include_episodes_and_tracks: false}}, {status: 202}); };
+    await m.startLibrariesRefresh(2, false);
+    assert.deepEqual(sent, [
+      {url: '/api/servers/2/refresh-libraries', method: 'POST', body: {include_episodes_and_tracks: true}},
+      {url: '/api/servers/2/refresh-libraries', method: 'POST', body: {include_episodes_and_tracks: false}},
+    ]);
+    globalThis.fetch = async () => Response.json({data: {server_id: 3, include_episodes_and_tracks: true}}, {status: 202});
+    await assert.rejects(m.startLibrariesRefresh(2, true), /could not be confirmed/);
+    await assert.rejects(m.startLibrariesRefresh(0, true));
   });
 });

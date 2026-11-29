@@ -195,7 +195,9 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"server_id": server, "server_name": name, "service_type": kind, "live": live, "records": records, "items": items})
+	// Whether a sync of the whole server can also read TV episodes or music tracks.
+	children := childCatalogueSupported(kind, episodeChildren) || childCatalogueSupported(kind, trackChildren)
+	respond(w, 200, map[string]any{"server_id": server, "server_name": name, "service_type": kind, "live": live, "records": records, "items": items, "episodes_and_tracks_supported": children})
 }
 
 // readServerLibraryActivity reads rows of library, plays, seconds, newest

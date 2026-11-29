@@ -288,6 +288,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/servers/{server}/test-connection", a.testSavedServer)
 	handle("POST /api/servers/{server}/sync", a.syncServerEndpoint)
 	handle("POST /api/servers/{server}/sync-libraries", a.syncServerEndpoint)
+	handle("POST /api/servers/{server}/refresh-libraries", a.startLibrariesRefresh)
 	handle("POST /api/servers/{server}/sync-users", a.syncServerEndpoint)
 	handle("GET /api/servers/{server}/play-history", a.playHistoryStatus)
 	handle("GET /api/servers/{server}/accounts", a.serverAccounts)

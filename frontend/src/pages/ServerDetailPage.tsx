@@ -560,7 +560,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
         ) : null}
 
         {section === 'libraries' && numericServerId !== undefined ? (
-          <ServerLibrariesCard serverId={numericServerId} serverSlug={serverId} serviceType={serviceType.toLowerCase()} onSync={() => void handleSync('libraries')} syncing={syncingLibraries} syncDisabled={syncUnavailable} />
+          <ServerLibrariesCard serverId={numericServerId} serverSlug={serverId} serviceType={serviceType.toLowerCase()} syncDisabled={syncUnavailable} />
         ) : null}
     </div>
   );

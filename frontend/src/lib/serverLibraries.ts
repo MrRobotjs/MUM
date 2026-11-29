@@ -15,6 +15,8 @@ export type ServerLibrary = Readonly<{
 }>;
 export type ServerLibrariesPage = Readonly<{
   server_id: number; server_name: string; service_type: string; live: boolean; records: TimelineRecords; items: readonly ServerLibrary[];
+  /** Whether syncing the whole server can also read TV episodes or music tracks. */
+  episodes_and_tracks_supported: boolean;
 }>;
 
 const text = (v: unknown): v is string => typeof v === 'string';
@@ -36,10 +38,19 @@ function library(value: unknown, seen: Set<number>): ServerLibrary {
 export async function fetchServerLibraries(server: number, records: TimelineRecords): Promise<ServerLibrariesPage> {
   if (!Number.isSafeInteger(server) || server < 1 || !['all', 'mum', 'server'].includes(records)) throw new Error('Invalid server libraries request');
   const { data } = await requestJson<{ data?: Record<string, unknown> }>(`/api/servers/${server}/library-activity?${new URLSearchParams({ records })}`);
-  if (!data || data.server_id !== server || data.records !== records || !text(data.server_name) || !text(data.service_type) || typeof data.live !== 'boolean' || !Array.isArray(data.items)) {
+  if (!data || data.server_id !== server || data.records !== records || !text(data.server_name) || !text(data.service_type) || typeof data.live !== 'boolean' || typeof data.episodes_and_tracks_supported !== 'boolean' || !Array.isArray(data.items)) {
     throw new Error('Invalid server libraries page');
   }
   const seen = new Set<number>();
-  return Object.freeze({ server_id: server, server_name: data.server_name, service_type: data.service_type, live: data.live, records,
+  return Object.freeze({ server_id: server, server_name: data.server_name, service_type: data.service_type, live: data.live, records, episodes_and_tracks_supported: data.episodes_and_tracks_supported,
     items: Object.freeze(data.items.map(item => library(item, seen))) });
+}
+
+// Starts the server's libraries sync now: the library list, then every
+// library's items and, when asked, TV episodes and music tracks. It runs in the
+// background like a scheduled refresh, with its progress in the Activity menu.
+export async function startLibrariesRefresh(server: number, includeEpisodesAndTracks: boolean): Promise<void> {
+  if (!Number.isSafeInteger(server) || server < 1) throw new Error('Invalid server');
+  const { data } = await requestJson<{ data?: Record<string, unknown> }>(`/api/servers/${server}/refresh-libraries`, { method: 'POST', body: JSON.stringify({ include_episodes_and_tracks: includeEpisodesAndTracks }) });
+  if (!data || data.server_id !== server || data.include_episodes_and_tracks !== includeEpisodesAndTracks) throw new Error('The sync could not be confirmed. Check Scheduled Tasks before starting another.');
 }

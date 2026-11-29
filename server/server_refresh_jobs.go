@@ -21,11 +21,11 @@ type serverRefreshClaim struct {
 // prepareServerRefreshJobs schedules startup work without requiring a user
 // session. Interrupted jobs wait until their next normal interval.
 func prepareServerRefreshJobs(ctx context.Context, tx *sql.Tx) error {
-	_, err := tx.ExecContext(ctx, `UPDATE server_refresh_schedules SET run_state='interrupted',last_code='INTERRUPTED',claim_token=NULL,runner_id=NULL,lease_until=NULL,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),next_run_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||interval_seconds||' seconds'),revision=revision+1 WHERE run_state='running'`)
+	_, err := tx.ExecContext(ctx, `UPDATE server_refresh_schedules SET run_state='interrupted',last_code='INTERRUPTED',claim_token=NULL,runner_id=NULL,lease_until=NULL,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),next_run_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||interval_seconds||' seconds'),requested_episodes_and_tracks=NULL,revision=revision+1 WHERE run_state='running'`)
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE server_refresh_schedules SET next_run_at=CASE WHEN refresh_on_startup=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') WHEN next_run_at IS NULL OR julianday(next_run_at)<=julianday('now') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||interval_seconds||' seconds') ELSE next_run_at END,revision=revision+1 WHERE run_state<>'interrupted'`)
+	_, err = tx.ExecContext(ctx, `UPDATE server_refresh_schedules SET next_run_at=CASE WHEN refresh_on_startup=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') WHEN next_run_at IS NULL OR julianday(next_run_at)<=julianday('now') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||interval_seconds||' seconds') ELSE next_run_at END,requested_episodes_and_tracks=NULL,revision=revision+1 WHERE run_state<>'interrupted'`)
 	return err
 }
 
@@ -41,7 +41,7 @@ func (a *App) claimServerRefreshJobScope(ctx context.Context, scope string) (*se
 		}
 		var c serverRefreshClaim
 		var interval int
-		err := tx.QueryRowContext(ctx, `SELECT q.server_id,q.scope,q.revision,s.config_revision,pref.revision,pref.include_episodes_and_tracks,u.uuid,q.interval_seconds FROM server_refresh_schedules q JOIN media_servers s ON s.id=q.server_id JOIN provider_settings p ON p.provider_id=s.service_type JOIN server_refresh_settings pref ON pref.server_id=s.id JOIN user_accounts u ON u.kind='owner' WHERE (?='' OR q.scope=?) AND q.run_state<>'running' AND q.next_run_at IS NOT NULL AND julianday(q.next_run_at)<=julianday('now') AND s.is_active=1 AND p.enabled=1 AND u.is_active=1 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now')) ORDER BY q.next_run_at,q.server_id,q.scope LIMIT 1`, scope, scope).Scan(&c.Server, &c.Scope, &c.Revision, &c.ConfigRevision, &c.SettingsRevision, &c.IncludeEpisodesAndTracks, &c.Actor, &interval)
+		err := tx.QueryRowContext(ctx, `SELECT q.server_id,q.scope,q.revision,s.config_revision,pref.revision,coalesce(q.requested_episodes_and_tracks,pref.include_episodes_and_tracks),u.uuid,q.interval_seconds FROM server_refresh_schedules q JOIN media_servers s ON s.id=q.server_id JOIN provider_settings p ON p.provider_id=s.service_type JOIN server_refresh_settings pref ON pref.server_id=s.id JOIN user_accounts u ON u.kind='owner' WHERE (?='' OR q.scope=?) AND q.run_state<>'running' AND q.next_run_at IS NOT NULL AND julianday(q.next_run_at)<=julianday('now') AND s.is_active=1 AND p.enabled=1 AND u.is_active=1 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now')) ORDER BY q.next_run_at,q.server_id,q.scope LIMIT 1`, scope, scope).Scan(&c.Server, &c.Scope, &c.Revision, &c.ConfigRevision, &c.SettingsRevision, &c.IncludeEpisodesAndTracks, &c.Actor, &interval)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -50,7 +50,7 @@ func (a *App) claimServerRefreshJobScope(ctx context.Context, scope string) (*se
 		}
 		c.Token = newUUID()
 		now := time.Now()
-		result, err := tx.ExecContext(ctx, `UPDATE server_refresh_schedules SET run_state='running',claim_token=?,runner_id=?,lease_until=?,started_at=?,next_run_at=?,attempts=attempts+1,revision=revision+1 WHERE server_id=? AND scope=? AND revision=?`, c.Token, a.scheduler.runner, utcTimestamp(now.Add(2*time.Hour+time.Minute)), utcTimestamp(now), utcTimestamp(now.Add(time.Duration(interval)*time.Second)), c.Server, c.Scope, c.Revision)
+		result, err := tx.ExecContext(ctx, `UPDATE server_refresh_schedules SET run_state='running',claim_token=?,runner_id=?,lease_until=?,started_at=?,next_run_at=?,requested_episodes_and_tracks=NULL,attempts=attempts+1,revision=revision+1 WHERE server_id=? AND scope=? AND revision=?`, c.Token, a.scheduler.runner, utcTimestamp(now.Add(2*time.Hour+time.Minute)), utcTimestamp(now), utcTimestamp(now.Add(time.Duration(interval)*time.Second)), c.Server, c.Scope, c.Revision)
 		if err != nil {
 			return err
 		}

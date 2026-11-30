@@ -37,4 +37,6 @@ test('refresh progress is read for running tasks and its wording follows the pha
  const shows=api.refreshProgressText('libraries',{library:'TV',phase:'episodes',done:11,total:80,current:'Breaking Bad'});
  assert.equal(shows.line,'TV — episodes: Breaking Bad');assert.equal(shows.detail,'12 of 80 shows');
  assert.equal(api.refreshProgressText('users',{library:'',phase:'list',done:0,total:0,current:''}).line,'Reading the users list');
+ const books=api.refreshProgressText('libraries',{library:'Comics',phase:'books',done:2,total:16,current:'Cable'});
+ assert.equal(books.line,'Comics — books: Cable');assert.equal(books.detail,'3 of 16 series');
 });

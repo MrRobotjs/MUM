@@ -327,12 +327,12 @@ func TestLibraryCatalogueRejectsIncompleteOrStaleSnapshots(t *testing.T) {
 	if title != "Movie 0000" {
 		t.Fatal(title)
 	}
-	// A provider without a catalogue adapter and a non-administrator are refused.
-	activityExec(t, f.s, "INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES('Kavita fixture','kavita','http://127.0.0.1:9','key')")
-	activityExec(t, f.s, "INSERT INTO media_libraries(internal_id,server_id,external_id,name) VALUES('k-lib',(SELECT id FROM media_servers WHERE service_type='kavita'),'1','Books')")
-	var kavita int64
-	f.s.reader.QueryRow("SELECT id FROM media_libraries WHERE internal_id='k-lib'").Scan(&kavita)
-	if w := apiRequest(f.a, "POST", fmt.Sprintf("/api/libraries/%d/sync", kavita), f.token, nil, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "CATALOGUE_UNSUPPORTED") {
+	// A library its server can't list items for, and a non-administrator, are refused.
+	activityExec(t, f.s, "INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES('Tofa fixture','tofa','http://127.0.0.1:9','key')")
+	activityExec(t, f.s, "INSERT INTO media_libraries(internal_id,server_id,external_id,name,library_type) VALUES('t-lib',(SELECT id FROM media_servers WHERE service_type='tofa'),'1','Photos','photo')")
+	var unsupported int64
+	f.s.reader.QueryRow("SELECT id FROM media_libraries WHERE internal_id='t-lib'").Scan(&unsupported)
+	if w := apiRequest(f.a, "POST", fmt.Sprintf("/api/libraries/%d/sync", unsupported), f.token, nil, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "CATALOGUE_UNSUPPORTED") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	owner, _ := f.s.Authenticate(t.Context(), f.token)
@@ -411,7 +411,8 @@ func TestProviderMetadataAdvertisesCompiledProvidersAndCatalogueOnlyWhereImpleme
 		for _, c := range p.Capabilities {
 			advertised = advertised || c == "libraries.items.sync"
 		}
-		if advertised != (p.ID == "jellyfin" || p.ID == "emby" || p.ID == "plex" || p.ID == "tofa") {
+		// Every compiled service now lists its libraries' items.
+		if !advertised {
 			t.Fatal(p.ID, "catalogue capability", advertised)
 		}
 	}

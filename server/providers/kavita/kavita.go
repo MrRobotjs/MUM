@@ -206,12 +206,13 @@ func (s *Server) seriesCount(ctx context.Context, library string) (int64, error)
 	return total, nil
 }
 
-// scanTime reads a library's last scan time. Kavita writes it without a time
-// zone, in UTC; a scan that never happened is year 1.
+// scanTime reads a Kavita time: a library's last scan, or when a series or
+// chapter was added or released. Kavita writes them without a time zone, in
+// UTC, and writes year 1 for one it doesn't have.
 func scanTime(value string) *time.Time {
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
 		if t, err := time.Parse(layout, value); err == nil {
-			if t.Year() < 2000 {
+			if t.Year() <= 1 {
 				return nil
 			}
 			t = t.UTC()

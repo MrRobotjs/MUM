@@ -164,7 +164,11 @@ func TestServerLibrariesSayWhatEachCanSync(t *testing.T) {
 		"plex music":    {"plex", "artist", "tracks", true},
 		"jellyfin tv":   {"jellyfin", "tvshows", "episodes", true},
 		"plex movies":   {"plex", "movie", "", false},
-		"kavita comics": {"kavita", "comic", "", false},
+		"kavita comics": {"kavita", "comic", "books", true},
+		"komga comics":  {"komga", "comic", "books", true},
+		"podcasts":      {"audiobookshelf", "podcast", "episodes", true},
+		"audiobooks":    {"audiobookshelf", "book", "", false},
+		"romm platform": {"romm", "rom", "", false},
 	}
 	for name, c := range cases {
 		got, ok := libraryChildCatalogue(c.provider, c.kind)

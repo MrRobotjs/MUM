@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
-	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -19,27 +19,50 @@ import (
 // writer and committed in one transaction against the parent's child revision
 // (the episode_revision column) and the server configuration it started from.
 
-// childCatalogue is one kind of child list: which parent item type has it,
+// childCatalogue is one kind of child list: which parent item types have it,
 // its plural noun (also its route segment and list key) and the refusal for
 // any other parent.
 type childCatalogue struct {
-	Parent, Noun, Code, Message string
+	Parents             []string
+	Noun, Code, Message string
 }
 
 var (
-	episodeChildren = childCatalogue{Parent: "show", Noun: "episodes", Code: "NOT_A_SERIES", Message: "Episodes exist only for series"}
-	trackChildren   = childCatalogue{Parent: "album", Noun: "tracks", Code: "NOT_AN_ALBUM", Message: "Tracks exist only for albums"}
+	// TV shows and podcasts have episodes, albums tracks, and comic or book
+	// series their books (issues, volumes or chapters).
+	episodeChildren = childCatalogue{Parents: []string{"show", "podcast"}, Noun: "episodes", Code: "NOT_A_SERIES", Message: "Episodes exist only for shows and podcasts"}
+	trackChildren   = childCatalogue{Parents: []string{"album"}, Noun: "tracks", Code: "NOT_AN_ALBUM", Message: "Tracks exist only for albums"}
+	bookChildren    = childCatalogue{Parents: []string{"series"}, Noun: "books", Code: "NOT_A_BOOK_SERIES", Message: "Books exist only for comic and book series"}
+	childCatalogues = []childCatalogue{episodeChildren, trackChildren, bookChildren}
 )
+
+// hasParent reports whether items of this type have this child list.
+func (c childCatalogue) hasParent(itemType string) bool { return slices.Contains(c.Parents, itemType) }
+
+// anyChildCatalogue reports whether a service reads any child list.
+func anyChildCatalogue(provider string) bool {
+	return slices.ContainsFunc(childCatalogues, func(c childCatalogue) bool { return childCatalogueSupported(provider, c) })
+}
 
 // childrenOf returns the child list a parent item type has.
 func childrenOf(itemType string) (childCatalogue, bool) {
-	switch itemType {
-	case episodeChildren.Parent:
-		return episodeChildren, true
-	case trackChildren.Parent:
-		return trackChildren, true
+	for _, c := range childCatalogues {
+		if c.hasParent(itemType) {
+			return c, true
+		}
 	}
 	return childCatalogue{}, false
+}
+
+// childParentTypes lists every item type that has a child list, for queries.
+func childParentTypes() []any {
+	types := []any{}
+	for _, c := range childCatalogues {
+		for _, parent := range c.Parents {
+			types = append(types, parent)
+		}
+	}
+	return types
 }
 
 // childCatalogueSupported reports whether a service's module reads this
@@ -51,6 +74,9 @@ func childCatalogueSupported(provider string, c childCatalogue) bool {
 		return ok
 	case "tracks":
 		_, ok := moduleRules(provider).(trackReader)
+		return ok
+	case "books":
+		_, ok := moduleRules(provider).(bookReader)
 		return ok
 	}
 	return false
@@ -67,6 +93,10 @@ func (p *serverConnection) catalogueChildren(ctx context.Context, c childCatalog
 		if m, ok := p.module().(trackReader); ok {
 			return m.CatalogueTracks(ctx, parent)
 		}
+	case "books":
+		if m, ok := p.module().(bookReader); ok {
+			return m.CatalogueBooks(ctx, parent)
+		}
 	}
 	return nil, errCatalogueUnsupported
 }
@@ -74,7 +104,7 @@ func (p *serverConnection) catalogueChildren(ctx context.Context, c childCatalog
 type catalogueShow struct {
 	ID, Revision int64
 	External     string
-	// Kind is the parent's item type ("show" or "album").
+	// Kind is the parent's item type ("show", "podcast", "album" or "series").
 	Kind  string
 	Title string
 }
@@ -85,7 +115,7 @@ func loadCatalogueParent(ctx context.Context, tx *sql.Tx, c childCatalogue, libr
 	if errors.Is(err, sql.ErrNoRows) {
 		return s, ErrNotFound
 	}
-	if err == nil && s.Kind != c.Parent {
+	if err == nil && !c.hasParent(s.Kind) {
 		return s, errWrongParent
 	}
 	return s, err
@@ -95,7 +125,7 @@ var errWrongParent = errors.New("item does not have this kind of child")
 
 func childDomainError(w http.ResponseWriter, c childCatalogue, err error) {
 	if errors.Is(err, errCatalogueUnsupported) {
-		fail(w, 409, "CATALOGUE_UNSUPPORTED", fmt.Sprintf("%s%s catalogues are available for Jellyfin, Emby and Plex", strings.ToUpper(c.Noun[:1]), c.Noun[1:len(c.Noun)-1]))
+		fail(w, 409, "CATALOGUE_UNSUPPORTED", fmt.Sprintf("This server's %s can't be synced", c.Noun))
 		return
 	}
 	if errors.Is(err, errWrongParent) {

@@ -2,6 +2,7 @@ import { ServerUsersCard } from '../components/servers/ServerUsersCard';
 import { useServerRoutes } from '../lib/serverRoutes';
 import { ServerLibrariesCard } from '../components/servers/ServerLibrariesCard';
 import { SyncLibrariesDialog, useLibrariesSync } from '../components/servers/SyncLibrariesDialog';
+import { serverLayout } from '../lib/serverLibraryLayout';
 import { RefreshProgress } from '../components/settings/RefreshProgress';
 import { fetchServerLibraries } from '../lib/serverLibraries';
 import useSWR from 'swr';
@@ -572,7 +573,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
         ) : null}
 
         <SyncLibrariesDialog open={chooseLibrariesSync} onOpenChange={setChooseLibrariesSync} serverName={librariesPage?.server_name ?? server.server_nickname ?? 'this server'}
-          episodesAndTracksSupported={librariesPage?.episodes_and_tracks_supported ?? false} onStart={include=>void librariesSync.start(include)} />
+          episodesAndTracksSupported={librariesPage?.episodes_and_tracks_supported ?? false} childrenLabel={serverLayout(serviceType).children} onStart={include=>void librariesSync.start(include)} />
 
         {section === 'libraries' && numericServerId !== undefined ? (
           <ServerLibrariesCard serverId={numericServerId} serverSlug={serverId} serviceType={serviceType.toLowerCase()} syncDisabled={syncUnavailable} />

@@ -302,7 +302,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/libraries/{library}/media-info", a.libraryMediaInfo)
 	handle("GET /api/libraries/{library}/media/{item}", a.libraryCatalogueItem)
 	// A series' episodes and an album's tracks share one child catalogue.
-	for _, c := range []childCatalogue{episodeChildren, trackChildren} {
+	for _, c := range childCatalogues {
 		handle("GET /api/libraries/{library}/media/{item}/"+c.Noun, func(w http.ResponseWriter, r *http.Request) { a.listChildCatalogue(w, r, c) })
 		handle("POST /api/libraries/{library}/media/{item}/"+c.Noun+"/sync", func(w http.ResponseWriter, r *http.Request) { a.syncChildCatalogue(w, r, c) })
 		handle("POST /api/libraries/{library}/media/{item}/"+c.Noun+"/purge", func(w http.ResponseWriter, r *http.Request) { a.purgeChildCatalogue(w, r, c) })

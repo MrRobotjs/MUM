@@ -83,8 +83,8 @@ export function purgeLibraryCatalogue(libraryId: number, revision: number): Prom
 export type EpisodeSyncReceipt = CatalogueSyncReceipt & { itemId: number };
 export type EpisodePurgeReceipt = CataloguePurgeReceipt & { itemId: number };
 
-/** A series' episodes or an album's tracks. */
-export type ChildCatalogue = 'episodes' | 'tracks';
+/** A show's or podcast's episodes, an album's tracks, or a comic or book series' books. */
+export type ChildCatalogue = 'episodes' | 'tracks' | 'books';
 
 export function syncEpisodeCatalogue(libraryId: number, itemId: number, revision: number): Promise<CatalogueOutcome<EpisodeSyncReceipt>> {
   return syncChildCatalogue('episodes', libraryId, itemId, revision);

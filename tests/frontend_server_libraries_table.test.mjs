@@ -73,7 +73,7 @@ test('server libraries table', async t => {
     const kavita = page({service_type: 'kavita', live: false, items: [library(1, 'Books', {...noSync, library_type: 'book', item_count: 88, server_scanned_at: '2026-11-29T00:00:45Z', reads: 11, last_read_on: '2025-08-08'})]});
     globalThis.librariesTable = {data: kavita};
     let html = m.render('kavita');
-    assert.deepEqual(headers(html), ['', 'Library', 'Type', 'Series', 'Reads', 'Last Read', 'Last Scanned'], 'no sync column where no library can sync alone');
+    assert.deepEqual(headers(html), ['', 'Library', 'Type', 'Series', 'Books', 'Reads', 'Last Read', 'Last Scanned'], 'no sync column where no library can sync alone');
     assert.match(html, /AT:2025-08-08/, 'the last read day is shown as a date');
     assert.match(html, /AGO:2026-11-29T00:00:45Z/);
     assert.match(html, /1 library • 88 series on Plex\+\+/);

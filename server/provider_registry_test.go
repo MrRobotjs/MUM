@@ -12,14 +12,13 @@ import (
 // moved service's derived list must equal the hand-written list it had before
 // it became a module, so the move changes nothing users can see.
 func TestModuleCapabilitiesMatchPreviousLists(t *testing.T) {
-	recovering := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.libraries.update", "users.provision", "invitations.redeem", "labels.downloads.sync"}
-	// Jellyfin and Emby also sync library catalogues (still read by the core).
+	// Every service with library access editing also syncs library items.
 	catalogued := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.libraries.update", "libraries.items.sync", "users.provision", "invitations.redeem", "labels.downloads.sync"}
 	// Plex provisions by sharing and keeps its sharing features in the core.
 	plexList := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.libraries.update", "libraries.items.sync", "users.provision", "invitations.redeem", "labels.downloads.sync", "integrations.overseerr"}
 	// RomM cannot edit library access: its grants cover every platform.
-	romm := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.provision", "invitations.redeem", "labels.downloads.sync"}
-	for id, want := range map[string][]string{"komga": recovering, "audiobookshelf": recovering, "kavita": recovering, "romm": romm, "jellyfin": catalogued, "emby": catalogued, "plex": plexList, "tofa": {"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "libraries.items.sync", "users.provision", "invitations.redeem"}} {
+	romm := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "libraries.items.sync", "users.provision", "invitations.redeem", "labels.downloads.sync"}
+	for id, want := range map[string][]string{"komga": catalogued, "audiobookshelf": catalogued, "kavita": catalogued, "romm": romm, "jellyfin": catalogued, "emby": catalogued, "plex": plexList, "tofa": {"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "libraries.items.sync", "users.provision", "invitations.redeem"}} {
 		m, ok := findMediaModule(id)
 		if !ok {
 			t.Fatalf("%s module not registered", id)

@@ -45,8 +45,8 @@ func (a *App) startLibrariesRefresh(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "LIBRARIES_UNSUPPORTED", "This server has no libraries to sync")
 		return
 	}
-	if *input.Include && !childCatalogueSupported(s.Type, episodeChildren) && !childCatalogueSupported(s.Type, trackChildren) {
-		fail(w, 400, "CHILDREN_UNSUPPORTED", "This server has no TV episodes or music tracks to sync")
+	if *input.Include && !anyChildCatalogue(s.Type) {
+		fail(w, 400, "CHILDREN_UNSUPPORTED", "This server has no episodes, tracks or books to sync")
 		return
 	}
 	if !s.EffectiveActive {

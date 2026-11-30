@@ -7,7 +7,8 @@ import {loadFrontend} from './frontendLoader.mjs';
 async function load() {
   return loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {LibraryOverview} from './src/components/library/LibraryOverview';
-export const render=library=>renderToString(React.createElement(LibraryOverview,{serverId:2,serverSlug:'plex/plex++',serviceLabel:'Plex',library}));
+export const render=(library,serviceType='plex')=>renderToString(React.createElement(LibraryOverview,{serverId:2,serverSlug:'plex/plex++',serviceType,serviceLabel:'Plex',library}));
+export {tileLabel,serverLayout} from './src/lib/serverLibraryLayout';
 export {setAccessToken} from './src/store/authStore';
 `, {mock: {
     filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|hooks\/useAccountDisplay$/.test(s),
@@ -60,5 +61,29 @@ test('library overview', async t => {
     assert.match(html, /Not synced yet/);
     assert.match(html, /Last streamed<\/p><p[^>]*>Never</);
     assert.doesNotMatch(html, /aria-label="Scroll/, 'no buttons without posters');
+  });
+
+  await t.test('book, comic and game servers show what they have', () => {
+    const books = {library_type: 'comic', parent_count: null, child_count: null, plays: 0, watch_seconds: null, last_streamed_at: null, last_played: null};
+    globalThis.overview = {'library-overview-figures': {items: [row({...books, item_count: 16, reads: 11, last_read_on: '2025-08-08', server_scanned_at: '2026-11-29T00:00:45Z'})]},
+      'library-overview-most-played': [{item_id: 9, title: 'Never shown', streams: 1, poster_url: null}], 'library-overview-recent': []};
+    let html = m.render({...library, library_type: 'comic'}, 'kavita').replace(/<!-- -->/g, '');
+    assert.match(html, /Series<\/p><p[^>]*>16</);
+    assert.match(html, /Reads<\/p><p[^>]*>11</);
+    assert.match(html, /Last read<\/p><p[^>]*>AT:2025-08-08</);
+    assert.match(html, /Last scanned:<\/span><span[^>]*>AT:2026-11-29T00:00:45Z</, 'the scan the server reports');
+    assert.doesNotMatch(html, /Plays<\/p>|Watch time|Most played|Never shown/, 'no streaming figures where MUM records no plays');
+    globalThis.overview['library-overview-figures'] = {items: [row({...books, item_count: 12, child_count: 599})]};
+    html = m.render({...library, library_type: 'comic'}, 'komga').replace(/<!-- -->/g, '');
+    assert.match(html, /Books<\/p><p[^>]*>599</);
+    assert.doesNotMatch(html, /Episodes|Tracks/);
+    globalThis.overview['library-overview-figures'] = {items: [row({...books, library_type: 'book', item_count: 1, plays: 3, last_streamed_at: '2026-11-01T00:00:00Z'})]};
+    html = m.render({...library, library_type: 'book'}, 'audiobookshelf').replace(/<!-- -->/g, '');
+    assert.match(html, /Plays<\/p><p[^>]*>3</);
+    assert.match(html, /Last listened<\/p>/);
+    assert.doesNotMatch(html, /Watch time|Most played/);
+    assert.equal(m.tileLabel(m.serverLayout('romm'), 'items'), 'ROMs');
+    assert.equal(m.serverLayout('plex').recorded, true);
+    assert.notEqual(m.serverLayout('kavita').recorded, true);
   });
 });

@@ -49,10 +49,14 @@ func libraryChildCatalogue(provider, libraryKind string) (childCatalogue, bool) 
 	kind := strings.ToLower(libraryKind)
 	var c childCatalogue
 	switch {
-	case strings.Contains(kind, "show") || strings.Contains(kind, "tv") || strings.Contains(kind, "series"):
+	case strings.Contains(kind, "show") || strings.Contains(kind, "tv") || strings.Contains(kind, "series") || kind == "podcast":
 		c = episodeChildren
 	case kind == "artist" || strings.Contains(kind, "music"):
 		c = trackChildren
+	case slices.Contains([]string{"comic", "manga", "book", "light_novel", "image", "mixed"}, kind):
+		// Book libraries' series hold books where the server reads them; an
+		// audiobook library's "book" type has none, so its server reads none.
+		c = bookChildren
 	default:
 		return childCatalogue{}, false
 	}

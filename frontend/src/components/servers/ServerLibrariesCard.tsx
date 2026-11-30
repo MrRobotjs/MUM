@@ -23,26 +23,12 @@ import type { TimelineRecords } from '../../lib/identityTimeline';
 import { TabHeading } from '../users/AccountSettings';
 import { applyUpdater, createAppColumnHelper, useAppTable, useRememberedColumns } from '../table/DataTable';
 import { LastPlayed } from './LastPlayed';
+import { columnLabel, serverLayout, type Column } from '../../lib/serverLibraryLayout';
 
 // A server's Libraries page: each library with its activity on this server
 // only, for the chosen records. A server has few libraries, so
 // the whole list is read at once and sorted in the browser.
 
-type Column = 'library' | 'type' | 'items' | 'parents' | 'children' | 'reads' | 'lastRead' | 'scanned' | 'lastStreamed' | 'lastPlayed' | 'plays' | 'watch';
-const columnLabels: Record<Column, string> = { library: 'Library', type: 'Type', items: 'Items', parents: 'Seasons / Albums', children: 'Episodes / Tracks', reads: 'Reads', lastRead: 'Last Read', scanned: 'Last Scanned', lastStreamed: 'Last Streamed',
-  lastPlayed: 'Last Played', plays: 'Plays', watch: 'Watch Time' };
-// Each kind of server shows only what it has: streaming servers their plays
-// and watch time, book and comic servers their series, game servers their
-// platforms and ROMs.
-type Layout = Readonly<{ columns: readonly Column[]; labels?: Partial<Record<Column, string>>; library: [string, string]; item: [string, string] }>;
-const streamingLayout: Layout = { columns: ['library', 'type', 'items', 'parents', 'children', 'lastStreamed', 'lastPlayed', 'plays', 'watch'], library: ['library', 'libraries'], item: ['item', 'items'] };
-const layouts: Record<string, Layout> = {
-  kavita: { columns: ['library', 'type', 'items', 'reads', 'lastRead', 'scanned'], labels: { items: 'Series' }, library: ['library', 'libraries'], item: ['series', 'series'] },
-  komga: { columns: ['library', 'items', 'children'], labels: { items: 'Series', children: 'Books' }, library: ['library', 'libraries'], item: ['series', 'series'] },
-  audiobookshelf: { columns: ['library', 'type', 'items', 'scanned', 'lastStreamed', 'lastPlayed', 'plays'], labels: { lastStreamed: 'Last Listened' }, library: ['library', 'libraries'], item: ['item', 'items'] },
-  romm: { columns: ['library', 'items'], labels: { library: 'Platform', items: 'ROMs' }, library: ['platform', 'platforms'], item: ['ROM', 'ROMs'] },
-};
-const serverLayout = (serviceType: string) => layouts[serviceType] ?? streamingLayout;
 const recordsLabels: Record<TimelineRecords, string> = { all: 'All plays', mum: 'Recorded by MUM', server: 'From server history' };
 // Sorted by its value; a missing value comes last both ways, as on the Users page.
 const columnSort: Record<Column, { value: (library: ServerLibrary) => string | number | undefined; text?: boolean; descFirst?: boolean }> = {
@@ -159,7 +145,7 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
       meta: { headClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)]',
         cellClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)] group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]' },
       cell: ({ row }) => syncButton(row.original) });
-    const label = (id: Column) => layout.labels?.[id] ?? columnLabels[id];
+    const label = (id: Column) => columnLabel(layout, id);
     return [icon, ...layout.columns.filter(id => mumColumns || id !== 'watch').map(id => columnHelper.accessor(columnSort[id].value, {
       id, header: label(id), cell: info => cell(id, info.row.original), enableHiding: id !== 'library',
       sortFn: columnSort[id].text ? sortFn_text : sortFn_basic, sortUndefined: 'last', sortDescFirst: columnSort[id].descFirst ?? false,
@@ -230,8 +216,8 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
           : <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{search.trim() ? 'No libraries match this search.' : 'No libraries yet. Sync libraries to fetch them from this server.'}</div>}
       </CardContent>
       <SyncLibrariesDialog open={chooseSync} onOpenChange={setChooseSync} serverName={data?.server_name ?? 'this server'}
-        episodesAndTracksSupported={data?.episodes_and_tracks_supported ?? false} onStart={include => void start(include)} />
-      <SyncLibraryDialog library={chooseLibrary?.name ?? null} childItems={chooseLibrary?.sync_children ?? 'episodes'}
+        episodesAndTracksSupported={data?.episodes_and_tracks_supported ?? false} childrenLabel={layout.children} onStart={include => void start(include)} />
+      <SyncLibraryDialog library={chooseLibrary?.name ?? null} childItems={chooseLibrary?.sync_children ?? 'episodes'} libraryType={chooseLibrary?.library_type}
         onOpenChange={open => { if (!open) setChooseLibrary(null); }} onStart={include => { if (chooseLibrary) void startLibrary(chooseLibrary, include); }} />
     </Card>
   );

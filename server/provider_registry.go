@@ -161,6 +161,10 @@ type (
 		Bandwidth(ctx context.Context, timespan string, since time.Time) (provider.BandwidthStatistics, error)
 		Resources(ctx context.Context) ([]provider.ResourceSample, error)
 	}
+	// bookReader reads a comic or book series' books.
+	bookReader interface {
+		CatalogueBooks(ctx context.Context, series string) ([]provider.CatalogueItem, error)
+	}
 	// trackReader reads an album's tracks, with any music videos of them.
 	trackReader interface {
 		CatalogueTracks(ctx context.Context, album string) ([]provider.CatalogueItem, error)

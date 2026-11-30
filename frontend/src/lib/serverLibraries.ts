@@ -17,11 +17,11 @@ export type ServerLibrary = Readonly<{
   parent_count: number | null; child_count: number | null;
   plays: number; watch_seconds: number | null; last_streamed_at: string | null; last_played: ServerAccountPlay | null;
   /** Whether the library can be synced on its own, and the episodes or tracks that sync can also read. */
-  sync_supported: boolean; sync_children: 'episodes' | 'tracks' | null;
+  sync_supported: boolean; sync_children: 'episodes' | 'tracks' | 'books' | null;
 }>;
 export type ServerLibrariesPage = Readonly<{
   server_id: number; server_name: string; service_type: string; live: boolean; records: TimelineRecords; items: readonly ServerLibrary[];
-  /** Whether syncing the whole server can also read TV episodes or music tracks. */
+  /** Whether syncing the whole server can also read episodes, tracks or books. */
   episodes_and_tracks_supported: boolean;
 }>;
 
@@ -33,13 +33,13 @@ function library(value: unknown, seen: Set<number>): ServerLibrary {
   const v = value as Record<string, unknown>;
   if (!v || !count(v.id) || seen.has(v.id) || !text(v.external_id) || !text(v.name) || !optional(v.library_type) || !(v.item_count === null || count(v.item_count)) || !(v.parent_count === null || count(v.parent_count)) || !(v.child_count === null || count(v.child_count)) || !optional(v.last_scanned) || !optional(v.server_scanned_at ?? null) || !(v.reads == null || count(v.reads)) || !(v.last_read_on == null || text(v.last_read_on) && /^\d{4}-\d{2}-\d{2}$/.test(v.last_read_on)) ||
       typeof v.catalogue_synced !== 'boolean' || !count(v.plays) || !(v.watch_seconds === null || count(v.watch_seconds)) || !optional(v.last_streamed_at) ||
-      typeof v.sync_supported !== 'boolean' || !(v.sync_children === null || v.sync_children === 'episodes' || v.sync_children === 'tracks')) throw new Error('Invalid server library');
+      typeof v.sync_supported !== 'boolean' || !(v.sync_children === null || v.sync_children === 'episodes' || v.sync_children === 'tracks' || v.sync_children === 'books')) throw new Error('Invalid server library');
   seen.add(v.id);
   return Object.freeze({
     id: v.id, external_id: v.external_id, name: v.name, library_type: v.library_type as string | null, item_count: v.item_count as number | null, parent_count: v.parent_count as number | null, child_count: v.child_count as number | null, last_scanned: v.last_scanned as string | null, server_scanned_at: (v.server_scanned_at ?? null) as string | null,
     reads: (v.reads ?? null) as number | null, last_read_on: (v.last_read_on ?? null) as string | null,
     catalogue_synced: v.catalogue_synced, plays: v.plays, watch_seconds: v.watch_seconds as number | null, last_streamed_at: v.last_streamed_at as string | null,
-    last_played: serverPlay(v.last_played ?? null), sync_supported: v.sync_supported, sync_children: v.sync_children as 'episodes' | 'tracks' | null,
+    last_played: serverPlay(v.last_played ?? null), sync_supported: v.sync_supported, sync_children: v.sync_children as 'episodes' | 'tracks' | 'books' | null,
   });
 }
 

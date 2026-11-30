@@ -6,11 +6,11 @@ export type SyncTask={server_id:number;server_name:string;provider:string;scope:
  queued_library_ids:number[];run_library_ids:number[]|null};
 // How far a running refresh has got: phase 'list' reads the server's list,
 // 'items' a library's items, 'episodes'/'tracks' each show or album. total 0 = unknown.
-export type RefreshProgress={library:string;phase:'list'|'items'|'episodes'|'tracks';done:number;total:number;current:string};
+export type RefreshProgress={library:string;phase:'list'|'items'|'episodes'|'tracks'|'books';done:number;total:number;current:string};
 const count=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>=0;
 export function readRefreshProgress(v:any):RefreshProgress|null{
  if(v===null||v===undefined)return null;
- if(typeof v!=='object'||typeof v.library!=='string'||v.library.length>512||!['list','items','episodes','tracks'].includes(v.phase)||!count(v.done)||!count(v.total)||typeof v.current!=='string'||v.current.length>512)throw Error('Invalid refresh progress');
+ if(typeof v!=='object'||typeof v.library!=='string'||v.library.length>512||!['list','items','episodes','tracks','books'].includes(v.phase)||!count(v.done)||!count(v.total)||typeof v.current!=='string'||v.current.length>512)throw Error('Invalid refresh progress');
  return{library:v.library,phase:v.phase,done:v.done,total:v.total,current:v.current};
 }
 export type TaskSnapshot={actor_uuid:string;configuration_available:boolean;runtime_available:boolean;checkpoint_error:boolean;generated_at:string;tasks:SyncTask[]};

@@ -99,6 +99,9 @@ func (a *App) refreshServerCatalogues(ctx context.Context, server ManagedServer,
 	return nil
 }
 
+// parentNouns names a kind of parent item in the plural, for the run log.
+var parentNouns = map[string]string{"show": "shows", "podcast": "podcasts", "album": "albums", "series": "series"}
+
 func (a *App) refreshOneCatalogue(ctx context.Context, library catalogueLibrary, provider *serverConnection, claim *serverRefreshClaim, log *refreshLog) error {
 	a.setRefreshProgress(claim, refreshProgress{Library: library.Name, Phase: "items"})
 	items, err := provider.catalogueItems(ctx, library.External, library.Kind, func(fetched, total int) {
@@ -213,7 +216,9 @@ func (a *App) refreshOneCatalogue(ctx context.Context, library catalogueLibrary,
 	var synced, skipped, changedShows int
 	var totals episodeSyncResult
 	var changedItems []refreshLogItem
-	children := "episodes"
+	// The log and progress name the children and their parents: episodes of
+	// shows or podcasts, tracks of albums, books of series.
+	children, parents := "episodes", "shows"
 	// A live run reads only the shows or albums that changed.
 	if parents := claim.Live[library.External]; claim.Live != nil && parents != nil {
 		shows = slices.DeleteFunc(shows, func(show catalogueShow) bool { return !parents[show.External] && !addedNow[show.External] })
@@ -223,9 +228,7 @@ func (a *App) refreshOneCatalogue(ctx context.Context, library catalogueLibrary,
 		if !ok || !childCatalogueSupported(library.Provider, child) {
 			continue
 		}
-		if show.Kind == "album" {
-			children = "tracks"
-		}
+		children, parents = child.Noun, parentNouns[show.Kind]
 		a.setRefreshProgress(claim, refreshProgress{Library: library.Name, Phase: children, Done: n, Total: len(shows), Current: show.Title})
 		result, err := a.syncChildrenForRefresh(ctx, child, claim.Actor, "", library, provider, show, false, claim)
 		if err != nil {
@@ -252,11 +255,7 @@ func (a *App) refreshOneCatalogue(ctx context.Context, library catalogueLibrary,
 		totals.Removed += result.Removed
 	}
 	if synced+skipped > 0 {
-		parent := "shows"
-		if children == "tracks" {
-			parent = "albums"
-		}
-		log.addItems(refreshLogSuccess, fmt.Sprintf("%s: %s synced for %d of %d %s", library.Name, children, synced, synced+skipped, parent),
+		log.addItems(refreshLogSuccess, fmt.Sprintf("%s: %s synced for %d of %d %s", library.Name, children, synced, synced+skipped, parents),
 			fmt.Sprintf("%d %s: %d added, %d updated, %d removed", totals.Total, children, totals.Added, totals.Updated, totals.Removed), changedItems, changedShows)
 	}
 	return nil

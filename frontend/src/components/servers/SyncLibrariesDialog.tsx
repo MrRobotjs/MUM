@@ -48,8 +48,8 @@ export function useLibrariesSync(serverId: number, onFinished?: () => void) {
 
 // The choice Sync libraries offers: every library's items, or those plus
 // every show's episodes and album's tracks where the server has them.
-export function SyncLibrariesDialog({ open, onOpenChange, serverName, episodesAndTracksSupported, onStart }: {
-  open: boolean; onOpenChange: (open: boolean) => void; serverName: string; episodesAndTracksSupported: boolean;
+export function SyncLibrariesDialog({ open, onOpenChange, serverName, episodesAndTracksSupported, childrenLabel = 'Episodes/Tracks', onStart }: {
+  open: boolean; onOpenChange: (open: boolean) => void; serverName: string; episodesAndTracksSupported: boolean; childrenLabel?: string;
   onStart: (includeEpisodesAndTracks: boolean) => void;
 }) {
   const choose = (include: boolean) => { onOpenChange(false); onStart(include); };
@@ -63,7 +63,7 @@ export function SyncLibrariesDialog({ open, onOpenChange, serverName, episodesAn
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button variant={episodesAndTracksSupported ? 'secondary' : 'default'} onClick={() => choose(false)}>Sync All</Button>
-          {episodesAndTracksSupported && <Button onClick={() => choose(true)}>Sync All + Episodes/Tracks</Button>}
+          {episodesAndTracksSupported && <Button onClick={() => choose(true)}>Sync All + {childrenLabel}</Button>}
         </>
       }
     >
@@ -73,8 +73,8 @@ export function SyncLibrariesDialog({ open, onOpenChange, serverName, episodesAn
           <p className="text-sm text-muted-foreground">Reads the server&apos;s list of libraries, then every library&apos;s items. Use this for a quick update.</p>
         </div>
         {episodesAndTracksSupported && <div className="space-y-2">
-          <h4 className="font-medium flex items-center gap-2"><FontAwesomeIcon icon={faTv} className="h-4 w-4" />Sync All + Episodes/Tracks</h4>
-          <p className="text-sm text-muted-foreground">Also reads every TV show&apos;s episodes and every album&apos;s tracks. This takes much longer.</p>
+          <h4 className="font-medium flex items-center gap-2"><FontAwesomeIcon icon={faTv} className="h-4 w-4" />Sync All + {childrenLabel}</h4>
+          <p className="text-sm text-muted-foreground">{childrenLabel === 'Books' ? 'Also reads every series\u2019 books.' : childrenLabel === 'Episodes' ? 'Also reads every podcast\u2019s episodes.' : 'Also reads every TV show\u2019s episodes and every album\u2019s tracks.'} This takes much longer.</p>
         </div>}
         <p className="text-sm text-muted-foreground">The sync runs in the background; you can leave this page. Its progress shows on the Libraries page and in the Activity menu, and its log in Scheduled Tasks.</p>
       </div>
@@ -84,19 +84,22 @@ export function SyncLibrariesDialog({ open, onOpenChange, serverName, episodesAn
 
 // The choice a TV or music library's own sync offers: its shows or albums
 // only, or those with every episode or track.
-export function SyncLibraryDialog({ library, childItems, onOpenChange, onStart }: {
-  library: string | null; childItems: 'episodes' | 'tracks'; onOpenChange: (open: boolean) => void;
+export function SyncLibraryDialog({ library, childItems, libraryType, onOpenChange, onStart }: {
+  library: string | null; childItems: 'episodes' | 'tracks' | 'books'; libraryType?: string | null; onOpenChange: (open: boolean) => void;
   onStart: (includeEpisodesAndTracks: boolean) => void;
 }) {
   const music = childItems === 'tracks';
-  const words = music ? { parents: 'albums', Parents: 'Albums', entry: 'album', Children: 'Tracks' } : { parents: 'TV shows', Parents: 'TV Shows', entry: 'TV show', Children: 'Episodes' };
+  const words = music ? { parents: 'albums', Parents: 'Albums', entry: 'album', Children: 'Tracks', kind: 'music' }
+    : childItems === 'books' ? { parents: 'series', Parents: 'Series', entry: 'series', Children: 'Books', kind: 'comic and book' }
+    : libraryType === 'podcast' ? { parents: 'podcasts', Parents: 'Podcasts', entry: 'podcast', Children: 'Episodes', kind: 'podcast' }
+    : { parents: 'TV shows', Parents: 'TV Shows', entry: 'TV show', Children: 'Episodes', kind: 'TV show' };
   const choose = (include: boolean) => { onOpenChange(false); onStart(include); };
   return (
     <ResponsiveDialog
       open={library !== null}
       onOpenChange={onOpenChange}
       title={`Sync ${library ?? 'Library'}`}
-      description={`Choose what you want to sync for this ${music ? 'music' : 'TV show'} library`}
+      description={`Choose what you want to sync for this ${words.kind} library`}
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>

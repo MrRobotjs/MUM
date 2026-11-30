@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -221,7 +222,7 @@ func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "CATALOGUE_UNSUPPORTED", "Item catalogues support Jellyfin, Emby and Plex movie/show libraries")
 		return
 	}
-	if syncEpisodes && !childCatalogueSupported(library.Provider, episodeChildren) && !childCatalogueSupported(library.Provider, trackChildren) {
+	if syncEpisodes && !anyChildCatalogue(library.Provider) {
 		childDomainError(w, episodeChildren, errCatalogueUnsupported)
 		return
 	}
@@ -369,7 +370,8 @@ func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 func (a *App) catalogueShows(ctx context.Context, library int64) ([]catalogueShow, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	rows, err := a.store.reader.QueryContext(ctx, "SELECT id,external_id,episode_revision,item_type,title FROM media_items WHERE library_id=? AND parent_id IS NULL AND item_type IN ('show','album') ORDER BY sort_title COLLATE NOCASE,id", library)
+	parents := childParentTypes()
+	rows, err := a.store.reader.QueryContext(ctx, "SELECT id,external_id,episode_revision,item_type,title FROM media_items WHERE library_id=? AND parent_id IS NULL AND item_type IN (?"+strings.Repeat(",?", len(parents)-1)+") ORDER BY sort_title COLLATE NOCASE,id", append([]any{library}, parents...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -458,8 +460,10 @@ func (a *App) runLibraryEpisodes(id int64, actor, access string, library catalog
 	finished := utcTimestamp(time.Now())
 	// A music library's run is recorded as a track run.
 	summary := "library.episodes.sync_all"
-	if len(shows) > 0 && shows[0].Kind == trackChildren.Parent {
-		summary = "library.tracks.sync_all"
+	if len(shows) > 0 {
+		if c, ok := childrenOf(shows[0].Kind); ok {
+			summary = "library." + c.Noun + ".sync_all"
+		}
 	}
 	outcome := map[string]any{"finished_at": finished, "shows_total": len(shows), "shows_synced": synced, "shows_failed": failed, "shows_skipped": skipped,
 		"added": added, "updated": updated, "removed": removed, "stopped": nil}
@@ -823,8 +827,9 @@ func (a *App) libraryCatalogueItem(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"media_info": media, "external_ids": externalIDs, "id": item.ID, "external_id": item.External, "title": item.Title, "sort_title": item.SortTitle, "item_type": item.Type,
 		"year": item.Year, "rating": item.Rating, "duration": item.DurationMS, "summary": item.Summary, "thumb": item.Thumb, "added_at": item.AddedAt, "last_synced": item.LastSynced, "stream_count": item.StreamCount,
 		"catalogue_revision": library.Revision, "catalogue_supported": catalogueLibrarySupported(library.Provider, library.Kind, library.External),
-		"episode_catalogue_supported": childCatalogueSupported(library.Provider, episodeChildren) && item.Type == episodeChildren.Parent,
-		"track_catalogue_supported":   childCatalogueSupported(library.Provider, trackChildren) && item.Type == trackChildren.Parent,
+		"episode_catalogue_supported": childCatalogueSupported(library.Provider, episodeChildren) && episodeChildren.hasParent(item.Type),
+		"track_catalogue_supported":   childCatalogueSupported(library.Provider, trackChildren) && trackChildren.hasParent(item.Type),
+		"book_catalogue_supported":    childCatalogueSupported(library.Provider, bookChildren) && bookChildren.hasParent(item.Type),
 		"episode_revision":            episodeRevision, "episodes_synced_at": nullableText(episodesSynced.String), "episode_count": nullableCount(episodeCount),
 		"library": libraryInfo, "plays": plays})
 }

@@ -12,7 +12,7 @@ export function refreshProgressText(scope: 'users' | 'libraries', p: Progressing
     case 'items':
       return { line: p.library, detail: p.total > 0 ? `${number(p.done)} of ${number(p.total)} items` : `${number(p.done)} items read`, percent };
     default: {
-      const parents = p.phase === 'tracks' ? 'albums' : 'shows';
+      const parents = p.phase === 'tracks' ? 'albums' : p.phase === 'books' ? 'series' : 'shows';
       return { line: `${p.library} — ${p.phase}: ${p.current}`, detail: p.total > 0 ? `${number(Math.min(p.done + 1, p.total))} of ${number(p.total)} ${parents}` : undefined, percent };
     }
   }

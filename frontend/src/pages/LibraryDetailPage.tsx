@@ -20,6 +20,7 @@ import { Pagination } from '../components/common/Pagination';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { TabHeading } from '../components/users/AccountSettings';
 import { libraryTypeIcon } from '../components/servers/ServerLibrariesCard';
+import { serverLayout } from '../lib/serverLibraryLayout';
 import { ActivityTable } from '../components/library/ActivityTable';
 import { MediaInfoTable } from '../components/library/MediaInfoTable';
 import { Progress } from '../components/ui/progress';
@@ -51,6 +52,8 @@ import {
   faCircleInfo,
   faFilm,
   faLayerGroup,
+  faBook,
+  faBookOpen,
   faCompactDisc,
   faMusic,
   faChartBar,
@@ -90,6 +93,7 @@ interface Library {
     collections_supported?: boolean;
     episodes_supported?: boolean;
     tracks_supported?: boolean;
+    books_supported?: boolean;
     revision: number;
     synced_at: string | null;
     item_count: number | null;
@@ -433,13 +437,22 @@ const LibraryDetailPageView = () => {
     if (activeTab === 'activity') void loadActivity();
   }, [libraryId, activeTab, activityDays, activityPage]);
 
-  // A TV library syncs shows and their episodes; a music library its albums
-  // and their tracks. These are the words each uses.
+  // A TV library syncs shows and their episodes, a music library its albums
+  // and their tracks, a podcast library its podcasts and their episodes, and a
+  // comic or book library its series and their books. These are the words each uses.
   const libraryKind = (library?.library_type || '').toLowerCase();
   const isMusicLibrary = libraryKind === 'artist' || libraryKind.includes('music');
+  const isPodcastLibrary = libraryKind === 'podcast';
+  const isBookLibrary = library?.catalogue?.books_supported === true && ['comic', 'manga', 'book', 'light_novel', 'image', 'mixed'].includes(libraryKind);
   const words = isMusicLibrary
-    ? { parent: 'album', parents: 'albums', Parents: 'Albums', entry: 'album', Child: 'Track', children: 'tracks', Children: 'Tracks', kind: 'music', supported: library?.catalogue?.tracks_supported === true }
-    : { parent: 'show', parents: 'shows', Parents: 'TV Shows', entry: 'TV show', Child: 'Episode', children: 'episodes', Children: 'Episodes', kind: 'TV show', supported: library?.catalogue?.episodes_supported === true };
+    ? { parent: 'album', parents: 'albums', Parents: 'Albums', entry: 'album', Child: 'Track', children: 'tracks', Children: 'Tracks', kind: 'music', title: 'Music', supported: library?.catalogue?.tracks_supported === true }
+    : isBookLibrary
+    ? { parent: 'series', parents: 'series', Parents: 'Series', entry: 'series', Child: 'Book', children: 'books', Children: 'Books', kind: 'comic and book', title: 'Book', supported: true }
+    : isPodcastLibrary
+    ? { parent: 'podcast', parents: 'podcasts', Parents: 'Podcasts', entry: 'podcast', Child: 'Episode', children: 'episodes', Children: 'Episodes', kind: 'podcast', title: 'Podcast', supported: library?.catalogue?.episodes_supported === true }
+    : { parent: 'show', parents: 'shows', Parents: 'TV Shows', entry: 'TV show', Child: 'Episode', children: 'episodes', Children: 'Episodes', kind: 'TV show', title: 'TV', supported: library?.catalogue?.episodes_supported === true };
+  // Libraries whose items hold episodes, tracks or books ask what to sync.
+  const asksChildren = isMusicLibrary || isBookLibrary || isPodcastLibrary || /show|tv|series/.test(libraryKind);
 
   // A "TV Shows + Episodes" (or "Albums + Tracks") run continues after its request: this page waits
   // for its outcome (a new last_episode_run), then reports it and reloads.
@@ -570,8 +583,8 @@ const LibraryDetailPageView = () => {
     const libType = (library?.library_type || '').toLowerCase();
     const isTvLibrary = libType.includes('show') || libType.includes('tv') || libType.includes('series');
 
-    // A TV or music library asks whether to include episodes or tracks
-    if ((isTvLibrary || isMusicLibrary) && syncEpisodes === null) {
+    // A TV, music, podcast or book library asks whether to include its children.
+    if (asksChildren && syncEpisodes === null) {
       setShowSyncDialog(true);
       return;
     }
@@ -615,7 +628,7 @@ const LibraryDetailPageView = () => {
         const isTvLibrary = (library?.library_type || '').toLowerCase().includes('show')
           || (library?.library_type || '').toLowerCase().includes('tv')
           || (library?.library_type || '').toLowerCase().includes('series')
-          || isMusicLibrary;
+          || isMusicLibrary || isBookLibrary || isPodcastLibrary;
 
         if (added > 0 || updated > 0 || removed > 0) {
           let message = `${added} added, ${updated} updated`;
@@ -657,8 +670,7 @@ const LibraryDetailPageView = () => {
 
   const handleSyncClick = () => {
     const type = (library?.library_type || '').toLowerCase();
-    const isTvLibrary = type.includes('show') || type.includes('tv') || type.includes('series');
-    if (isTvLibrary || isMusicLibrary) {
+    if (asksChildren) {
       setShowSyncDialog(true);
       return;
     }
@@ -842,6 +854,9 @@ const LibraryDetailPageView = () => {
   }
 
   const serviceType = library.server?.service_type;
+  // Stats and recent activity exist only where MUM records the server's plays.
+  const recorded = serverLayout(serviceType).recorded === true;
+  const shownTab: TabType = !recorded && (activeTab === 'stats' || activeTab === 'activity') ? 'overview' : activeTab;
   // Video and music services report file details; book, comic and game services don't.
   const hasMediaInfo = serviceType === 'plex' || serviceType === 'jellyfin' || serviceType === 'emby' || serviceType === 'tofa';
 
@@ -924,7 +939,7 @@ const LibraryDetailPageView = () => {
       </Card>
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={(value) => setTab(value as TabType)}>
+      <Tabs value={shownTab} onValueChange={(value) => setTab(value as TabType)}>
         <TabsList className="w-full justify-start overflow-x-auto">
           <TabsTrigger value="overview">
             <FontAwesomeIcon icon={faCircleInfo} className="mr-2 h-4 w-4" />
@@ -946,18 +961,23 @@ const LibraryDetailPageView = () => {
               Collections
             </TabsTrigger>
           )}
-          <TabsTrigger value="stats">
-            <FontAwesomeIcon icon={faChartBar} className="mr-2 h-4 w-4" />
-            Stats
-          </TabsTrigger>
-          <TabsTrigger value="activity">
-            <FontAwesomeIcon icon={faClockRotateLeft} className="mr-2 h-4 w-4" />
-            Recent Activity
-          </TabsTrigger>
+          {/* Stats and recent activity come from plays MUM records live. */}
+          {recorded && (
+            <TabsTrigger value="stats">
+              <FontAwesomeIcon icon={faChartBar} className="mr-2 h-4 w-4" />
+              Stats
+            </TabsTrigger>
+          )}
+          {recorded && (
+            <TabsTrigger value="activity">
+              <FontAwesomeIcon icon={faClockRotateLeft} className="mr-2 h-4 w-4" />
+              Recent Activity
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6 mt-3">
-          <LibraryOverview serverId={library.server_id} serverSlug={serverId} serviceLabel={getServiceMeta(serviceType).label} library={library} />
+          <LibraryOverview serverId={library.server_id} serverSlug={serverId} serviceType={serviceType ?? ''} serviceLabel={getServiceMeta(serviceType).label} library={library} />
         </TabsContent>
 
         <TabsContent value="media" className="space-y-4 mt-3">
@@ -1362,7 +1382,7 @@ const LibraryDetailPageView = () => {
       <ResponsiveDialog
         open={showSyncDialog}
         onOpenChange={setShowSyncDialog}
-        title={isMusicLibrary ? 'Sync Music Library' : 'Sync TV Library'}
+        title={`Sync ${words.title} Library`}
         description={`Choose what you want to sync for this ${words.kind} library`}
         footer={
           <>
@@ -1391,7 +1411,7 @@ const LibraryDetailPageView = () => {
         <div className="space-y-4 py-4">
           <div className="space-y-2">
             <h4 className="font-medium flex items-center gap-2">
-              <FontAwesomeIcon icon={isMusicLibrary ? faCompactDisc : faFilm} className="h-4 w-4" />
+              <FontAwesomeIcon icon={isMusicLibrary ? faCompactDisc : isBookLibrary ? faBook : faFilm} className="h-4 w-4" />
               {words.Parents} Only
             </h4>
             <p className="text-sm text-muted-foreground">
@@ -1401,7 +1421,7 @@ const LibraryDetailPageView = () => {
 
           <div className="space-y-2">
             <h4 className="font-medium flex items-center gap-2">
-              <FontAwesomeIcon icon={isMusicLibrary ? faMusic : faLayerGroup} className="h-4 w-4" />
+              <FontAwesomeIcon icon={isMusicLibrary ? faMusic : isBookLibrary ? faBookOpen : faLayerGroup} className="h-4 w-4" />
               {words.Parents} + {words.Children}
             </h4>
             <p className="text-sm text-muted-foreground">

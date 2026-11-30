@@ -13,7 +13,8 @@ type refreshProgress struct {
 	// users or libraries list is read.
 	Library string `json:"library"`
 	// Phase is "list" (reading the server's list), "items" (reading a
-	// library's items), "episodes" or "tracks" (reading each show or album).
+	// library's items), "episodes", "tracks" or "books" (reading each show,
+	// album or series).
 	Phase string `json:"phase"`
 	// Done and Total count items, or shows/albums in the episodes and tracks
 	// phases. Total is 0 when the server does not say.

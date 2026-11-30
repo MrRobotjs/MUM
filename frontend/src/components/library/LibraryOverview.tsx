@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import useSWR from 'swr';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faChevronLeft, faChevronRight, faCircleInfo, faClock, faClockRotateLeft, faFilm, faLayerGroup, faPlay, faPlus, faStar, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
+import { faChevronLeft, faChevronRight, faCircleInfo, faClock, faClockRotateLeft, faFilm, faBookOpen, faLayerGroup, faPlay, faPlus, faStar, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
@@ -15,6 +15,7 @@ import { fetchLibraryMostPlayed, fetchLibraryRecentlyAdded } from '../../lib/lib
 import { watchTime } from '../../lib/identityPlayTotals';
 import { SettingIcon, TabHeading } from '../users/AccountSettings';
 import { libraryTypeIcon } from '../servers/ServerLibrariesCard';
+import { serverLayout, tileLabel } from '../../lib/serverLibraryLayout';
 import '../dashboard/ServerHealth.css';
 
 // A library's Overview tab: status tiles, its details, then its most played
@@ -88,13 +89,16 @@ export function PosterCarousel({ icon, title, description, label, children, empt
   </Card>;
 }
 
-export function LibraryOverview({ serverId, serverSlug, serviceLabel, library }: { serverId: number; serverSlug: string; serviceLabel: string; library: LibraryOverviewLibrary }) {
+export function LibraryOverview({ serverId, serverSlug, serviceType, serviceLabel, library }: { serverId: number; serverSlug: string; serviceType: string; serviceLabel: string; library: LibraryOverviewLibrary }) {
   const { user, isAdministrator } = useAuth();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const { formatTimestamp, formatRelative } = useAccountDisplay();
   const actor = isAdministrator && user?.uuid && session.accessToken ? [user.uuid, session.accessToken] as const : null;
   const figures = useSWR(actor ? ['library-overview-figures', ...actor, serverId] as const : null, ([, , , id]) => fetchServerLibraries(id, 'all'));
-  const mostPlayed = useSWR(actor ? ['library-overview-most-played', ...actor, library.id] as const : null, ([, , , id]) => fetchLibraryMostPlayed(id));
+  // The tiles follow what this kind of server has; most played needs MUM's own recordings.
+  const layout = serverLayout(serviceType);
+  const has = (column: Parameters<typeof tileLabel>[1]) => layout.columns.includes(column);
+  const mostPlayed = useSWR(actor && layout.recorded ? ['library-overview-most-played', ...actor, library.id] as const : null, ([, , , id]) => fetchLibraryMostPlayed(id));
   const recent = useSWR(actor ? ['library-overview-recent', ...actor, library.id] as const : null, ([, , , id]) => fetchLibraryRecentlyAdded(id, 20));
   const row = figures.data?.items.find(item => item.id === library.id);
   const type = (library.library_type ?? '').replace(/_/g, ' ');
@@ -104,15 +108,20 @@ export function LibraryOverview({ serverId, serverSlug, serviceLabel, library }:
 
   return <div className="space-y-6">
     <div className="dashboard-overview-grid">
-      <Tile icon={libraryTypeIcon(library.library_type ?? null)} label="Items" value={row?.item_count?.toLocaleString() ?? '—'} note={<span className="capitalize">{type || 'Library'}</span>} />
-      {row?.child_count !== null && row?.child_count !== undefined && (
+      <Tile icon={libraryTypeIcon(library.library_type ?? null)} label={tileLabel(layout, 'items')} value={row?.item_count?.toLocaleString() ?? '—'} note={<span className="capitalize">{type || 'Library'}</span>} />
+      {has('parents') && row?.child_count !== null && row?.child_count !== undefined && (
         <Tile icon={faLayerGroup} label={shows ? 'Episodes' : 'Tracks'} value={row.child_count.toLocaleString()}
           note={`${(row.parent_count ?? 0).toLocaleString()} ${shows ? 'seasons' : 'albums'}`} />
       )}
-      <Tile icon={faPlay} label="Plays" value={row ? row.plays.toLocaleString() : '—'} note="All plays on this server" />
-      <Tile icon={faClock} label="Watch time" value={watch(row?.watch_seconds)} note="Recorded by MUM" />
-      <Tile icon={faClockRotateLeft} label="Last streamed" value={row?.last_streamed_at ? formatRelative(row.last_streamed_at) : 'Never'}
-        note={row?.last_played?.title || (row?.last_streamed_at ? formatTimestamp(row.last_streamed_at) : undefined)} />
+      {!has('parents') && has('children') && (
+        <Tile icon={faLayerGroup} label={tileLabel(layout, 'children')} value={row?.child_count?.toLocaleString() ?? '—'} note="In this library’s series" />
+      )}
+      {has('reads') && <Tile icon={faBookOpen} label="Reads" value={row?.reads?.toLocaleString() ?? '—'} note="Every user, as the server counts them" />}
+      {has('lastRead') && <Tile icon={faClockRotateLeft} label="Last read" value={row?.last_read_on ? formatTimestamp(row.last_read_on, 'date') : 'Never'} />}
+      {has('plays') && <Tile icon={faPlay} label="Plays" value={row ? row.plays.toLocaleString() : '—'} note="All plays on this server" />}
+      {has('watch') && <Tile icon={faClock} label="Watch time" value={watch(row?.watch_seconds)} note="Recorded by MUM" />}
+      {has('lastStreamed') && <Tile icon={faClockRotateLeft} label={tileLabel(layout, 'lastStreamed')} value={row?.last_streamed_at ? formatRelative(row.last_streamed_at) : 'Never'}
+        note={row?.last_played?.title || (row?.last_streamed_at ? formatTimestamp(row.last_streamed_at) : undefined)} />}
     </div>
 
     <Card>
@@ -131,13 +140,14 @@ export function LibraryOverview({ serverId, serverSlug, serviceLabel, library }:
             <p className="text-xs uppercase tracking-wide text-muted-foreground">Catalogue</p>
             <Row label="Synced">{library.catalogue?.synced_at ? formatTimestamp(library.catalogue.synced_at) : 'Not synced yet'}</Row>
             <Row label="Items in catalogue">{library.catalogue?.synced_at ? (library.catalogue.item_count ?? 0).toLocaleString() : '—'}</Row>
-            <Row label="Last scanned">{library.last_scanned ? formatTimestamp(library.last_scanned) : 'Not available'}</Row>
+            {/* The server's own last scan where it reports one, else MUM's last read of the library list. */}
+            <Row label="Last scanned">{row?.server_scanned_at || library.last_scanned ? formatTimestamp(row?.server_scanned_at || library.last_scanned) : 'Not available'}</Row>
           </div>
         </div>
       </CardContent>
     </Card>
 
-    <PosterCarousel icon={faStar} title="Most played" description="The last 30 days, from plays MUM recorded." label="most played"
+    {layout.recorded && <PosterCarousel icon={faStar} title="Most played" description="The last 30 days, from plays MUM recorded." label="most played"
       empty={mostPlayed.error ? <p className="text-sm text-destructive">Couldn’t load the most played items.</p>
         : !mostPlayed.data ? <p className="text-sm text-muted-foreground">Loading…</p>
         : mostPlayed.data.length === 0 ? <p className="text-muted-foreground text-center py-4">No plays in the last 30 days.</p> : undefined}>
@@ -148,7 +158,7 @@ export function LibraryOverview({ serverId, serverSlug, serviceLabel, library }:
         </div>
         <div className="mt-2 text-sm font-medium truncate">{item.title}</div>
       </Link>)}
-    </PosterCarousel>
+    </PosterCarousel>}
 
     <PosterCarousel icon={faPlus} title="Recently added" description="The newest items in this library." label="recently added"
       empty={recent.error ? <p className="text-sm text-destructive">Couldn’t load the newest items.</p>

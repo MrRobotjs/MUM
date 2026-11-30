@@ -28,6 +28,8 @@ import { ExpandableText } from '../components/common/ExpandableText';
 import { audioChannelsLabel, mediaBitrateLabel, mediaSizeLabel, readMediaInfo } from '../lib/mediaInfo';
 import type { MediaInfo } from '../lib/mediaInfo';
 import { Pagination } from '../components/common/Pagination';
+import { HISTORY_SERVICES } from '../components/layout/NavServers';
+import { serverLayout } from '../lib/serverLibraryLayout';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCube,
@@ -90,6 +92,7 @@ interface MediaItem {
   catalogue_supported?: boolean;
   episode_catalogue_supported?: boolean;
   track_catalogue_supported?: boolean;
+  book_catalogue_supported?: boolean;
   episode_revision?: number;
   // Episodes only: their numbers and their show.
   season_number?: number | null;
@@ -109,7 +112,7 @@ interface MediaItem {
   };
 }
 
-type TabType = 'overview' | 'episodes' | 'tracks' | 'activity';
+type TabType = 'overview' | 'episodes' | 'tracks' | 'books' | 'activity';
 
 // An episode, or an album's track or music video.
 interface Episode {
@@ -195,18 +198,25 @@ const MediaDetailPageView = () => {
 
   // Check if this is a TV show library (show, tv, series, tvshows)
   const libraryType = mediaItem?.library?.library_type?.toLowerCase() || '';
-  const isTVShow = ['show', 'tv', 'series', 'tvshows'].includes(libraryType) && !isEpisode;
-  // An album lists its tracks the way a show lists its episodes; both use the
-  // child list state and actions below.
+  // A podcast lists its episodes the way a TV show does.
+  const isTVShow = (['show', 'tv', 'series', 'tvshows'].includes(libraryType) || mediaItem?.item_type === 'podcast') && !isEpisode;
+  // An album lists its tracks, and a comic or book series its books, the way a
+  // show lists its episodes; all use the child list state and actions below.
   const isAlbum = mediaItem?.item_type === 'album' && !isEpisode;
+  const isBookSeries = mediaItem?.item_type === 'series' && !isEpisode;
+  // Tracks and books share one numbered list, grouped by disc or volume.
+  const listsChildren = isAlbum || isBookSeries;
+  const listWords = isBookSeries
+    ? { noun: 'books', Noun: 'Books', one: 'book', group: 'Volume', ungrouped: 'No volume', parent: 'series', icon: faBook }
+    : { noun: 'tracks', Noun: 'Tracks', one: 'track', group: 'Disc', ungrouped: 'Other', parent: 'album', icon: faMusic };
   // Items that are one playable file get the Media info card; books, comics and games don't report file details.
   const fileType = isEpisode ? 'episode' : mediaItem?.item_type ?? '';
   const hasFile = ['movie', 'episode', 'video', 'track', 'music_video'].includes(fileType);
   const isTrack = fileType === 'track';
   let mediaInfo: MediaInfo | null = null;
   try { mediaInfo = readMediaInfo(mediaItem?.media_info); } catch { mediaInfo = null; }
-  const childNoun = isAlbum ? 'tracks' : 'episodes';
-  const childSupported = isAlbum ? mediaItem?.track_catalogue_supported === true : mediaItem?.episode_catalogue_supported === true;
+  const childNoun = listsChildren ? listWords.noun as 'tracks' | 'books' : 'episodes';
+  const childSupported = isBookSeries ? mediaItem?.book_catalogue_supported === true : isAlbum ? mediaItem?.track_catalogue_supported === true : mediaItem?.episode_catalogue_supported === true;
   const episodeCode = isEpisode && mediaItem?.season_number != null && mediaItem?.episode_number != null
     ? `S${mediaItem.season_number.toString().padStart(2, '0')}E${mediaItem.episode_number.toString().padStart(2, '0')}`
     : null;
@@ -216,10 +226,10 @@ const MediaDetailPageView = () => {
   }, [libraryId, mediaId]);
 
   useEffect(() => {
-    if (childSupported && (isTVShow && activeTab === 'episodes' || isAlbum && activeTab === 'tracks')) {
+    if (childSupported && (isTVShow && activeTab === 'episodes' || listsChildren && activeTab === childNoun)) {
       loadEpisodes();
     }
-  }, [libraryId, mediaId, activeTab, episodesPage, episodesSearch, episodesSortBy, episodesPerPage, isTVShow, isAlbum, childSupported]);
+  }, [libraryId, mediaId, activeTab, episodesPage, episodesSearch, episodesSortBy, episodesPerPage, isTVShow, listsChildren, childNoun, childSupported]);
 
   useEffect(() => {
     if (activeTab === 'activity') loadActivity();
@@ -305,15 +315,16 @@ const MediaDetailPageView = () => {
     if (!read.current()) return false;
     try {
       setEpisodesLoading(true);
-      // An album's tracks are listed in disc and track order, 100 at a time.
-      const params = new URLSearchParams(isAlbum
+      // An album's tracks or a series' books are listed in disc or volume
+      // order, 100 at a time.
+      const params = new URLSearchParams(listsChildren
         ? { page: episodesPage.toString(), page_size: '100', sort_by: 'season_episode_asc' }
         : { page: episodesPage.toString(), page_size: episodesPerPage, sort_by: episodesSortBy });
-      if (episodesSearch && !isAlbum) {
+      if (episodesSearch && !listsChildren) {
         params.append('search', episodesSearch);
       }
 
-      const response = await requestJson<{data?: {episodes?: Episode[]; tracks?: Episode[]}; meta?: {pagination?: {total_pages?: number; total_items?: number}}}>(
+      const response = await requestJson<{data?: {episodes?: Episode[]; tracks?: Episode[]; books?: Episode[]}; meta?: {pagination?: {total_pages?: number; total_items?: number}}}>(
         `/api/libraries/${libraryId}/media/${mediaId}/${childNoun}?${params}`,
         { signal: read.signal, retryAuthentication: false });
       if (!read.current()) return false;
@@ -379,8 +390,8 @@ const MediaDetailPageView = () => {
   const handlePurgeEpisodes = async () => {
     if (!libraryId || !mediaId || !childSupported || mediaItem?.episode_revision == null) return;
     const confirmed = window.confirm(
-      isAlbum
-        ? 'Purge all cached tracks for this album? They will need to be re-synced from the server.'
+      listsChildren
+        ? `Purge all cached ${listWords.noun} for this ${listWords.parent}? They will need to be re-synced from the server.`
         : 'Purge all cached episodes for this show? They will need to be re-synced from the server.'
     );
     if (!confirmed) {
@@ -399,7 +410,7 @@ const MediaDetailPageView = () => {
         showError(outcome.message);
       } else {
         const deleted = outcome.receipt.deleted;
-        success(`Purged ${deleted} episode${deleted === 1 ? '' : 's'}`);
+        success(`Purged ${deleted} ${listsChildren ? (deleted === 1 ? listWords.one : listWords.noun) : deleted === 1 ? 'episode' : 'episodes'}`);
         setEpisodesPage(1);
       }
       await refreshSavedState();
@@ -543,6 +554,12 @@ const MediaDetailPageView = () => {
   }
 
   const serviceType = mediaItem.library?.server?.service_type;
+  // Plays exist where MUM records them live or imports the server's history;
+  // watch time only where it records them. Book, comic and game servers have neither.
+  const recorded = serverLayout(serviceType).recorded === true;
+  const hasPlays = recorded || HISTORY_SERVICES.has(serviceType ?? '');
+  const shownTab: TabType = !hasPlays && activeTab === 'activity' ? 'overview' : activeTab;
+  const childCount = (isTVShow || listsChildren) && mediaItem.episode_count != null;
 
   return (
     <div className="space-y-6">
@@ -653,7 +670,7 @@ const MediaDetailPageView = () => {
       </Card>
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={(value) => setTab(value as TabType)}>
+      <Tabs value={shownTab} onValueChange={(value) => setTab(value as TabType)}>
         <TabsList className="w-full justify-start">
           <TabsTrigger value="overview">
             <FontAwesomeIcon icon={faCircleInfo} className="mr-2 h-4 w-4" />
@@ -665,31 +682,33 @@ const MediaDetailPageView = () => {
               Episodes
             </TabsTrigger>
           )}
-          {isAlbum && (
-            <TabsTrigger value="tracks">
-              <FontAwesomeIcon icon={faMusic} className="mr-2 h-4 w-4" />
-              Tracks
+          {listsChildren && (
+            <TabsTrigger value={childNoun}>
+              <FontAwesomeIcon icon={listWords.icon} className="mr-2 h-4 w-4" />
+              {listWords.Noun}
             </TabsTrigger>
           )}
-          <TabsTrigger value="activity">
-            <FontAwesomeIcon icon={faChartLine} className="mr-2 h-4 w-4" />
-            Activity
-          </TabsTrigger>
+          {hasPlays && (
+            <TabsTrigger value="activity">
+              <FontAwesomeIcon icon={faChartLine} className="mr-2 h-4 w-4" />
+              Activity
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="overview" className="space-y-6 mt-3">
           {/* Figures in the library Overview's tiles: every play on this server, from MUM's recordings and imported history. */}
-          <div className="dashboard-overview-grid">
-            {(isTVShow || isAlbum) && mediaItem.episode_count != null && (
-              <Tile icon={isAlbum ? faMusic : faList} label={isAlbum ? 'Tracks' : 'Episodes'} value={mediaItem.episode_count.toLocaleString()} note="In MUM’s catalogue" />
+          {(childCount || hasPlays) && <div className="dashboard-overview-grid">
+            {childCount && mediaItem.episode_count != null && (
+              <Tile icon={listsChildren ? listWords.icon : faList} label={listsChildren ? listWords.Noun : 'Episodes'} value={mediaItem.episode_count.toLocaleString()} note="In MUM’s catalogue" />
             )}
-            <Tile icon={faPlay} label="Plays" value={plays ? plays.plays.toLocaleString() : '—'}
-              note={plays && plays.imported_plays > 0 ? `${plays.recorded_plays.toLocaleString()} recorded by MUM · ${plays.imported_plays.toLocaleString()} imported` : 'All plays on this server'} />
-            <Tile icon={faClock} label="Watch time" value={plays ? watchedFor(plays.watch_seconds) : '—'} note="Recorded by MUM" />
-            <Tile icon={faUsers} label="Viewers" value={plays ? plays.viewers.toLocaleString() : '—'} note={plays?.viewers === 1 ? 'Person who played it' : 'People who played it'} />
-            <Tile icon={faClockRotateLeft} label="Last played" value={plays?.last_played_at ? formatRelative(plays.last_played_at) : 'Never'}
-              note={plays?.last_played_at ? [isTVShow || isAlbum ? plays.last_played_title : null, plays.last_viewer].filter(Boolean).join(' · ') || formatTimestamp(plays.last_played_at) : undefined} />
-          </div>
+            {hasPlays && <Tile icon={faPlay} label="Plays" value={plays ? plays.plays.toLocaleString() : '—'}
+              note={plays && plays.imported_plays > 0 ? `${plays.recorded_plays.toLocaleString()} recorded by MUM · ${plays.imported_plays.toLocaleString()} imported` : 'All plays on this server'} />}
+            {recorded && <Tile icon={faClock} label="Watch time" value={plays ? watchedFor(plays.watch_seconds) : '—'} note="Recorded by MUM" />}
+            {hasPlays && <Tile icon={faUsers} label="Viewers" value={plays ? plays.viewers.toLocaleString() : '—'} note={plays?.viewers === 1 ? 'Person who played it' : 'People who played it'} />}
+            {hasPlays && <Tile icon={faClockRotateLeft} label="Last played" value={plays?.last_played_at ? formatRelative(plays.last_played_at) : 'Never'}
+              note={plays?.last_played_at ? [isTVShow || isAlbum ? plays.last_played_title : null, plays.last_viewer].filter(Boolean).join(' · ') || formatTimestamp(plays.last_played_at) : undefined} />}
+          </div>}
 
           {/* The file itself, the way a media info table lists it: shown for items that are a file, not a show or album. */}
           {hasFile && (
@@ -726,11 +745,11 @@ const MediaDetailPageView = () => {
           )}
 
           <Card>
-            <CardHeader><TabHeading icon={faCircleInfo} title="Details" description={`This ${isEpisode ? 'episode' : isAlbum ? 'album' : isTVShow ? 'show' : 'title'} and its catalogue entry in MUM.`} /></CardHeader>
+            <CardHeader><TabHeading icon={faCircleInfo} title="Details" description={`This ${isEpisode ? 'episode' : listsChildren ? listWords.parent : isTVShow ? 'show' : 'title'} and its catalogue entry in MUM.`} /></CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="space-y-3">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">{isEpisode ? 'Episode' : isAlbum ? 'Album' : isTVShow ? 'Show' : 'Title'}</p>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">{isEpisode ? 'Episode' : isBookSeries ? 'Series' : isAlbum ? 'Album' : isTVShow ? 'Show' : 'Title'}</p>
                   <Row label="Title">{mediaItem.title}</Row>
                   {isEpisode && mediaItem.show && (
                     <Row label="Show">
@@ -1069,22 +1088,22 @@ const MediaDetailPageView = () => {
           )}
         </TabsContent>
 
-        <TabsContent value="tracks" className="space-y-6">
-          {isAlbum && (
+        <TabsContent value={listsChildren ? childNoun : 'tracks'} className="space-y-6">
+          {listsChildren && (
             <>
               {/* The heading and actions share one panel, the same layout as a library's Media tab. */}
               <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <TabHeading icon={faMusic} title="Tracks"
-                    description={episodesLoading && !episodesTotalItems ? `Tracks on ${mediaItem.title}` : `${episodesTotalItems.toLocaleString()} ${episodesTotalItems === 1 ? 'track' : 'tracks'} in MUM’s catalogue`} />
+                  <TabHeading icon={listWords.icon} title={listWords.Noun}
+                    description={episodesLoading && !episodesTotalItems ? `${listWords.Noun} in ${mediaItem.title}` : `${episodesTotalItems.toLocaleString()} ${episodesTotalItems === 1 ? listWords.one : listWords.noun} in MUM’s catalogue`} />
                   <div className="flex items-center gap-2">
                     <Button variant="outline" size="sm" onClick={handleSyncEpisodes} disabled={syncing || purgingEpisodes || needsInspection || !childSupported}>
                       <FontAwesomeIcon icon={faRotate} className={syncing ? 'animate-spin' : undefined} />
-                      {syncing ? 'Syncing…' : 'Sync tracks'}
+                      {syncing ? 'Syncing…' : `Sync ${listWords.noun}`}
                     </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="outline" size="sm" aria-label="More track actions"><FontAwesomeIcon icon={faEllipsis} /></Button>
+                        <Button variant="outline" size="sm" aria-label={`More ${listWords.one} actions`}><FontAwesomeIcon icon={faEllipsis} /></Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem variant="destructive" onClick={handlePurgeEpisodes} disabled={purgingEpisodes || syncing || needsInspection || !childSupported}>
@@ -1104,7 +1123,7 @@ const MediaDetailPageView = () => {
                 )}
               </div>
 
-              {/* Track List: in disc and track order, each music video on its own row after its track */}
+              {/* In disc and track (or volume and book) order, each music video on its own row after its track */}
               {episodesLoading ? (
                 <Card className="py-0 overflow-hidden">
                   <CardContent className="p-0 divide-y">
@@ -1129,7 +1148,7 @@ const MediaDetailPageView = () => {
                           <div key={track.id}>
                             {newDisc && (
                               <div className="px-4 py-2 text-xs font-semibold text-muted-foreground bg-muted/50">
-                                {track.season_number != null ? `Disc ${track.season_number}` : 'Other'}
+                                {track.season_number != null ? `${listWords.group} ${track.season_number}` : listWords.ungrouped}
                               </div>
                             )}
                             <div className="flex items-center gap-4 px-4 py-3 hover:bg-accent/50 transition-colors">
@@ -1148,9 +1167,11 @@ const MediaDetailPageView = () => {
                                   {track.stream_count}
                                 </span>
                               )}
-                              <span className="w-12 text-right text-sm text-muted-foreground">
-                                {formatTrackDuration(track.duration)}
-                              </span>
+                              {isAlbum && (
+                                <span className="w-12 text-right text-sm text-muted-foreground">
+                                  {formatTrackDuration(track.duration)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         );
@@ -1170,11 +1191,11 @@ const MediaDetailPageView = () => {
                 <Card>
                   <CardContent className="p-12 text-center">
                     <div className="w-16 h-16 rounded-full bg-accent flex items-center justify-center mx-auto mb-4">
-                      <FontAwesomeIcon icon={faMusic} className="h-8 w-8 text-muted-foreground" />
+                      <FontAwesomeIcon icon={listWords.icon} className="h-8 w-8 text-muted-foreground" />
                     </div>
-                    <h3 className="text-lg font-medium mb-2">{childSupported ? 'No Tracks Found' : 'Tracks unavailable'}</h3>
+                    <h3 className="text-lg font-medium mb-2">{childSupported ? `No ${listWords.Noun} Found` : `${listWords.Noun} unavailable`}</h3>
                     <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                      {childSupported ? 'No tracks are saved for this album. Click the Sync button to fetch tracks.' : 'Track synchronization is unavailable for this provider.'}
+                      {childSupported ? `No ${listWords.noun} are saved for this ${listWords.parent}. Click the Sync button to fetch ${listWords.noun}.` : `${listWords.Noun} can't be synced from this server.`}
                     </p>
                   </CardContent>
                 </Card>

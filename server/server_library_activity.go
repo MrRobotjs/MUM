@@ -110,7 +110,8 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 	 (SELECT count(*) FROM (SELECT DISTINCT e.parent_id,e.season_number FROM media_items e WHERE e.library_id=l.id AND e.item_type='episode' AND e.season_number IS NOT NULL)),
 	 (SELECT count(*) FROM media_items e WHERE e.library_id=l.id AND e.item_type='episode'),
 	 (SELECT count(*) FROM media_items a WHERE a.library_id=l.id AND a.parent_id IS NULL AND a.item_type='album'),
-	 (SELECT count(*) FROM media_items t WHERE t.library_id=l.id AND t.item_type='track')
+	 (SELECT count(*) FROM media_items t WHERE t.library_id=l.id AND t.item_type='track'),
+	 (SELECT count(*) FROM media_items b WHERE b.library_id=l.id AND b.item_type='book' AND b.parent_id IS NOT NULL)
 	 FROM media_libraries l WHERE l.server_id=? AND l.is_available=1 ORDER BY lower(l.name),l.id`, server)
 	if err != nil {
 		domainError(w, err)
@@ -125,11 +126,12 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 		reads                                    sql.NullInt64 // reads the server counted across its users
 		catalogued                               bool
 		shows, seasons, episodes, albums, tracks int64
+		books                                    int64 // books synced inside the library's series
 	}
 	var libraries []library
 	for rows.Next() {
 		var l library
-		if err := rows.Scan(&l.id, &l.external, &l.name, &l.kind, &l.items, &l.scanned, &l.catalogued, &l.children, &l.serverScanned, &l.reads, &l.lastRead, &l.shows, &l.seasons, &l.episodes, &l.albums, &l.tracks); err != nil {
+		if err := rows.Scan(&l.id, &l.external, &l.name, &l.kind, &l.items, &l.scanned, &l.catalogued, &l.children, &l.serverScanned, &l.reads, &l.lastRead, &l.shows, &l.seasons, &l.episodes, &l.albums, &l.tracks, &l.books); err != nil {
 			rows.Close()
 			domainError(w, err)
 			return
@@ -149,8 +151,12 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 		item := map[string]any{"id": l.id, "external_id": l.external, "name": l.name, "library_type": nullableString(l.kind), "item_count": nullableCount(l.items),
 			"last_scanned": nullableString(l.scanned), "server_scanned_at": nullableString(l.serverScanned), "reads": nullableCount(l.reads), "last_read_on": nullableString(l.lastRead), "catalogue_synced": l.catalogued, "plays": 0, "watch_seconds": nil, "last_streamed_at": nil, "last_played": nil}
 		item["parent_count"], item["child_count"] = nil, nil
+		// Books: the server's own count where it gives one, else the books
+		// synced inside the series.
 		if l.children.Valid {
 			item["child_count"] = l.children.Int64
+		} else if l.books > 0 {
+			item["child_count"] = l.books
 		}
 		// Whether the library can be synced on its own, and the episodes or
 		// tracks that sync can also read.
@@ -206,8 +212,8 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	// Whether a sync of the whole server can also read TV episodes or music tracks.
-	children := childCatalogueSupported(kind, episodeChildren) || childCatalogueSupported(kind, trackChildren)
+	// Whether a sync of the whole server can also read episodes, tracks or books.
+	children := anyChildCatalogue(kind)
 	respond(w, 200, map[string]any{"server_id": server, "server_name": name, "service_type": kind, "live": live, "records": records, "items": items, "episodes_and_tracks_supported": children})
 }
 

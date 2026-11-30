@@ -706,6 +706,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 	var grants []InvitationGrant
 	var skipped []skippedServer
 	var plexAccount, plexUsername string
+	var plexKey plexInviteeKey
 	servers := map[int64]ManagedServer{}
 	// plex.tv's own member counts are read before the reservation transaction,
 	// which then decides with them.
@@ -867,7 +868,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			if plexAccount == "" {
-				if plexAccount, plexUsername, err = consumePlexInvitationShareProof(ctx, tx, tokenHash(r.PathValue("token")), input.PlexAuthorizationID, plexBrowser, inviteID, jobID); err != nil {
+				if plexAccount, plexUsername, plexKey, err = consumePlexInvitationShareProof(ctx, tx, tokenHash(r.PathValue("token")), input.PlexAuthorizationID, plexBrowser, inviteID, jobID); err != nil {
 					return err
 				}
 			}
@@ -941,6 +942,11 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 					a.markMemberLimitReached(s.ID)
 				}
 				break
+			}
+			// Accepted as the invitee with their own sign-in, so they have nothing
+			// to accept from Plex's email.
+			if !accepted {
+				accepted = a.acceptPlexInvitationAsInvitee(ctx, provider, plexKey, g)
 			}
 			if err = a.commitPlexInvitationStep(ctx, jobID, userUUID, inviteID, s, g, plexUsername, accepted); err != nil {
 				break

@@ -31,6 +31,12 @@ type plexInviteFixture struct {
 	crowded bool
 	// order lists the writes as they arrived.
 	order []string
+	// The invitee's side: the account their token belongs to (default 2), a
+	// replacement for their received invitations, and each accept with the
+	// token that sent it.
+	inviteeAccount string
+	received       string
+	accepts        []string
 }
 
 func (f *plexInviteFixture) client(t *testing.T) *http.Client {
@@ -69,11 +75,49 @@ func (f *plexInviteFixture) client(t *testing.T) *http.Client {
 			f.puts = append(f.puts, target)
 			f.putBody = append(f.putBody, decode())
 			return respond(`<MediaContainer/>`)
+		case r.Method == "PUT" && strings.HasPrefix(target, "plex.tv/api/invites/requests/"):
+			// The invitee accepts the owner's (account 1) invitation.
+			f.accepts = append(f.accepts, r.Header.Get("X-Plex-Token")+" "+strings.TrimPrefix(target, "plex.tv/api/invites/requests/")+"?"+r.URL.RawQuery)
+			f.order = append(f.order, "accept")
+			if strings.TrimPrefix(target, "plex.tv/api/invites/requests/") == "1" {
+				f.mode = "accepted"
+			}
+			return respond(`<MediaContainer/>`)
 		case r.Method != "GET":
 			t.Error("unexpected Plex mutation", r.Method, target)
 			return nil, errors.New("unexpected mutation")
 		}
 		switch target {
+		case "plex.tv/users/account":
+			// Each token names its own account: the owner's server token, or
+			// the invitee's sign-in.
+			switch r.Header.Get("X-Plex-Token") {
+			case "fixture-secret":
+				return respond(`<user id="1" username="owner"/>`)
+			case plexFixtureToken:
+				account := f.inviteeAccount
+				if account == "" {
+					account = "2"
+				}
+				return respond(`<user id="` + account + `" username="reader"/>`)
+			}
+			t.Error("account read with an unknown token")
+			return nil, errors.New("unknown token")
+		case "plex.tv/api/invites/requests":
+			if r.Header.Get("X-Plex-Token") != plexFixtureToken {
+				t.Error("received invitations read without the invitee's token")
+			}
+			if f.received != "" {
+				return respond(f.received)
+			}
+			home := "0"
+			if len(f.homePosts) > 0 {
+				home = "1"
+			}
+			if f.mode == "pending-invite" {
+				return respond(`<MediaContainer size="1"><Invite id="1" friend="0" home="` + home + `" server="1"><Server machineIdentifier="fixture-machine"/></Invite></MediaContainer>`)
+			}
+			return respond(`<MediaContainer size="0"/>`)
 		case "fixture.invalid/":
 			return respond(`<MediaContainer machineIdentifier="fixture-machine"/>`)
 		case "fixture.invalid/library/sections":
@@ -170,7 +214,7 @@ func plexAccountState(t *testing.T, s *Store, server int64) (owner string, activ
 }
 
 // A Plex user who is not a friend gets an invitation for the selected
-// libraries; the share is pending until they accept in Plex.
+// libraries, which MUM accepts as them with their own sign-in.
 func TestPlexInvitationInvitesNewPlexUser(t *testing.T) {
 	a, s, token, proof, cookie, server, f := plexInviteSetup(t, "new", "")
 	receipt := redeemPlexInvite(t, a, token, proof, cookie, "new-reader")
@@ -186,9 +230,12 @@ func TestPlexInvitationInvitesNewPlexUser(t *testing.T) {
 	if f.posts[0]["server_id"] != "fixture-machine" || share["invited_email"] != "reader" || string(ids) != "[1001]" || settings["allowSync"] != "0" {
 		t.Fatal("invitation body", f.posts[0])
 	}
+	if fmt.Sprint(f.accepts) != "["+plexFixtureToken+" 1?friend=0&home=0&server=1]" || fmt.Sprint(f.order) != "[share accept]" {
+		t.Fatal("the invitation was not accepted once, with the invitee's own token, after the share", f.accepts, f.order)
+	}
 	owner, active, username, libraries := plexAccountState(t, s, server)
-	if owner != "new-reader" || active || username != "reader" || libraries != `["1"]` {
-		t.Fatal("pending Plex account should be recorded inactive and owned by the new user", owner, active, username, libraries)
+	if owner != "new-reader" || !active || username != "reader" || libraries != `["1"]` {
+		t.Fatal("accepted Plex account should be active and owned by the new user", owner, active, username, libraries)
 	}
 	var userActive bool
 	var uses int
@@ -401,8 +448,9 @@ func publicServerStatus(t *testing.T, a *App, token string, server int64) (strin
 func TestPlexInvitationInvitesIntoPlexHome(t *testing.T) {
 	a, _, token, proof, cookie, _, f := plexInviteSetup(t, "new", `all_libraries=0,library_ids='["1"]',invite_to_plex_home=1`)
 	receipt := redeemPlexInvite(t, a, token, proof, cookie, "home-reader")
-	if receipt["status"] != "completed" || fmt.Sprint(f.homePosts) != "[reader]" || fmt.Sprint(f.order) != "[home share]" {
-		t.Fatal("Home invitation then share", receipt, f.homePosts, f.order)
+	if receipt["status"] != "completed" || fmt.Sprint(f.homePosts) != "[reader]" || fmt.Sprint(f.order) != "[home share accept]" ||
+		fmt.Sprint(f.accepts) != "["+plexFixtureToken+" 1?friend=0&home=1&server=1]" {
+		t.Fatal("Home invitation, share, then one accept that joins the Home", receipt, f.homePosts, f.order, f.accepts)
 	}
 
 	a, _, token, proof, cookie, _, f = plexInviteSetup(t, "accepted", `all_libraries=0,library_ids='["1"]',invite_to_plex_home=1`)

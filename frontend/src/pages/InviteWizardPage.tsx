@@ -1551,6 +1551,9 @@ export const InviteWizardPage = () => {
                           </>
                         )}
                       </Button>
+                      <p className="mt-2 text-center text-xs text-muted-foreground">
+                        Once your invite is complete, the {plexServerName} invitation is accepted for you automatically.
+                      </p>
                     </>
                   )}
 

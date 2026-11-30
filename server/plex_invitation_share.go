@@ -6,14 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
+
+	"app/server/providers/plex"
+	"app/server/providers/provider"
 )
 
 // Plex invitations: the
 // invitee signs in with Plex in the invite wizard, and MUM shares the invited
 // libraries with that verified Plex account using the server owner's token.
-// The invitee accepts the share in Plex themselves.
+// MUM then accepts the share as the invitee, with the token from that same
+// sign-in (acceptPlexInvitationAsInvitee); if that can't be done safely the
+// share stays pending and the invitee accepts it from Plex's email.
 //
 // The plex.tv requests:
 //   - not yet sharing this server: a POST to
@@ -229,35 +235,142 @@ func hasPlexSentHomeInvite(invites []plexSentInvitation, account string) bool {
 	return false
 }
 
+// plexInviteeKey is the invitee's sealed Plex sign-in, handed from the
+// sign-in this redemption consumed to this redemption's request alone. It is
+// opened only after the reservation commits, used to accept this invitation's
+// share, then dropped; nothing stores it again. Its purpose binds it to that
+// one sign-in (its ID, the invitation and grants, and the invitee's browser),
+// so it cannot be opened as any other person's.
+type plexInviteeKey struct {
+	sealed  []byte
+	purpose string
+	account string
+}
+
 // consumePlexInvitationShareProof spends the invitee's confirmed Plex sign-in
 // for this invitation inside the reservation transaction. It must be bound to
 // this browser, this invitation and its current grants. The verified account is
-// returned; the invitee's Plex token is not kept.
-func consumePlexInvitationShareProof(ctx context.Context, tx *sql.Tx, digest, id, browser string, inviteID int64, job string) (string, string, error) {
+// returned with the sign-in's sealed token, which the database no longer keeps.
+func consumePlexInvitationShareProof(ctx context.Context, tx *sql.Tx, digest, id, browser string, inviteID int64, job string) (string, string, plexInviteeKey, error) {
 	if !validProvisionedID(id) || len(browser) != 43 {
-		return "", "", errPlexAuthRequired
+		return "", "", plexInviteeKey{}, errPlexAuthRequired
 	}
 	row, err := scanPlexInvitationAuthorization(tx.QueryRowContext(ctx, plexInvitationSelect, id, digest))
 	if err != nil {
-		return "", "", ErrForbidden
+		return "", "", plexInviteeKey{}, ErrForbidden
 	}
 	if row.Status != "confirmed" || row.InviteID != inviteID || !plexAuthorizationBound(row.plexAuthorization, browser) || !plexNumericID(row.AccountID) || row.Username == "" {
-		return "", "", ErrForbidden
+		return "", "", plexInviteeKey{}, ErrForbidden
 	}
 	if row.Expires <= utcTimestamp(time.Now()) {
-		return "", "", ErrConflict
+		return "", "", plexInviteeKey{}, ErrConflict
 	}
 	if err := verifyPlexInvitationScope(ctx, tx, row, job); err != nil {
-		return "", "", err
+		return "", "", plexInviteeKey{}, err
 	}
+	key := plexInviteeKey{sealed: slices.Clone(row.Secret), purpose: plexInvitationPurpose(row), account: row.AccountID}
 	result, err := tx.ExecContext(ctx, `UPDATE plex_invitation_authorizations SET status='consumed',secret=NULL,revision=revision+1,updated_at=? WHERE id=? AND invite_digest=? AND revision=? AND status='confirmed' AND operation_token IS NULL`, utcTimestamp(time.Now()), row.ID, digest, row.Revision)
 	if err != nil {
-		return "", "", err
+		return "", "", plexInviteeKey{}, err
 	}
 	if count, _ := result.RowsAffected(); count != 1 {
-		return "", "", ErrConflict
+		return "", "", plexInviteeKey{}, ErrConflict
 	}
-	return row.AccountID, row.Username, auditAction(ctx, tx, "", "plex.invitation.proof.consume")
+	return row.AccountID, row.Username, key, auditAction(ctx, tx, "", "plex.invitation.proof.consume")
+}
+
+// plexAcceptanceReads bounds the read-back after accepting: plex.tv can take a
+// moment to show the share as accepted.
+const plexAcceptanceReads = 3
+
+// acceptPlexInvitationAsInvitee accepts, as the invitee, the share this
+// redemption just sent, and reports whether the share is now accepted. Every
+// check must pass before anything is accepted:
+//   - the sealed token opens under this sign-in's purpose and names the
+//     account the invitation verified;
+//   - plex.tv says the token belongs to that same account;
+//   - the pending invitation comes from this server's owner account and shares
+//     this server, and asks to join a Plex Home only if this invitation's grant
+//     does.
+//
+// Anything else leaves the share pending, to be accepted from Plex's email.
+// The token is never logged, stored or sent anywhere but plex.tv.
+func (a *App) acceptPlexInvitationAsInvitee(ctx context.Context, p *serverConnection, key plexInviteeKey, grant InvitationGrant) bool {
+	if len(key.sealed) == 0 || !plexNumericID(key.account) {
+		return false
+	}
+	secret, err := a.store.openPlexCredential(ctx, key.purpose, key.sealed)
+	if err != nil || secret.AccountID != key.account || !plex.JWTShape(secret.Token) {
+		a.logger.Warn("Plex invitation not accepted: the invitee's sign-in could not be used")
+		return false
+	}
+	invitee := plex.New(provider.Config{APIKey: secret.Token, Transport: p.transport(), ClientID: secret.ClientID})
+	me, err := invitee.Account(ctx)
+	if err != nil || me.ID != key.account {
+		a.logger.Warn("Plex invitation not accepted: the sign-in is not the invited account")
+		return false
+	}
+	owner, err := p.plexServer().Account(ctx)
+	if err != nil || !plexNumericID(owner.ID) || owner.ID == key.account {
+		return false
+	}
+	plan, err := p.inspectPlexShare(ctx, key.account, grant)
+	if err != nil {
+		return false
+	}
+	if plan.State == "accepted" {
+		return true
+	}
+	received, err := invitee.ReceivedInvitations(ctx)
+	if err != nil {
+		return false
+	}
+	var invite *plex.Invite
+	for n := range received.Invites {
+		if received.Invites[n].ID == owner.ID {
+			if invite != nil {
+				return false
+			}
+			invite = &received.Invites[n]
+		}
+	}
+	if invite == nil {
+		// Nothing to accept, as when an existing friend is given the server.
+		return a.plexShareAccepted(ctx, p, key.account, grant)
+	}
+	// Each part of the invitation must be stated plainly; an unclear one is not
+	// accepted.
+	friend, fok := plex.ExplicitBool(invite.Friend)
+	server, sok := plex.ExplicitBool(invite.Server)
+	home, hok := plex.ExplicitBool(invite.Home)
+	shares := server && slices.ContainsFunc(invite.Servers, func(s plex.FriendServer) bool { return s.Machine == plan.Machine })
+	if !fok || !sok || !hok || !shares || home && !grant.InvitesToHome() {
+		a.logger.Warn("Plex invitation not accepted: the pending invitation is not this one")
+		return false
+	}
+	if err := invitee.AcceptInvitation(ctx, owner.ID, friend, true, home); err != nil {
+		a.logger.Warn("Plex invitation not accepted: plex.tv refused", "code", consoleErrorCode(err))
+		return false
+	}
+	return a.plexShareAccepted(ctx, p, key.account, grant)
+}
+
+// plexShareAccepted reads, as the owner, whether the account's share of this
+// server is accepted, allowing plex.tv a moment to show it.
+func (a *App) plexShareAccepted(ctx context.Context, p *serverConnection, account string, grant InvitationGrant) bool {
+	for n := range plexAcceptanceReads {
+		if n > 0 {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(time.Second):
+			}
+		}
+		if plan, err := p.inspectPlexShare(ctx, account, grant); err == nil && plan.State == "accepted" {
+			return true
+		}
+	}
+	return false
 }
 
 // plexAccountOwnedByOther reports whether the Plex account on this server is

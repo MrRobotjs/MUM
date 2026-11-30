@@ -117,16 +117,17 @@ type CloudSection struct {
 	Key string `xml:"key,attr"`
 }
 
-// SentInvitations are the owner's pending outgoing invitations.
-type SentInvitations struct {
+// Invitations are pending plex.tv invitations: sent by the owner, or received
+// by an invited account. Each Invite names the other account by its ID.
+type Invitations struct {
 	XMLName xml.Name     `xml:"MediaContainer"`
 	Size    string       `xml:"size,attr"`
 	Offset  string       `xml:"offset,attr"`
 	Total   string       `xml:"totalSize,attr"`
-	Invites []SentInvite `xml:"Invite"`
+	Invites []Invite `xml:"Invite"`
 }
 
-type SentInvite struct {
+type Invite struct {
 	ID      string         `xml:"id,attr"`
 	Friend  string         `xml:"friend,attr"`
 	Home    string         `xml:"home,attr"`
@@ -154,9 +155,31 @@ func (s *Server) CloudServer(ctx context.Context, machine string) (CloudServers,
 	return result, s.XML(ctx, cloudAPI+"/servers/"+url.PathEscape(machine), &result)
 }
 
-func (s *Server) SentInvitations(ctx context.Context) (SentInvitations, error) {
-	var result SentInvitations
+func (s *Server) SentInvitations(ctx context.Context) (Invitations, error) {
+	var result Invitations
 	return result, s.XML(ctx, cloudAPI+"/invites/requested", &result)
+}
+
+// ReceivedInvitations are this account's pending incoming invitations. Each
+// is identified by the inviting account's ID and lists the servers it shares.
+// Called with the invited person's own token.
+func (s *Server) ReceivedInvitations(ctx context.Context) (Invitations, error) {
+	var result Invitations
+	return result, s.XML(ctx, cloudAPI+"/invites/requests", &result)
+}
+
+// AcceptInvitation accepts, as the invited account, the pending invitation
+// from inviter, for the parts it was sent with: friendship, servers, Plex
+// Home. Called with the invited person's own token.
+func (s *Server) AcceptInvitation(ctx context.Context, inviter string, friend, server, home bool) error {
+	flag := func(on bool) string {
+		if on {
+			return "1"
+		}
+		return "0"
+	}
+	query := url.Values{"friend": {flag(friend)}, "server": {flag(server)}, "home": {flag(home)}}
+	return s.write(ctx, http.MethodPut, cloudAPI+"/invites/requests/"+url.PathEscape(inviter)+"?"+query.Encode(), nil)
 }
 
 // write sends one JSON body to plex.tv. The reply is not used: MUM verifies

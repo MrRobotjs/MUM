@@ -16,11 +16,14 @@ import (
 // The invitee accepts the share in Plex themselves.
 //
 // The plex.tv requests:
-//   - not yet sharing this server: MyPlexAccount.inviteFriend, a POST to
+//   - not yet sharing this server: a POST to
 //     plex.tv/api/servers/{machine}/shared_servers with invited_email and
 //     sharing_settings;
-//   - already sharing it: MyPlexAccount.updateFriend, a PUT to
-//     .../shared_servers/{share id} with the invited library sections.
+//   - already sharing it: a PUT to .../shared_servers/{share id} with the
+//     invited library sections;
+//   - a friend who does not share this server: the server is added to the
+//     friend's account by account ID, which Plex applies without a new
+//     invitation to accept.
 
 var (
 	errPlexAuthRequired = errors.New("sign in with Plex for this invitation first")
@@ -123,7 +126,7 @@ func (p *serverConnection) sharePlexInvitation(ctx context.Context, account, use
 	body.Share.Libraries = sections
 	if plan.ShareID != "" {
 		// Already sharing this server (accepted or awaiting acceptance): update
-		// the libraries, as Flask's updateFriend did.
+		// the libraries.
 		if err := checkpoint("plex_share_update", account); err != nil {
 			return false, err
 		}

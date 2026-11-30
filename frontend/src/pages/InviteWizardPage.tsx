@@ -1565,11 +1565,40 @@ export const InviteWizardPage = () => {
                 </div>
               )}
 
+              {/* Tofa: it emails its own invitation to the account's email, where
+                  the invitee signs in to Tofa or creates a Tofa account. */}
+              {(() => {
+                const tofa = state.servers.find((s) => s.id === activeServerId && s.service_type === 'TOFA');
+                if (!tofa) return null;
+                const email = state.account.data?.email;
+                return (
+                  <div key={tofa.id} className="bg-muted/50 border rounded-lg p-6">
+                    <div className="flex items-center gap-3 mb-4">
+                      <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center shrink-0">
+                        <ServiceIcon serviceType="tofa" className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-xl font-semibold text-foreground mb-1">{tofa.name}</h2>
+                        <p className="text-sm text-muted-foreground">Tofa sends its own invitation by email.</p>
+                      </div>
+                    </div>
+                    <p className="text-sm text-muted-foreground mb-4">
+                      When you finish, {tofa.name}&apos;s invitation goes to {email ? <strong className="text-foreground">{email}</strong> : 'the email in your account'}. Open it to sign in to Tofa, or create a Tofa account, and accept.
+                    </p>
+                    <Button variant="outline" size="sm" onClick={() => selectStep('user_account')}>
+                      <FontAwesomeIcon icon={faUserPlus} />
+                      Change email
+                    </Button>
+                  </div>
+                );
+              })()}
+
               {/* Server Credentials */}
               {(() => {
-                // Find the selected server credentials step (non-Plex)
+                // Find the selected server credentials step (not Plex, which signs
+                // in with Plex, or Tofa, which invites by email)
                 const activeServer = state.servers.find(
-                  (s) => s.id === activeServerId && s.service_type !== 'PLEX'
+                  (s) => s.id === activeServerId && s.service_type !== 'PLEX' && s.service_type !== 'TOFA'
                 );
                 const usesEmailIdentity = activeServer?.service_type === 'KOMGA';
 

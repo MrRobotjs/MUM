@@ -48,7 +48,7 @@ test('Plex invitation sign-in in the wizard', async t => {
     assert.equal(view.plex.has_plex_servers, true);
     assert.equal(view.plex.authenticated, false);
     assert.deepEqual(view.steps.map(s => s.id), ['user_account', 'plex', 'server_access_11']);
-    assert.equal(view.steps.find(s => s.id === 'plex').name, 'Plex++ Access');
+    assert.equal(view.steps.find(s => s.id === 'plex').name, 'Plex++', 'named after the server like every other step');
     draft.saveAccount(account);
     assert.equal(draft.view().servers.find(s => s.id === 13).credentials, null);
   });

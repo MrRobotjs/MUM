@@ -434,8 +434,12 @@ test('Tofa invitations require a valid email and omit per-server credentials', a
  assert.throws(() => draft.saveAccount(account({ email: '' })), /valid email/);
  assert.throws(() => draft.saveAccount(account({ email: 'not-an-email' })), /valid email/);
  draft.saveAccount(account());
+ // Tofa has its own step, done once the account's email is valid, and no
+ // credentials form.
  const view = draft.view();
- assert.deepEqual(view.steps.map(s => s.id), ['user_account', 'server_access_11']);
+ assert.deepEqual(view.steps.map(s => s.id), ['user_account', 'server_access_11', 'server_access_12']);
+ const tofaStep = view.steps.find(s => s.id === 'server_access_12');
+ assert.deepEqual([tofaStep.name, tofaStep.server_type, tofaStep.completed], ['Tofa Media', 'TOFA', true]);
  assert.equal(view.servers[1].service_type, 'TOFA');
  assert.equal(view.servers[1].completed, true);
  assert.equal(view.servers[1].credentials, null);

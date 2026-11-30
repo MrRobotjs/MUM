@@ -378,9 +378,12 @@ export class InvitationDraft {
     const discordRequired = this.invitation.discord.required;
     const steps = [...(discordRequired ? [{ id: 'discord', name: 'Discord', icon: 'discord', required: true, completed: this.discordVerified() }] : []),
       { id: 'user_account', name: 'Account', icon: 'user-plus', required: true, completed: Boolean(a) },
-      // One Plex sign-in step covers the invitation's Plex server.
-      ...(this.hasPlex() ? [{ id: 'plex', name: `${servers.find(s => s.service_type === 'PLEX')!.name} Access`, icon: 'plex', required: true, completed: this.plexConfirmed() }] : []),
-      ...servers.filter(s => s.service_type !== 'PLEX' && s.service_type !== 'TOFA').map(s => ({ id: `server_access_${s.id}`, name: s.name, icon: 'server', required: true, completed: s.completed, server_id: s.id, server_name: s.name, server_type: s.service_type }))];
+      // One Plex sign-in step covers the invitation's Plex server; every other
+      // server has its own step, named after the server. A Tofa step only
+      // shows where its emailed invitation goes, so it is done once the
+      // account has a valid email.
+      ...(this.hasPlex() ? [{ id: 'plex', name: servers.find(s => s.service_type === 'PLEX')!.name, icon: 'plex', required: true, completed: this.plexConfirmed() }] : []),
+      ...servers.filter(s => s.service_type !== 'PLEX').map(s => ({ id: `server_access_${s.id}`, name: s.name, icon: 'server', required: true, completed: s.completed, server_id: s.id, server_name: s.name, server_type: s.service_type }))];
     return {
       invite: { id: this.invitation.id, token: this.token, custom_path: null, expires_at: this.invitation.expires_at,
         max_uses: this.invitation.max_uses, current_uses: this.invitation.current_uses + this.invitation.reserved_uses,

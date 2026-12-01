@@ -65,8 +65,8 @@ test('discord sign-in adapter', async t => {
 
   await t.test('the login page learns whether Discord sign-in is on', async () => {
     const m = await load();
-    assert.equal(m.parseSignInMethods({ service_sign_in: false, plex: false, servers: [], discord: true }).discord, true);
-    assert.throws(() => m.parseSignInMethods({ service_sign_in: false, plex: false, servers: [], discord: 'yes' }), /Unexpected/);
+    assert.equal(m.parseSignInMethods({ service_sign_in: false, plex: false, tofa: false, servers: [], discord: true }).discord, true);
+    assert.throws(() => m.parseSignInMethods({ service_sign_in: false, plex: false, tofa: false, servers: [], discord: 'yes' }), /Unexpected/);
   });
 
   await t.test('says what is wrong with the redirect address', async () => {

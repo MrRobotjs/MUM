@@ -128,7 +128,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
     <Card>
       <SettingHeader title="MUM username & password" summary="Not set" info={<>
         <p>Add a MUM username and password, so you can also sign in without your media server login.</p>
-        <p>To confirm it is you, sign in to one of your linked server accounts below. If you signed in with Plex, sign in again within five minutes before saving.</p>
+        <p>To confirm it is you, sign in to one of your linked server accounts below. If you signed in with Plex or Tofa, sign in again within five minutes before saving.</p>
       </>} />
       <CardContent>
         <form className="space-y-4" onSubmit={handleSubmit}>

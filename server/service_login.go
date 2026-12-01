@@ -274,7 +274,7 @@ func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 				domainError(w, err)
 				return
 			}
-			if kind == "plex" {
+			if kind == "plex" || kind == "tofa" {
 				continue
 			}
 			servers = append(servers, map[string]any{"id": id, "name": name, "type": kind})
@@ -284,7 +284,14 @@ func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	respond(w, 200, map[string]any{"service_sign_in": enabled, "plex": plexAvailable, "servers": servers, "discord": a.discordSignInOffered(r.Context())})
+	var tofaAvailable bool
+	if enabled {
+		if err := a.store.reader.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1)`).Scan(&tofaAvailable); err != nil {
+			domainError(w, err)
+			return
+		}
+	}
+	respond(w, 200, map[string]any{"service_sign_in": enabled, "plex": plexAvailable, "tofa": tofaAvailable, "servers": servers, "discord": a.discordSignInOffered(r.Context())})
 }
 
 // serviceLogin signs in with a media server login.

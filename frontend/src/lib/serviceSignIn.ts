@@ -7,7 +7,7 @@ import { requestJson } from '../util/apiClient';
 // what the login or account page offers.
 
 export type SignInServer = { id: number; name: string; type: string };
-export type SignInMethods = { serviceSignIn: boolean; plex: boolean; servers: SignInServer[]; discord?: boolean };
+export type SignInMethods = { serviceSignIn: boolean; plex: boolean; servers: SignInServer[]; discord?: boolean; tofa?: boolean };
 // avatarUrl: a signed link to the account's picture, or null (accountAvatar.ts).
 export type ServiceLink = { serviceUuid: string; serverId: number; serverName: string; serverType: string; username: string; canUnlink: boolean; avatarUrl: string | null };
 export type ServiceLinks = { links: ServiceLink[]; servers: SignInServer[]; serviceSignIn: boolean };
@@ -38,9 +38,11 @@ export function parseSignInMethods(value: unknown): SignInMethods {
   // A linked Plex account signs in without the media server switch.
   if (!v.service_sign_in && list.length) throw new Error('Unexpected sign-in methods');
   // Sign in with Discord has its own switch.
+  if (typeof v.tofa !== 'boolean' || v.tofa && !v.service_sign_in) throw new Error('Unexpected sign-in methods');
   if (v.discord !== undefined && typeof v.discord !== 'boolean') throw new Error('Unexpected sign-in methods');
   const methods: SignInMethods = { serviceSignIn: v.service_sign_in, plex: v.plex, servers: list };
   if (v.discord === true) methods.discord = true;
+  if (v.tofa === true) methods.tofa = true;
   return methods;
 }
 

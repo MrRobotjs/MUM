@@ -12,18 +12,18 @@ const uiMock = `export const Card='div',CardContent='div',CardHeader='div',CardT
 
 test('sign-in answers are checked before use', async () => {
   const { parseSignInMethods, parseServiceLinks, parseSignInSettings } = await loadLib();
-  assert.deepEqual(parseSignInMethods({ service_sign_in: true, plex: true, servers: [server()] }), { serviceSignIn: true, plex: true, servers: [server()] });
+  assert.deepEqual(parseSignInMethods({ service_sign_in: true, plex: true, tofa: false, servers: [server()] }), { serviceSignIn: true, plex: true, servers: [server()] });
   for (const bad of [
-    null, { service_sign_in: 'yes', plex: false, servers: [] },
-    { service_sign_in: true, plex: false, servers: [server({ type: 'tofa' })] },
-    { service_sign_in: true, plex: false, servers: [server({ type: 'plex' })] },
-    { service_sign_in: true, plex: false, servers: [server(), server()] },
-    { service_sign_in: true, plex: false, servers: [server({ id: 0 })] },
-    { service_sign_in: false, plex: false, servers: [server()] },
+    null, { service_sign_in: 'yes', plex: false, tofa: false, servers: [] },
+    { service_sign_in: true, plex: false, tofa: false, servers: [server({ type: 'tofa' })] },
+    { service_sign_in: true, plex: false, tofa: false, servers: [server({ type: 'plex' })] },
+    { service_sign_in: true, plex: false, tofa: false, servers: [server(), server()] },
+    { service_sign_in: true, plex: false, tofa: false, servers: [server({ id: 0 })] },
+    { service_sign_in: false, plex: false, tofa: false, servers: [server()] },
   ]) assert.throws(() => parseSignInMethods(bad), /Unexpected/, JSON.stringify(bad));
   // A linked Plex account signs in with the media server switch off.
-  assert.deepEqual(parseSignInMethods({ service_sign_in: false, plex: true, servers: [] }), { serviceSignIn: false, plex: true, servers: [] });
-  for (const type of ['komga', 'romm']) assert.equal(parseSignInMethods({ service_sign_in: true, plex: false, servers: [server({ type })] }).servers[0].type, type);
+  assert.deepEqual(parseSignInMethods({ service_sign_in: false, plex: true, tofa: false, servers: [] }), { serviceSignIn: false, plex: true, servers: [] });
+  for (const type of ['komga', 'romm']) assert.equal(parseSignInMethods({ service_sign_in: true, plex: false, tofa: false, servers: [server({ type })] }).servers[0].type, type);
   const link = { service_uuid: '0b0b0b0b-0000-4000-8000-000000000001', server_id: 7, server_name: 'Living Room', server_type: 'jellyfin', username: 'alice', can_unlink: false };
   assert.equal(parseServiceLinks({ links: [link], servers: [], service_sign_in: true }).links[0].canUnlink, false);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, can_unlink: 'no' }], servers: [], service_sign_in: true }), /Unexpected/);
@@ -61,12 +61,13 @@ test('a media server sign-in posts to the server sign-in route only', async t =>
 });
 
 async function loginPage() {
-  return loadFrontend(`export {default as Login} from './src/pages/LoginPage';`, { mock: { filter: s => s === 'react' || /components\/ui|@fortawesome\/react-fontawesome|lib\/plexSignIn|lib\/serviceSignIn|hooks\/useSignInMethods|config\/mediaServiceMetadata|hooks\/useSession|util\/tokenStore|util\/apiClient|@tanstack\/react-router/.test(s), module: s => {
+  return loadFrontend(`export {default as Login} from './src/pages/LoginPage';`, { mock: { filter: s => s === 'react' || /components\/ui|@fortawesome\/react-fontawesome|lib\/plexSignIn|lib\/tofaSignIn|lib\/serviceSignIn|hooks\/useSignInMethods|config\/mediaServiceMetadata|hooks\/useSession|util\/tokenStore|util\/apiClient|@tanstack\/react-router/.test(s), module: s => {
     if (/components\/ui|@fortawesome\/react-fontawesome/.test(s)) return uiMock;
     if (s === 'react') return `export const useState=v=>[v==='mum'?(globalThis.__login.target??v):v,()=>{}];export const useRef=v=>({current:v});export const useEffect=()=>{};export default {};`;
     if (s.includes('mediaServiceMetadata')) return `export const getServiceIcon=t=>'icon:'+t;export const getServiceMeta=t=>({label:{jellyfin:'Jellyfin',emby:'Emby'}[t]??t});`;
     if (s.includes('useSignInMethods')) return `export const useSignInMethods=()=>globalThis.__login.methods;`;
     if (s.includes('serviceSignIn')) return `export const serviceSignIn=async(id,u,p,r)=>{globalThis.__login.events.push('service:'+id+':'+u+':'+r);return 'fixture'};export const startQuickConnect=async(id,r)=>{globalThis.__login.events.push('qc-start:'+id+':'+r);return {id:'0b0b0b0b-0000-4000-8000-000000000001',code:'123456',expiresAt:new Date(Date.now()+60000).toISOString()}};export const checkQuickConnect=async()=>{globalThis.__login.events.push('qc-check');return globalThis.__login.qc.shift()??{status:'pending'}};`;
+    if (s.includes('tofaSignIn')) return `export const startTofaSignIn=async(r)=>{globalThis.__login.events.push('tofa-start:'+r);return {id:'0b0b0b0b-0000-4000-8000-000000000001',code:'ABCD',verificationUrl:'https://app.tofa.tv/link',expiresAt:new Date(Date.now()+60000).toISOString(),interval:1}};export const checkTofaSignIn=async()=>{globalThis.__login.events.push('tofa-check');return globalThis.__login.tofa.shift()};export const cancelTofaSignIn=async()=>{};`;
     if (s.includes('plexSignIn')) return `export const startPlexSignIn=async()=>({});export const checkPlexSignIn=async()=>({});`;
     if (s.includes('useSession')) return `import {getAuthSnapshot} from '@/store/authStore';export async function readFreshSession(c){globalThis.__login.events.push('fresh');c?.(getAuthSnapshot());return {user:{has_admin_access:false}}};export const useSession=()=>({session:null});`;
     if (s.includes('tokenStore')) return `export const setAccessToken=()=>globalThis.__login.events.push('token');`;
@@ -246,4 +247,51 @@ test("a service account's profile lists every account owned by the same MUM prof
   assert.equal((html.match(/This account/g) ?? []).length, 1);
   assert.doesNotMatch(html, /Unlink/, 'the other accounts are changed from their owner profile');
   assert.match(html, /2 linked/);
+});
+
+test('Tofa sign-in validates its challenge and polls the same attempt', async t => {
+  const before = globalThis.fetch, beforeWindow = globalThis.window;
+  t.after(() => { globalThis.fetch = before; globalThis.window = beforeWindow; });
+  globalThis.window = { location: { origin: 'https://mum.example' }, sessionStorage: { setItem() {} } };
+  const id = '0b0b0b0b-0000-4000-8000-000000000001';
+  let answer = { id, status: 'pending', user_code: 'ABCD-1234', verification_uri: 'https://app.tofa.tv/link', expires_at: '2026-12-01T00:00:00Z', interval: 5 };
+  const calls = [];
+  globalThis.fetch = async request => { calls.push({ path: new URL(request.url).pathname, body: await request.text() }); return new Response(JSON.stringify({data: answer}), {status: 200}); };
+  const { startTofaSignIn, checkTofaSignIn } = await loadFrontend("export * from './src/lib/tofaSignIn'");
+  assert.deepEqual(await startTofaSignIn(true), {id, code: 'ABCD-1234', verificationUrl: 'https://app.tofa.tv/link', expiresAt: answer.expires_at, interval: 5});
+  assert.deepEqual(calls[0], {path: '/api/auth/tofa', body: '{"remember":true}'});
+  for (const url of ['https://app.tofa.tv/link?token=x', 'https://app.tofa.tv/link#x', 'https://evil.example/link']) {
+    const saved = answer; answer = {...answer, verification_uri: url}; await assert.rejects(startTofaSignIn(false), /unexpected/i); answer = saved;
+  }
+  answer = {id, status: 'signed_in', access_token: 'T'.repeat(43)};
+  assert.deepEqual(await checkTofaSignIn(id), {status: 'signed_in', accessToken: 'T'.repeat(43)});
+  assert.deepEqual(calls.at(-1), {path: `/api/auth/tofa/${id}/poll`, body: '{}'});
+  answer = {...answer, id: 'another'}; await assert.rejects(checkTofaSignIn(id), /unexpected/i);
+});
+
+test('Tofa appears only when enabled', async () => {
+  const {parseSignInMethods} = await loadLib();
+  assert.equal(parseSignInMethods({service_sign_in:true, plex:false, tofa:true, servers:[]}).tofa, true);
+  assert.throws(() => parseSignInMethods({service_sign_in:false, plex:false, tofa:'yes', servers:[]}), /Unexpected/);
+  const m = await loginPage();
+  globalThis.__login = {events:[], target:'tofa', methods:{serviceSignIn:false, plex:false, tofa:true, servers:[]}};
+  let page = m.Login();
+  assert.ok(find(page, e => e.props?.onClick?.name === 'handleTofa'));
+  assert.equal(find(page, e => e.props?.id === 'password'), null);
+  globalThis.__login.methods.tofa = false;
+  page = m.Login();
+  assert.equal(find(page, e => e.props?.value === 'tofa'), null);
+  delete globalThis.__login;
+});
+
+
+test('Tofa approval completes the session before navigation', async t => {
+  const m = await loginPage();
+  const timer = globalThis.setTimeout;
+  globalThis.setTimeout = f => { f(); return 0; };
+  t.after(() => { globalThis.setTimeout = timer; delete globalThis.__login; });
+  globalThis.__login = { events: [], tofa: [{status:'pending'}, {status:'signed_in', accessToken:'T'.repeat(43)}], target:'tofa', methods:{serviceSignIn:false, plex:false, tofa:true, servers:[]} };
+  await find(m.Login(), e => e.props?.onClick?.name === 'handleTofa').props.onClick();
+  assert.deepEqual(globalThis.__login.events.slice(0, 5), ['tofa-start:false', 'tofa-check', 'tofa-check', 'token', 'fresh']);
+  assert.equal(globalThis.__login.events[5]?.replace, true);
 });

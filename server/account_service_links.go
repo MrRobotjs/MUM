@@ -238,7 +238,7 @@ func (a *App) unlinkAccountService(w http.ResponseWriter, r *http.Request) {
 // setInitialCredentials gives a passwordless account a MUM username and
 // password. The caller proves a linked server login again in the same
 // request; an account whose only logins are Plex may instead use a session
-// signed in through Plex within the last five minutes.
+// signed in through Plex or Tofa within the last five minutes.
 func (a *App) setInitialCredentials(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.principal(w, r, false)
 	if !ok {
@@ -299,7 +299,7 @@ func (a *App) setInitialCredentials(w http.ResponseWriter, r *http.Request) {
 			if err != nil || owner != p.UUID {
 				return errVerificationRequired
 			}
-		} else if err := freshPlexOnlySession(ctx, tx, p.UUID, bearer(r)); err != nil {
+		} else if err := freshExternalOnlySession(ctx, tx, p.UUID, bearer(r)); err != nil {
 			return err
 		}
 		var taken bool
@@ -343,11 +343,11 @@ func (a *App) setInitialCredentials(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// freshPlexOnlySession accepts the caller's current session in place of a
+// freshExternalOnlySession accepts the caller's current session in place of a
 // re-entered server login only for accounts with no linked server whose login
-// MUM can check, when the session was signed in through Plex within the last
+// MUM can check, when the session was signed in through Plex or Tofa within the last
 // five minutes.
-func freshPlexOnlySession(ctx context.Context, tx *sql.Tx, user, access string) error {
+func freshExternalOnlySession(ctx context.Context, tx *sql.Tx, user, access string) error {
 	var credentialLinks bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers m ON m.id=sa.server_id
 	 WHERE l.user_uuid=? AND l.link_kind='owner' AND sa.is_active=1 AND sa.removed_at IS NULL AND m.service_type IN `+serviceCredentialTypesSQL+`)`, user).Scan(&credentialLinks); err != nil {
@@ -359,7 +359,7 @@ func freshPlexOnlySession(ctx context.Context, tx *sql.Tx, user, access string) 
 	var fresh bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id
 	 LEFT JOIN service_accounts sa ON sa.uuid=s.via_service_uuid LEFT JOIN media_servers m ON m.id=sa.server_id
-	 WHERE s.user_uuid=? AND t.token_hash=? AND s.created_at>? AND (s.sign_in_origin='plex_connection' OR (s.sign_in_origin='service' AND m.service_type='plex')))`,
+	 WHERE s.user_uuid=? AND t.token_hash=? AND s.created_at>? AND (s.sign_in_origin='plex_connection' OR (s.sign_in_origin='service' AND m.service_type IN ('plex','tofa'))))`,
 		user, tokenHash(access), utcTimestamp(time.Now().Add(-5*time.Minute))).Scan(&fresh)
 	if err != nil {
 		return err

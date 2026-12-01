@@ -5,6 +5,7 @@ import { FormEvent, useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { requestJson, ApiError } from '../util/apiClient';
 import { setAccessToken } from '../util/tokenStore';
+import { cancelTofaSignIn, checkTofaSignIn, startTofaSignIn } from '../lib/tofaSignIn';
 import { checkPlexSignIn, startPlexSignIn } from '../lib/plexSignIn';
 import { checkQuickConnect, serviceSignIn, startQuickConnect } from '../lib/serviceSignIn';
 import { discordOutcome, startDiscordSignIn } from '../lib/discordSignIn';
@@ -54,6 +55,12 @@ const LoginPage = () => {
   const [target, setTarget] = useState('mum');
   const methods = useSignInMethods();
   const targetServer = methods.servers.find((server) => String(server.id) === target);
+  const [tofa, setTofa] = useState<{ code: string; verificationUrl: string } | null>(null);
+  const [tofaLoading, setTofaLoading] = useState(false);
+  const tofaStarting = useRef<ReturnType<typeof startTofaSignIn> | null>(null);
+  const tofaAttempt = useRef<string | null>(null);
+  const tofaPoll = useRef<ReturnType<typeof checkTofaSignIn> | null>(null);
+  const tofaChosen = Boolean(methods.tofa) && target === 'tofa';
   const plexChosen = methods.plex && target === 'plex';
   // Sign in with Discord: the account must have linked that Discord account.
   const discordChosen = Boolean(methods.discord) && target === 'discord';
@@ -61,7 +68,7 @@ const LoginPage = () => {
   // A Quick Connect code waiting for approval in a Jellyfin app.
   const [quickConnect, setQuickConnect] = useState<{ code: string } | null>(null);
   const quickConnectOffered = targetServer?.type === 'jellyfin';
-  const showPicker = methods.plex || Boolean(methods.discord) || (methods.serviceSignIn && methods.servers.length > 0);
+  const showPicker = methods.plex || methods.tofa || Boolean(methods.discord) || (methods.serviceSignIn && methods.servers.length > 0);
 
   // Prefer ?next= query, then location.state.from, else dashboard
   const search = useSearch({ strict: false }) as { next?: string; error?: string; discord?: string };
@@ -78,9 +85,9 @@ const LoginPage = () => {
   const { session } = useSession();
   const signedInAs = session?.user ? Boolean(session.user.has_admin_access) : null;
   useEffect(() => {
-    if (signedInAs === null || submitting || plexLoading || quickConnect) return;
+    if (signedInAs === null || submitting || plexLoading || quickConnect || tofaLoading) return;
     navigate({ href: postLoginPath(fromPath, signedInAs), replace: true });
-  }, [signedInAs, submitting, plexLoading, quickConnect, fromPath, navigate]);
+  }, [signedInAs, submitting, plexLoading, quickConnect, tofaLoading, fromPath, navigate]);
 
   // Check for error query parameter (e.g., from Plex SSO callback)
   useEffect(() => {
@@ -244,6 +251,64 @@ const LoginPage = () => {
     }
   };
 
+  const handleTofa = async () => {
+    if (tofaLoading) return;
+    const attempt = ++loginAttempt.current;
+    const auth = getAuthSnapshot();
+    setError(null);
+    setTofaLoading(true);
+    try {
+      const start = startTofaSignIn(rememberMe);
+      tofaStarting.current = start;
+      const started = await start;
+      tofaAttempt.current = started.id;
+      tofaStarting.current = null;
+      if (!currentAttempt(attempt, auth)) { void cancelTofaSignIn(started.id).catch(() => undefined); return; }
+      setTofa({ code: started.code, verificationUrl: started.verificationUrl });
+      const deadline = Math.min(Date.parse(started.expiresAt), Date.now() + 15 * 60 * 1000);
+      let interval = started.interval * 1000;
+      while (Date.now() < deadline && currentAttempt(attempt, auth)) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(interval, Math.max(0, deadline - Date.now()))));
+        if (!currentAttempt(attempt, auth) || Date.now() >= deadline) break;
+        let result;
+        try {
+          const poll = checkTofaSignIn(started.id);
+          tofaPoll.current = poll;
+          try { result = await poll; } finally { if (tofaPoll.current === poll) tofaPoll.current = null; }
+        }
+        catch (err) {
+          if (err instanceof ApiError && err.status === 429) { interval = Math.min(interval + 5000, 300000); continue; }
+          throw err;
+        }
+        if (!currentAttempt(attempt, auth)) return;
+        if (result.status === 'signed_in') {
+          tofaAttempt.current = null;
+          setAccessToken(result.accessToken);
+          let validated: AuthSnapshot | undefined;
+          const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
+          if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
+          navigate({ href: postLoginPath(fromPath, Boolean(session.user.has_admin_access)), replace: true });
+          return;
+        }
+      }
+      if (currentAttempt(attempt, auth)) setError('Tofa sign-in expired. Try again.');
+    } catch (err) {
+      if (attempt === loginAttempt.current) setError(err instanceof Error && err.message ? err.message : 'Tofa sign-in failed. Try again.');
+    } finally {
+      if (attempt === loginAttempt.current) { setTofaLoading(false); setTofa(null); }
+    }
+  };
+
+  const cancelTofa = async () => {
+    ++loginAttempt.current;
+    try {
+      if (tofaStarting.current) { try { const started = await tofaStarting.current; tofaAttempt.current = started.id; } catch { /* No attempt was created. */ } }
+      const pending = tofaPoll.current;
+      if (tofaAttempt.current) { try { await cancelTofaSignIn(tofaAttempt.current); } catch { /* It may already have completed. */ } }
+      if (pending) { try { await pending; } catch { /* Cancellation or sign-in failed. */ } }
+    } finally { tofaAttempt.current = null; tofaStarting.current = null; setTofa(null); setTofaLoading(false); }
+  };
+
   // Jellyfin Quick Connect: show the server's code, then check every 3
   // seconds until the user approves it in a Jellyfin app.
   const handleQuickConnect = async () => {
@@ -294,11 +359,15 @@ const LoginPage = () => {
     setQuickConnect(null);
   };
 
-  const chooseTarget = (value: string) => {
+  const chooseTarget = async (value: string) => {
     if (quickConnect) cancelQuickConnect();
+    if (tofaLoading) await cancelTofa();
     setTarget(value);
   };
-  useEffect(() => () => { ++loginAttempt.current; }, []);
+  useEffect(() => () => {
+    ++loginAttempt.current;
+    if (tofaAttempt.current) void cancelTofaSignIn(tofaAttempt.current).catch(() => undefined);
+  }, []);
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-muted/30">
@@ -343,7 +412,7 @@ const LoginPage = () => {
                     <FontAwesomeIcon icon={faServer} className="text-muted-foreground text-sm" />
                     <span>Sign in using</span>
                   </Label>
-                  <Select value={plexChosen ? 'plex' : discordChosen ? 'discord' : targetServer ? target : 'mum'} onValueChange={chooseTarget}>
+                  <Select value={plexChosen ? 'plex' : tofaChosen ? 'tofa' : discordChosen ? 'discord' : targetServer ? target : 'mum'} onValueChange={chooseTarget}>
                     <SelectTrigger id="sign-in-target" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
@@ -358,6 +427,7 @@ const LoginPage = () => {
                           <span>Plex</span>
                         </SelectItem>
                       )}
+                      {methods.tofa && (<SelectItem value="tofa">{getServiceIcon('tofa')}<span>Tofa</span></SelectItem>)}
                       {methods.discord && (
                         <SelectItem value="discord">
                           <FontAwesomeIcon icon={faDiscord} className="text-indigo-500" />
@@ -375,13 +445,21 @@ const LoginPage = () => {
                 </div>
               )}
 
-              {quickConnect ? (
+              {tofa ? (
+                <div className="space-y-3 rounded-md border p-4 text-center">
+                  <p className="text-sm text-muted-foreground">Enter this code on the Tofa approval page:</p>
+                  <p className="text-xs text-muted-foreground">Only approve a sign-in you started here.</p>
+                  <p id="tofa-code" className="font-mono text-3xl font-semibold tracking-widest text-foreground">{tofa.code}</p>
+                  <a href={tofa.verificationUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="font-medium text-primary hover:underline">Open Tofa approval page</a>
+                  <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner className="h-4 w-4" />Waiting for approval...</p>
+                </div>
+              ) : quickConnect ? (
                 <div className="space-y-3 rounded-md border p-4 text-center">
                   <p className="text-sm text-muted-foreground">In a Jellyfin app where you are signed in, open Quick Connect and enter this code:</p>
                   <p id="quick-connect-code" className="font-mono text-3xl font-semibold tracking-widest text-foreground">{quickConnect.code}</p>
                   <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner className="h-4 w-4" />Waiting for approval...</p>
                 </div>
-              ) : !plexChosen && !discordChosen && (<>
+              ) : !plexChosen && !discordChosen && !tofaChosen && (<>
               {/* Username Field */}
               <div className="space-y-2">
                 <Label htmlFor="username" className="flex items-center gap-2">
@@ -431,7 +509,11 @@ const LoginPage = () => {
                 </Label>
               </div>
 
-              {quickConnect ? (
+              {tofaLoading ? (
+              <Button type="button" variant="ghost" className="w-full" onClick={cancelTofa}>Cancel</Button>
+              ) : tofaChosen ? (
+              <Button type="button" variant="outline" className="w-full" onClick={handleTofa}>Sign in with Tofa</Button>
+              ) : quickConnect ? (
               <Button type="button" variant="ghost" className="w-full" onClick={cancelQuickConnect}>Cancel</Button>
               ) : discordChosen ? (<>
               <Button

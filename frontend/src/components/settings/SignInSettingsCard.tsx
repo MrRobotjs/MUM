@@ -24,7 +24,7 @@ export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { val
         <Label htmlFor="service_sign_in" className="font-normal cursor-pointer">Allow users to sign in with their media server login</Label>
       </div>
       <p className="text-xs text-muted-foreground">
-        Users sign in with their Plex, Jellyfin, Emby, Audiobookshelf, Kavita, Komga or RomM login. MUM checks it with that server and keeps neither the password nor the server&apos;s token. A synced user&apos;s first sign-in creates their MUM account.
+        Users sign in with their Plex, Jellyfin, Emby, Audiobookshelf, Kavita, Komga, RomM or Tofa login. MUM checks it with that server and keeps neither the password nor the server&apos;s token. A synced user&apos;s first sign-in creates their MUM account.
       </p>
       {saved.serviceSignIn && !value.serviceSignIn && saved.passwordlessAccounts > 0 && (
         <Alert variant="warning">

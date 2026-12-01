@@ -41,6 +41,7 @@ type App struct {
 	signInSlots chan struct{}
 	// quickConnect holds Jellyfin Quick Connect sign-ins in progress.
 	quickConnect        quickConnectAttempts
+	tofaLogin           tofaLoginAttempts
 	provisionMu         sync.Mutex
 	provisionClosing    bool
 	provisionWG         sync.WaitGroup
@@ -242,6 +243,9 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/auth/plex/{attempt}/poll", a.pollPlexLogin)
 	handle("POST /api/auth/quick-connect", a.startQuickConnectLogin)
 	handle("POST /api/auth/quick-connect/{attempt}/poll", a.pollQuickConnectLogin)
+	handle("POST /api/auth/tofa", a.startTofaLogin)
+	handle("POST /api/auth/tofa/{attempt}/poll", a.pollTofaLogin)
+	handle("POST /api/auth/tofa/{attempt}/cancel", a.cancelTofaLogin)
 	handle("GET /api/auth/methods", a.signInMethods)
 	handle("POST /api/auth/service", a.serviceLogin)
 	handle("POST /api/auth/discord", a.startDiscordLogin)

@@ -17,22 +17,16 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Button } from '../components/ui/button';
 import { Checkbox } from '../components/ui/checkbox';
-import { Separator } from '../components/ui/separator';
 import { Alert, AlertDescription } from '../components/ui/alert';
 import { ResponsiveDialog } from '../components/ui/responsive-dialog';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Spinner } from '@/components/ui/spinner'
 import {
-  faChartBar,
-  faChartLine,
   faCircleInfo,
-  faCog,
   faCrown,
   faLock,
   faServer,
-  faShieldHalved,
-  faUserShield,
-  faUsers
+  faUserShield
 } from '@fortawesome/free-solid-svg-icons';
 
 type LocationState = {
@@ -307,312 +301,228 @@ const LoginPage = () => {
   useEffect(() => () => { ++loginAttempt.current; }, []);
 
   return (
-    <div className="min-h-screen lg:min-h-[calc(100vh-4rem)] flex items-center justify-center p-4 bg-muted/30">
-      <div className="w-full max-w-6xl">
-        <div className="grid lg:grid-cols-2 gap-8 items-center">
-          {/* Left Side - Branding & Info */}
-          <div className="order-1 lg:order-1">
-            <Card className="p-8 shadow-2xl">
-              <CardContent className="p-0">
-                <div className="mb-8">
-                  <div className="flex flex-col items-center lg:flex-row lg:justify-start mb-6">
-                    <div className="w-16 h-16 rounded-full bg-primary/20 flex items-center justify-center mb-4 lg:mb-0 lg:mr-4">
-                      <FontAwesomeIcon icon={faCrown} className="text-primary text-2xl" />
-                    </div>
-                    <div className="text-center lg:text-left">
-                      <h1 className="text-4xl lg:text-5xl font-bold">MUM</h1>
-                      <p className="text-lg text-muted-foreground font-medium">Multimedia User Manager</p>
-                    </div>
+    <div className="min-h-screen flex items-center justify-center p-4 bg-muted/30">
+      <div className="w-full max-w-md">
+        <Card className="rounded-2xl shadow-2xl p-8 max-w-md mx-auto">
+          <CardHeader className="text-center">
+            <p className="text-sm font-medium text-primary mb-2">Multimedia User Manager</p>
+            <CardTitle className="text-2xl mb-2">Sign In</CardTitle>
+            <CardDescription>{methods.serviceSignIn ? 'Use your MUM account or a media server login' : methods.plex ? 'Use your MUM account or Plex' : 'Use your MUM account'}</CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-6">
+            {logoutNotice && (
+              <Alert variant="warning">
+                <AlertDescription>
+                  <div className="flex items-start justify-between gap-3">
+                    <span>{logoutNotice}</span>
+                    <button
+                      type="button"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                      aria-label="Why did this happen?"
+                      title="Why did this happen?"
+                      onClick={() => setShowInactivityInfo(true)}
+                    >
+                      <FontAwesomeIcon icon={faCircleInfo} className="text-sm" />
+                    </button>
                   </div>
-                  
-                  <div className="space-y-4 text-muted-foreground">
-                    <p className="text-lg">Sign in to your MUM account.</p>
-                    <div className="flex flex-wrap justify-center lg:justify-start gap-4 text-sm">
-                      <div className="flex items-center">
-                        <FontAwesomeIcon icon={faCrown} className="text-primary mr-2" />
-                        <span>Admin Controls</span>
-                      </div>
-                      <div className="flex items-center">
-                        <FontAwesomeIcon icon={faCog} className="text-primary mr-2" />
-                        <span>System Management</span>
-                      </div>
-                      <div className="flex items-center">
-                        <FontAwesomeIcon icon={faChartLine} className="text-primary mr-2" />
-                        <span>Analytics & Reports</span>
-                      </div>
-                    </div>
-                  </div>
+                </AlertDescription>
+              </Alert>
+            )}
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-6">
+              {/* Account Choice: a MUM account or a media server login */}
+              {showPicker && (
+                <div className="space-y-2">
+                  <Label htmlFor="sign-in-target" className="flex items-center gap-2">
+                    <FontAwesomeIcon icon={faServer} className="text-muted-foreground text-sm" />
+                    <span>Sign in using</span>
+                  </Label>
+                  <Select value={plexChosen ? 'plex' : discordChosen ? 'discord' : targetServer ? target : 'mum'} onValueChange={chooseTarget}>
+                    <SelectTrigger id="sign-in-target" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="mum">
+                        <FontAwesomeIcon icon={faCrown} className="text-primary" />
+                        <span>MUM account</span>
+                      </SelectItem>
+                      {methods.plex && (
+                        <SelectItem value="plex">
+                          {getServiceIcon('plex')}
+                          <span>Plex</span>
+                        </SelectItem>
+                      )}
+                      {methods.discord && (
+                        <SelectItem value="discord">
+                          <FontAwesomeIcon icon={faDiscord} className="text-indigo-500" />
+                          <span>Discord <span className="text-muted-foreground">(linked Discord account)</span></span>
+                        </SelectItem>
+                      )}
+                      {methods.servers.map((server) => (
+                        <SelectItem key={server.id} value={String(server.id)}>
+                          {getServiceIcon(server.type)}
+                          <span>{server.name} <span className="text-muted-foreground">({getServiceMeta(server.type).label})</span></span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                
-                {/* Feature Highlights */}
-                <div className="hidden lg:block">
-                  <h3 className="text-xl font-semibold mb-4">What MUM Does</h3>
-                  <div className="grid grid-cols-2 gap-4 text-sm">
-                    <div className="bg-muted/50 rounded-lg p-3 hover:bg-muted/80 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 ease-in-out">
-                      <FontAwesomeIcon icon={faUsers} className="text-primary mb-2 block" />
-                      <div className="font-medium">User Management</div>
-                      <div className="text-muted-foreground">Manage accounts & access</div>
-                    </div>
-                    <div className="bg-muted/50 rounded-lg p-3 hover:bg-muted/80 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 ease-in-out">
-                      <FontAwesomeIcon icon={faServer} className="text-primary mb-2 block" />
-                      <div className="font-medium">Server Control</div>
-                      <div className="text-muted-foreground">Multi-service support</div>
-                    </div>
-                    <div className="bg-muted/50 rounded-lg p-3 hover:bg-muted/80 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 ease-in-out">
-                      <FontAwesomeIcon icon={faChartBar} className="text-primary mb-2 block" />
-                      <div className="font-medium">Analytics</div>
-                      <div className="text-muted-foreground">Usage insights</div>
-                    </div>
-                    <div className="bg-muted/50 rounded-lg p-3 hover:bg-muted/80 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 ease-in-out">
-                      <FontAwesomeIcon icon={faShieldHalved} className="text-primary mb-2 block" />
-                      <div className="font-medium">Security</div>
-                      <div className="text-muted-foreground">Access control</div>
-                    </div>
-                  </div>
+              )}
+
+              {quickConnect ? (
+                <div className="space-y-3 rounded-md border p-4 text-center">
+                  <p className="text-sm text-muted-foreground">In a Jellyfin app where you are signed in, open Quick Connect and enter this code:</p>
+                  <p id="quick-connect-code" className="font-mono text-3xl font-semibold tracking-widest text-foreground">{quickConnect.code}</p>
+                  <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner className="h-4 w-4" />Waiting for approval...</p>
                 </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Right Side - Login Form */}
-          <div className="order-2 lg:order-2">
-            <Card className="rounded-2xl shadow-2xl p-8 max-w-md mx-auto">
-              <CardHeader className="text-center">
-                <CardTitle className="text-2xl mb-2">Sign In</CardTitle>
-                <CardDescription>{methods.serviceSignIn ? 'Use your MUM account or a media server login' : methods.plex ? 'Use your MUM account or Plex' : 'Use your MUM account'}</CardDescription>
-              </CardHeader>
-
-              <CardContent className="space-y-6">
-                {logoutNotice && (
-                  <Alert variant="warning">
-                    <AlertDescription>
-                      <div className="flex items-start justify-between gap-3">
-                        <span>{logoutNotice}</span>
-                        <button
-                          type="button"
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                          aria-label="Why did this happen?"
-                          title="Why did this happen?"
-                          onClick={() => setShowInactivityInfo(true)}
-                        >
-                          <FontAwesomeIcon icon={faCircleInfo} className="text-sm" />
-                        </button>
-                      </div>
-                    </AlertDescription>
-                  </Alert>
-                )}
-                {error && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                )}
-
-                <form onSubmit={handleSubmit} className="space-y-6">
-                  {/* Account Choice: a MUM account or a media server login */}
-                  {showPicker && (
-                    <div className="space-y-2">
-                      <Label htmlFor="sign-in-target" className="flex items-center gap-2">
-                        <FontAwesomeIcon icon={faServer} className="text-muted-foreground text-sm" />
-                        <span>Sign in using</span>
-                      </Label>
-                      <Select value={plexChosen ? 'plex' : discordChosen ? 'discord' : targetServer ? target : 'mum'} onValueChange={chooseTarget}>
-                        <SelectTrigger id="sign-in-target" className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="mum">
-                            <FontAwesomeIcon icon={faCrown} className="text-primary" />
-                            <span>MUM account</span>
-                          </SelectItem>
-                          {methods.plex && (
-                            <SelectItem value="plex">
-                              {getServiceIcon('plex')}
-                              <span>Plex <span className="text-muted-foreground">(Plex account)</span></span>
-                            </SelectItem>
-                          )}
-                          {methods.discord && (
-                            <SelectItem value="discord">
-                              <FontAwesomeIcon icon={faDiscord} className="text-indigo-500" />
-                              <span>Discord <span className="text-muted-foreground">(linked Discord account)</span></span>
-                            </SelectItem>
-                          )}
-                          {methods.servers.map((server) => (
-                            <SelectItem key={server.id} value={String(server.id)}>
-                              {getServiceIcon(server.type)}
-                              <span>{server.name} <span className="text-muted-foreground">({getServiceMeta(server.type).label})</span></span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-
-                  {quickConnect ? (
-                    <div className="space-y-3 rounded-md border p-4 text-center">
-                      <p className="text-sm text-muted-foreground">In a Jellyfin app where you are signed in, open Quick Connect and enter this code:</p>
-                      <p id="quick-connect-code" className="font-mono text-3xl font-semibold tracking-widest text-foreground">{quickConnect.code}</p>
-                      <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground"><Spinner className="h-4 w-4" />Waiting for approval...</p>
-                    </div>
-                  ) : !plexChosen && !discordChosen && (<>
-                  {/* Username Field */}
-                  <div className="space-y-2">
-                    <Label htmlFor="username" className="flex items-center gap-2">
-                      <FontAwesomeIcon icon={faUserShield} className="text-muted-foreground text-sm" />
-                      <span>{targetServer ? `${targetServer.name} username` : 'Username'}</span>
-                    </Label>
-                    <Input
-                      id="username"
-                      type="text"
-                      placeholder="Username"
-                      value={username}
-                      autoComplete="username"
-                      onChange={(event) => setUsername(event.target.value)}
-                      required
-                      className="transition-all duration-200 ease-in-out focus:-translate-y-0.5"
-                    />
-                  </div>
-
-                  {/* Password Field */}
-                  <div className="space-y-2">
-                    <Label htmlFor="password" className="flex items-center gap-2">
-                      <FontAwesomeIcon icon={faLock} className="text-muted-foreground text-sm" />
-                      <span>Password</span>
-                    </Label>
-                    <Input
-                      id="password"
-                      type="password"
-                      placeholder="Enter your password"
-                      value={password}
-                      autoComplete="current-password"
-                      onChange={(event) => setPassword(event.target.value)}
-                      required
-                      className="transition-all duration-200 ease-in-out focus:-translate-y-0.5"
-                    />
-                  </div>
-                  </>)}
-
-                  {/* Remember Me Checkbox */}
-                  <div className="flex items-center space-x-2">
-                    <Checkbox
-                      id="remember"
-                      checked={rememberMe}
-                      onCheckedChange={(checked) => setRememberMe(checked === true)}
-                    />
-                    <Label htmlFor="remember" className="text-sm font-normal cursor-pointer">
-                      Remember this device
-                    </Label>
-                  </div>
-
-                  {quickConnect ? (
-                  <Button type="button" variant="ghost" className="w-full" onClick={cancelQuickConnect}>Cancel</Button>
-                  ) : discordChosen ? (<>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handleDiscord}
-                    title="Sign in with your linked Discord account"
-                    className="w-full text-lg h-12 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200 ease-in-out"
-                    disabled={discordLoading || submitting}
-                  >
-                    {discordLoading ? (
-                      <>
-                        <Spinner className="h-4 w-4 mr-2" />
-                        Connecting...
-                      </>
-                    ) : (
-                      <>
-                        <FontAwesomeIcon icon={faDiscord} className="mr-2 text-indigo-500" />
-                        Sign in with Discord
-                      </>
-                    )}
-                  </Button>
-                  <p className="text-xs text-muted-foreground text-center">Link your Discord account first under Account → Credentials.</p>
-                  </>) : plexChosen ? (<>
-                  {/* Plex SSO Button */}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handlePlexSSO}
-                    title="Sign in with your Plex account"
-                    className="w-full text-lg h-12 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200 ease-in-out border-orange-600 text-orange-700 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950 hover:border-orange-600"
-                    disabled={plexLoading || submitting}
-                  >
-                    {plexLoading ? (
-                      <>
-                        <Spinner className="h-4 w-4 mr-2" />
-                        Connecting...
-                      </>
-                    ) : (
-                      <>
-                        <svg className="w-5 h-5 mr-3" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" fill="currentColor" stroke="transparent" strokeLinejoin="round" strokeWidth="12">
-                          <path d="M22 25.5h48L116 94l-46 68.5H22L68.5 94Zm109.8 56L108 46l14-20.5h48zm-.3 23.5c10.979 17.625 25.52 38.875 38.5 49.5-11.149 13.635-34.323 32.278-62.5-14z"/>
-                        </svg>
-                        Sign in with Plex
-                      </>
-                    )}
-                  </Button>
-                  <p className="text-xs text-muted-foreground text-center">{methods.serviceSignIn ? 'Use the Plex account you were invited with or linked under Account → Credentials.' : 'Link your Plex account first under Account → Credentials.'}</p>
-                  </>) : (
-                  /* Sign In Button */
-                  <Button
-                    type="submit"
-                    className="w-full text-lg h-12 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200 ease-in-out"
-                    disabled={submitting}
-                  >
-                    {submitting ? (
-                      <>
-                        <Spinner className="h-4 w-4 mr-2" />
-                        Signing in...
-                      </>
-                    ) : (
-                      'Sign in'
-                    )}
-                  </Button>
-                  )}
-                  {quickConnectOffered && !quickConnect && (
-                    <Button type="button" variant="outline" className="w-full" onClick={handleQuickConnect} disabled={submitting}>
-                      Use Quick Connect instead
-                    </Button>
-                  )}
-                </form>
-
-                <ResponsiveDialog
-                  open={showInactivityInfo}
-                  onOpenChange={setShowInactivityInfo}
-                  title="Why did this happen?"
-                  description="Your session has ended for security."
-                >
-                  <div className="space-y-3 text-sm text-muted-foreground">
-                    <p>
-                      For security, sessions end after the inactivity period or the maximum sign-in length set by your administrator.
-                    </p>
-                    <p>
-                      Selecting "Remember this device" keeps your sign-in after the browser closes, subject to the inactivity and maximum session limits.
-                    </p>
-                  </div>
-                </ResponsiveDialog>
-
-
-                {/* Additional Info */}
-                <div className="pt-6">
-                  <Separator className="mb-6" />
-                  <div className="text-center text-sm text-muted-foreground">
-                    <p className="mb-4">Secure access to MUM</p>
-
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Security Notice */}
-            <div className="mt-6 text-center">
-              <div className="inline-flex items-center text-xs text-muted-foreground">
-                <FontAwesomeIcon icon={faShieldHalved} className="mr-2" />
-                <span>Your connection is secure and encrypted</span>
+              ) : !plexChosen && !discordChosen && (<>
+              {/* Username Field */}
+              <div className="space-y-2">
+                <Label htmlFor="username" className="flex items-center gap-2">
+                  <FontAwesomeIcon icon={faUserShield} className="text-muted-foreground text-sm" />
+                  <span>{targetServer ? `${targetServer.name} username` : 'Username'}</span>
+                </Label>
+                <Input
+                  id="username"
+                  type="text"
+                  placeholder="Username"
+                  value={username}
+                  autoComplete="username"
+                  onChange={(event) => setUsername(event.target.value)}
+                  required
+                  className="transition-all duration-200 ease-in-out focus:-translate-y-0.5"
+                />
               </div>
-            </div>
-          </div>
-        </div>
+
+              {/* Password Field */}
+              <div className="space-y-2">
+                <Label htmlFor="password" className="flex items-center gap-2">
+                  <FontAwesomeIcon icon={faLock} className="text-muted-foreground text-sm" />
+                  <span>Password</span>
+                </Label>
+                <Input
+                  id="password"
+                  type="password"
+                  placeholder="Enter your password"
+                  value={password}
+                  autoComplete="current-password"
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  className="transition-all duration-200 ease-in-out focus:-translate-y-0.5"
+                />
+              </div>
+              </>)}
+
+              {/* Remember Me Checkbox */}
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="remember"
+                  checked={rememberMe}
+                  onCheckedChange={(checked) => setRememberMe(checked === true)}
+                />
+                <Label htmlFor="remember" className="text-sm font-normal cursor-pointer">
+                  Remember this device
+                </Label>
+              </div>
+
+              {quickConnect ? (
+              <Button type="button" variant="ghost" className="w-full" onClick={cancelQuickConnect}>Cancel</Button>
+              ) : discordChosen ? (<>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleDiscord}
+                title="Sign in with your linked Discord account"
+                className="w-full text-lg h-12 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200 ease-in-out"
+                disabled={discordLoading || submitting}
+              >
+                {discordLoading ? (
+                  <>
+                    <Spinner className="h-4 w-4 mr-2" />
+                    Connecting...
+                  </>
+                ) : (
+                  <>
+                    <FontAwesomeIcon icon={faDiscord} className="mr-2 text-indigo-500" />
+                    Sign in with Discord
+                  </>
+                )}
+              </Button>
+              <p className="text-xs text-muted-foreground text-center">Link your Discord account first under Account → Credentials.</p>
+              </>) : plexChosen ? (<>
+              {/* Plex SSO Button */}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handlePlexSSO}
+                title="Sign in with your Plex account"
+                className="w-full text-lg h-12 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200 ease-in-out border-orange-600 text-orange-700 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950 hover:border-orange-600"
+                disabled={plexLoading || submitting}
+              >
+                {plexLoading ? (
+                  <>
+                    <Spinner className="h-4 w-4 mr-2" />
+                    Connecting...
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-5 h-5 mr-3" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" fill="currentColor" stroke="transparent" strokeLinejoin="round" strokeWidth="12">
+                      <path d="M22 25.5h48L116 94l-46 68.5H22L68.5 94Zm109.8 56L108 46l14-20.5h48zm-.3 23.5c10.979 17.625 25.52 38.875 38.5 49.5-11.149 13.635-34.323 32.278-62.5-14z"/>
+                    </svg>
+                    Sign in with Plex
+                  </>
+                )}
+              </Button>
+              <p className="text-xs text-muted-foreground text-center">{methods.serviceSignIn ? 'Use the Plex account you were invited with or linked under Account → Credentials.' : 'Link your Plex account first under Account → Credentials.'}</p>
+              </>) : (
+              /* Sign In Button */
+              <Button
+                type="submit"
+                className="w-full text-lg h-12 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200 ease-in-out"
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <>
+                    <Spinner className="h-4 w-4 mr-2" />
+                    Signing in...
+                  </>
+                ) : (
+                  'Sign in'
+                )}
+              </Button>
+              )}
+              {quickConnectOffered && !quickConnect && (
+                <Button type="button" variant="outline" className="w-full" onClick={handleQuickConnect} disabled={submitting}>
+                  Use Quick Connect instead
+                </Button>
+              )}
+            </form>
+
+            <ResponsiveDialog
+              open={showInactivityInfo}
+              onOpenChange={setShowInactivityInfo}
+              title="Why did this happen?"
+              description="Your session has ended for security."
+            >
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <p>
+                  For security, sessions end after the inactivity period or the maximum sign-in length set by your administrator.
+                </p>
+                <p>
+                  Selecting "Remember this device" keeps your sign-in after the browser closes, subject to the inactivity and maximum session limits.
+                </p>
+              </div>
+            </ResponsiveDialog>
+
+          </CardContent>
+        </Card>
+
       </div>
     </div>
   );

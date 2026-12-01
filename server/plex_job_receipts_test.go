@@ -128,7 +128,7 @@ func TestPlexJobReceiptsAdminListDetailAndOrdinaryUserGuards(t *testing.T) {
 		t.Fatal("receipts cached")
 	}
 }
-func TestPlexPublicRetryReceiptRemainsCredentialBound(t *testing.T) {
+func TestPlexPublicRetryReceiptIsBoundToItsRequest(t *testing.T) {
 	a, s, job, _, f := plexCheckpointFixture(t)
 	token, request := randomToken(), newUUID()
 	hash, err := hashPassword(invitationPassword)
@@ -152,9 +152,10 @@ func TestPlexPublicRetryReceiptRemainsCredentialBound(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"phase":"awaiting_acceptance"`) || strings.Contains(w.Body.String(), "user_uuid") {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	body["password"] = "incorrect-but-long-password"
-	if w := apiRequest(a, "POST", "/api/public/invitations/"+token+"/redeem", "", body, nil); w.Code != 409 || strings.Contains(w.Body.String(), job) {
-		t.Fatal("wrong password obtained receipt", w.Code)
+	// Another request ID is a new attempt, never this one's receipt.
+	other := redeemBody("receipt-recipient", newUUID())
+	if w := apiRequest(a, "POST", "/api/public/invitations/"+token+"/redeem", "", other, nil); strings.Contains(w.Body.String(), job) {
+		t.Fatal("another request obtained this receipt", w.Code)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -34,7 +34,7 @@ func TestKavitaDisablePreservesAccessMetadataAndResumeCompletesOriginalIdentity(
 	if err := s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", id).Scan(&uuid); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.reader.QueryRow("SELECT password_hash FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash); err != nil {
+	if err := s.reader.QueryRow("SELECT coalesce(password_hash,'') FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -68,7 +68,7 @@ func TestKavitaDisablePreservesAccessMetadataAndResumeCompletesOriginalIdentity(
 	if err := s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", id).Scan(&currentUUID); err != nil || currentUUID != uuid {
 		t.Fatal(currentUUID, err)
 	}
-	if err := s.reader.QueryRow("SELECT password_hash,is_active FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&currentHash, &active); err != nil || currentHash != hash || !active {
+	if err := s.reader.QueryRow("SELECT coalesce(password_hash,''),is_active FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&currentHash, &active); err != nil || currentHash != hash || !active {
 		t.Fatal(active, err)
 	}
 	if err := s.reader.QueryRow("SELECT current_uses FROM invites WHERE id=?", job.InviteID).Scan(&uses); err != nil || uses != 1 {

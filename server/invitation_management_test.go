@@ -235,21 +235,51 @@ func TestPublicInvitationRevisionBindsPreparedCredentials(t *testing.T) {
 	}
 }
 
-func TestInvitationUsernameConflictHasDefiniteNoReservationCode(t *testing.T) {
+// A server that needs a login gets one from the invitee; without it nothing
+// is reserved. The invitee never chooses a MUM username, so none can clash.
+func TestInvitationNeedsAServerLoginBeforeReserving(t *testing.T) {
 	a, s := testApp(t)
 	admin, _ := bootstrapOwner(t, a)
 	f := newProvisioningFixture(t, "")
 	_, token, _ := prepareInvitation(t, a, admin, f)
-	var owner string
-	if err := s.reader.QueryRow("SELECT local_username FROM user_accounts WHERE kind='owner'").Scan(&owner); err != nil {
-		t.Fatal(err)
-	}
-	w := apiRequest(a, "POST", "/api/public/invitations/"+token+"/redeem", "", redeemBody(owner, newUUID()), nil)
-	if w.Code != 409 || !bytes.Contains(w.Body.Bytes(), []byte("USERNAME_UNAVAILABLE")) {
+	w := apiRequest(a, "POST", "/api/public/invitations/"+token+"/redeem", "", map[string]any{"request_id": newUUID()}, nil)
+	if w.Code != 400 || !bytes.Contains(w.Body.Bytes(), []byte("INVALID_CREDENTIALS")) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var jobs int
 	if err := s.reader.QueryRow("SELECT count(*) FROM provisioning_jobs").Scan(&jobs); err != nil || jobs != 0 || f.creates.Load() != 0 {
 		t.Fatal(jobs, err)
+	}
+}
+
+// Recovering looks up the attempt a browser started and never starts one: an
+// unknown request ID finds nothing and reserves nothing, a known one answers
+// with its attempt.
+func TestInvitationRecoveryNeverStartsAnAttempt(t *testing.T) {
+	a, s := testApp(t)
+	admin, _ := bootstrapOwner(t, a)
+	f := newProvisioningFixture(t, "")
+	_, token, _ := prepareInvitation(t, a, admin, f)
+	path := "/api/public/invitations/" + token + "/redeem"
+	body := redeemBody("Recovering Reader", newUUID())
+	body["recover"] = true
+	if w := apiRequest(a, "POST", path, "", body, nil); w.Code != 404 || !bytes.Contains(w.Body.Bytes(), []byte("ATTEMPT_NOT_FOUND")) {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if n := countRows(t, s, "SELECT count(*) FROM provisioning_jobs"); n != 0 || f.creates.Load() != 0 {
+		t.Fatal("recovery started an attempt", n)
+	}
+	delete(body, "recover")
+	w := apiRequest(a, "POST", path, "", body, nil)
+	if w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	job := responseData(t, w)["id"]
+	recover := map[string]any{"request_id": body["request_id"], "recover": true}
+	if w := apiRequest(a, "POST", path, "", recover, nil); w.Code != 200 || responseData(t, w)["id"] != job {
+		t.Fatal("recovery did not find the attempt", w.Code, w.Body.String())
+	}
+	if f.creates.Load() != 1 {
+		t.Fatal("recovery repeated remote writes")
 	}
 }

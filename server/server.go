@@ -248,9 +248,6 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/auth/session", a.session)
 	handle("POST /api/setup/app", a.setupConfig)
 	handle("POST /api/setup/complete", a.setupComplete)
-	handle("GET /api/settings/user-accounts", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, 200, map[string]any{"allow_user_accounts": true})
-	})
 	handle("GET /api/settings/general", a.generalSettings)
 	handle("PATCH /api/settings/general", a.saveGeneralSettings)
 	handle("GET /api/settings/sign-in", a.signInSettings)

@@ -73,7 +73,7 @@ func TestRomMIntegratedRecoveryPreservesIdentityAndContent(t *testing.T) {
 	if err := s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", id).Scan(&identity); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.reader.QueryRow("SELECT password_hash FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash); err != nil {
+	if err := s.reader.QueryRow("SELECT coalesce(password_hash,'') FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
@@ -105,7 +105,7 @@ func TestRomMIntegratedRecoveryPreservesIdentityAndContent(t *testing.T) {
 	}
 	var current, localHash string
 	s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", id).Scan(&current)
-	s.reader.QueryRow("SELECT password_hash FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&localHash)
+	s.reader.QueryRow("SELECT coalesce(password_hash,'') FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&localHash)
 	if current != identity || localHash != hash {
 		t.Fatal("identity or local credentials changed")
 	}

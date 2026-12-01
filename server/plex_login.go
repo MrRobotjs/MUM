@@ -284,7 +284,7 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 		origin = sessionOrigin{Kind: "plex_connection", PlexConnection: connection}
 		if errors.Is(lookup, sql.ErrNoRows) {
 			var service string
-			if enabled, _ := serviceSignInSettings(ctx, tx); !enabled {
+			if !serviceSignInOffered(ctx, tx) {
 				refused = errPlexLoginUnlinked
 			} else {
 				owner, service, refused = resolvePlexShares(ctx, tx, result.Account.ID)

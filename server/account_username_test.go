@@ -263,28 +263,23 @@ func TestAccountUsernamePasswordlessSnapshotNeverEnablesInitialCredentials(t *te
 	}
 }
 
-func TestAccountUsernamePreservesOriginalInvitationReceiptIdentity(t *testing.T) {
+// An invitation's result stays tied to its request: a MUM login the person
+// gives their account later neither changes who can read it nor reads it.
+func TestAccountLoginDoesNotRekeyTheInvitationReceipt(t *testing.T) {
 	a, s, token, job, receipt := publicPlexReceiptFixture(t)
-	var user string
-	if err := s.reader.QueryRow("SELECT user_uuid FROM provisioning_jobs WHERE id=?", job).Scan(&user); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.writer.Exec("UPDATE user_accounts SET is_active=1 WHERE uuid=?", user); err != nil {
-		t.Fatal(err)
-	}
-	session, err := s.issueSession(t.Context(), user, false)
+	hash, err := hashPassword(invitationPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := apiRequest(a, "PATCH", "/api/account/username", session.Access, usernameBody(user, invitationPassword, "renamed-public-reader", 1), nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
+	if _, err := s.writer.Exec("UPDATE user_accounts SET is_active=1,local_username='later-reader',password_hash=? WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE id=?)", hash, job); err != nil {
+		t.Fatal(err)
 	}
 	path := "/api/public/invitations/" + token + "/receipt"
 	if w := apiRequest(a, "POST", path, "", receipt, nil); w.Code != 200 {
-		t.Fatal("original receipt identity changed", w.Code, w.Body.String())
+		t.Fatal("the result is no longer read with its request", w.Code, w.Body.String())
 	}
-	receipt["username"] = "renamed-public-reader"
-	if w := apiRequest(a, "POST", path, "", receipt, nil); w.Code != 403 {
-		t.Fatal("receipt silently rekeyed to new login name", w.Code)
+	login := map[string]any{"job_id": job, "request_id": newUUID(), "username": "later-reader", "password": invitationPassword}
+	if w := apiRequest(a, "POST", path, "", login, nil); w.Code < 400 || w.Code >= 500 {
+		t.Fatal("a MUM login read the result", w.Code)
 	}
 }

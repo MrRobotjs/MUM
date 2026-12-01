@@ -204,7 +204,11 @@ test('the settings explain the administrator choice and warn before locking acco
   assert.doesNotMatch(on, /will not be able to sign in/);
   assert.match(html({ serviceSignIn: false, admins: false }), /3 accounts have no MUM password/);
   assert.match(html({ serviceSignIn: true, admins: false }), /1 administrator has no MUM password/);
-  assert.match(html({ serviceSignIn: false, admins: false }), /<input id=service_sign_in_admins disabled>/);
+  // The switches stand alone: administrators can be allowed while users aren't.
+  const adminsOnly = html({ serviceSignIn: false, admins: true });
+  assert.doesNotMatch(adminsOnly, /<input id=service_sign_in_admins disabled>/);
+  assert.match(adminsOnly, /3 accounts have no MUM password/);
+  assert.doesNotMatch(adminsOnly, /administrator has no MUM password/);
 });
 
 test('linked accounts are offered for unlinking only while another sign-in remains', async () => {

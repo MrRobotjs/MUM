@@ -95,10 +95,10 @@ func TestInvitationOptionalLimitsCustomPathAndMembership(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var local, service string
-	if err := s.reader.QueryRow("SELECT coalesce(access_expires_at,'') FROM user_accounts WHERE local_username='Member Thirty'").Scan(&local); err != nil {
+	if err := s.reader.QueryRow("SELECT coalesce(access_expires_at,'') FROM user_accounts WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username='Member Thirty')").Scan(&local); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.reader.QueryRow("SELECT coalesce(a.access_expires_at,'') FROM service_accounts a JOIN service_links l ON l.service_uuid=a.uuid JOIN user_accounts u ON u.uuid=l.user_uuid WHERE u.local_username='Member Thirty'").Scan(&service); err != nil {
+	if err := s.reader.QueryRow("SELECT coalesce(a.access_expires_at,'') FROM service_accounts a JOIN service_links l ON l.service_uuid=a.uuid JOIN user_accounts u ON u.uuid=l.user_uuid WHERE u.uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username='Member Thirty')").Scan(&service); err != nil {
 		t.Fatal(err)
 	}
 	for _, value := range []string{local, service} {

@@ -263,7 +263,7 @@ func TestABSDisableAndResumePreserveContentRestrictionsAndLocalIdentity(t *testi
 	}
 	var uuid, hash string
 	_ = s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", id).Scan(&uuid)
-	_ = s.reader.QueryRow("SELECT password_hash FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash)
+	_ = s.reader.QueryRow("SELECT coalesce(password_hash,'') FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash)
 	f.mu.Lock()
 	f.mode = ""
 	f.permissions["accessAllTags"] = false
@@ -297,7 +297,7 @@ func TestABSDisableAndResumePreserveContentRestrictionsAndLocalIdentity(t *testi
 	if err := s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", id).Scan(&actualUUID); err != nil || actualUUID != uuid {
 		t.Fatal("service identity changed", err)
 	}
-	if err := s.reader.QueryRow("SELECT password_hash,is_active FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&actualHash, &active); err != nil || actualHash != hash || !active {
+	if err := s.reader.QueryRow("SELECT coalesce(password_hash,''),is_active FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&actualHash, &active); err != nil || actualHash != hash || !active {
 		t.Fatal("local credentials changed", err)
 	}
 	f.mu.Lock()

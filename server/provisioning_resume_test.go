@@ -27,7 +27,7 @@ func TestResumeRecordedAccountsCompletesOriginalJobAndPreservesIdentity(t *testi
 	if err := s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", ids[0]).Scan(&originalUUID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.reader.QueryRow("SELECT password_hash FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash); err != nil {
+	if err := s.reader.QueryRow("SELECT coalesce(password_hash,'') FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
 	second.mu.Lock()
@@ -57,7 +57,7 @@ func TestResumeRecordedAccountsCompletesOriginalJobAndPreservesIdentity(t *testi
 	if err := s.reader.QueryRow("SELECT uuid FROM service_accounts WHERE server_id=?", ids[0]).Scan(&uuid); err != nil || uuid != originalUUID {
 		t.Fatal("existing identity replaced", uuid, err)
 	}
-	if err := s.reader.QueryRow("SELECT password_hash,is_active FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&newHash, &active); err != nil || newHash != hash || active != 1 {
+	if err := s.reader.QueryRow("SELECT coalesce(password_hash,''),is_active FROM user_accounts WHERE uuid=?", job.UserUUID).Scan(&newHash, &active); err != nil || newHash != hash || active != 1 {
 		t.Fatal("local credentials changed or profile inactive", active, err)
 	}
 	if err := s.reader.QueryRow("SELECT current_uses FROM invites WHERE id=?", job.InviteID).Scan(&uses); err != nil || uses != 1 {
@@ -81,8 +81,10 @@ func TestResumeRecordedAccountsCompletesOriginalJobAndPreservesIdentity(t *testi
 	if w.Code != 200 || responseData(t, w)["status"] != "completed" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := apiRequest(a, "POST", "/api/auth/login", "", map[string]any{"username": "Review Recipient", "password": invitationPassword}, nil); w.Code != 200 {
-		t.Fatal("original local password lost", w.Code, w.Body.String())
+	// The resumed account is active and still has no MUM login of its own: it
+	// signs in with the server logins it owns.
+	if n := countRows(t, s, "SELECT count(*) FROM user_accounts WHERE uuid=? AND is_active=1 AND local_username IS NULL AND password_hash IS NULL", job.UserUUID); n != 1 {
+		t.Fatal("the resumed account changed")
 	}
 	rows, err := s.reader.Query("SELECT details FROM audit_events WHERE action LIKE 'provisioning.resume%'")
 	if err != nil {

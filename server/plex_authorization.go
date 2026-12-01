@@ -432,7 +432,7 @@ func claimPlexShares(ctx context.Context, tx *sql.Tx, user, account string) erro
 	if account == "" {
 		return nil
 	}
-	if enabled, _ := serviceSignInSettings(ctx, tx); !enabled {
+	if serviceSignInPermittedFor(ctx, tx, user) != nil {
 		return nil
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT sa.uuid,sa.server_id FROM service_accounts sa JOIN media_servers m ON m.id=sa.server_id
@@ -484,16 +484,20 @@ func claimPlexShares(ctx context.Context, tx *sql.Tx, user, account string) erro
 // owns. The owner record matches only its verified cloud account ID, never
 // the server-local ID 1.
 func claimSyncedPlexShares(ctx context.Context, tx *sql.Tx, serverID int64) error {
-	if enabled, _ := serviceSignInSettings(ctx, tx); !enabled {
+	users, admins := serviceSignInSettings(ctx, tx)
+	if !users && !admins {
 		return nil
 	}
+	// Each owner follows their own switch: administrators the administrators'
+	// switch, everyone else the users' switch.
 	rows, err := tx.QueryContext(ctx, `INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_by,created_at)
 	 SELECT c.owner_uuid,sa.uuid,'owner',c.owner_uuid,? FROM service_accounts sa
 	 JOIN plex_connections c ON c.status='active' AND ((sa.external_user_id<>? AND c.account_id=sa.external_user_id) OR (sa.external_user_id=? AND c.account_id=sa.external_account_id))
 	 JOIN user_accounts u ON u.uuid=c.owner_uuid AND u.deleted_at IS NULL
 	 WHERE sa.server_id=? AND sa.removed_at IS NULL
 	 AND NOT EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner')
-	 RETURNING user_uuid`, utcTimestamp(time.Now()), plexOwnerAccountID, plexOwnerAccountID, serverID)
+	 AND CASE WHEN `+administratorAccountSQL("u.uuid")+` THEN ? ELSE ? END
+	 RETURNING user_uuid`, utcTimestamp(time.Now()), plexOwnerAccountID, plexOwnerAccountID, serverID, admins, users)
 	if err != nil {
 		return err
 	}

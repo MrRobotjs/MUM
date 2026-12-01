@@ -43,7 +43,6 @@ var publicAPIRoutes = map[string]string{
 	"POST /api/auth/quick-connect/{attempt}/poll":                                   "Checks Quick Connect from the browser that started it; once approved, signs in the approving Jellyfin user",
 	"POST /api/auth/logout":                                                         "Ends the session named by the HttpOnly refresh cookie, if any",
 	"GET /api/settings/general":                                                     "Application name and URLs shown on sign-in pages",
-	"GET /api/settings/user-accounts":                                               "Whether user accounts are enabled",
 	"GET /api/media/images/{item}":                                                  "Signed, short-lived link; the session is rechecked on every fetch",
 	"GET /api/media/collections/images/{collection}":                                "Signed, short-lived link; the session is rechecked on every fetch",
 	"GET /api/public/invitations/{token}":                                           "Invitation token",

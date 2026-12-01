@@ -29,11 +29,11 @@ type resumeTarget struct {
 	Fingerprint string
 }
 
-const resumeProfileQuery = `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.kind='local' AND u.is_active=0 AND u.used_invite_id=? AND u.local_username=(SELECT requested_username FROM provisioning_jobs WHERE id=?) AND u.password_hash IS NOT NULL AND NOT EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid) AND NOT EXISTS(SELECT 1 FROM service_links l WHERE l.user_uuid=u.uuid AND l.service_uuid NOT IN (SELECT a.uuid FROM service_accounts a JOIN provisioning_steps s ON s.server_id=a.server_id AND s.remote_id=a.external_user_id WHERE s.job_id=?)))`
+const resumeProfileQuery = `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.kind='local' AND u.is_active=0 AND u.used_invite_id=? AND u.local_username IS NULL AND u.password_hash IS NULL AND NOT EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid) AND NOT EXISTS(SELECT 1 FROM service_links l WHERE l.user_uuid=u.uuid AND l.service_uuid NOT IN (SELECT a.uuid FROM service_accounts a JOIN provisioning_steps s ON s.server_id=a.server_id AND s.remote_id=a.external_user_id WHERE s.job_id=?)))`
 
 func resumeProfileSafe(ctx context.Context, tx *sql.Tx, job redemptionJob) error {
 	var eligible bool
-	if err := tx.QueryRowContext(ctx, resumeProfileQuery, job.UserUUID, job.InviteID, job.ID, job.ID).Scan(&eligible); err != nil {
+	if err := tx.QueryRowContext(ctx, resumeProfileQuery, job.UserUUID, job.InviteID, job.ID).Scan(&eligible); err != nil {
 		return err
 	}
 	if !eligible {

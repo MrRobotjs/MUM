@@ -80,3 +80,22 @@ func TestPlexInviteeKeyOpensOnlyForItsOwnSignIn(t *testing.T) {
 		t.Fatal("redeemed with another browser's sign-in", w.Code, w.Body.String())
 	}
 }
+
+// A Plex-only invitation needs no login at all: the invitee signs in with
+// Plex, and their MUM account has no MUM username or password, owned by the
+// Plex account the invitation set up.
+func TestPlexOnlyInvitationNeedsNoLogin(t *testing.T) {
+	a, s, token, proof, cookie, server, _ := plexInviteSetup(t, "new", "")
+	body := map[string]any{"request_id": newUUID(), "plex_authorization_id": proof, "invitation_revision": 1}
+	w := apiRequest(a, "POST", "/api/public/invitations/"+token+"/redeem", "", body, cookie)
+	if w.Code != 201 || responseData(t, w)["status"] != "completed" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if n := countRows(t, s, `SELECT count(*) FROM user_accounts u JOIN service_links l ON l.user_uuid=u.uuid AND l.link_kind='owner' JOIN service_accounts a ON a.uuid=l.service_uuid
+	 WHERE a.server_id=? AND a.external_user_id='2' AND u.local_username IS NULL AND u.password_hash IS NULL AND u.is_active=1`, server); n != 1 {
+		t.Fatal("the invitation did not create one active account with no MUM login, owning the Plex account")
+	}
+	if n := countRows(t, s, "SELECT count(*) FROM provisioning_jobs WHERE requested_username='reader'"); n != 1 {
+		t.Fatal("the attempt is not listed under the Plex username")
+	}
+}

@@ -50,10 +50,6 @@ export type DiscordSettings = {
   } | null;
 };
 
-export type UserAccountSettings = {
-  allow_user_accounts: boolean;
-};
-
 type SettingsResponse<T> = {
   data: T;
   meta: {
@@ -79,20 +75,6 @@ export const useDiscordSettings = () => {
   const { data, error, isLoading, mutate } = useSWR<SettingsResponse<DiscordSettings>>(
     '/api/settings/discord',
     (url: string) => requestJson<SettingsResponse<DiscordSettings>>(url)
-  );
-
-  return {
-    settings: data?.data ?? null,
-    loading: isLoading,
-    error,
-    refresh: mutate,
-  };
-};
-
-export const useUserAccountSettings = () => {
-  const { data, error, isLoading, mutate } = useSWR<SettingsResponse<UserAccountSettings>>(
-    '/api/settings/user-accounts',
-    (url: string) => requestJson<SettingsResponse<UserAccountSettings>>(url)
   );
 
   return {

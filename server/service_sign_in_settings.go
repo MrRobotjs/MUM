@@ -9,9 +9,9 @@ import (
 	"time"
 )
 
-// Sign in with a media server login: one switch for every supported server
-// type, and a second switch for accounts with admin access. The owner always
-// signs in with a MUM password.
+// Sign in with a media server login: one switch for users and a separate one
+// for accounts with admin access, each on its own. The owner always signs in
+// with a MUM password.
 
 var (
 	errServiceLoginDisabled = errors.New("media server sign-in is turned off")
@@ -21,27 +21,57 @@ var (
 // serviceSignInTypesSQL lists the server types whose logins sign in to MUM.
 const serviceSignInTypesSQL = `('plex','jellyfin','emby','audiobookshelf','kavita')`
 
-// serviceSignInSettings reads both switches; anything but "true" is off, and
-// the administrator switch means nothing while the main switch is off.
-func serviceSignInSettings(ctx context.Context, db queryRower) (enabled, admins bool) {
-	var e, a string
-	if db.QueryRowContext(ctx, "SELECT coalesce((SELECT value FROM settings WHERE key='SERVICE_SIGN_IN'),''),coalesce((SELECT value FROM settings WHERE key='SERVICE_SIGN_IN_ADMINS'),'')").Scan(&e, &a) != nil {
+// serviceSignInSettings reads the two switches, users and administrators;
+// anything but "true" is off.
+func serviceSignInSettings(ctx context.Context, db queryRower) (users, admins bool) {
+	var u, a string
+	if db.QueryRowContext(ctx, "SELECT coalesce((SELECT value FROM settings WHERE key='SERVICE_SIGN_IN'),''),coalesce((SELECT value FROM settings WHERE key='SERVICE_SIGN_IN_ADMINS'),'')").Scan(&u, &a) != nil {
 		return false, false
 	}
-	return e == "true", e == "true" && a == "true"
+	return u == "true", a == "true"
+}
+
+// serviceSignInOffered reports whether anyone may sign in with a media server
+// login: the sign-in is offered before MUM knows whose account it is, and
+// serviceSignInPermitted then applies the right switch.
+func serviceSignInOffered(ctx context.Context, db queryRower) bool {
+	users, admins := serviceSignInSettings(ctx, db)
+	return users || admins
 }
 
 // serviceSignInPermitted applies the switches to an account: the owner never
-// signs in through a server login, administrators only when allowed.
+// signs in through a server login, an administrator only with the
+// administrators' switch, anyone else only with the users' switch.
 func serviceSignInPermitted(ctx context.Context, db queryRower, p Principal) error {
-	enabled, admins := serviceSignInSettings(ctx, db)
-	if !enabled {
+	users, admins := serviceSignInSettings(ctx, db)
+	switch {
+	case p.Kind == "owner":
+		return errServiceAdminPassword
+	case p.Admin && !admins:
+		if !users {
+			return errServiceLoginDisabled
+		}
+		return errServiceAdminPassword
+	case !p.Admin && !users:
 		return errServiceLoginDisabled
 	}
-	if p.Kind == "owner" || (p.Admin && !admins) {
-		return errServiceAdminPassword
-	}
 	return nil
+}
+
+// serviceSignInPermittedFor applies serviceSignInPermitted to the account user.
+func serviceSignInPermittedFor(ctx context.Context, db queryRower, user string) error {
+	p, err := loadPrincipal(ctx, db, user)
+	if err != nil {
+		return err
+	}
+	return serviceSignInPermitted(ctx, db, p)
+}
+
+// administratorAccountSQL is true for the account whose uuid column is given
+// when it holds the administrator permission.
+func administratorAccountSQL(uuid string) string {
+	return `EXISTS(SELECT 1 FROM admin_privileges ap JOIN admin_role_permissions rp ON rp.role_id=ap.role_id
+	 JOIN admin_permissions perm ON perm.id=rp.permission_id WHERE ap.user_uuid=` + uuid + ` AND perm.name='administrator')`
 }
 
 // sessionOriginAllowed decides whether a session signed in through origin may

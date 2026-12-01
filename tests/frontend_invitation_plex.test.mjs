@@ -99,7 +99,7 @@ test('Plex invitation sign-in in the wizard', async t => {
       throw new Error('unexpected ' + path);
     });
     draft.saveAccount(account);
-    await assert.rejects(draft.redeem(), /Complete your account/);
+    await assert.rejects(draft.redeem(), /Complete every server/);
     await draft.startPlex();
     await draft.pollPlex();
     const receipt = await draft.redeem();

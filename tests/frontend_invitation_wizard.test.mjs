@@ -27,6 +27,60 @@ const storagePort = () => {
 };
 const receipt = (status = 'completed') => ({ id: 'job-reference', status, requires_review: status === 'failed', steps: [11, 12].map(server_id => ({ server_id, status: status === 'completed' ? 'completed' : 'failed', stage: 'finished' })) });
 
+test('saved invitation attempt recovers without credentials or repeating provisioning', async t => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const { InvitationDraft } = await loadModule();
+  const draft = new InvitationDraft('token', invitation(), storagePort(), '01234567-89ab-4cde-8fab-0123456789ab', true);
+  let submitted;
+  globalThis.fetch = async (_url, options) => { submitted = JSON.parse(options.body); return Response.json({ data: receipt() }); };
+  assert.equal((await draft.redeem()).status, 'completed');
+  assert.deepEqual(submitted, { request_id: '01234567-89ab-4cde-8fab-0123456789ab', recover: true });
+});
+
+test('Plex-only invitations do not ask for a MUM password', async () => {
+  const { InvitationDraft } = await loadModule();
+  const invite = invitation();
+  invite.servers = [{ ...invite.servers[0], provider: 'plex' }];
+  invite.grants = [invite.grants[0]];
+  const draft = new InvitationDraft('token', invite, storagePort());
+  assert.equal(draft.view().account.allowed, false);
+  assert.deepEqual(draft.view().steps.map(step => step.id), ['plex']);
+});
+
+test('a completed Plex invitation accepts its Plex progress receipt', async t => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const { InvitationDraft } = await loadModule();
+  const invite = invitation();
+  invite.servers = [{ ...invite.servers[0], provider: 'plex' }];
+  invite.grants = [invite.grants[0]];
+  const draft = new InvitationDraft('token', invite, storagePort(), '01234567-89ab-4cde-8fab-0123456789ab', true);
+  globalThis.fetch = async () => Response.json({ data: { id: 'job-reference', status: 'completed', requires_review: false, plex_progress: { phase: 'completed', requires_review: false }, steps: [{ server_id: 11, status: 'completed', stage: 'completed', plex: { state: 'access_observed', completion_recorded: true } }] } });
+  assert.equal((await draft.redeem()).status, 'completed');
+});
+
+test('Tofa-only invitations need an email but no password', async t => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const { InvitationDraft } = await loadModule();
+  const invite = invitation();
+  invite.servers = [{ ...invite.servers[0], provider: 'tofa' }];
+  invite.grants = [invite.grants[0]];
+  const draft = new InvitationDraft('token', invite, storagePort());
+  draft.saveAccount(account({ username: '', password: '', confirm_password: '' }));
+  assert.ok(draft.view().steps.every(step => step.completed));
+  let submitted;
+  globalThis.fetch = async (_url, options) => {
+    submitted = JSON.parse(options.body);
+    return Response.json({ data: { id: 'job-reference', status: 'completed', requires_review: false, steps: [{ server_id: 11, status: 'completed', stage: 'completed' }] } });
+  };
+  assert.equal((await draft.redeem()).status, 'completed');
+  assert.equal(submitted.email, 'recipient@example.invalid');
+  assert.equal(submitted.password, '');
+  assert.deepEqual(submitted.server_credentials, []);
+});
+
 test('generic invitation completion refuses Plex progress or checkpoint metadata',async t=>{
  const before=globalThis.fetch;t.after(()=>globalThis.fetch=before);
  const {InvitationDraft}=await loadModule();
@@ -76,7 +130,7 @@ test('current invitation wizard adapters', async t => {
     assert.deepEqual(payload.server_credentials.map(c => c.password), ['first-private-password', 'second-private-password']);
   });
 
-  await t.test('concurrent finish clicks share one call and explicit retry preserves the exact request', async () => {
+  await t.test('concurrent finish clicks share one call and explicit retry only checks the saved attempt', async () => {
     const { InvitationDraft } = await loadModule();
     const storage = storagePort();
     const draft = new InvitationDraft('token /?secret', invitation(), storage);
@@ -97,7 +151,7 @@ test('current invitation wizard adapters', async t => {
     assert.equal((await first).status, 'failed');
     assert.throws(() => draft.saveAccount(account({ username: 'Changed' })), /already been submitted/);
     const retry = draft.redeem();
-    assert.equal(requests[1].options.body, requests[0].options.body);
+    assert.deepEqual(JSON.parse(requests[1].options.body), { request_id: JSON.parse(requests[0].options.body).request_id, recover: true });
     complete(Response.json({ data: receipt('failed') }));
     await retry;
     const stored = [...storage.values.values()].join('');
@@ -114,10 +168,10 @@ test('current invitation wizard adapters', async t => {
     assert.equal(bodies.length, 1);
     await assert.rejects(draft.redeem(), /connection lost/);
     assert.equal(bodies.length, 2);
-    assert.equal(bodies[0], bodies[1]);
+    assert.deepEqual(JSON.parse(bodies[1]), { request_id: JSON.parse(bodies[0]).request_id, recover: true });
   });
 
-  await t.test('reload can recover a consumed invite using metadata but must re-enter credentials', async () => {
+  await t.test('reload can recover a consumed invite without re-entering credentials', async () => {
     const { InvitationDraft, loadPublicInvitation } = await loadModule();
     const storage = storagePort();
     const first = new InvitationDraft('token', invitation(), storage);
@@ -130,10 +184,8 @@ test('current invitation wizard adapters', async t => {
     assert.equal(recovered.recovering, true);
     assert.equal(recovered.view().account.completed, false);
     assert.equal(recovered.formFor(11).password, '');
-    await assert.rejects(recovered.redeem(), /Complete your account/);
-    recovered.saveAccount(account());
     globalThis.fetch = async (_path, options) => {
-      assert.equal(JSON.parse(options.body).request_id, originalBody.request_id);
+      assert.deepEqual(JSON.parse(options.body), { request_id: originalBody.request_id, recover: true });
       return Response.json({ data: receipt() });
     };
     assert.equal((await recovered.redeem()).status, 'completed');
@@ -169,9 +221,8 @@ test('current invitation wizard adapters', async t => {
     globalThis.fetch = async () => Response.json({ data: { ...invitation(), revision: 2, servers: [invitation().servers[0]], grants: [invitation().grants[0]] } });
     const recovered = await loadPublicInvitation('token', storage);
     assert.equal(recovered.view().servers.length, 2);
-    recovered.saveAccount(account());
     globalThis.fetch = async (_path, options) => {
-      assert.equal(JSON.parse(options.body).invitation_revision, 1);
+      assert.equal(JSON.parse(options.body).recover, true);
       return Response.json({ data: receipt() });
     };
     assert.equal((await recovered.redeem()).status, 'completed');

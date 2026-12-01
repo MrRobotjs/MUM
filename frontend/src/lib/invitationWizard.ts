@@ -203,14 +203,14 @@ async function loadPublicInvitationByToken(token: string, storage: StoragePort |
   const saved = savedAttempt(token, storage);
   try {
     const current = publicSnapshot(await publicRequest(token));
-    // A resumed attempt keeps its frozen invitation, server statuses included,
-    // so it resends the same request; the sign-in setting is always the current one.
-    const draft = new InvitationDraft(token, saved?.invitation.id === current.id ? { ...saved.invitation, service_sign_in: current.service_sign_in } : current, storage, saved?.requestID, Boolean(saved));
-    if (current.discord.required) await draft.refreshDiscord();
+    // Keep the original server scope when looking up a saved attempt.
+    const matching = saved?.invitation.id === current.id ? saved : null;
+    const draft = new InvitationDraft(token, matching ? { ...matching.invitation, service_sign_in: current.service_sign_in } : current, storage, matching?.requestID, Boolean(matching));
+    if (current.discord.required && !draft.recovering) await draft.refreshDiscord();
     return draft;
   } catch (error) {
     // A reserved/consumed/revoked invitation can still return an existing receipt
-    // after credentials are re-entered. Cached metadata cannot authorize work.
+    // using its browser-held reference. Cached metadata cannot authorize work.
     if ((error as { status?: number }).status === 410 && saved) return new InvitationDraft(token, saved.invitation, storage, saved.requestID, true);
     throw error;
   }
@@ -288,6 +288,10 @@ export class InvitationDraft {
     return this.openServers().some(server => server.provider === 'tofa');
   }
 
+  private needsServerCredentials() {
+    return this.openServers().some(server => server.provider !== 'plex' && server.provider !== 'tofa');
+  }
+
   private plexConfirmed() {
     return this.plex?.status === 'confirmed' && this.plex.account !== null;
   }
@@ -331,10 +335,10 @@ export class InvitationDraft {
 
   saveAccount(account: DraftAccount) {
     this.mutable();
-    if (!validUsername(account.username)) throw new Error('Enter a username of 1 to 255 characters');
+    if (this.needsServerCredentials() && !validUsername(account.username)) throw new Error('Enter a username of 1 to 255 characters');
     if (this.hasTofa() && !validInviteEmail(account.email.trim())) throw new Error('Enter a valid email address for Tofa invitations');
-    if (!validPassword(account.password)) throw new Error('The password must be 12 to 1024 characters');
-    if (account.password !== account.confirm_password) throw new Error('Passwords do not match');
+    if (this.needsServerCredentials() && !validPassword(account.password)) throw new Error('The password must be 12 to 1024 characters');
+    if (this.needsServerCredentials() && account.password !== account.confirm_password) throw new Error('Passwords do not match');
     this.account = { ...account, username: account.username.trim(), email: account.email.trim() };
     // Changing shared choices invalidates prepared per-server details.
     this.credentials.clear();
@@ -377,7 +381,7 @@ export class InvitationDraft {
     });
     const discordRequired = this.invitation.discord.required;
     const steps = [...(discordRequired ? [{ id: 'discord', name: 'Discord', icon: 'discord', required: true, completed: this.discordVerified() }] : []),
-      { id: 'user_account', name: 'Account', icon: 'user-plus', required: true, completed: Boolean(a) },
+      ...(this.needsServerCredentials() || this.hasTofa() ? [{ id: 'user_account', name: this.needsServerCredentials() ? 'Server credentials' : 'Email', icon: 'user-plus', required: true, completed: Boolean(a) }] : []),
       // One Plex sign-in step covers the invitation's Plex server; every other
       // server has its own step, named after the server. A Tofa step only
       // shows where its emailed invitation goes, so it is done once the
@@ -398,7 +402,7 @@ export class InvitationDraft {
         authenticated: this.discordVerified(), user: this.discordVerified() && this.discord?.user ? { id: this.discord.user.id, username: this.discord.user.username, avatar: this.discord.user.avatar } : null,
         invite_url: this.discord?.invite_url ?? this.invitation.discord.invite_url, guild_verified: this.discord?.guild_verified ?? null,
         guild_error: this.discord?.status === 'failed' ? discordMessages[this.discord.error_code ?? ''] ?? 'Discord sign-in failed. Try again.' : this.discord?.status === 'expired' ? 'Discord sign-in expired. Sign in again.' : null },
-      account: { allowed: true, completed: Boolean(a), data: a ? { username: a.username, email: a.email } : null,
+      account: { allowed: this.needsServerCredentials() || this.hasTofa(), completed: Boolean(a), data: a ? { username: a.username, email: a.email } : null,
         preferences: { use_same_username: a?.use_same_username ?? true, use_same_email: a?.use_same_email ?? true, use_same_password: a?.use_same_password ?? true } },
       servers,
       disabled_servers: this.closedServers().map(s => ({ id: s.id, name: s.name, service_type: s.provider.toUpperCase(), is_active: s.status !== 'unavailable', service_enabled: true, effective_active: false, reason: s.status })),
@@ -409,20 +413,29 @@ export class InvitationDraft {
 
   redeem(): Promise<RedemptionReceipt> {
     if (this.pending) return this.pending;
-    if (!this.frozen) {
-      if (!this.account || this.view().steps.some(s => s.required && !s.completed)) return Promise.reject(new Error('Complete your account and every server first'));
+    if (!this.frozen && !this.uncertain) {
+      if (this.view().steps.some(s => s.required && !s.completed)) return Promise.reject(new Error('Complete every server and required step first'));
       if (!this.invitation.accepting || this.closedServers().length > 0 && !this.skipAgreed) return Promise.reject(new Error('Choose whether to continue without the servers that are full or unavailable'));
       const skipped = this.closedServers().map(s => s.id);
-      this.frozen = { invitation_revision: this.invitation.revision, request_id: this.requestID, username: this.account.username, password: this.account.password, email: this.account.email,
+      this.frozen = { invitation_revision: this.invitation.revision, request_id: this.requestID, username: this.account?.username ?? '', password: this.account?.password ?? '', email: this.account?.email ?? '',
         server_credentials: this.openServers().filter(s => s.provider !== 'plex' && s.provider !== 'tofa').map(s => { const c = this.formFor(s.id); return { server_id: s.id, username: c.username, password: c.password }; }),
         ...(skipped.length ? { skipped_server_ids: skipped } : {}),
         ...(this.invitation.discord.required && this.discord ? { discord_authorization_id: this.discord.authorization_id } : {}),
         ...(this.hasPlex() && this.plex ? { plex_authorization_id: this.plex.id } : {}) };
-      try { this.storage?.setItem(storageKey(this.token), JSON.stringify({ version: 1, requestID: this.requestID, invitation: publicSnapshot(this.invitation) } satisfies SavedAttempt)); } catch { /* In-tab retries still use the frozen request. */ }
+      try { this.storage?.setItem(storageKey(this.token), JSON.stringify({ version: 1, requestID: this.requestID, invitation: publicSnapshot(this.invitation) } satisfies SavedAttempt)); } catch { /* In-tab recovery can still use the reference. */ }
     }
     // Discord and Plex sign-ins are bound to this browser by HttpOnly cookies.
-    this.pending = publicRequest<RedemptionReceipt>(this.token, '/redeem', this.frozen, this.invitation.discord.required || this.hasPlex()).then(receipt => {
-      if (receipt && typeof receipt === 'object' && ('plex_progress' in receipt || Array.isArray(receipt.steps) && receipt.steps.some(step => step && typeof step === 'object' && 'plex' in step))) throw new Error('Plex receipts require the dedicated pending flow; public Plex provisioning is not enabled.');
+    const request = this.uncertain ? { request_id: this.requestID, recover: true } : this.frozen;
+    this.pending = publicRequest<RedemptionReceipt>(this.token, '/redeem', request, this.invitation.discord.required || this.hasPlex()).then(receipt => {
+      if (receipt && typeof receipt === 'object' && ('plex_progress' in receipt || Array.isArray(receipt.steps) && receipt.steps.some(step => step && typeof step === 'object' && 'plex' in step))) {
+        if (!this.hasPlex() || !Array.isArray(receipt.steps) || receipt.steps.some(step => 'plex' in step && !this.openServers().some(server => server.id === step.server_id && server.provider === 'plex'))) throw new Error('Plex receipts require the dedicated pending flow; invalid server scope.');
+        const progress = (receipt as RedemptionReceipt & { plex_progress?: { phase?: string; requires_review?: boolean } }).plex_progress;
+        if (receipt.status === 'completed' && (!progress || progress.phase !== 'completed' || progress.requires_review !== false || receipt.steps.some(step => {
+          if (!this.openServers().some(server => server.id === step.server_id && server.provider === 'plex')) return false;
+          const plex = (step as typeof step & { plex?: { state?: string; completion_recorded?: boolean } }).plex;
+          return !plex || plex.state !== 'access_observed' || plex.completion_recorded !== true;
+        }))) throw new Error('Invalid Plex completion receipt');
+      }
       if (!receipt || typeof receipt.id !== 'string' || !['running', 'completed', 'failed', 'cancelled'].includes(receipt.status) || typeof receipt.requires_review !== 'boolean' || !Array.isArray(receipt.steps) ||
           receipt.steps.length !== this.openServers().length || new Set(receipt.steps.map(s => s.server_id)).size !== receipt.steps.length ||
           receipt.steps.some(s => !this.openServers().some(server => server.id === s.server_id)) || receipt.status === 'failed' && !receipt.requires_review || receipt.status === 'cancelled' && receipt.requires_review ||

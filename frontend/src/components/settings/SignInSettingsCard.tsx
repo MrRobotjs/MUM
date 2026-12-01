@@ -14,12 +14,13 @@ export type SignInChoice = { serviceSignIn: boolean; admins: boolean };
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 // SignInSettingsFields shows both switches with their explanations, and warns
-// about accounts that would lose their only way to sign in.
+// about accounts that would lose their only way to sign in. Each switch stands
+// alone: administrators can be allowed while users aren't, and the reverse.
 export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { value: SignInChoice; saved: SignInSettings; disabled: boolean; onChange: (next: SignInChoice) => void }) => (
   <div className="space-y-6">
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <Switch id="service_sign_in" checked={value.serviceSignIn} disabled={disabled} onCheckedChange={(checked) => onChange({ serviceSignIn: checked, admins: checked && value.admins })} />
+        <Switch id="service_sign_in" checked={value.serviceSignIn} disabled={disabled} onCheckedChange={(checked) => onChange({ ...value, serviceSignIn: checked })} />
         <Label htmlFor="service_sign_in" className="font-normal cursor-pointer">Allow users to sign in with their media server login</Label>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -34,15 +35,15 @@ export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { val
 
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <Switch id="service_sign_in_admins" checked={value.admins} disabled={disabled || !value.serviceSignIn} onCheckedChange={(checked) => onChange({ ...value, admins: checked })} />
-        <Label htmlFor="service_sign_in_admins" className="font-normal cursor-pointer">Allow administrators to sign in this way</Label>
+        <Switch id="service_sign_in_admins" checked={value.admins} disabled={disabled} onCheckedChange={(checked) => onChange({ ...value, admins: checked })} />
+        <Label htmlFor="service_sign_in_admins" className="font-normal cursor-pointer">Allow administrators to sign in with their media server login</Label>
       </div>
       <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
         <li><strong>Off (recommended):</strong> administrators sign in with their MUM password. A leaked or reused media server password cannot open the admin side of MUM, and administrators can still sign in while a media server is down. Administrators need to keep a MUM password.</li>
         <li><strong>On:</strong> administrators can use their media server login too, which is simpler. Anyone who obtains that password, or controls that media server, can then sign in to MUM as that administrator.</li>
       </ul>
       <p className="text-xs text-muted-foreground">The owner always signs in with the MUM password.</p>
-      {saved.serviceSignInAdmins && value.serviceSignIn && !value.admins && saved.passwordlessAdmins > 0 && (
+      {saved.serviceSignInAdmins && !value.admins && saved.passwordlessAdmins > 0 && (
         <Alert variant="warning">
           <AlertDescription>{plural(saved.passwordlessAdmins, 'administrator has', 'administrators have')} no MUM password and will not be able to sign in while this is off.</AlertDescription>
         </Alert>

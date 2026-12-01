@@ -126,7 +126,19 @@ func validInvitationPath(path string) bool {
 	return invitationPathPattern.MatchString(path) && len(path) != 43
 }
 
-var errInviteUsernameUnavailable = errors.New("invitation username unavailable")
+var errServerCredentialsRequired = errors.New("each server needs a username and password")
+
+// serverLogin is the login the invitee chose for a server: its own, else the
+// one shared by every server.
+func serverLogin(input redemptionInput, credentials map[int64]redemptionCredentials, server int64) redemptionCredentials {
+	if c, ok := credentials[server]; ok {
+		return c
+	}
+	if input.Username == "" {
+		return redemptionCredentials{ServerID: server}
+	}
+	return redemptionCredentials{ServerID: server, Username: input.Username, Password: input.Password}
+}
 
 // errInvitedServersChanged: the servers the invitee chose to go without no
 // longer match the invited servers that are full or unavailable.
@@ -496,15 +508,19 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 			discord["invite_url"] = settings.InviteURL
 		}
 	}
+	// Invitees are users: they sign in with their media login when users may.
 	serviceSignIn, _ := serviceSignInSettings(r.Context(), a.store.reader)
 	respond(w, 200, map[string]any{"id": id, "revision": revision, "expires_at": nullableText(expires), "max_uses": invitationLimit(maxUses), "current_uses": uses, "reserved_uses": reserved, "servers": servers, "accepting": accepting, "grants": grants, "discord": discord, "service_sign_in": serviceSignIn})
 }
 
 type redemptionInput struct {
-	PlexAuthorizationID  string                  `json:"plex_authorization_id,omitempty"`
-	RequestID            string                  `json:"request_id"`
-	Username             string                  `json:"username"`
-	Password             string                  `json:"password"`
+	PlexAuthorizationID string `json:"plex_authorization_id,omitempty"`
+	RequestID           string `json:"request_id"`
+	// Username and Password are the login for the new server accounts, used
+	// for every server without its own in ServerCredentials. They are never a
+	// MUM login.
+	Username             string                  `json:"username,omitempty"`
+	Password             string                  `json:"password,omitempty"`
 	Email                string                  `json:"email,omitempty"`
 	ServerCredentials    []redemptionCredentials `json:"server_credentials,omitempty"`
 	InvitationRevision   *int64                  `json:"invitation_revision,omitempty"`
@@ -512,6 +528,9 @@ type redemptionInput struct {
 	// SkippedServerIDs are the invited servers the invitee agreed to go
 	// without after being told they are full or unavailable.
 	SkippedServerIDs []int64 `json:"skipped_server_ids,omitempty"`
+	// Recover only looks up the attempt this request ID started; it never
+	// starts one. The browser uses it after losing track of an attempt.
+	Recover bool `json:"recover,omitempty"`
 }
 
 type redemptionCredentials struct {
@@ -618,13 +637,17 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &input) {
 		return
 	}
-	input.Username = strings.TrimSpace(input.Username)
 	if input.InvitationRevision != nil && *input.InvitationRevision < 1 {
 		fail(w, 400, "INVALID_REVISION", "Provide a positive invitation revision")
 		return
 	}
-	if len(input.RequestID) < 32 || len(input.RequestID) > 128 || len(input.Username) == 0 || len(input.Username) > 255 || !passwordLongEnough(input.Password) || len(input.Password) > 1024 {
-		fail(w, 400, "INVALID_REDEMPTION", "Enter a username and a password of 12 to 1024 characters")
+	// An invitation creates a MUM account without a MUM username or password:
+	// it is owned by the server accounts the invitation sets up, and signs in
+	// with their logins. The request ID, kept only in the invitee's browser,
+	// is what lets that browser read the result again.
+	input.Username = strings.TrimSpace(input.Username)
+	if len(input.RequestID) < 32 || len(input.RequestID) > 128 || (input.Username != "" || input.Password != "") && (len(input.Username) > 255 || input.Username == "" || !passwordLongEnough(input.Password) || len(input.Password) > 1024) {
+		fail(w, 400, "INVALID_REDEMPTION", "Provide a request ID, and a username and a password of 12 to 1024 characters for the servers")
 		return
 	}
 	input.Email = strings.TrimSpace(input.Email)
@@ -648,11 +671,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		credentials[c.ServerID] = c
 	}
-	if !a.passwordAdmission(w, r) {
-		return
-	}
-	defer func() { <-a.passwordSlots }()
-	// Bound remote provisioning independently from login hashing admission.
+	// Bound remote provisioning.
 	select {
 	case a.provisionSlots <- struct{}{}:
 		defer func() { <-a.provisionSlots }()
@@ -664,13 +683,11 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	stopShutdownCancellation := context.AfterFunc(a.provisionCtx, cancel)
 	defer stopShutdownCancellation()
-	var existingID, existingName, existingHash string
-	err := a.store.reader.QueryRowContext(ctx, `SELECT j.id,coalesce(j.requested_username,u.local_username,''),u.password_hash FROM provisioning_jobs j JOIN invites i ON i.id=j.invite_id JOIN user_accounts u ON u.uuid=j.user_uuid WHERE i.token=? AND j.request_hash=?`, tokenHash(r.PathValue("token")), tokenHash(input.RequestID)).Scan(&existingID, &existingName, &existingHash)
+	// The same request again (a retry, or the browser recovering an
+	// interrupted attempt) answers with the attempt it already started.
+	var existingID string
+	err := a.store.reader.QueryRowContext(ctx, `SELECT j.id FROM provisioning_jobs j JOIN invites i ON i.id=j.invite_id WHERE i.token=? AND j.request_hash=?`, tokenHash(r.PathValue("token")), tokenHash(input.RequestID)).Scan(&existingID)
 	if err == nil {
-		if !strings.EqualFold(existingName, input.Username) || !verifyPassword(existingHash, input.Password) {
-			fail(w, 409, "REQUEST_CONFLICT", "Request ID already belongs to another redemption")
-			return
-		}
 		job, err := a.loadRedemption(ctx, existingID)
 		if err != nil {
 			domainError(w, err)
@@ -683,6 +700,10 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	if input.Recover {
+		fail(w, 404, "ATTEMPT_NOT_FOUND", "This browser's attempt never reached MUM; nothing was set up")
+		return
+	}
 	// Plex invitations are redeemed with the invitee's confirmed Plex sign-in,
 	// bound to this browser by its HttpOnly cookie.
 	plexBrowser := ""
@@ -690,11 +711,6 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		if cookie, err := r.Cookie(plexInvitationCookieName(input.PlexAuthorizationID)); err == nil {
 			plexBrowser = cookie.Value
 		}
-	}
-	hash, err := hashPassword(input.Password)
-	if err != nil {
-		fail(w, 400, "INVALID_PASSWORD", "Invalid password")
-		return
 	}
 	jobID, userUUID := newUUID(), newUUID()
 	var identity discordIdentity
@@ -746,12 +762,6 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		if duplicate {
 			return ErrConflict
-		}
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM user_accounts WHERE local_username=?)", input.Username).Scan(&duplicate); err != nil {
-			return err
-		}
-		if duplicate {
-			return errInviteUsernameUnavailable
 		}
 		grants, err = loadInvitationGrants(ctx, tx, inviteID)
 		if err != nil {
@@ -814,11 +824,12 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 				}
 				hasTofa = true
 			}
+			// Every other server gets the login the invitee chose for it.
+			c := serverLogin(input, credentials, s.ID)
+			if s.Type != "plex" && s.Type != "tofa" && c.Username == "" {
+				return errServerCredentialsRequired
+			}
 			if checker, ok := moduleRules(s.Type).(credentialChecker); ok {
-				c := credentials[s.ID]
-				if c.Username == "" {
-					c = redemptionCredentials{ServerID: s.ID, Username: input.Username, Password: input.Password}
-				}
 				if err := checker.CheckCredentials(c.Username, c.Password); err != nil {
 					return err
 				}
@@ -837,22 +848,33 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(ctx, "INSERT INTO identities(uuid,kind) VALUES(?,'local')", userUUID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO user_accounts(uuid,kind,local_username,password_hash,email,is_active,used_invite_id,created_at,updated_at,discord_user_id,discord_username,discord_avatar_hash) VALUES(?,'local',?,?,nullif(?,''),0,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''))`, userUUID, input.Username, hash, input.Email, inviteID, now, now, identity.ID, identity.Username, identity.Avatar); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO user_accounts(uuid,kind,email,is_active,used_invite_id,created_at,updated_at,discord_user_id,discord_username,discord_avatar_hash) VALUES(?,'local',nullif(?,''),0,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''))`, userUUID, input.Email, inviteID, now, now, identity.ID, identity.Username, identity.Avatar); err != nil {
 			return err
+		}
+		// The attempt is listed under the first server username the invitee
+		// chose, or their Plex username once their Plex sign-in is used.
+		label := ""
+		for _, g := range grants {
+			if t := servers[g.ServerID].Type; t != "plex" && t != "tofa" {
+				label = serverLogin(input, credentials, g.ServerID).Username
+				break
+			}
 		}
 		var skippedJSON any
 		if len(skipped) > 0 {
 			encoded, _ := json.Marshal(skipped)
 			skippedJSON = string(encoded)
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held,requested_username,skipped_servers) VALUES(?,?,?,'running',?,?,?,1,?,?)", jobID, inviteID, userUUID, now, now, tokenHash(input.RequestID), input.Username, skippedJSON); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held,requested_username,skipped_servers) VALUES(?,?,?,'running',?,?,?,1,nullif(?,''),?)", jobID, inviteID, userUUID, now, now, tokenHash(input.RequestID), label, skippedJSON); err != nil {
 			return err
 		}
 		for _, g := range grants {
 			snapshot, _ := json.Marshal(g)
-			remoteName := input.Username
-			if custom, ok := credentials[g.ServerID]; ok {
-				remoteName = custom.Username
+			remoteName := serverLogin(input, credentials, g.ServerID).Username
+			if t := servers[g.ServerID].Type; t == "plex" {
+				remoteName = ""
+			} else if t == "tofa" {
+				remoteName = input.Email
 			}
 			if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_steps(job_id,server_id,status,grant_snapshot,server_revision,remote_username,provider_fingerprint) VALUES(?,?,'pending',?,?,?,?)", jobID, g.ServerID, string(snapshot), servers[g.ServerID].Revision, remoteName, providerFingerprint(servers[g.ServerID])); err != nil {
 				return err
@@ -883,6 +905,9 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			if _, err := tx.ExecContext(ctx, "UPDATE provisioning_steps SET remote_id=?,remote_username=? WHERE job_id=? AND server_id=?", plexAccount, plexUsername, jobID, s.ID); err != nil {
 				return err
 			}
+			if _, err := tx.ExecContext(ctx, "UPDATE provisioning_jobs SET requested_username=coalesce(requested_username,?) WHERE id=?", plexUsername, jobID); err != nil {
+				return err
+			}
 		}
 		return auditAction(ctx, tx, "", "invitation.reserve")
 	})
@@ -890,8 +915,8 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		if credentialsFailure(w, err) {
 			return
 		}
-		if errors.Is(err, errInviteUsernameUnavailable) {
-			fail(w, 409, "USERNAME_UNAVAILABLE", "That local username is already in use. No provisioning job was created.")
+		if errors.Is(err, errServerCredentialsRequired) {
+			fail(w, 400, "INVALID_CREDENTIALS", "Enter a username and password for each server. No provisioning job was created.")
 			return
 		}
 		if errors.Is(err, errInvitedServersChanged) {
@@ -923,10 +948,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, g := range grants {
 		s := servers[g.ServerID]
-		c, custom := credentials[s.ID]
-		if !custom {
-			c = redemptionCredentials{ServerID: s.ID, Username: input.Username, Password: input.Password}
-		}
+		c := serverLogin(input, credentials, s.ID)
 		provider, providerErr := newServerConnection(ProviderConfig{s.Type, s.URL, s.apiKey}, a.ProviderHTTP)
 		if providerErr != nil {
 			err = providerErr

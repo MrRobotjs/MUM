@@ -177,7 +177,7 @@ func resolveServiceAccount(ctx context.Context, tx *sql.Tx, serverID int64, exte
 // serverSignInAvailable checks that media server sign-in is on and that
 // serverID is an active, enabled server of one of types.
 func serverSignInAvailable(ctx context.Context, db queryRower, serverID int64, types string) error {
-	if enabled, _ := serviceSignInSettings(ctx, db); !enabled {
+	if !serviceSignInOffered(ctx, db) {
 		return errServiceLoginDisabled
 	}
 	var available bool
@@ -251,7 +251,7 @@ func (c *serviceCredentials) valid() bool {
 // signInMethods tells the login page which media server logins it may offer.
 func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 	servers := []map[string]any{}
-	enabled, _ := serviceSignInSettings(r.Context(), a.store.reader)
+	enabled := serviceSignInOffered(r.Context(), a.store.reader)
 	// A Plex account linked on the account page signs in whenever the Plex
 	// provider is enabled, with or without media server sign-in.
 	var plexAvailable bool
@@ -326,7 +326,7 @@ func (a *App) issueServiceSession(ctx context.Context, serverID int64, login pro
 	var tokens sessionTokens
 	var principal Principal
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		if enabled, _ := serviceSignInSettings(ctx, tx); !enabled {
+		if !serviceSignInOffered(ctx, tx) {
 			return errServiceLoginDisabled
 		}
 		user, service, err := resolveServiceAccount(ctx, tx, serverID, login.ID, true)

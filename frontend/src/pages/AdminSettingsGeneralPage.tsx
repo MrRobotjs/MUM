@@ -12,7 +12,6 @@ import { Label } from '../components/ui/label';
 import { Switch } from '../components/ui/switch';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Spinner } from '@/components/ui/spinner'
-import { SignInSettingsCard, useSignInSettingsForm, type SignInSettingsForm } from '../components/settings/SignInSettingsCard';
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar';
 import { Button } from '../components/ui/button';
 import { addressReach, publicAddressNotes } from '../lib/publicAddress';
@@ -28,18 +27,17 @@ const buildGeneralFormValues = (settings: GeneralSettings | null): GeneralSettin
 type GeneralSettingsFormProps = {
   initialValues: GeneralSettings;
   refresh: () => Promise<unknown>;
-  signIn: SignInSettingsForm;
 };
 
-// The General page is one form: the application, session and sign-in
-// settings, saved together from the save bar.
-const GeneralSettingsForm = ({ initialValues, refresh, signIn }: GeneralSettingsFormProps) => {
+// The General page is one form: the application and session settings, saved
+// together from the save bar.
+const GeneralSettingsForm = ({ initialValues, refresh }: GeneralSettingsFormProps) => {
   const { success, error: showError } = useAlerts();
   const [formValues, setFormValues] = useState<GeneralSettings>(initialValues);
   const [submitting, setSubmitting] = useState(false);
   // Changed when the form differs from what's saved; changing a field back clears it.
   const generalChanged = (Object.keys(initialValues) as (keyof GeneralSettings)[]).some(key => String(formValues[key]) !== String(initialValues[key]));
-  const hasChanges = generalChanged || signIn.changed;
+  const hasChanges = generalChanged;
 
   const handleChange = (field: keyof GeneralSettings, value: string | boolean | number) => {
     setFormValues((prev) => ({ ...prev, [field]: value }));
@@ -52,32 +50,15 @@ const GeneralSettingsForm = ({ initialValues, refresh, signIn }: GeneralSettings
       return;
     }
     setSubmitting(true);
-    // Each part saves on its own; a failure names its part and leaves the other saved.
-    let saved = 0, failed = false;
     try {
-      if (signIn.changed) {
-        try {
-          await signIn.save();
-          saved++;
-        } catch (err) {
-          failed = true;
-          showError(`Couldn’t save the sign-in settings: ${(err as Error).message}`);
-        }
-      }
-      if (generalChanged) {
-        try {
-          await requestJson('/api/settings/general', {
-            method: 'PATCH',
-            body: JSON.stringify(generalSettingsPayload(formValues)),
-          });
-          saved++;
-          await refresh();
-        } catch (err) {
-          failed = true;
-          showError(`Couldn’t save the general settings: ${(err as Error).message}`);
-        }
-      }
-      if (saved && !failed) success('Settings saved');
+      await requestJson('/api/settings/general', {
+        method: 'PATCH',
+        body: JSON.stringify(generalSettingsPayload(formValues)),
+      });
+      await refresh();
+      success('Settings saved');
+    } catch (err) {
+      showError(`Couldn’t save the general settings: ${(err as Error).message}`);
     } finally {
       setSubmitting(false);
     }
@@ -104,7 +85,6 @@ const GeneralSettingsForm = ({ initialValues, refresh, signIn }: GeneralSettings
 
   const handleReset = () => {
     setFormValues(initialValues);
-    signIn.reset();
   };
 
   return (
@@ -222,8 +202,6 @@ const GeneralSettingsForm = ({ initialValues, refresh, signIn }: GeneralSettings
         </CardContent>
       </Card>
 
-      <SignInSettingsCard form={signIn} disabled={submitting} />
-
       <UnsavedChangesBar dirty={hasChanges} saving={submitting} onReset={handleReset} formId="general-settings-form" />
     </form>
   );
@@ -231,8 +209,6 @@ const GeneralSettingsForm = ({ initialValues, refresh, signIn }: GeneralSettings
 
 export const AdminSettingsGeneralPage = () => {
   const { settings, loading, error, refresh } = useGeneralSettings();
-  // Held by the page so a refresh of the general settings keeps the sign-in choice.
-  const signIn = useSignInSettingsForm();
 
   if (loading) {
     return (
@@ -260,7 +236,7 @@ export const AdminSettingsGeneralPage = () => {
         title="General Settings"
         description="Configure application-wide settings"
       />
-      <GeneralSettingsForm key={settingsKey} initialValues={initialValues} refresh={refresh} signIn={signIn} />
+      <GeneralSettingsForm key={settingsKey} initialValues={initialValues} refresh={refresh} />
     </div>
   );
 };

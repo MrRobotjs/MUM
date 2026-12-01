@@ -109,7 +109,8 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, item)
 	}
-	enabled, _ := serviceSignInSettings(ctx, a.store.reader)
+	// Servers to link are offered only when this account may sign in with them.
+	enabled := serviceSignInPermittedFor(ctx, a.store.reader, p.UUID) == nil
 	servers := []map[string]any{}
 	if enabled {
 		list, err := a.store.reader.QueryContext(ctx, `SELECT s.id,s.server_nickname,s.service_type FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
@@ -161,10 +162,11 @@ func (a *App) linkAccountService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
-		if enabled, _ := serviceSignInSettings(ctx, tx); !enabled {
-			return errServiceLoginDisabled
+		principal, err := loadPrincipal(ctx, tx, p.UUID)
+		if err != nil {
+			return err
 		}
-		if _, err := loadPrincipal(ctx, tx, p.UUID); err != nil {
+		if err := serviceSignInPermitted(ctx, tx, principal); err != nil {
 			return err
 		}
 		if busy, err := editSourceBusy(ctx, tx, input.ServerID, ""); err != nil {

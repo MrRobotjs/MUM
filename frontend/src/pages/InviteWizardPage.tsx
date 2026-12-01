@@ -654,7 +654,7 @@ export const InviteWizardPage = () => {
     if (accountStep) {
       steps.push({
         id: 'user_account',
-        name: 'Account',
+        name: accountStep.name,
         required: accountStep.required,
         completed: accountStep.completed,
         isActive: currentStepId === accountStep.id,
@@ -830,10 +830,12 @@ export const InviteWizardPage = () => {
               <div className="w-20 h-20 rounded-full bg-green-100/20 flex items-center justify-center mx-auto mb-6">
               <FontAwesomeIcon icon={faCircleCheck} className="text-green-600 dark:text-green-400 text-3xl" />
               </div>
-              <h2 className="text-3xl font-bold text-green-600 dark:text-green-400 mb-3">Welcome, {completion.username}!</h2>
+              <h2 className="text-3xl font-bold text-green-600 dark:text-green-400 mb-3">{completion.username ? `Welcome, ${completion.username}!` : 'Setup complete!'}</h2>
               <p className="text-muted-foreground text-lg">Your invitation has been completed successfully</p>
-              {completion.state.meta.service_sign_in && serviceSignInNotice(completion.servers) && (
-                <p className="text-muted-foreground mt-2">{serviceSignInNotice(completion.servers)}</p>
+              {completion.state.meta.service_sign_in && serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA'].includes(server.service_type))) ? (
+                <p className="text-muted-foreground mt-2">{serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA'].includes(server.service_type)))}</p>
+              ) : (
+                <p className="text-muted-foreground mt-2">Your media access is separate from signing in to MUM. Contact your administrator if you need access to MUM.</p>
               )}
             </div>
 
@@ -937,7 +939,13 @@ export const InviteWizardPage = () => {
 
           {/* Content */}
           <div className="p-6 sm:p-8">
-            {isPaused ? (
+            {draft.current?.recovering ? (
+              <div className="space-y-4 text-center">
+                <h2 className="text-xl font-semibold">Check your invitation</h2>
+                <p className="text-muted-foreground">This browser has a saved invitation attempt. Check its result without submitting it again. If the attempt cannot be found, contact your administrator.</p>
+                <Button onClick={handleComplete} disabled={completing}>{completing ? 'Checking...' : 'Check result'}</Button>
+              </div>
+            ) : isPaused ? (
               <div className="space-y-4">
                 <div className="rounded-xl border border-amber-300/60 bg-amber-100/70 dark:bg-amber-500/10 p-6 text-center">
                   <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-amber-200/50 dark:bg-amber-500/10">
@@ -1186,16 +1194,16 @@ export const InviteWizardPage = () => {
                       <FontAwesomeIcon icon={faUserPlus} className="text-primary text-lg" />
                     </div>
                     <div>
-                      <h2 className="text-xl font-semibold text-foreground mb-1">Set Up Your Account</h2>
+                      <h2 className="text-xl font-semibold text-foreground mb-1">{accountStep?.name}</h2>
                       <p className="text-sm text-muted-foreground">
-                        {draft.current?.recovering ? 'Re-enter the original local account details to recover your provisioning receipt.' : state.meta.service_sign_in ? 'These become the username and password for your new media server accounts. You will sign in to MUM with them.' : 'Configure your account details - your account will be created when you complete all steps'}
+                        {state.servers.some(server => server.service_type !== 'PLEX' && server.service_type !== 'TOFA') ? 'Choose credentials for your media server accounts. These are not a MUM password.' : 'Enter the email address where Tofa should send its invitation.'}
                       </p>
                     </div>
                   </div>
 
                   <form onSubmit={handleAccountSubmit} className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="space-y-2">
+                      {state.servers.some(server => server.service_type !== 'PLEX' && server.service_type !== 'TOFA') && <div className="space-y-2">
                         <Label htmlFor="username">Username</Label>
                         <Input
                           id="username"
@@ -1207,7 +1215,7 @@ export const InviteWizardPage = () => {
                         {accountErrors.username && (
                           <p className="text-xs text-red-600 dark:text-red-400">{accountErrors.username.join(', ')}</p>
                         )}
-                      </div>
+                      </div>}
 
                       <div className="space-y-2">
                         <Label htmlFor="email">Email</Label>
@@ -1216,7 +1224,7 @@ export const InviteWizardPage = () => {
                           type="email"
                           value={accountForm.email}
                           onChange={(e) => setAccountForm((prev) => ({ ...prev, email: e.target.value }))}
-                          required
+                          required={state.servers.some(server => server.service_type === 'TOFA')}
                           className={accountErrors.email ? 'border-red-500' : ''}
                         />
                         {accountErrors.email && (
@@ -1224,6 +1232,7 @@ export const InviteWizardPage = () => {
                         )}
                       </div>
 
+                      {state.servers.some(server => server.service_type !== 'PLEX' && server.service_type !== 'TOFA') && <>
                       <div className="space-y-2">
                         <Label htmlFor="password">Password</Label>
                         <Input
@@ -1253,6 +1262,7 @@ export const InviteWizardPage = () => {
                           <p className="text-xs text-red-600 dark:text-red-400">{accountErrors.confirm_password.join(', ')}</p>
                         )}
                       </div>
+                      </>}
                     </div>
 
                     {/* Shared credentials only apply to servers where an account is created
@@ -1282,7 +1292,7 @@ export const InviteWizardPage = () => {
                           <div>
                             <span className="text-sm font-medium">Use same username across servers</span>
                             <p className="text-xs text-muted-foreground">
-                              Your local account username will be used for all media servers (if available)
+                              This username will be used for all media servers (if available)
                             </p>
                           </div>
                         </label>
@@ -1297,7 +1307,7 @@ export const InviteWizardPage = () => {
                           <div>
                             <span className="text-sm font-medium">Use same email across servers</span>
                             <p className="text-xs text-muted-foreground">
-                              Your local account email will be used for all media servers
+                              This email will be used for applicable media servers
                             </p>
                           </div>
                         </label>
@@ -1312,7 +1322,7 @@ export const InviteWizardPage = () => {
                           <div>
                             <span className="text-sm font-medium">Use same password across servers</span>
                             <p className="text-xs text-muted-foreground">
-                              Your local account password will be used for all media servers{state.servers.some(server => server.service_type === 'AUDIOBOOKSHELF' || server.service_type === 'KOMGA' || server.service_type === 'ROMM') ? '. Audiobookshelf and Komga need 12 to 72 characters (accented letters and emoji take up extra space); RomM needs 12 to 72 English letters, numbers and standard symbols. You can set a separate server password.' : state.servers.some(server => server.service_type === 'KAVITA') ? '. Kavita needs 12 to 256 characters (accented letters and emoji take up extra space); you can set a separate server password.' : ''}
+                              This password will be used for your media servers{state.servers.some(server => server.service_type === 'AUDIOBOOKSHELF' || server.service_type === 'KOMGA' || server.service_type === 'ROMM') ? '. Audiobookshelf and Komga need 12 to 72 characters (accented letters and emoji take up extra space); RomM needs 12 to 72 English letters, numbers and standard symbols. You can set a separate server password.' : state.servers.some(server => server.service_type === 'KAVITA') ? '. Kavita needs 12 to 256 characters (accented letters and emoji take up extra space); you can set a separate server password.' : ''}
                             </p>
                           </div>
                         </label>
@@ -1330,7 +1340,7 @@ export const InviteWizardPage = () => {
                         ) : (
                           <>
                             <FontAwesomeIcon icon={faSave} className="mr-2" />
-                            Save Account Details & Continue
+                            Save Details & Continue
                           </>
                         )}
                       </Button>
@@ -1764,7 +1774,7 @@ export const InviteWizardPage = () => {
                     )}
                   </Button>
                   <p className="text-xs text-muted-foreground text-center mt-4">
-                    This will create your local account and all media server accounts simultaneously
+                    This will set up your media server access and a MUM profile without a password.
                   </p>
                 </div>
               )}

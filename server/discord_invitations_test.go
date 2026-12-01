@@ -205,7 +205,7 @@ func TestInvitationDiscordSignInBindsVerifiedIdentityToRedemption(t *testing.T) 
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var discordID, discordName, proofStatus string
-	s.reader.QueryRow("SELECT discord_user_id,discord_username FROM user_accounts WHERE local_username='Discord Viewer'").Scan(&discordID, &discordName)
+	s.reader.QueryRow("SELECT discord_user_id,discord_username FROM user_accounts WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username='Discord Viewer')").Scan(&discordID, &discordName)
 	s.reader.QueryRow("SELECT status FROM invitation_discord_proofs WHERE id=?", proof).Scan(&proofStatus)
 	if discordID != f.user || discordName != "discord_viewer" || proofStatus != "consumed" {
 		t.Fatal(discordID, discordName, proofStatus)

@@ -187,7 +187,7 @@ func TestTofaInvitationRedemptionAndRevocationReview(t *testing.T) {
 	// Verify failed job with recorded remote_invite_id can be revoked and cancelled.
 	jobID := data["id"].(string)
 	activityExec(t, store, `UPDATE provisioning_jobs SET status='failed',reservation_held=1 WHERE id=?`, jobID)
-	activityExec(t, store, `UPDATE user_accounts SET is_active=0 WHERE local_username='tofauser'`)
+	activityExec(t, store, `UPDATE user_accounts SET is_active=0 WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE id=?)`, jobID)
 	job, err := a.loadRedemption(context.Background(), jobID)
 	if err != nil {
 		t.Fatal(err)

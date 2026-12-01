@@ -207,7 +207,7 @@ func redeemPlexInvite(t *testing.T, a *App, token, proof string, cookie *http.Co
 
 func plexAccountState(t *testing.T, s *Store, server int64) (owner string, active bool, username string, libraries string) {
 	t.Helper()
-	if err := s.reader.QueryRow(`SELECT coalesce((SELECT u.local_username FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=a.uuid AND l.link_kind='owner'),''),a.is_active,a.external_username,a.allowed_library_ids FROM service_accounts a WHERE a.server_id=? AND a.external_user_id='2'`, server).Scan(&owner, &active, &username, &libraries); err != nil {
+	if err := s.reader.QueryRow(`SELECT coalesce((SELECT j.requested_username FROM service_links l JOIN provisioning_jobs j ON j.user_uuid=l.user_uuid WHERE l.service_uuid=a.uuid AND l.link_kind='owner'),''),a.is_active,a.external_username,a.allowed_library_ids FROM service_accounts a WHERE a.server_id=? AND a.external_user_id='2'`, server).Scan(&owner, &active, &username, &libraries); err != nil {
 		t.Fatal(err)
 	}
 	return
@@ -234,13 +234,13 @@ func TestPlexInvitationInvitesNewPlexUser(t *testing.T) {
 		t.Fatal("the invitation was not accepted once, with the invitee's own token, after the share", f.accepts, f.order)
 	}
 	owner, active, username, libraries := plexAccountState(t, s, server)
-	if owner != "new-reader" || !active || username != "reader" || libraries != `["1"]` {
+	if owner != "reader" || !active || username != "reader" || libraries != `["1"]` {
 		t.Fatal("accepted Plex account should be active and owned by the new user", owner, active, username, libraries)
 	}
 	var userActive bool
 	var uses int
 	var proofStatus string
-	s.reader.QueryRow("SELECT is_active FROM user_accounts WHERE local_username='new-reader'").Scan(&userActive)
+	s.reader.QueryRow("SELECT is_active FROM user_accounts WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username='reader')").Scan(&userActive)
 	s.reader.QueryRow("SELECT current_uses FROM invites WHERE token=?", tokenHash(token)).Scan(&uses)
 	s.reader.QueryRow("SELECT status FROM plex_invitation_authorizations WHERE id=?", proof).Scan(&proofStatus)
 	if !userActive || uses != 1 || proofStatus != "consumed" {
@@ -266,7 +266,7 @@ func TestPlexInvitationUpdatesExistingFriendShare(t *testing.T) {
 	if string(ids) != "[1001,1002]" {
 		t.Fatal("updated libraries", string(ids))
 	}
-	if owner, active, _, _ := plexAccountState(t, s, server); owner != "friend-reader" || !active {
+	if owner, active, _, _ := plexAccountState(t, s, server); owner != "reader" || !active {
 		t.Fatal("accepted friend should be active and linked", owner, active)
 	}
 }
@@ -280,7 +280,7 @@ func TestPlexInvitationAlreadyInvitedIsNotResent(t *testing.T) {
 	if len(f.posts) != 0 || len(f.puts) != 0 {
 		t.Fatal("pending invitation resent", f.posts, f.puts)
 	}
-	if owner, active, _, _ := plexAccountState(t, s, server); owner != "sent-reader" || active {
+	if owner, active, _, _ := plexAccountState(t, s, server); owner != "reader" || active {
 		t.Fatal("pending invitation should be recorded inactive", owner, active)
 	}
 }
@@ -312,7 +312,7 @@ func TestPlexInvitationUncertainSendIsResolvedNotRetried(t *testing.T) {
 			if receipt["status"] != "completed" {
 				t.Fatal("recorded invitation should complete", receipt)
 			}
-			if owner, _, _, _ := plexAccountState(t, s, server); owner != "lost-reader" {
+			if owner, _, _, _ := plexAccountState(t, s, server); owner != "reader" {
 				t.Fatal("owner", owner)
 			}
 			continue
@@ -406,7 +406,7 @@ func TestPlexInvitationReAddsFriendWhoLeftTheServer(t *testing.T) {
 	if share["invited_id"] != float64(2) || share["invited_email"] != nil || f.posts[0]["sharing_settings"] != nil {
 		t.Fatal("friend should be re-added by account ID", f.posts[0])
 	}
-	if owner, _, _, _ := plexAccountState(t, s, server); owner != "returning-reader" {
+	if owner, _, _, _ := plexAccountState(t, s, server); owner != "reader" {
 		t.Fatal("owner", owner)
 	}
 }

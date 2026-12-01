@@ -420,3 +420,35 @@ func TestServiceSignInWaitsForAnEditOnThatServer(t *testing.T) {
 		t.Fatal("account created during an edit", n)
 	}
 }
+
+// The two switches stand alone: administrators can sign in with their media
+// login while users can't, and the other way round.
+func TestServiceSignInSwitchesAreIndependent(t *testing.T) {
+	f := newServiceLoginFixture(t)
+	admin := seedExternalService(t, f.s, f.server, aliceJellyfinID)
+	member, _ := f.s.CreateAccount(t.Context(), f.ownerID, "member", "fixture-hash", false)
+	if _, err := f.s.writer.Exec("INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", member, admin, utcTimestamp(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	grantAdministrator(t, f.s, member)
+	seedExternalService(t, f.s, f.server, "b0b")
+
+	setSignInSwitches(t, f.s, false, true)
+	if w := serviceSignIn(f.a, f.server, "alice", serviceFixturePassword); w.Code != 200 {
+		t.Fatal("administrator refused with only the administrators' switch on", w.Code, w.Body.String())
+	}
+	if w := serviceSignIn(f.a, f.server, "bob", serviceFixturePassword); w.Code != 409 || errorCode(t, w.Body.String()) != "SERVICE_SIGN_IN_DISABLED" {
+		t.Fatal("user signed in with only the administrators' switch on", w.Code, w.Body.String())
+	}
+	if countRows(t, f.s, "SELECT count(*) FROM user_accounts WHERE local_username IS NULL") != 0 {
+		t.Fatal("a refused user's sign-in created an account")
+	}
+
+	setSignInSwitches(t, f.s, true, false)
+	if w := serviceSignIn(f.a, f.server, "bob", serviceFixturePassword); w.Code != 200 {
+		t.Fatal("user refused with the users' switch on", w.Code, w.Body.String())
+	}
+	if w := serviceSignIn(f.a, f.server, "alice", serviceFixturePassword); w.Code != 403 || errorCode(t, w.Body.String()) != "ADMIN_PASSWORD_REQUIRED" {
+		t.Fatal("administrator signed in with only the users' switch on", w.Code, w.Body.String())
+	}
+}

@@ -143,11 +143,14 @@ func TestInvitationPerServerCredentialsAndEmail(t *testing.T) {
 	if w.Code != 201 || responseData(t, w)["status"] != "completed" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	var email, hash string
-	if err := s.reader.QueryRow("SELECT email,password_hash FROM user_accounts WHERE local_username='Local Recipient'").Scan(&email, &hash); err != nil {
+	// The MUM account keeps the email but gets no MUM username or password: it
+	// signs in with the server logins it owns.
+	var email string
+	var username, hash sql.NullString
+	if err := s.reader.QueryRow("SELECT email,local_username,password_hash FROM user_accounts WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username=?)", first.expectedUsername).Scan(&email, &username, &hash); err != nil {
 		t.Fatal(err)
 	}
-	if email != "recipient@example.invalid" || !verifyPassword(hash, invitationPassword) || verifyPassword(hash, first.expectedPassword) {
+	if email != "recipient@example.invalid" || username.Valid || hash.Valid {
 		t.Fatal("local and remote credentials were conflated")
 	}
 	for i, f := range []*provisioningFixture{first, second} {
@@ -259,7 +262,7 @@ func TestInvitationMultiServerSuccessAndIdempotentReceipt(t *testing.T) {
 	}
 	jobID := data["id"].(string)
 	var active, uses, reserved, links int
-	if err := s.reader.QueryRow("SELECT is_active FROM user_accounts WHERE local_username='New Recipient'").Scan(&active); err != nil {
+	if err := s.reader.QueryRow("SELECT is_active FROM user_accounts WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username='New Recipient')").Scan(&active); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.reader.QueryRow("SELECT current_uses FROM invites WHERE id=?", inviteID).Scan(&uses); err != nil {
@@ -283,10 +286,15 @@ func TestInvitationMultiServerSuccessAndIdempotentReceipt(t *testing.T) {
 	if w := apiRequest(a, "GET", path, "", nil, nil); w.Code != 410 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	bad := redeemBody("New Recipient", requestID)
-	bad["password"] = "another-private-password"
-	if w := apiRequest(a, "POST", path+"/redeem", "", bad, nil); w.Code != 409 {
+	// The request ID alone names the attempt: sending it again, whatever else
+	// changed, answers with that attempt and writes nothing new.
+	again := redeemBody("New Recipient", requestID)
+	again["password"] = "another-private-password"
+	if w := apiRequest(a, "POST", path+"/redeem", "", again, nil); w.Code != 200 || responseData(t, w)["id"] != jobID {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	if first.creates.Load() != 1 || second.creates.Load() != 1 {
+		t.Fatal("a repeated request created accounts again")
 	}
 	if w := apiRequest(a, "GET", "/api/provisioning-jobs/"+jobID, admin, nil, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"remote_id":"new-user"`) {
 		t.Fatal(w.Code, w.Body.String())
@@ -300,8 +308,9 @@ func TestInvitationMultiServerSuccessAndIdempotentReceipt(t *testing.T) {
 	if w := apiRequest(a, "GET", "/api/invitations", admin, nil, nil); w.Code != 200 || strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), stored) {
 		t.Fatal("invitation listing leaked a secret", w.Code, w.Body.String())
 	}
-	if w := apiRequest(a, "POST", "/api/auth/login", "", map[string]any{"username": "New Recipient", "password": invitationPassword}, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
+	// The invitation set no MUM password: the server login is not a MUM login.
+	if w := apiRequest(a, "POST", "/api/auth/login", "", map[string]any{"username": "New Recipient", "password": invitationPassword}, nil); w.Code != 401 {
+		t.Fatal("signed in with a MUM password the invitation should not have set", w.Code, w.Body.String())
 	}
 }
 
@@ -333,7 +342,7 @@ func TestInvitationFailureRetainsReservationAndDoesNotReplay(t *testing.T) {
 				t.Fatal("known remote ID lost", job)
 			}
 			var active, uses, reserved int
-			if err := s.reader.QueryRow("SELECT is_active FROM user_accounts WHERE local_username='Incomplete Recipient'").Scan(&active); err != nil {
+			if err := s.reader.QueryRow("SELECT is_active FROM user_accounts WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username='Incomplete Recipient')").Scan(&active); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.reader.QueryRow("SELECT current_uses FROM invites WHERE id=?", inviteID).Scan(&uses); err != nil {
@@ -405,7 +414,7 @@ func TestInvitationCapacityAndRevocationDuringCreate(t *testing.T) {
 		t.Fatal("provisioning failed to stop")
 	}
 	var profiles int
-	if err := s.reader.QueryRow("SELECT count(*) FROM user_accounts WHERE local_username='Second Recipient'").Scan(&profiles); err != nil || profiles != 0 {
+	if err := s.reader.QueryRow("SELECT count(*) FROM user_accounts WHERE uuid=(SELECT user_uuid FROM provisioning_jobs WHERE requested_username='Second Recipient')").Scan(&profiles); err != nil || profiles != 0 {
 		t.Fatal("capacity loser left a profile", profiles, err)
 	}
 	if f.creates.Load() != 1 {

@@ -386,12 +386,12 @@ const LoginPage = () => {
               <div className="space-y-2">
                 <Label htmlFor="username" className="flex items-center gap-2">
                   <FontAwesomeIcon icon={faUserShield} className="text-muted-foreground text-sm" />
-                  <span>{targetServer ? `${targetServer.name} username` : 'Username'}</span>
+                  <span>{targetServer ? `${targetServer.name} ${targetServer.type === 'komga' ? 'email' : 'username'}` : 'Username'}</span>
                 </Label>
                 <Input
                   id="username"
                   type="text"
-                  placeholder="Username"
+                  placeholder={targetServer?.type === 'komga' ? 'Email' : 'Username'}
                   value={username}
                   autoComplete="username"
                   onChange={(event) => setUsername(event.target.value)}

@@ -158,6 +158,47 @@ func TestServiceSignInCreatesAccountOnFirstSignIn(t *testing.T) {
 	}
 }
 
+func TestServiceSignInKomgaAndRomM(t *testing.T) {
+	for _, test := range []struct{ kind, name, id, path, body string }{
+		{"komga", "alice@example.org", "komga-user-1", "/api/v2/users/me", `{"id":"komga-user-1","email":"alice@example.org"}`},
+		{"romm", "alice", "42", "/api/users/me", `{"id":42,"username":"alice","enabled":true}`},
+	} {
+		t.Run(test.kind, func(t *testing.T) {
+			f := newServiceLoginFixture(t)
+			up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				name, password, ok := r.BasicAuth()
+				if r.URL.Path != test.path || !ok || name != test.name || password != serviceFixturePassword {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				_, _ = w.Write([]byte(test.body))
+			}))
+			t.Cleanup(up.Close)
+			f.a.ProviderHTTP = up.Client()
+			if _, err := f.s.writer.Exec("UPDATE provider_settings SET enabled=1 WHERE provider_id=?", test.kind); err != nil {
+				t.Fatal(err)
+			}
+			result, err := f.s.writer.Exec("INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES(?,?,?,'admin-secret')", test.kind, test.kind, up.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id, _ := result.LastInsertId()
+			service := seedExternalService(t, f.s, id, test.id)
+			w := serviceSignIn(f.a, id, test.name, serviceFixturePassword)
+			if w.Code != http.StatusOK {
+				t.Fatal(w.Code, w.Body.String())
+			}
+			var owner string
+			if err := f.s.reader.QueryRow("SELECT user_uuid FROM service_links WHERE service_uuid=? AND link_kind='owner'", service).Scan(&owner); err != nil || owner == "" {
+				t.Fatal("missing owner", err)
+			}
+			if w := serviceSignIn(f.a, id, test.name, "wrong"); w.Code != http.StatusUnauthorized {
+				t.Fatal("wrong password accepted", w.Code)
+			}
+		})
+	}
+}
+
 func TestServiceSignInUsesExistingOwner(t *testing.T) {
 	f := newServiceLoginFixture(t)
 	service := seedExternalService(t, f.s, f.server, "5f0e6c4b3c1d4a559f3a0123456789ab")

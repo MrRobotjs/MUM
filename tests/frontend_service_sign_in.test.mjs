@@ -15,7 +15,7 @@ test('sign-in answers are checked before use', async () => {
   assert.deepEqual(parseSignInMethods({ service_sign_in: true, plex: true, servers: [server()] }), { serviceSignIn: true, plex: true, servers: [server()] });
   for (const bad of [
     null, { service_sign_in: 'yes', plex: false, servers: [] },
-    { service_sign_in: true, plex: false, servers: [server({ type: 'komga' })] },
+    { service_sign_in: true, plex: false, servers: [server({ type: 'tofa' })] },
     { service_sign_in: true, plex: false, servers: [server({ type: 'plex' })] },
     { service_sign_in: true, plex: false, servers: [server(), server()] },
     { service_sign_in: true, plex: false, servers: [server({ id: 0 })] },
@@ -23,12 +23,21 @@ test('sign-in answers are checked before use', async () => {
   ]) assert.throws(() => parseSignInMethods(bad), /Unexpected/, JSON.stringify(bad));
   // A linked Plex account signs in with the media server switch off.
   assert.deepEqual(parseSignInMethods({ service_sign_in: false, plex: true, servers: [] }), { serviceSignIn: false, plex: true, servers: [] });
+  for (const type of ['komga', 'romm']) assert.equal(parseSignInMethods({ service_sign_in: true, plex: false, servers: [server({ type })] }).servers[0].type, type);
   const link = { service_uuid: '0b0b0b0b-0000-4000-8000-000000000001', server_id: 7, server_name: 'Living Room', server_type: 'jellyfin', username: 'alice', can_unlink: false };
   assert.equal(parseServiceLinks({ links: [link], servers: [], service_sign_in: true }).links[0].canUnlink, false);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, can_unlink: 'no' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, service_uuid: '../x' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.deepEqual(parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: 3, passwordless_admins: 0 }), { serviceSignIn: true, serviceSignInAdmins: false, passwordlessAccounts: 3, passwordlessAdmins: 0 });
   assert.throws(() => parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: -1, passwordless_admins: 0 }), /Unexpected/);
+});
+
+test('Komga sign-in asks for an email address', async () => {
+  const m = await loginPage();
+  globalThis.__login = { events: [], target: '7', methods: { serviceSignIn: true, plex: false, servers: [{ id: 7, name: 'Comics', type: 'komga' }] } };
+  const field = find(m.Login(), e => e.props?.id === 'username');
+  assert.equal(field.props.placeholder, 'Email');
+  delete globalThis.__login;
 });
 
 test('a media server sign-in posts to the server sign-in route only', async t => {

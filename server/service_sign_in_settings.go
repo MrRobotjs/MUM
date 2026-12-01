@@ -19,7 +19,7 @@ var (
 )
 
 // serviceSignInTypesSQL lists the server types whose logins sign in to MUM.
-const serviceSignInTypesSQL = `('plex','jellyfin','emby','audiobookshelf','kavita')`
+const serviceSignInTypesSQL = `('plex','jellyfin','emby','audiobookshelf','kavita','komga','romm')`
 
 // serviceSignInSettings reads the two switches, users and administrators;
 // anything but "true" is off.

@@ -36,7 +36,7 @@ type loginVerifier interface {
 
 // serviceCredentialTypesSQL are the server types whose username and password
 // MUM checks; Plex signs in through its own PIN flow.
-const serviceCredentialTypesSQL = `('jellyfin','emby','audiobookshelf','kavita')`
+const serviceCredentialTypesSQL = `('jellyfin','emby','audiobookshelf','kavita','komga','romm')`
 
 func serviceLoginError(w http.ResponseWriter, err error) {
 	switch {

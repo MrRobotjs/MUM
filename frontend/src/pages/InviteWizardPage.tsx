@@ -832,8 +832,8 @@ export const InviteWizardPage = () => {
               </div>
               <h2 className="text-3xl font-bold text-green-600 dark:text-green-400 mb-3">{completion.username ? `Welcome, ${completion.username}!` : 'Setup complete!'}</h2>
               <p className="text-muted-foreground text-lg">Your invitation has been completed successfully</p>
-              {completion.state.meta.service_sign_in && serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA'].includes(server.service_type))) ? (
-                <p className="text-muted-foreground mt-2">{serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA'].includes(server.service_type)))}</p>
+              {completion.state.meta.service_sign_in && serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM'].includes(server.service_type))) ? (
+                <p className="text-muted-foreground mt-2">{serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM'].includes(server.service_type)))}</p>
               ) : (
                 <p className="text-muted-foreground mt-2">Your media access is separate from signing in to MUM. Contact your administrator if you need access to MUM.</p>
               )}

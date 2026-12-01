@@ -13,7 +13,7 @@ export type ServiceLink = { serviceUuid: string; serverId: number; serverName: s
 export type ServiceLinks = { links: ServiceLink[]; servers: SignInServer[]; serviceSignIn: boolean };
 export type SignInSettings = { serviceSignIn: boolean; serviceSignInAdmins: boolean; passwordlessAccounts: number; passwordlessAdmins: number };
 
-const credentialTypes = ['jellyfin', 'emby', 'audiobookshelf', 'kavita'];
+const credentialTypes = ['jellyfin', 'emby', 'audiobookshelf', 'kavita', 'komga', 'romm'];
 
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;

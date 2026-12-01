@@ -147,7 +147,7 @@ export const ServiceLinksCard = () => {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="link-username">Username</Label>
+                  <Label htmlFor="link-username">{server?.type === 'komga' ? 'Email' : 'Username'}</Label>
                   <Input id="link-username" autoComplete="off" value={form.username} required maxLength={255} onChange={(event) => setForm((prev) => ({ ...prev, username: event.target.value }))} />
                 </div>
                 <div className="space-y-2">

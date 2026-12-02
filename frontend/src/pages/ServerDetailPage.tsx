@@ -33,6 +33,7 @@ import {
 import { useAlerts } from '../contexts';
 import { useLibraries } from '../hooks/useLibraries';
 import { useServerDetail } from '../hooks/useServers';
+import { serverColorStyle } from '../lib/serverColor';
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
 import { ServiceIcon } from '../components';
@@ -327,7 +328,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
   }
 
   return (
-    <div className="container mx-auto space-y-6">
+    <div className="container mx-auto space-y-6" style={serverColorStyle(serviceType, routes.serverFor(serverId)?.color)}>
       <Card className={`bg-linear-to-r ${serviceMeta.detailGradient || serviceMeta.gradient}`}>
         <CardContent className="p-8">
           <div className="flex flex-col items-center space-y-4">

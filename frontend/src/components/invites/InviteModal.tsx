@@ -37,6 +37,7 @@ import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { Spinner } from '@/components/ui/spinner'
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { capacityTone, homeCapacityLabel, memberCapacityLabel, readMemberCapacity, type MemberCapacity } from '../../lib/memberCapacity';
+import { serverColorStyle } from '@/lib/serverColor';
 
 export type InviteFormValues = {
 	all_library_server_ids?: number[];
@@ -76,6 +77,7 @@ type Server = {
   id: number;
   server_nickname: string;
   service_type: string;
+  color?: string;
   is_active: boolean;
   service_enabled?: boolean;
   effective_active?: boolean;
@@ -674,7 +676,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                   const featureState = getServerFeature(server.id);
 
                   return (
-                    <div key={server.id} className={isSelected ? 'bg-primary/5' : ''}>
+                    <div key={server.id} style={serverColorStyle(server.service_type, server.color)} className={isSelected ? 'bg-primary/5' : ''}>
                       <button
                         type="button"
                         className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-accent/40 transition-colors"

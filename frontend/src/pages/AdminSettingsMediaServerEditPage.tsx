@@ -7,7 +7,7 @@ import {ServerRefreshSettings} from '../components/settings/ServerRefreshSetting
 import {ImageCacheSettings} from '../components/settings/ImageCacheSettings';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faWifi, faCheck, faXmark, faCircleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faWifi, faCheck, faXmark, faCircleExclamation, faPaintbrush } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar';
 import { FormField } from '../components';
@@ -24,7 +24,12 @@ import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SERVICE_TYPES } from '@/config/mediaServiceMetadata';
+import { SERVICE_TYPES, getServiceIcon, getServicePalette } from '@/config/mediaServiceMetadata';
+import { PRESET_ROLE_COLORS } from '@/components/roles/roleFormConstants';
+import { getReadableTextColor } from '@/lib/themeColors';
+import { useSWRConfig } from 'swr';
+import { Badge as ServerBadge } from '@/components/common/Badge';
+import { serverColorStyle } from '@/lib/serverColor';
 import { Spinner } from '@/components/ui/spinner'
 
 type ConnectionTestStatus = 'idle' | 'testing' | 'success' | 'error';
@@ -48,6 +53,7 @@ type ServerFormValues = {
   overseerr_enabled?: boolean;
   is_active: boolean;
   cache_images: boolean;
+  color: string;
   websocket_refresh_interval?: number;
 };
 
@@ -63,6 +69,7 @@ const normalizeServerPayload = (
     public_url: values.public_url || '',
     is_active: values.is_active,
     cache_images: values.cache_images,
+    color: values.color,
     overseerr_enabled: values.overseerr_enabled ?? false,
     overseerr_url: values.overseerr_url || null
   };
@@ -99,6 +106,7 @@ export const AdminSettingsMediaServerEditPage = () => {
   const { serviceId, serverId } = useParams({ from: appPaths.serverEdit });
   const navigate = useNavigate();
   const { success, error: showError } = useAlerts();
+  const { mutate } = useSWRConfig();
   const { hasCapability } = useMediaServiceCapabilities();
   const { services } = useMediaServices();
   const { refresh: refreshServers } = useServers({ serviceType: serviceId || undefined });
@@ -128,6 +136,7 @@ export const AdminSettingsMediaServerEditPage = () => {
     overseerr_enabled: false,
     is_active: true,
     cache_images: true,
+    color: '',
     websocket_refresh_interval: 30,
   });
 
@@ -158,6 +167,7 @@ export const AdminSettingsMediaServerEditPage = () => {
         overseerr_enabled: server.overseerr_enabled ?? false,
         is_active: server.is_active,
         cache_images: server.cache_images,
+        color: server.color || '',
         websocket_refresh_interval:
           supportsWebsocketRefreshInterval
             ? server.websocket_refresh_interval ?? 30
@@ -286,7 +296,7 @@ export const AdminSettingsMediaServerEditPage = () => {
         body: JSON.stringify(payload)
       });
       success(`Server "${values.server_nickname}" updated`);
-      await Promise.all([refreshServers(), routes.refresh()]);
+      await Promise.all([refreshServers(), routes.refresh(), mutate(key => typeof key === 'string' && key.startsWith('/api/servers?'))]);
       setBaseline(values);
       setLeaving(true);
     } catch (err) {
@@ -434,6 +444,21 @@ export const AdminSettingsMediaServerEditPage = () => {
                       {nicknameError || 'Letters, numbers, spaces, hyphens, underscores and + are allowed. Spaces become hyphens in the URL.'}
                     </p>
                   </FormField>
+
+                  <div className="space-y-3">
+                    <Label htmlFor="server-color">Server Color</Label>
+                    <div className="flex flex-wrap items-start gap-3">
+                      <button type="button" onClick={() => setValues({...values, color: ''})} aria-pressed={!values.color} title="Default server color" className="flex size-16 items-center justify-center rounded-md border border-transparent" style={{backgroundColor: `var(--color-${values.service_type})`}}>{!values.color && <FontAwesomeIcon icon={faCheck} className="size-6 text-white drop-shadow-sm" />}<span className="sr-only">Default server color</span></button>
+                      <div className="relative flex size-16 items-center justify-center rounded-md border border-border" style={{backgroundColor: values.color || '#3b82f6'}}>
+                        <FontAwesomeIcon icon={faPaintbrush} className="absolute right-1 top-1 size-4 drop-shadow-md" style={{color: getReadableTextColor(values.color || '#3b82f6')}} />
+                        <Input id="server-color" type="color" value={values.color || '#3b82f6'} onChange={event => setValues({...values, color: event.target.value})} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Choose server color" />
+                      </div>
+                      <div className="grid grid-cols-10 gap-1.5 pt-0.5">
+                        {PRESET_ROLE_COLORS.map(preset => <button key={preset.hex} type="button" title={preset.label} aria-label={preset.label} aria-pressed={values.color.toLowerCase() === preset.hex.toLowerCase()} onClick={() => setValues({...values, color: preset.hex})} className="flex size-7 items-center justify-center rounded-md transition-transform hover:scale-110" style={{backgroundColor: preset.hex}}>{values.color.toLowerCase() === preset.hex.toLowerCase() && <FontAwesomeIcon icon={faCheck} className="size-4" style={{color: getReadableTextColor(preset.hex)}} />}</button>)}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">Preview</span><span style={serverColorStyle(values.service_type, values.color)}><ServerBadge color={getServicePalette(values.service_type).avatar} icon={getServiceIcon(values.service_type, 'size-3')} hover={false}>{values.server_nickname || 'Server'}</ServerBadge></span></div>
+                  </div>
 
                   <div className="space-y-2">
                     <div className="flex items-center gap-2">

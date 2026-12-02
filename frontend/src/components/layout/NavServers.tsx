@@ -27,6 +27,7 @@ import { serverUserNav } from "@/lib/serverUserNav"
 import { SidebarCount } from "@/components/layout/SidebarCount"
 import { useSyncServerLibraries } from "@/hooks/useSyncServerLibraries"
 import { getServiceIcon } from "@/config/mediaServiceMetadata"
+import { serverColorStyle } from "@/lib/serverColor"
 import { ACTIVITY_GRAPH_SERVICES } from "@/pages/GraphsPage"
 import { libraryTypeIcon } from "@/components/servers/ServerLibrariesCard"
 import { useAlerts } from "@/contexts/AlertContext"
@@ -53,6 +54,7 @@ type ServerNavItemProps = {
   server: {
     id: number
     server_nickname: string
+    color?: string
     service_type: string
   }
   pathname: string
@@ -169,7 +171,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
     >
       {/* Collapsed with this server open, one tray runs from the server's
           icon through its page icons. */}
-      <SidebarMenuItem className={open ? "group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:bg-sidebar-accent/50 group-data-[collapsible=icon]:pb-0.5" : undefined}>
+      <SidebarMenuItem style={serverColorStyle(server.service_type, server.color)} className={open ? "group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:bg-sidebar-accent/50 group-data-[collapsible=icon]:pb-0.5" : undefined}>
         <CollapsibleTrigger asChild>
           <SidebarMenuButton tooltip={server.server_nickname} isActive={onServerPage && !open} className="pr-12">
             {serviceIcon}

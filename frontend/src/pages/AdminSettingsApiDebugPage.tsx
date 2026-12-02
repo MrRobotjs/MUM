@@ -12,6 +12,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
+import { serverColorStyle } from '@/lib/serverColor';
 import { Spinner } from '@/components/ui/spinner'
 import {
   faCircleInfo,
@@ -41,6 +42,7 @@ type Server = {
   id: string;
   server_nickname: string;
   service_type: string;
+  color?: string;
   url: string;
 };
 
@@ -429,7 +431,7 @@ const AdminSettingsApiDebugPage = () => {
                 <SelectContent>
                   {availableServers.map((server) => (
                     <SelectItem key={server.id} value={server.id}>
-                      <span className="inline-flex items-center gap-2">
+                      <span style={serverColorStyle(server.service_type, server.color)} className="inline-flex items-center gap-2">
                         <ServiceIcon serviceType={server.service_type} className="h-4 w-4 shrink-0" />
                         <span>{server.server_nickname}</span>
                       </span>

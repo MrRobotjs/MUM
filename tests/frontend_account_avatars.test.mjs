@@ -50,7 +50,7 @@ test('account avatars', async t => {
     const m = await load();
     m.setAccessToken('session');
     const id = n => `12345678-1234-1234-1234-${String(n).padStart(12, '0')}`;
-    const account = {uuid: id(3), external_username: 'Fixture', external_email: '', service_type: 'jellyfin', server_name: 'Fixture server', avatar_url: service};
+    const account = {uuid: id(3), external_username: 'Fixture', external_email: '', service_type: 'jellyfin', server_name: 'Fixture server', server_color: '', avatar_url: service};
     const page = {actor_uuid: id(1), user_uuid: id(2), role_revision: '1', link_revision: '1', profile_revision: '1', can_link: true, can_unlink: true, linked_accounts: [account], available_accounts: []};
     globalThis.fetch = async () => Response.json({data: page});
     assert.equal((await m.fetchProfileAccountLinks(id(1), id(2))).linked_accounts[0].avatar_url, service);

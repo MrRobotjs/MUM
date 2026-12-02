@@ -27,6 +27,7 @@ import { useMediaQuery } from '../../store/mediaQueryStore';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { UserAvatar } from './UserAvatar';
 import { ServiceIcon } from '../services/ServiceIcon';
+import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -907,7 +908,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             ) : (
               <div className="space-y-4">
                 {libraryServerSelections.map(({ serverId, selection }) => (
-                  <div key={serverId} className="space-y-3 rounded-lg border border-border p-4">
+                  <div key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} className="space-y-3 rounded-lg border border-border p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <p className="flex items-center gap-2 text-sm font-semibold">

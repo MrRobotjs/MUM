@@ -260,7 +260,7 @@ func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if enabled {
-		rows, err := a.store.reader.QueryContext(r.Context(), `SELECT s.id,s.server_nickname,s.service_type FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
+		rows, err := a.store.reader.QueryContext(r.Context(), `SELECT s.id,s.server_nickname,s.service_type,s.color FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
 		 WHERE s.is_active=1 AND p.enabled=1 AND s.service_type IN `+serviceSignInTypesSQL+` ORDER BY s.server_nickname COLLATE NOCASE,s.id`)
 		if err != nil {
 			domainError(w, err)
@@ -269,15 +269,19 @@ func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		for rows.Next() {
 			var id int64
-			var name, kind string
-			if err := rows.Scan(&id, &name, &kind); err != nil {
+			var name, kind, color string
+			if err := rows.Scan(&id, &name, &kind, &color); err != nil {
 				domainError(w, err)
 				return
 			}
 			if kind == "plex" || kind == "tofa" {
 				continue
 			}
-			servers = append(servers, map[string]any{"id": id, "name": name, "type": kind})
+			item := map[string]any{"id": id, "name": name, "type": kind}
+			if color != "" {
+				item["color"] = color
+			}
+			servers = append(servers, item)
 		}
 		if err := rows.Err(); err != nil {
 			domainError(w, err)

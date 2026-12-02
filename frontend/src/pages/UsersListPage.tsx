@@ -5,6 +5,7 @@ import { EditUsersModal } from '../components/users/EditUsersModal';
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../lib/editOperations';
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
 import { useServerOptions } from '../hooks/useServerOptions';
+import { serverColorStyle } from '../lib/serverColor';
 import { useAdminRoles } from '../hooks/useAdminRoles';
 import { useUserRoles } from '../hooks/useUserRoles';
 import { useSyncStatus } from '../hooks/useSyncStatus';
@@ -364,6 +365,7 @@ export const UsersListPage = () => {
                     return (
                       <DropdownMenuItem
                         key={server.id}
+                        style={serverColorStyle(server.service_type, server.color)}
                         disabled={isAnySyncing}
                         onSelect={() => {
                           if (isAnySyncing) return;
@@ -537,7 +539,7 @@ export const UsersListPage = () => {
             <SelectItem value="all">All Servers</SelectItem>
             {servers.map((server) => (
               <SelectItem key={server.id} value={String(server.id)}>
-                <span className="inline-flex items-center gap-2">
+                <span style={serverColorStyle(server.service_type, server.color)} className="inline-flex items-center gap-2">
                   <ServiceIcon serviceType={server.service_type} className="h-4 w-4 shrink-0" />
                   <span>{server.server_nickname}</span>
                 </span>

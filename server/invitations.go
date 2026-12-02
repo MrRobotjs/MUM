@@ -461,7 +461,7 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if closed != "" {
-			servers = append(servers, map[string]any{"id": s.ID, "name": s.Name, "provider": s.Type, "access_url": s.PublicURL, "libraries": []map[string]string{}, "status": closed})
+			servers = append(servers, map[string]any{"id": s.ID, "name": s.Name, "provider": s.Type, "color": s.Color, "access_url": s.PublicURL, "libraries": []map[string]string{}, "status": closed})
 			continue
 		}
 		accepting = true
@@ -494,7 +494,7 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 			fail(w, 409, "LIBRARY_UNAVAILABLE", "An invited library is unavailable")
 			return
 		}
-		servers = append(servers, map[string]any{"id": s.ID, "name": s.Name, "provider": s.Type, "access_url": s.PublicURL, "libraries": libraries, "status": "open"})
+		servers = append(servers, map[string]any{"id": s.ID, "name": s.Name, "provider": s.Type, "color": s.Color, "access_url": s.PublicURL, "libraries": libraries, "status": "open"})
 	}
 	discord := map[string]any{"required": requireDiscord, "requires_guild": requireGuild, "available": false, "invite_url": nil}
 	if requireDiscord {

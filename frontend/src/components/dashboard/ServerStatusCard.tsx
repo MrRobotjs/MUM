@@ -12,6 +12,8 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner'
 import { useAlerts } from '@/contexts';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceSettingIcon, TabHeading } from '../users/AccountSettings';
 import './ServerHealth.css';
 
@@ -30,6 +32,7 @@ const StatusPill = ({ status, children }: { status: ServerHealthStatus; children
 // The dashboard's Server Health card: a summary, then one tile per server
 // with its logo, version, status and last check. A tile opens the server.
 export const ServerStatusCard = () => {
+  const { servers: colorServers } = useServers();
   // MUM checks servers in the background and announces changes; the card
   // also re-reads every 30 seconds so each "Checked …" stays current.
   const { data, loading, error, mutate } = useDashboardData<ServerStatusResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000);
@@ -118,7 +121,7 @@ export const ServerStatusCard = () => {
             </div>
             <div className="dashboard-health-grid">
               {servers.map(server => (
-                <Link key={server.id} {...appLinks.server(`${server.service_type}/${serverNicknameSlug(server.name)}`)} className="dashboard-health-tile"
+                <Link key={server.id} {...appLinks.server(`${server.service_type}/${serverNicknameSlug(server.name)}`)} style={serverColorStyle(server.service_type, colorServers.find(item => item.id === server.id)?.color)} className="dashboard-health-tile"
                   aria-label={`${server.name}: ${statusLabels[server.status]}`}>
                   <ServiceSettingIcon serviceType={server.service_type} />
                   <div className="dashboard-health-body">

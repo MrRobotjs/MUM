@@ -14,6 +14,7 @@ import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/compo
 import { useOverseerr } from '../hooks/useOverseerr';
 import { useServers } from '../hooks/useServers';
 import { useServerRoutes } from '../lib/serverRoutes';
+import { serverColorStyle } from '../lib/serverColor';
 import { serverProfileMatches } from '../lib/serverNickname';
 import { useServerUsername } from '../hooks/useServerUsername';
 import {useIdentityPlayTotals} from '../hooks/useIdentityPlayTotals';
@@ -721,7 +722,7 @@ export const UserDetailPage = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" style={serverColorStyle(user.service_type, routes.servers.find(server => server.id === user.server_id)?.color)}>
       <section className="overflow-hidden rounded-xl border border-border bg-background shadow-lg">
         <div className={cn('bg-linear-to-r p-8 text-center border-b border-border', heroTheme.gradient)}>
           <div className="flex flex-col items-center space-y-4">
@@ -763,9 +764,9 @@ export const UserDetailPage = () => {
                     {links.page?.linked_accounts.map((serviceAccount) => {
                       const serviceTheme = getServiceMeta(serviceAccount.service_type);
                       return (
-                        <Badge key={serviceAccount.uuid} color={serviceTheme.palette?.avatar ?? 'bg-primary'} icon={serviceTheme.icon} size="md" hover={false}>
+                        <span key={serviceAccount.uuid} style={serverColorStyle(serviceAccount.service_type, serviceAccount.server_color)}><Badge color={serviceTheme.palette?.avatar ?? 'bg-primary'} icon={serviceTheme.icon} size="md" hover={false}>
                           {serviceAccount.external_username || 'Service Account'}
-                        </Badge>
+                        </Badge></span>
                       );
                     })}
                   </>

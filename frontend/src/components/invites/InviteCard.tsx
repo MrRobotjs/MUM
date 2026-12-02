@@ -22,6 +22,8 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { InviteRow, InviteServerFeature } from './InvitesTable';
 import { serverIsFullForInvite } from '../../lib/memberCapacity';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 
 type FeatureKey = 'allow_downloads' | 'invite_to_plex_home' | 'allow_live_tv' | 'allow_4k_transcode';
 
@@ -107,6 +109,7 @@ export const InviteCard = ({
   getServiceBadgeClass,
   getServiceIcon
 }: InviteCardProps) => {
+  const { servers } = useServers();
   const { formatTimestamp } = useAccountDisplay();
   const perServerFeatures = resolveServerFeatures(invite);
   const hasMembershipDuration = Boolean(invite.membership_duration_days);
@@ -226,6 +229,7 @@ export const InviteCard = ({
                     return (
                       <div
                         key={server.id}
+                        style={serverColorStyle(server.service_type, servers.find(item => item.id === server.id)?.color)}
                         className={`relative rounded-lg border border-border/60 bg-muted/40 px-3 py-2 space-y-2 ${serverUnavailable ? 'opacity-70' : ''}`}
                       >
                         {showOverlay ? (

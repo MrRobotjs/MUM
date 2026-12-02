@@ -23,6 +23,7 @@ type ManagedServer struct {
 	PublicURL       string `json:"public_url"`
 	Active          bool   `json:"is_active"`
 	CacheImages     bool   `json:"cache_images"`
+	Color           string `json:"color"`
 	ProviderEnabled bool   `json:"provider_enabled"`
 	EffectiveActive bool   `json:"effective_active"`
 	HasAPIKey       bool   `json:"has_api_key"`
@@ -49,14 +50,14 @@ type ManagedServer struct {
 
 const serverSelect = `SELECT s.id,s.server_nickname,coalesce(s.server_name,''),s.service_type,s.url,
  coalesce(s.public_url,''),s.is_active,coalesce(p.enabled,0),coalesce(s.api_key,''),
- coalesce(s.last_version,''),coalesce(s.last_sync_at,''),coalesce(s.created_at,''),coalesce(s.updated_at,''),s.revision,s.last_status,coalesce(s.last_status_check,''),s.config_revision,s.overseerr_enabled,coalesce(s.overseerr_url,''),coalesce(s.overseerr_api_key,''),s.cache_images
+ coalesce(s.last_version,''),coalesce(s.last_sync_at,''),coalesce(s.created_at,''),coalesce(s.updated_at,''),s.revision,s.last_status,coalesce(s.last_status_check,''),s.config_revision,s.overseerr_enabled,coalesce(s.overseerr_url,''),coalesce(s.overseerr_api_key,''),s.cache_images,s.color
  FROM media_servers s LEFT JOIN provider_settings p ON p.provider_id=s.service_type`
 
 type rowScanner interface{ Scan(...any) error }
 
 func scanServer(row rowScanner) (ManagedServer, error) {
 	var s ManagedServer
-	err := row.Scan(&s.ID, &s.Name, &s.ServerName, &s.Type, &s.URL, &s.PublicURL, &s.Active, &s.ProviderEnabled, &s.apiKey, &s.Version, &s.LastSync, &s.Created, &s.Updated, &s.Revision, &s.LastStatus, &s.LastStatusCheck, &s.ConfigRevision, &s.Overseerr, &s.OverseerrURL, &s.overseerrKey, &s.CacheImages)
+	err := row.Scan(&s.ID, &s.Name, &s.ServerName, &s.Type, &s.URL, &s.PublicURL, &s.Active, &s.ProviderEnabled, &s.apiKey, &s.Version, &s.LastSync, &s.Created, &s.Updated, &s.Revision, &s.LastStatus, &s.LastStatusCheck, &s.ConfigRevision, &s.Overseerr, &s.OverseerrURL, &s.overseerrKey, &s.CacheImages, &s.Color)
 	s.HasAPIKey = s.apiKey != ""
 	s.HasOverseerrKey = s.overseerrKey != ""
 	s.EffectiveActive = s.Active && s.ProviderEnabled
@@ -237,6 +238,7 @@ type serverInput struct {
 	PublicURL    *string `json:"public_url"`
 	Active       *bool   `json:"is_active"`
 	CacheImages  *bool   `json:"cache_images"`
+	Color        *string `json:"color"`
 	Revision     *int64  `json:"revision"`
 	Overseerr    *bool   `json:"overseerr_enabled"`
 	OverseerrURL *string `json:"overseerr_url"`
@@ -244,6 +246,21 @@ type serverInput struct {
 }
 
 type nicknameConflict struct{ name, kind string }
+
+func validServerColor(color string) bool {
+	if color == "" {
+		return true
+	}
+	if len(color) != 7 || color[0] != '#' {
+		return false
+	}
+	for _, c := range color[1:] {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
+}
 
 func (e *nicknameConflict) Error() string { return "server URL nickname already in use" }
 
@@ -325,6 +342,13 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	if input.CacheImages != nil {
 		s.CacheImages = *input.CacheImages
 	}
+	if input.Color != nil {
+		s.Color = strings.ToLower(*input.Color)
+	}
+	if !validServerColor(s.Color) {
+		fail(w, 400, "INVALID_SERVER_COLOR", "Color must be a six-digit hexadecimal color")
+		return
+	}
 	if s.Name == "" || len(s.Name) > 100 || len(s.URL) > 512 || !validPublicURL(s.PublicURL) {
 		fail(w, 400, "INVALID_SERVER", "Valid server name and URLs required")
 		return
@@ -401,7 +425,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 			return conflict
 		}
 		if create {
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO media_servers(server_nickname,service_type,url,api_key,public_url,is_active,created_at,updated_at,overseerr_enabled,overseerr_url,overseerr_api_key,cache_images) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?)`, s.Name, s.Type, s.URL, s.apiKey, s.PublicURL, s.Active, now, now, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.CacheImages)
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO media_servers(server_nickname,service_type,url,api_key,public_url,is_active,created_at,updated_at,overseerr_enabled,overseerr_url,overseerr_api_key,cache_images,color) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?,?)`, s.Name, s.Type, s.URL, s.apiKey, s.PublicURL, s.Active, now, now, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.CacheImages, s.Color)
 			if err != nil {
 				return err
 			}
@@ -434,7 +458,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else {
-			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,overseerr_enabled=?,overseerr_url=nullif(?,''),overseerr_api_key=nullif(?,''),cache_images=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.CacheImages, now, s.ID, s.Revision)
+			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,overseerr_enabled=?,overseerr_url=nullif(?,''),overseerr_api_key=nullif(?,''),cache_images=?,color=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.CacheImages, s.Color, now, s.ID, s.Revision)
 			if err != nil {
 				return err
 			}

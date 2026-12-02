@@ -7,11 +7,13 @@ import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { pickerAccounts, pickerServers } from '../../lib/serviceAccountPicker';
 import { ServiceSettingIcon } from './AccountSettings';
+import { serverColorStyle } from '@/lib/serverColor';
 
 export type AvailableServiceAccount = {
   uuid: string;
   service_type?: string;
   server_name?: string;
+  server_color?: string;
   external_username?: string;
   external_email?: string;
   avatar_url?: string | null;
@@ -80,7 +82,7 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
           <SelectContent>
             {servers.map(s => (
               <SelectItem key={s.key} value={s.key}>
-                <span className="flex items-center gap-2"><ServiceSettingIcon serviceType={s.serviceType} />{s.name} ({s.count})</span>
+                <span style={serverColorStyle(s.serviceType, accounts.find(account => account.service_type === s.serviceType && account.server_name === s.name)?.server_color)} className="flex items-center gap-2"><ServiceSettingIcon serviceType={s.serviceType} />{s.name} ({s.count})</span>
               </SelectItem>
             ))}
           </SelectContent>

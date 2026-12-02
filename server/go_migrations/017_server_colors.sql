@@ -1,0 +1,1 @@
+ALTER TABLE media_servers ADD COLUMN color TEXT NOT NULL DEFAULT '';

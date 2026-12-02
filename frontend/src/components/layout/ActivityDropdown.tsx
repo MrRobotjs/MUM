@@ -17,9 +17,12 @@ import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { getServiceBadgeClass, getServiceIcon } from '../../config/mediaServiceMetadata';
 import { cn } from '@/lib/utils';
 import { RefreshProgress } from '../settings/RefreshProgress';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 
 /** The top bar's Activity menu: the user and library refreshes running now. */
 export const ActivityDropdown = () => {
+  const { servers } = useServers();
   const navigate = useNavigate();
   const { formatRelative } = useAccountDisplay();
   const { actor, tasks, loading, error } = useScheduledTasks();
@@ -56,7 +59,7 @@ export const ActivityDropdown = () => {
                   <p className="text-sm font-medium leading-none">
                     {task.scope === 'users' ? 'Refreshing users list' : task.run_library_ids ? (task.run_library_ids.length === 1 ? 'Syncing a library' : `Syncing ${task.run_library_ids.length} libraries`) : 'Refreshing libraries list'}
                   </p>
-                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(task.provider)}`}>
+                  <span style={serverColorStyle(task.provider, servers.find(server => server.id === task.server_id)?.color)} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(task.provider)}`}>
                     {getServiceIcon(task.provider, 'size-3')}
                     <span className="sr-only">{task.provider}: </span>
                     {task.server_name}

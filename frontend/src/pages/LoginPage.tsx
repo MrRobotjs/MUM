@@ -12,6 +12,7 @@ import { discordOutcome, startDiscordSignIn } from '../lib/discordSignIn';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { useSignInMethods } from '../hooks/useSignInMethods';
 import { getServiceIcon, getServiceMeta } from '../config/mediaServiceMetadata';
+import { serverColorStyle } from '../lib/serverColor';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -436,7 +437,7 @@ const LoginPage = () => {
                       )}
                       {methods.servers.map((server) => (
                         <SelectItem key={server.id} value={String(server.id)}>
-                          {getServiceIcon(server.type)}
+                          <span style={serverColorStyle(server.type, server.color)}>{getServiceIcon(server.type)}</span>
                           <span>{server.name} <span className="text-muted-foreground">({getServiceMeta(server.type).label})</span></span>
                         </SelectItem>
                       ))}

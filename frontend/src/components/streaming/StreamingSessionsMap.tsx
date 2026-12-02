@@ -20,6 +20,8 @@ import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useMediaQuery } from '@/store/mediaQueryStore';
 import type { ActiveSession } from '@/types/streaming';
@@ -89,8 +91,8 @@ const areMapSessionsEqual = (previous: ActiveSession[], next: ActiveSession[]) =
 const getMarkerColor = (serviceType: string) =>
   SERVICE_COLORS[(serviceType || '').toLowerCase()] ?? 'var(--color-primary)';
 
-const getSessionMarkerIcon = (serviceType: string) => {
-  const color = getMarkerColor(serviceType);
+const getSessionMarkerIcon = (serviceType: string, customColor?: string) => {
+  const color = customColor || getMarkerColor(serviceType);
   const cached = markerIconCache.get(color);
   if (cached) return cached;
 
@@ -131,7 +133,7 @@ const getClusterServiceColor = (cluster: L.MarkerCluster) => {
     }
   });
 
-  return dominantService ? getMarkerColor(dominantService) : 'var(--color-primary)';
+  return dominantService ? (/^#[0-9a-f]{6}$/.test(dominantService) ? dominantService : getMarkerColor(dominantService)) : 'var(--color-primary)';
 };
 
 const createClusterCustomIcon = (cluster: L.MarkerCluster) => {
@@ -169,6 +171,8 @@ const tryGetSeasonLabel = (parentTitle?: string) => {
 };
 
 const SessionPopupContent = ({ session }: { session: ActiveSession }) => {
+  const {servers} = useServers();
+  const server = servers.find(item => item.service_type === session.service_type && item.server_nickname === session.server_name);
   const [failedAvatar,setFailedAvatar]=useState<string|null>(null);
   const serviceMeta = getServiceMeta(session.service_type);
   const avatarBgClass = serviceMeta.palette?.avatar ?? 'bg-muted-foreground/20';
@@ -181,7 +185,7 @@ const SessionPopupContent = ({ session }: { session: ActiveSession }) => {
     : null;
 
   return (
-    <div className="min-w-55 rounded-lg border border-border/70 bg-surface p-3 text-surface-foreground shadow-xl">
+    <div style={serverColorStyle(session.service_type, server?.color)} className="min-w-55 rounded-lg border border-border/70 bg-surface p-3 text-surface-foreground shadow-xl">
       <div className="flex items-start gap-2">
         <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full">
           {session.user_avatar_url && failedAvatar!==session.user_avatar_url ? (
@@ -321,6 +325,7 @@ type OpenPopup = { key: string; node: HTMLElement; popup: L.Popup };
 
 const SessionMarkers = ({ entries, clustered }: { entries: MapMarkerEntry[]; clustered: boolean }) => {
   const map = useMap();
+  const {servers} = useServers();
   const groupRef = useRef<L.LayerGroup | null>(null);
   const markersRef = useRef(new Map<string, { marker: L.Marker; position: [number, number]; serviceType: string }>());
   const [openPopup, setOpenPopup] = useState<OpenPopup | null>(null);
@@ -360,7 +365,10 @@ const SessionMarkers = ({ entries, clustered }: { entries: MapMarkerEntry[]; clu
       }
     });
     entries.forEach((entry) => {
-      const serviceType = (entry.session.service_type || '').toLowerCase();
+      const type = (entry.session.service_type || '').toLowerCase();
+      const savedColor = servers.find(server => server.service_type === type && server.server_nickname === entry.session.server_name)?.color;
+      const customColor = savedColor && /^#[0-9a-f]{6}$/i.test(savedColor) ? savedColor : undefined;
+      const serviceType = customColor || type;
       const existing = markers.get(entry.key);
       if (
         existing &&
@@ -372,7 +380,7 @@ const SessionMarkers = ({ entries, clustered }: { entries: MapMarkerEntry[]; clu
       }
       if (existing) group.removeLayer(existing.marker);
       const marker = L.marker(entry.position, {
-        icon: getSessionMarkerIcon(entry.session.service_type),
+        icon: getSessionMarkerIcon(type, customColor),
         alt: serviceType,
       });
       const node = document.createElement('div');
@@ -385,7 +393,7 @@ const SessionMarkers = ({ entries, clustered }: { entries: MapMarkerEntry[]; clu
       group.addLayer(marker);
       markers.set(entry.key, { marker, position: entry.position, serviceType });
     });
-  }, [entries, clustered]);
+  }, [entries, clustered, servers]);
 
   const openSession = openPopup ? entries.find((entry) => entry.key === openPopup.key)?.session : undefined;
 

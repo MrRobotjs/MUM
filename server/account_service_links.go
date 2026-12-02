@@ -62,7 +62,7 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	rows, err := a.store.reader.QueryContext(ctx, `SELECT sa.uuid,m.id,m.server_nickname,m.service_type,coalesce(sa.external_username,''),i.id,coalesce(sa.external_user_id,''),coalesce(sa.external_avatar_url,'')
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT sa.uuid,m.id,m.server_nickname,m.service_type,m.color,coalesce(sa.external_username,''),i.id,coalesce(sa.external_user_id,''),coalesce(sa.external_avatar_url,'')
 	 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers m ON m.id=sa.server_id JOIN identities i ON i.uuid=sa.uuid
 	 WHERE l.user_uuid=? AND l.link_kind='owner' AND sa.removed_at IS NULL ORDER BY m.server_nickname COLLATE NOCASE,sa.uuid`, p.UUID)
 	if err != nil {
@@ -70,14 +70,14 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type link struct {
-		Service, Name, Type, Username string
-		Server, Identity              int64
-		External, Avatar              string
+		Service, Name, Type, Color, Username string
+		Server, Identity                     int64
+		External, Avatar                     string
 	}
 	var links []link
 	for rows.Next() {
 		var l link
-		if err := rows.Scan(&l.Service, &l.Server, &l.Name, &l.Type, &l.Username, &l.Identity, &l.External, &l.Avatar); err != nil {
+		if err := rows.Scan(&l.Service, &l.Server, &l.Name, &l.Type, &l.Color, &l.Username, &l.Identity, &l.External, &l.Avatar); err != nil {
 			rows.Close()
 			domainError(w, err)
 			return
@@ -104,6 +104,9 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		item := map[string]any{"service_uuid": l.Service, "server_id": l.Server, "server_name": l.Name, "server_type": l.Type, "username": l.Username, "can_unlink": other}
+		if l.Color != "" {
+			item["server_color"] = l.Color
+		}
 		if serviceHasAvatar(l.Type, l.External, l.Avatar) {
 			item["avatar_url"] = a.serviceAvatarURL(session, l.Identity, now)
 		}
@@ -113,7 +116,7 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 	enabled := serviceSignInPermittedFor(ctx, a.store.reader, p.UUID) == nil
 	servers := []map[string]any{}
 	if enabled {
-		list, err := a.store.reader.QueryContext(ctx, `SELECT s.id,s.server_nickname,s.service_type FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
+		list, err := a.store.reader.QueryContext(ctx, `SELECT s.id,s.server_nickname,s.service_type,s.color FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
 		 WHERE s.is_active=1 AND p.enabled=1 AND s.service_type IN `+serviceCredentialTypesSQL+` ORDER BY s.server_nickname COLLATE NOCASE,s.id`)
 		if err != nil {
 			domainError(w, err)
@@ -122,12 +125,16 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 		defer list.Close()
 		for list.Next() {
 			var id int64
-			var name, kind string
-			if err := list.Scan(&id, &name, &kind); err != nil {
+			var name, kind, color string
+			if err := list.Scan(&id, &name, &kind, &color); err != nil {
 				domainError(w, err)
 				return
 			}
-			servers = append(servers, map[string]any{"id": id, "name": name, "type": kind})
+			item := map[string]any{"id": id, "name": name, "type": kind}
+			if color != "" {
+				item["color"] = color
+			}
+			servers = append(servers, item)
 		}
 		if err := list.Err(); err != nil {
 			domainError(w, err)

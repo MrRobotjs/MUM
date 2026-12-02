@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faServer } from '@fortawesome/free-solid-svg-icons'
 import { getServiceMeta } from '@/config/mediaServiceMetadata'
+import { serverColorStyle } from '@/lib/serverColor'
 import { ServiceSettingIcon, SettingHeader, SettingIcon } from './AccountSettings'
 import { Spinner } from '@/components/ui/spinner'
 import { AvatarName } from './AccountAvatar'
@@ -14,6 +15,7 @@ export type ServiceAccount = {
   uuid: string
   service_type?: string
   server_name?: string
+  server_color?: string
   external_username?: string
   external_email?: string
   linked_at?: string
@@ -49,7 +51,7 @@ export const ServiceAccountsCard = ({ accounts, loading, error, onUnlink, onLink
         {!error && accounts.length > 0 ? (
           <ul className="divide-y rounded-md border">
             {accounts.map((account) => (
-              <li key={account.uuid} className="flex items-center justify-between gap-3 p-3 text-sm">
+              <li key={account.uuid} style={serverColorStyle(account.service_type, account.server_color)} className="flex items-center justify-between gap-3 p-3 text-sm">
                 <div className="flex min-w-0 items-center gap-3">
                   <ServiceSettingIcon serviceType={account.service_type} />
                   <div className="min-w-0">

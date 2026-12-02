@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
+import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useAlerts } from '../../contexts/AlertContext';
@@ -165,7 +166,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
             : appLinks.episode(slug, row.link.library_id, row.link.media_id, row.link.episode_id)) : undefined;
           return <>
           <div className="font-medium">{destination ? <Link {...destination} className="account-library-link">{title}</Link> : title}</div>
-          {allServers && (() => { const source = serverNames.find(s => s[0] === row.server_id); return source ? <div className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground"><ServiceIcon serviceType={source[1]} className="h-3 w-3" />{source[2]}</div> : null; })()}
+          {allServers && (() => { const source = serverNames.find(s => s[0] === row.server_id); return source ? <div style={serverColorStyle(source[1], routes.servers.find(server => String(server.id) === row.server_id)?.color)} className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground"><ServiceIcon serviceType={source[1]} className="h-3 w-3" />{source[2]}</div> : null; })()}
           {row.parent_title && shownType !== 'audiobookshelf' && <div className="text-xs text-muted-foreground">{row.parent_title}</div>}
         </>; }
         case 'library': return row.library_name ? <span><FontAwesomeIcon icon={faFolder} className="mr-1 h-3 w-3" />{row.library_name}</span> : none;
@@ -308,7 +309,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
     {showServers && <Select value={page.server_id ?? undefined} onValueChange={server => onViewChange({ ...initialHistoryView, server })}>
       <SelectTrigger className="w-auto" aria-label="Server"><SelectValue /></SelectTrigger>
       <SelectContent>{everyone && <SelectItem value="all">All Servers</SelectItem>}{offered.map(s => <SelectItem key={s.server_id} value={s.server_id}>
-        <span className="inline-flex items-center gap-2"><ServiceIcon serviceType={s.service_type} />{s.name}</span>
+        <span style={serverColorStyle(s.service_type, routes.servers.find(server => String(server.id) === s.server_id)?.color)} className="inline-flex items-center gap-2"><ServiceIcon serviceType={s.service_type} />{s.name}</span>
       </SelectItem>)}</SelectContent>
     </Select>}
     {everyone && shown?.history && <Select value={view.user ?? 'all'} onValueChange={user => onViewChange({ ...view, user: user === 'all' ? undefined : user })}>
@@ -345,7 +346,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
 
 
   return (
-    <section className="space-y-4">
+    <section style={serverColorStyle(shown.service_type, routes.servers.find(server => String(server.id) === shown.server_id)?.color)} className="space-y-4">
       <Card>
         {heading}
         <CardContent className="space-y-4">

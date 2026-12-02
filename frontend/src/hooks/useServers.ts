@@ -14,6 +14,7 @@ export type Server = {
   jellyfin_owner_user_id?: string | null;
   is_active: boolean;
   cache_images: boolean;
+  color: string;
   provider_enabled?: boolean;
   effective_active?: boolean;
   created_at: string;

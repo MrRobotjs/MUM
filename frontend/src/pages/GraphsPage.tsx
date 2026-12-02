@@ -1,4 +1,5 @@
 import { formatCalendarDate } from '../util/calendarDates';
+import { serverColorStyle } from '../lib/serverColor';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { graphEmptyMessage, graphUnavailable } from '../lib/graphs';
 import { PlayHistoryChart } from '../components/graphs/PlayHistoryChart';
@@ -455,10 +456,10 @@ export const ActivityGraphs = ({ serverId: fixedServerId }: { serverId?: number 
     const map: Record<string, string> = {};
     (separatedData?.servers ?? []).forEach((server) => {
       const serviceType = String(server.service_type || '').toLowerCase();
-      map[server.key] = SERVICE_LINE_COLORS[serviceType] || 'var(--chart-1)';
+      map[server.key] = servers.find(item => item.id === server.id)?.color || SERVICE_LINE_COLORS[serviceType] || 'var(--chart-1)';
     });
     return map;
-  }, [separatedData?.servers]);
+  }, [separatedData?.servers, servers]);
 
   const separatedHourlyChartData = useMemo(() => {
     if (!separatedData?.hourly_activity) return [];
@@ -646,7 +647,7 @@ export const ActivityGraphs = ({ serverId: fixedServerId }: { serverId?: number 
                         String(server.service_type || '').toLowerCase()
                       )}
                     >
-                      <span className="flex items-center gap-2">
+                      <span style={serverColorStyle(server.service_type, server.color)} className="flex items-center gap-2">
                         <ServiceIcon serviceType={server.service_type} className="h-4 w-4 shrink-0" />
                         <span>{server.server_nickname}</span>
                         {PLAYBACK_HEALTH_UNSUPPORTED_SERVICES.has(

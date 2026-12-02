@@ -14,6 +14,7 @@ import { serverPagesFor } from '../components/layout/NavServers';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { useLibraries } from '../hooks/useLibraries';
 import { useServers } from '../hooks/useServers';
+import { serverColorStyle } from '../lib/serverColor';
 import { useUserTotal } from '../hooks/useUserTotal';
 import { fetchServerHealth, useDashboardData, type ServerHealth, type ServerHealthStatus, type ServerHealthSummary } from '../lib/dashboard';
 import { subscribeToChannel } from '../lib/realtimeSocket';
@@ -28,12 +29,12 @@ type HealthResponse = { data: { summary: ServerHealthSummary; servers: ServerHea
 const statusLabels: Record<ServerHealthStatus, string> = { online: 'Online', offline: 'Offline', disabled: 'Disabled', unchecked: 'Not checked' };
 const chipOrder: ServerHealthStatus[] = ['online', 'offline', 'disabled', 'unchecked'];
 
-function ServerCard({ health, lastSync, libraries, items }: { health: ServerHealth; lastSync: string | null; libraries: number; items: number }) {
+function ServerCard({ health, lastSync, libraries, items, color }: { health: ServerHealth; lastSync: string | null; libraries: number; items: number; color?: string }) {
   const { formatRelative } = useAccountDisplay();
   const users = useUserTotal({ serverId: health.id });
   const meta = getServiceMeta(health.service_type);
   const checked = health.checked_at ? `checked ${formatRelative(health.checked_at).replace(/^Just now$/, 'just now')}` : 'not checked yet';
-  return <div className="dashboard-health-tile dashboard-overview-tile">
+  return <div className="dashboard-health-tile dashboard-overview-tile" style={serverColorStyle(health.service_type, color)}>
     <ServiceSettingIcon serviceType={health.service_type} />
     <div className="dashboard-health-body">
       <div className="dashboard-health-name">
@@ -88,7 +89,7 @@ export const ServersPage = () => {
         : loading && !data ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-4 w-4" />Loading servers…</div>
         : rows.length === 0 ? <Card><CardContent className="p-6 text-sm text-muted-foreground">No media servers yet. Add one to start managing its users and libraries.</CardContent></Card>
         : <div className="dashboard-servers-grid">
-          {rows.map(health => <ServerCard key={health.id} health={health} lastSync={lastSync.get(health.id) ?? null}
+          {rows.map(health => <ServerCard key={health.id} health={health} color={servers.find(server => server.id === health.id)?.color} lastSync={lastSync.get(health.id) ?? null}
             libraries={totals.get(health.id)?.libraries ?? 0} items={totals.get(health.id)?.items ?? 0} />)}
         </div>}
     </div>

@@ -12,6 +12,8 @@ import { Badge } from '../ui/badge';
 import { Spinner } from '../ui/spinner';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { ServiceIcon } from '../services/ServiceIcon';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 import { ProvisioningReviewDialog } from './ProvisioningReviewDialog';
 import { useAlerts } from '../../contexts/AlertContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
@@ -74,6 +76,7 @@ function SummaryTile({ icon, label, value, note }: { icon: IconDefinition; label
 }
 
 export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: number | null; onClose: () => void; onEdit: (inviteId: number) => void }) {
+  const {servers: colorServers} = useServers();
   const { formatTimestamp } = useAccountDisplay();
   const { success, warning, error: showError } = useAlerts();
   const desktop = useMediaQuery('(min-width: 1024px)');
@@ -200,7 +203,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
           ...(server.invite_to_plex_home ? ['Joins Plex Home'] : []),
         ];
         return (
-          <div key={server.id} className="rounded-lg border bg-surface p-3 space-y-3">
+          <div key={server.id} style={serverColorStyle(server.service_type, colorServers.find(item => item.id === server.id)?.color)} className="rounded-lg border bg-surface p-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ServiceIcon serviceType={server.service_type} className="h-4 w-4 shrink-0" />

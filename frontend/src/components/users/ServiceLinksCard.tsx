@@ -14,6 +14,7 @@ import { Label } from '../ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { AvatarName } from './AccountAvatar';
+import { serverColorStyle } from '@/lib/serverColor';
 
 const message = (err: unknown) => {
   if (err instanceof ApiError) {
@@ -31,7 +32,7 @@ export const ServiceLinksList = ({ links, busy, onUnlink }: { links: ServiceLink
   ) : (
     <ul className="divide-y rounded-md border">
       {links.map((link) => (
-        <li key={link.serviceUuid} className="flex items-center justify-between gap-3 p-3 text-sm">
+        <li key={link.serviceUuid} style={serverColorStyle(link.serverType, link.serverColor)} className="flex items-center justify-between gap-3 p-3 text-sm">
           <div className="flex min-w-0 items-center gap-3">
             <ServiceSettingIcon serviceType={link.serverType} />
             <div className="min-w-0">

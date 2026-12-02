@@ -11,7 +11,7 @@ export type PublicInvitation = {
   current_uses: number;
   reserved_uses: number;
   // status says whether the server takes new members: "full" and "unavailable" servers list no libraries.
-  servers: { id: number; name: string; provider: string; access_url: string; libraries: { id: string; name: string }[]; status: ServerStatus }[];
+  servers: { id: number; name: string; provider: string; color?: string; access_url: string; libraries: { id: string; name: string }[]; status: ServerStatus }[];
   // At least one invited server is open.
   accepting: boolean;
   grants: { server_id: number; all_libraries: boolean; library_ids: string[]; allow_downloads: boolean; allow_4k_transcode?: boolean; invite_to_plex_home?: boolean }[];
@@ -75,7 +75,7 @@ function publicSnapshot(value: unknown): PublicInvitation {
   const servers = v.servers.map(s => {
     // Snapshots saved before servers reported a status were all open.
     const status = s.status ?? 'open';
-    if (!Number.isSafeInteger(s.id) || s.id < 1 || seen.has(s.id) || typeof s.name !== 'string' || !isServiceType(s.provider) || !Array.isArray(s.libraries) || !serverStatuses.includes(status)) throw new Error('Unsupported invitation server');
+    if (!Number.isSafeInteger(s.id) || s.id < 1 || seen.has(s.id) || typeof s.name !== 'string' || !isServiceType(s.provider) || !Array.isArray(s.libraries) || !serverStatuses.includes(status) || (s.color !== undefined && (typeof s.color !== 'string' || !/^(|#[0-9a-f]{6})$/i.test(s.color)))) throw new Error('Unsupported invitation server');
     seen.add(s.id);
     let access_url = '';
     if (s.access_url) {
@@ -86,7 +86,7 @@ function publicSnapshot(value: unknown): PublicInvitation {
       if (typeof l.id !== 'string' || !l.id || typeof l.name !== 'string') throw new Error('Invalid invitation library');
       return { id: l.id, name: l.name };
     });
-    return { id: s.id, name: s.name, provider: s.provider, access_url, libraries, status };
+    return { id: s.id, name: s.name, provider: s.provider, color: s.color || '', access_url, libraries, status };
   });
   const granted = new Set<number>();
   const grants = v.grants.map(g => {
@@ -374,7 +374,7 @@ export class InvitationDraft {
       // Tofa sends an onboarding invite to the account's validated email.
       const plex = s.provider === 'plex';
       const tofa = s.provider === 'tofa';
-      return { id: s.id, name: s.name, service_type: s.provider.toUpperCase(), access_url: s.access_url,
+      return { id: s.id, name: s.name, service_type: s.provider.toUpperCase(), color: s.color, access_url: s.access_url,
         completed: plex ? this.plexConfirmed() : tofa ? Boolean(a && validInviteEmail(a.email)) : Boolean(a && !invitationCredentialError(s.provider, credentials.username, credentials.password)), all_libraries: grant.all_libraries,
         credentials: a && !plex && !tofa ? { username: credentials.username, email: ['kavita','audiobookshelf','romm'].includes(s.provider) ? '' : credentials.email } : null, libraries: s.libraries,
         features: { allow_downloads: grant.allow_downloads, invite_to_plex_home: grant.invite_to_plex_home === true, allow_live_tv: false, allow_4k_transcode: grant.allow_4k_transcode !== false } };
@@ -387,7 +387,7 @@ export class InvitationDraft {
       // shows where its emailed invitation goes, so it is done once the
       // account has a valid email.
       ...(this.hasPlex() ? [{ id: 'plex', name: servers.find(s => s.service_type === 'PLEX')!.name, icon: 'plex', required: true, completed: this.plexConfirmed() }] : []),
-      ...servers.filter(s => s.service_type !== 'PLEX').map(s => ({ id: `server_access_${s.id}`, name: s.name, icon: 'server', required: true, completed: s.completed, server_id: s.id, server_name: s.name, server_type: s.service_type }))];
+      ...servers.filter(s => s.service_type !== 'PLEX').map(s => ({ id: `server_access_${s.id}`, name: s.name, icon: 'server', required: true, completed: s.completed, server_id: s.id, server_name: s.name, server_type: s.service_type, server_color: s.color }))];
     return {
       invite: { id: this.invitation.id, token: this.token, custom_path: null, expires_at: this.invitation.expires_at,
         max_uses: this.invitation.max_uses, current_uses: this.invitation.current_uses + this.invitation.reserved_uses,

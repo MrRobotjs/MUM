@@ -17,6 +17,8 @@ import { Card, CardContent, CardHeader } from '../components/ui/card';
 import { Row, Tile } from '../components/library/LibraryOverview';
 import { TabHeading } from '../components/users/AccountSettings';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 import { readItemPlays } from '../lib/libraryOverview';
 import { watchTime } from '../lib/identityPlayTotals';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
@@ -160,6 +162,7 @@ const MediaDetailPageView = () => {
     episodeId?: string
   };
   const serverId = `${routeServerType}/${routeServerId}`;
+  const { servers: colorServers } = useServers();
   const isEpisode = episodeId !== undefined;
   const search = useSearch({ strict: false }) as { tab?: TabType };
   const navigate = useNavigate();
@@ -562,7 +565,7 @@ const MediaDetailPageView = () => {
   const childCount = (isTVShow || listsChildren) && mediaItem.episode_count != null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" style={serverColorStyle(serviceType, colorServers.find(server => server.id === mediaItem.library?.server_id)?.color)}>
       {/* Hero Header Section */}
       <Card className="bg-linear-to-r from-primary/10 to-secondary/10">
         <CardContent className="p-8">

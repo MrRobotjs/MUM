@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { requestJson } from '@/util/apiClient';
 import { useAlerts } from '@/contexts/AlertContext';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
+import { serverColorStyle } from '@/lib/serverColor';
 import { Badge } from '@/components/ui/badge';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { appLinks, buildUserProfilePath } from '@/router/appLinks';
@@ -783,6 +784,7 @@ export const StreamingSessionCard = ({
 
   return (
     <div
+      style={serverColorStyle(session.service_type, routes.servers.find(server => session.media_link ? String(server.id) === String(session.media_link.server_id) : server.service_type === session.service_type && server.server_nickname === session.server_name)?.color)}
       className={`group relative flex h-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg transition-all duration-300 hover:shadow-xl sm:rounded-2xl border border-border/50`}
     >
       <StreamingSourceInfoDialog open={showSourceInfo} onOpenChange={setShowSourceInfo} />

@@ -4,6 +4,8 @@ import {useActivityMonitoring} from '../hooks/useActivityMonitoring';
 import type {MonitorTask} from '../lib/activityMonitoring';
 import {isSocketConnected, providerSocketSubscriptions, scheduledTaskState, socketMonitoringStatus} from '../lib/providerSocketDetails';
 import {getServiceBadgeClass, getServiceIcon} from '../config/mediaServiceMetadata';
+import {useServers} from '../hooks/useServers';
+import {serverColorStyle} from '../lib/serverColor';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
@@ -213,6 +215,7 @@ interface ScheduledTaskRowProps {
 }
 
 const ScheduledTaskRow = ({ task, onClick, display }: ScheduledTaskRowProps) => {
+  const {servers} = useServers();
   const displayName = useMemo(() => {
     // Strip any suffix like " (...)" that we used to append for channels
     const name: string = task.name || '';
@@ -222,6 +225,7 @@ const ScheduledTaskRow = ({ task, onClick, display }: ScheduledTaskRowProps) => 
 
   return (
     <TableRow
+      style={serverColorStyle(task.provider, servers.find(server => String(server.id) === String(task.server_id))?.color)}
       className="cursor-pointer hover:bg-muted/50 transition-colors"
       onClick={() => onClick(task)}
     >
@@ -236,6 +240,7 @@ const ScheduledTaskRow = ({ task, onClick, display }: ScheduledTaskRowProps) => 
 };
 
 export const AdminSettingsInfoPage = () => {
+  const {servers: colorServers} = useServers();
   const activity = useActivityMonitoring();
   const { formatTimestamp, current: displaySettings } = useAccountDisplay();
   const { actor:taskActor,tasks,loading:tasksLoading,error:tasksError,runtimeAvailable,checkpointError,refresh:refreshTasks } = useScheduledTasks();
@@ -376,7 +381,7 @@ export const AdminSettingsInfoPage = () => {
               </TableHeader>
                 <TableBody>
                   {activity.error ? <TableRow><TableCell colSpan={5}>Activity monitoring status is unavailable. <Button variant="outline" onClick={() => void activity.refresh().catch(() => {})}>Refresh monitoring</Button></TableCell></TableRow> : activity.loading ? <TableRow><TableCell colSpan={5}>Loading activity monitoring...</TableCell></TableRow> : activity.snapshot?.tasks.slice().sort((a, b) => a.provider.localeCompare(b.provider) || a.server_name.localeCompare(b.server_name)).map(task => <TableRow key={`activity-${task.server_id}`} className="cursor-pointer hover:bg-muted/50" onClick={()=>{if(activity.actor&&activity.sessionToken)setSocketSelection({id:task.server_id,actor:activity.actor,token:activity.sessionToken})}}>
-                    <TableCell><div className="flex flex-wrap items-center gap-2"><button type="button" className="text-left hover:underline focus-visible:ring-2 ring-sidebar-ring" onClick={event=>{event.stopPropagation();if(activity.actor&&activity.sessionToken)setSocketSelection({id:task.server_id,actor:activity.actor,token:activity.sessionToken})}}>Check for active sessions</button><span className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(task.provider)}`}>{getServiceIcon(task.provider, 'size-3')}<span className="sr-only">{task.provider}: </span>{task.server_name}</span></div></TableCell>
+                    <TableCell><div className="flex flex-wrap items-center gap-2"><button type="button" className="text-left hover:underline focus-visible:ring-2 ring-sidebar-ring" onClick={event=>{event.stopPropagation();if(activity.actor&&activity.sessionToken)setSocketSelection({id:task.server_id,actor:activity.actor,token:activity.sessionToken})}}>Check for active sessions</button><span style={serverColorStyle(task.provider, colorServers.find(server => String(server.id) === String(task.server_id))?.color)} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(task.provider)}`}>{getServiceIcon(task.provider, 'size-3')}<span className="sr-only">{task.provider}: </span>{task.server_name}</span></div></TableCell>
                     <TableCell><TaskState state={isSocketConnected(task)?'active':'inactive'} label="WebSocket" />{socketMonitoringStatus(task)==='HTTP fallback' && <div className="text-xs text-muted-foreground">HTTP fallback</div>}</TableCell>
                     <TableCell>{task.socket_enabled ? 'N/A' : task.state==='scheduled'||task.state==='running' ? `${formatTaskInterval(task.interval_seconds)} (HTTP)` : 'N/A'}</TableCell><NextRunCells value={!task.socket_enabled && (task.state==='scheduled'||task.state==='running') ? task.next_run_at : null} display={displaySettings?.display} />
                   </TableRow>)}

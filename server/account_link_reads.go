@@ -13,6 +13,7 @@ type accountLinkAccount struct {
 	Email    string `json:"external_email"`
 	Provider string `json:"service_type"`
 	Server   string `json:"server_name"`
+	Color    string `json:"server_color"`
 	// A signed link to the account's picture, when it has one (account_avatars.go).
 	AvatarURL string `json:"avatar_url,omitempty"`
 }
@@ -76,7 +77,7 @@ func (a *App) accountLinkAccounts(w http.ResponseWriter, r *http.Request) {
 	out.RoleRevision = strconv.FormatInt(role, 10)
 	out.LinkRevision = strconv.FormatInt(link, 10)
 	out.ProfileRevision = strconv.FormatInt(profile, 10)
-	rows, err := tx.QueryContext(r.Context(), `SELECT a.uuid,coalesce(a.external_username,''),coalesce(a.external_email,''),s.service_type,s.server_nickname,
+	rows, err := tx.QueryContext(r.Context(), `SELECT a.uuid,coalesce(a.external_username,''),coalesce(a.external_email,''),s.service_type,s.server_nickname,s.color,
  EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=a.uuid AND l.user_uuid=? AND l.link_kind='owner'),i.id,coalesce(a.external_user_id,''),coalesce(a.external_avatar_url,'')
  FROM service_accounts a JOIN media_servers s ON s.id=a.server_id JOIN identities i ON i.uuid=a.uuid
  WHERE EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=a.uuid AND l.user_uuid=? AND l.link_kind='owner')
@@ -93,7 +94,7 @@ func (a *App) accountLinkAccounts(w http.ResponseWriter, r *http.Request) {
 		var linked bool
 		var identity int64
 		var external, avatar string
-		if err = rows.Scan(&account.UUID, &account.Username, &account.Email, &account.Provider, &account.Server, &linked, &identity, &external, &avatar); err != nil {
+		if err = rows.Scan(&account.UUID, &account.Username, &account.Email, &account.Provider, &account.Server, &account.Color, &linked, &identity, &external, &avatar); err != nil {
 			break
 		}
 		if linked && sessionErr == nil && serviceHasAvatar(account.Provider, external, avatar) {

@@ -10,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PeriodPicker, periodLabel } from '../common/PeriodPicker';
 import { Spinner } from '@/components/ui/spinner';
 import { getServiceMeta, getServicePalette } from '@/config/mediaServiceMetadata';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useServerRoutes } from '../../lib/serverRoutes';
@@ -70,9 +72,11 @@ const shortAgo = (at: string | null, now = Date.now()) => {
 // shows its server. A person or platform used on several servers shows the
 // most used one and how many more, all named on hover.
 const ServerTag = ({ servers, lit }: { servers: ActivityServer[]; lit: boolean }) => {
+  const { servers: colorServers } = useServers();
   const [first] = servers;
   const more = servers.length - 1;
-  const colour = { '--stat-server-color': `var(${getServicePalette(first.service_type).avatar.replace(/^bg-/, '--color-')})` } as CSSProperties;
+  const color = colorServers.find(server => server.id === first.server_id)?.color;
+  const colour = { ...serverColorStyle(first.service_type, color), '--stat-server-color': color || `var(${getServicePalette(first.service_type).avatar.replace(/^bg-/, '--color-')})` } as CSSProperties;
   return <span className="dashboard-stat-badges" data-lit={lit || undefined} style={colour} title={`On ${list(servers.map(s => s.name))}`}>
     <span className="dashboard-stat-server"><ServiceIcon serviceType={first.service_type} className="dashboard-stat-server-icon" /><span className="dashboard-stat-server-name">{first.name}</span></span>
     {more > 0 && <span className="dashboard-stat-more">+{more}</span>}
@@ -263,7 +267,7 @@ export function ActivityStatistics({ fixedServer }: { fixedServer?: { id: number
               <SelectContent>
                 <SelectItem value="all">All servers</SelectItem>
                 {reporting.map(s => <SelectItem key={s.server_id} value={String(s.server_id)}>
-                  <span className="inline-flex items-center gap-2"><ServiceIcon serviceType={s.service_type} />{s.name}</span>
+                  <span style={serverColorStyle(s.service_type, routes.servers.find(server => server.id === s.server_id)?.color)} className="inline-flex items-center gap-2"><ServiceIcon serviceType={s.service_type} />{s.name}</span>
                 </SelectItem>)}
               </SelectContent>
             </Select>}

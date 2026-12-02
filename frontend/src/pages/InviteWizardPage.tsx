@@ -49,6 +49,7 @@ import { faClock } from '@fortawesome/free-regular-svg-icons';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { Spinner } from '@/components/ui/spinner'
 import { ServiceIcon } from '@/components/services/ServiceIcon'
+import { serverColorStyle } from '@/lib/serverColor'
 
 import { InvitationDraft, loadPublicInvitation, serviceSignInNotice } from '../lib/invitationWizard';
 import type { WizardStep, WizardServer, WizardState, CompletionResponse } from '../lib/invitationWizardTypes';
@@ -87,7 +88,7 @@ const renderStepIcon = (step: WizardStep): ReactElement => {
   }
 
   if (step.id.startsWith('server_access_')) {
-    return <ServiceIcon serviceType={step.server_type ?? ''} className="h-3 w-3" />;
+    return <span style={serverColorStyle(step.server_type, step.server_color)}><ServiceIcon serviceType={step.server_type ?? ''} className="h-3 w-3" /></span>;
   }
 
   if (step.icon.includes('discord')) {

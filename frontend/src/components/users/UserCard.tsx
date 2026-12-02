@@ -13,6 +13,8 @@ import { UserDebugModal } from './UserDebugModal';
 import { cn } from '@/lib/utils';
 import { Badge, RoleBadge } from '../common/Badge';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { UserAvatar } from './UserAvatar';
 import { requestJson } from '@/util/apiClient';
@@ -85,6 +87,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const serviceType = user.service_type?.toLowerCase();
   const isService = user.user_type.toLowerCase() === 'service';
   const palette = getServicePalette(serviceType);
+  const { servers } = useServers();
+  const server = servers.find(item => item.id === user.server_id);
+  const colorStyle = serverColorStyle(serviceType, server?.color);
 
   const [showAllLibraries, setShowAllLibraries] = useState(false);
   const maxVisibleLibraries = 6;
@@ -318,11 +323,11 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
       onClick={handleCardClick}
       style={
         isSelected
-          ? {
+          ? { ...colorStyle,
             backgroundColor: `${palette.avatar}20`,
             outlineColor: palette.avatar
           }
-          : undefined
+          : colorStyle
       }
     >
       {/* Selection Checkbox */}
@@ -484,8 +489,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
             {linkedAccounts.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {linkedAccounts.map((account) => (
-                  <Badge
-                    key={account.uuid}
+                  <span key={account.uuid} style={serverColorStyle(account.service_type, servers.find(item => item.service_type === account.service_type && item.server_nickname === account.server_nickname)?.color)}><Badge
                     color={getServicePalette(account.service_type).avatar}
                     icon={<ServiceIcon serviceType={account.service_type} />}
                     maxLabelWidth="120px"
@@ -493,7 +497,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                     title={`Also ${account.username || 'linked'} on ${account.server_nickname}`}
                   >
                     {account.username || account.server_nickname}
-                  </Badge>
+                  </Badge></span>
                 ))}
               </div>
             )}

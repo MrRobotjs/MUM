@@ -36,6 +36,8 @@ import {
   YAxis,
 } from 'recharts';
 import { getServicePalette, getServiceMeta } from '@/config/mediaServiceMetadata';
+import { useServers } from '@/hooks/useServers';
+import { serverColorStyle } from '@/lib/serverColor';
 // Catalogue posters use signed session-bound URLs.
 import { useLibrarySyncStatus } from '../hooks/useLibrarySyncStatus';
 import { purgeLibraryCatalogue, syncLibraryCatalogue } from '../lib/libraryCatalogue';
@@ -348,6 +350,7 @@ const LibraryDetailPageView = () => {
   // Use TanStack Router APIs for params and search
   const { serverType: routeServerType, serverId: routeServerId, libraryId } = useParams({ from: appPaths.library });
   const serverId = `${routeServerType}/${routeServerId}`;
+  const { servers: colorServers } = useServers();
   const search = useSearch({ strict: false }) as { tab?: TabType };
   const activeTab: TabType = search.tab ?? 'overview';
   
@@ -913,7 +916,7 @@ const LibraryDetailPageView = () => {
   
 
   return (
-    <div className="container mx-auto space-y-6">
+    <div className="container mx-auto space-y-6" style={serverColorStyle(serviceType, colorServers.find(server => server.id === library.server_id)?.color)}>
       {/* Header Section */}
       <Card className="bg-linear-to-r from-primary/10 to-secondary/10">
         <CardContent className="p-8">

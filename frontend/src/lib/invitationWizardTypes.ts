@@ -7,6 +7,7 @@ export type WizardStep = {
   server_id?: number;
   server_name?: string;
   server_type?: string;
+  server_color?: string;
   username_conflict?: boolean;
 };
 
@@ -42,6 +43,7 @@ export type WizardServer = {
   id: number;
   name: string;
   service_type: string;
+  color?: string;
   completed: boolean;
   credentials: WizardServerCredentials | null;
   libraries: { id: string; name: string }[];

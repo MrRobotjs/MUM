@@ -61,7 +61,7 @@ export const UserCardsGrid = ({
   return (
     <div className="space-y-4">
       {users.length === 0 && !loading ? (
-        <div className="rounded-xl border bg-card p-12 text-center">
+        <div className="rounded-xl border bg-surface p-12 text-center">
           <p className="text-sm text-muted-foreground">No users match the current filters.</p>
         </div>
       ) : (

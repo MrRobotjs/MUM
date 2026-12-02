@@ -8,7 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { MediaServiceCard } from './MediaServiceCard'
 
 const MediaServiceCardSkeleton = () => (
-  <div className="h-full space-y-4 rounded-xl border bg-card p-6 shadow-sm">
+  <div className="h-full space-y-4 rounded-xl border bg-surface p-6 shadow-sm">
     <div className="flex items-center gap-3">
       <Skeleton className="size-10 rounded-full" />
       <div className="space-y-2">

@@ -749,7 +749,7 @@ export const InviteWizardPage = () => {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="w-full max-w-4xl">
-          <div className="bg-card border rounded-xl shadow-lg overflow-hidden">
+          <div className="bg-surface border rounded-xl shadow-lg overflow-hidden">
             <div className="bg-linear-to-r from-primary/10 to-secondary/10 p-6 text-center border-b border">
               <div className="flex flex-col items-center gap-3">
                 <Skeleton className="h-16 w-16 rounded-full" />
@@ -801,7 +801,7 @@ export const InviteWizardPage = () => {
   if (error || !state) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background px-4">
-        <div className="bg-card border border-destructive/30 rounded-xl shadow-lg overflow-hidden max-w-md w-full">
+        <div className="bg-surface border border-destructive/30 rounded-xl shadow-lg overflow-hidden max-w-md w-full">
           <div className="bg-red-50 dark:bg-red-400/10 border-b border-red-200 dark:border-red-500/20 p-6 text-center">
             <div className="w-16 h-16 rounded-full bg-red-100/20 flex items-center justify-center mx-auto mb-4">
               <FontAwesomeIcon icon={faCircleXmark} className="text-red-600 dark:text-red-400 text-2xl" />
@@ -892,7 +892,7 @@ export const InviteWizardPage = () => {
               </div>
               <div className="space-y-2">
                 {completion.servers.map((server) => (
-                  <div key={server.name} className="flex items-center justify-between gap-2 text-sm bg-card rounded-lg p-3">
+                  <div key={server.name} className="flex items-center justify-between gap-2 text-sm bg-surface rounded-lg p-3">
                     <div className="flex items-center gap-2">
                       <div className="w-4 h-4 rounded-full bg-green-100/20 flex items-center justify-center">
                         <FontAwesomeIcon icon={faCheck} className="text-green-600 dark:text-green-400 text-xs" />
@@ -925,7 +925,7 @@ export const InviteWizardPage = () => {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
       <div className="w-full max-w-4xl">
-        <div className="bg-card border rounded-xl shadow-lg overflow-hidden">
+        <div className="bg-surface border rounded-xl shadow-lg overflow-hidden">
           {/* Header */}
           <div className="bg-linear-to-r from-primary/10 to-secondary/10 p-6 text-center border-b border">
             <div className="w-16 h-16 rounded-full bg-primary/20 flex items-center justify-center mx-auto mb-4">

@@ -444,7 +444,7 @@ export const AdminSettingsInfoPage = () => {
                 {getTaskDetails(liveSelectedTask??selectedTask, formatTimestamp).map((detail, index) => (
                   <div
                     key={index}
-                    className="rounded-lg border bg-card p-3 space-y-1"
+                    className="rounded-lg border bg-surface p-3 space-y-1"
                   >
                     <div className="text-xs font-medium text-muted-foreground">
                       {detail.label}

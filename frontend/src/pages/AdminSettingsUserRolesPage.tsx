@@ -197,7 +197,7 @@ export const AdminSettingsUserRolesPage = () => {
           Basic Settings
         </h4>
 
-        <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+        <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FontAwesomeIcon icon={faTag} className="size-4 text-primary" />
@@ -216,7 +216,7 @@ export const AdminSettingsUserRolesPage = () => {
           <p className="mt-1 text-xs text-muted-foreground">A unique name for this visual role</p>
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+        <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FontAwesomeIcon icon={faAlignLeft} className="size-4 text-sky-600 dark:text-sky-400" />
@@ -242,7 +242,7 @@ export const AdminSettingsUserRolesPage = () => {
           Visual Appearance
         </h4>
 
-        <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+        <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
           <div className="mb-3 space-y-1">
             <div className="flex items-center gap-2">
               <FontAwesomeIcon icon={faPalette} className="size-4 text-amber-600 dark:text-amber-400" />
@@ -327,7 +327,7 @@ export const AdminSettingsUserRolesPage = () => {
           </div>
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+        <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FontAwesomeIcon icon={faIcons} className="size-4 text-indigo-600 dark:text-indigo-400" />
@@ -390,7 +390,7 @@ export const AdminSettingsUserRolesPage = () => {
           </p>
         </div>
 
-        <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+        <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <FontAwesomeIcon icon={faStar} className="size-4 text-purple-600 dark:text-purple-400" />

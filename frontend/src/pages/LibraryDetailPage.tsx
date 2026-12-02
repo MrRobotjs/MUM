@@ -183,7 +183,7 @@ const renderLibraryStatsAreaTooltip = ({
     });
 
   return (
-    <div className="min-w-55 rounded-xl border border-border/60 bg-popover/95 px-4 py-3 text-popover-foreground shadow-2xl backdrop-blur">
+    <div className="min-w-55 rounded-xl border border-border/60 bg-surface-raised/95 px-4 py-3 text-surface-raised-foreground shadow-2xl backdrop-blur">
       <div className="text-sm font-semibold">{formatLibraryStatsChartDateFull(String(label || ''))}</div>
       <div className="my-3 h-px bg-border/60" />
       <div className="space-y-2">
@@ -193,7 +193,7 @@ const renderLibraryStatsAreaTooltip = ({
               <span className={`h-2.5 w-2.5 rounded-full ${row.dotClass}`} />
               <span>{row.label}</span>
             </div>
-            <span className="font-semibold text-popover-foreground">{row.value}</span>
+            <span className="font-semibold text-surface-raised-foreground">{row.value}</span>
           </div>
         ))}
       </div>

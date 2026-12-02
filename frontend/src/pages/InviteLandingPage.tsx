@@ -61,7 +61,7 @@ const InviteLandingPage = () => {
 
   return (
     <div className="min-h-screen bg-muted flex items-center justify-center p-4">
-      <div className="w-full max-w-xl rounded-xl border bg-card p-8 shadow-sm">
+      <div className="w-full max-w-xl rounded-xl border bg-surface p-8 shadow-sm">
         <h1 className="text-2xl font-semibold">Join with an Invite</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Paste your invite link or enter the invite code to continue.

@@ -181,7 +181,7 @@ const SessionPopupContent = ({ session }: { session: ActiveSession }) => {
     : null;
 
   return (
-    <div className="min-w-55 rounded-lg border border-border/70 bg-card p-3 text-card-foreground shadow-xl">
+    <div className="min-w-55 rounded-lg border border-border/70 bg-surface p-3 text-surface-foreground shadow-xl">
       <div className="flex items-start gap-2">
         <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full">
           {session.user_avatar_url && failedAvatar!==session.user_avatar_url ? (
@@ -433,7 +433,7 @@ const CustomZoomControl = ({ isFullscreen, onToggleFullscreen }: CustomZoomContr
       <button
         type="button"
         onClick={onToggleFullscreen}
-        className="flex h-8 w-8 items-center justify-center rounded-md border border-border/60 bg-card text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+        className="flex h-8 w-8 items-center justify-center rounded-md border border-border/60 bg-surface text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
         aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
       >
         <FontAwesomeIcon icon={isFullscreen ? faCompress : faExpand} className="h-3 w-3" />
@@ -441,7 +441,7 @@ const CustomZoomControl = ({ isFullscreen, onToggleFullscreen }: CustomZoomContr
       <button
         type="button"
         onClick={() => map.zoomIn()}
-        className="flex h-8 w-8 items-center justify-center rounded-md border border-border/60 bg-card text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+        className="flex h-8 w-8 items-center justify-center rounded-md border border-border/60 bg-surface text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
         aria-label="Zoom in"
       >
         <FontAwesomeIcon icon={faPlus} className="h-3 w-3" />
@@ -449,7 +449,7 @@ const CustomZoomControl = ({ isFullscreen, onToggleFullscreen }: CustomZoomContr
       <button
         type="button"
         onClick={() => map.zoomOut()}
-        className="flex h-8 w-8 items-center justify-center rounded-md border border-border/60 bg-card text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+        className="flex h-8 w-8 items-center justify-center rounded-md border border-border/60 bg-surface text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
         aria-label="Zoom out"
       >
         <FontAwesomeIcon icon={faMinus} className="h-3 w-3" />
@@ -654,18 +654,18 @@ const StreamingSessionsMapComponent = ({ sessions }: StreamingSessionsMapProps) 
               // Keep Leaflet panes/controls below portalled dialogs and sheets.
               style={{ isolation: 'isolate' }}
               className={`relative overflow-hidden border border-border/60 ${
-                isMapExpanded ? 'h-full rounded-xl bg-card shadow-lg' : 'rounded-xl'
+                isMapExpanded ? 'h-full rounded-xl bg-surface shadow-lg' : 'rounded-xl'
               }`}
             >
               {isMapExpanded ? (
                 <div className="pointer-events-none absolute left-3 top-3 z-550 flex items-center gap-2">
-                  <div className="rounded-md border border-border/60 bg-card/95 px-3 py-1.5 shadow-sm backdrop-blur">
+                  <div className="rounded-md border border-border/60 bg-surface/95 px-3 py-1.5 shadow-sm backdrop-blur">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Active Streams
                     </p>
                     <p className="text-sm font-bold text-foreground">{streamStats.totalSessions}</p>
                   </div>
-                  <div className="rounded-md border border-border/60 bg-card/95 px-3 py-1.5 shadow-sm backdrop-blur">
+                  <div className="rounded-md border border-border/60 bg-surface/95 px-3 py-1.5 shadow-sm backdrop-blur">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                       Bandwidth
                     </p>
@@ -682,7 +682,7 @@ const StreamingSessionsMapComponent = ({ sessions }: StreamingSessionsMapProps) 
                   onClick={() => {
                     exitFullscreen().catch(() => undefined);
                   }}
-                  className="absolute bottom-3 right-3 z-550 flex h-8 items-center gap-2 rounded-md border border-border/60 bg-card px-3 text-xs font-medium text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
+                  className="absolute bottom-3 right-3 z-550 flex h-8 items-center gap-2 rounded-md border border-border/60 bg-surface px-3 text-xs font-medium text-primary shadow-sm hover:bg-primary hover:text-primary-foreground transition-colors"
                   aria-label="Exit fullscreen"
                 >
                   <FontAwesomeIcon icon={faCompress} className="h-3 w-3" />
@@ -690,7 +690,7 @@ const StreamingSessionsMapComponent = ({ sessions }: StreamingSessionsMapProps) 
                 </button>
               ) : null}
 
-              <div className="absolute bottom-3 left-3 z-550 rounded-md border border-border/60 bg-card/95 px-3 py-1.5 shadow-sm backdrop-blur">
+              <div className="absolute bottom-3 left-3 z-550 rounded-md border border-border/60 bg-surface/95 px-3 py-1.5 shadow-sm backdrop-blur">
                 <div className="flex items-center gap-2 text-xs">
                   <span className="font-medium text-muted-foreground">Group</span>
                   <Switch
@@ -707,7 +707,7 @@ const StreamingSessionsMapComponent = ({ sessions }: StreamingSessionsMapProps) 
                   zoom={3}
                   minZoom={2}
                   maxZoom={12}
-                  style={{ height: '100%', width: '100%', background: 'var(--card)' }}
+                  style={{ height: '100%', width: '100%', background: 'var(--surface)' }}
                 >
                   <AutoFit points={points} signature={pointsSignature} />
                   <CustomZoomControl isFullscreen={isMapExpanded} onToggleFullscreen={handleToggleFullscreen} />
@@ -800,7 +800,7 @@ const StreamingSessionsMapComponent = ({ sessions }: StreamingSessionsMapProps) 
                     .mum-map-cluster-core {
                       position: relative;
                       border-radius: 9999px;
-                      background: color-mix(in hsl, hsl(var(--card)) 82%, black 18%);
+                      background: color-mix(in hsl, hsl(var(--surface)) 82%, black 18%);
                       border: 2px solid;
                       display: flex;
                       align-items: center;

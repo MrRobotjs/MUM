@@ -124,7 +124,7 @@ export const renderGraphsTooltipCard = (
   title: string,
   rows: Array<{ key: string; label: string; value: string; dotClass?: string; dotColor?: string }>
 ) => (
-  <div className="min-w-55 rounded-xl border border-border/60 bg-popover/95 px-4 py-3 text-popover-foreground shadow-2xl backdrop-blur">
+  <div className="min-w-55 rounded-xl border border-border/60 bg-surface-raised/95 px-4 py-3 text-surface-raised-foreground shadow-2xl backdrop-blur">
     <div className="text-sm font-semibold">{title}</div>
     <div className="my-3 h-px bg-border/60" />
     <div className="space-y-2">
@@ -137,7 +137,7 @@ export const renderGraphsTooltipCard = (
             />
             <span>{row.label}</span>
           </div>
-          <span className="font-semibold text-popover-foreground">{row.value}</span>
+          <span className="font-semibold text-surface-raised-foreground">{row.value}</span>
         </div>
       ))}
     </div>

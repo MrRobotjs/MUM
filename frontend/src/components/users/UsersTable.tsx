@@ -370,7 +370,7 @@ export const UsersTable = ({
 
   return (
     <div className="overflow-x-auto rounded-xl border shadow-sm">
-      <Table className="min-w-max bg-card">
+      <Table className="min-w-max bg-surface">
         <TableHeader>
           {table.getHeaderGroups().map(group => <TableRow key={group.id}>
             {group.headers.map(header => <TableHead key={header.id} className={header.column.columnDef.meta?.headClassName}><table.FlexRender header={header} /></TableHead>)}

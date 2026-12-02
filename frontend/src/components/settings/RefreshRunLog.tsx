@@ -92,7 +92,7 @@ export function RefreshRunLog({ server, scope, runningSince, progress }: { serve
   return (
     <div className="space-y-3">
       <h3 className="font-semibold text-sm uppercase tracking-wide text-muted-foreground">Run log</h3>
-      {runningSince && <div className="space-y-2 rounded-lg border bg-card p-3 text-sm">
+      {runningSince && <div className="space-y-2 rounded-lg border bg-surface p-3 text-sm">
         <div className="flex items-center gap-2">
           <Spinner className="size-4 text-muted-foreground" />
           <span>In progress since {formatTimestamp(runningSince)}. Its log appears here when it finishes.</span>
@@ -105,7 +105,7 @@ export function RefreshRunLog({ server, scope, runningSince, progress }: { serve
         : data.map((run, index) => {
           const outcome = outcomeStyle[run.outcome];
           return (
-            <details key={run.id} open={index === 0} className="rounded-lg border bg-card p-3">
+            <details key={run.id} open={index === 0} className="rounded-lg border bg-surface p-3">
               <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
                 <span className={`text-sm font-medium ${outcome.className}`}>{outcome.label}</span>
                 <span className="text-xs text-muted-foreground">{formatTimestamp(run.started_at)} · took {runDuration(run)}</span>

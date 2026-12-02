@@ -142,8 +142,8 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
       </Button>;
     };
     const sync = columnHelper.display({ id: 'sync', header: () => <span className="sr-only">Sync</span>, enableHiding: false, enableSorting: false,
-      meta: { headClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)]',
-        cellClassName: 'sticky right-0 z-10 w-12 bg-card shadow-[inset_1px_0_0_var(--border)] group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))]' },
+      meta: { headClassName: 'sticky right-0 z-10 w-12 bg-surface shadow-[inset_1px_0_0_var(--border)]',
+        cellClassName: 'sticky right-0 z-10 w-12 bg-surface shadow-[inset_1px_0_0_var(--border)] group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--surface))]' },
       cell: ({ row }) => syncButton(row.original) });
     const label = (id: Column) => columnLabel(layout, id);
     return [icon, ...layout.columns.filter(id => mumColumns || id !== 'watch').map(id => columnHelper.accessor(columnSort[id].value, {

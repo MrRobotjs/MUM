@@ -548,7 +548,7 @@ const AdminSettingsAdminManagementPage = () => {
               Account Details
             </h4>
 
-            <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+            <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
               <div className="mb-2 flex items-center justify-between">
                 <Label htmlFor="create-username" className="font-medium">
                   Username
@@ -577,7 +577,7 @@ const AdminSettingsAdminManagementPage = () => {
               Security Settings
             </h4>
 
-            <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+            <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
               <div className="mb-2 flex items-center justify-between">
                 <Label htmlFor="create-password" className="font-medium">
                   Password
@@ -600,7 +600,7 @@ const AdminSettingsAdminManagementPage = () => {
               </p>
             </div>
 
-            <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+            <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
               <div className="mb-2 flex items-center justify-between">
                 <Label htmlFor="create-confirm-password" className="font-medium">
                   Confirm Password
@@ -630,7 +630,7 @@ const AdminSettingsAdminManagementPage = () => {
                 Assign Roles (Optional)
               </h4>
 
-              <div className="rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/60">
+              <div className="rounded-lg border border-border bg-surface p-4 transition-colors hover:border-border/60">
                 <p className="mb-3 text-xs text-muted-foreground">
                   Staff is assigned automatically and is not shown here.
                 </p>

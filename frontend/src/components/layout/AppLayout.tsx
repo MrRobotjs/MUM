@@ -24,7 +24,7 @@ const defaultNav = (
 export const AppLayout = ({ nav = defaultNav, children }: AppLayoutProps) => {
   return (
     <div className="min-h-screen bg-muted">
-      <header className="border-b border bg-card shadow-sm">
+      <header className="border-b border bg-surface shadow-sm">
         {nav}
       </header>
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-10">

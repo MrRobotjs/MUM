@@ -263,27 +263,27 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
 
   const cardGradient = () => {
     if (!isService) {
-      return 'bg-linear-to-br from-card to-primary/20';
+      return 'bg-linear-to-br from-surface to-primary/20';
     }
     switch (serviceType) {
       case 'plex':
-        return 'bg-linear-to-br from-card to-plex/20';
+        return 'bg-linear-to-br from-surface to-plex/20';
       case 'jellyfin':
-        return 'bg-linear-to-br from-card to-jellyfin/20';
+        return 'bg-linear-to-br from-surface to-jellyfin/20';
       case 'emby':
-        return 'bg-linear-to-br from-card to-emby/20';
+        return 'bg-linear-to-br from-surface to-emby/20';
       case 'kavita':
-        return 'bg-linear-to-br from-card to-kavita/20';
+        return 'bg-linear-to-br from-surface to-kavita/20';
       case 'audiobookshelf':
-        return 'bg-linear-to-br from-card to-audiobookshelf/20';
+        return 'bg-linear-to-br from-surface to-audiobookshelf/20';
       case 'komga':
-        return 'bg-linear-to-br from-card to-komga/20';
+        return 'bg-linear-to-br from-surface to-komga/20';
       case 'romm':
-        return 'bg-linear-to-br from-card to-romm/20';
+        return 'bg-linear-to-br from-surface to-romm/20';
       case 'tofa':
-        return 'bg-linear-to-br from-card to-tofa/20';
+        return 'bg-linear-to-br from-surface to-tofa/20';
       default:
-        return 'bg-card';
+        return 'bg-surface';
     }
   };
 

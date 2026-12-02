@@ -48,7 +48,7 @@ function RecordsDialog({ stream, onClose }: { stream: DebugStream | null; onClos
         : isLoading && !data ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4 text-muted-foreground" />Loading…</div>
         : !data || data.length === 0 ? <p className="text-sm text-muted-foreground">Nothing recorded yet. Records appear as {stream?.provider_name} sends MUM data.</p>
         : <div className="space-y-2">{data.map((record: DebugRecord, n) => (
-          <details key={n} className="rounded-lg border bg-card p-3">
+          <details key={n} className="rounded-lg border bg-surface p-3">
             <summary className="cursor-pointer text-sm">
               <span className="font-mono text-xs text-muted-foreground">{formatTimestamp(record.time)}</span>{' '}
               {record.transport === 'http'

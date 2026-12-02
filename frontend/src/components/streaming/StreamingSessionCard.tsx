@@ -528,9 +528,9 @@ export const StreamingSessionCard = ({
 
   if (cardStyle === 'compact') {
     return (
-      <div className="group relative overflow-hidden rounded-xl border border-border/50 bg-card shadow-md transition-all duration-300 hover:shadow-lg">
+      <div className="group relative overflow-hidden rounded-xl border border-border/50 bg-surface shadow-md transition-all duration-300 hover:shadow-lg">
         <StreamingSourceInfoDialog open={showSourceInfo} onOpenChange={setShowSourceInfo} />
-        <div className={`absolute inset-0 ${serviceMeta.streamingGradient ?? 'bg-linear-to-r from-muted/40 via-card to-card'} opacity-35 pointer-events-none`} />
+        <div className={`absolute inset-0 ${serviceMeta.streamingGradient ?? 'bg-linear-to-r from-muted/40 via-surface to-surface'} opacity-35 pointer-events-none`} />
 
         <div className="relative z-10 flex min-h-27 items-center gap-3 p-2.5">
           <div className="relative h-23 w-15.5 shrink-0 overflow-hidden rounded-md bg-muted ring-1 ring-border/60 shadow-sm">
@@ -557,7 +557,7 @@ export const StreamingSessionCard = ({
           <div className="min-w-0 flex-1">
             {/* Only the top rows sit beside the badge and menu in the corner. */}
             <div className="pr-16">
-              <h3 className="truncate text-sm font-semibold leading-tight text-card-foreground" title={compactPrimaryTitle}>
+              <h3 className="truncate text-sm font-semibold leading-tight text-surface-foreground" title={compactPrimaryTitle}>
                 {linkedTitle(compactPrimaryTitle)}
               </h3>
               <div className="truncate text-[11px] text-muted-foreground" title={compactSecondaryTitle || undefined}>
@@ -783,14 +783,14 @@ export const StreamingSessionCard = ({
 
   return (
     <div
-      className={`group relative flex h-full flex-col overflow-hidden rounded-xl bg-card shadow-lg transition-all duration-300 hover:shadow-xl sm:rounded-2xl border border-border/50`}
+      className={`group relative flex h-full flex-col overflow-hidden rounded-xl bg-surface shadow-lg transition-all duration-300 hover:shadow-xl sm:rounded-2xl border border-border/50`}
     >
       <StreamingSourceInfoDialog open={showSourceInfo} onOpenChange={setShowSourceInfo} />
       {/* Background Gradient & Border Helper */}
-      <div className={`absolute inset-0 ${serviceMeta.streamingGradient ?? 'bg-linear-to-br via-card to-card from-muted/50'} pointer-events-none`} />
+      <div className={`absolute inset-0 ${serviceMeta.streamingGradient ?? 'bg-linear-to-br via-surface to-surface from-muted/50'} pointer-events-none`} />
 
       {/* Main Content Container */}
-      <div className="relative z-10 flex h-full flex-col text-card-foreground">
+      <div className="relative z-10 flex h-full flex-col text-surface-foreground">
 
         {/* --- Header Section: Poster + Title --- */}
         <div className="flex gap-4 p-4 pb-3">
@@ -816,7 +816,7 @@ export const StreamingSessionCard = ({
 
           {/* Title Info */}
           <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-            <h3 className="line-clamp-2 text-lg font-bold leading-tight text-card-foreground sm:text-xl" title={session.media_title || ''}>
+            <h3 className="line-clamp-2 text-lg font-bold leading-tight text-surface-foreground sm:text-xl" title={session.media_title || ''}>
               {linkedTitle(session.media_title)}
             </h3>
 

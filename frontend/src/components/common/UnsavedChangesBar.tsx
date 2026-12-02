@@ -44,7 +44,7 @@ export const UnsavedChangesBar = ({ dirty, saving, onReset, formId, saveLabel = 
   if (!dirty) return null
   return (
     <div className="sticky bottom-3 z-20" role="region" aria-label="Unsaved changes">
-      <div className={cn('flex flex-col gap-3 rounded-lg border bg-popover p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between',
+      <div className={cn('flex flex-col gap-3 rounded-lg border bg-surface-raised p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between',
         warning && 'border-destructive')}>
         <p className={cn('text-sm font-medium', warning && 'text-destructive')} role="status">
           {warning ? 'Save or reset your changes before leaving this page.' : 'Careful — you have unsaved changes!'}

@@ -329,7 +329,7 @@ const AccountPage = () => {
           <TabsTrigger value="preferences">Preferences</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="space-y-8 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+        <TabsContent value="overview" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faUser} title="General settings" description="Your profile and contact details" />
           <dl className="account-settings-details">
             <div><dt>Username</dt><dd>{account.user.username || 'Not configured'}</dd></div>
@@ -341,7 +341,7 @@ const AccountPage = () => {
           </div>
         </TabsContent>
 
-        <TabsContent value="credentials" className="space-y-8 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+        <TabsContent value="credentials" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faKey} title="Credentials" description="How you sign in to MUM" />
           <div className="account-settings-panels">
             {showInitialCredentialsCard && <InitialCredentialsForm key={`credentials-${accountKey}`} initialUsername={account.user.username ?? ''} onSuccess={handleCredentialsSuccess} />}
@@ -351,7 +351,7 @@ const AccountPage = () => {
           </div>
         </TabsContent>
 
-        <TabsContent value="linked-accounts" className="space-y-8 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+        <TabsContent value="linked-accounts" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faLink} title="Linked accounts" description="Other accounts you can sign in with" />
           <div className="account-settings-panels account-settings-linked">
             <PlexConnectionCard />
@@ -360,7 +360,7 @@ const AccountPage = () => {
           </div>
         </TabsContent>
 
-        <TabsContent value="preferences" className="space-y-8 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+        <TabsContent value="preferences" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you" />
           <div className="account-settings-panels">
             <AccountDisplayCard />

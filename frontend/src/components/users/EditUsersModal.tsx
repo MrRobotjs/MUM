@@ -1260,7 +1260,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                                 ? 'cursor-pointer border-primary bg-primary/10'
                                 : otherLocalDisabled
                                   ? 'cursor-not-allowed border-border/50 bg-muted/30'
-                                  : 'cursor-pointer border-border bg-card hover:border-border/70'
+                                  : 'cursor-pointer border-border bg-surface hover:border-border/70'
                             }`}
                           >
                             <Checkbox
@@ -1328,7 +1328,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                             key={serviceUser.uuid}
                             className={`flex items-start gap-3 rounded-md border px-3 py-2 ${
                               serviceUser.selectable
-                                ? 'cursor-pointer border-border bg-card hover:border-border/70'
+                                ? 'cursor-pointer border-border bg-surface hover:border-border/70'
                                 : 'cursor-not-allowed border-border/50 bg-muted/30'
                             }`}
                           >
@@ -1532,7 +1532,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         </h4>
         <p className="text-sm text-muted-foreground">{selectedAction.hint}</p>
       </div>
-      <div className="rounded-lg border border-border bg-card p-4">
+      <div className="rounded-lg border border-border bg-surface p-4">
         {renderActionContent()}
       </div>
     </div>
@@ -1631,7 +1631,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     {dirty.includes('modify_libraries') && unsupportedLibraryServiceUsers.length > 0 && <p className="text-sm text-muted-foreground">Library access is unavailable for {unsupportedLibraryServiceUsers.map(user => user.displayName).join(', ')}; those accounts will be skipped for this action.</p>}
     {review.map((request, index) => {
       const result = results?.[index];
-      return <div key={index} className="space-y-2 rounded-lg border bg-card p-4 text-sm">
+      return <div key={index} className="space-y-2 rounded-lg border bg-surface p-4 text-sm">
         <div className="font-semibold">{request.label} · {request.ids.length} user{request.ids.length === 1 ? '' : 's'}</div>
         <div className="break-all text-muted-foreground">{request.ids.map(accountLabel).join(', ')}</div>
         <div className="text-muted-foreground">{describeIntent(request)}</div>
@@ -1646,7 +1646,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     <h3 className="text-lg font-semibold">Previous operation results</h3>
     <p className="text-sm text-muted-foreground">Review these results before starting another change. Refresh status for operations still running or awaiting review.</p>
     {recovery.errors.map(message => <p key={message} role="alert" className="break-all text-sm text-destructive">{message}</p>)}
-    {recovery.receipts.map(receipt => <div key={receipt.id} className="space-y-1 rounded-lg border bg-card p-4 text-sm">
+    {recovery.receipts.map(receipt => <div key={receipt.id} className="space-y-1 rounded-lg border bg-surface p-4 text-sm">
       <div className="font-semibold">{receipt.action.replace(/_/g, ' ')} · {receipt.state.replace(/_/g, ' ')}</div>
       <div className="break-all text-xs text-muted-foreground">Reference {receipt.id}</div>
       {receipt.results.map(row => <div key={row.uuid} className="break-all text-xs">{accountLabel(row.uuid)}: {row.outcome}{row.reason ? ` (${row.reason.replace(/_/g, ' ')})` : ''}</div>)}
@@ -1670,8 +1670,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       footer={footer}
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-card px-6 py-3 [&>p]:sr-only"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-card px-6 py-3"
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
+      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       {selectionChanged && <p role="alert" className="text-sm text-destructive">The selection changed or the session changed. Reset drafts before applying changes.</p>}

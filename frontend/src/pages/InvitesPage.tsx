@@ -415,7 +415,7 @@ export const InvitesPage = () => {
       />
 
       {/* Filter Section */}
-      <form method="GET" className="mb-6 p-4 rounded-lg border shadow-sm bg-card" onSubmit={handleSearchSubmit}>
+      <form method="GET" className="mb-6 p-4 rounded-lg border shadow-sm bg-surface" onSubmit={handleSearchSubmit}>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           <div className="flex flex-col gap-2">
             <Label>Filter by Status</Label>

@@ -71,7 +71,7 @@ export const EnhancedAppLayout = ({
     // Simple layout without sidebar (for login, public pages, etc.)
     return (
       <div className="flex min-h-screen flex-col">
-        <header className="border-b border bg-card shadow-sm">
+        <header className="border-b border bg-surface shadow-sm">
           <nav className="flex h-16 items-center justify-between px-4">
             <div className="flex items-center gap-2">
               <span className="mask mask-squircle bg-primary/20 px-3 py-2 text-sm font-semibold uppercase tracking-wide text-primary">
@@ -114,7 +114,7 @@ export const EnhancedAppLayout = ({
         <header
           className={`flex h-(--header-height) shrink-0 items-center gap-2 border-b transition-[width,height] duration-300 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height) ${
             isMobile
-              ? `sticky top-0 z-30 bg-card/95 backdrop-blur transition-transform duration-250 ease-out will-change-transform ${
+              ? `sticky top-0 z-30 bg-surface/95 backdrop-blur transition-transform duration-250 ease-out will-change-transform ${
                   showMobileHeader ? 'translate-y-0' : '-translate-y-full'
                 }`
               : ''

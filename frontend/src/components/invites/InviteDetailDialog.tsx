@@ -65,7 +65,7 @@ function usageStatus(u: InviteUsage): { label: string; tone: string; review: boo
 
 function SummaryTile({ icon, label, value, note }: { icon: IconDefinition; label: string; value: ReactNode; note?: ReactNode }) {
   return (
-    <div className="rounded-lg border bg-card p-3">
+    <div className="rounded-lg border bg-surface p-3">
       <div className="flex items-center gap-2 text-xs text-muted-foreground"><FontAwesomeIcon icon={icon} className="w-4" />{label}</div>
       <div className="mt-1 font-semibold">{value}</div>
       {note && <div className="text-xs text-muted-foreground">{note}</div>}
@@ -166,7 +166,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         <SummaryTile icon={faHashtag} label="Uses" value={`${detail.current_uses} / ${detail.max_uses ?? '∞'}`}
           note={detail.remaining_uses !== null && detail.remaining_uses !== undefined ? `${detail.remaining_uses} left` : undefined} />
       </div>
-      <div className="rounded-lg border bg-card p-3 space-y-2">
+      <div className="rounded-lg border bg-surface p-3 space-y-2">
         <div className="text-xs text-muted-foreground">Invite link</div>
         {detail.share_url
           ? <div className="flex flex-wrap items-center gap-2"><a href={detail.share_url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 break-all text-sm text-primary hover:underline">{detail.share_url}</a>
@@ -174,7 +174,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
           : <p className="text-sm text-muted-foreground">The link can’t be shown: the invitation key is unavailable.</p>}
         {linkWarnings.map(text => <p key={text} className="flex items-start gap-2 text-xs text-amber-500"><FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5" />{text}</p>)}
       </div>
-      <div className="rounded-lg border bg-card p-3 space-y-1 text-sm">
+      <div className="rounded-lg border bg-surface p-3 space-y-1 text-sm">
         <div className="text-xs text-muted-foreground">Requirements</div>
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faDiscord} className="w-4 text-muted-foreground" />
           {detail.require_discord_guild_membership ? 'Discord sign-in and membership of your Discord server' : detail.require_discord_auth ? 'Discord sign-in' : 'No Discord sign-in'}</p>
@@ -200,7 +200,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
           ...(server.invite_to_plex_home ? ['Joins Plex Home'] : []),
         ];
         return (
-          <div key={server.id} className="rounded-lg border bg-card p-3 space-y-3">
+          <div key={server.id} className="rounded-lg border bg-surface p-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ServiceIcon serviceType={server.service_type} className="h-4 w-4 shrink-0" />
@@ -233,7 +233,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
       {detail.usage.map(u => {
         const s = usageStatus(u);
         return (
-          <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card p-3">
+          <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-surface p-3">
             <div className="min-w-0">
               {u.user_uuid
                 ? <Link {...appLinks.user(u.user_uuid)} className="font-medium hover:underline">{u.username || 'Unnamed account'}</Link>

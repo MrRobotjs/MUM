@@ -63,6 +63,7 @@ interface UserCardProps {
   nowPlaying?: UserNowPlaying | null;
   onLibraryChanged?: () => void;
   onEdit?: (userId: string) => void;
+  onOpenProfile?: () => void;
 }
 
 interface UserDisplaySettings {
@@ -77,7 +78,7 @@ interface UserDisplaySettings {
 }
 
 
-export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlaying, onLibraryChanged, onEdit }: UserCardProps) => {
+export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlaying, onLibraryChanged, onEdit, onOpenProfile }: UserCardProps) => {
   const { formatTimestamp, current: displaySettings } = useAccountDisplay();
   const navigate = useNavigate();
   const { success, error } = useAlerts();
@@ -140,7 +141,8 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         source: 'card',
       });
     } else {
-      navigate({ to: buildUserProfilePath(user), state: { userUuid: user.uuid } });
+      if (onOpenProfile) onOpenProfile();
+      else navigate({ to: buildUserProfilePath(user), state: { userUuid: user.uuid } });
     }
   };
 
@@ -683,7 +685,8 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
-            navigate({ to: buildUserProfilePath(user), state: { userUuid: user.uuid } });
+            if (onOpenProfile) onOpenProfile();
+            else navigate({ to: buildUserProfilePath(user), state: { userUuid: user.uuid } });
           }}
           title="View User Profile"
         >

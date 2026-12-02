@@ -1,10 +1,10 @@
 import { appPaths, appLinks } from '../../router/appLinks';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUsers, faRotate, faFileImport, faMagnifyingGlass, faChevronLeft, faChevronRight } from '@fortawesome/free-solid-svg-icons';
+import { faUsers, faRotate, faFileImport, faMagnifyingGlass, faChevronLeft, faChevronRight, faTableCellsLarge, faTableList } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +20,10 @@ import { watchTime } from '../../lib/identityPlayTotals';
 import type { TimelineRecords } from '../../lib/identityTimeline';
 import { TabHeading } from '../users/AccountSettings';
 import { AvatarName } from '../users/AccountAvatar';
+import { UserCard } from '../users/UserCard';
+import { EditUsersModal } from '../users/EditUsersModal';
+import { useActivityCurrent } from '../../hooks/useActivityHistory';
+import { userNowPlaying } from '../../lib/userNowPlaying';
 import { LastPlayed } from './LastPlayed';
 import { applyUpdater, createAppColumnHelper, useAppTable, useRememberedColumns } from '../table/DataTable';
 
@@ -54,10 +58,17 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   serverId: number; serverSlug: string; serviceType: string; onSync: () => void; syncing: boolean; syncDisabled: boolean;
 }) {
   const { user, isAdministrator } = useAuth();
+  const navigate = useNavigate();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const { formatTimestamp, formatRelative, current: display } = useAccountDisplay();
   const [records, setRecords] = useState<TimelineRecords>('all');
   const [typed, setTyped] = useState('');
+  const [view, setView] = useState<'table' | 'cards'>(() => {
+    try { return localStorage.getItem('mum.server-users.view') === 'table' ? 'table' : 'cards'; }
+    catch { return 'cards'; }
+  });
+  const [editUser, setEditUser] = useState<string | null>(null);
+  const activity = useActivityCurrent('all', undefined, undefined, view === 'cards' && isAdministrator);
   const [search, setSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'user', desc: false }]);
   const [pagination, setPagination] = useState<PaginationState>(() => ({ pageIndex: 0, pageSize: readPageSize() }));
@@ -155,6 +166,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
     onColumnVisibilityChange,
   });
   const total = data?.total_items ?? 0;
+  const nowPlaying = useMemo(() => userNowPlaying(activity.page, (data?.items ?? []).map(account => ({ uuid: account.uuid, server_id: serverId, server_nickname: data?.server_name }))), [activity.page, data, serverId]);
 
   return (
     <Card>
@@ -172,21 +184,57 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
             {importsHistory(serviceType) && <Button variant="outline" size="sm" onClick={() => void startImport()} disabled={importing || importStatus?.state === 'running'}>
               {importStatus?.state === 'running' ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faFileImport} />}Import history
             </Button>}
-            <table.AppTable><table.ColumnsMenu /></table.AppTable>
+            {view === 'table' && <table.AppTable><table.ColumnsMenu /></table.AppTable>}
           </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="relative max-w-md">
+        <div className="flex max-w-md items-center gap-2">
+          <div className="relative min-w-0 flex-1">
           <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Search username or email" className="pl-9" maxLength={200} aria-label="Search users" />
+          </div>
+          <Button variant="outline" size="icon" aria-label={view === 'table' ? 'Show cards' : 'Show table'} title={view === 'table' ? 'Show cards' : 'Show table'} onClick={() => setView(current => {
+            const next = current === 'table' ? 'cards' : 'table';
+            try { localStorage.setItem('mum.server-users.view', next); } catch { /* not remembered */ }
+            return next;
+          })}>
+            <FontAwesomeIcon icon={view === 'table' ? faTableCellsLarge : faTableList} />
+          </Button>
         </div>
+        {view === 'cards' && <Select value={`${sorting[0]?.id ?? 'user'}:${sorting[0]?.desc ? 'desc' : 'asc'}`} onValueChange={value => {
+          const [id, direction] = value.split(':');
+          setSorting([{ id, desc: direction === 'desc' }]);
+          firstPage();
+        }}>
+          <SelectTrigger className="w-56" aria-label="Sort users"><SelectValue /></SelectTrigger>
+          <SelectContent>{allColumns.filter(id => mumColumns || !mumOnly.includes(id)).flatMap(id => [
+            <SelectItem key={`${id}:asc`} value={`${id}:asc`}>{columnLabels[id]} ascending</SelectItem>,
+            <SelectItem key={`${id}:desc`} value={`${id}:desc`}>{columnLabels[id]} descending</SelectItem>,
+          ])}</SelectContent>
+        </Select>}
         {importStatus && importsHistory(serviceType) && <p className="text-sm text-muted-foreground" role="status">{playHistorySummary(importStatus, serviceType, display?.display)}</p>}
         {importError && <p className="text-sm text-destructive" role="status">{importError}</p>}
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">Failed to load users for this server.</div>
           : isLoading && !data ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-4 w-4" />Loading users...</div>
           : data && data.items.length > 0 ? <>
-            <div className="overflow-x-auto rounded-xl border shadow-sm">
+            {view === 'cards' ? <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {data.items.map(account => <UserCard key={account.uuid} user={{
+                uuid: account.uuid, username: account.username, external_email: account.email ?? undefined,
+                user_type: 'service', is_active: account.is_active, avatar_url: account.avatar_url,
+                admin_roles: [], user_roles: [...account.user_roles], linked_service_count: 0,
+                server_id: serverId, server_nickname: data.server_name, service_type: serviceType,
+                libraries: [...account.libraries], has_all_libraries: account.has_all_libraries,
+                library_policy_known: account.library_policy_known, access_expires_at: account.access_expires_at,
+                last_streamed_at: account.last_streamed_at, created_at: account.created_at, service_join_date: account.service_join_date,
+                mum_last_login_at: account.mum_last_login_at, notes: account.notes, linked_accounts: [...account.linked_accounts],
+                linked_local_user: account.linked_profile ? { uuid: account.linked_profile.uuid, username: account.linked_profile.name, display_name: account.linked_profile.display_name } : null,
+              }} nowPlaying={nowPlaying.get(account.uuid) ?? null} onEdit={setEditUser} onLibraryChanged={() => void mutate()} onOpenProfile={() => {
+                if (account.username && account.username !== '.' && account.username !== '..') {
+                  void navigate({ ...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? { id: account.uuid } : {} });
+                } else void navigate(appLinks.user(account.uuid));
+              }} />)}
+            </div> : <div className="overflow-x-auto rounded-xl border shadow-sm">
               <Table>
                 <TableHeader>
                   {table.getHeaderGroups().map(group => <TableRow key={group.id}>
@@ -204,7 +252,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
                   </TableRow>)}
                 </TableBody>
               </Table>
-            </div>
+            </div>}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 Show
@@ -223,6 +271,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
           </>
           : <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{search ? 'No users match this search.' : 'No service users found for this server.'}</div>}
       </CardContent>
+      {editUser && <EditUsersModal isOpen onClose={() => setEditUser(null)} selectedUserIds={[editUser]} onComplete={() => void mutate()} />}
     </Card>
   );
 }

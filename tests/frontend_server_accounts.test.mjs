@@ -10,7 +10,8 @@ async function load() {
 
 const account = (extra = {}) => ({uuid: '33333333-3333-4333-8333-333333333333', username: 'AllGas', duplicate_username: false, email: 'a@example.test', is_active: true, access_expires_at: null,
   plays: 4, watch_seconds: 2400, last_streamed_at: '2026-11-01T04:00:00.000000000Z', last_played: {title: 'Plex four', parent_title: 'A Show', media_type: 'episode', source: 'plex'},
-  last_ip: '172.56.183.189', last_platform: 'Roku', last_player: 'Living room', linked_profile: {uuid: '44444444-4444-4444-8444-444444444444', name: 'allbass'},
+  last_ip: '172.56.183.189', last_platform: 'Roku', last_player: 'Living room', linked_profile: {uuid: '44444444-4444-4444-8444-444444444444', name: 'allbass', display_name: 'allbass'},
+  created_at: '2026-01-01', service_join_date: null, mum_last_login_at: null, notes: null, user_roles: [], linked_accounts: [],
   libraries: ['Movies'], has_all_libraries: false, library_policy_known: true, avatar_url: '/api/service-avatars/9?s=a&e=1&g=b', ...extra});
 const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all', items: [account()], page: 1, page_size: 100, total_items: 1, total_pages: 1, ...extra});
 
@@ -29,6 +30,18 @@ test('server accounts adapter', async t => {
     assert.equal(result.items[0].last_played.title, 'Plex four');
     assert.equal(result.items[0].watch_seconds, 2400);
     assert.equal(result.total_items, 1);
+  });
+
+  await t.test('retains card details supplied by the server', async () => {
+    const m = await load(); m.setAccessToken('session');
+    const details = {created_at: '2026-01-01', service_join_date: '2025-01-01', mum_last_login_at: '2026-01-02', notes: 'Note',
+      user_roles: [{name: 'Friend', color: '#123456', icon: null, badge_style: 'default'}],
+      linked_accounts: [{uuid: '55555555-5555-4555-8555-555555555555', service_type: 'plex', server_nickname: 'Other', username: 'friend'}]};
+    globalThis.fetch = async () => Response.json({data: page({items: [account(details)]})});
+    const result = await m.fetchServerAccounts(2, {records: 'all', search: '', sort: 'username_asc', page: 1, pageSize: 25});
+    assert.equal(result.items[0].created_at, details.created_at);
+    assert.equal(result.items[0].user_roles[0].name, 'Friend');
+    assert.equal(result.items[0].linked_accounts[0].username, 'friend');
   });
 
   await t.test('accepts accounts without activity, links or pictures', async () => {

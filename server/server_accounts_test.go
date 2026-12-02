@@ -19,8 +19,17 @@ type serverAccountsPage struct {
 		Username          string  `json:"username"`
 		DuplicateUsername bool    `json:"duplicate_username"`
 		Active            bool    `json:"is_active"`
-		LastStreamed      *string `json:"last_streamed_at"`
-		LastPlayed        *struct {
+		CreatedAt         string  `json:"created_at"`
+		ServiceJoinDate   *string `json:"service_join_date"`
+		MumLastLoginAt    *string `json:"mum_last_login_at"`
+		UserRoles         []struct {
+			Name string `json:"name"`
+		} `json:"user_roles"`
+		LinkedAccounts []struct {
+			Username string `json:"username"`
+		} `json:"linked_accounts"`
+		LastStreamed *string `json:"last_streamed_at"`
+		LastPlayed   *struct {
 			Title     string `json:"title"`
 			Source    string `json:"source"`
 			PosterURL string `json:"poster_url"`
@@ -40,6 +49,23 @@ type serverAccountsPage struct {
 			Name string `json:"name"`
 		} `json:"linked_profile"`
 	} `json:"items"`
+}
+
+func TestServerAccountsCardDetails(t *testing.T) {
+	a, s, token, server := serverAccountsFixture(t)
+	activityExec(t, s, `UPDATE service_accounts SET created_at='2026-01-01T00:00:00Z',service_join_date='2025-01-01T00:00:00Z' WHERE server_id=? AND external_user_id='42'`, server)
+	activityExec(t, s, `INSERT INTO user_roles(id,name) VALUES('card-test','Friend')`)
+	activityExec(t, s, `INSERT INTO identity_user_roles(user_uuid,role_id) SELECT uuid,'card-test' FROM service_accounts WHERE server_id=? AND external_user_id='42'`, server)
+	activityExec(t, s, `UPDATE user_accounts SET last_login_at='2026-01-02T00:00:00Z' WHERE local_username='viewer'`)
+	activityExec(t, s, `INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) SELECT owner.user_uuid,other.uuid,'owner','2026-01-01T00:00:00Z' FROM service_accounts target JOIN service_links owner ON owner.service_uuid=target.uuid AND owner.link_kind='owner' JOIN service_accounts other ON other.server_id=target.server_id AND other.external_user_id='77' WHERE target.server_id=? AND target.external_user_id='42'`, server)
+	code, page := readServerAccounts(t, a, token, server, url.Values{"search": {"synced"}, "sort": {"plays_desc"}})
+	if code != 200 || len(page.Items) != 2 {
+		t.Fatalf("page: %d %+v", code, page)
+	}
+	item := page.Items[0]
+	if item.CreatedAt != "2026-01-01T00:00:00Z" || item.ServiceJoinDate == nil || *item.ServiceJoinDate != "2025-01-01T00:00:00Z" || item.MumLastLoginAt == nil || *item.MumLastLoginAt != "2026-01-02T00:00:00Z" || len(item.UserRoles) != 1 || item.UserRoles[0].Name != "Friend" || len(item.LinkedAccounts) != 1 || item.LinkedAccounts[0].Username != "synced" {
+		t.Fatalf("card details: %+v", item)
+	}
 }
 
 // serverAccountsFixture: Plex++ with accounts 42 (owned by "viewer") and 77,

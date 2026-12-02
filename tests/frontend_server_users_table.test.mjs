@@ -11,17 +11,21 @@ import React from 'react';import {renderToString} from 'react-dom/server';import
 export const render=()=>renderToString(React.createElement(ServerUsersCard,{serverId:2,serverSlug:'plex/plex++',serviceType:'plex',onSync(){},syncing:false,syncDisabled:false}));
 export {serverAccountSort} from './src/lib/serverAccounts';export {setAccessToken} from './src/store/authStore';
 `, {mock: {
-    filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|hooks\/useAccountDisplay$|users\/AccountAvatar$/.test(s),
+    filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|hooks\/useAccountDisplay$|hooks\/useActivityHistory$|users\/AccountAvatar$|users\/UserCard$|users\/EditUsersModal$/.test(s),
     module: s => s === 'swr' ? 'export default (key)=>{globalThis.usersTable.key=key;return {data:globalThis.usersTable.data,isLoading:false,mutate:async()=>{}};};'
-      : s === '@tanstack/react-router' ? `import React from 'react';export const Link=p=>React.createElement('a',{href:p.to.replace('$serverType',p.params?.serverType??'').replace('$serverId',p.params?.serverId??'').replace('$username',p.params?.username??'')+(p.search?.id?'?id='+p.search.id:'')},p.children);`
+      : s === '@tanstack/react-router' ? `import React from 'react';export const useNavigate=()=>p=>{globalThis.usersTable.navigation=p};export const Link=p=>React.createElement('a',{href:p.to.replace('$serverType',p.params?.serverType??'').replace('$serverId',p.params?.serverId??'').replace('$username',p.params?.username??'')+(p.search?.id?'?id='+p.search.id:'')},p.children);`
       : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true});"
+      : /useActivityHistory$/.test(s) ? "export const useActivityCurrent=(scope,server,target,enabled)=>{globalThis.usersTable.activityEnabled=enabled;return {page:globalThis.usersTable.activity}};"
       : /AccountAvatar$/.test(s) ? "import React from 'react';export const AvatarName=p=>React.createElement('span',null,p.name);"
+      : /UserCard$/.test(s) ? "import React from 'react';export const UserCard=p=>{globalThis.usersTable.cards.push(p);return React.createElement('div',null,p.user.username)};"
+      : /EditUsersModal$/.test(s) ? "export const EditUsersModal=()=>null;"
       : "export const useAccountDisplay=()=>({formatTimestamp:v=>'AT:'+v,formatRelative:v=>'AGO:'+v});",
   }});
 }
 
 const account = (uuid, username) => ({uuid, username, email: `${username}@example.test`, is_active: true, access_expires_at: null, plays: 3, watch_seconds: 600,
-  last_streamed_at: null, last_played: null, last_ip: '10.0.0.1', last_platform: 'Roku', last_player: 'TV', linked_profile: null, libraries: [], has_all_libraries: true, library_policy_known: true, avatar_url: null});
+  last_streamed_at: null, last_played: null, last_ip: '10.0.0.1', last_platform: 'Roku', last_player: 'TV', linked_profile: null, libraries: [], has_all_libraries: true, library_policy_known: true, avatar_url: null,
+  created_at: '2026-01-01', service_join_date: null, mum_last_login_at: null, notes: null, user_roles: [], linked_accounts: []});
 const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all', page: 1, page_size: 25, total_items: 2, total_pages: 1,
   items: [account('11111111-1111-4111-8111-111111111111', 'alpha'), account('22222222-2222-4222-8222-222222222222', 'beta')], ...extra});
 const headers = html => [...html.matchAll(/<th[^>]*>.*?<\/th>/g)].map(h => h[0].replace(/<[^>]+>/g, '').replace(/<!-- -->/g, ''));
@@ -33,12 +37,20 @@ test('server users table', async t => {
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } globalThis.localStorage = before; delete globalThis.usersTable; });
   const m = await load();
   m.setAccessToken('session');
-  const storage = hidden => { globalThis.localStorage = {getItem: k => k === 'mum.server-users.columns' ? JSON.stringify(hidden) : null, setItem() {}}; };
+  const storage = hidden => { globalThis.localStorage = {getItem: k => k === 'mum.server-users.columns' ? JSON.stringify(hidden) : k === 'mum.server-users.view' ? 'table' : null, setItem() {}}; };
+
+  await t.test('defaults to cards when no view is saved', () => {
+    globalThis.localStorage = {getItem: () => null, setItem() {}};
+    globalThis.usersTable = {data: page(), cards: []};
+    assert.match(m.render(), /aria-label="Show table"/);
+    assert.equal(globalThis.usersTable.cards.length, 2);
+  });
 
   await t.test('renders every column, sorted by user, and asks for that sort and page', () => {
     storage([]);
     globalThis.usersTable = {data: page()};
     const html = m.render();
+    assert.match(html, /aria-label="Show cards"/);
     assert.deepEqual(headers(html), ['User', 'Username', 'Email', 'Last Streamed', 'Last Played', 'Last Known IP', 'Last Platform', 'Last Player', 'Plays', 'Watch Time', 'Libraries', 'Access Expires']);
     assert.match(html, /<th[^>]*aria-sort="ascending"[^>]*>.*?User/);
     assert.match(html, /alpha@example\.test.*beta@example\.test/s);
@@ -55,6 +67,39 @@ test('server users table', async t => {
     assert.match(m.render().replace(/<!-- -->/g, ''), /ID: 11111111-1111-4111-8111-111111111111/);
     globalThis.usersTable={data:page({items:[{...row,duplicate_username:false}]})};
     assert.doesNotMatch(m.render(), /users\/alpha\?id=/);
+  });
+
+  await t.test('card view uses the same page and keeps server-specific profile links', () => {
+    globalThis.localStorage = {getItem: k => k === 'mum.server-users.view' ? 'cards' : null, setItem() {}};
+    const row = {...account('11111111-1111-4111-8111-111111111111', 'alpha'), duplicate_username: true, libraries: ['Movies'], has_all_libraries: false,
+      service_join_date: '2025-01-01', user_roles: [{name: 'Friend'}], linked_accounts: [{uuid: '22222222-2222-4222-8222-222222222222', service_type: 'plex', server_nickname: 'Other', username: 'friend'}]};
+    globalThis.usersTable = {data: page({items: [row], total_items: 60, total_pages: 3}), cards: []};
+    const html = m.render();
+    assert.match(html, /aria-label="Show table"/);
+    assert.match(html, /aria-label="Sort users"/);
+    assert.match(html, /Page <!-- -->1<!-- --> of <!-- -->3/);
+    assert.equal(globalThis.usersTable.cards.length, 1);
+    assert.deepEqual(globalThis.usersTable.cards[0].user.libraries, ['Movies']);
+    assert.equal(globalThis.usersTable.cards[0].user.service_join_date, '2025-01-01');
+    assert.equal(globalThis.usersTable.cards[0].user.user_roles[0].name, 'Friend');
+    assert.equal(globalThis.usersTable.cards[0].user.linked_accounts[0].username, 'friend');
+    globalThis.usersTable.cards[0].onOpenProfile();
+    assert.deepEqual(globalThis.usersTable.navigation.search, {id: row.uuid});
+    assert.equal(globalThis.usersTable.navigation.params.username, 'alpha');
+    assert.equal(globalThis.usersTable.key[3], 2);
+    assert.equal(globalThis.usersTable.activityEnabled, true);
+  });
+
+  await t.test('card view shows the account’s fresh playback', () => {
+    globalThis.localStorage = {getItem: k => k === 'mum.server-users.view' ? 'cards' : null, setItem() {}};
+    const row = account('11111111-1111-4111-8111-111111111111', 'alpha');
+    globalThis.usersTable = {data: page({items: [row]}), cards: [], activity: {
+      servers: [{server_id: '2', provider: 'plex', freshness: 'fresh'}],
+      items: [{server_id: '2', service_uuid: row.uuid, ended_observation_at: null, title: 'A film', paused: false, last_observed_at: '2026-01-01', position_ticks: '10', duration_ticks: '100'}],
+    }};
+    m.render();
+    assert.equal(globalThis.usersTable.cards[0].nowPlaying.mediaTitle, 'A film');
+    assert.equal(globalThis.usersTable.cards[0].nowPlaying.progress, 10);
   });
 
   await t.test('does not describe an unknown library policy as zero libraries', () => {

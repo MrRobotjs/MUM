@@ -1039,8 +1039,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   ) : null;
 
   const sidebarBody = (
-    <div className="flex gap-6">
-      <div className="w-56 shrink-0 space-y-4 border-r border-border pr-4">
+    <div className="flex h-full min-h-0 gap-6">
+      <div className="w-56 shrink-0 space-y-4 overflow-y-auto rounded-lg bg-muted/20 p-3">
         <nav aria-label="Invite sections" className="space-y-1">
           {sections.map(item => {
             const selected = item.id === activeSection.id;
@@ -1054,10 +1054,9 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                   selected ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                 }`}
               >
-                <FontAwesomeIcon icon={item.icon} className="mt-0.5 w-4 shrink-0" />
+                <FontAwesomeIcon icon={item.icon} className={`mt-0.5 w-4 shrink-0 ${selected ? 'text-primary' : ''}`} />
                 <span className="min-w-0 flex-1">
                   <span className="block">{item.label}</span>
-                  <span className="block text-xs font-normal text-muted-foreground">{item.hint}</span>
                 </span>
                 {item.attention && <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5 shrink-0 text-amber-500" title="Needs attention" />}
               </button>
@@ -1074,7 +1073,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
           ))}
         </dl>
       </div>
-      <div className="min-w-0 flex-1 max-h-[70vh] overflow-y-auto pr-2 space-y-4">
+      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto pr-2">
         {errorNotice}
         <div>
           <h4 className="flex items-center gap-2 text-lg font-medium">
@@ -1083,7 +1082,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
           </h4>
           <p className="text-sm text-muted-foreground">{activeSection.hint}</p>
         </div>
-        {activeSection.content}
+        <div className="rounded-lg border border-border bg-surface p-4">{activeSection.content}</div>
       </div>
     </div>
   );
@@ -1145,11 +1144,14 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
     <ResponsiveDialog
       open={open}
       onOpenChange={handleOpenChange}
-      title={editingMode ? 'Edit Invite' : 'Create Invite'}
+      title={<div className="flex items-center gap-3"><div className="flex size-9 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faTicketSimple} className="text-primary" /></div><span>{editingMode ? 'Edit Invite' : 'Create Invite'}</span></div>}
       description="Configure invite settings, select servers, and set permissions."
       footer={footerButtons}
       size="lg"
-      bodyClassName={desktop ? 'overflow-hidden' : undefined}
+      contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
+      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+      bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       {desktop ? sidebarBody : stackedBody}
     </ResponsiveDialog>

@@ -1465,8 +1465,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   // Desktop: the actions are a sidebar beside the chosen action's settings.
   // Only the settings column scrolls, so the sidebar never moves.
   const sidebarBody = (
-    <div className="flex gap-6">
-      <nav aria-label="Edit actions" className="w-56 shrink-0 space-y-1 border-r border-border pr-4">
+    <div className="flex h-full min-h-0 gap-6">
+      <nav aria-label="Edit actions" className="w-56 shrink-0 space-y-1 overflow-y-auto border-r border-border pr-4">
         {actions.map(item => {
           const selected = item.value === action;
           const danger = item.value === 'delete';
@@ -1494,7 +1494,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           );
         })}
       </nav>
-      <div className="min-w-0 flex-1 max-h-[70vh] overflow-y-auto pr-2">
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2">
         {actionPanel ?? (
           <div className="flex h-full min-h-55 items-center justify-center rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
             Choose an action on the left to change the {selectedUserIds.size} selected user{selectedUserIds.size !== 1 ? 's' : ''}.
@@ -1588,7 +1588,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       description={`Apply changes to ${selectedUserIds.size} selected user${selectedUserIds.size !== 1 ? 's' : ''} at once`}
       footer={footer}
       size="lg"
-      bodyClassName={desktop ? 'overflow-hidden' : 'pt-2'}
+      contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
+      bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       {desktop ? sidebarBody : dropdownBody}
     </ResponsiveDialog>

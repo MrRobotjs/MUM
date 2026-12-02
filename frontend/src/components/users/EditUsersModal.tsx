@@ -1665,10 +1665,12 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           <span>Edit Users</span>
         </div>
       }
-      description={`Apply changes to ${selectedUserIds.size} selected user${selectedUserIds.size !== 1 ? 's' : ''} at once`}
+      description={<span className="sr-only">Edit {selectedUserIds.size} selected user{selectedUserIds.size !== 1 ? 's' : ''}.</span>}
       footer={footer}
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
+      headerClassName="-mx-6 border-b border-border px-6 pb-4"
+      footerClassName="-mx-6 border-t border-border px-6 pt-4"
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       {selectionChanged && <p role="alert" className="text-sm text-destructive">The selection changed or the session changed. Reset drafts before applying changes.</p>}

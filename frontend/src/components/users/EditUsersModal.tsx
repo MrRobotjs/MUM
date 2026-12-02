@@ -1542,7 +1542,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   // Only the settings column scrolls, so the sidebar never moves.
   const sidebarBody = (
     <div className="flex h-full min-h-0 gap-6">
-      <nav aria-label="Edit actions" className="w-56 shrink-0 space-y-1 overflow-y-auto border-r border-border pr-4">
+      <nav aria-label="Edit actions" className="w-56 shrink-0 space-y-1 overflow-y-auto rounded-lg bg-muted/20 p-3">
         {actions.map(item => {
           const selected = item.value === action;
           const danger = item.value === 'delete';
@@ -1560,7 +1560,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                     : selected ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                 }`}
               >
-                <FontAwesomeIcon icon={item.icon} className="mt-0.5 w-4 shrink-0" />
+                <FontAwesomeIcon icon={item.icon} className={`mt-0.5 w-4 shrink-0 ${selected && !danger ? 'text-primary' : ''}`} />
                 <span className="min-w-0">
                   <span className="block">{item.label}</span>
                 </span>
@@ -1572,8 +1572,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       </nav>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2">
         {actionPanel ?? (
-          <div className="flex h-full min-h-55 items-center justify-center rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            Choose an action on the left to change the {selectedUserIds.size} selected user{selectedUserIds.size !== 1 ? 's' : ''}.
+          <div className="flex h-full min-h-55 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
+            <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary"><FontAwesomeIcon icon={faUsersGear} className="size-5" /></div>
+            <p>Choose an action on the left to change the {selectedUserIds.size} selected user{selectedUserIds.size !== 1 ? 's' : ''}.</p>
           </div>
         )}
       </div>
@@ -1659,18 +1660,18 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       onOpenChange={handleOpenChange}
       title={
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center">
-            <FontAwesomeIcon icon={faUsersGear} className="text-primary text-lg" />
+          <div className="flex size-9 items-center justify-center rounded-full bg-primary/20">
+            <FontAwesomeIcon icon={faUsersGear} className="text-primary" />
           </div>
           <span>Edit Users</span>
         </div>
       }
-      description={<span className="sr-only">Edit {selectedUserIds.size} selected user{selectedUserIds.size !== 1 ? 's' : ''}.</span>}
+      description={`Edit ${selectedUserIds.size} selected user${selectedUserIds.size !== 1 ? 's' : ''}.`}
       footer={footer}
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-      headerClassName="-mx-6 border-b border-border px-6 pb-4"
-      footerClassName="-mx-6 border-t border-border px-6 pt-4"
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-card px-6 py-3 [&>p]:sr-only"
+      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-card px-6 py-3"
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       {selectionChanged && <p role="alert" className="text-sm text-destructive">The selection changed or the session changed. Reset drafts before applying changes.</p>}

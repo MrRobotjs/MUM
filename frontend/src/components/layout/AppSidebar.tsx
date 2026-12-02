@@ -20,11 +20,9 @@ import { useLocation } from "@tanstack/react-router"
 import { NavMain } from "@/components/layout/NavMain"
 import { NavServers } from "@/components/layout/NavServers"
 import { NavSettings } from "@/components/layout/NavSettings"
-import { NavUser } from "@/components/layout/NavUser"
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -42,7 +40,7 @@ import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, isOwner, hasAdminAccess, user: currentUser } = useAuth()
+  const { isAdministrator, isOwner, hasAdminAccess } = useAuth()
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
   const { syncStatus } = useSyncStatus({ enabled: hasAdminAccess })
@@ -235,12 +233,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       )
     : []
 
-  const user = {
-    name: currentUser?.display_name || currentUser?.username || 'User',
-    email: currentUser?.email || 'No email',
-    avatar: '', // Avatar not available in User type - will use fallback
-  }
-
   return (
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
@@ -266,9 +258,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
       </SidebarContent>
-      <SidebarFooter>
-        <NavUser user={user} />
-      </SidebarFooter>
     </Sidebar>
   )
 }

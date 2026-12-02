@@ -6,6 +6,7 @@ import { AppSidebar } from './AppSidebar';
 import { ModeToggle } from './ModeToggle';
 import { NotificationDropdown } from './NotificationDropdown';
 import { ActivityDropdown } from './ActivityDropdown';
+import { NavUser } from './NavUser';
 import { useAuth } from '../../contexts/AuthContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
@@ -28,7 +29,7 @@ export const EnhancedAppLayout = ({
   children,
   showSidebar = true,
 }: EnhancedAppLayoutProps) => {
-  const { session, hasAdminAccess } = useAuth();
+  const { session, hasAdminAccess, user } = useAuth();
   const location = useLocation();
   const isMobile = useIsMobile();
   const [showMobileHeader, setShowMobileHeader] = useState(true);
@@ -122,7 +123,7 @@ export const EnhancedAppLayout = ({
           <div className="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
-            <Breadcrumb>
+            <Breadcrumb className="min-w-0 flex-1 overflow-hidden">
               <BreadcrumbList>
                 <BreadcrumbItem className="hidden md:block">
                   <BreadcrumbLink asChild>
@@ -163,10 +164,10 @@ export const EnhancedAppLayout = ({
                 })}
               </BreadcrumbList>
             </Breadcrumb>
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               {hasAdminAccess && <ActivityDropdown />}
               {hasAdminAccess && <NotificationDropdown />}
-              <ModeToggle />
+              <NavUser user={{ name: user?.display_name || user?.username || 'User', avatar: '' }} />
             </div>
           </div>
         </header>

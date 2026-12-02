@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {loadFrontend} from './frontendLoader.mjs';
+
+test('header account menu offers account actions and administrator settings', async t => {
+  const Original = globalThis.MessageChannel, channels = [];
+  globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
+  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.accountMenuAdmin; });
+  const m = await loadFrontend(`
+import React from 'react'; import {renderToString} from 'react-dom/server';
+import {NavUser} from './src/components/layout/NavUser';
+export const render=()=>renderToString(React.createElement(NavUser,{user:{name:'Alex',username:'alex123',email:'alex@example.test',avatar:''}}));`, {mock:{
+    filter:s => s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/ThemeContext$|components\/ui\/dropdown-menu$|components\/ui\/sidebar$/.test(s),
+    module:s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>()=>{};' : /AuthContext$/.test(s) ? 'export const useAuth=()=>({hasAdminAccess:globalThis.accountMenuAdmin});' : /ThemeContext$/.test(s) ? "export const useTheme=()=>({theme:'dark',setTheme(){}});" : /sidebar$/.test(s) ? `import React from 'react'; export const useSidebar=()=>({isMobile:false}); export const SidebarMenu=({children})=>React.createElement('div',null,children), SidebarMenuItem=SidebarMenu, SidebarMenuButton=({children,...p})=>React.createElement('button',p,children);` : `import React from 'react';
+export const DropdownMenu=({children})=>React.createElement('div',null,children);
+export const DropdownMenuTrigger=({children})=>children;
+export const DropdownMenuContent=({children})=>React.createElement('div',null,children);
+export const DropdownMenuGroup=DropdownMenu,DropdownMenuLabel=DropdownMenu,DropdownMenuItem=DropdownMenu,DropdownMenuSeparator=()=>null;`,
+  }});
+  globalThis.accountMenuAdmin = true;
+  const admin = m.render();
+  assert.match(admin, /aria-label="Account menu"/);
+  assert.doesNotMatch(admin, /alex123/);
+  assert.match(admin, /Appearance/);
+  assert.match(admin, /Dark/);
+  assert.match(admin, /My Account/);
+  assert.match(admin, /App Settings/);
+  assert.match(admin, /Log out/);
+  globalThis.accountMenuAdmin = false;
+  assert.doesNotMatch(m.render(), /App Settings/);
+});

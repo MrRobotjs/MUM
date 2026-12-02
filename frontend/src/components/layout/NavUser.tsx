@@ -1,13 +1,16 @@
 import { useAuth } from '../../contexts/AuthContext';
+import { useTheme } from '../../contexts/ThemeContext';
 import { LOGIN_PATH, ACCOUNT_PATH } from '../../router/routePaths';
 "use client"
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
-  faEllipsisVertical,
   faRightFromBracket,
   faUserCircle,
   faGear,
+  faMoon,
+  faSun,
+  faDesktop,
 } from "@fortawesome/free-solid-svg-icons"
 
 import {
@@ -24,12 +27,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@/components/ui/sidebar"
+import { Button } from "@/components/ui/button"
 import { requestJson } from "@/util/apiClient"
 import { clearAccessToken } from "@/util/tokenStore"
 import { useNavigate } from "@tanstack/react-router"
@@ -39,13 +37,13 @@ export function NavUser({
 }: {
   user: {
     name: string
-    email: string
     avatar: string
   }
 }) {
-  const { isMobile } = useSidebar()
   const navigate = useNavigate()
   const { hasAdminAccess } = useAuth()
+  const { theme, setTheme } = useTheme()
+  const themeLabel = theme === 'dark' ? 'Dark' : theme === 'light' ? 'Light' : 'System'
 
   const handleLogout = async () => {
     try {
@@ -69,45 +67,40 @@ export function NavUser({
   }
 
   return (
-    <SidebarMenu>
-      <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton
-              size="lg"
-              className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Account menu"
+              title="Account menu"
+              className="rounded-full data-[state=open]:bg-accent"
             >
-              <Avatar className="h-8 w-8 rounded-lg">
+              <Avatar className="size-8 rounded-full">
                 <AvatarImage src={user.avatar} alt={user.name} />
-                <AvatarFallback className="rounded-lg">
+                <AvatarFallback className="rounded-full bg-primary/20 text-primary">
                   {getInitials(user.name || 'U')}
                 </AvatarFallback>
               </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-semibold">{user.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{user.email}</span>
-              </div>
-              <FontAwesomeIcon icon={faEllipsisVertical} className="ml-auto size-4" />
-            </SidebarMenuButton>
+            </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
-            side={isMobile ? "bottom" : "right"}
+            className="w-64 max-w-[calc(100vw-1rem)] rounded-lg"
+            side="bottom"
             align="end"
             sideOffset={6}
             collisionPadding={8}
           >
             <DropdownMenuLabel className="p-0 font-normal">
-              <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                <Avatar className="h-8 w-8 rounded-lg">
+              <div className="flex flex-col items-center gap-2 rounded-md bg-muted/50 px-4 py-5 text-center text-sm">
+                <Avatar className="size-20 rounded-full">
                   <AvatarImage src={user.avatar} alt={user.name} />
-                  <AvatarFallback className="rounded-lg">
+                  <AvatarFallback className="rounded-full bg-primary/20 text-2xl text-primary">
                     {getInitials(user.name || 'U')}
                   </AvatarFallback>
                 </Avatar>
-                <div className="grid flex-1 text-left text-sm leading-tight">
+                <div className="grid w-full gap-1 leading-tight">
                   <span className="truncate font-semibold">{user.name}</span>
-                  <span className="truncate text-xs text-muted-foreground">{user.email}</span>
                 </div>
               </div>
             </DropdownMenuLabel>
@@ -133,6 +126,13 @@ export function NavUser({
                 App Settings
               </DropdownMenuItem>
               )}
+              <DropdownMenuItem onSelect={(event) => {
+                event.preventDefault()
+                setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')
+              }}>
+                <FontAwesomeIcon icon={theme === 'dark' ? faMoon : theme === 'light' ? faSun : faDesktop} className="h-4 w-4" />
+                Appearance <span className="ml-auto text-xs text-muted-foreground">{themeLabel}</span>
+              </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleLogout}>
@@ -141,7 +141,5 @@ export function NavUser({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </SidebarMenuItem>
-    </SidebarMenu>
   )
 }

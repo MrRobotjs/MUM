@@ -106,12 +106,14 @@ export function canFinishEditReview(receipts:EditReceipt[],missingIds:string[]=[
 // Extending or clearing applies only to users with an expiration date; the
 // others keep unlimited access. The dialog reads the dates of every selected
 // user (the selection can span pages) to say so before anything is applied.
-export type EditExpiryOverview = {total:number;dated:number};
+export type EditExpiryOverview = {total:number;dated:number;dates?: (string|null)[]};
 
 export async function readEditExpiry(ids:string[]):Promise<EditExpiryOverview>{
  const response=await requestJson<{data:{users:{uuid:string;access_expires_at:string|null}[]}}>('/api/users/edit/expiry',{method:'POST',body:JSON.stringify({user_uuids:ids})});
  const users=response.data.users;
- return {total:users.length,dated:users.filter(user=>user.access_expires_at!==null).length};
+ const expected=new Set(ids);
+ if(!Array.isArray(users)||users.length!==expected.size||users.some(user=>!user||!expected.delete(user.uuid)||!(user.access_expires_at===null||typeof user.access_expires_at==='string'))||expected.size)throw Error('Invalid expiration data.');
+ return {total:users.length,dated:users.filter(user=>user.access_expires_at!==null).length,dates:users.map(user=>user.access_expires_at)};
 }
 
 // Shown before Apply when only some selected users have an expiration date.

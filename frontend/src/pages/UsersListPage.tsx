@@ -863,6 +863,7 @@ export const UsersListPage = () => {
         isOpen={showEditModal}
         onClose={() => { setShowEditModal(false); setSingleEditUserId(null); }}
         selectedUserIds={editUserIds}
+        userNames={Object.fromEntries(users.map(user => [user.uuid, user.display_name || user.username || user.uuid]))}
         onComplete={() => {
           mutate();
         }}

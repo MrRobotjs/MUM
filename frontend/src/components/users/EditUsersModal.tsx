@@ -17,7 +17,9 @@ import { type Library } from '../../hooks/useLibraries';
 import { useProviderFeatures } from '../../hooks/useProviderFeatures';
 import { useServerOptions } from '../../hooks/useServerOptions';
 import { requestJson } from '../../util/apiClient';
-import { EditOperationsClient, runEditOperation, editOutcomeMessage, editLibraryExternalIds, readEditExpiry, editExpiryNote, editExpiryOutcome, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
+import { EditOperationsClient, runEditOperation, editOutcomeMessage, editLibraryExternalIds, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
+import { savedEditIds, saveEditIds, readEditReceipts, canFinishEditReview } from '../../lib/editOperations';
+import { runReviewedEdits, type ReviewedEdit, type ReviewedEditResult } from '../../lib/reviewedEdits';
 import { useAlerts } from '../../contexts/AlertContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
@@ -51,6 +53,7 @@ interface EditUsersModalProps {
   selectedUserIds: Set<string>;
   onComplete?: () => void;
   initialAction?: string;
+  userNames?: Readonly<Record<string, string>>;
 }
 
 interface LibraryChecks {
@@ -100,7 +103,7 @@ interface LibraryServerSelection {
   error?: string | null;
 }
 
-export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, initialAction = '' }: EditUsersModalProps) => {
+export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
   const [action, setAction] = useState<string>(initialAction);
   const desktop = useMediaQuery('(min-width: 1024px)');
   const { user } = useAuth();
@@ -111,6 +114,53 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const busy = useRef(false);
   const selectionKey = [...selectedUserIds].sort().join(',');
   const [submitting, setSubmitting] = useState(false);
+  const [dirty, setDirty] = useState<string[]>([]);
+  const dirtyRef = useRef<string[]>([]);
+  const [review, setReview] = useState<ReviewedEdit[] | null>(null);
+  const [results, setResults] = useState<ReviewedEditResult[] | null>(null);
+  const [draftEpoch, setDraftEpoch] = useState(0);
+  const selectionAtOpen = useRef(selectionKey);
+  const authAtOpen = useRef(auth.generation);
+  const [selectionChanged, setSelectionChanged] = useState(false);
+  const [recovery, setRecovery] = useState<{ receipts: EditReceipt[]; missing: string[]; errors: string[] } | null>(null);
+  const [recovering, setRecovering] = useState(false);
+  const recoverySequence = useRef(0);
+  const libraryBaseline = useRef<Record<string, LibraryServerSelection>>({});
+  const linkBaseline = useRef({mode: 'link', target: '', ids: [] as string[]});
+  const change = (name: string, enabled: boolean) => {
+    dirtyRef.current = enabled ? [...new Set([...dirtyRef.current, name])] : dirtyRef.current.filter(item => item !== name);
+    setDirty(dirtyRef.current);
+  };
+  const updateLinkDirty = (mode: string, target: string, ids: Set<string>) => {
+    change('manage_local_link', JSON.stringify({mode, target, ids: [...ids].sort()}) !== JSON.stringify(linkBaseline.current));
+  };
+  const refreshRecovery = async () => {
+    const sequence = ++recoverySequence.current;
+    const generation = getAuthSnapshot().generation;
+    const ids = savedEditIds(actor);
+    if (!ids.length) { setRecovery(null); setRecovering(false); return; }
+    setRecovering(true);
+    try {
+      const next = await readEditReceipts(client.current, ids);
+      if (sequence === recoverySequence.current && generation === getAuthSnapshot().generation) setRecovery(next);
+    } finally {
+      if (sequence === recoverySequence.current) setRecovering(false);
+    }
+  };
+  const checkProviderResult = async (receipt: EditReceipt) => {
+    setRecovering(true);
+    try {
+      await client.current.reconcile(receipt);
+      await refreshRecovery();
+    } catch (err) {
+      error(err instanceof Error ? err.message : 'Could not check the operation.');
+      setRecovering(false);
+    }
+  };
+  useEffect(() => {
+    if (isOpen && actor) void refreshRecovery();
+    return () => { recoverySequence.current++; };
+  }, [isOpen, actor, auth.generation]);
   useEffect(() => {
     if (isOpen) setAction(initialAction);
   }, [isOpen, selectionKey, initialAction]);
@@ -132,12 +182,13 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const [expiryOverviewFailed, setExpiryOverviewFailed] = useState(false);
   const noneDated = expiryOverview !== null && expiryOverview.dated === 0;
   const expiryNote = editExpiryNote(expiryOverview);
+  const expirationChanged = (date: Date | undefined) => Boolean(date) && (!expiryOverview?.dates || expiryOverview.dates.some(value => !value || new Date(value).getTime() !== date!.getTime()));
 
   // 4K transcoding state
-  const [allow4kTranscode, setAllow4kTranscode] = useState<'allow' | 'block'>('block');
+  const [allow4kTranscode, setAllow4kTranscode] = useState<'unchanged' | 'allow' | 'block'>('unchanged');
 
   // Purge protection state
-  const [purgeProtection, setPurgeProtection] = useState<'protect' | 'unprotect'>('protect');
+  const [purgeProtection, setPurgeProtection] = useState<'unchanged' | 'protect' | 'unprotect'>('unchanged');
 
   // Local link state
   const [targetLocalUserUuid, setTargetLocalUserUuid] = useState<string>('');
@@ -179,20 +230,28 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const { data: providerFeatures } = useProviderFeatures();
 
   useEffect(() => {
-    // Reset state when action changes
-    if (action === 'modify_libraries') {
+    if (isOpen) {
+      if ((selectionAtOpen.current !== selectionKey || authAtOpen.current !== auth.generation) && dirtyRef.current.length) {
+        setSelectionChanged(true);
+        return;
+      }
+      selectionAtOpen.current = selectionKey;
+      authAtOpen.current = auth.generation;
+      setSelectionChanged(false);
+      dirtyRef.current = [];
+      setDirty([]);
+      setReview(null);
+      setResults(null);
+      libraryBaseline.current = {};
+      linkBaseline.current = {mode: 'link', target: '', ids: []};
       setLibrarySelectionsByServer({});
       setLibrarySelectionsError(null);
       setUnsupportedLibraryServiceUsers([]);
-    } else if (action === 'manage_expiration') {
       setExpirationMode('set');
       setExpirationDate(undefined);
       setExtendDays(30);
-    } else if (action === 'manage_4k_transcode') {
-      setAllow4kTranscode('block');
-    } else if (action === 'manage_purge_protection') {
-      setPurgeProtection('protect');
-    } else if (action === 'manage_local_link') {
+      setAllow4kTranscode('unchanged');
+      setPurgeProtection('unchanged');
       setTargetLocalUserUuid('');
       setLocalLinkMode('link');
       setSelectedServiceUserUuids(new Set());
@@ -205,7 +264,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       setLinkContextError(null);
       setServiceOptionsError(null);
     }
-  }, [action]);
+  }, [isOpen, selectionKey, draftEpoch, auth.generation]);
 
   const libraryScopedSupportByService = useMemo(() => {
     const metadata = providerFeatures ?? {};
@@ -235,7 +294,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   };
 
   useEffect(() => {
-    if (!isOpen || action !== 'modify_libraries') return;
+    if (!isOpen || action !== 'modify_libraries' || dirtyRef.current.includes('modify_libraries')) return;
     if (!Object.values(libraryScopedSupportByService).some(Boolean)) {
       setLibrarySelectionsError('Library access editing is unavailable in the current runtime.');
       setLoadingLibrarySelections(false);
@@ -402,9 +461,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           })
         );
 
-        if (cancelled) return;
+        if (cancelled || dirtyRef.current.includes('modify_libraries')) return;
 
-        setLibrarySelectionsByServer(Object.fromEntries(entries));
+        libraryBaseline.current = Object.fromEntries(entries);
+        setLibrarySelectionsByServer(libraryBaseline.current);
       } catch (err) {
         if (!cancelled) {
           setLibrarySelectionsByServer({});
@@ -425,7 +485,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     return () => {
       cancelled = true;
     };
-  }, [action, isOpen, selectedUserIds, servers, libraryScopedSupportByService, auth.accessToken]);
+  }, [action, isOpen, selectedUserIds, servers, libraryScopedSupportByService, auth.accessToken, draftEpoch]);
 
   useEffect(() => {
     if (!isOpen || action !== 'manage_local_link' || localLinkMode !== 'link') return;
@@ -494,7 +554,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   }, [isOpen, action, localLinkMode, auth.accessToken]);
 
   useEffect(() => {
-    if (!isOpen || action !== 'manage_local_link' || localLinkMode !== 'link') return;
+    if (!isOpen || action !== 'manage_local_link' || localLinkMode !== 'link' || dirtyRef.current.includes('manage_local_link')) return;
 
     let cancelled = false;
 
@@ -556,11 +616,12 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           }
         });
 
+        if (cancelled || dirtyRef.current.includes('manage_local_link')) return;
         setSelectionLocalUsers(locals);
         setSelectionServiceUsers(services);
-        setSelectedServiceUserUuids(
-          new Set(services.filter((service) => service.selectable).map((service) => service.uuid))
-        );
+        const initialIds = services.filter((service) => service.selectable).map((service) => service.uuid);
+        linkBaseline.current = {mode: 'link', target: locals.length === 1 ? locals[0].uuid : '', ids: [...initialIds].sort()};
+        setSelectedServiceUserUuids(new Set(initialIds));
         setMultipleLocalUsersSelected(locals.length > 1);
 
         if (locals.length === 1) {
@@ -585,7 +646,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     return () => {
       cancelled = true;
     };
-  }, [isOpen, action, localLinkMode, selectedUserIds, auth.accessToken]);
+  }, [isOpen, action, localLinkMode, selectedUserIds, auth.accessToken, draftEpoch]);
 
   useEffect(() => {
     if (!isOpen || action !== 'manage_local_link' || localLinkMode !== 'link') return;
@@ -756,11 +817,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   );
 
   const handleToggleServerLibrary = (serverId: string, libraryId: string) => {
-    setLibrarySelectionsByServer((prev) => {
-      const selection = prev[serverId];
-      if (!selection) return prev;
-      return {
-        ...prev,
+      const selection = librarySelectionsByServer[serverId];
+      if (!selection) return;
+      const next = {
+        ...librarySelectionsByServer,
         [serverId]: {
           ...selection,
           libraryChecks: {
@@ -769,108 +829,40 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           },
         },
       };
-    });
+      change('modify_libraries', JSON.stringify(next) !== JSON.stringify(libraryBaseline.current));
+      setLibrarySelectionsByServer(next);
   };
 
   const handleToggleServerGrantAll = (serverId: string, enabled: boolean) => {
-    setLibrarySelectionsByServer((prev) => {
-      const selection = prev[serverId];
-      if (!selection) return prev;
-      return {
-        ...prev,
+      const selection = librarySelectionsByServer[serverId];
+      if (!selection) return;
+      const next = {
+        ...librarySelectionsByServer,
         [serverId]: {
           ...selection,
           grantAllLibraries: enabled,
         },
       };
-    });
+      change('modify_libraries', JSON.stringify(next) !== JSON.stringify(libraryBaseline.current));
+      setLibrarySelectionsByServer(next);
   };
 
-  // Apply Changes works like the Flask dialog: one click, a toast with the
-  // outcome, then the dialog closes. Each change is prepared and run on the
-  // server, which checks authority again and never repeats a remote change.
-  const handleSubmit = async () => {
-    if (!action || busy.current) return;
+  const handleDelete = async () => {
+    if (busy.current || recovering || recovery) return;
     const ids = [...selectedUserIds];
-    const plural = (count: number) => `${count} user${count !== 1 ? 's' : ''}`;
-    const requests: { ids: string[]; intent: EditIntent }[] = [];
-    let successMessage = '';
-    if (action === 'modify_libraries') {
-      if (librarySelectionsError || loadingLibrarySelections) { error('Library details are not loaded yet.'); return; }
-      for (const group of Object.values(librarySelectionsByServer)) {
-        if (group.error) { error(group.error); return; }
-        if (!group.users.length) continue;
-        let libraryIds: string[] = [];
-        try {
-          libraryIds = group.grantAllLibraries ? [] : editLibraryExternalIds(group.libraries, group.libraryChecks);
-        } catch (err) {
-          error(err instanceof Error ? err.message : 'Library details are not loaded yet.');
-          return;
-        }
-        requests.push({ ids: group.users.map(u => u.uuid), intent: { action: 'update_libraries', has_all_libraries: group.grantAllLibraries, library_ids: libraryIds } });
-      }
-      if (!requests.length) { error('No service users selected for library updates.'); return; }
-      const count = new Set(requests.flatMap(r => r.ids)).size;
-      const skippedSuffix = unsupportedLibraryServiceUsers.length > 0 ? ` (${plural(unsupportedLibraryServiceUsers.length)} skipped: ${unsupportedLibraryServiceSummary})` : '';
-      successMessage = `Updated library access for ${count} service user${count !== 1 ? 's' : ''} across ${requests.length} server${requests.length !== 1 ? 's' : ''}${skippedSuffix}`;
-    } else if (action === 'manage_expiration') {
-      if (expirationMode === 'extend') {
-        if (!Number.isInteger(extendDays) || extendDays < 1 || extendDays > 36500) { error('Enter 1 to 36500 days.'); return; }
-        requests.push({ ids, intent: { action: 'extend_access', days: extendDays } });
-        successMessage = `Extended access by ${extendDays} days`;
-      } else if (expirationMode === 'set') {
-        if (!expirationDate) { error('Please select an expiration date'); return; }
-        requests.push({ ids, intent: { action: 'set_expiration', expires_at: expirationDate.toISOString().replace(/\.\d{3}Z$/, 'Z') } });
-        successMessage = `Set expiration date for ${plural(ids.length)}`;
-      } else {
-        requests.push({ ids, intent: { action: 'clear_expiration' } });
-        successMessage = 'Cleared expiration date';
-      }
-    } else if (action === 'manage_4k_transcode') {
-      const allow = allow4kTranscode === 'allow';
-      requests.push({ ids, intent: { action: 'set_4k_transcode', allow_4k_transcode: allow } });
-      successMessage = `${allow ? 'Allowed' : 'Blocked'} 4K transcoding for ${plural(ids.length)}`;
-    } else if (action === 'manage_purge_protection') {
-      const protect = purgeProtection === 'protect';
-      requests.push({ ids, intent: { action: 'set_purge_protection', purge_protected: protect } });
-      successMessage = `${protect ? 'Protected' : 'Removed purge protection from'} ${plural(ids.length)}`;
-    } else if (action === 'manage_local_link') {
-      if (linkContextError || localUsersError || serviceOptionsError) { error('Account details could not be loaded. Close and try again.'); return; }
-      if (localLinkMode === 'unlink') {
-        requests.push({ ids, intent: { action: 'unlink_local' } });
-        successMessage = `Unlinked ${plural(ids.length)} from local account`;
-      } else {
-        if (multipleLocalUsersSelected) { error('Multiple local users are selected. Please select exactly one local user in the main list and try again.'); return; }
-        if (!targetLocalUserUuid) { error('Please select a local user'); return; }
-        const serviceIds = [...selectedServiceUserUuids];
-        if (!serviceIds.length) { error('Please select at least one service user to link'); return; }
-        requests.push({ ids: serviceIds, intent: { action: 'link_local', target_local_user_uuid: targetLocalUserUuid } });
-        successMessage = `Linked ${plural(serviceIds.length)} to local account`;
-      }
-    } else if (action === 'delete') {
-      if (!confirm(`Are you sure you want to permanently delete ${plural(ids.length)}? This action cannot be undone.`)) return;
-      requests.push({ ids, intent: { action: 'delete_users' } });
-      successMessage = `Deleted ${plural(ids.length)}`;
-    } else {
-      error('Unknown action');
-      return;
-    }
-
+    const plural = `${ids.length} user${ids.length === 1 ? '' : 's'}`;
+    if (!confirm(`Are you sure you want to permanently delete ${plural}? This action cannot be undone.`)) return;
     busy.current = true;
     setSubmitting(true);
     try {
-      const receipts: EditReceipt[] = [];
-      for (const request of requests) {
-        receipts.push(await runEditOperation(client.current, request.ids, request.intent));
-      }
-      const problem = editOutcomeMessage(receipts);
+      const receipt = await runEditOperation(client.current, ids, {action: 'delete_users'});
+      const problem = editOutcomeMessage([receipt]);
       if (problem) error(problem);
-      else if (action === 'manage_expiration' && expirationMode !== 'set') success(editExpiryOutcome(successMessage, receipts));
-      else success(successMessage);
+      else success(`Deleted ${plural}`);
       onComplete?.();
       onClose();
     } catch (err) {
-      error(`Failed to ${action.replace(/_/g, ' ')}: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      error(`Failed to delete users: ${err instanceof Error ? err.message : 'Unknown error'}`);
       onComplete?.();
     } finally {
       busy.current = false;
@@ -1013,7 +1005,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               <Label htmlFor="expiration-mode">Expiration Action</Label>
               <Select
                 value={expirationMode}
-                onValueChange={(value: 'set' | 'extend' | 'clear') => setExpirationMode(value)}
+                onValueChange={(value: 'set' | 'extend' | 'clear') => { setExpirationMode(value); change('manage_expiration', value !== 'set' || expirationChanged(expirationDate)); }}
               >
                 <SelectTrigger id="expiration-mode" className="h-11">
                   <SelectValue />
@@ -1070,7 +1062,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                     <Calendar
                       mode="single"
                       selected={expirationDate}
-                      onSelect={setExpirationDate}
+                      onSelect={(date) => { setExpirationDate(date); change('manage_expiration', expirationChanged(date)); }}
                       disabled={(date) => date < new Date()}
                       autoFocus
                     />
@@ -1130,12 +1122,13 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               </div>
               <Select
                 value={allow4kTranscode}
-                onValueChange={(value: 'allow' | 'block') => setAllow4kTranscode(value)}
+                onValueChange={(value: 'unchanged' | 'allow' | 'block') => { setAllow4kTranscode(value); change('manage_4k_transcode', value !== 'unchanged'); }}
               >
                 <SelectTrigger id="transcode-4k-mode" className="h-11">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="unchanged">No change</SelectItem>
                   <SelectItem value="block">
                     <FontAwesomeIcon icon={faBan} className="mr-2" />
                     Block 4K transcoding
@@ -1163,12 +1156,13 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               </div>
               <Select
                 value={purgeProtection}
-                onValueChange={(value: 'protect' | 'unprotect') => setPurgeProtection(value)}
+                onValueChange={(value: 'unchanged' | 'protect' | 'unprotect') => { setPurgeProtection(value); change('manage_purge_protection', value !== 'unchanged'); }}
               >
                 <SelectTrigger id="purge-protection-mode" className="h-11">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="unchanged">No change</SelectItem>
                   <SelectItem value="protect">
                     <FontAwesomeIcon icon={faShieldHalved} className="mr-2" />
                     Protect from purges
@@ -1190,7 +1184,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               <Label htmlFor="local-link-mode">Link Action</Label>
               <Select
                 value={localLinkMode}
-                onValueChange={(value: 'link' | 'unlink') => setLocalLinkMode(value)}
+                onValueChange={(value: 'link' | 'unlink') => { setLocalLinkMode(value); updateLinkDirty(value, targetLocalUserUuid, selectedServiceUserUuids); }}
               >
                 <SelectTrigger id="local-link-mode" className="h-11">
                   <SelectValue />
@@ -1211,6 +1205,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                   ? 'Links every selected service user to one local account.'
                   : 'Removes the selected service users’ local-account links. No users are deleted.'}
               </p>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={dirty.includes('manage_local_link')} onCheckedChange={checked => change('manage_local_link', checked === true)} />
+                Include this account link change
+              </label>
             </div>
 
             {localLinkMode === 'link' ? (
@@ -1269,6 +1267,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                               checked={selected}
                               disabled={otherLocalDisabled}
                               onCheckedChange={(isChecked) => {
+                                updateLinkDirty(localLinkMode, isChecked === true ? localUser.uuid : selected ? '' : targetLocalUserUuid, selectedServiceUserUuids);
                                 if (isChecked === true) {
                                   setTargetLocalUserUuid(localUser.uuid);
                                 } else if (selected) {
@@ -1337,15 +1336,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                               checked={checked}
                               disabled={!serviceUser.selectable}
                               onCheckedChange={(isChecked) => {
-                                setSelectedServiceUserUuids((prev) => {
-                                  const next = new Set(prev);
+                                const next = new Set(selectedServiceUserUuids);
                                   if (isChecked === true) {
                                     next.add(serviceUser.uuid);
                                   } else {
                                     next.delete(serviceUser.uuid);
                                   }
-                                  return next;
-                                });
+                                updateLinkDirty(localLinkMode, targetLocalUserUuid, next);
+                                setSelectedServiceUserUuids(next);
                               }}
                             />
                             <UserAvatar
@@ -1430,9 +1428,87 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   };
 
   const handleOpenChange = (open: boolean) => {
-    if (!open) {
+    if (!open && !submitting && (!dirty.length || confirm('Discard unsaved changes?'))) {
       onClose();
     }
+  };
+
+  const prepareReview = () => {
+    if (recovering || recovery) { error('Review previous operation results before starting another change.'); return; }
+    if (selectionChanged) { error('The selection or session changed. Reset the drafts and review the selected users again.'); return; }
+    const ids = [...selectedUserIds];
+    const requests: ReviewedEdit[] = [];
+    try {
+      if (dirty.includes('modify_libraries')) {
+        if (loadingLibrarySelections || librarySelectionsError) throw Error('Library details are not ready.');
+        for (const group of Object.values(librarySelectionsByServer)) {
+          if (group.error) throw Error(group.error);
+          if (group.users.length) requests.push({label: `Library access · ${group.serverNickname}`, ids: group.users.map(user => user.uuid), intent: {action: 'update_libraries', has_all_libraries: group.grantAllLibraries, library_ids: group.grantAllLibraries ? [] : editLibraryExternalIds(group.libraries, group.libraryChecks)}});
+        }
+        if (!requests.length) throw Error('No service users are available for library changes.');
+      }
+      if (dirty.includes('manage_expiration')) {
+        if (expirationMode === 'set' && !expirationDate) throw Error('Select an expiration date.');
+        if (expirationMode === 'extend' && (!Number.isInteger(extendDays) || extendDays < 1 || extendDays > 36500)) throw Error('Enter 1 to 36500 days.');
+        const intent: EditIntent = expirationMode === 'set' ? {action: 'set_expiration', expires_at: expirationDate!.toISOString().replace(/\.\d{3}Z$/, 'Z')} : expirationMode === 'extend' ? {action: 'extend_access', days: extendDays} : {action: 'clear_expiration'};
+        requests.push({label: 'Expiration', ids, intent});
+      }
+      if (dirty.includes('manage_4k_transcode')) requests.push({label: '4K transcoding', ids, intent: {action: 'set_4k_transcode', allow_4k_transcode: allow4kTranscode === 'allow'}});
+      if (dirty.includes('manage_purge_protection')) requests.push({label: 'Purge protection', ids, intent: {action: 'set_purge_protection', purge_protected: purgeProtection === 'protect'}});
+      if (dirty.includes('manage_local_link')) {
+        if (localLinkMode === 'unlink') requests.push({label: 'Unlink accounts', ids, intent: {action: 'unlink_local'}});
+        else {
+          if (linkContextError || localUsersError || serviceOptionsError || loadingLinkContext || loadingLocalUsers || loadingServiceOptions) throw Error('Account details are not ready.');
+          if (multipleLocalUsersSelected || !targetLocalUserUuid || !selectedServiceUserUuids.size) throw Error('Select one local account and at least one service user.');
+          requests.push({label: 'Link accounts', ids: [...selectedServiceUserUuids], intent: {action: 'link_local', target_local_user_uuid: targetLocalUserUuid}});
+        }
+      }
+      if (!requests.length) throw Error('Choose at least one change.');
+      if (requests.length > 32) throw Error('Review up to 32 operations at a time.');
+      setReview(requests);
+    } catch (err) { error(err instanceof Error ? err.message : 'Could not review changes.'); }
+  };
+
+  const applyReviewed = async () => {
+    if (!review || busy.current || results) return;
+    busy.current = true;
+    setSubmitting(true);
+    try {
+      const next = await runReviewedEdits(client.current, review, receipt => {
+        saveEditIds(actor, [...new Set([...savedEditIds(actor), receipt.id])]);
+        if (!savedEditIds(actor).includes(receipt.id)) throw Error('Operation status cannot be saved. No change was sent.');
+      });
+      setResults(next);
+      const completed = new Set(next.filter(item => item.status === 'completed').map(item => item.receipt?.id));
+      saveEditIds(actor, savedEditIds(actor).filter(id => !completed.has(id)));
+      onComplete?.();
+    } finally { busy.current = false; setSubmitting(false); }
+  };
+
+  const describeIntent = (request: ReviewedEdit) => {
+    const intent = request.intent;
+    switch (intent.action) {
+      case 'update_libraries': {
+        if (intent.has_all_libraries) return 'Grant access to all libraries.';
+        const names = Object.values(librarySelectionsByServer).filter(group => group.users.some(user => request.ids.includes(user.uuid))).flatMap(group => group.libraries)
+          .filter(library => (intent.library_ids ?? []).includes(String(library.external_id ?? ''))).map(library => library.name);
+        return names.length ? `Grant access to: ${names.join(', ')}.` : 'Remove access to all libraries.';
+      }
+      case 'set_expiration': return `Set expiration to ${expirationDate?.toLocaleDateString() ?? intent.expires_at}.`;
+      case 'extend_access': return `Extend expiration by ${intent.days} days for users with an expiration.`;
+      case 'clear_expiration': return 'Clear existing expiration dates.';
+      case 'set_4k_transcode': return `${intent.allow_4k_transcode ? 'Allow' : 'Block'} 4K transcoding.`;
+      case 'set_purge_protection': return intent.purge_protected ? 'Protect from inactivity purges.' : 'Remove purge protection.';
+      case 'link_local': return `Link to ${localUsers.find(user => user.uuid === intent.target_local_user_uuid)?.displayName || 'the selected local account'}.`;
+      case 'unlink_local': return 'Unlink selected service accounts.';
+      default: return request.label;
+    }
+  };
+  const accountLabel = (uuid: string) => {
+    const service = Object.values(librarySelectionsByServer).flatMap(group => group.users).find(user => user.uuid === uuid)
+      ?? selectionServiceUsers.find(user => user.uuid === uuid)
+      ?? selectionLocalUsers.find(user => user.uuid === uuid);
+    return service?.displayName || userNames[uuid] || uuid;
   };
 
   // The dropdown and the desktop sidebar list the same actions; Delete is
@@ -1475,7 +1551,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               {danger && <div className="my-2 border-t border-border" />}
               <button
                 type="button"
-                disabled={submitting}
+                disabled={submitting || (danger && dirty.length > 0) || Boolean(results)}
                 aria-current={selected ? 'true' : undefined}
                 onClick={() => setAction(item.value)}
                 className={`flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 ${
@@ -1487,8 +1563,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 <FontAwesomeIcon icon={item.icon} className="mt-0.5 w-4 shrink-0" />
                 <span className="min-w-0">
                   <span className="block">{item.label}</span>
-                  <span className="block text-xs font-normal text-muted-foreground">{item.hint}</span>
                 </span>
+                {dirty.includes(item.value) && <span className="ml-auto mt-1 size-2 shrink-0 rounded-full bg-primary" aria-label={`${item.label} has unsaved changes`} />}
               </button>
             </div>
           );
@@ -1518,7 +1594,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           </SelectTrigger>
           <SelectContent>
             {actions.map(item => (
-              <SelectItem key={item.value} value={item.value}>
+              <SelectItem key={item.value} value={item.value} disabled={item.value === 'delete' && dirty.length > 0}>
                 <FontAwesomeIcon icon={item.icon} className="mr-2" />
                 {item.label}
               </SelectItem>
@@ -1530,48 +1606,52 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     </div>
   );
 
-  const isLinkActionInvalid =
-    action === 'manage_local_link' &&
-    localLinkMode === 'link' &&
-    (multipleLocalUsersSelected || !targetLocalUserUuid || selectedServiceUserUuids.size === 0);
-  const isLibraryActionInvalid =
-    action === 'modify_libraries' &&
-    !loadingLibrarySelections &&
-    libraryServerSelections.length === 0;
-
-  const footer = [
-    <Button key="cancel" onClick={onClose} variant="outline" disabled={submitting}>
-      Cancel
-    </Button>,
-    <Button
-      key="submit"
-      onClick={handleSubmit}
-      disabled={!action || submitting || isLinkActionInvalid || isLibraryActionInvalid}
-      variant={action === 'delete' ? 'destructive' : 'default'}
-    >
-      {submitting ? (
-        <>
-          <Spinner className="mr-2 size-3" />
-          Processing...
-        </>
-      ) : (
-        <>
-          <FontAwesomeIcon icon={action === 'delete' ? faTrash : faCheck} className="mr-2" />
-          {action === 'manage_expiration'
-            ? expirationMode === 'set'
-              ? 'Set Expiration'
-              : expirationMode === 'extend'
-                ? 'Extend Access'
-              : 'Clear Expiration'
-            : action === 'manage_local_link'
-              ? localLinkMode === 'link'
-                ? 'Link Users'
-                : 'Unlink Users'
-            : 'Apply Changes'}
-        </>
-      )}
-    </Button>,
+  const footer = recovery ? [
+    <Button key="refresh" variant="outline" disabled={recovering} onClick={() => void refreshRecovery()}>Refresh status</Button>,
+    <Button key="acknowledge" disabled={!canFinishEditReview(recovery.receipts, recovery.missing, recovering)} onClick={() => { saveEditIds(actor, []); setRecovery(null); }}>Acknowledge results</Button>,
+  ] : results ? [
+    savedEditIds(actor).length > 0 && <Button key="refresh" variant="outline" onClick={() => void refreshRecovery()}>Refresh status</Button>,
+    <Button key="close" onClick={() => { dirtyRef.current = []; setDirty([]); onClose(); }}>Close</Button>,
+  ] : review ? [
+    <Button key="back" variant="outline" disabled={submitting} onClick={() => setReview(null)}>Back</Button>,
+    <Button key="apply" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Applying…' : 'Apply changes'}</Button>,
+  ] : action === 'delete' ? [
+    <Button key="cancel" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>Cancel</Button>,
+    <Button key="submit" variant="destructive" onClick={handleDelete} disabled={submitting || recovering || Boolean(recovery)}>Delete users</Button>,
+  ] : [
+    dirty.length > 0 && <span key="message" className="mr-auto self-center text-sm">You have unsaved changes</span>,
+    dirty.length > 0 && <Button key="reset" variant="ghost" disabled={submitting} onClick={() => { dirtyRef.current = []; setDirty([]); setDraftEpoch(value => value + 1); }}>Reset all</Button>,
+    <Button key="cancel" variant="outline" disabled={submitting} onClick={() => handleOpenChange(false)}>Cancel</Button>,
+    dirty.length > 0 && <Button key="review" disabled={submitting || selectionChanged || recovering} onClick={prepareReview}>Review changes</Button>,
   ];
+
+  const reviewBody = review && <div className="space-y-4 overflow-y-auto">
+    <h3 className="text-lg font-semibold">{results ? 'Results' : 'Review changes'}</h3>
+    {dirty.includes('modify_libraries') && unsupportedLibraryServiceUsers.length > 0 && <p className="text-sm text-muted-foreground">Library access is unavailable for {unsupportedLibraryServiceUsers.map(user => user.displayName).join(', ')}; those accounts will be skipped for this action.</p>}
+    {review.map((request, index) => {
+      const result = results?.[index];
+      return <div key={index} className="space-y-2 rounded-lg border bg-card p-4 text-sm">
+        <div className="font-semibold">{request.label} · {request.ids.length} user{request.ids.length === 1 ? '' : 's'}</div>
+        <div className="break-all text-muted-foreground">{request.ids.map(accountLabel).join(', ')}</div>
+        <div className="text-muted-foreground">{describeIntent(request)}</div>
+        {result && <div role="status"><div>{result.status.replace('_', ' ')}{result.receipt ? ` · Reference ${result.receipt.id}` : ''}</div>
+          {result.message && <div>{result.message}</div>}
+          {result.receipt?.results.map(row => <div key={row.uuid} className="break-all text-xs">{accountLabel(row.uuid)}: {row.outcome}{row.reason ? ` (${row.reason.replace(/_/g, ' ')})` : ''}</div>)}
+        </div>}
+      </div>;
+    })}
+  </div>;
+  const recoveryBody = recovery && <div className="space-y-4 overflow-y-auto">
+    <h3 className="text-lg font-semibold">Previous operation results</h3>
+    <p className="text-sm text-muted-foreground">Review these results before starting another change. Refresh status for operations still running or awaiting review.</p>
+    {recovery.errors.map(message => <p key={message} role="alert" className="break-all text-sm text-destructive">{message}</p>)}
+    {recovery.receipts.map(receipt => <div key={receipt.id} className="space-y-1 rounded-lg border bg-card p-4 text-sm">
+      <div className="font-semibold">{receipt.action.replace(/_/g, ' ')} · {receipt.state.replace(/_/g, ' ')}</div>
+      <div className="break-all text-xs text-muted-foreground">Reference {receipt.id}</div>
+      {receipt.results.map(row => <div key={row.uuid} className="break-all text-xs">{accountLabel(row.uuid)}: {row.outcome}{row.reason ? ` (${row.reason.replace(/_/g, ' ')})` : ''}</div>)}
+      {receipt.state === 'needs_review' && receipt.summary.unknown > 0 && <Button variant="outline" size="sm" disabled={recovering} onClick={() => void checkProviderResult(receipt)}>Check provider result</Button>}
+    </div>)}
+  </div>;
 
   return (
     <ResponsiveDialog
@@ -1591,7 +1671,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
-      {desktop ? sidebarBody : dropdownBody}
+      {selectionChanged && <p role="alert" className="text-sm text-destructive">The selection changed or the session changed. Reset drafts before applying changes.</p>}
+      {recoveryBody ?? reviewBody ?? (desktop ? sidebarBody : dropdownBody)}
     </ResponsiveDialog>
   );
 };

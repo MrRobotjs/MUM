@@ -68,6 +68,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
     catch { return 'cards'; }
   });
   const [editUser, setEditUser] = useState<string | null>(null);
+  const editUserIds = useMemo(() => new Set(editUser ? [editUser] : []), [editUser]);
   const activity = useActivityCurrent('all', undefined, undefined, view === 'cards' && isAdministrator);
   const [search, setSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'user', desc: false }]);
@@ -271,7 +272,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
           </>
           : <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{search ? 'No users match this search.' : 'No service users found for this server.'}</div>}
       </CardContent>
-      {editUser && <EditUsersModal isOpen onClose={() => setEditUser(null)} selectedUserIds={[editUser]} onComplete={() => void mutate()} />}
+      {editUser && <EditUsersModal isOpen onClose={() => setEditUser(null)} selectedUserIds={editUserIds} userNames={Object.fromEntries((data?.items ?? []).map(account => [account.uuid, account.username]))} onComplete={() => void mutate()} />}
     </Card>
   );
 }

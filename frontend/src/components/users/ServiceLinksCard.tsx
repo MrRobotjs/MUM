@@ -24,8 +24,9 @@ const message = (err: unknown) => {
   return err instanceof Error ? err.message : 'Unexpected error';
 };
 
-// ServiceLinksList shows the caller's linked server accounts. An account is
-// offered for unlinking only while another way to sign in would remain.
+// ServiceLinksList shows the caller's linked server accounts. Accounts on
+// their servers, active or disabled, are managed by the server's
+// administrators; only one gone from its server could be unlinked here.
 export const ServiceLinksList = ({ links, busy, onUnlink }: { links: ServiceLink[]; busy: boolean; onUnlink: (link: ServiceLink) => void }) => (
   links.length === 0 ? (
     <p className="text-sm text-muted-foreground">No media server accounts are linked to your MUM account.</p>
@@ -43,7 +44,7 @@ export const ServiceLinksList = ({ links, busy, onUnlink }: { links: ServiceLink
           {link.canUnlink ? (
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onUnlink(link)}>Unlink</Button>
           ) : (
-            <span className="text-xs text-muted-foreground">Only way to sign in</span>
+            <span className="text-xs text-muted-foreground">Managed by your server's admins</span>
           )}
         </li>
       ))}
@@ -117,7 +118,7 @@ export const ServiceLinksCard = () => {
       <SettingHeader title="Media servers" icon={<SettingIcon className="bg-muted text-muted-foreground"><FontAwesomeIcon icon={faServer} /></SettingIcon>}
         info={<>
           <p>Any of these logins signs you in to this MUM account. Linking or unlinking does not change your access on the media server.</p>
-          <p>An account marked "Only way to sign in" can be unlinked once you link another account or set a MUM password.</p>
+          <p>Your server's admins manage these links. You can link more of your own accounts here; ask an admin to unlink one.</p>
           {state && !state.serviceSignIn && <p>Linking your own accounts is available when your administrator allows signing in with media server logins.</p>}
         </>}
         action={canLink && <Button type="button" variant="outline" size="sm" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>{open ? 'Cancel' : 'Link account'}</Button>} />

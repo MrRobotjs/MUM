@@ -77,6 +77,11 @@ func plexAuthorizationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errPlexRateLimit):
 		w.Header().Set("Retry-After", "2")
 		fail(w, 429, "PLEX_AUTHORIZATION_LIMIT", "Wait before starting or polling Plex authorization")
+	case errors.Is(err, errPlexNotMember):
+		fail(w, 403, "PLEX_NOT_A_MEMBER", "This Plex account doesn't have access to any of this MUM's Plex servers. Accept the server's Plex invitation first, or sign in to Plex with the account that has access.")
+	case errors.Is(err, errPlexMembershipUnknown):
+		w.Header().Set("Retry-After", "30")
+		fail(w, 503, "PLEX_MEMBERSHIP_UNKNOWN", "MUM couldn't check this Plex account's access with Plex. Try again in a moment.")
 	case errors.Is(err, ErrForbidden), errors.Is(err, ErrConflict):
 		domainError(w, err)
 	default:
@@ -373,6 +378,18 @@ func (a *App) confirmPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 		plexAuthorizationError(w, errPlexAuthentication)
 		return
 	}
+	// A new link needs the Plex account on one of MUM's enabled Plex servers,
+	// confirmed before the link is saved and checked again when it is.
+	ctx, done, ok := a.startReviewOperation(w, r)
+	if !ok {
+		return
+	}
+	defer done()
+	members, err := a.plexMembership(ctx, row.AccountID)
+	if err != nil {
+		plexAuthorizationError(w, err)
+		return
+	}
 	connectionID := newUUID()
 	encoded, err := a.store.sealPlexCredential(r.Context(), plexConnectionPurpose(connectionID, owner.UUID, row.AccountID), secret)
 	if err != nil {
@@ -385,6 +402,11 @@ func (a *App) confirmPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := plexProviderEnabled(r.Context(), tx); err != nil {
 			return err
+		}
+		if current, err := plexMembersCurrent(r.Context(), tx, members); err != nil {
+			return err
+		} else if len(current) == 0 {
+			return errPlexMembershipUnknown
 		}
 		var exists bool
 		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM plex_connections WHERE status='active' AND (owner_uuid=? OR account_id=?)) OR EXISTS(SELECT 1 FROM plex_invitation_credentials WHERE status='active' AND account_id=?)", owner.UUID, row.AccountID, row.AccountID).Scan(&exists); err != nil {
@@ -419,7 +441,14 @@ func (a *App) confirmPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 		plexAuthorizationError(w, err)
 		return
 	}
-	respond(w, 201, map[string]any{"id": connectionID, "account_id": row.AccountID, "username": row.Username, "status": "active", "on_server": onServer})
+	out := map[string]any{"id": connectionID, "account_id": row.AccountID, "username": row.Username, "status": "active", "on_server": onServer, "disconnect_blocked": nil}
+	switch err := selfPlexDisconnectAllowed(r.Context(), a.store.reader, owner, connectionID); {
+	case errors.Is(err, errLinkManagedByAdmins):
+		out["disconnect_blocked"] = "managed"
+	case errors.Is(err, errLastSignInMethod):
+		out["disconnect_blocked"] = "last_sign_in"
+	}
+	respond(w, 201, out)
 }
 
 // claimPlexShares links the caller's unowned accounts on Plex servers to
@@ -554,7 +583,18 @@ func (a *App) getPlexConnection(w http.ResponseWriter, r *http.Request) {
 		plexAuthorizationError(w, err)
 		return
 	}
-	out := map[string]any{"id": id, "account_id": account, "username": username, "verified_at": verified, "status": "active", "on_server": onServer}
+	out := map[string]any{"id": id, "account_id": account, "username": username, "verified_at": verified, "status": "active", "on_server": onServer, "disconnect_blocked": nil}
+	// Why the account page offers no Disconnect: managed by administrators,
+	// or the last way to sign in.
+	switch err := selfPlexDisconnectAllowed(r.Context(), a.store.reader, owner, id); {
+	case errors.Is(err, errLinkManagedByAdmins):
+		out["disconnect_blocked"] = "managed"
+	case errors.Is(err, errLastSignInMethod):
+		out["disconnect_blocked"] = "last_sign_in"
+	case err != nil:
+		plexAuthorizationError(w, err)
+		return
+	}
 	// The picture is the one user sync keeps for the Plex server account with
 	// the same plex.tv ID (account_avatars.go); none when there is no such
 	// account.
@@ -590,6 +630,9 @@ func (a *App) revokePlexConnection(w http.ResponseWriter, r *http.Request) {
 		if err := plexSessionOwner(r.Context(), tx, bearer(r), owner.UUID); err != nil {
 			return err
 		}
+		if err := selfPlexDisconnectAllowed(r.Context(), tx, owner, id); err != nil {
+			return err
+		}
 		result, err := tx.ExecContext(r.Context(), "UPDATE plex_connections SET status='revoked',secret=NULL,revoked_at=? WHERE id=? AND owner_uuid=? AND status='active'", utcTimestamp(time.Now()), id, owner.UUID)
 		if err != nil {
 			return err
@@ -603,6 +646,10 @@ func (a *App) revokePlexConnection(w http.ResponseWriter, r *http.Request) {
 		}
 		return auditAction(r.Context(), tx, owner.UUID, "plex.connection.revoke")
 	})
+	if errors.Is(err, errLinkManagedByAdmins) || errors.Is(err, errLastSignInMethod) {
+		accountLinkError(w, err)
+		return
+	}
 	if err != nil {
 		plexAuthorizationError(w, err)
 		return

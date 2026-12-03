@@ -59,7 +59,7 @@ test('expiration actions follow the selected users\' dates',async t=>{environmen
 test('desktop lists the actions in a sidebar beside the chosen action',async t=>{environment(t);globalThis.editDesktop=true;t.after(()=>{delete globalThis.editDesktop;});globalThis.fetch=async()=>Response.json({data:{}});const m=await load();m.setAccessToken('session');
  const h=harness(m.EditUsersModal,{isOpen:true,initialAction:'',selectedUserIds:new Set(['u']),onClose(){}});t.after(()=>h.cleanup());let tree=await h.flush();
  const nav=nodes(tree).find(n=>n.props?.['aria-label']==='Edit actions');assert.ok(nav,'sidebar');
- const buttons=nodes(nav).filter(n=>n.type==='button');assert.equal(buttons.length,6);assert.ok(nodes(tree).some(n=>typeof n==='string'&&n.startsWith('Choose an action on the left')));
+ const buttons=nodes(nav).filter(n=>n.type==='button');assert.equal(buttons.length,7);assert.ok(nodes(tree).some(n=>typeof n==='string'&&n.startsWith('Choose an action on the left')));
  buttons.find(b=>nodes(b).includes('Purge protection')).props.onClick();tree=await h.flush();
  const current=nodes(tree).filter(n=>n.type==='button'&&n.props?.['aria-current']==='true');assert.equal(current.length,1);assert.ok(nodes(current[0]).includes('Purge protection'));
  assert.ok(nodes(tree).some(n=>n.type==='h4'&&nodes(n).includes('Purge protection')),'settings panel heading');assert.ok(!nodes(tree).some(n=>n.props?.id==='action'),'no dropdown on a desktop');
@@ -112,4 +112,16 @@ test('library drafts survive navigation and clearing the change removes the indi
 
 test('setting expiration to the existing date is not a pending change',async t=>{environment(t);globalThis.editDesktop=true;globalThis.editAlerts=[];t.after(()=>{delete globalThis.editDesktop;});const m=await load();m.setAccessToken('session');globalThis.fetch=async()=>Response.json({data:{users:[{uuid:'u',access_expires_at:'2030-01-01T00:00:00Z'}]}});
  const h=harness(m.EditUsersModal,{isOpen:true,initialAction:'manage_expiration',selectedUserIds:new Set(['u']),onClose(){}});t.after(()=>h.cleanup());let tree=await h.flush();nodes(tree).find(n=>n.type==='Calendar').props.onSelect(new Date('2030-01-01T00:00:00Z'));tree=await h.flush();assert.ok(!nodes(tree).some(n=>n.key==='review'));nodes(tree).find(n=>n.type==='Calendar').props.onSelect(new Date('2030-01-02T00:00:00Z'));tree=await h.flush();assert.ok(nodes(tree).some(n=>n.key==='review'));
+});
+
+test('server access reviews as Disable access or Re-enable access',async t=>{environment(t);globalThis.editDesktop=true;t.after(()=>{delete globalThis.editDesktop;});globalThis.fetch=async()=>Response.json({data:{}});globalThis.editAlerts=[];const m=await load();m.setAccessToken('session');
+ for(const [choice,label] of [['disable','Disable access'],['enable','Re-enable access']]){
+  const h=harness(m.EditUsersModal,{isOpen:true,initialAction:'manage_server_access',selectedUserIds:new Set(['u']),onClose(){}});let tree=await h.flush();
+  assert.ok(nodes(tree).some(n=>n.type==='h4'&&nodes(n).includes('Server access')),'settings panel heading');
+  nodes(tree).find(n=>n.type==='Select'&&n.props?.value==='unchanged').props.onValueChange(choice);tree=await h.flush();
+  assert.ok(nodes(tree).some(n=>n.props?.['aria-label']==='Server access has unsaved changes'));
+  nodes(tree).find(n=>n.key==='review').props.onClick();tree=await h.flush();
+  const text=nodes(tree).filter(n=>typeof n==='string').join(' ');assert.match(text,new RegExp(label));
+  h.cleanup();
+ }
 });

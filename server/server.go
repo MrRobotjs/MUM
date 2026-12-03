@@ -343,6 +343,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/users/{user}/overseerr", a.profileOverseerr)
 	handle("GET /api/users/{user}/debug", a.userDebug)
 	handle("POST /api/servers/{server}/overseerr/requests/{request}/{action}", a.overseerrRequestAction)
+	handle("GET /api/users/{user}/plex-connection", a.adminPlexConnection)
+	handle("POST /api/users/{user}/plex-connection/disconnect", a.adminDisconnectPlex)
 	handle("GET /api/users/{user}/user-roles", a.humanUserRoles)
 	handle("PUT /api/users/{user}/user-roles", a.humanUserRoles)
 	handle("POST /api/user-role-catalog", a.createUserRole)

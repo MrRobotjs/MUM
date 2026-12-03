@@ -169,6 +169,12 @@ type CredentialsError struct{ Code, Message string }
 
 func (e *CredentialsError) Error() string { return e.Message }
 
+// AccessRefusal says why an account's access cannot be taken away safely,
+// with a stable lower-case reason MUM shows as the account's result.
+type AccessRefusal struct{ Reason string }
+
+func (e *AccessRefusal) Error() string { return "access cannot be disabled: " + e.Reason }
+
 // ValidID reports whether a remote ID is safe to record and to place in a URL
 // path: 1–255 ASCII letters, digits, '-' or '_'.
 func ValidID(id string) bool {

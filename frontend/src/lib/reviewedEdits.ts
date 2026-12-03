@@ -10,8 +10,10 @@ type EditClient = {
 };
 
 // Each operation is dispatched once. Stop when a result needs attention so
-// later actions cannot compound a partial or uncertain change.
-export async function runReviewedEdits(client: EditClient, requests: ReviewedEdit[], onPrepared: (receipt: EditReceipt) => void, deadlineMs = 120000): Promise<ReviewedEditResult[]> {
+// later actions cannot compound a partial or uncertain change. A prepared
+// operation with warnings is sent only once confirm accepts them; declining
+// sends nothing.
+export async function runReviewedEdits(client: EditClient, requests: ReviewedEdit[], onPrepared: (receipt: EditReceipt) => void, deadlineMs = 120000, confirm?: (receipt: EditReceipt) => boolean | Promise<boolean>): Promise<ReviewedEditResult[]> {
   const results: ReviewedEditResult[] = requests.map(request => ({ request, status: 'not_started' }));
   for (const [index, request] of requests.entries()) {
     let receipt: EditReceipt | undefined;
@@ -20,6 +22,10 @@ export async function runReviewedEdits(client: EditClient, requests: ReviewedEdi
       receipt = await client.prepare(request.ids, request.intent);
       onPrepared(receipt);
       if (receipt.state === 'prepared' && receipt.summary.pending > 0) {
+        if (receipt.warnings.length && confirm && !(await confirm(receipt))) {
+          results[index] = { request, status: 'failed', receipt, message: 'Cancelled. Nothing was changed.' };
+          break;
+        }
         dispatched = true;
         receipt = await client.execute(receipt);
       }

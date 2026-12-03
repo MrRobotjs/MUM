@@ -24,6 +24,9 @@ type rommProvisionFixture struct {
 	lastPassword                                string
 	hidden                                      []romm.Hidden
 	age                                         *int
+	// platforms are the server's platform IDs (default 7).
+	platforms   []int64
+	hideWrites int
 }
 
 func newRomMProvisionFixture(t *testing.T, mode string) *rommProvisionFixture {
@@ -56,7 +59,37 @@ func newRomMProvisionFixture(t *testing.T, mode string) *rommProvisionFixture {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /proxy/api/platforms":
-			json.NewEncoder(w).Encode([]any{map[string]any{"id": 7, "name": "NES"}})
+			if f.platforms == nil {
+				json.NewEncoder(w).Encode([]any{map[string]any{"id": 7, "name": "NES"}})
+				return
+			}
+			rows := []any{}
+			for _, id := range f.platforms {
+				rows = append(rows, map[string]any{"id": id, "name": "Platform"})
+			}
+			json.NewEncoder(w).Encode(rows)
+		case "POST /proxy/api/permissions/hidden", "DELETE /proxy/api/permissions/hidden":
+			var body struct {
+				Entity string `json:"entity"`
+				ID     int64  `json:"entity_id"`
+				User   int64  `json:"user_id"`
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Entity != "platforms" || body.User != 2 {
+				t.Error("unexpected hidden-platform write")
+			}
+			f.hideWrites++
+			kept := []romm.Hidden{}
+			for _, h := range f.hidden {
+				if h.Entity != "platforms" || *h.ID != body.ID {
+					kept = append(kept, h)
+				}
+			}
+			if r.Method == "POST" {
+				id := body.ID
+				kept = append(kept, romm.Hidden{Entity: "platforms", ID: &id})
+			}
+			f.hidden = kept
+			w.WriteHeader(204)
 		case "GET /proxy/api/users":
 			if f.mode == "null-users" {
 				json.NewEncoder(w).Encode(nil)

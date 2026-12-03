@@ -1,3 +1,4 @@
+import { accessState, type AccessState } from './profileMetadata';
 import { requestJson } from '../util/apiClient';
 import { isPlayPoster } from './playPosters';
 import { avatarLink } from './accountAvatar';
@@ -28,6 +29,8 @@ export type ServerAccountLink = Readonly<{ library_id: number; media_id: number;
 export type ServerAccountPlay = Readonly<{ title: string; parent_title: string | null; media_type: string; source: string; poster_url: string | null; link: ServerAccountLink | null }>;
 export type ServerAccount = Readonly<{
   uuid: string; username: string; duplicate_username: boolean; email: string | null; is_active: boolean; access_expires_at: string | null;
+  /** Set when MUM disabled the account's access. */
+  access_state: AccessState | null;
   plays: number; watch_seconds: number | null; last_streamed_at: string | null; last_played: ServerAccountPlay | null;
   last_ip: string | null; last_platform: string | null; last_player: string | null;
   linked_profile: Readonly<{ uuid: string; name: string; display_name: string }> | null; libraries: readonly string[]; has_all_libraries: boolean; library_policy_known: boolean; avatar_url: string | null;
@@ -79,6 +82,7 @@ function account(value: unknown, seen: Set<string>): ServerAccount {
   seen.add(v.uuid);
   return Object.freeze({
     uuid: v.uuid, username: v.username as string, duplicate_username: v.duplicate_username, email: v.email as string | null, is_active: v.is_active, access_expires_at: v.access_expires_at as string | null,
+    access_state: accessState(v.access_state),
     plays: v.plays, watch_seconds: v.watch_seconds as number | null, last_streamed_at: v.last_streamed_at as string | null, last_played: serverPlay(v.last_played),
     last_ip: v.last_ip as string | null, last_platform: v.last_platform as string | null, last_player: v.last_player as string | null,
     linked_profile: linked ? Object.freeze({ uuid: linked.uuid as string, name: linked.name as string, display_name: linked.display_name as string }) : null,

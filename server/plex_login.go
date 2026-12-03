@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -62,6 +63,11 @@ func plexLoginError(w http.ResponseWriter, err error) {
 		fail(w, 409, "PLEX_SIGN_IN_DISABLED", "Plex sign-in is turned off")
 	case errors.Is(err, errServiceAccountClaimed), errors.Is(err, errServiceAdminPassword):
 		serviceLoginError(w, err)
+	case errors.Is(err, errPlexMembershipUnknown):
+		w.Header().Set("Retry-After", "30")
+		fail(w, 503, "PLEX_MEMBERSHIP_UNKNOWN", "MUM couldn't check this Plex account's access with Plex. Try again in a moment.")
+	case errors.Is(err, errPlexLinkRemovedByAdmin):
+		fail(w, 403, "PLEX_LINK_REMOVED", "An administrator removed Sign in with Plex from this account. Sign in another way, or ask them to link Plex again.")
 	case errors.Is(err, errPlexLoginUnlinked):
 		fail(w, 403, "PLEX_ACCOUNT_NOT_LINKED", "This Plex account is not linked to a MUM account. Sign in with your password, then link Plex on your account page under Credentials.")
 	case errors.Is(err, ErrForbidden):
@@ -267,6 +273,21 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{"id": id, "status": "pending", "expires_at": p.Expires})
 		return
 	}
+	// A first sign-in through synced shares no MUM account owns creates an
+	// account, so those shares need the account's access confirmed, as linking
+	// does. Asking Plex happens here, before the transaction.
+	var members []plexMemberServer
+	missing := errPlexLoginUnlinked
+	if needs, err := plexSignInNeedsMembership(ctx, a.store.reader, result.Account.ID); err != nil {
+		release()
+		plexLoginError(w, err)
+		return
+	} else if needs {
+		var err error
+		if members, err = a.plexMembership(ctx, result.Account.ID); err != nil && !errors.Is(err, errPlexNotMember) {
+			missing = err
+		}
+	}
 	// Plex verified the account: the attempt is consumed either way, and its
 	// device secret is discarded.
 	var owner string
@@ -287,7 +308,20 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 			if !serviceSignInOffered(ctx, tx) {
 				refused = errPlexLoginUnlinked
 			} else {
-				owner, service, refused = resolvePlexShares(ctx, tx, result.Account.ID)
+				var confirmed map[int64]bool
+				if confirmed, err = plexMembersCurrent(ctx, tx, members); err != nil {
+					return err
+				}
+				owner, service, refused = resolvePlexShares(ctx, tx, result.Account.ID, confirmed, missing)
+				if refused == nil {
+					// An administrator's disconnect stands until the account links
+					// Plex again itself.
+					if removed, err := plexLinkRemovedByAdmin(ctx, tx, owner, result.Account.ID); err != nil {
+						return err
+					} else if removed {
+						refused = errPlexLinkRemovedByAdmin
+					}
+				}
 			}
 			origin = sessionOrigin{Kind: "service", Service: service}
 		}
@@ -332,6 +366,13 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 			if err := serviceSignInPermitted(ctx, tx, principal); err != nil {
 				return err
 			}
+			// Signing in through one's own share links Plex, so losing the share
+			// later does not take away Plex sign-in.
+			if connection, err := autoLinkPlex(ctx, tx, owner, result.Account.ID, result.Account.Username); err != nil {
+				return err
+			} else if connection != "" {
+				origin = sessionOrigin{Kind: "plex_connection", PlexConnection: connection}
+			}
 		}
 		tokens, err = insertSession(ctx, tx, owner, origin, p.Remember)
 		return err
@@ -353,10 +394,12 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 
 // resolvePlexShares finds the active synced shares of a verified Plex account
 // on enabled Plex servers (never the server owner record) and returns the MUM
-// account they belong to, creating one on first sign-in. Shares owned by
-// different MUM accounts are refused; unowned shares join the account, since
-// the verified Plex account proves them all.
-func resolvePlexShares(ctx context.Context, tx *sql.Tx, account string) (user, service string, err error) {
+// account they belong to. Shares owned by different MUM accounts are refused;
+// unowned shares join the account, since the verified Plex account proves
+// them all. With no owned share, an account is created only from a share on
+// a server in confirmed, the servers that confirmed the account's access;
+// otherwise the sign-in is refused with missing.
+func resolvePlexShares(ctx context.Context, tx *sql.Tx, account string, confirmed map[int64]bool, missing error) (user, service string, err error) {
 	if account == "" || account == plexOwnerAccountID {
 		return "", "", errPlexLoginUnlinked
 	}
@@ -397,7 +440,11 @@ func resolvePlexShares(ctx context.Context, tx *sql.Tx, account string) (user, s
 		user, service = s.owner, s.service
 	}
 	if user == "" {
-		if user, service, err = resolveServiceAccount(ctx, tx, shares[0].server, account, true); err != nil {
+		first := slices.IndexFunc(shares, func(s share) bool { return confirmed[s.server] })
+		if first < 0 {
+			return "", "", missing
+		}
+		if user, service, err = resolveServiceAccount(ctx, tx, shares[first].server, account, true); err != nil {
 			return "", "", err
 		}
 	}

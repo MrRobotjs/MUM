@@ -2,7 +2,7 @@ import { UsernameChangeCard } from '../components/users/UsernameChangeCard';
 import { AccountSessionsCard } from '../components/users/AccountSessionsCard';
 import { CardActions } from '../components/common/CardActions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useSearch } from '@tanstack/react-router';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -11,7 +11,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApiError, requestJson } from '@/util/apiClient';
 import { useAuth } from '../contexts/AuthContext';
 import { AccountEmailCard } from '../components/users/AccountEmailCard';
@@ -214,12 +213,10 @@ const AccountPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
   const { formatTimestamp: formatIsoDate } = useAccountDisplay();
   const { success, error: showError } = useAlerts();
-  const navigate = useNavigate();
 
   // Use TanStack Router search for tab state
   const search = useSearch({ strict: false }) as { tab?: TabType };
   const activeTab: TabType = search.tab ?? 'overview';
-  const tabsRef = useRef<HTMLDivElement>(null);
 
   const [loading, setLoading] = useState(true);
   const [account, setAccount] = useState<AccountResponse['data'] | null>(null);
@@ -251,23 +248,10 @@ const AccountPage = () => {
     return () => {accountLoad.current++;};
   }, [refreshAccount]);
 
-  useEffect(() => {
-    const list = tabsRef.current;
-    const selected = list?.querySelector<HTMLElement>('[data-state="active"]');
-    if (!list || !selected) return;
-    const left = selected.offsetLeft - list.offsetLeft;
-    if (left < list.scrollLeft) list.scrollLeft = left;
-    else if (left + selected.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = left + selected.offsetWidth - list.clientWidth;
-  }, [activeTab, loading]);
-
   const showInitialCredentialsCard = useMemo(() => {
     if (!account) return false;
     return account.capabilities.can_set_initial_credentials;
   }, [account]);
-
-  const setTab = (tab: TabType) => {
-    void navigate({href:`/account?tab=${encodeURIComponent(tab)}`,replace:true});
-  };
 
   const handleCredentialsSuccess = (response: AccountResponse) => {
     setAccount(response.data);
@@ -321,15 +305,8 @@ const AccountPage = () => {
         </div>
       </header>
 
-      <Tabs value={activeTab} onValueChange={(value) => setTab(value as TabType)} className="gap-8">
-        <TabsList ref={tabsRef} aria-label="Account settings" className="w-full justify-start overflow-x-auto">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="credentials">Credentials</TabsTrigger>
-          <TabsTrigger value="linked-accounts">Linked accounts</TabsTrigger>
-          <TabsTrigger value="preferences">Preferences</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="overview" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+      <div>
+        {activeTab === "overview" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faUser} title="General settings" description="Your profile and contact details" />
           <dl className="account-settings-details">
             <div><dt>Username</dt><dd>{account.user.username || 'Not configured'}</dd></div>
@@ -339,9 +316,9 @@ const AccountPage = () => {
           <div className="account-settings-panels border-t pt-8">
             <AccountEmailCard key={`email-${accountKey}`} onChanged={refreshAccount} />
           </div>
-        </TabsContent>
+        </section>}
 
-        <TabsContent value="credentials" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+        {activeTab === "credentials" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faKey} title="Credentials" description="How you sign in to MUM" />
           <div className="account-settings-panels">
             {showInitialCredentialsCard && <InitialCredentialsForm key={`credentials-${accountKey}`} initialUsername={account.user.username ?? ''} onSuccess={handleCredentialsSuccess} />}
@@ -349,24 +326,24 @@ const AccountPage = () => {
             <UsernameChangeCard key={`username-${accountKey}`} />
             <AccountSessionsCard key={`sessions-${accountKey}`} />
           </div>
-        </TabsContent>
+        </section>}
 
-        <TabsContent value="linked-accounts" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+        {activeTab === "linked-accounts" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faLink} title="Linked accounts" description="Other accounts you can sign in with" />
           <div className="account-settings-panels account-settings-linked">
             <PlexConnectionCard />
             <DiscordLinkCard />
             <ServiceLinksCard />
           </div>
-        </TabsContent>
+        </section>}
 
-        <TabsContent value="preferences" className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+        {activeTab === "preferences" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you" />
           <div className="account-settings-panels">
             <AccountDisplayCard />
           </div>
-        </TabsContent>
-      </Tabs>
+        </section>}
+      </div>
     </div>
   );
 };

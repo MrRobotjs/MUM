@@ -29,6 +29,9 @@ type editTarget struct {
 	Stage           string
 	Impacts         []editTarget
 	ImpactCatalogue string
+	// BeforeAccess is the access a Disable removes (read when it was
+	// prepared) or a Re-enable restores (saved by the Disable).
+	BeforeAccess json.RawMessage `json:",omitempty"`
 }
 
 type editStored struct {
@@ -58,7 +61,7 @@ func validEditInput(op editOperationInput) bool {
 	switch op.Action {
 	case "set_4k_transcode", "set_purge_protection":
 		return op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries && op.TargetLocalUserUUID == ""
-	case "delete_users", "unlink_local", "clear_expiration":
+	case "delete_users", "unlink_local", "clear_expiration", editDisableAccess, editEnableAccess:
 		return op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries && op.TargetLocalUserUUID == ""
 	case "link_local":
 		return validAdminMemberCursor(op.TargetLocalUserUUID) && op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries
@@ -98,7 +101,9 @@ func editServiceTarget(ctx context.Context, tx *sql.Tx, id string) (editTarget, 
 	var owner sql.NullString
 	var active bool
 	var updated, settings, libraries string
-	err := tx.QueryRowContext(ctx, `SELECT a.server_id,coalesce(a.external_user_id,''),coalesce(a.external_username,''),a.is_active,a.updated_at,coalesce(a.allowed_library_ids,'[]'),coalesce(a.service_settings,'{}'),(SELECT user_uuid FROM service_links WHERE service_uuid=a.uuid AND link_kind='owner') FROM service_accounts a WHERE a.uuid=?`, id).Scan(&target.ServerID, &target.RemoteID, &target.Name, &active, &updated, &libraries, &settings, &owner)
+	var suspension string
+	err := tx.QueryRowContext(ctx, `SELECT a.server_id,coalesce(a.external_user_id,''),coalesce(a.external_username,''),a.is_active,a.updated_at,coalesce(a.allowed_library_ids,'[]'),coalesce(a.service_settings,'{}'),(SELECT user_uuid FROM service_links WHERE service_uuid=a.uuid AND link_kind='owner'),
+	 coalesce((SELECT state||':'||revision FROM service_access_suspensions WHERE service_uuid=a.uuid),'') FROM service_accounts a WHERE a.uuid=?`, id).Scan(&target.ServerID, &target.RemoteID, &target.Name, &active, &updated, &libraries, &settings, &owner, &suspension)
 	if err != nil {
 		return target, err
 	}
@@ -107,7 +112,7 @@ func editServiceTarget(ctx context.Context, tx *sql.Tx, id string) (editTarget, 
 		return target, err
 	}
 	target.SourceRevision = source.Revision
-	target.Fingerprint = editDigest([]any{target.ServerID, target.RemoteID, target.Name, active, updated, libraries, settings, owner, providerFingerprint(source), source.ConfigRevision})
+	target.Fingerprint = editDigest([]any{target.ServerID, target.RemoteID, target.Name, active, updated, libraries, settings, owner, providerFingerprint(source), source.ConfigRevision, suspension})
 	return target, nil
 }
 
@@ -295,7 +300,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 			result.Reason = "service_account_required"
 		}
 		if result.Outcome == "pending" {
-			if target.Kind == "service" && (stored.Action == "delete_users" || stored.Action == "update_libraries") {
+			if target.Kind == "service" && (stored.Action == "delete_users" || stored.Action == "update_libraries" || editAccessAction(stored.Action)) {
 				// Full administrators remove and update server accounts like the
 				// owner, except the protected ones below.
 				target, err = editServiceTarget(r.Context(), tx, id)
@@ -324,6 +329,18 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 					result.Outcome = "skipped"
 					result.Reason = "protected_account"
 				}
+				if result.Outcome == "pending" && editAccessAction(stored.Action) {
+					reason, before, e := editAccessTargetState(r.Context(), tx, stored.Action, id)
+					if e != nil {
+						domainError(w, e)
+						return
+					}
+					if reason != "" {
+						result.Outcome = "skipped"
+						result.Reason = reason
+					}
+					target.BeforeAccess = before
+				}
 				if result.Outcome == "pending" && stored.Operation.Purge != nil {
 					reason, e := purgeTargetReason(r.Context(), tx, actor.UUID, id, *stored.Operation.Purge)
 					if e != nil {
@@ -335,7 +352,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 						result.Reason = reason
 					}
 				}
-			} else if target.Kind != "service" && stored.Action == "update_libraries" {
+			} else if target.Kind != "service" && (stored.Action == "update_libraries" || editAccessAction(stored.Action)) {
 				result.Outcome = "skipped"
 				result.Reason = "service_only"
 			} else {
@@ -393,7 +410,18 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(e, errEditPlexDynamicAll) {
 				stored.Results[i].Reason = "plex_dynamic_all_unsupported"
 			}
+			if reason := editAccessRefusal(e); reason != "" {
+				stored.Results[i].Reason = reason
+			}
 			continue
+		}
+		if stored.Action == editDisableAccess {
+			if snapshot.Absent || len(snapshot.Access) == 0 {
+				stored.Results[i].Outcome = "skipped"
+				stored.Results[i].Reason = "no_access"
+				continue
+			}
+			target.BeforeAccess = snapshot.Access
 		}
 		target.RemoteRevision = snapshot.Revision
 		target.Group = snapshot.Group
@@ -412,6 +440,25 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if stored.Action == "delete_users" {
 		stored.Effects = append(stored.Effects, "Retire local MUM accounts and unlink their services. Delete selected service accounts remotely before removing their MUM records and play history. A failed deletion can leave remote access disabled; unknown outcomes require read-only reconciliation before further changes.")
+	}
+	if stored.Action == "unlink_local" {
+		last := 0
+		for i, target := range stored.Targets {
+			if stored.Results[i].Outcome == "pending" && target.Local.LastSignIn {
+				last++
+			}
+		}
+		if last == 1 {
+			stored.Warnings = append(stored.Warnings, "One of these links is the only way its owner signs in to MUM. They will not be able to sign in until they get another way, such as a MUM password.")
+		} else if last > 1 {
+			stored.Warnings = append(stored.Warnings, strconv.Itoa(last)+" of these links are the only way their owners sign in to MUM. They will not be able to sign in until they get another way, such as a MUM password.")
+		}
+	}
+	if stored.Action == editDisableAccess {
+		stored.Effects = append(stored.Effects, "Disable takes each server account's access away and keeps its login, its MUM account, its links and its history. Plex and Tofa remove this server's share; other servers take away every library (Jellyfin and Emby also Live TV and channels; RomM hides every platform). Re-enable gives the same access back.")
+	}
+	if stored.Action == editEnableAccess {
+		stored.Effects = append(stored.Effects, "Re-enable gives back the access each account had when it was disabled, unless it was changed on the server since. Plex shares the server again at once for a friend; anyone else, and Tofa, get a new invitation and stay disabled until they accept it.")
 	}
 	if stored.Action == "set_expiration" || stored.Action == "extend_access" || stored.Action == "clear_expiration" {
 		stored.Effects = append(stored.Effects, "Expiry is MUM policy. Changing a local account's expiry signs out its MUM sessions; it does not delete provider accounts.")
@@ -519,7 +566,7 @@ func (a *App) editPreparedAuthority(ctx context.Context, actor, access string, r
 }
 
 func (a *App) editProviderRequest(ctx context.Context, op editOperationInput, target editTarget) (editProviderRequest, error) {
-	out := editProviderRequest{Action: op.Action, ID: target.RemoteID, Name: target.Name, AllLibraries: op.HasAllLibraries, LibraryIDs: []string{}}
+	out := editProviderRequest{Action: op.Action, ID: target.RemoteID, Name: target.Name, AllLibraries: op.HasAllLibraries, LibraryIDs: []string{}, Access: target.BeforeAccess}
 	if op.Action != "update_libraries" {
 		return out, nil
 	}

@@ -10,6 +10,8 @@ export type AccountLinkSelection = Readonly<{
   profile_revision: string;
   can_link: boolean;
   can_unlink: boolean;
+  /** Unlinking would leave the person no working way to sign in. */
+  last_sign_in: boolean;
 }>;
 
 // A prepared selection is memory-only and tied to the exact authenticated read.
@@ -22,12 +24,13 @@ const revision = (value: unknown): value is string => typeof value === 'string' 
 function parseSelection(value: AccountLinkSelection, actor: string, user: string, service: string): AccountLinkSelection {
   if (!value || value.actor_uuid !== actor || value.user_uuid !== user || value.service_uuid !== service ||
     !revision(value.role_revision) || !revision(value.link_revision) || !revision(value.profile_revision) ||
-    typeof value.can_link !== 'boolean' || typeof value.can_unlink !== 'boolean' || value.can_link && value.can_unlink) {
+    typeof value.can_link !== 'boolean' || typeof value.can_unlink !== 'boolean' || value.can_link && value.can_unlink ||
+    value.last_sign_in !== undefined && typeof value.last_sign_in !== 'boolean') {
     throw Error('Account link selection is unavailable. Refresh.');
   }
   return Object.freeze({actor_uuid: actor, user_uuid: user, service_uuid: service,
     role_revision: value.role_revision, link_revision: value.link_revision, profile_revision: value.profile_revision,
-    can_link: value.can_link, can_unlink: value.can_unlink});
+    can_link: value.can_link, can_unlink: value.can_unlink, last_sign_in: value.last_sign_in === true});
 }
 
 export class AccountLinkWriteError extends Error {
@@ -62,7 +65,9 @@ export async function changeAccountLink(selection: AccountLinkSelection, action:
       method: action === 'link' ? 'PUT' : 'DELETE', signal: abort.signal, retryAuthentication: false,
       body: JSON.stringify({expected_actor_uuid: selection.actor_uuid, expected_user_uuid: selection.user_uuid,
         expected_service_uuid: selection.service_uuid, role_revision: selection.role_revision,
-        link_revision: selection.link_revision, profile_revision: selection.profile_revision}),
+        link_revision: selection.link_revision, profile_revision: selection.profile_revision,
+        // The caller confirmed removing the person's only way to sign in.
+        ...(action === 'unlink' && selection.last_sign_in ? {acknowledge_last_sign_in: true} : {})}),
     });
     if (abort.signal.aborted || token !== getAccessToken()) throw Error('Session changed after dispatch.');
     const result = parseSelection(data, selection.actor_uuid, selection.user_uuid, selection.service_uuid);

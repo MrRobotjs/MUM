@@ -221,12 +221,12 @@ test('the settings explain the administrator choice and warn before locking acco
   assert.doesNotMatch(adminsOnly, /administrator has no MUM password/);
 });
 
-test('linked accounts are offered for unlinking only while another sign-in remains', async () => {
+test('linked accounts on their servers are managed by admins and offer no unlink', async () => {
   const m = await loadFrontend(`export {ServiceLinksList} from './src/components/users/ServiceLinksCard';${renderer}`, { mock: { filter: s => /AccountAvatar|components\/ui|ui\/|contexts|lib\/serviceSignIn|util\/apiClient/.test(s), module: s => /AccountAvatar/.test(s) ? avatarMock : /contexts/.test(s) ? `export const useAlerts=()=>({});` : /serviceSignIn/.test(s) ? `export const getServiceLinks=async()=>({});export const linkServiceAccount=async()=>{};export const unlinkServiceAccount=async()=>{};` : /apiClient/.test(s) ? `export class ApiError extends Error{};` : uiMock } });
   const link = (canUnlink, name) => ({ serviceUuid: name + '-0000-4000-8000-000000000000', serverId: 7, serverName: name, serverType: 'jellyfin', username: 'alice', canUnlink });
   const only = m.render(m.ServiceLinksList({ links: [link(false, 'Living Room')], busy: false, onUnlink() {} }));
   assert.doesNotMatch(only, /<button>Unlink/);
-  assert.match(only, /Only way to sign in/);
+  assert.match(only, /Managed by your server's admins/);
   const two = m.render(m.ServiceLinksList({ links: [link(true, 'Living Room'), link(true, 'Bedroom')], busy: false, onUnlink() {} }));
   assert.equal(two.match(/<button>Unlink<\/button>/g)?.length, 2);
   assert.match(m.render(m.ServiceLinksList({ links: [], busy: false, onUnlink() {} })), /No media server accounts/);

@@ -42,8 +42,9 @@ export function ProfileAccountLinks({user,refreshUser}:{user:UserDetail;refreshU
     setModal(null);
     context.running=true;redraw(x=>x+1);
     try{
-      // Choosing an account in the link dialog, or confirming an unlink, is the confirmation.
-      const result=await context.controller.change(uuid,action,()=>true);
+      // Choosing an account in the link dialog, or confirming an unlink, is the
+      // confirmation; removing someone's only way to sign in is asked again.
+      const result=await context.controller.change(uuid,action,prepared=>!prepared.last_sign_in||confirm('This is the only way this person signs in to MUM. After unlinking they will not be able to sign in until they get another way, such as a MUM password. Unlink anyway?'));
       if(!result||!current())return;
       setModal(null);setNotice({context,text:'Ownership change confirmed.'});
       try{await Promise.all([state.mutate(),refreshUser()]);}

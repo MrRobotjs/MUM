@@ -1,5 +1,5 @@
 import {getAccessToken} from '../store/authStore';
-import {prepareAccountLink,changeAccountLink,AccountLinkWriteError} from './accountLinks';
+import {prepareAccountLink,changeAccountLink,AccountLinkWriteError,type AccountLinkSelection} from './accountLinks';
 import {fetchProfileAccountLinks} from './serviceAccounts';
 
 export class ProfileLinkController {
@@ -9,14 +9,16 @@ export class ProfileLinkController {
   constructor(readonly actor: string, readonly user: string, private visible: () => boolean) {}
   current() { return this.visible() && !!this.token && this.token === getAccessToken(); }
 
-  async change(service: string, action: 'link'|'unlink', confirm: () => boolean) {
+  // confirm sees the prepared selection, so it can warn before removing the
+  // person's only way to sign in (last_sign_in).
+  async change(service: string, action: 'link'|'unlink', confirm: (prepared: AccountLinkSelection) => boolean) {
     if (!this.current() || this.busy || this.uncertain) throw Error('Read current ownership before another change.');
     this.busy = true;
     try {
       const prepared = await prepareAccountLink(this.actor,this.user,service);
       if (!this.current()) throw Error('The selected profile changed.');
       if (!(action === 'link' ? prepared.can_link : prepared.can_unlink)) throw Error('This ownership change is unavailable. Refresh.');
-      if (!confirm()) return null;
+      if (!confirm(prepared)) return null;
       if (!this.current()) throw Error('The selected profile changed.');
       return await changeAccountLink(prepared,action);
     } catch (error) {

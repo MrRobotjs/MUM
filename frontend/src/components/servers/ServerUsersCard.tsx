@@ -222,7 +222,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
             {view === 'cards' ? <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {data.items.map(account => <UserCard key={account.uuid} user={{
                 uuid: account.uuid, username: account.username, external_email: account.email ?? undefined,
-                user_type: 'service', is_active: account.is_active, avatar_url: account.avatar_url,
+                user_type: 'service', is_active: account.is_active, access_state: account.access_state, avatar_url: account.avatar_url,
                 admin_roles: [], user_roles: [...account.user_roles], linked_service_count: 0,
                 server_id: serverId, server_nickname: data.server_name, service_type: serviceType,
                 libraries: [...account.libraries], has_all_libraries: account.has_all_libraries,

@@ -4,7 +4,10 @@ import { ApiError, requestJson } from '../util/apiClient';
 export type PersonalProfile = { uuid: string; username: string; display_name: string; email: string | null; user_type: string; has_password: boolean; force_password_change: boolean; last_login_at: string | null; plex_authorization_enabled: boolean; profile_changes_available: false; password_change_available: boolean; email_change_available: boolean; profile_revision: number; email_verified: false; initial_credentials_available?: boolean };
 // on_server: whether the account is on one of this MUM's Plex servers (null: unknown, for the owner).
 // avatar_url: a signed link to the matching Plex server account's picture, or null.
-export type PlexConnection = { id: string; account_id: string; username: string; status: 'active'; verified_at?: string; on_server: boolean | null; avatar_url: string | null };
+// disconnect_blocked: why Disconnect is not offered: the Plex account is on one
+// of this MUM's Plex servers (managed by its admins), or it is the last way to
+// sign in. Null when Disconnect is offered.
+export type PlexConnection = { id: string; account_id: string; username: string; status: 'active'; verified_at?: string; on_server: boolean | null; avatar_url: string | null; disconnect_blocked: 'managed' | 'last_sign_in' | null };
 export type PlexChallenge = { id: string; status: 'pending' | 'verified'; expires_at: string; revision: number; authorization_url?: string; account?: {id: string; username: string} };
 export type PlexConnectionState = { phase: 'loading' | 'ready' | 'pending' | 'verified' | 'connected' | 'expired' | 'uncertain' | 'error'; busy: boolean; enabled: boolean; connection: PlexConnection | null; challenge: PlexChallenge | null; error: string | null };
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
@@ -26,8 +29,8 @@ export async function fetchPersonalProfile(): Promise<PersonalProfile> {
 function connection(value: unknown): PlexConnection | null {
  if (value === null) return null;
  const c = value as PlexConnection;
- if (!c || !uuid(c.id) || !accountID(c.account_id) || typeof c.username !== 'string' || !c.username || c.status !== 'active' || c.on_server !== null && typeof c.on_server !== 'boolean') throw new Error('Invalid Plex connection');
- return {id:c.id,account_id:c.account_id,username:c.username,status:'active',verified_at:c.verified_at,on_server:c.on_server,avatar_url:avatarLink(c.avatar_url,'service')};
+ if (!c || !uuid(c.id) || !accountID(c.account_id) || typeof c.username !== 'string' || !c.username || c.status !== 'active' || c.on_server !== null && typeof c.on_server !== 'boolean' || ![undefined,null,'managed','last_sign_in'].includes(c.disconnect_blocked as string)) throw new Error('Invalid Plex connection');
+ return {id:c.id,account_id:c.account_id,username:c.username,status:'active',verified_at:c.verified_at,on_server:c.on_server,avatar_url:avatarLink(c.avatar_url,'service'),disconnect_blocked:(c.disconnect_blocked as PlexConnection['disconnect_blocked'])??null};
 }
 function challenge(value: unknown, expected?: string): PlexChallenge {
  const c = value as PlexChallenge;
@@ -43,6 +46,8 @@ function challenge(value: unknown, expected?: string): PlexChallenge {
 
 // Memory-only state, explicit network actions and no mutation replay. Disposal
 // invalidates late results after logout, account changes or navigation.
+/** A link refused because the Plex account's server access is missing or could not be checked. */
+const plexAccessRefusal = (error:unknown): error is ApiError => error instanceof ApiError && ['PLEX_NOT_A_MEMBER','PLEX_MEMBERSHIP_UNKNOWN'].includes((error.payload as {error?:{code?:string}})?.error?.code ?? '');
 export class PlexConnectionController {
  state: PlexConnectionState = {phase:'loading',busy:false,enabled:false,connection:null,challenge:null,error:null};
  private generation = 0;
@@ -109,13 +114,16 @@ export class PlexConnectionController {
    }
   } catch(error) {
    if (!this.valid(run)) return;
+   // Refused before anything was saved: the reason is shown and the approved
+   // Plex sign-in can be confirmed again.
+   if (kind==='confirm' && plexAccessRefusal(error)) {this.publish({error:error.message});return;}
    const known = error instanceof ApiError && error.status>=400 && error.status<500 && error.status!==409;
    if (sent && !known) this.publish({phase:'uncertain',challenge:null,error:'The result is uncertain. Press Try again to check the current connection before starting another action.'});
    else this.publish({error:sent?'The request was rejected. Check approval, your session and provider availability before trying again.':'Could not verify your account or provider availability. Refresh connection status.'});
   } finally {if(this.valid(run))this.publish({busy:false});}
  }
  /**
-  * One click, as in Flask: start, open the Plex page (open), check every 2
+  * One click: start, open the Plex page (open), check every 2
   * seconds until Plex approves, then link the approved account. It stops if
   * the Plex window is closed first (closed), on any refusal, or when disposed.
   */

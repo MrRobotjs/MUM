@@ -289,6 +289,10 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, r.item)
 	}
+	if err := addAccessStates(ctx, tx, items); err != nil {
+		domainError(w, err)
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		domainError(w, err)
 		return

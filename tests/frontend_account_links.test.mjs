@@ -19,3 +19,19 @@ test('guarded account link client',async t=>{
  await t.test('401/403/409 never refresh or replay; newer token is preserved',async()=>{for(const status of [401,403,409]){const a=await setup();let writes=0;globalThis.fetch=async r=>{if(r.method==='GET')return Response.json({data:dto()});writes++;a.setAccessToken('new');return Response.json({error:{message:'rejected'}},{status})};const s=await a.prepareAccountLink(actor,user,service);await assert.rejects(a.changeAccountLink(s,'link'),e=>e.uncertain===false);assert.equal(writes,1);assert.equal(a.getAccessToken(),'new')}});
  await t.test('malformed success and lost session are uncertain outcomes',async()=>{for(const mode of ['stale','target','token']){const a=await setup();globalThis.fetch=async r=>{const d=dto();if(r.method!=='GET'){d.can_link=false;d.can_unlink=true;if(mode!=='stale')d.link_revision='9007199254740994';if(mode==='target')d.user_uuid=actor;if(mode==='token')a.setAccessToken('new')}return Response.json({data:d})};await assert.rejects(a.changeAccountLink(await a.prepareAccountLink(actor,user,service),'link'),e=>e.uncertain===true)}});
 });
+
+test('unlinking the last way to sign in sends the acknowledgement; other changes never do', async t => {
+ const oldFetch=globalThis.fetch,oldWindow=globalThis.window;t.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow});
+ for (const last of [true,false]) {
+  globalThis.window={location:{origin:'http://mum.test'}};const a=await load();a.setAccessToken('session');
+  let body;
+  globalThis.fetch=async r=>{if(r.method==='GET')return Response.json({data:{...dto(),can_link:false,can_unlink:true,last_sign_in:last}});body=await r.json();return Response.json({data:{...dto(),link_revision:'9007199254740994'}});};
+  const selection=await a.prepareAccountLink(actor,user,service);
+  assert.equal(selection.last_sign_in,last);
+  await a.changeAccountLink(selection,'unlink');
+  assert.equal(body.acknowledge_last_sign_in,last?true:undefined);
+ }
+ globalThis.window={location:{origin:'http://mum.test'}};const a=await load();a.setAccessToken('session');
+ globalThis.fetch=async()=>Response.json({data:{...dto(),last_sign_in:'yes'}});
+ await assert.rejects(a.prepareAccountLink(actor,user,service));
+});

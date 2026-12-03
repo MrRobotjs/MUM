@@ -52,6 +52,8 @@ export type UserDetail = {
   allow_downloads: boolean | null;
   allow_4k_transcode: boolean | null;
   is_purge_whitelisted: boolean | null;
+  /** A server account whose access MUM disabled: disabled, re-invited and waiting (reenable_pending), or needing review. */
+  access_state?: AccessState | null;
   is_discord_bot_whitelisted: boolean | null;
   is_home_user: boolean | null;
   shares_back: boolean | null;
@@ -75,6 +77,8 @@ export type UserDetail = {
   capabilities: ProfileCapabilities;
 };
 
+export type AccessState='disabled'|'reenable_pending'|'review';
+export const accessState=(v:unknown):AccessState|null=>v===undefined||v===null?null:v==='disabled'||v==='reenable_pending'||v==='review'?v:(()=>{throw Error('Invalid access state');})();
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const text=(v:unknown,max=1024):v is string=>typeof v==='string'&&v.length<=max&&!/[\u0000-\u001f\u007f]/.test(v);
 const positive=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0;
@@ -116,7 +120,7 @@ export async function fetchProfileMetadata(actor:string,target:string,signal?:Ab
   return {uuid:target,user_type:p.user_type as string,username:p.username||null,display_name:p.display_name||null,email:p.email||null,is_active:p.is_active,created_at:p.created_at,notes:p.notes,
    local_username:service?null:p.username||null,external_username:service?p.username||null:null,external_email:service?p.email||null:null,external_user_id:externalUserId,external_user_alt_id:externalUserAltId,avatar_url:(p.avatar_url as string|null|undefined)??null,service_type:service?p.service_type:null,server_id:service?p.server_id as number:null,server_nickname:service?p.server_nickname:null,service_types:service?[p.service_type]:[],server_names:service&&p.server_nickname?[p.server_nickname]:[],linked_local_user:parent,libraries:p.libraries,has_all_libraries:p.has_all_libraries,library_policy_known:p.library_policy_known,
    linked_service_count:p.linked_service_count as number,roles:{admin_roles:p.admin_roles,user_roles:roles.map(r=>r.name)},admin_roles_detail:adminRoles,user_roles_detail:roles,
-   allow_downloads:null,allow_4k_transcode:p.allow_4k_transcode as boolean|null,is_purge_whitelisted:p.is_purge_whitelisted as boolean|null,is_discord_bot_whitelisted:null,is_home_user:null,shares_back:null,has_password:null,used_invite:null,force_password_change:null,
+   allow_downloads:null,allow_4k_transcode:p.allow_4k_transcode as boolean|null,is_purge_whitelisted:p.is_purge_whitelisted as boolean|null,access_state:service?accessState(p.access_state):null,is_discord_bot_whitelisted:null,is_home_user:null,shares_back:null,has_password:null,used_invite:null,force_password_change:null,
    last_login_at:null,last_activity_at:null,access_expires_at:p.access_expires_at,capabilities:{resetPassword:false,editSettings:false,resync:false,manageLinks:false,overseerr:service&&p.service_type==='plex'}};
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }

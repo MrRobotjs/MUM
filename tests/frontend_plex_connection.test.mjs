@@ -71,6 +71,15 @@ test('Plex personal connection adapters',async t=>{
   assert.equal(polls,1);assert.equal(flow.state.challenge.authorization_url,url);
   clock=Date.parse(pending.expires_at);flow.expire();assert.equal(flow.state.phase,'expired');assert.equal(flow.state.challenge,null);await flow.poll();assert.equal(polls,1);
  });
+ await t.test('a Plex account without server access is refused with the reason and can be confirmed again later',async()=>{
+  for(const [status,code,message] of [[403,'PLEX_NOT_A_MEMBER',"This Plex account doesn't have access to any of this MUM's Plex servers."],[503,'PLEX_MEMBERSHIP_UNKNOWN',"MUM couldn't check this Plex account's access with Plex. Try again in a moment."]]){
+   const api=await load();let refuse=true;let confirmations=0;
+   globalThis.fetch=async req=>{const path=new URL(req.url).pathname;if(path==='/api/account/profile')return respond(profile);if(path==='/api/plex/connection')return respond(null);if(path.endsWith('/poll'))return respond(verified);if(path.endsWith('/confirm')){confirmations++;if(refuse)return Response.json({error:{code,message}},{status});return respond(connected,201);}return respond(pending,201);};
+   const flow=new api.PlexConnectionController(owner,()=>{},()=>now);await flow.reload();await flow.start();await flow.poll();await flow.confirm();
+   assert.equal(flow.state.phase,'verified',code);assert.equal(flow.state.error,message);assert.equal(flow.state.challenge.id,auth);
+   refuse=false;await flow.confirm();assert.equal(flow.state.phase,'connected');assert.equal(confirmations,2);
+  }
+ });
  await t.test('unknown confirmation reconciles with a read and never replays the mutation',async()=>{
   const api=await load();let active=null;let confirmations=0;
   globalThis.fetch=async req=>{const path=new URL(req.url).pathname;if(path==='/api/account/profile')return respond(profile);if(path==='/api/plex/connection')return respond(active);if(path.endsWith('/poll'))return respond(verified);if(path.endsWith('/confirm')){confirmations++;active=connected;throw new Error('lost response');}return respond(pending,201);};
@@ -122,4 +131,21 @@ test('Plex personal connection adapters',async t=>{
   for(const on_server of [undefined,'false',1]){const api=await load();globalThis.fetch=async req=>{const path=new URL(req.url).pathname;if(path==='/api/account/profile')return respond(profile);return respond({...connected,on_server});};
    const flow=new api.PlexConnectionController(owner,()=>{},()=>now);await flow.reload();assert.notEqual(flow.state.phase,'connected');assert.equal(flow.state.connection??null,null);}
  });
+});
+
+test('the account page learns why Disconnect is not offered', async () => {
+ const previousFetch=globalThis.fetch;const previousWindow=globalThis.window;
+ globalThis.window={location:{origin:'http://mum.test'},localStorage:{setItem(){}},sessionStorage:{setItem(){}}};
+ try{
+  for(const [blocked,expected] of [[undefined,null],[null,null],['managed','managed'],['last_sign_in','last_sign_in']]){
+   const api=await load();
+   globalThis.fetch=async req=>{const path=new URL(req.url).pathname;if(path==='/api/account/profile')return respond(profile);if(path==='/api/plex/connection')return respond({...connected,disconnect_blocked:blocked});throw new Error(path);};
+   const flow=new api.PlexConnectionController(owner,()=>{},()=>now);await flow.reload();
+   assert.equal(flow.state.connection.disconnect_blocked,expected);
+  }
+  const api=await load();
+  globalThis.fetch=async req=>{const path=new URL(req.url).pathname;if(path==='/api/account/profile')return respond(profile);return respond({...connected,disconnect_blocked:'anything'});};
+  const flow=new api.PlexConnectionController(owner,()=>{},()=>now);await flow.reload();
+  assert.equal(flow.state.connection,null);
+ }finally{globalThis.fetch=previousFetch;globalThis.window=previousWindow;}
 });

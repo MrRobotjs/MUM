@@ -41,6 +41,7 @@ import {
   faInfinity,
   faLink,
   faListCheck,
+  faRotateLeft,
   faShieldHalved,
   faTrash,
   faTriangleExclamation,
@@ -190,6 +191,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
 
   // Purge protection state
   const [purgeProtection, setPurgeProtection] = useState<'unchanged' | 'protect' | 'unprotect'>('unchanged');
+  const [serverAccess, setServerAccess] = useState<'unchanged' | 'disable' | 'enable'>('unchanged');
 
   // Local link state
   const [targetLocalUserUuid, setTargetLocalUserUuid] = useState<string>('');
@@ -253,6 +255,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       setExtendDays(30);
       setAllow4kTranscode('unchanged');
       setPurgeProtection('unchanged');
+      setServerAccess('unchanged');
       setTargetLocalUserUuid('');
       setLocalLinkMode('link');
       setSelectedServiceUserUuids(new Set());
@@ -852,7 +855,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     if (busy.current || recovering || recovery) return;
     const ids = [...selectedUserIds];
     const plural = `${ids.length} user${ids.length === 1 ? '' : 's'}`;
-    if (!confirm(`Are you sure you want to permanently delete ${plural}? This action cannot be undone.`)) return;
+    if (!confirm(`Permanently delete ${plural}? Server accounts are removed from their server and their watch history is deleted from MUM. This cannot be undone.`)) return;
     busy.current = true;
     setSubmitting(true);
     try {
@@ -1178,6 +1181,42 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           </div>
         );
 
+      case 'manage_server_access':
+        return (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-1">
+                <Label htmlFor="server-access-mode">Server Access</Label>
+                <InfoButton title="Server access">
+                  <p>Disable takes their access to that server away. Their MUM account, links and watch history stay, and Re-enable gives the same access back.</p>
+                  <p>Plex removes this server's share only, never the friendship. Re-enabling a friend shares it again at once; anyone else gets a new invitation and stays disabled until they accept it.</p>
+                  <p>Jellyfin and Emby take away every library, Live TV and channels; Kavita, Audiobookshelf and Komga every library; RomM hides every platform. The login keeps working.</p>
+                  <p>Tofa can't be disabled from MUM yet. MUM accounts are skipped.</p>
+                </InfoButton>
+              </div>
+              <Select
+                value={serverAccess}
+                onValueChange={(value: 'unchanged' | 'disable' | 'enable') => { setServerAccess(value); change('manage_server_access', value !== 'unchanged'); }}
+              >
+                <SelectTrigger id="server-access-mode" className="h-11">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="unchanged">No change</SelectItem>
+                  <SelectItem value="disable">
+                    <FontAwesomeIcon icon={faBan} className="mr-2" />
+                    Disable access
+                  </SelectItem>
+                  <SelectItem value="enable">
+                    <FontAwesomeIcon icon={faRotateLeft} className="mr-2" />
+                    Re-enable access
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        );
+
       case 'manage_local_link':
         return (
           <div className="space-y-4">
@@ -1404,19 +1443,16 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
               <AlertTitle>Permanent Deletion</AlertTitle>
               <AlertDescription>
-                This will permanently delete {selectedUserIds.size} user{selectedUserIds.size !== 1 ? 's' : ''} and all associated data. This action cannot be undone.
+                This will permanently delete {selectedUserIds.size} user{selectedUserIds.size !== 1 ? 's' : ''}. This action cannot be undone.
               </AlertDescription>
             </Alert>
 
             <div className="rounded-lg border border-border bg-muted/40 p-4">
               <div className="space-y-2 text-sm">
-                <p className="font-medium">The following will be deleted:</p>
+                <p className="font-medium">What happens to each user:</p>
                 <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                  <li>User accounts and profiles</li>
-                  <li>Service account connections</li>
-                  <li>Library access permissions</li>
-                  <li>Activity history and logs</li>
-                  <li>Custom settings and preferences</li>
+                  <li>Server accounts are removed from their media server, and MUM deletes their record, library access and watch history.</li>
+                  <li>MUM accounts are deleted and can no longer sign in. Their linked server accounts stay on their servers with their watch history, no longer linked.</li>
                 </ul>
               </div>
             </div>
@@ -1456,6 +1492,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       }
       if (dirty.includes('manage_4k_transcode')) requests.push({label: '4K transcoding', ids, intent: {action: 'set_4k_transcode', allow_4k_transcode: allow4kTranscode === 'allow'}});
       if (dirty.includes('manage_purge_protection')) requests.push({label: 'Purge protection', ids, intent: {action: 'set_purge_protection', purge_protected: purgeProtection === 'protect'}});
+      if (dirty.includes('manage_server_access')) requests.push({label: serverAccess === 'disable' ? 'Disable access' : 'Re-enable access', ids, intent: {action: serverAccess === 'disable' ? 'disable_access' : 'enable_access'}});
       if (dirty.includes('manage_local_link')) {
         if (localLinkMode === 'unlink') requests.push({label: 'Unlink accounts', ids, intent: {action: 'unlink_local'}});
         else {
@@ -1478,7 +1515,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       const next = await runReviewedEdits(client.current, review, receipt => {
         saveEditIds(actor, [...new Set([...savedEditIds(actor), receipt.id])]);
         if (!savedEditIds(actor).includes(receipt.id)) throw Error('Operation status cannot be saved. No change was sent.');
-      });
+      }, undefined, receipt => confirm(`${receipt.warnings.join('\n\n')}\n\nContinue?`));
       setResults(next);
       const completed = new Set(next.filter(item => item.status === 'completed').map(item => item.receipt?.id));
       saveEditIds(actor, savedEditIds(actor).filter(id => !completed.has(id)));
@@ -1502,6 +1539,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       case 'set_purge_protection': return intent.purge_protected ? 'Protect from inactivity purges.' : 'Remove purge protection.';
       case 'link_local': return `Link to ${localUsers.find(user => user.uuid === intent.target_local_user_uuid)?.displayName || 'the selected local account'}.`;
       case 'unlink_local': return 'Unlink selected service accounts.';
+      case 'disable_access': return 'Take away their access to the server. Their MUM account, links and history stay.';
+      case 'enable_access': return 'Give back the access they had when they were disabled.';
       default: return request.label;
     }
   };
@@ -1519,6 +1558,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     { value: 'manage_expiration', label: 'Expiration', icon: faCalendar, hint: 'Set, extend or clear access dates' },
     { value: 'manage_4k_transcode', label: '4K transcoding', icon: faFilm, hint: 'Allow or block 4K transcodes' },
     { value: 'manage_purge_protection', label: 'Purge protection', icon: faShieldHalved, hint: 'Keep them out of inactivity purges' },
+    { value: 'manage_server_access', label: 'Server access', icon: faBan, hint: 'Disable or re-enable their access' },
     { value: 'manage_local_link', label: 'Local account link', icon: faLink, hint: 'Link or unlink a MUM account' },
     { value: 'delete', label: 'Delete users', icon: faTrash, hint: 'Remove them and their data' },
   ];

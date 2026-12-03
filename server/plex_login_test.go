@@ -194,7 +194,8 @@ func TestPlexSignInWaitsForApprovalAndRespectsTheProvider(t *testing.T) {
 }
 
 // plexShareServer adds an enabled Plex server with one synced user whose
-// external ID is external, and returns the server and that service account.
+// external ID is external, its user list read just now, and returns the
+// server and that service account.
 func plexShareServer(t *testing.T, s *Store, name, external string) (int64, string) {
 	t.Helper()
 	r, err := s.writer.Exec(`INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES(?,'plex','http://plex.invalid','k')`, name)
@@ -202,6 +203,7 @@ func plexShareServer(t *testing.T, s *Store, name, external string) (int64, stri
 		t.Fatal(err)
 	}
 	server, _ := r.LastInsertId()
+	observePlexUsers(t, s, server, time.Now())
 	return server, seedExternalService(t, s, server, external)
 }
 
@@ -247,8 +249,9 @@ func TestPlexSignInMatchesSyncedShare(t *testing.T) {
 	if countRows(t, s, "SELECT count(*) FROM service_links WHERE user_uuid=? AND service_uuid IN (?,?) AND link_kind='owner'", user["uuid"], share, other) != 2 {
 		t.Fatal("shares not linked to the new account")
 	}
+	// Signing in through the share links Plex, and the session is tied to it.
 	var origin string
-	if err := s.reader.QueryRow("SELECT sign_in_origin FROM app_sessions WHERE user_uuid=?", user["uuid"]).Scan(&origin); err != nil || origin != "service" {
+	if err := s.reader.QueryRow("SELECT sign_in_origin FROM app_sessions WHERE user_uuid=?", user["uuid"]).Scan(&origin); err != nil || origin != "plex_connection" {
 		t.Fatal("origin", origin, err)
 	}
 	if w := plexSignInNow(t, a); w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != user["uuid"] {

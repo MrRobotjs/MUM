@@ -1,3 +1,4 @@
+import type { AccessState } from '../../lib/profileMetadata';
 import { historyServiceName, type HistoryService } from '../../lib/playHistory';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -37,6 +38,8 @@ export type UserRow = {
   last_streamed_source?: 'mum' | HistoryService | null;
   service_join_date?: string | null;
   is_active: boolean;
+  /** Set when MUM disabled this server account's access. */
+  access_state?: AccessState | null;
   admin_roles: string[];
   admin_roles_detail?: Array<{
     name: string;

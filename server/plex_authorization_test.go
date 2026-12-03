@@ -17,6 +17,11 @@ import (
 
 func startPlexForTest(t *testing.T, a *App, token string) (string, *http.Cookie) {
 	t.Helper()
+	// Linking needs the Plex account on one of MUM's Plex servers; tests that
+	// set up no Plex server get the one where account 2 has access.
+	if countRows(t, a.store, "SELECT count(*) FROM media_servers WHERE service_type='plex'") == 0 {
+		plexMemberServerForTest(t, a.store)
+	}
 	w := apiRequest(a, "POST", "/api/plex/authorizations", token, map[string]any{}, nil)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())

@@ -751,6 +751,8 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			}
 		}
 	}
+	// The saved list is as recent as the moment its read began.
+	observed := time.Now()
 	if users {
 		var reader libraryAwareUserReader
 		if libraries {
@@ -966,11 +968,15 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 				relationshipChanges = append(relationshipChanges, changed...)
 			}
 			// Accounts missing from this snapshot are marked inactive and, unless
-			// they are invitations still awaiting acceptance, removed. Accounts in
-			// the snapshot are left alone, so an unchanged sync changes nothing.
-			// Removed accounts keep their records and history.
+			// they are invitations still awaiting acceptance or accounts whose
+			// access MUM disabled, removed. Accounts in the snapshot are left
+			// alone, so an unchanged sync changes nothing. Removed accounts keep
+			// their records and history.
 			missing, _ := json.Marshal(seen)
-			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET is_active=0,removed_at=CASE WHEN coalesce(json_extract(service_settings,'$.invitation_pending'),0)=1 THEN removed_at ELSE coalesce(removed_at,?) END WHERE server_id=? AND NOT (?='plex' AND coalesce(json_extract(service_settings,'$.activity_observed'),0)=1) AND (external_user_id IS NULL OR external_user_id NOT IN (SELECT value FROM json_each(?))) AND (is_active=1 OR (removed_at IS NULL AND coalesce(json_extract(service_settings,'$.invitation_pending'),0)<>1))`, now, s.ID, s.Type, string(missing)); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET is_active=0,removed_at=CASE WHEN coalesce(json_extract(service_settings,'$.invitation_pending'),0)=1 OR EXISTS(SELECT 1 FROM service_access_suspensions x WHERE x.service_uuid=service_accounts.uuid) THEN removed_at ELSE coalesce(removed_at,?) END WHERE server_id=? AND NOT (?='plex' AND coalesce(json_extract(service_settings,'$.activity_observed'),0)=1) AND (external_user_id IS NULL OR external_user_id NOT IN (SELECT value FROM json_each(?))) AND (is_active=1 OR (removed_at IS NULL AND coalesce(json_extract(service_settings,'$.invitation_pending'),0)<>1))`, now, s.ID, s.Type, string(missing)); err != nil {
+				return err
+			}
+			if err := reconcileAccessSuspensions(ctx, tx, actor, s.ID, accounts, now); err != nil {
 				return err
 			}
 			// A complete member list replaces a "full" answer from the server:
@@ -1031,6 +1037,12 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 		if _, err := tx.ExecContext(ctx, "UPDATE media_servers SET last_sync_at=?,updated_at=?,revision=revision+1 WHERE id=?", now, now, s.ID); err != nil {
 			return err
 		}
+		if users {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO server_user_observations(server_id,config_revision,observed_at) VALUES(?,?,?)
+			 ON CONFLICT(server_id) DO UPDATE SET config_revision=excluded.config_revision,observed_at=excluded.observed_at`, s.ID, s.ConfigRevision, utcTimestamp(observed)); err != nil {
+				return err
+			}
+		}
 		return auditAction(ctx, tx, actor, "server.sync")
 	})
 	if err != nil {
@@ -1038,6 +1050,10 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 	}
 	for _, change := range changes {
 		a.logger.Info("Provider sync updated account", "server_id", s.ID, "provider", s.Type, "external_user_id", change.ExternalID, "fields", strings.Join(change.Fields, ","))
+	}
+	// Platforms added to RomM are hidden from accounts MUM disabled.
+	if libraries && s.Type == "romm" {
+		a.keepPlatformsHidden(ctx, s.ID, provider)
 	}
 	// Overseerr links follow the committed Plex users; a failure is recorded on
 	// the Overseerr state and never fails the Plex sync.

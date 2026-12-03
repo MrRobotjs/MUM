@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,6 +27,46 @@ type plexAuthFixture struct {
 	mode, clientID, keyID                       string
 	public                                      ed25519.PublicKey
 	creates, polls, accounts, refreshes, nonces int
+	// members answers reads of the Plex server at plexMemberHost, made with
+	// its key plexMemberKey; onMemberRead runs before each answer.
+	members      map[string]string
+	memberReads  int
+	onMemberRead func()
+}
+
+// The Plex server tests use when they need one whose users MUM reads live:
+// Plex account 2 has accepted access to it.
+const (
+	plexMemberHost = "plex-member.invalid"
+	plexMemberKey  = "member-server-key"
+)
+
+func plexMemberResponses() map[string]string {
+	return map[string]string{
+		"http://" + plexMemberHost + "/":                            `<MediaContainer machineIdentifier="machine-member"/>`,
+		"https://plex.tv/api/users/":                                `<MediaContainer><User id="2" username="reader" allowSync="0"><Server id="800" machineIdentifier="machine-member" pending="0"/></User></MediaContainer>`,
+		"https://plex.tv/api/servers/machine-member/shared_servers": `<MediaContainer><SharedServer id="800" userID="2" allLibraries="1"/></MediaContainer>`,
+		"https://plex.tv/users/account":                             `<user id="9001" username="ServerOwner"/>`,
+	}
+}
+
+func (f *plexAuthFixture) memberResponse(r *http.Request) (*http.Response, error) {
+	f.mu.Lock()
+	f.memberReads++
+	hook := f.onMemberRead
+	body, ok := f.members[r.URL.String()]
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	if r.Method != "GET" || r.Header.Get("X-Plex-Token") != plexMemberKey || !ok {
+		return nil, fmt.Errorf("unexpected Plex server request")
+	}
+	status := 200
+	if body == "FAIL" {
+		status, body = 503, "private-upstream-error"
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/xml"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }
 
 func (f *plexAuthFixture) verifyJWT(t *testing.T, value, nonce string) {
@@ -61,12 +102,13 @@ func (f *plexAuthFixture) verifyJWT(t *testing.T, value, nonce string) {
 		t.Error("invalid assertion headers or bounded claims")
 	}
 }
+
 // plexMemberCountPaths are the plex.tv lists read for the member counts.
 var plexMemberCountPaths = map[string]bool{"/api/users/": true, "/api/invites/requested": true, "/api/home/users": true}
 
 func newPlexAuthFixture(t *testing.T, mode string) *plexAuthFixture {
 	t.Helper()
-	f := &plexAuthFixture{mode: mode}
+	f := &plexAuthFixture{mode: mode, members: plexMemberResponses()}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -225,6 +267,9 @@ func newPlexAuthFixture(t *testing.T, mode string) *plexAuthFixture {
 	f.client = f.server.Client()
 	base := f.client.Transport
 	f.client.Transport = providerTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host == plexMemberHost || r.Header.Get("X-Plex-Token") == plexMemberKey {
+			return f.memberResponse(r)
+		}
 		if r.URL.Scheme != "https" || (r.URL.Host != "clients.plex.tv" && r.URL.Host != "plex.tv") {
 			t.Error("unexpected cloud destination")
 			return nil, fmt.Errorf("blocked")

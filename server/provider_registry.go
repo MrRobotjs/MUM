@@ -139,6 +139,20 @@ type (
 		WriteLibraryAccess(ctx context.Context, user provider.Account, all bool, ids []string) error
 		StateWithoutLibraryAccess(provider.Account) any
 	}
+	// accessSuspender takes away an account's access to the server's content
+	// while its login keeps working, and gives it back. A module without it is
+	// disabled through libraryAccessEditor (libraries only). The snapshot is
+	// the access SuspendAccess removes, as JSON; it never holds credentials.
+	// AccessSnapshot returns a *provider.AccessRefusal when the account cannot
+	// be disabled safely.
+	accessSuspender interface {
+		AccessSnapshot(provider.Account) ([]byte, error)
+		SuspendAccess(ctx context.Context, user provider.Account) error
+		AccessSuspended(ctx context.Context, user provider.Account) bool
+		RestoreAccess(ctx context.Context, user provider.Account, snapshot []byte) error
+		AccessRestored(ctx context.Context, user provider.Account, snapshot []byte) bool
+		StateWithoutAccess(provider.Account) any
+	}
 	// libraryGrantMatcher compares library access itself, for services whose
 	// grants are explicit lists where "all" means every current library.
 	libraryGrantMatcher interface {

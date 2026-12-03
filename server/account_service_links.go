@@ -16,6 +16,7 @@ import (
 
 var (
 	errLastSignInMethod      = errors.New("no other way to sign in would remain")
+	errLinkManagedByAdmins   = errors.New("this server account is managed by the server's administrators")
 	errVerificationRequired  = errors.New("sign in to a linked server account again first")
 	errPasswordAlreadySet    = errors.New("this account already has a MUM password")
 	errUsernameUnavailable   = errors.New("username is unavailable")
@@ -26,6 +27,8 @@ func accountLinkError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errLastSignInMethod):
 		fail(w, 409, "LAST_SIGN_IN_METHOD", "Keep at least one way to sign in: link another account or set a MUM password first.")
+	case errors.Is(err, errLinkManagedByAdmins):
+		fail(w, 403, "LINK_MANAGED_BY_ADMINS", "This account is managed by the server's administrators. Ask them to change it.")
 	case errors.Is(err, errVerificationRequired):
 		fail(w, 403, "VERIFICATION_REQUIRED", "Sign in to one of your linked server accounts again to set a MUM password.")
 	case errors.Is(err, errPasswordAlreadySet):
@@ -42,18 +45,34 @@ func accountLinkError(w http.ResponseWriter, err error) {
 }
 
 // otherSignInMethod reports whether user could still sign in without the
-// owner link to except: a MUM password, an active Plex connection, or another
-// linked account on an enabled server whose logins sign in to MUM.
-func otherSignInMethod(ctx context.Context, db queryRower, user, except string) (bool, error) {
+// owner link to exceptService (and, with exceptPlex, without their Plex
+// connection), counting only ways that work for them now: a MUM password,
+// an active Plex connection while the Plex provider is on, another linked
+// account on an enabled server whose logins sign in to MUM while media
+// server sign-in is on for them, or a linked Discord account while Discord
+// sign-in is on for them.
+func otherSignInMethod(ctx context.Context, db queryRower, user, exceptService string, exceptPlex bool) (bool, error) {
+	servers := serviceSignInPermittedFor(ctx, db, user) == nil
 	var found bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts WHERE uuid=? AND password_hash IS NOT NULL)
-	 OR EXISTS(SELECT 1 FROM plex_connections WHERE owner_uuid=? AND status='active')
-	 OR EXISTS(SELECT 1 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers m ON m.id=sa.server_id
+	 OR NOT ? AND EXISTS(SELECT 1 FROM plex_connections c JOIN provider_settings p ON p.provider_id='plex' AND p.enabled=1 WHERE c.owner_uuid=? AND c.status='active')
+	 OR ? AND EXISTS(SELECT 1 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers m ON m.id=sa.server_id
 	  JOIN provider_settings p ON p.provider_id=m.service_type
 	  WHERE l.user_uuid=? AND l.link_kind='owner' AND l.service_uuid<>? AND sa.is_active=1 AND sa.removed_at IS NULL
-	  AND m.is_active=1 AND p.enabled=1 AND m.service_type IN `+serviceSignInTypesSQL+` AND (m.service_type<>'plex' OR sa.external_user_id<>'1'))`,
-		user, user, user, except).Scan(&found)
+	  AND m.is_active=1 AND p.enabled=1 AND m.service_type IN `+serviceSignInTypesSQL+` AND (m.service_type<>'plex' OR sa.external_user_id<>'1'))
+	 OR EXISTS(SELECT 1 FROM user_accounts u JOIN discord_settings d ON d.singleton=1 WHERE u.uuid=? AND u.discord_user_id IS NOT NULL
+	  AND d.oauth_enabled=1 AND d.sign_in_enabled=1 AND (d.sign_in_admins=1 OR u.kind<>'owner' AND NOT `+administratorAccountSQL("u.uuid")+`))`,
+		user, exceptPlex, user, servers, user, exceptService, user).Scan(&found)
 	return found, err
+}
+
+// serviceLinkManaged reports whether the person's own link to service is
+// managed by administrators: always, unless the account is gone from its
+// server. A disabled account can still be re-enabled, so it counts.
+func serviceLinkManaged(ctx context.Context, db queryRower, service string) (bool, error) {
+	var managed bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM service_accounts WHERE uuid=? AND removed_at IS NULL)", service).Scan(&managed)
+	return managed, err
 }
 
 func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
@@ -98,12 +117,9 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	out := []map[string]any{}
 	for _, l := range links {
-		other, err := otherSignInMethod(ctx, a.store.reader, p.UUID, l.Service)
-		if err != nil {
-			domainError(w, err)
-			return
-		}
-		item := map[string]any{"service_uuid": l.Service, "server_id": l.Server, "server_name": l.Name, "server_type": l.Type, "username": l.Username, "can_unlink": other}
+		// Listed accounts are on their servers, so their links are managed by
+		// administrators.
+		item := map[string]any{"service_uuid": l.Service, "server_id": l.Server, "server_name": l.Name, "server_type": l.Type, "username": l.Username, "can_unlink": false}
 		if l.Color != "" {
 			item["server_color"] = l.Color
 		}
@@ -225,7 +241,12 @@ func (a *App) unlinkAccountService(w http.ResponseWriter, r *http.Request) {
 		} else if busy {
 			return errAccountChangeUnderway
 		}
-		if other, err := otherSignInMethod(ctx, tx, p.UUID, service); err != nil {
+		if managed, err := serviceLinkManaged(ctx, tx, service); err != nil {
+			return err
+		} else if managed {
+			return errLinkManagedByAdmins
+		}
+		if other, err := otherSignInMethod(ctx, tx, p.UUID, service, false); err != nil {
 			return err
 		} else if !other {
 			return errLastSignInMethod

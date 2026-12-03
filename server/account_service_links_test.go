@@ -67,7 +67,8 @@ func TestSelfLinkUnownedAccount(t *testing.T) {
 	}
 	for _, raw := range links {
 		link := raw.(map[string]any)
-		if link["server_name"] != "Living Room" || link["server_type"] != "jellyfin" || link["can_unlink"] != true {
+		// Accounts on their servers are managed by administrators.
+		if link["server_name"] != "Living Room" || link["server_type"] != "jellyfin" || link["can_unlink"] != false {
 			t.Fatal("link entry", link)
 		}
 	}
@@ -100,24 +101,29 @@ func TestSelfLinkRequiresSwitch(t *testing.T) {
 	}
 }
 
-func TestSelfUnlinkKeepsASignInMethod(t *testing.T) {
+// People never unlink their own accounts while those are on their servers,
+// active or disabled (a disabled account can come back): administrators
+// manage them. Only an account gone from its server can be unlinked.
+func TestSelfUnlinkOnlyForAccountsGoneFromTheirServer(t *testing.T) {
 	f := newServiceLoginFixture(t)
 	aliceService := seedExternalService(t, f.s, f.server, aliceJellyfinID)
 	bob := seedExternalService(t, f.s, f.server, "b0b")
 	token, _ := signInAsAlice(t, f)
-	if w := apiRequest(f.a, "DELETE", "/api/account/service-links/"+aliceService, token, nil, nil); w.Code != 409 || errorCode(t, w.Body.String()) != "LAST_SIGN_IN_METHOD" {
-		t.Fatal("unlinked the only way to sign in", w.Code, w.Body.String())
-	}
-	data := responseData(t, apiRequest(f.a, "GET", "/api/account/service-links", token, nil, nil))
-	if data["links"].([]any)[0].(map[string]any)["can_unlink"] != false {
-		t.Fatal("the only sign-in method offered for unlinking", data)
+	if w := apiRequest(f.a, "DELETE", "/api/account/service-links/"+aliceService, token, nil, nil); w.Code != 403 || errorCode(t, w.Body.String()) != "LINK_MANAGED_BY_ADMINS" {
+		t.Fatal("unlinked an account on its server", w.Code, w.Body.String())
 	}
 	if w := linkRequest(f, token, "bob", serviceFixturePassword); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	activityExec(t, f.s, "UPDATE service_accounts SET is_active=0 WHERE uuid=?", bob)
+	if w := apiRequest(f.a, "DELETE", "/api/account/service-links/"+bob, token, nil, nil); w.Code != 403 || errorCode(t, w.Body.String()) != "LINK_MANAGED_BY_ADMINS" {
+		t.Fatal("unlinked a disabled account", w.Code, w.Body.String())
+	}
+	activityExec(t, f.s, "UPDATE service_accounts SET removed_at=? WHERE uuid=?", utcTimestamp(time.Now()), bob)
 	if w := apiRequest(f.a, "DELETE", "/api/account/service-links/"+bob, token, nil, nil); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+
 	// Another account's link cannot be removed through this route.
 	other := seedExternalService(t, f.s, f.server, "someone")
 	_, member := passwordMember(t, f, "member")
@@ -142,6 +148,8 @@ func TestSelfUnlinkEndsThatServiceSession(t *testing.T) {
 		t.Fatal("bob's login should reach alice's account", w.Body.String())
 	}
 	bobSession := responseData(t, w)["access_token"].(string)
+	// Bob's account was removed on the server; its link can now go.
+	activityExec(t, f.s, "UPDATE service_accounts SET removed_at=? WHERE uuid=?", utcTimestamp(time.Now()), bob)
 	if w := apiRequest(f.a, "DELETE", "/api/account/service-links/"+bob, token, nil, nil); w.Code != 204 {
 		t.Fatal(w.Code, w.Body.String())
 	}

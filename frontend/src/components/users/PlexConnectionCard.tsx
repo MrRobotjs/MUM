@@ -45,7 +45,9 @@ function PlexConnectionPanel({owner}:{owner:string}) {
     {linked?.on_server === false && <p>This Plex account isn't on any of this server's Plex servers, but you can still use it to sign in to MUM.</p>}
    </>}
    action={linked
-    ? <Button type="button" variant="outline" size="sm" disabled={state.busy} onClick={() => setDisconnecting(true)}>Disconnect</Button>
+    ? linked.disconnect_blocked
+     ? <span className="text-xs text-muted-foreground">{linked.disconnect_blocked === 'managed' ? "Managed by your server's admins" : 'Only way to sign in'}</span>
+     : <Button type="button" variant="outline" size="sm" disabled={state.busy} onClick={() => setDisconnecting(true)}>Disconnect</Button>
     : canConnect && <Button type="button" variant="outline" size="sm" className="border-orange-600 text-orange-700 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950 hover:border-orange-600" disabled={state.busy || !state.enabled} onClick={connect}>Connect Plex</Button>} />
   {(state.error || state.phase==='pending' || state.phase==='verified' || state.phase==='uncertain') && <CardContent><div className="space-y-4">
    {state.error && <div className="account-setting-error flex flex-wrap items-center gap-3"><p className="text-sm text-destructive">{state.error}</p><Button type="button" variant="outline" size="sm" disabled={state.busy} onClick={() => void controller.current?.reload()}>Try again</Button></div>}

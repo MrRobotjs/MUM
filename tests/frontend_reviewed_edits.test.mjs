@@ -34,3 +34,14 @@ test('cannot dispatch when the receipt cannot be saved', async () => {
  const results=await m.runReviewedEdits(client,requests,()=>{throw Error('Storage unavailable');});
  assert.equal(dispatched,false);assert.equal(results[0].status,'failed');assert.equal(results[0].receipt.id,'r1');assert.equal(results[1].status,'not_started');
 });
+
+test('an operation with warnings is sent only after they are accepted', async () => {
+ const m=await loadFrontend("export {runReviewedEdits} from './src/lib/reviewedEdits';");
+ const warned=()=>({...receipt('r1'),state:'prepared',warnings:['One of these links is the only way its owner signs in to MUM.'],summary:{...receipt('r1').summary,pending:1}});
+ let executed=0;const seen=[];
+ const client={async prepare(){return warned();},async execute(r){executed++;return receipt(r.id);}};
+ const declined=await m.runReviewedEdits(client,requests.slice(0,1),()=>{},120000,r=>{seen.push(r.warnings[0]);return false;});
+ assert.equal(executed,0);assert.equal(declined[0].status,'failed');assert.match(declined[0].message,/Nothing was changed/);assert.equal(seen.length,1);
+ const accepted=await m.runReviewedEdits(client,requests.slice(0,1),()=>{},120000,()=>true);
+ assert.equal(executed,1);assert.equal(accepted[0].status,'completed');
+});

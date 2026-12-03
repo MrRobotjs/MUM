@@ -68,6 +68,13 @@ func finalizeEditProvider(ctx context.Context, tx *sql.Tx, b *editStored, index 
 			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET allowed_library_ids=?,service_settings=json_set(coalesce(service_settings,'{}'),'$.all_libraries',json(?),'$.library_policy_known',json('true')),keeps_all_libraries=?,updated_at=? WHERE uuid=?`, string(ids), strconv.FormatBool(all), keeps, utcTimestamp(time.Now()), t.UUID); err != nil {
 				return err
 			}
+		case editDisableAccess, editEnableAccess:
+			if outcome != "updated" {
+				return ErrConflict
+			}
+			if err := finalizeEditAccess(ctx, tx, b, t, reason); err != nil {
+				return err
+			}
 		}
 		b.Results[i] = editUserResult{UUID: t.UUID, Outcome: outcome, Reason: reason}
 	}

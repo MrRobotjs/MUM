@@ -319,6 +319,10 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 			item["avatar_url"] = a.signedImageURL("user-avatar", "/api/user-avatars", session, item["id"].(int64), now)
 		}
 	}
+	if err := addAccessStates(r.Context(), tx, items); err != nil {
+		domainError(w, err)
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		domainError(w, err)
 		return

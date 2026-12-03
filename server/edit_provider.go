@@ -12,17 +12,26 @@ type editProviderRequest struct {
 	Action, ID, Name string
 	AllLibraries     bool
 	LibraryIDs       []string
+	// Access is the access a Re-enable restores (the snapshot a Disable
+	// saved), or that a Disable is about to remove.
+	Access json.RawMessage
 }
 type editProviderSnapshot struct {
 	Revision, Group, PlexOwner, PlexRecipient string
 	Absent                                    bool
-	user                                      remoteReview
-	plex                                      *editPlexState
+	// Access is the account's current access for a Disable, nil when it has
+	// none.
+	Access json.RawMessage
+	user   remoteReview
+	plex   *editPlexState
 }
 type editProviderResult struct{ Outcome, Code string }
 
 func editHash(v any) string { b, _ := json.Marshal(v); return fmt.Sprintf("%x", sha256.Sum256(b)) }
 func (p *serverConnection) prepareEditUser(ctx context.Context, r editProviderRequest) (editProviderSnapshot, error) {
+	if editAccessAction(r.Action) {
+		return p.prepareEditAccess(ctx, r)
+	}
 	if r.Action != "delete_users" && r.Action != "update_libraries" {
 		return editProviderSnapshot{}, ErrConflict
 	}
@@ -99,6 +108,9 @@ func (p *serverConnection) executeEditUser(ctx context.Context, r editProviderRe
 	if fresh.Revision != s.Revision {
 		return editProviderResult{"failed", "REMOTE_CHANGED"}, ErrConflict
 	}
+	if editAccessAction(r.Action) {
+		return p.executeEditAccess(ctx, r, fresh, checkpoint)
+	}
 	if p.config.Type == "plex" {
 		return p.executeEditPlex(ctx, r, fresh, checkpoint)
 	}
@@ -171,6 +183,9 @@ func (p *serverConnection) executeEditUser(ctx context.Context, r editProviderRe
 	return editProviderResult{"failed", "REMOTE_NOT_APPLIED"}, nil
 }
 func (p *serverConnection) reconcileEditUser(ctx context.Context, r editProviderRequest) (editProviderResult, error) {
+	if editAccessAction(r.Action) {
+		return p.reconcileEditAccess(ctx, r)
+	}
 	s, err := p.prepareEditUser(ctx, r)
 	if err != nil {
 		return editProviderResult{"unknown", "REMOTE_INSPECTION_FAILED"}, err

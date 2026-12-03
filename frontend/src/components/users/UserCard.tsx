@@ -17,6 +17,7 @@ import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { UserAvatar } from './UserAvatar';
+import { accessStateLabel, accessStateTitle } from '../../lib/accessState';
 import { requestJson } from '@/util/apiClient';
 import { EditOperationsClient, editOutcomeMessage, libraryIdsWithout, runEditOperation } from '@/lib/editOperations';
 import { useAlerts } from '@/contexts/AlertContext';
@@ -27,6 +28,7 @@ import {
   faCalendar,
   faCircleInfo,
   faClock,
+  faBan,
   faCrown,
   faEnvelope,
   faFolder,
@@ -371,6 +373,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                 </Badge>
                 {user.mum_last_login_at && (
                   <Badge color="bg-primary" icon={faUser} hover={false} title="This person has signed in to MUM">{user.linked_local_user?.username || user.linked_local_user?.display_name || 'MUM account'}</Badge>
+                )}
+                {user.access_state && (
+                  <Badge color="bg-amber-600" icon={faBan} hover={false} title={accessStateTitle[user.access_state]}>{accessStateLabel[user.access_state]}</Badge>
                 )}
               </>) : user.user_type.toLowerCase() === 'owner' ? (
                 <Badge color="bg-amber-500" icon={faCrown} hover={false}>Owner</Badge>

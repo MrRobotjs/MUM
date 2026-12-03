@@ -20,6 +20,7 @@ import { useLocation } from "@tanstack/react-router"
 import { NavMain } from "@/components/layout/NavMain"
 import { NavServers } from "@/components/layout/NavServers"
 import { NavSettings } from "@/components/layout/NavSettings"
+import { NavAccount } from "@/components/layout/NavAccount"
 import {
   Sidebar,
   SidebarContent,
@@ -163,7 +164,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // Settings has its own sidebar; every other page, server pages included,
   // shows the full navigation (the server being viewed opens in the list).
   const isSettingsRoute = location.pathname.startsWith('/admin/settings')
-  const isFocusedRoute = isSettingsRoute
+  const isAccountRoute = location.pathname === '/account' || location.pathname === '/account/'
+  const isFocusedRoute = isSettingsRoute || isAccountRoute
 
   // Home sits above the Admin category.
   const homeItems = [{ title: 'Home', url: HOME_PATH, icon: faHouse, isActive: isNavItemActive(HOME_PATH) }]
@@ -254,9 +256,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         {homeItems.length > 0 && <NavMain items={homeItems} />}
-        {hasAdminAccess && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
+        {hasAdminAccess && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
+        {isAccountRoute ? <NavAccount /> : null}
       </SidebarContent>
     </Sidebar>
   )

@@ -20,6 +20,9 @@ type accountLinkRecord struct {
 	ProfileRevision string `json:"profile_revision"`
 	CanLink         bool   `json:"can_link"`
 	CanUnlink       bool   `json:"can_unlink"`
+	// LastSignIn reports that unlinking would leave the person no working way
+	// to sign in; the unlink must then be acknowledged.
+	LastSignIn bool `json:"last_sign_in"`
 }
 
 func accountLinkTargetAuthority(ctx context.Context, tx *sql.Tx, actor, target string) error {
@@ -94,6 +97,13 @@ func readAccountLink(ctx context.Context, tx *sql.Tx, actor, access, target, ser
 	// A delegate association is not silently promoted to primary ownership.
 	out.CanLink = eligible && !owner.Valid && !associated
 	out.CanUnlink = owner.Valid && owner.String == target
+	if out.CanUnlink {
+		other, err := otherSignInMethod(ctx, tx, target, service, false)
+		if err != nil {
+			return out, err
+		}
+		out.LastSignIn = !other
+	}
 	return out, nil
 }
 
@@ -131,6 +141,9 @@ func (a *App) changeAccountLink(w http.ResponseWriter, r *http.Request) {
 		Role    string `json:"role_revision"`
 		Link    string `json:"link_revision"`
 		Profile string `json:"profile_revision"`
+		// Acknowledge confirms an unlink that removes the person's only way
+		// to sign in.
+		Acknowledge bool `json:"acknowledge_last_sign_in,omitempty"`
 	}
 	if !decodeStrictBody(w, r, &input) {
 		return
@@ -169,6 +182,9 @@ func (a *App) changeAccountLink(w http.ResponseWriter, r *http.Request) {
 			if !current.CanUnlink {
 				return ErrConflict
 			}
+			if current.LastSignIn && !input.Acknowledge {
+				return errLastSignInAcknowledgement
+			}
 			action = "service.unlink"
 			_, err = tx.ExecContext(r.Context(), "DELETE FROM service_links WHERE user_uuid=? AND service_uuid=? AND link_kind='owner'", current.Target, current.Service)
 		}
@@ -181,6 +197,10 @@ func (a *App) changeAccountLink(w http.ResponseWriter, r *http.Request) {
 		out, err = readAccountLink(r.Context(), tx, actor.UUID, bearer(r), current.Target, current.Service)
 		return err
 	})
+	if errors.Is(err, errLastSignInAcknowledgement) {
+		fail(w, 409, "LAST_SIGN_IN_ACKNOWLEDGEMENT_REQUIRED", "This is the person's only way to sign in. Confirm that they will not be able to sign in until they get another way.")
+		return
+	}
 	if err != nil {
 		domainError(w, err)
 		return

@@ -18,6 +18,8 @@ type editLocalSelection struct {
 	Local       bool
 	Owner       string
 	ExpiresAt   *string
+	// LastSignIn marks an unlink that removes the person's only way to sign in.
+	LastSignIn bool `json:",omitempty"`
 }
 
 // transcodePolicySupported reports whether MUM can stop a server type's 4K
@@ -192,6 +194,8 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 		} else if !current.CanUnlink {
 			out.Outcome = "skipped"
 			out.Reason = "not_primary_owner"
+		} else {
+			out.LastSignIn = current.LastSignIn
 		}
 	case "set_4k_transcode":
 		// A setting of the server account, read by the stream monitor. The

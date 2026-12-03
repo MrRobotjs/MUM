@@ -98,6 +98,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		Username    string          `json:"username"`
 		Disabled    *bool           `json:"disabled"`
 		Removed     bool            `json:"removed"`
+		Admin       bool            `json:"is_admin"`
 		Email       *string         `json:"email"`
 		CreatedAt   *string         `json:"created_at"`
 		Preferences *map[string]any `json:"preferences"`
@@ -108,6 +109,19 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 	if rows == nil || len(rows) > 10000 {
 		return nil, errors.New("invalid Tofa user snapshot")
 	}
+	// Access is the sharing grant: a server user who is not an administrator
+	// and has no active grant (for example just after "Revoke access", before
+	// Tofa marks them removed) has none.
+	sharing, err := s.Sharing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	granted := map[string]bool{}
+	for _, g := range sharing.Grants {
+		if g.Status == "active" && g.Email != "" {
+			granted[g.Email] = true
+		}
+	}
 	result := make([]provider.User, 0, len(rows))
 	seen := make(map[string]bool, len(rows))
 	for _, u := range rows {
@@ -116,7 +130,12 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			return nil, errors.New("invalid Tofa user snapshot")
 		}
 		seen[id] = true
-		item := provider.User{ID: id, Name: u.Username, Active: !*u.Disabled && !u.Removed, Access: &provider.UserAccess{LibrariesKnown: false}}
+		email := ""
+		if u.Email != nil {
+			email = strings.ToLower(*u.Email)
+		}
+		active := !*u.Disabled && !u.Removed && (u.Admin || email == "" || granted[email])
+		item := provider.User{ID: id, Name: u.Username, Active: active, Access: &provider.UserAccess{LibrariesKnown: false}}
 		if u.Email != nil && provider.ValidText(*u.Email, 255) {
 			item.Email = *u.Email
 		}

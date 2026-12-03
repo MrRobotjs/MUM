@@ -66,7 +66,7 @@ test('current Go frontend adapters', async t => {
       assert.equal(url.pathname, `/api/account-links/${target}/accounts`);
       assert.equal(url.search, '');
       return Response.json({data:{actor_uuid:actor,user_uuid:target,role_revision:'1',link_revision:'1',profile_revision:'1',can_link:true,can_unlink:true,
-        linked_accounts:[],available_accounts:[{uuid:actor,external_username:'Reader',external_email:'',service_type:'kavita',server_name:'Books'}]}});
+        linked_accounts:[],available_accounts:[{uuid:actor,external_username:'Reader',external_email:'',service_type:'kavita',server_name:'Books',server_color:''}]}});
     };
     const result = await api.fetchProfileAccountLinks(actor,target);
     assert.equal(calls, 1);

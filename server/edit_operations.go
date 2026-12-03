@@ -458,7 +458,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		stored.Effects = append(stored.Effects, "Disable takes each server account's access away and keeps its login, its MUM account, its links and its history. Plex and Tofa remove this server's share; other servers take away every library (Jellyfin and Emby also Live TV and channels; RomM hides every platform). Re-enable gives the same access back.")
 	}
 	if stored.Action == editEnableAccess {
-		stored.Effects = append(stored.Effects, "Re-enable gives back the access each account had when it was disabled, unless it was changed on the server since. Plex shares the server again at once for a friend; anyone else, and Tofa, get a new invitation and stay disabled until they accept it.")
+		stored.Effects = append(stored.Effects, "Re-enable gives back the access each account had when it was disabled, unless it was changed on the server since. Plex shares the server again at once for a friend; anyone else, and Tofa, get a new invitation and stay disabled until they accept it. Tofa emails an address at most once a day, so its invitation can take up to a day to arrive.")
 	}
 	if stored.Action == "set_expiration" || stored.Action == "extend_access" || stored.Action == "clear_expiration" {
 		stored.Effects = append(stored.Effects, "Expiry is MUM policy. Changing a local account's expiry signs out its MUM sessions; it does not delete provider accounts.")
@@ -566,7 +566,7 @@ func (a *App) editPreparedAuthority(ctx context.Context, actor, access string, r
 }
 
 func (a *App) editProviderRequest(ctx context.Context, op editOperationInput, target editTarget) (editProviderRequest, error) {
-	out := editProviderRequest{Action: op.Action, ID: target.RemoteID, Name: target.Name, AllLibraries: op.HasAllLibraries, LibraryIDs: []string{}, Access: target.BeforeAccess}
+	out := editProviderRequest{Action: op.Action, ID: target.RemoteID, Name: target.Name, AllLibraries: op.HasAllLibraries, LibraryIDs: []string{}, Access: target.BeforeAccess, Key: target.Fingerprint}
 	if op.Action != "update_libraries" {
 		return out, nil
 	}

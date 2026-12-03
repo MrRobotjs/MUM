@@ -14,6 +14,10 @@ func TestUsersRequireCompleteAuthorizedSnapshot(t *testing.T) {
 	body := `[ {"id":"01234567-89ab-4cde-8fab-0123456789ab","username":"Alice","disabled":false,"preferences":{}}, {"id":"11234567-89ab-4cde-8fab-0123456789ab","username":"Bob","disabled":true,"preferences":{}} ]`
 	status := http.StatusOK
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/proxy/api/v1/sharing" {
+			fmt.Fprint(w, `{"grants":[],"invites":[],"total":0}`)
+			return
+		}
 		if r.URL.Path != "/proxy/api/v1/users" || r.Header.Get("Authorization") != "Bearer fixture-key" {
 			t.Errorf("unexpected request")
 		}
@@ -55,6 +59,8 @@ func TestConnectionRequiresAdminUserRead(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `[]`)
+		case "/api/v1/sharing":
+			fmt.Fprint(w, `{"grants":[],"invites":[],"total":0}`)
 		default:
 			http.NotFound(w, r)
 		}
@@ -93,5 +99,41 @@ func TestLibrariesRequireCompleteServerWideSnapshot(t *testing.T) {
 		if _, err = s.Libraries(context.Background()); err == nil {
 			t.Fatal("accepted invalid library snapshot", bad)
 		}
+	}
+}
+
+// Access to a Tofa server is the sharing grant: a server user with an email
+// and no active grant (just after Revoke access, before Tofa marks them
+// removed) is not active; an administrator needs no grant. An incomplete
+// sharing list is refused.
+func TestUsersFollowSharingGrants(t *testing.T) {
+	users := `[{"id":"01234567-89ab-4cde-8fab-0123456789ab","username":"Granted","email":"granted@example.invalid","disabled":false,"preferences":{}},
+	 {"id":"11234567-89ab-4cde-8fab-0123456789ab","username":"Revoked","email":"revoked@example.invalid","disabled":false,"preferences":{}},
+	 {"id":"21234567-89ab-4cde-8fab-0123456789ab","username":"Admin","email":"admin@example.invalid","is_admin":true,"disabled":false,"preferences":{}}]`
+	sharing := `{"grants":[{"id":"31234567-89ab-4cde-8fab-0123456789ab","email":"GRANTED@example.invalid","status":"active","role":"guest","unrestricted_libraries":true,"library_ids":[]}],"invites":[],"total":1}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/sharing" {
+			fmt.Fprint(w, sharing)
+			return
+		}
+		if r.URL.Path == "/api/v1/onboarding/invites" {
+			fmt.Fprint(w, `[]`)
+			return
+		}
+		fmt.Fprint(w, users)
+	}))
+	defer srv.Close()
+	s := New(provider.Config{URL: srv.URL, APIKey: "fixture-key", Transport: provider.Transport{Client: srv.Client()}})
+	list, err := s.Users(context.Background())
+	if err != nil || len(list) != 3 || !list[0].Active || list[1].Active || !list[2].Active {
+		t.Fatal(list, err)
+	}
+	access, err := s.AccountAccess(context.Background(), "01234567-89ab-4cde-8fab-0123456789ab")
+	if err != nil || access.Grant == nil || access.Grant.ID != "31234567-89ab-4cde-8fab-0123456789ab" || !access.Grant.Unrestricted {
+		t.Fatal(access, err)
+	}
+	sharing = `{"grants":[],"invites":[],"total":5}`
+	if _, err := s.Users(context.Background()); err == nil {
+		t.Fatal("accepted an incomplete sharing list")
 	}
 }

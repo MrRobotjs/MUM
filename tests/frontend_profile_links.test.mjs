@@ -4,7 +4,7 @@ const directory=fileURLToPath(new URL('../frontend/',import.meta.url));
 async function load(){return loadFrontend("export * from './src/lib/accountLinks';export * from './src/lib/serviceAccounts';export * from './src/lib/profileLinkController';export {setAccessToken,getAccessToken} from './src/store/authStore';")}
 const id=n=>`12345678-1234-1234-1234-${String(n).padStart(12,'0')}`;
 const actor=id(1),user=id(2),service=id(3);
-const account=()=>({uuid:service,external_username:'Fixture',external_email:'',service_type:'jellyfin',server_name:'Fixture server'});
+const account=()=>({uuid:service,external_username:'Fixture',external_email:'',service_type:'jellyfin',server_name:'Fixture server',server_color:''});
 const pair=(linked=false,revision='1')=>({actor_uuid:actor,user_uuid:user,service_uuid:service,role_revision:'1',link_revision:revision,profile_revision:'1',can_link:!linked,can_unlink:linked});
 const snapshot=(linked=false,revision='1')=>({actor_uuid:actor,user_uuid:user,role_revision:'1',link_revision:revision,profile_revision:'1',can_link:true,can_unlink:true,linked_accounts:linked?[account()]:[],available_accounts:linked?[]:[account()]});
 test('profile link selector and ownership controller',async t=>{

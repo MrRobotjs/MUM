@@ -1191,7 +1191,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                   <p>Disable takes their access to that server away. Their MUM account, links and watch history stay, and Re-enable gives the same access back.</p>
                   <p>Plex removes this server's share only, never the friendship. Re-enabling a friend shares it again at once; anyone else gets a new invitation and stays disabled until they accept it.</p>
                   <p>Jellyfin and Emby take away every library, Live TV and channels; Kavita, Audiobookshelf and Komga every library; RomM hides every platform. The login keeps working.</p>
-                  <p>Tofa can't be disabled from MUM yet. MUM accounts are skipped.</p>
+                  <p>Tofa revokes their access to this server; Re-enable sends a new invitation and they stay disabled until they accept it. Tofa emails an address at most once a day, so an invitation can take up to a day to arrive.</p>
+                  <p>MUM accounts are skipped.</p>
                 </InfoButton>
               </div>
               <Select

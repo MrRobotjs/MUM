@@ -14,7 +14,7 @@ import (
 
 // Disable and Re-enable (edit actions disable_access and enable_access) take
 // a server account's access away while its login stays, and give it back.
-// Plex and Tofa remove and restore the server's share instead
+// Plex and Tofa remove the server's share and share it again instead
 // (edit_access_plex.go, edit_access_tofa.go).
 
 const (
@@ -142,8 +142,11 @@ func accessProtection(s accessSuspender, u provider.Account) string {
 }
 
 func (p *serverConnection) prepareEditAccess(ctx context.Context, r editProviderRequest) (editProviderSnapshot, error) {
-	if p.config.Type == "plex" {
+	switch p.config.Type {
+	case "plex":
 		return p.prepareEditPlexAccess(ctx, r)
+	case "tofa":
+		return p.prepareEditTofaAccess(ctx, r)
 	}
 	s := p.accessSuspender()
 	if s == nil {
@@ -163,8 +166,11 @@ func (p *serverConnection) prepareEditAccess(ctx context.Context, r editProvider
 }
 
 func (p *serverConnection) executeEditAccess(ctx context.Context, r editProviderRequest, fresh editProviderSnapshot, checkpoint func(string) error) (editProviderResult, error) {
-	if p.config.Type == "plex" {
+	switch p.config.Type {
+	case "plex":
 		return p.executeEditPlexAccess(ctx, r, fresh, checkpoint)
+	case "tofa":
+		return p.executeEditTofaAccess(ctx, r, checkpoint)
 	}
 	s := p.accessSuspender()
 	if s == nil {
@@ -222,8 +228,11 @@ func (p *serverConnection) executeEditAccess(ctx context.Context, r editProvider
 // reconcileEditAccess settles an uncertain Disable or Re-enable by reading
 // the account only; the change is never sent again.
 func (p *serverConnection) reconcileEditAccess(ctx context.Context, r editProviderRequest) (editProviderResult, error) {
-	if p.config.Type == "plex" {
+	switch p.config.Type {
+	case "plex":
 		return p.reconcileEditPlexAccess(ctx, r)
+	case "tofa":
+		return p.reconcileEditTofaAccess(ctx, r)
 	}
 	s := p.accessSuspender()
 	if s == nil {

@@ -15,6 +15,9 @@ type editProviderRequest struct {
 	// Access is the access a Re-enable restores (the snapshot a Disable
 	// saved), or that a Disable is about to remove.
 	Access json.RawMessage
+	// Key identifies the account's state when the operation was prepared,
+	// for idempotency keys sent to the server.
+	Key string
 }
 type editProviderSnapshot struct {
 	Revision, Group, PlexOwner, PlexRecipient string

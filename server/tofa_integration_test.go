@@ -34,6 +34,8 @@ func TestTofaUserSyncAndScheduledRefresh(t *testing.T) {
 			fmt.Fprint(w, `{"latest_revision":1}`)
 		case "/api/v1/media":
 			fmt.Fprint(w, `{"items":[],"page":1,"per_page":200,"total":0,"total_pages":0}`)
+		case "/api/v1/sharing":
+			fmt.Fprint(w, `{"grants":[],"invites":[],"total":0}`)
 		case "/api/v1/users":
 			if mode.Load() == 1 {
 				fmt.Fprint(w, `null`)

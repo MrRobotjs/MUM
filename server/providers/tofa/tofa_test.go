@@ -137,3 +137,48 @@ func TestUsersFollowSharingGrants(t *testing.T) {
 		t.Fatal("accepted an incomplete sharing list")
 	}
 }
+
+// Each person's libraries come from their grant, matched by a unique email:
+// all libraries, a list, or none without a grant. Administrators see every
+// library; an email shared by two users leaves the libraries unknown.
+func TestUsersTakeLibrariesFromGrants(t *testing.T) {
+	users := `[{"id":"01234567-89ab-4cde-8fab-0123456789ab","username":"Listed","email":"listed@example.invalid","disabled":false,"preferences":{}},
+	 {"id":"11234567-89ab-4cde-8fab-0123456789ab","username":"Everything","email":"all@example.invalid","disabled":false,"preferences":{}},
+	 {"id":"21234567-89ab-4cde-8fab-0123456789ab","username":"None","email":"none@example.invalid","disabled":false,"preferences":{}},
+	 {"id":"31234567-89ab-4cde-8fab-0123456789ab","username":"Admin","email":"admin@example.invalid","is_admin":true,"disabled":false,"preferences":{}},
+	 {"id":"41234567-89ab-4cde-8fab-0123456789ab","username":"TwinA","email":"twin@example.invalid","disabled":false,"preferences":{}},
+	 {"id":"51234567-89ab-4cde-8fab-0123456789ab","username":"TwinB","email":"TWIN@example.invalid","disabled":false,"preferences":{}}]`
+	sharing := `{"grants":[
+	 {"id":"61234567-89ab-4cde-8fab-0123456789ab","email":"listed@example.invalid","status":"active","role":"guest","unrestricted_libraries":false,"library_ids":["AAAAAAAA-89ab-4cde-8fab-0123456789ab","bbbbbbbb-89ab-4cde-8fab-0123456789ab"]},
+	 {"id":"71234567-89ab-4cde-8fab-0123456789ab","email":"all@example.invalid","status":"active","role":"guest","unrestricted_libraries":true,"library_ids":[]},
+	 {"id":"81234567-89ab-4cde-8fab-0123456789ab","email":"twin@example.invalid","status":"active","role":"guest","unrestricted_libraries":true,"library_ids":[]}],"invites":[],"total":3}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/sharing" {
+			fmt.Fprint(w, sharing)
+			return
+		}
+		fmt.Fprint(w, users)
+	}))
+	defer srv.Close()
+	s := New(provider.Config{URL: srv.URL, APIKey: "fixture-key", Transport: provider.Transport{Client: srv.Client()}})
+	list, err := s.Users(context.Background())
+	if err != nil || len(list) != 6 {
+		t.Fatal(list, err)
+	}
+	listed, all, none, admin, twin := list[0], list[1], list[2], list[3], list[4]
+	if !listed.Access.LibrariesKnown || listed.AllLibraries || len(listed.LibraryIDs) != 2 || listed.LibraryIDs[0] != "aaaaaaaa-89ab-4cde-8fab-0123456789ab" {
+		t.Fatal("listed libraries", listed)
+	}
+	if !all.Access.LibrariesKnown || !all.AllLibraries {
+		t.Fatal("all libraries", all)
+	}
+	if !none.Access.LibrariesKnown || none.AllLibraries || len(none.LibraryIDs) != 0 || none.Active {
+		t.Fatal("no grant", none)
+	}
+	if !admin.Access.LibrariesKnown || !admin.AllLibraries {
+		t.Fatal("administrator", admin)
+	}
+	if twin.Access.LibrariesKnown || twin.AllLibraries {
+		t.Fatal("a shared email was matched", twin)
+	}
+}

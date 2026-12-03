@@ -116,10 +116,23 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Each person's libraries are those of their grant, matched by email. An
+	// email shared by two users or two grants cannot be matched, so those
+	// accounts' libraries stay unknown.
 	granted := map[string]bool{}
+	grants := map[string]ShareGrant{}
+	grantCount := map[string]int{}
 	for _, g := range sharing.Grants {
 		if g.Status == "active" && g.Email != "" {
 			granted[g.Email] = true
+			grants[g.Email] = g
+			grantCount[g.Email]++
+		}
+	}
+	emailCount := map[string]int{}
+	for _, u := range rows {
+		if u.Email != nil && *u.Email != "" {
+			emailCount[strings.ToLower(*u.Email)]++
 		}
 	}
 	result := make([]provider.User, 0, len(rows))
@@ -135,7 +148,21 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			email = strings.ToLower(*u.Email)
 		}
 		active := !*u.Disabled && !u.Removed && (u.Admin || email == "" || granted[email])
-		item := provider.User{ID: id, Name: u.Username, Active: active, Access: &provider.UserAccess{LibrariesKnown: false}}
+		item := provider.User{ID: id, Name: u.Username, Active: active, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: false}}
+		switch {
+		case u.Admin:
+			// Administrators see every library.
+			item.AllLibraries, item.Access.LibrariesKnown = true, true
+		case email != "" && emailCount[email] == 1 && grantCount[email] <= 1:
+			// No grant means no libraries.
+			if g, ok := grants[email]; ok {
+				item.AllLibraries = g.Unrestricted
+				if !g.Unrestricted {
+					item.LibraryIDs = append(item.LibraryIDs, g.Libraries...)
+				}
+			}
+			item.Access.LibrariesKnown = true
+		}
 		if u.Email != nil && provider.ValidText(*u.Email, 255) {
 			item.Email = *u.Email
 		}

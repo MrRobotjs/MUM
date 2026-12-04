@@ -29,3 +29,29 @@ export const DropdownMenuGroup=DropdownMenu,DropdownMenuLabel=DropdownMenu,Dropd
   globalThis.accountMenuAdmin = false;
   assert.doesNotMatch(m.render(), /App Settings/);
 });
+
+test('choosing a page in the account menu closes it; Appearance stays open to cycle themes', async t => {
+  const Original = globalThis.MessageChannel, channels = [];
+  globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
+  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.accountMenuAdmin; delete globalThis.accountMenuItems; delete globalThis.accountMenuNavigations; });
+  const m = await loadFrontend(`
+import React from 'react'; import {renderToString} from 'react-dom/server';
+import {NavUser} from './src/components/layout/NavUser';
+export const render=()=>renderToString(React.createElement(NavUser,{user:{name:'Alex',avatar:''}}));`, {mock:{
+    filter:s => s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/ThemeContext$|components\/ui\/dropdown-menu$/.test(s),
+    module:s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>to=>(globalThis.accountMenuNavigations??=[]).push(to.to);' : /AuthContext$/.test(s) ? 'export const useAuth=()=>({hasAdminAccess:true});' : /ThemeContext$/.test(s) ? "export const useTheme=()=>({theme:'dark',setTheme(){}});" : `import React from 'react';
+export const DropdownMenu=({children})=>React.createElement('div',null,children);
+export const DropdownMenuTrigger=({children})=>children;
+export const DropdownMenuContent=DropdownMenu,DropdownMenuGroup=DropdownMenu,DropdownMenuLabel=DropdownMenu,DropdownMenuSeparator=()=>null;
+export const DropdownMenuItem=({children,onSelect})=>{(globalThis.accountMenuItems??=[]).push(onSelect);return React.createElement('div',null,children);};`,
+  }});
+  globalThis.accountMenuItems = [];
+  m.render();
+  const [account, settings, appearance] = globalThis.accountMenuItems;
+  const kept = select => { let prevented = false; select({ preventDefault() { prevented = true; } }); return prevented; };
+  assert.equal(kept(account), false, 'My Account must close the menu');
+  assert.equal(kept(settings), false, 'App Settings must close the menu');
+  assert.equal(kept(appearance), true, 'Appearance must stay open');
+  assert.equal(globalThis.accountMenuNavigations.length, 2);
+  assert.equal(globalThis.accountMenuNavigations[1], '/admin/settings/general');
+});

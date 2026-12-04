@@ -106,26 +106,17 @@ export function NavUser({
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem
-                onSelect={(event) => {
-                  event.preventDefault()
-                  navigate({ to: ACCOUNT_PATH })
-                }}
-              >
+              <DropdownMenuItem onSelect={() => navigate({ to: ACCOUNT_PATH })}>
                 <FontAwesomeIcon icon={faUserCircle} className="h-4 w-4" />
                 My Account
               </DropdownMenuItem>
               {hasAdminAccess && (
-              <DropdownMenuItem
-                onSelect={(event) => {
-                  event.preventDefault()
-                  navigate({ to: "/admin/settings/general" })
-                }}
-              >
+              <DropdownMenuItem onSelect={() => navigate({ to: "/admin/settings/general" })}>
                 <FontAwesomeIcon icon={faGear} className="h-4 w-4" />
                 App Settings
               </DropdownMenuItem>
               )}
+              {/* Appearance stays open so the theme can be cycled in place. */}
               <DropdownMenuItem onSelect={(event) => {
                 event.preventDefault()
                 setTheme(theme === 'dark' ? 'light' : theme === 'light' ? 'system' : 'dark')

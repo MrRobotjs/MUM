@@ -115,12 +115,15 @@ func sessionOriginAllowed(ctx context.Context, db queryRower, p Principal, origi
 	return nil
 }
 
+// passwordlessAccountsSQL matches the active accounts with no MUM password,
+// which sign in only through a media server login. The counts and the list
+// use the same rule.
+const passwordlessAccountsSQL = `u.password_hash IS NULL AND u.is_active=1 AND u.kind='local'`
+
 func (a *App) signInSettingsBody(ctx context.Context) (map[string]any, error) {
 	enabled, admins := serviceSignInSettings(ctx, a.store.reader)
 	var accounts, adminAccounts int
-	err := a.store.reader.QueryRowContext(ctx, `SELECT count(*),count(CASE WHEN EXISTS(SELECT 1 FROM admin_privileges ap JOIN admin_role_permissions rp ON rp.role_id=ap.role_id
-	 JOIN admin_permissions perm ON perm.id=rp.permission_id WHERE ap.user_uuid=u.uuid AND perm.name='administrator') THEN 1 END)
-	 FROM user_accounts u WHERE u.password_hash IS NULL AND u.is_active=1 AND u.kind='local'`).Scan(&accounts, &adminAccounts)
+	err := a.store.reader.QueryRowContext(ctx, `SELECT count(*),count(CASE WHEN `+administratorAccountSQL("u.uuid")+` THEN 1 END) FROM user_accounts u WHERE `+passwordlessAccountsSQL).Scan(&accounts, &adminAccounts)
 	return map[string]any{"service_sign_in": enabled, "service_sign_in_admins": admins, "passwordless_accounts": accounts, "passwordless_admins": adminAccounts}, err
 }
 
@@ -187,4 +190,84 @@ func (a *App) saveSignInSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, body)
+}
+
+// passwordlessAccounts lists the accounts the sign-in warnings count: each
+// with whether it is an administrator, the media servers it signs in with and
+// the first of those accounts' pictures.
+func (a *App) passwordlessAccounts(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.principal(w, r, true)
+	if !ok {
+		return
+	}
+	if err := a.store.write(r.Context(), func(tx *sql.Tx) error { return notificationAuthority(r.Context(), tx, p.UUID, bearer(r)) }); err != nil {
+		domainError(w, err)
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT u.uuid,coalesce(`+humanNameSQL("u")+`,''),coalesce(u.email,`+humanEmailSQL("u")+`,''),`+administratorAccountSQL("u.uuid")+`,
+	 coalesce(m.server_nickname,''),coalesce(m.service_type,''),coalesce(sa.external_user_id,''),coalesce(sa.external_avatar_url,''),coalesce(i.id,0)
+	 FROM user_accounts u
+	 LEFT JOIN service_links l ON l.user_uuid=u.uuid AND l.link_kind='owner'
+	 LEFT JOIN service_accounts sa ON sa.uuid=l.service_uuid AND sa.removed_at IS NULL
+	 LEFT JOIN media_servers m ON m.id=sa.server_id
+	 LEFT JOIN identities i ON i.uuid=sa.uuid AND i.kind='service'
+	 WHERE `+passwordlessAccountsSQL+`
+	 ORDER BY lower(coalesce(`+humanNameSQL("u")+`,u.email,u.uuid)),u.uuid,lower(m.server_nickname)`)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	defer rows.Close()
+	session, sessionErr := a.requestSession(ctx, r)
+	now := time.Now()
+	type server struct {
+		Name        string `json:"name"`
+		ServiceType string `json:"service_type"`
+	}
+	type account struct {
+		UUID      string   `json:"uuid"`
+		Username  string   `json:"username"`
+		Email     *string  `json:"email"`
+		Admin     bool     `json:"is_admin"`
+		AvatarURL *string  `json:"avatar_url"`
+		Servers   []server `json:"servers"`
+	}
+	accounts := []*account{}
+	for rows.Next() {
+		var uuid, name, email, nickname, kind, external, avatar string
+		var admin bool
+		var identity int64
+		if err := rows.Scan(&uuid, &name, &email, &admin, &nickname, &kind, &external, &avatar, &identity); err != nil {
+			domainError(w, err)
+			return
+		}
+		if len(accounts) == 0 || accounts[len(accounts)-1].UUID != uuid {
+			item := &account{UUID: uuid, Username: name, Admin: admin, Servers: []server{}}
+			if email != "" {
+				item.Email = &email
+			}
+			accounts = append(accounts, item)
+		}
+		item := accounts[len(accounts)-1]
+		if kind == "" {
+			continue
+		}
+		item.Servers = append(item.Servers, server{nickname, kind})
+		if item.AvatarURL == nil && sessionErr == nil && identity > 0 && serviceHasAvatar(kind, external, avatar) {
+			link := a.serviceAvatarURL(session, identity, now)
+			item.AvatarURL = &link
+		}
+	}
+	if err := rows.Err(); err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"accounts": accounts})
 }

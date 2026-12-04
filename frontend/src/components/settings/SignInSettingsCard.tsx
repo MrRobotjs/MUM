@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faRightToBracket } from '@fortawesome/free-solid-svg-icons';
+import { faRightToBracket, faUserLock } from '@fortawesome/free-solid-svg-icons';
+import { Link } from '@tanstack/react-router';
 
-import { getSignInSettings, saveSignInSettings, type SignInSettings } from '../../lib/serviceSignIn';
+import { getPasswordlessAccounts, getSignInSettings, saveSignInSettings, type PasswordlessAccount, type SignInSettings } from '../../lib/serviceSignIn';
+import { appLinks } from '../../router/appLinks';
 import { Alert, AlertDescription } from '../ui/alert';
+import { Button } from '../ui/button';
+import { ResponsiveDialog } from '../ui/responsive-dialog';
+import { UserAvatar } from '../users/UserAvatar';
+import { Badge as ServerBadge } from '@/components/common/Badge';
+import { getServiceIcon, getServicePalette } from '@/config/mediaServiceMetadata';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
@@ -12,6 +19,73 @@ import { Spinner } from '@/components/ui/spinner';
 export type SignInChoice = { serviceSignIn: boolean; admins: boolean };
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
+// PasswordlessAccountsDialog lists the accounts a warning counts, read when it
+// opens: everyone without a MUM password, or only the administrators.
+const PasswordlessAccountsDialog = ({ open, adminsOnly, onClose }: { open: boolean; adminsOnly: boolean; onClose: () => void }) => {
+  const [accounts, setAccounts] = useState<PasswordlessAccount[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    setAccounts(null);
+    setError(null);
+    getPasswordlessAccounts().then((list) => { if (current) setAccounts(list); }, (err) => { if (current) setError((err as Error).message); });
+    return () => { current = false; };
+  }, [open]);
+  const shown = accounts?.filter((account) => !adminsOnly || account.isAdmin) ?? [];
+  return (
+    <ResponsiveDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} size="md"
+      title={<div className="flex items-center gap-3">
+        <div className="flex size-9 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faUserLock} className="text-primary" /></div>
+        <span>{adminsOnly ? 'Administrators without a MUM password' : 'Accounts without a MUM password'}</span>
+      </div>}
+      description="They sign in only with their media server login. Set a MUM password on a user's page to keep them signing in."
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3"
+      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+      footer={<Button type="button" onClick={onClose}>Done</Button>}>
+      {error ? <p className="text-sm text-destructive">Failed to load the accounts: {error}</p>
+        : accounts === null ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading accounts...</div>
+        : shown.length === 0 ? <p className="text-sm text-muted-foreground">Every account has a MUM password now.</p>
+        : <ul className="space-y-2">
+          {shown.map((account) => (
+            <li key={account.uuid} className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface p-3">
+              <UserAvatar user={{ avatar_url: account.avatarUrl, username: account.username || account.email, user_type: 'local' }} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <Link {...appLinks.user(account.uuid)} className="truncate font-medium hover:underline">{account.username || account.email || 'Unnamed account'}</Link>
+                  {account.isAdmin && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] text-primary">Administrator</span>}
+                </div>
+                {account.email && account.username && <p className="truncate text-xs text-muted-foreground">{account.email}</p>}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {account.servers.length === 0
+                  ? <span className="text-xs text-muted-foreground">No linked media server</span>
+                  : account.servers.map((server) => (
+                    <ServerBadge key={`${server.serviceType}-${server.name}`} color={getServicePalette(server.serviceType).avatar} icon={getServiceIcon(server.serviceType, 'size-3')} hover={false}>{server.name}</ServerBadge>
+                  ))}
+              </div>
+            </li>
+          ))}
+        </ul>}
+    </ResponsiveDialog>
+  );
+};
+
+// A warning about accounts that would lose their only way to sign in, with a
+// button that lists them.
+const PasswordlessWarning = ({ count, one, many, adminsOnly }: { count: number; one: string; many: string; adminsOnly: boolean }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <Alert variant="warning">
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+        <span>{plural(count, one, many)} no MUM password and will not be able to sign in while this is off.</span>
+        <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>View {count === 1 ? 'account' : 'accounts'}</Button>
+      </AlertDescription>
+      <PasswordlessAccountsDialog open={open} adminsOnly={adminsOnly} onClose={() => setOpen(false)} />
+    </Alert>
+  );
+};
 
 // SignInSettingsFields shows both switches with their explanations, and warns
 // about accounts that would lose their only way to sign in. Each switch stands
@@ -27,9 +101,7 @@ export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { val
         Users sign in with their Plex, Jellyfin, Emby, Audiobookshelf, Kavita, Komga, RomM or Tofa login. MUM checks it with that server and keeps neither the password nor the server&apos;s token. A synced user&apos;s first sign-in creates their MUM account.
       </p>
       {saved.serviceSignIn && !value.serviceSignIn && saved.passwordlessAccounts > 0 && (
-        <Alert variant="warning">
-          <AlertDescription>{plural(saved.passwordlessAccounts, 'account has', 'accounts have')} no MUM password and will not be able to sign in while this is off.</AlertDescription>
-        </Alert>
+        <PasswordlessWarning count={saved.passwordlessAccounts} one="account has" many="accounts have" adminsOnly={false} />
       )}
     </div>
 
@@ -44,9 +116,7 @@ export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { val
       </ul>
       <p className="text-xs text-muted-foreground">The owner always signs in with the MUM password.</p>
       {saved.serviceSignInAdmins && !value.admins && saved.passwordlessAdmins > 0 && (
-        <Alert variant="warning">
-          <AlertDescription>{plural(saved.passwordlessAdmins, 'administrator has', 'administrators have')} no MUM password and will not be able to sign in while this is off.</AlertDescription>
-        </Alert>
+        <PasswordlessWarning count={saved.passwordlessAdmins} one="administrator has" many="administrators have" adminsOnly />
       )}
     </div>
   </div>

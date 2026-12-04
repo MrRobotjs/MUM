@@ -66,6 +66,33 @@ export function parseSignInSettings(value: unknown): SignInSettings {
   return { serviceSignIn: v.service_sign_in, serviceSignInAdmins: v.service_sign_in_admins, passwordlessAccounts: v.passwordless_accounts, passwordlessAdmins: v.passwordless_admins };
 }
 
+// The accounts the sign-in warnings count: no MUM password, so a media server
+// login is their only way in. avatarUrl as in ServiceLink.
+export type PasswordlessAccount = { uuid: string; username: string; email: string | null; isAdmin: boolean; avatarUrl: string | null; servers: { name: string; serviceType: string }[] };
+
+export function parsePasswordlessAccounts(value: unknown): PasswordlessAccount[] {
+  const v = record(value);
+  if (!v || !Array.isArray(v.accounts)) throw new Error('Unexpected account list');
+  const seen = new Set<string>();
+  return v.accounts.map((raw) => {
+    const a = record(raw);
+    if (!a || typeof a.uuid !== 'string' || !a.uuid || seen.has(a.uuid) || typeof a.username !== 'string' || !(a.email === null || typeof a.email === 'string') ||
+      typeof a.is_admin !== 'boolean' || !Array.isArray(a.servers)) throw new Error('Unexpected account');
+    seen.add(a.uuid);
+    const list = a.servers.map((item) => {
+      const s = record(item);
+      if (!s || typeof s.name !== 'string' || typeof s.service_type !== 'string') throw new Error('Unexpected account server');
+      return { name: s.name, serviceType: s.service_type };
+    });
+    return { uuid: a.uuid, username: a.username, email: a.email as string | null, isAdmin: a.is_admin, avatarUrl: a.avatar_url === null ? null : avatarLink(a.avatar_url, 'service'), servers: list };
+  });
+}
+
+export async function getPasswordlessAccounts(): Promise<PasswordlessAccount[]> {
+  const { data } = await requestJson<{ data?: unknown }>('/api/settings/sign-in/passwordless');
+  return parsePasswordlessAccounts(data);
+}
+
 export async function getSignInMethods(): Promise<SignInMethods> {
   const { data } = await requestJson<{ data?: unknown }>('/api/auth/methods', { retryAuthentication: false });
   return parseSignInMethods(data);

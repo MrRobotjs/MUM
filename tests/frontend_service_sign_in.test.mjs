@@ -32,6 +32,19 @@ test('sign-in answers are checked before use', async () => {
   assert.throws(() => parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: -1, passwordless_admins: 0 }), /Unexpected/);
 });
 
+test('the accounts behind a sign-in warning are checked before use', async () => {
+  const { parsePasswordlessAccounts } = await loadLib();
+  const row = (extra = {}) => ({ uuid: 'u-1', username: 'reader', email: null, is_admin: false, avatar_url: null, servers: [{ name: 'Jelly++', service_type: 'jellyfin' }], ...extra });
+  assert.deepEqual(parsePasswordlessAccounts({ accounts: [row(), row({ uuid: 'u-2', is_admin: true, email: 'a@example.test', avatar_url: '/api/service-avatars/7?s=a&e=1&g=b', servers: [] })] }), [
+    { uuid: 'u-1', username: 'reader', email: null, isAdmin: false, avatarUrl: null, servers: [{ name: 'Jelly++', serviceType: 'jellyfin' }] },
+    { uuid: 'u-2', username: 'reader', email: 'a@example.test', isAdmin: true, avatarUrl: '/api/service-avatars/7?s=a&e=1&g=b', servers: [] },
+  ]);
+  for (const bad of [row({ uuid: '' }), row({ is_admin: 'no' }), row({ avatar_url: 'https://example.test/a.png' }), row({ servers: [{ name: 1 }] })]) {
+    assert.throws(() => parsePasswordlessAccounts({ accounts: [bad] }), /Unexpected/);
+  }
+  assert.throws(() => parsePasswordlessAccounts({ accounts: [row(), row()] }), /Unexpected/);
+});
+
 test('Komga sign-in asks for an email address', async () => {
   const m = await loginPage();
   globalThis.__login = { events: [], target: '7', methods: { serviceSignIn: true, plex: false, servers: [{ id: 7, name: 'Comics', type: 'komga' }] } };
@@ -204,7 +217,11 @@ test('the login page offers Discord only while it is on, and never asks for a pa
 });
 
 test('the settings explain the administrator choice and warn before locking accounts out', async () => {
-  const m = await loadFrontend(`export {SignInSettingsFields} from './src/components/settings/SignInSettingsCard';${renderer}`, { mock: { filter: s => /components\/ui|ui\/|@fortawesome\/react-fontawesome|contexts|lib\/serviceSignIn/.test(s), module: s => /contexts/.test(s) ? `export const useAlerts=()=>({});` : /serviceSignIn/.test(s) ? `export const getSignInSettings=async()=>({});export const saveSignInSettings=async()=>({});` : uiMock } });
+  // The warnings hold their own dialog state; React is stubbed so the flat renderer can call them.
+  const react = `export const useState=v=>[v,()=>{}];export const useEffect=()=>{};export const useCallback=f=>f;`;
+  const m = await loadFrontend(`export {SignInSettingsFields} from './src/components/settings/SignInSettingsCard';${renderer}`, { mock: { filter: s => s === 'react' || /components\/ui|ui\/|@fortawesome\/react-fontawesome|contexts|lib\/serviceSignIn|@tanstack\/react-router|users\/UserAvatar|common\/Badge|mediaServiceMetadata|router\/appLinks/.test(s),
+    module: s => s === 'react' ? react : /contexts/.test(s) ? `export const useAlerts=()=>({});` : /serviceSignIn/.test(s) ? `export const getSignInSettings=async()=>({});export const saveSignInSettings=async()=>({});export const getPasswordlessAccounts=async()=>[];` :
+      /react-router/.test(s) ? `export const Link=p=>p.children;` : /UserAvatar/.test(s) ? `export const UserAvatar=()=>'';` : /common\/Badge/.test(s) ? `export const Badge=p=>p.children;` : /mediaServiceMetadata/.test(s) ? `export const getServiceIcon=()=>null,getServicePalette=()=>({});` : /appLinks/.test(s) ? `export const appLinks={user:uuid=>({to:uuid})};` : uiMock } });
   const saved = { serviceSignIn: true, serviceSignInAdmins: true, passwordlessAccounts: 3, passwordlessAdmins: 1 };
   const html = (value) => m.render(m.SignInSettingsFields({ value, saved, disabled: false, onChange() {} }));
   const on = html({ serviceSignIn: true, admins: true });
@@ -214,6 +231,9 @@ test('the settings explain the administrator choice and warn before locking acco
   assert.doesNotMatch(on, /will not be able to sign in/);
   assert.match(html({ serviceSignIn: false, admins: false }), /3 accounts have no MUM password/);
   assert.match(html({ serviceSignIn: true, admins: false }), /1 administrator has no MUM password/);
+  // Each warning offers the list of the accounts it counts.
+  assert.match(html({ serviceSignIn: false, admins: false }), /<button>View accounts<\/button>/);
+  assert.match(html({ serviceSignIn: true, admins: false }), /<button>View account<\/button>/);
   // The switches stand alone: administrators can be allowed while users aren't.
   const adminsOnly = html({ serviceSignIn: false, admins: true });
   assert.doesNotMatch(adminsOnly, /<input id=service_sign_in_admins disabled>/);

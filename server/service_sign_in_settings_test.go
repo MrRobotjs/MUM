@@ -2,7 +2,9 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -136,6 +138,53 @@ func TestSignInSettingsCountsPasswordlessAccounts(t *testing.T) {
 	data := responseData(t, apiRequest(f.a, "GET", "/api/settings/sign-in", f.owner, nil, nil))
 	if data["passwordless_accounts"] != float64(2) || data["passwordless_admins"] != float64(1) {
 		t.Fatal("passwordless counts", data)
+	}
+
+	// The list behind the counts: the same two accounts, the administrator
+	// marked, with the servers each signs in with and the first picture.
+	withPicture := seedExternalService(t, f.s, f.server, "a1b2c3d4e5f6")
+	withoutPicture := seedExternalService(t, f.s, f.server, "f6e5d4c3b2a1")
+	if _, err := f.s.writer.Exec("UPDATE service_accounts SET external_avatar_url='tag1' WHERE uuid=?", withPicture); err != nil {
+		t.Fatal(err)
+	}
+	for _, link := range [][2]string{{"b-uuid", withoutPicture}, {"b-uuid", withPicture}} {
+		if _, err := f.s.writer.Exec("INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", link[0], link[1], utcTimestamp(time.Now())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.s.writer.Exec("UPDATE provider_settings SET enabled=1 WHERE provider_id='jellyfin'"); err != nil {
+		t.Fatal(err)
+	}
+	w := apiRequest(f.a, "GET", "/api/settings/sign-in/passwordless", f.owner, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var list struct {
+		Data struct {
+			Accounts []struct {
+				UUID      string  `json:"uuid"`
+				Username  string  `json:"username"`
+				Admin     bool    `json:"is_admin"`
+				AvatarURL *string `json:"avatar_url"`
+				Servers   []struct {
+					Name string `json:"name"`
+				} `json:"servers"`
+			} `json:"accounts"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	got := list.Data.Accounts
+	if len(got) != 2 || got[0].UUID != "a-uuid" || !got[0].Admin || got[0].AvatarURL != nil || len(got[0].Servers) != 0 {
+		t.Fatalf("administrator row %+v", got)
+	}
+	// An account with no MUM username is named after its server account.
+	if got[1].UUID != "b-uuid" || got[1].Username != "synced" || got[1].Admin || len(got[1].Servers) != 2 || got[1].AvatarURL == nil || !strings.HasPrefix(*got[1].AvatarURL, "/api/service-avatars/") {
+		t.Fatalf("user row %+v", got[1])
+	}
+	if w := apiRequest(f.a, "GET", "/api/settings/sign-in/passwordless", issueOriginSession(t, f.s, f.user, sessionOrigin{Kind: "password"}).Access, nil, nil); w.Code != 403 {
+		t.Fatal("a member read the list", w.Code)
 	}
 }
 

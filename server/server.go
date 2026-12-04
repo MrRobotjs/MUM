@@ -255,6 +255,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/settings/general", a.generalSettings)
 	handle("PATCH /api/settings/general", a.saveGeneralSettings)
 	handle("GET /api/settings/sign-in", a.signInSettings)
+	handle("GET /api/settings/sign-in/passwordless", a.passwordlessAccounts)
 	handle("PUT /api/settings/sign-in", a.saveSignInSettings)
 	handle("GET /api/settings/runtime-info", a.runtimeInfo)
 	handle("GET /api/activity/statistics", a.activityStatistics)

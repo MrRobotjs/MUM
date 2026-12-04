@@ -1235,8 +1235,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       footer={footerButtons}
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
-      footerClassName={`-mx-6 -mb-6 rounded-b-lg border-t px-6 py-3 transition-colors ${closeWarning ? 'border-destructive bg-destructive/10' : 'border-border bg-surface'}`}
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
+      footerClassName={`-mx-6 -mb-6 rounded-b-lg border-t px-6 py-3 transition-colors ${closeWarning ? 'border-destructive bg-destructive/10' : 'border-border bg-surface-raised'}`}
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       <div ref={anchor} className="contents">

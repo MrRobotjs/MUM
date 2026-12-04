@@ -41,8 +41,8 @@ const PasswordlessAccountsDialog = ({ open, adminsOnly, onClose }: { open: boole
         <span>{adminsOnly ? 'Administrators without a MUM password' : 'Accounts without a MUM password'}</span>
       </div>}
       description="They sign in only with their media server login. Set a MUM password on a user's page to keep them signing in."
-      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3"
+      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface-raised px-6 py-3"
       footer={<Button type="button" onClick={onClose}>Done</Button>}>
       {error ? <p className="text-sm text-destructive">Failed to load the accounts: {error}</p>
         : accounts === null ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading accounts...</div>

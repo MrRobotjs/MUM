@@ -413,8 +413,8 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
       </div>}
       description={stepDescriptions[step]}
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
+      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface-raised px-6 py-3"
       bodyClassName={step === 'preview' ? 'min-h-0 max-h-none flex-1 overflow-hidden pt-2' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
       footer={footer}
     >

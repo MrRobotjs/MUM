@@ -29,6 +29,7 @@ import { UserAvatar } from './UserAvatar';
 import { ServiceIcon } from '../services/ServiceIcon';
 import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
 import { Spinner } from '@/components/ui/spinner'
 import {
   faBan,
@@ -105,6 +106,9 @@ interface LibraryServerSelection {
   error?: string | null;
 }
 
+// Marks an option that differs from what the selected users have now.
+const ChangedMark = () => <span role="img" aria-label="Changed" title="Changed" className="inline-block size-2 shrink-0 rounded-full bg-primary" />;
+
 export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
   const [action, setAction] = useState<string>(initialAction);
   const desktop = useMediaQuery('(min-width: 1024px)');
@@ -129,6 +133,11 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const recoverySequence = useRef(0);
   const libraryBaseline = useRef<Record<string, LibraryServerSelection>>({});
   const linkBaseline = useRef({mode: 'link', target: '', ids: [] as string[]});
+  // Closing with unsaved changes is held: the footer turns red and the dialog
+  // shakes until the changes are reviewed or reset.
+  const anchor = useRef<HTMLDivElement>(null);
+  const dialogTarget = useMemo(() => ({ get current() { return anchor.current?.closest<HTMLElement>('[role="dialog"]') ?? null; } }), []);
+  const { warning: closeWarning, warn: warnClose } = useUnsavedWarning(dirty.length > 0, dialogTarget);
   const change = (name: string, enabled: boolean) => {
     dirtyRef.current = enabled ? [...new Set([...dirtyRef.current, name])] : dirtyRef.current.filter(item => item !== name);
     setDirty(dirtyRef.current);
@@ -191,7 +200,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
 
   // Purge protection state
   const [purgeProtection, setPurgeProtection] = useState<'unchanged' | 'protect' | 'unprotect'>('unchanged');
-  const [serverAccess, setServerAccess] = useState<'unchanged' | 'disable' | 'enable'>('unchanged');
+  const [serverAccess, setServerAccess] = useState<'unchanged' | 'disable' | 'enable' | 'delete'>('unchanged');
+  // Delete runs on its own, so it waits until other changes are applied or reset.
+  const otherChanges = dirty.some(item => item !== 'manage_server_access');
 
   // Local link state
   const [targetLocalUserUuid, setTargetLocalUserUuid] = useState<string>('');
@@ -852,7 +863,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   };
 
   const handleDelete = async () => {
-    if (busy.current || recovering || recovery) return;
+    if (busy.current || recovering || recovery || dirty.length > 0) return;
     const ids = [...selectedUserIds];
     const plural = `${ids.length} user${ids.length === 1 ? '' : 's'}`;
     if (!confirm(`Permanently delete ${plural}? Server accounts are removed from their server and their watch history is deleted from MUM. This cannot be undone.`)) return;
@@ -910,7 +921,12 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               </div>
             ) : (
               <div className="space-y-4">
-                {libraryServerSelections.map(({ serverId, selection }) => (
+                {libraryServerSelections.map(({ serverId, selection }) => {
+                  const base = libraryBaseline.current[serverId];
+                  const grantChanged = Boolean(base) && base.grantAllLibraries !== selection.grantAllLibraries;
+                  const libraryChanged = (id: string) => Boolean(base) && Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]);
+                  const serverChanged = grantChanged || (!selection.grantAllLibraries && selection.libraries.some(library => libraryChanged(getLibraryIdentifier(library, selection.serviceType))));
+                  return (
                   <div key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} className="space-y-3 rounded-lg border border-border p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
@@ -920,6 +936,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                           <span className="ml-1 text-xs font-normal text-muted-foreground">
                             ({selection.serviceType})
                           </span>
+                          {serverChanged && <ChangedMark />}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           Applies to {selection.users.length} selected service user{selection.users.length !== 1 ? 's' : ''}.
@@ -952,6 +969,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                         <FontAwesomeIcon icon={faUnlock} className="mr-2" />
                         Grant access to all libraries on this server
                       </Label>
+                      {grantChanged && <ChangedMark />}
                     </div>
 
                     {selection.error ? (
@@ -989,6 +1007,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                                     </div>
                                   )}
                                 </div>
+                                {libraryChanged(libraryId) && <ChangedMark />}
                               </label>
                             );
                           })
@@ -996,7 +1015,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                       </div>
                     ) : null}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1006,7 +1026,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         return (
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="expiration-mode">Expiration Action</Label>
+              <div className="flex items-center gap-2">
+                <Label htmlFor="expiration-mode">Expiration Action</Label>
+                {expirationMode !== 'set' && <ChangedMark />}
+              </div>
               <Select
                 value={expirationMode}
                 onValueChange={(value: 'set' | 'extend' | 'clear') => { setExpirationMode(value); change('manage_expiration', value !== 'set' || expirationChanged(expirationDate)); }}
@@ -1051,10 +1074,13 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
 
             {expirationMode === 'set' ? (
               <div className="space-y-2">
-                <Label>
-                  <FontAwesomeIcon icon={faCalendar} className="mr-2" />
-                  Expiration Date
-                </Label>
+                <div className="flex items-center gap-2">
+                  <Label>
+                    <FontAwesomeIcon icon={faCalendar} className="mr-2" />
+                    Expiration Date
+                  </Label>
+                  {expirationChanged(expirationDate) && <ChangedMark />}
+                </div>
                 <Popover>
                   <PopoverTrigger asChild>
                     <Button variant="outline" className="h-11 w-full justify-start text-left font-normal">
@@ -1119,6 +1145,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             <div className="space-y-2">
               <div className="flex items-center gap-1">
                 <Label htmlFor="transcode-4k-mode">4K Transcoding</Label>
+                {allow4kTranscode !== 'unchanged' && <ChangedMark />}
                 <InfoButton title="4K transcoding">
                   <p>When 4K transcoding is blocked, MUM stops a stream once if the server transcodes a 4K video for that user, and shows them a message. Direct play of 4K is never stopped.</p>
                   <p>Applies to Plex, Jellyfin and Emby server accounts; other selected users are skipped.</p>
@@ -1153,6 +1180,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             <div className="space-y-2">
               <div className="flex items-center gap-1">
                 <Label htmlFor="purge-protection-mode">Purge Protection</Label>
+                {purgeProtection !== 'unchanged' && <ChangedMark />}
                 <InfoButton title="Purge protection">
                   <p>Protected users are left out of inactivity purges. Nothing changes on the media server.</p>
                   <p>Applies to server accounts; MUM accounts are skipped.</p>
@@ -1187,17 +1215,19 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             <div className="space-y-2">
               <div className="flex items-center gap-1">
                 <Label htmlFor="server-access-mode">Server Access</Label>
+                {(serverAccess === 'disable' || serverAccess === 'enable') && <ChangedMark />}
                 <InfoButton title="Server access">
                   <p>Disable takes their access to that server away. Their MUM account, links and watch history stay, and Re-enable gives the same access back.</p>
                   <p>Plex removes this server's share only, never the friendship. Re-enabling a friend shares it again at once; anyone else gets a new invitation and stays disabled until they accept it.</p>
                   <p>Jellyfin and Emby take away every library, Live TV and channels; Kavita, Audiobookshelf and Komga every library; RomM hides every platform. The login keeps working.</p>
                   <p>Tofa revokes their access to this server; Re-enable sends a new invitation and they stay disabled until they accept it. Tofa emails an address at most once a day, so an invitation can take up to a day to arrive.</p>
                   <p>MUM accounts are skipped.</p>
+                  <p>Delete removes them for good: server accounts are removed from their server with their MUM history, and MUM accounts are deleted. It runs on its own, so finish or reset other changes first.</p>
                 </InfoButton>
               </div>
               <Select
                 value={serverAccess}
-                onValueChange={(value: 'unchanged' | 'disable' | 'enable') => { setServerAccess(value); change('manage_server_access', value !== 'unchanged'); }}
+                onValueChange={(value: 'unchanged' | 'disable' | 'enable' | 'delete') => { setServerAccess(value); change('manage_server_access', value === 'disable' || value === 'enable'); }}
               >
                 <SelectTrigger id="server-access-mode" className="h-11">
                   <SelectValue />
@@ -1212,9 +1242,32 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                     <FontAwesomeIcon icon={faRotateLeft} className="mr-2" />
                     Re-enable access
                   </SelectItem>
+                  <SelectItem value="delete" disabled={otherChanges} className="text-destructive">
+                    <FontAwesomeIcon icon={faTrash} className="mr-2" />
+                    Delete users
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            {serverAccess === 'delete' && <>
+              <Alert variant="destructive">
+                <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
+                <AlertTitle>Permanent Deletion</AlertTitle>
+                <AlertDescription>
+                  This will permanently delete {selectedUserIds.size} user{selectedUserIds.size !== 1 ? 's' : ''}. This action cannot be undone.
+                </AlertDescription>
+              </Alert>
+
+              <div className="rounded-lg border border-border bg-muted/40 p-4">
+                <div className="space-y-2 text-sm">
+                  <p className="font-medium">What happens to each user:</p>
+                  <ul className="list-disc list-inside space-y-1 text-muted-foreground">
+                    <li>Server accounts are removed from their media server, and MUM deletes their record, library access and watch history.</li>
+                    <li>MUM accounts are deleted and can no longer sign in. Their linked server accounts stay on their servers with their watch history, no longer linked.</li>
+                  </ul>
+                </div>
+              </div>
+            </>}
           </div>
         );
 
@@ -1222,7 +1275,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         return (
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="local-link-mode">Link Action</Label>
+              <div className="flex items-center gap-2">
+                <Label htmlFor="local-link-mode">Link Action</Label>
+                {localLinkMode !== linkBaseline.current.mode && <ChangedMark />}
+              </div>
               <Select
                 value={localLinkMode}
                 onValueChange={(value: 'link' | 'unlink') => { setLocalLinkMode(value); updateLinkDirty(value, targetLocalUserUuid, selectedServiceUserUuids); }}
@@ -1273,7 +1329,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 )}
 
                 <div className="space-y-2">
-                  <Label>Local User</Label>
+                  <div className="flex items-center gap-2">
+                    <Label>Local User</Label>
+                    {targetLocalUserUuid !== linkBaseline.current.target && <ChangedMark />}
+                  </div>
                   <Input
                     placeholder="Search local users..."
                     value={localUserSearch}
@@ -1330,6 +1389,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                                 {localUser.userType === 'owner' ? 'Owner' : 'Local'} · {localUser.username || localUser.email || localUser.uuid}
                               </div>
                             </div>
+                            {selected !== (localUser.uuid === linkBaseline.current.target) && <span className="self-center"><ChangedMark /></span>}
                           </label>
                         );
                       })
@@ -1343,7 +1403,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 </div>
 
                 <div className="space-y-2">
-                  <Label>Service Users</Label>
+                  <div className="flex items-center gap-2">
+                    <Label>Service Users</Label>
+                    {JSON.stringify([...selectedServiceUserUuids].sort()) !== JSON.stringify(linkBaseline.current.ids) && <ChangedMark />}
+                  </div>
                   <Input
                     placeholder="Search service users..."
                     value={serviceUserSearch}
@@ -1411,6 +1474,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                                 <div className="text-[11px] text-muted-foreground">From current selection</div>
                               )}
                             </div>
+                            {checked !== linkBaseline.current.ids.includes(serviceUser.uuid) && <span className="self-center"><ChangedMark /></span>}
                           </label>
                         );
                       })
@@ -1437,38 +1501,17 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           </div>
         );
 
-      case 'delete':
-        return (
-          <div className="space-y-4">
-            <Alert variant="destructive">
-              <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
-              <AlertTitle>Permanent Deletion</AlertTitle>
-              <AlertDescription>
-                This will permanently delete {selectedUserIds.size} user{selectedUserIds.size !== 1 ? 's' : ''}. This action cannot be undone.
-              </AlertDescription>
-            </Alert>
-
-            <div className="rounded-lg border border-border bg-muted/40 p-4">
-              <div className="space-y-2 text-sm">
-                <p className="font-medium">What happens to each user:</p>
-                <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                  <li>Server accounts are removed from their media server, and MUM deletes their record, library access and watch history.</li>
-                  <li>MUM accounts are deleted and can no longer sign in. Their linked server accounts stay on their servers with their watch history, no longer linked.</li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        );
-
       default:
         return null;
     }
   };
 
   const handleOpenChange = (open: boolean) => {
-    if (!open && !submitting && (!dirty.length || confirm('Discard unsaved changes?'))) {
-      onClose();
-    }
+    if (open || submitting) return;
+    if (dirty.length && !results) { warnClose(); return; }
+    dirtyRef.current = [];
+    setDirty([]);
+    onClose();
   };
 
   const prepareReview = () => {
@@ -1552,24 +1595,24 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     return service?.displayName || userNames[uuid] || uuid;
   };
 
-  // The dropdown and the desktop sidebar list the same actions; Delete is
-  // kept apart at the end.
+  // The dropdown and the desktop sidebar list the same actions; Server access,
+  // which also deletes users, is kept apart at the end.
   const actions = [
     { value: 'modify_libraries', label: 'Library access', icon: faFolder, hint: 'Choose which libraries they can see' },
     { value: 'manage_expiration', label: 'Expiration', icon: faCalendar, hint: 'Set, extend or clear access dates' },
     { value: 'manage_4k_transcode', label: '4K transcoding', icon: faFilm, hint: 'Allow or block 4K transcodes' },
     { value: 'manage_purge_protection', label: 'Purge protection', icon: faShieldHalved, hint: 'Keep them out of inactivity purges' },
-    { value: 'manage_server_access', label: 'Server access', icon: faBan, hint: 'Disable or re-enable their access' },
     { value: 'manage_local_link', label: 'Local account link', icon: faLink, hint: 'Link or unlink a MUM account' },
-    { value: 'delete', label: 'Delete users', icon: faTrash, hint: 'Remove them and their data' },
+    { value: 'manage_server_access', label: 'Server access', icon: faBan, hint: 'Disable, re-enable or delete users' },
   ];
   const selectedAction = actions.find(item => item.value === action);
+  const deleting = action === 'manage_server_access' && serverAccess === 'delete';
 
   const actionPanel = selectedAction ? (
     <div className="space-y-4">
       <div>
-        <h4 className={`flex items-center gap-2 text-lg font-medium ${action === 'delete' ? 'text-destructive' : ''}`}>
-          <FontAwesomeIcon icon={selectedAction.icon} className={`text-sm ${action === 'delete' ? '' : 'text-primary'}`} />
+        <h4 className={`flex items-center gap-2 text-lg font-medium ${deleting ? 'text-destructive' : ''}`}>
+          <FontAwesomeIcon icon={deleting ? faTrash : selectedAction.icon} className={`text-sm ${deleting ? '' : 'text-primary'}`} />
           {selectedAction.label}
         </h4>
         <p className="text-sm text-muted-foreground">{selectedAction.hint}</p>
@@ -1587,22 +1630,20 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       <nav aria-label="Edit actions" className="w-56 shrink-0 space-y-1 overflow-y-auto rounded-lg bg-muted/20 p-3">
         {actions.map(item => {
           const selected = item.value === action;
-          const danger = item.value === 'delete';
+          const separated = item.value === 'manage_server_access';
           return (
             <div key={item.value}>
-              {danger && <div className="my-2 border-t border-border" />}
+              {separated && <div className="my-2 border-t border-border" />}
               <button
                 type="button"
-                disabled={submitting || (danger && dirty.length > 0) || Boolean(results)}
+                disabled={submitting || Boolean(results)}
                 aria-current={selected ? 'true' : undefined}
                 onClick={() => setAction(item.value)}
                 className={`flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors disabled:pointer-events-none disabled:opacity-50 ${
-                  danger
-                    ? selected ? 'bg-destructive/10 text-destructive' : 'text-destructive hover:bg-muted/60'
-                    : selected ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  selected ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                 }`}
               >
-                <FontAwesomeIcon icon={item.icon} className={`mt-0.5 w-4 shrink-0 ${selected && !danger ? 'text-primary' : ''}`} />
+                <FontAwesomeIcon icon={item.icon} className={`mt-0.5 w-4 shrink-0 ${selected ? 'text-primary' : ''}`} />
                 <span className="min-w-0">
                   <span className="block">{item.label}</span>
                 </span>
@@ -1637,7 +1678,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           </SelectTrigger>
           <SelectContent>
             {actions.map(item => (
-              <SelectItem key={item.value} value={item.value} disabled={item.value === 'delete' && dirty.length > 0}>
+              <SelectItem key={item.value} value={item.value}>
                 <FontAwesomeIcon icon={item.icon} className="mr-2" />
                 {item.label}
               </SelectItem>
@@ -1656,15 +1697,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     savedEditIds(actor).length > 0 && <Button key="refresh" variant="outline" onClick={() => void refreshRecovery()}>Refresh status</Button>,
     <Button key="close" onClick={() => { dirtyRef.current = []; setDirty([]); onClose(); }}>Close</Button>,
   ] : review ? [
+    closeWarning && <span key="message" role="status" className="mr-auto self-center text-sm font-medium text-destructive">Apply or go back and reset your changes before closing.</span>,
     <Button key="back" variant="outline" disabled={submitting} onClick={() => setReview(null)}>Back</Button>,
     <Button key="apply" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Applying…' : 'Apply changes'}</Button>,
-  ] : action === 'delete' ? [
-    <Button key="cancel" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>Cancel</Button>,
-    <Button key="submit" variant="destructive" onClick={handleDelete} disabled={submitting || recovering || Boolean(recovery)}>Delete users</Button>,
+  ] : deleting ? [
+    <Button key="submit" variant="destructive" onClick={handleDelete} disabled={submitting || recovering || Boolean(recovery) || dirty.length > 0}>Delete users</Button>,
   ] : [
-    dirty.length > 0 && <span key="message" className="mr-auto self-center text-sm">You have unsaved changes</span>,
+    dirty.length > 0 && <span key="message" role="status" className={`mr-auto self-center text-sm font-medium ${closeWarning ? 'text-destructive' : ''}`}>{closeWarning ? 'Review or reset your changes before closing.' : 'Careful — you have unsaved changes!'}</span>,
     dirty.length > 0 && <Button key="reset" variant="ghost" disabled={submitting} onClick={() => { dirtyRef.current = []; setDirty([]); setDraftEpoch(value => value + 1); }}>Reset all</Button>,
-    <Button key="cancel" variant="outline" disabled={submitting} onClick={() => handleOpenChange(false)}>Cancel</Button>,
     dirty.length > 0 && <Button key="review" disabled={submitting || selectionChanged || recovering} onClick={prepareReview}>Review changes</Button>,
   ];
 
@@ -1709,15 +1749,17 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         </div>
       }
       description={`Edit ${selectedUserIds.size} selected user${selectedUserIds.size !== 1 ? 's' : ''}.`}
-      footer={footer}
+      footer={footer.some(Boolean) ? footer : undefined}
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
       headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+      footerClassName={`-mx-6 -mb-6 rounded-b-lg border-t px-6 py-3 transition-colors ${closeWarning ? 'border-destructive bg-destructive/10' : 'border-border bg-surface'}`}
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
-      {selectionChanged && <p role="alert" className="text-sm text-destructive">The selection changed or the session changed. Reset drafts before applying changes.</p>}
-      {recoveryBody ?? reviewBody ?? (desktop ? sidebarBody : dropdownBody)}
+      <div ref={anchor} className="contents">
+        {selectionChanged && <p role="alert" className="text-sm text-destructive">The selection changed or the session changed. Reset drafts before applying changes.</p>}
+        {recoveryBody ?? reviewBody ?? (desktop ? sidebarBody : dropdownBody)}
+      </div>
     </ResponsiveDialog>
   );
 };

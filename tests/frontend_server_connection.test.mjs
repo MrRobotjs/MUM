@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {readFileSync} from 'node:fs';
 import {loadFrontend} from './frontendLoader.mjs';
 async function load(){return loadFrontend("export * from './src/lib/serverConnection';export {setAccessToken} from './src/store/authStore';");}
 const receipt=(extra={})=>({success:true,server_id:1,revision:3,checked_at:'2026-11-05T00:00:00Z',server:{name:'Fixture',version:'1.0',api_key:'private'},...extra});
@@ -23,4 +24,17 @@ test('current saved-server connection checks',async t=>{
  await t.test('invalid selection and cancellation prevent dispatch',async()=>{
   const m=await setup();let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({data:receipt()});};for(const [id,revision,current] of [[0,3,true],[1.5,3,true],[1,-1,true],[1,3,false]])await assert.rejects(m.checkServerConnection(id,revision,()=>current));const abort=new AbortController();abort.abort();await assert.rejects(m.checkServerConnection(1,3,()=>true,abort.signal));assert.equal(calls,0);
  });
+});
+test('a connection test result holds until a tested field changes',async()=>{
+ const {connectionFieldsKey:key}=await load();
+ const tested={url:'https://media.test',api_key:'k',server_nickname:'One',public_url:'',overseerr_enabled:false,overseerr_url:'https://requests.test',overseerr_api_key:''};
+ for(const other of [{server_nickname:'Two'},{public_url:'https://public.test'},{is_active:false},{overseerr_url:'https://other.test'},{url:' https://media.test '}])assert.equal(key({...tested,...other}),key(tested),JSON.stringify(other));
+ for(const changed of [{url:'https://other.test'},{api_key:'k2'},{overseerr_enabled:true},{password:'p'}])assert.notEqual(key({...tested,...changed}),key(tested),JSON.stringify(changed));
+ const overseerr={...tested,overseerr_enabled:true};
+ assert.notEqual(key({...overseerr,overseerr_api_key:'o'}),key(overseerr));
+});
+test('server forms keep a passed test and the edit page tests only changed connection settings',()=>{
+ const file=path=>readFileSync(new URL(`../frontend/src/${path}`,import.meta.url),'utf8');
+ for(const path of ['components/servers/ServerAddForm.tsx','pages/AdminSettingsMediaServerEditPage.tsx']){const view=file(path);assert.doesNotMatch(view,/setConnectionTestStatus\('idle'\)/,path);assert.match(view,/connectionTest\.key === connectionFieldsKey\(values\)/,path);}
+ assert.match(file('pages/AdminSettingsMediaServerEditPage.tsx'),/disabled=\{!canTestConnection \|\|/);
 });

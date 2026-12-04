@@ -1,6 +1,11 @@
 import {requestJson,ApiError} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
 
+// The fields a connection test checks. A test result holds only while these
+// stay as they were tested; any other field can change without a new test.
+export type ConnectionFields={url:string;api_key?:string;username?:string;password?:string;overseerr_enabled?:boolean;overseerr_url?:string;overseerr_api_key?:string};
+export const connectionFieldsKey=(v:ConnectionFields)=>JSON.stringify([v.url.trim(),v.api_key??'',v.username??'',v.password??'',...(v.overseerr_enabled?[v.overseerr_url??'',v.overseerr_api_key??'']:[])]);
+
 export type ServerCheckReceipt={server_id:number;revision:number;checked_at:string;name:string;version:string};
 const pending=new Set<string>();
 export async function checkServerConnection(id:number,revision:number,current:()=>boolean,signal?:AbortSignal):Promise<ServerCheckReceipt>{

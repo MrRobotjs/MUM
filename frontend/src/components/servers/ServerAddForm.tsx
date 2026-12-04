@@ -1,4 +1,5 @@
 import { serverNicknameIssue } from '../../lib/serverNickname';
+import { connectionFieldsKey } from '../../lib/serverConnection';
 import { TofaKeyNote } from './TofaKeyNote';
 import { useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -121,10 +122,15 @@ export const ServerAddForm = ({ serviceId, onSuccess, onCancel, submitEndpoint }
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nicknameError, setNicknameError] = useState('');
-  const [connectionTestStatus, setConnectionTestStatus] = useState<ConnectionTestStatus>('idle');
+  // A result belongs to the connection fields it tested, so it holds until one
+  // of them changes and a result for older fields is never shown.
+  const [connectionTest, setConnectionTest] = useState<{ status: ConnectionTestStatus; key: string }>({ status: 'idle', key: '' });
+  const connectionTestStatus: ConnectionTestStatus = connectionTest.key === connectionFieldsKey(values) ? connectionTest.status : 'idle';
   const [activeTab, setActiveTab] = useState<'details' | 'overseerr'>('details');
 
   const handleTestConnection = async () => {
+    const key = connectionFieldsKey(values);
+    const setConnectionTestStatus = (status: ConnectionTestStatus) => setConnectionTest({ status, key });
     setConnectionTestStatus('testing');
     setError(null);
 
@@ -185,10 +191,6 @@ export const ServerAddForm = ({ serviceId, onSuccess, onCancel, submitEndpoint }
 
         setConnectionTestStatus('success');
         success(message);
-
-        setTimeout(() => {
-          setConnectionTestStatus('idle');
-        }, 3000);
       } else {
         setConnectionTestStatus('error');
         showError(`Connection test failed: ${payload?.message || 'Unknown error'}`);

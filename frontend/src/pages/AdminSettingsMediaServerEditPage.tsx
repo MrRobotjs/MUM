@@ -1,6 +1,7 @@
 import { appPaths, appLinks } from '../router/appLinks';
 import { TofaKeyNote } from '../components/servers/TofaKeyNote';
 import { serverNicknameIssue } from '../lib/serverNickname';
+import { connectionFieldsKey } from '../lib/serverConnection';
 import { useServerRoutes } from '../lib/serverRoutes';
 import { useState, useMemo, useEffect } from 'react';
 import {ServerRefreshSettings} from '../components/settings/ServerRefreshSettings';
@@ -148,7 +149,10 @@ export const AdminSettingsMediaServerEditPage = () => {
   const [imageCacheRefresh, setImageCacheRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [nicknameError, setNicknameError] = useState('');
-  const [connectionTestStatus, setConnectionTestStatus] = useState<ConnectionTestStatus>('idle');
+  // A result belongs to the connection fields it tested, so it holds until one
+  // of them changes and a result for older fields is never shown.
+  const [connectionTest, setConnectionTest] = useState<{ status: ConnectionTestStatus; key: string }>({ status: 'idle', key: '' });
+  const connectionTestStatus: ConnectionTestStatus = connectionTest.key === connectionFieldsKey(values) ? connectionTest.status : 'idle';
   const [activeTab, setActiveTab] = useState<'details' | 'overseerr'>('details');
 
   useEffect(() => {
@@ -179,6 +183,15 @@ export const AdminSettingsMediaServerEditPage = () => {
   }, [server, supportsWebsocketRefreshInterval]);
 
   const dirty = baseline !== null && JSON.stringify(values) !== JSON.stringify(baseline);
+  // The test sends only what the form holds, not the saved key, so it can run
+  // once an address, key or Overseerr field has changed and a key is entered.
+  const connectionChanged = baseline !== null && connectionFieldsKey(values) !== connectionFieldsKey(baseline);
+  const canTestConnection = connectionChanged && Boolean(values.api_key);
+  const connectionTestHint = !connectionChanged
+    ? 'Change the address, key or Overseerr settings to test them before saving.'
+    : !canTestConnection
+      ? 'Enter the API key to test the changed settings.'
+      : 'Checks the address and credentials above without saving them.';
   const backToService = () => navigate(appLinks.mediaService(serviceId));
   // After a save the page goes back to the service once the bar has gone, so
   // leaving isn't held as unsaved.
@@ -187,6 +200,8 @@ export const AdminSettingsMediaServerEditPage = () => {
   }, [leaving, dirty]);
 
   const handleTestConnection = async () => {
+    const key = connectionFieldsKey(values);
+    const setConnectionTestStatus = (status: ConnectionTestStatus) => setConnectionTest({ status, key });
     setConnectionTestStatus('testing');
     setError(null);
 
@@ -247,10 +262,6 @@ export const AdminSettingsMediaServerEditPage = () => {
 
           setConnectionTestStatus('success');
           success(message);
-
-          setTimeout(() => {
-            setConnectionTestStatus('idle');
-          }, 3000);
         } else {
           setConnectionTestStatus('error');
           showError(`Connection test failed: ${payload?.message || 'Unknown error'}`);
@@ -584,13 +595,13 @@ export const AdminSettingsMediaServerEditPage = () => {
                     <Button
                       variant={connectionTestStatus === 'success' ? 'default' : connectionTestStatus === 'error' ? 'destructive' : 'outline'}
                       onClick={handleTestConnection}
-                      disabled={connectionTestStatus === 'testing' || submitting}
+                      disabled={!canTestConnection || connectionTestStatus === 'testing' || submitting}
                       type="button"
                       size="sm"
                     >
                       {getTestButtonContent()}
                     </Button>
-                    <span className="text-xs text-muted-foreground">Checks the address and credentials above without saving them.</span>
+                    <span className="text-xs text-muted-foreground">{connectionTestHint}</span>
                   </div>
 
                   <FormField id="is_active" label="Status">

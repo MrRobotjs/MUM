@@ -15,7 +15,7 @@ test('server sidebar pages', async () => {
   assert.deepEqual(titles('emby'), ['Overview', 'Users', 'Libraries', 'History', 'Graphs', 'Uptime']);
   assert.deepEqual(titles('audiobookshelf'), ['Overview', 'Users', 'Libraries', 'History', 'Uptime']);
   assert.deepEqual(titles('kavita'), ['Overview', 'Users', 'Libraries', 'Uptime']);
-  assert.deepEqual(titles('tofa'), ['Overview', 'Users', 'Libraries', 'History', 'Graphs', 'Uptime']);
+  assert.deepEqual(titles('tofa'), ['Overview', 'Users', 'Libraries', 'History', 'Graphs', 'Resources', 'Uptime']);
   const graphs = m.serverPagesFor('plex').find(p => p.title === 'Graphs');
   assert.equal(graphs.to, '/admin/servers/$serverType/$serverId/graphs');
   assert.equal(graphs.suffix, '/graphs');

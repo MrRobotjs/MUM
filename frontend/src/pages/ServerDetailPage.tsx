@@ -51,6 +51,7 @@ import { serverAvailability, connectionLabel } from '../lib/serverOverview';
 import { capacityTone, homeCapacityLabel, memberCapacityLabel, readMemberCapacity, worstCapacityState } from '../lib/memberCapacity';
 import { subscribeToChannel } from '../lib/realtimeSocket';
 import { ServerUptime } from '../components/servers/ServerUptime';
+import { TofaResources } from '../components/servers/TofaResources';
 import { SettingHeader, SettingIcon, TabHeading } from '../components/users/AccountSettings';
 import '../components/dashboard/ServerHealth.css';
 import { ActivityStatistics } from '../components/dashboard/ActivityCard';
@@ -567,13 +568,15 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
           <ServerUptime key={numericServerId} serverId={numericServerId} />
         ) : null}
 
-        {/* The server's own dashboard graphs (Plex only for now) */}
+        {/* The server's own resource graphs (Plex and Tofa) */}
         {section === 'resources' ? (
           numericServerId !== undefined && serviceType.toLowerCase() === 'plex' ? (
             <PlexResources key={numericServerId} serverId={numericServerId} />
+          ) : numericServerId !== undefined && serviceType.toLowerCase() === 'tofa' ? (
+            <TofaResources key={numericServerId} serverId={numericServerId} />
           ) : (
             <Card>
-              <CardContent className="p-6 text-sm text-muted-foreground">Resource graphs are available for Plex servers.</CardContent>
+              <CardContent className="p-6 text-sm text-muted-foreground">Resource graphs are available for Plex and Tofa servers.</CardContent>
             </Card>
           )
         ) : null}

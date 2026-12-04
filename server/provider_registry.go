@@ -170,6 +170,11 @@ type (
 	episodeReader interface {
 		CatalogueEpisodes(ctx context.Context, show string) ([]provider.CatalogueItem, error)
 	}
+	// hostMetricsReader reads a server's own record of its host: CPU,
+	// memory and network samples, disks and hardware transcoding.
+	hostMetricsReader interface {
+		HostMetrics(ctx context.Context, from, to time.Time) (provider.HostMetrics, error)
+	}
 	// statisticsReader reads a server's own dashboard statistics.
 	statisticsReader interface {
 		Bandwidth(ctx context.Context, timespan string, since time.Time) (provider.BandwidthStatistics, error)

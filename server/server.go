@@ -286,6 +286,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/servers/{server}", a.getServer)
 	handle("GET /api/servers/{server}/statistics/bandwidth", a.serverBandwidth)
 	handle("GET /api/servers/{server}/statistics/resources", a.serverResources)
+	handle("GET /api/servers/{server}/statistics/host", a.serverHostMetrics)
 	handle("PATCH /api/servers/{server}", a.saveServer)
 	handle("DELETE /api/servers/{server}", a.deleteServer)
 	handle("POST /api/servers/{server}/test-connection", a.testSavedServer)

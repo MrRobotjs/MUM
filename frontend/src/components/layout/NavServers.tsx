@@ -68,14 +68,14 @@ export const HISTORY_SERVICES = new Set(["plex", "jellyfin", "emby", "audiobooks
 const LIBRARY_SERVICES = new Set(["plex", "jellyfin", "emby", "kavita", "audiobookshelf", "komga", "romm", "tofa"])
 
 // A server's own pages, in sidebar order. Resources (the server's dashboard
-// graphs) is offered for Plex servers only; every server has Uptime.
+// graphs) is offered for Plex and Tofa servers; every server has Uptime.
 const serverPages = [
   { title: "Overview", suffix: "", to: appPaths.server, icon: faCircleInfo, types: null },
   { title: "Users", suffix: "/users", to: appPaths.serverUsers, icon: faUsers, types: null },
   { title: "Libraries", suffix: "/libraries", to: appPaths.serverLibraries, icon: faLayerGroup, types: LIBRARY_SERVICES },
   { title: "History", suffix: "/history", to: appPaths.serverHistory, icon: faClockRotateLeft, types: HISTORY_SERVICES },
   { title: "Graphs", suffix: "/graphs", to: appPaths.serverGraphs, icon: faChartPie, types: ACTIVITY_GRAPH_SERVICES },
-  { title: "Resources", suffix: "/resources", to: appPaths.serverResources, icon: faGaugeHigh, types: new Set(["plex"]) },
+  { title: "Resources", suffix: "/resources", to: appPaths.serverResources, icon: faGaugeHigh, types: new Set(["plex", "tofa"]) },
   { title: "Uptime", suffix: "/uptime", to: appPaths.serverUptime, icon: faHeartPulse, types: null },
 ] as const
 

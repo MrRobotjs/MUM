@@ -41,7 +41,9 @@ type purgeAccount struct {
 	Joined                        time.Time
 	MUMLast, PlexLast             *time.Time
 	Protected, SharesBack, Home   bool
-	Guarded                       bool // the owner's, the actor's or any administrator's
+	Guarded                       bool   // the owner's, the actor's or any administrator's
+	Avatar                        string // the stored picture reference
+	Identity                      int64  // the account's identity, for its signed picture link
 }
 
 // lastPlay is the newest play from MUM's records or the imported Plex history.
@@ -88,7 +90,8 @@ const purgeAccountsSQL = `SELECT a.uuid,coalesce(a.external_username,''),coalesc
  EXISTS(SELECT 1 FROM identity_user_roles r JOIN relationship_roles k ON k.role_id=r.role_id WHERE r.user_uuid=a.uuid AND k.kind='shares_back'),
  EXISTS(SELECT 1 FROM identity_user_roles r JOIN relationship_roles k ON k.role_id=r.role_id WHERE r.user_uuid=a.uuid AND k.kind='home_user'),
  EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=a.uuid AND (u.kind='owner' OR u.uuid=?
-  OR EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid)))
+  OR EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid))),
+ coalesce(a.external_avatar_url,''),coalesce((SELECT i.id FROM identities i WHERE i.uuid=a.uuid AND i.kind='service'),0)
  FROM service_accounts a JOIN media_servers s ON s.id=a.server_id
  WHERE s.service_type='plex' AND a.removed_at IS NULL AND a.external_user_id IS NOT NULL AND (?='' OR a.uuid=?) AND (?='' OR a.external_user_id=?)`
 
@@ -111,7 +114,7 @@ func loadPurgeAccounts(ctx context.Context, q purgeQuerier, actor, only, externa
 		var p purgeAccount
 		var joined string
 		var mum, plex sql.NullString
-		if err := rows.Scan(&p.UUID, &p.Name, &p.Email, &p.External, &p.ServerID, &p.ServerActive, &p.ServerName, &joined, &mum, &plex, &p.Protected, &p.SharesBack, &p.Home, &p.Guarded); err != nil {
+		if err := rows.Scan(&p.UUID, &p.Name, &p.Email, &p.External, &p.ServerID, &p.ServerActive, &p.ServerName, &joined, &mum, &plex, &p.Protected, &p.SharesBack, &p.Home, &p.Guarded, &p.Avatar, &p.Identity); err != nil {
 			return nil, err
 		}
 		var ok bool
@@ -272,8 +275,13 @@ func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
 		}
 		return strings.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name))
 	})
+	session, sessionErr := a.requestSession(r.Context(), r)
 	users := make([]map[string]any, 0, len(eligible))
 	for _, p := range eligible {
+		var avatarValue any
+		if sessionErr == nil && p.Identity > 0 && serviceHasAvatar("plex", p.External, p.Avatar) {
+			avatarValue = a.serviceAvatarURL(session, p.Identity, now)
+		}
 		last, source := p.lastPlay()
 		var lastValue, sourceValue, emailValue any
 		if last != nil {
@@ -283,7 +291,7 @@ func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
 			emailValue = p.Email
 		}
 		users = append(users, map[string]any{"uuid": p.UUID, "username": p.Name, "email": emailValue, "server_id": p.ServerID, "server_name": p.ServerName,
-			"service_type": "plex", "avatar_url": nil, "created_at": p.Joined.UTC().Format(time.RFC3339), "last_streamed_at": lastValue, "last_play_source": sourceValue,
+			"service_type": "plex", "avatar_url": avatarValue, "created_at": p.Joined.UTC().Format(time.RFC3339), "last_streamed_at": lastValue, "last_play_source": sourceValue,
 			"last_login_at": nil, "days_since_activity": int(now.Sub(p.since).Hours() / 24), "is_sharer": p.SharesBack, "is_whitelisted": p.Protected})
 	}
 	respond(w, 200, map[string]any{"users": users, "criteria": rule})

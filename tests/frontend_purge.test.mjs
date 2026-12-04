@@ -29,6 +29,9 @@ test('purge adapter', async t => {
     assert.equal(url.pathname, '/api/users/eligible-for-purge');
     assert.deepEqual(Object.fromEntries(url.searchParams), {inactive_days: '90', exclude_sharers: 'true', exclude_whitelisted: 'false', ignore_creation_date: 'true'});
     assert.deepEqual(users.map(u => u.uuid), ['u-1', 'u-2']);
+    assert.equal(users[0].avatar_url, null);
+    globalThis.fetch = async () => Response.json({data: {users: [row({avatar_url: '/api/service-avatars/9?s=a&e=1&g=b'})], criteria: rule}});
+    assert.equal((await m.readPurgeCandidates(rule))[0].avatar_url, '/api/service-avatars/9?s=a&e=1&g=b');
     // The day is shown in the account's timezone: 20:00 UTC is already the next day in Tokyo.
     const day = zone => new Intl.DateTimeFormat(undefined, {year: 'numeric', month: 'short', day: 'numeric', timeZone: zone}).format(new Date('2026-03-12T20:00:00Z'));
     const utc = {mode: 'utc', time_format: '24', time_zone: null}, tokyo = {mode: 'named', time_format: '24', time_zone: 'Asia/Tokyo'};
@@ -49,7 +52,7 @@ test('purge adapter', async t => {
 
   await t.test('rejects malformed candidates', async () => {
     const m = await load(); m.setAccessToken('session');
-    for (const bad of [row({uuid: ''}), row({last_play_source: 'guess'}), row({last_streamed_at: null}), row({days_since_activity: '3'}), row({is_sharer: 'no'}), row({service_type: 'jellyfin'})]) {
+    for (const bad of [row({uuid: ''}), row({last_play_source: 'guess'}), row({last_streamed_at: null}), row({days_since_activity: '3'}), row({is_sharer: 'no'}), row({service_type: 'jellyfin'}), row({avatar_url: 'https://plex.tv/users/x/avatar'}), row({avatar_url: 7})]) {
       globalThis.fetch = async () => Response.json({data: {users: [bad], criteria: rule}});
       await assert.rejects(m.readPurgeCandidates(rule), /Invalid purge/);
     }

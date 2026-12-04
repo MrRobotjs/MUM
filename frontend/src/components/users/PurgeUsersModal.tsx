@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faTrash, faTriangleExclamation, faCircleInfo, faClockRotateLeft } from '@fortawesome/free-solid-svg-icons';
+import { faTrash, faTriangleExclamation, faCircleInfo, faClockRotateLeft, faClock, faFilter, faUsers, faUserSlash, faCheck } from '@fortawesome/free-solid-svg-icons';
 import { readPurgeCandidates, purgeUsers, lastPlayLabel, type PurgeCandidate } from '../../lib/purge';
 import { EditOperationsClient, editOutcomeMessage } from '../../lib/editOperations';
 import { readPlayHistory, startPlayHistoryImport, playHistoryNotice, type PlayHistoryStatus } from '../../lib/playHistory';
@@ -14,6 +14,10 @@ import { Button } from '../ui/button';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { Spinner } from '@/components/ui/spinner'
+import { Badge as ServerBadge } from '@/components/common/Badge';
+import { serverColorStyle } from '@/lib/serverColor';
+import { getServiceIcon, getServicePalette } from '@/config/mediaServiceMetadata';
+import { UserAvatar } from './UserAvatar';
 
 // For each active Plex server whose play history has not been imported, a
 // notice explaining why it matters, with its own import button. Preview is
@@ -96,6 +100,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
   const [purging, setPurging] = useState(false);
   const { current: display } = useAccountDisplay();
   const { success, error } = useAlerts();
+  const { servers: plexServers } = useServers({ serviceType: 'plex' });
 
   // Criteria state
   const [inactiveDays, setInactiveDays] = useState(180);
@@ -183,9 +188,31 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
     }
   };
 
+  const serverColor = (id: number) => plexServers.find(server => server.id === id)?.color;
+  const selectedUsers = eligibleUsers.filter(user => selectedUserUuids.has(user.uuid));
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  // One titled section: a heading with its hint over a bordered card.
+  const section = (icon: typeof faClock, title: string, hint: string, children: ReactNode) => (
+    <section className="space-y-3">
+      <div>
+        <h4 className="flex items-center gap-2 text-lg font-medium"><FontAwesomeIcon icon={icon} className="text-sm text-primary" />{title}</h4>
+        <p className="text-sm text-muted-foreground">{hint}</p>
+      </div>
+      <div className="rounded-lg border border-border bg-surface p-4">{children}</div>
+    </section>
+  );
+
+  const exclusion = (id: string, label: string, hint: string, checked: boolean, set: (value: boolean) => void) => (
+    <Label htmlFor={id} className="flex cursor-pointer items-start gap-3 rounded-md p-2 font-normal hover:bg-muted/50">
+      <Checkbox id={id} checked={checked} onCheckedChange={value => set(value === true)} className="mt-0.5" />
+      <span className="min-w-0"><span className="block text-sm font-medium">{label}</span><span className="block text-xs text-muted-foreground">{hint}</span></span>
+    </Label>
+  );
+
   const renderCriteriaStep = (): { body: ReactNode; footer: ReactNode[] } => ({
     body: (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <Alert variant="warning">
           <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
           <AlertDescription>
@@ -195,121 +222,83 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
 
         <PlexHistoryNotices />
 
-        <div className="space-y-2">
-          <Label htmlFor="inactive-days" className="font-semibold">Inactive for (days)</Label>
-          <Input
-            id="inactive-days"
-            type="number"
-            value={inactiveDays}
-            onChange={(e) => setInactiveDays(Math.max(1, parseInt(e.target.value) || 0))}
-            min="1"
-          />
-          <p className="text-sm text-muted-foreground">
-            Users who haven't played anything in this many days
-          </p>
-        </div>
+        {section(faClock, 'Inactivity', 'Users who haven’t played anything in this many days.', (
+          <div className="space-y-2">
+            <Label htmlFor="inactive-days">Inactive for</Label>
+            <div className="flex max-w-xs items-center gap-2">
+              <Input
+                id="inactive-days"
+                type="number"
+                value={inactiveDays}
+                onChange={(e) => setInactiveDays(Math.max(1, parseInt(e.target.value) || 0))}
+                min="1"
+              />
+              <span className="text-sm text-muted-foreground">days</span>
+            </div>
+          </div>
+        ))}
 
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="exclude-sharers"
-            checked={excludeSharers}
-            onCheckedChange={(checked) => setExcludeSharers(checked === true)}
-          />
-          <Label htmlFor="exclude-sharers" className="cursor-pointer">
-            Exclude users who share back
-          </Label>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="exclude-whitelisted"
-            checked={excludeWhitelisted}
-            onCheckedChange={(checked) => setExcludeWhitelisted(checked === true)}
-          />
-          <Label htmlFor="exclude-whitelisted" className="cursor-pointer">
-            Exclude whitelisted users
-          </Label>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="ignore-creation-date"
-            checked={ignoreCreationDate}
-            onCheckedChange={(checked) => setIgnoreCreationDate(checked === true)}
-          />
-          <Label htmlFor="ignore-creation-date" className="cursor-pointer">
-            Ignore creation date for users who never streamed
-          </Label>
-        </div>
+        {section(faFilter, 'Exclusions', 'Users these rules keep are never listed.', (
+          <div className="space-y-1">
+            {exclusion('exclude-sharers', 'Exclude users who share back', 'People who share their own Plex server with you.', excludeSharers, setExcludeSharers)}
+            {exclusion('exclude-whitelisted', 'Exclude whitelisted users', 'Users with purge protection turned on.', excludeWhitelisted, setExcludeWhitelisted)}
+            {exclusion('ignore-creation-date', 'Ignore creation date for users who never streamed', 'List never-played users even if they joined recently.', ignoreCreationDate, setIgnoreCreationDate)}
+          </div>
+        ))}
       </div>
     ),
     footer: [
       <Button key="cancel" onClick={onClose} variant="outline" type="button">
         Cancel
       </Button>,
-      <Button
-        key="preview"
-        onClick={handlePreview}
-        disabled={loading}
-        type="button"
-      >
-        {loading ? (
-          <>
-            <Spinner className="mr-2 size-3" />
-            Loading...
-          </>
-        ) : (
-          'Preview Eligible Users'
-        )}
+      <Button key="preview" onClick={handlePreview} disabled={loading} type="button">
+        {loading ? <><Spinner className="mr-2 size-3" />Loading...</> : 'Preview Eligible Users'}
       </Button>,
     ],
   });
 
   const renderPreviewStep = (): { body: ReactNode; footer: ReactNode[] } => ({
     body: (
-      <div className="space-y-4">
-        <p className="text-sm">
-          Found {eligibleUsers.length} user{eligibleUsers.length !== 1 ? 's' : ''} matching your criteria.
-          Review and select which users to purge.
+      <div className="flex h-full min-h-0 flex-col gap-3">
+        <p className="text-sm text-muted-foreground">
+          Found {plural(eligibleUsers.length, 'user')} matching your criteria. Review and select which users to purge.
         </p>
-
-        <div className="flex items-center gap-2 border-b pb-3">
-          <Checkbox
-            checked={selectedUserUuids.size === eligibleUsers.length && eligibleUsers.length > 0}
-            onCheckedChange={handleToggleAll}
-            id="select-all"
-          />
-          <Label htmlFor="select-all" className="font-semibold cursor-pointer">
-            Select All ({selectedUserUuids.size}/{eligibleUsers.length})
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-surface px-3 py-2">
+          <Label htmlFor="select-all" className="flex cursor-pointer items-center gap-3 font-medium">
+            <Checkbox
+              id="select-all"
+              checked={selectedUserUuids.size === eligibleUsers.length && eligibleUsers.length > 0}
+              onCheckedChange={handleToggleAll}
+            />
+            Select all
           </Label>
+          <span className="text-sm text-muted-foreground">{selectedUserUuids.size} of {eligibleUsers.length} selected</span>
         </div>
 
-        <div className="max-h-96 overflow-y-auto space-y-2">
-          {eligibleUsers.map((user) => (
-            <Label
-              key={user.uuid}
-              htmlFor={`user-${user.uuid}`}
-              className="flex items-start gap-3 p-3 rounded-lg border border hover:bg-muted/50 cursor-pointer"
-            >
-              <Checkbox
-                id={`user-${user.uuid}`}
-                checked={selectedUserUuids.has(user.uuid)}
-                onCheckedChange={() => handleToggleUser(user.uuid)}
-                className="mt-0.5"
-              />
-              <div className="flex-1 min-w-0">
-                <p className="font-medium truncate">{user.username || 'Unknown'}</p>
-                {user.email && <p className="text-sm text-muted-foreground truncate">{user.email}</p>}
-                <div className="flex gap-2 mt-1 text-xs text-muted-foreground">
-                  {user.server_name && (
-                    <span className="badge badge-ghost badge-xs">{user.server_name}</span>
-                  )}
-                  <span>{user.days_since_activity} days inactive</span>
-                  <span>{lastPlayLabel(user, display?.display)}</span>
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
+          {eligibleUsers.map((user) => {
+            const selected = selectedUserUuids.has(user.uuid);
+            return (
+              <Label
+                key={user.uuid}
+                htmlFor={`user-${user.uuid}`}
+                className={`flex cursor-pointer flex-wrap items-center gap-3 rounded-lg border p-3 font-normal transition-colors ${selected ? 'border-primary/40 bg-primary/5' : 'border-border bg-surface hover:bg-muted/50'}`}
+              >
+                <Checkbox id={`user-${user.uuid}`} checked={selected} onCheckedChange={() => handleToggleUser(user.uuid)} />
+                <UserAvatar user={{ avatar_url: user.avatar_url, username: user.username, user_type: 'service', service_type: 'plex' }} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{user.username || 'Unknown'}</p>
+                  {user.email && <p className="truncate text-xs text-muted-foreground">{user.email}</p>}
                 </div>
-              </div>
-            </Label>
-          ))}
+                <div className="flex flex-col items-end gap-1 text-xs text-muted-foreground max-sm:w-full max-sm:items-start max-sm:pl-7">
+                  <span style={serverColorStyle('plex', serverColor(user.server_id))}>
+                    <ServerBadge color={getServicePalette('plex').avatar} icon={getServiceIcon('plex', 'size-3')} hover={false}>{user.server_name}</ServerBadge>
+                  </span>
+                  <span className="flex items-center gap-1.5"><FontAwesomeIcon icon={faClock} className="size-3" />{plural(user.days_since_activity, 'day')} inactive · {lastPlayLabel(user, display?.display)}</span>
+                </div>
+              </Label>
+            );
+          })}
         </div>
       </div>
     ),
@@ -317,68 +306,65 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
       <Button key="back" onClick={() => setStep('criteria')} variant="outline" type="button">
         Back
       </Button>,
-      <Button
-        key="continue"
-        onClick={() => setStep('confirm')}
-        disabled={selectedUserUuids.size === 0}
-        type="button"
-        className="bg-amber-100 hover:bg-amber-100/90 text-amber-600 dark:text-amber-400-foreground"
-      >
-        Continue to Confirmation
+      <Button key="continue" onClick={() => setStep('confirm')} disabled={selectedUserUuids.size === 0} type="button">
+        Continue with {plural(selectedUserUuids.size, 'user')}
       </Button>,
     ],
   });
 
+  const shownAvatars = 8;
   const renderConfirmStep = (): { body: ReactNode; footer: ReactNode[] } => ({
     body: (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
+          <AlertTitle>Final confirmation</AlertTitle>
           <AlertDescription>
-            <p className="font-semibold">Final Confirmation</p>
-            <p className="text-sm">
-              You are about to remove {selectedUserUuids.size} user{selectedUserUuids.size !== 1 ? 's' : ''} from your Plex server.
-              This action cannot be undone.
-            </p>
+            You are about to remove {plural(selectedUserUuids.size, 'user')} from your Plex server. This action cannot be undone.
           </AlertDescription>
         </Alert>
 
-        <div className="bg-muted rounded-lg p-4">
-          <h3 className="font-semibold mb-2">Purge Criteria:</h3>
-          <ul className="text-sm space-y-1">
-            <li>• Inactive for: {inactiveDays} days</li>
-            <li>• Exclude sharers: {excludeSharers ? 'Yes' : 'No'}</li>
-            <li>• Exclude whitelisted: {excludeWhitelisted ? 'Yes' : 'No'}</li>
-            <li>• Selected users: {selectedUserUuids.size}</li>
-          </ul>
-        </div>
+        {section(faUsers, 'Selected users', 'These users lose access to your Plex server.', (
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex -space-x-2">
+              {selectedUsers.slice(0, shownAvatars).map(user => (
+                <span key={user.uuid} title={user.username}>
+                  <UserAvatar user={{ avatar_url: user.avatar_url, username: user.username, user_type: 'service', service_type: 'plex' }} className="ring-2 ring-surface" />
+                </span>
+              ))}
+            </div>
+            <span className="text-sm text-muted-foreground">
+              {selectedUsers.slice(0, 3).map(user => user.username || 'Unknown').join(', ')}
+              {selectedUsers.length > 3 ? ` and ${selectedUsers.length - 3} more` : ''}
+            </span>
+          </div>
+        ))}
+
+        {section(faFilter, 'Purge criteria', 'Each user is checked against these again just before Plex is asked.', (
+          <dl className="grid gap-3 text-sm sm:grid-cols-3">
+            <div><dt className="text-xs text-muted-foreground">Inactive for</dt><dd className="font-medium">{plural(inactiveDays, 'day')}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Exclude sharers</dt><dd className="font-medium">{excludeSharers ? 'Yes' : 'No'}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Exclude whitelisted</dt><dd className="font-medium">{excludeWhitelisted ? 'Yes' : 'No'}</dd></div>
+          </dl>
+        ))}
       </div>
     ),
     footer: [
       <Button key="back" onClick={() => setStep('preview')} variant="outline" type="button">
         Back
       </Button>,
-      <Button
-        key="purge"
-        onClick={handlePurge}
-        variant="destructive"
-        disabled={purging}
-        type="button"
-      >
-        {purging ? (
-          <>
-            <Spinner className="mr-2 size-3" />
-            Purging...
-          </>
-        ) : (
-          <>
-            <FontAwesomeIcon icon={faTrash} className="mr-2" />
-            Purge Selected Users
-          </>
-        )}
+      <Button key="purge" onClick={handlePurge} variant="destructive" disabled={purging} type="button">
+        {purging ? <><Spinner className="mr-2 size-3" />Purging...</> : <><FontAwesomeIcon icon={faTrash} className="mr-2" />Purge {plural(selectedUserUuids.size, 'user')}</>}
       </Button>,
     ],
   });
+
+  const steps = [
+    { id: 'criteria', label: 'Criteria' },
+    { id: 'preview', label: 'Review' },
+    { id: 'confirm', label: 'Confirm' },
+  ] as const;
+  const stepIndex = steps.findIndex(item => item.id === step);
 
   const stepTitles = {
     criteria: 'Set Purge Criteria',
@@ -409,8 +395,27 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
     <ResponsiveDialog size="lg"
       open={true}
       onOpenChange={handleOpenChange}
-      title={stepTitles[step]}
+      title={<div className="flex flex-wrap items-center gap-3">
+        <div className="flex size-9 items-center justify-center rounded-full bg-destructive/15"><FontAwesomeIcon icon={faUserSlash} className="text-destructive" /></div>
+        <span>{stepTitles[step]}</span>
+        <ol aria-label="Purge steps" className="flex items-center gap-2 text-xs font-normal sm:mr-8 sm:ml-auto">
+          {steps.map((item, index) => (
+            <li key={item.id} aria-current={index === stepIndex ? 'step' : undefined}
+              className={`flex items-center gap-1.5 ${index === stepIndex ? 'text-foreground' : 'text-muted-foreground'}`}>
+              <span className={`flex size-5 items-center justify-center rounded-full text-[11px] ${index < stepIndex ? 'bg-primary/20 text-primary' : index === stepIndex ? 'bg-primary text-primary-foreground' : 'bg-muted'}`}>
+                {index < stepIndex ? <FontAwesomeIcon icon={faCheck} className="size-2.5" /> : index + 1}
+              </span>
+              {item.label}
+              {index < steps.length - 1 && <span aria-hidden="true" className="ml-0.5 h-px w-4 bg-border" />}
+            </li>
+          ))}
+        </ol>
+      </div>}
       description={stepDescriptions[step]}
+      contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
+      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
+      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+      bodyClassName={step === 'preview' ? 'min-h-0 max-h-none flex-1 overflow-hidden pt-2' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
       footer={footer}
     >
       {body}

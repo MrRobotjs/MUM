@@ -13,6 +13,8 @@ export type PurgeCandidate = {
   email: string | null;
   server_id: number;
   server_name: string;
+  // A signed picture link from MUM, or null when the account has no picture.
+  avatar_url: string | null;
   created_at: string;
   last_streamed_at: string | null;
   // Where the last play was recorded: by MUM, or in the imported Plex history.
@@ -29,12 +31,12 @@ function candidate(value: unknown, seen: Set<string>): PurgeCandidate {
   const text = (x: unknown) => typeof x === 'string';
   const source = v?.last_play_source;
   if (!v || !text(v.uuid) || !v.uuid || seen.has(v.uuid as string) || !text(v.username) || !(v.email === null || text(v.email)) || !Number.isInteger(v.server_id) ||
-      !text(v.server_name) || v.service_type !== 'plex' || !text(v.created_at) || !(source === null || source === 'mum' || source === 'plex_history') ||
+      !text(v.server_name) || v.service_type !== 'plex' || !(v.avatar_url === null || text(v.avatar_url) && (v.avatar_url as string).startsWith('/api/service-avatars/')) || !text(v.created_at) || !(source === null || source === 'mum' || source === 'plex_history') ||
       (source === null) !== (v.last_streamed_at === null) || !(v.last_streamed_at === null || text(v.last_streamed_at)) ||
       !Number.isInteger(v.days_since_activity) || typeof v.is_sharer !== 'boolean' || typeof v.is_whitelisted !== 'boolean') throw new Error('Invalid purge candidate');
   seen.add(v.uuid as string);
   return { uuid: v.uuid as string, username: v.username as string, email: v.email as string | null, server_id: v.server_id as number, server_name: v.server_name as string,
-    created_at: v.created_at as string, last_streamed_at: v.last_streamed_at as string | null, last_play_source: source as PurgeCandidate['last_play_source'],
+    avatar_url: v.avatar_url as string | null, created_at: v.created_at as string, last_streamed_at: v.last_streamed_at as string | null, last_play_source: source as PurgeCandidate['last_play_source'],
     days_since_activity: v.days_since_activity as number, is_sharer: v.is_sharer as boolean, is_whitelisted: v.is_whitelisted as boolean };
 }
 

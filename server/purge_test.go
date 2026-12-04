@@ -49,6 +49,7 @@ type purgeListed struct {
 	DaysSinceActivity *int    `json:"days_since_activity"`
 	IsWhitelisted     bool    `json:"is_whitelisted"`
 	IsSharer          bool    `json:"is_sharer"`
+	AvatarURL         *string `json:"avatar_url"`
 }
 
 func listPurge(t *testing.T, a *App, token string, query url.Values) (int, []purgeListed) {
@@ -129,6 +130,12 @@ func TestEligibleForPurgeListsInactivePlexAccounts(t *testing.T) {
 	}
 	if users[2].UUID != never || users[2].LastPlaySource != nil || users[2].LastStreamedAt != nil {
 		t.Fatalf("never played %+v", users[2])
+	}
+	// Only an account with a stored picture gets a signed picture link.
+	activityExec(t, s, "UPDATE service_accounts SET external_avatar_url='https://plex.tv/users/fixture-user/avatar' WHERE uuid=?", never)
+	_, users = listPurge(t, a, token, url.Values{"inactive_days": {"30"}, "exclude_sharers": {"true"}, "exclude_whitelisted": {"true"}, "ignore_creation_date": {"false"}})
+	if len(users) != 3 || users[2].AvatarURL == nil || !strings.HasPrefix(*users[2].AvatarURL, "/api/service-avatars/") || users[1].AvatarURL != nil {
+		t.Fatalf("picture links %+v", users)
 	}
 	code, users = listPurge(t, a, token, url.Values{"inactive_days": {"30"}, "exclude_sharers": {"false"}, "exclude_whitelisted": {"false"}, "ignore_creation_date": {"true"}})
 	if code != 200 {

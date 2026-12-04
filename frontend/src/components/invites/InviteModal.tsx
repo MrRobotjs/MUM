@@ -1,6 +1,6 @@
 import { formatCalendarDate } from '../../util/calendarDates';
 import { invitationPayload, transcodePolicyServiceTypes } from '../../lib/invitations';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { requestJson } from '../../util/apiClient';
 import { Input } from '../ui/input';
 import { Checkbox } from '../ui/checkbox';
@@ -38,6 +38,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { capacityTone, homeCapacityLabel, memberCapacityLabel, readMemberCapacity, type MemberCapacity } from '../../lib/memberCapacity';
 import { serverColorStyle } from '@/lib/serverColor';
+import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
+import { ChangedMark } from '@/components/common/ChangedMark';
 
 export type InviteFormValues = {
 	all_library_server_ids?: number[];
@@ -151,6 +153,37 @@ const parseScopedLibraryToken = (token: string): { serverId: number; libraryId: 
   return { serverId: Number(serverPart), libraryId: libraryPart };
 };
 
+// What the dialog opened with, to tell which options changed and to reset.
+type InviteDraft = {
+  form: InviteFormValues;
+  serverIds: number[];
+  libraries: string[];
+  features: Record<number, ServerFeatureState>;
+};
+
+const featureFor = (form: InviteFormValues, features: Record<number, ServerFeatureState>, serverId: number): ServerFeatureState => ({
+  allow_downloads: form.allow_downloads ?? false,
+  invite_to_plex_home: form.invite_to_plex_home ?? false,
+  allow_live_tv: form.allow_live_tv ?? false,
+  allow_4k_transcode: form.allow_4k_transcode ?? true,
+  ...(features[serverId] || {}),
+});
+
+// Form fields compared as entered: an empty field and a missing one match.
+const draftField = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
+const comparedFields = ['custom_path', 'expires_at', 'max_uses', 'membership_expires_at', 'require_discord_auth', 'require_discord_guild_membership', 'grant_purge_whitelist'] as const;
+
+const draftKey = (draft: InviteDraft): string => {
+  const serverIds = [...draft.serverIds].sort((a, b) => a - b);
+  return JSON.stringify({
+    fields: comparedFields.map(field => draftField(draft.form[field])),
+    allLibraries: serverIds.filter(id => draft.form.all_library_server_ids?.includes(id)),
+    serverIds,
+    libraries: [...draft.libraries].sort(),
+    features: serverIds.map(id => featureFor(draft.form, draft.features, id)),
+  });
+};
+
 export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing, loading, discord }: InviteModalProps) => {
   const [form, setForm] = useState<InviteFormValues>(defaultValues);
   const [servers, setServers] = useState<Server[]>([]);
@@ -164,6 +197,33 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   const desktop = useMediaQuery('(min-width: 1024px)');
   const [librarySearch, setLibrarySearch] = useState<Record<number, string>>({});
   const editingMode = isEditing ?? Boolean(initialValues);
+  const baseline = useRef<InviteDraft | null>(null);
+  const current: InviteDraft = { form, serverIds: [...selectedServerIds], libraries: [...selectedLibraries], features: serverFeatures };
+  const base = baseline.current;
+  const dirty = base !== null && draftKey(current) !== draftKey(base);
+  const fieldChanged = (field: typeof comparedFields[number]) => base !== null && draftField(form[field]) !== draftField(base.form[field]);
+  const wasSelected = (serverId: number) => base !== null && base.serverIds.includes(serverId);
+  const libraryChanged = (serverId: number, libraryId: string) => {
+    const token = getScopedLibraryToken(serverId, libraryId);
+    return wasSelected(serverId) && selectedLibraries.has(token) !== base!.libraries.includes(token);
+  };
+  const featureChanged = (serverId: number, feature: keyof ServerFeatureState) =>
+    wasSelected(serverId) && selectedServerIds.has(serverId) && featureFor(base!.form, base!.features, serverId)[feature] !== featureFor(form, serverFeatures, serverId)[feature];
+  const allPlatformsChanged = (serverId: number) =>
+    wasSelected(serverId) && Boolean(form.all_library_server_ids?.includes(serverId)) !== Boolean(base!.form.all_library_server_ids?.includes(serverId));
+  const serverChanged = (serverId: number) => {
+    if (base === null) return false;
+    if (selectedServerIds.has(serverId) !== wasSelected(serverId)) return true;
+    if (!selectedServerIds.has(serverId)) return false;
+    const tokens = (list: Iterable<string>) => [...list].filter(token => parseScopedLibraryToken(token)?.serverId === serverId).sort().join(',');
+    return tokens(selectedLibraries) !== tokens(base.libraries) || allPlatformsChanged(serverId)
+      || (['allow_downloads', 'invite_to_plex_home', 'allow_live_tv', 'allow_4k_transcode'] as const).some(feature => featureChanged(serverId, feature));
+  };
+  // Closing with unsaved changes is held: the footer turns red and the dialog
+  // shakes until the changes are saved or reset.
+  const anchor = useRef<HTMLDivElement>(null);
+  const dialogTarget = useMemo(() => ({ get current() { return anchor.current?.closest<HTMLElement>('[role="dialog"]') ?? null; } }), []);
+  const { warning: closeWarning, warn: warnClose } = useUnsavedWarning(dirty, dialogTarget);
 
   const isServerEffectivelyActive = (server?: Server | null) => server?.effective_active !== false;
 
@@ -229,7 +289,9 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
         };
       });
       setServerFeatures(featureMap);
+      baseline.current = { form: nextForm, serverIds: initialValues?.server_ids || [], libraries: initialLibraryTokens, features: featureMap };
     } else {
+      baseline.current = null;
       setForm(defaultValues);
       setSelectedServerIds(new Set());
       setSelectedLibraries(new Set());
@@ -574,16 +636,24 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   }, {} as Record<string, Server[]>);
 
   const handleOpenChange = (value: boolean) => {
-    if (!value) {
-      onClose();
-    }
+    if (value || loading) return;
+    if (dirty) { warnClose(); return; }
+    onClose();
+  };
+
+  const resetChanges = () => {
+    if (!base) return;
+    setForm(base.form);
+    setSelectedServerIds(new Set(base.serverIds));
+    setSelectedLibraries(new Set(base.libraries));
+    setServerFeatures(base.features);
+    setServerError(null);
   };
 
   const footerButtons = [
-    <Button key="cancel" variant="outline" onClick={onClose} disabled={loading}>
-      Cancel
-    </Button>,
-    <Button key="submit" onClick={handleSubmit} disabled={loading}>
+    dirty && <span key="message" role="status" className={`mr-auto self-center text-sm font-medium ${closeWarning ? 'text-destructive' : ''}`}>{closeWarning ? 'Save or reset your changes before closing.' : 'Careful — you have unsaved changes!'}</span>,
+    dirty && <Button key="reset" variant="ghost" onClick={resetChanges} disabled={loading}>Reset</Button>,
+    <Button key="submit" onClick={handleSubmit} disabled={loading || (editingMode && !dirty)}>
       {loading ? (
         <>
           <Spinner className="mr-2 size-3" />
@@ -610,6 +680,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       <div className="flex items-center gap-2 text-sm font-medium">
         <FontAwesomeIcon icon={faLink} className="text-primary" />
         Custom Path
+        {fieldChanged('custom_path') && <ChangedMark />}
         <span className="ml-2 rounded border border-yellow-500/30 bg-yellow-500/10 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-yellow-400">
           Optional
         </span>
@@ -695,6 +766,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                           </div>
                         </div>
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          {serverChanged(server.id) && <ChangedMark />}
                           {server.member_capacity && (
                             <span className={capacityTone(server.member_capacity.state)} title={`${homeCapacityLabel(server.member_capacity)} in Plex Home`}>
                               {memberCapacityLabel(server.member_capacity)}
@@ -714,7 +786,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                           {server.service_type.toLowerCase() === 'romm' ? (
                             <div className="rounded-md border bg-background px-3 py-2">
                               <div className="flex items-center justify-between">
-                                <span className="text-sm font-medium">Grant all current and future platforms, including downloads</span>
+                                <span className="flex items-center gap-2 text-sm font-medium">Grant all current and future platforms, including downloads{(allPlatformsChanged(server.id) || featureChanged(server.id, 'allow_downloads')) && <ChangedMark />}</span>
                                 <Switch checked={Boolean(form.all_library_server_ids?.includes(server.id) && featureState.allow_downloads)} onCheckedChange={checked => {
                                   setForm(prev => ({ ...prev, all_library_server_ids: checked ? [...(prev.all_library_server_ids ?? []).filter(id => id !== server.id), server.id] : (prev.all_library_server_ids ?? []).filter(id => id !== server.id) }));
                                   updateServerFeature(server.id, { allow_downloads: checked });
@@ -798,6 +870,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                         <span className="truncate" title={library.name}>
                                           {library.name}
                                         </span>
+                                        {libId && libraryChanged(server.id, libId) && <span className="ml-auto"><ChangedMark /></span>}
                                       </label>
                                     );
                                   })
@@ -821,6 +894,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                   <div className="flex items-center gap-2 text-sm font-medium">
                                     <FontAwesomeIcon icon={faDownload} className="text-blue-400" />
                                     Allow Downloads
+                                    {featureChanged(server.id, 'allow_downloads') && <ChangedMark />}
                                   </div>
                                   <Switch
                                     disabled={server.service_type.toLowerCase() === 'romm'}
@@ -842,6 +916,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                     <div className="flex items-center gap-2 text-sm font-medium">
                                       <FontAwesomeIcon icon={faHome} className="text-primary" />
                                       Plex Home
+                                      {featureChanged(server.id, 'invite_to_plex_home') && <ChangedMark />}
                                     </div>
                                     <Switch
                                         checked={featureState.invite_to_plex_home ?? false}
@@ -859,6 +934,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                     <div className="flex items-center gap-2 text-sm font-medium">
                                       <FontAwesomeIcon icon={faTv} className="text-purple-400" />
                                       Live TV
+                                      {featureChanged(server.id, 'allow_live_tv') && <ChangedMark />}
                                     </div>
                                     <Switch
                                         checked={featureState.allow_live_tv ?? false}
@@ -878,6 +954,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                     <div className="flex items-center gap-2 text-sm font-medium">
                                       <FontAwesomeIcon icon={faFilm} className="text-primary" />
                                       Allow 4K Transcode
+                                      {featureChanged(server.id, 'allow_4k_transcode') && <ChangedMark />}
                                     </div>
                                     <Switch
                                         checked={featureState.allow_4k_transcode ?? true}
@@ -909,6 +986,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
         <div className="flex items-center gap-2 text-sm font-medium">
           <FontAwesomeIcon icon={faCalendar} className="text-yellow-400" />
           Invite Expiration
+          {fieldChanged('expires_at') && <ChangedMark />}
         </div>
         <Input
           type="date"
@@ -921,6 +999,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
         <div className="flex items-center gap-2 text-sm font-medium">
           <FontAwesomeIcon icon={faHashtag} className="text-primary" />
           Maximum Uses
+          {fieldChanged('max_uses') && <ChangedMark />}
         </div>
         <Input
           type="number"
@@ -935,6 +1014,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
         <div className="flex items-center gap-2 text-sm font-medium">
           <FontAwesomeIcon icon={faClock} className="text-yellow-400" />
           Membership Expiration
+          {fieldChanged('membership_expires_at') && <ChangedMark />}
         </div>
         <Input
           type="date"
@@ -958,7 +1038,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                     <div className="flex items-center gap-2">
                       <FontAwesomeIcon icon={faDiscord} className="text-blue-400 text-sm" />
                       <div>
-                        <p className="font-medium text-sm">Require Discord Authentication</p>
+                        <p className="flex items-center gap-2 font-medium text-sm">Require Discord Authentication{fieldChanged('require_discord_auth') && <ChangedMark />}</p>
                         <p className="text-xs text-muted-foreground">Invitees must link a Discord account.</p>
                       </div>
                     </div>
@@ -976,7 +1056,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                     <div className="flex items-center gap-2">
                       <FontAwesomeIcon icon={faUsers} className="text-yellow-400 text-sm" />
                       <div>
-                        <p className="font-medium text-sm">Require Discord Server Membership</p>
+                        <p className="flex items-center gap-2 font-medium text-sm">Require Discord Server Membership{fieldChanged('require_discord_guild_membership') && <ChangedMark />}</p>
                         <p className="text-xs text-muted-foreground">Invitees must be in your Discord server.</p>
                       </div>
                     </div>
@@ -999,7 +1079,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
           <div className="flex items-center gap-2">
             <FontAwesomeIcon icon={faShieldHalved} className="text-blue-400 text-sm" />
             <div>
-              <p className="font-medium text-sm">Grant Purge Whitelist</p>
+              <p className="flex items-center gap-2 font-medium text-sm">Grant Purge Whitelist{fieldChanged('grant_purge_whitelist') && <ChangedMark />}</p>
               <p className="text-xs text-muted-foreground">Protect from inactivity purges.</p>
             </div>
           </div>
@@ -1028,11 +1108,14 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   // The desktop sidebar's sections. They are parts of one form: switching
   // keeps what was entered, and Create or Update saves every section.
   const sections = [
-    { id: 'link', label: 'Link', hint: 'Custom invite path', icon: faLink, content: linkFields, attention: false },
-    { id: 'servers', label: 'Servers & libraries', hint: 'Select servers, then fine-tune libraries', icon: faServer, content: serverFields, attention: selectedServerCount === 0 },
-    { id: 'limits', label: 'Limits', hint: 'Expiry, uses and membership length', icon: faHashtag, content: limitFields, attention: false },
-    { id: 'discord', label: 'Discord', hint: 'Identity and server membership', icon: faDiscord, content: discordFields, attention: false },
-    { id: 'protection', label: 'Protection', hint: 'Safety defaults for new members', icon: faShieldHalved, content: protectionFields, attention: false },
+    { id: 'link', label: 'Link', hint: 'Custom invite path', icon: faLink, content: linkFields, attention: false, changed: fieldChanged('custom_path') },
+    { id: 'servers', label: 'Servers & libraries', hint: 'Select servers, then fine-tune libraries', icon: faServer, content: serverFields, attention: selectedServerCount === 0,
+      changed: servers.some(server => serverChanged(server.id)) },
+    { id: 'limits', label: 'Limits', hint: 'Expiry, uses and membership length', icon: faHashtag, content: limitFields, attention: false,
+      changed: fieldChanged('expires_at') || fieldChanged('max_uses') || fieldChanged('membership_expires_at') },
+    { id: 'discord', label: 'Discord', hint: 'Identity and server membership', icon: faDiscord, content: discordFields, attention: false,
+      changed: fieldChanged('require_discord_auth') || fieldChanged('require_discord_guild_membership') },
+    { id: 'protection', label: 'Protection', hint: 'Safety defaults for new members', icon: faShieldHalved, content: protectionFields, attention: false, changed: fieldChanged('grant_purge_whitelist') },
   ];
   const activeSection = sections.find(item => item.id === section) ?? sections[1];
 
@@ -1061,6 +1144,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                   <span className="block">{item.label}</span>
                 </span>
                 {item.attention && <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5 shrink-0 text-amber-500" title="Needs attention" />}
+                {item.changed && <span className="ml-auto mt-1 size-2 shrink-0 rounded-full bg-primary" aria-label={`${item.label} has unsaved changes`} />}
               </button>
             );
           })}
@@ -1152,10 +1236,12 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
       headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+      footerClassName={`-mx-6 -mb-6 rounded-b-lg border-t px-6 py-3 transition-colors ${closeWarning ? 'border-destructive bg-destructive/10' : 'border-border bg-surface'}`}
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
-      {desktop ? sidebarBody : stackedBody}
+      <div ref={anchor} className="contents">
+        {desktop ? sidebarBody : stackedBody}
+      </div>
     </ResponsiveDialog>
   );
 };

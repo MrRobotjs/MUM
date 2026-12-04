@@ -253,56 +253,77 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
   );
 
   const content: Record<Section, ReactNode> = { overview, servers, usage };
-  const actions = detail && (
-    <div className="flex flex-wrap items-center gap-2">
-      {detail.share_url && <Button variant="outline" size="sm" onClick={() => void copyLink()}><FontAwesomeIcon icon={faCopy} className="mr-1" />Copy link</Button>}
-      <Button variant="outline" size="sm" onClick={() => void openWizard()}><FontAwesomeIcon icon={faArrowUpRightFromSquare} className="mr-1" />Open invite page</Button>
-      {!detail.is_archived && <>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => onEdit(detail.id)}><FontAwesomeIcon icon={faPen} className="mr-1" />Edit</Button>
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => void act(detail.is_active ? 'disable' : 'enable')}>
-          <FontAwesomeIcon icon={detail.is_active ? faBan : faPlay} className="mr-1" />{detail.is_active ? 'Disable' : 'Enable'}
-        </Button>
-        <Button variant="outline" size="sm" disabled={busy} className="text-destructive" onClick={() => setConfirmArchive(true)}><FontAwesomeIcon icon={faBoxArchive} className="mr-1" />Archive</Button>
-      </>}
+  // The footer holds the invite's actions; the main one, Edit, comes last.
+  const actions = detail ? [
+    !detail.is_archived && <Button key="archive" variant="outline" disabled={busy} className="mr-auto text-destructive" onClick={() => setConfirmArchive(true)}><FontAwesomeIcon icon={faBoxArchive} className="mr-2" />Archive</Button>,
+    detail.share_url && <Button key="copy" variant="outline" onClick={() => void copyLink()}><FontAwesomeIcon icon={faCopy} className="mr-2" />Copy link</Button>,
+    <Button key="open" variant="outline" onClick={() => void openWizard()}><FontAwesomeIcon icon={faArrowUpRightFromSquare} className="mr-2" />Open invite page</Button>,
+    !detail.is_archived && <Button key="toggle" variant="outline" disabled={busy} onClick={() => void act(detail.is_active ? 'disable' : 'enable')}>
+      <FontAwesomeIcon icon={detail.is_active ? faBan : faPlay} className="mr-2" />{detail.is_active ? 'Disable' : 'Enable'}
+    </Button>,
+    !detail.is_archived && <Button key="edit" disabled={busy} onClick={() => onEdit(detail.id)}><FontAwesomeIcon icon={faPen} className="mr-2" />Edit</Button>,
+  ] : [];
+  const activeSection = sections.find(item => item.id === section) ?? sections[0];
+
+  // Desktop: the sections are a sidebar beside the chosen section. Only the
+  // section column scrolls, so the sidebar never moves.
+  const sidebarBody = (
+    <div className="flex h-full min-h-0 gap-6">
+      <nav aria-label="Invite sections" className="w-56 shrink-0 space-y-1 overflow-y-auto rounded-lg bg-muted/20 p-3">
+        {sections.map(item => {
+          const selected = item.id === activeSection.id;
+          return (
+            <button key={item.id} type="button" aria-current={selected ? 'true' : undefined} onClick={() => setSection(item.id)}
+              className={`flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${selected ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'}`}>
+              <FontAwesomeIcon icon={item.icon} className={`mt-0.5 w-4 shrink-0 ${selected ? 'text-primary' : ''}`} />
+              <span className="min-w-0"><span className="block">{item.label}</span></span>
+            </button>
+          );
+        })}
+      </nav>
+      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto pr-2">
+        <div>
+          <h4 className="flex items-center gap-2 text-lg font-medium">
+            <FontAwesomeIcon icon={activeSection.icon} className="text-sm text-primary" />
+            {activeSection.label}
+          </h4>
+          <p className="text-sm text-muted-foreground">{activeSection.hint}</p>
+        </div>
+        <div className="rounded-lg border border-border bg-surface p-4">{content[activeSection.id]}</div>
+      </div>
+    </div>
+  );
+
+  // Tablets and phones: every section in one scrolling list.
+  const stackedBody = (
+    <div className="space-y-6">
+      {sections.map(item => (
+        <section key={item.id} className="space-y-3">
+          <h4 className="flex items-center gap-2 text-lg font-medium"><FontAwesomeIcon icon={item.icon} className="text-sm text-primary" />{item.label}</h4>
+          <div className="rounded-lg border border-border bg-surface p-4">{content[item.id]}</div>
+        </section>
+      ))}
     </div>
   );
 
   return (
     <>
       <ResponsiveDialog open={inviteId !== null} onOpenChange={open => { if (!open) onClose(); }} size="lg"
-        title={<span className="flex flex-wrap items-center gap-2">Invite {detail ? <span className="font-mono">{detail.custom_path || detail.token}</span> : null}
-          {status && <Badge variant="outline" className={status.tone}>{status.label}</Badge>}</span>}
+        title={<div className="flex flex-wrap items-center gap-3">
+          <div className="flex size-9 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faTicketSimple} className="text-primary" /></div>
+          <span>Invite {detail ? <span className="font-mono">{detail.custom_path || detail.token}</span> : null}</span>
+          {status && <Badge variant="outline" className={status.tone}>{status.label}</Badge>}
+        </div>}
         description={detail ? `${detail.servers.length} ${detail.servers.length === 1 ? 'server' : 'servers'} · ${detail.current_uses} ${detail.current_uses === 1 ? 'use' : 'uses'}` : 'Invite details'}
-        bodyClassName={desktop && detail ? 'overflow-hidden' : undefined}
-        footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+        contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
+        headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"
+        footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface px-6 py-3"
+        bodyClassName={desktop && detail ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
+        footer={actions}>
         {loading && !detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading invite…</div>
           : error ? <p className="text-sm text-destructive">{error}</p>
           : !detail ? null
-          : desktop ? (
-            <div className="space-y-4">
-              {actions}
-              <div className="flex gap-6">
-                <nav aria-label="Invite sections" className="w-56 shrink-0 space-y-1 border-r border-border pr-4">
-                  {sections.map(item => {
-                    const selected = item.id === section;
-                    return (
-                      <button key={item.id} type="button" aria-current={selected ? 'true' : undefined} onClick={() => setSection(item.id)}
-                        className={`flex w-full items-start gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${selected ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'}`}>
-                        <FontAwesomeIcon icon={item.icon} className="mt-0.5 w-4 shrink-0" />
-                        <span className="min-w-0"><span className="block">{item.label}</span><span className="block text-xs font-normal text-muted-foreground">{item.hint}</span></span>
-                      </button>
-                    );
-                  })}
-                </nav>
-                <div className="min-w-0 flex-1 max-h-[70vh] overflow-y-auto pr-2">{content[section]}</div>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {actions}
-              {sections.map(item => <section key={item.id} className="space-y-3"><h3 className="font-medium text-lg">{item.label}</h3>{content[item.id]}</section>)}
-            </div>
-          )}
+          : desktop ? sidebarBody : stackedBody}
       </ResponsiveDialog>
       <ResponsiveDialog open={confirmArchive} onOpenChange={setConfirmArchive} title="Archive this invite?" description="The link stops working."
         footer={<><Button variant="outline" onClick={() => setConfirmArchive(false)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void act('delete')}>Archive</Button></>}>

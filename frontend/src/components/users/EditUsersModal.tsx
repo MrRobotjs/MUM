@@ -30,6 +30,7 @@ import { ServiceIcon } from '../services/ServiceIcon';
 import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
+import { ChangedMark } from '@/components/common/ChangedMark';
 import { Spinner } from '@/components/ui/spinner'
 import {
   faBan,
@@ -105,9 +106,6 @@ interface LibraryServerSelection {
   grantAllLibraries: boolean;
   error?: string | null;
 }
-
-// Marks an option that differs from what the selected users have now.
-const ChangedMark = () => <span role="img" aria-label="Changed" title="Changed" className="inline-block size-2 shrink-0 rounded-full bg-primary" />;
 
 export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
   const [action, setAction] = useState<string>(initialAction);
@@ -1705,7 +1703,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   ] : [
     dirty.length > 0 && <span key="message" role="status" className={`mr-auto self-center text-sm font-medium ${closeWarning ? 'text-destructive' : ''}`}>{closeWarning ? 'Review or reset your changes before closing.' : 'Careful — you have unsaved changes!'}</span>,
     dirty.length > 0 && <Button key="reset" variant="ghost" disabled={submitting} onClick={() => { dirtyRef.current = []; setDirty([]); setDraftEpoch(value => value + 1); }}>Reset all</Button>,
-    dirty.length > 0 && <Button key="review" disabled={submitting || selectionChanged || recovering} onClick={prepareReview}>Review changes</Button>,
+    <Button key="review" disabled={dirty.length === 0 || submitting || selectionChanged || recovering} onClick={prepareReview}>Review changes</Button>,
   ];
 
   const reviewBody = review && <div className="space-y-4 overflow-y-auto">
@@ -1749,7 +1747,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         </div>
       }
       description={`Edit ${selectedUserIds.size} selected user${selectedUserIds.size !== 1 ? 's' : ''}.`}
-      footer={footer.some(Boolean) ? footer : undefined}
+      footer={footer}
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
       headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface px-6 py-3 [&>p]:sr-only"

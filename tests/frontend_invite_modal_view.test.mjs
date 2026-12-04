@@ -7,7 +7,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 function load(){
  return loadFrontend("export {InviteModal} from './src/components/invites/InviteModal';export {setAccessToken} from './src/store/authStore';",{mock:{filter:/^react(?:\/jsx-runtime)?$|\/ui\/|^@\/components$|store\/mediaQueryStore$|@fortawesome\/react-fontawesome/,module:path=>(({path:p})=>{
   if(p==='react/jsx-runtime')return{contents:'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;export const Fragment="fragment";'};
-  if(p==='react')return{contents:'export const useState=(v)=>globalThis.inviteView.state(v);export const useEffect=(f,d)=>globalThis.inviteView.effect(f,d);export const useMemo=(f)=>f();'};
+  if(p==='react')return{contents:'export const useState=(v)=>globalThis.inviteView.state(v);export const useEffect=(f,d)=>globalThis.inviteView.effect(f,d);export const useMemo=(f)=>f();export const useRef=(v)=>globalThis.inviteView.state({current:v})[0];'};
   if(p.endsWith('mediaQueryStore'))return{contents:'export const useMediaQuery=()=>globalThis.inviteDesktop===true;'};
   if(p==='@/components')return{contents:'export const ServiceIcon="ServiceIcon";'};
   const names=p.endsWith('/collapsible')?['Collapsible','CollapsibleContent','CollapsibleTrigger']:p.endsWith('react-fontawesome')?['FontAwesomeIcon']:p.endsWith('/responsive-dialog')?['ResponsiveDialog']:[p.split('/').at(-1).replace(/^./,x=>x.toUpperCase())];
@@ -41,4 +41,19 @@ test('stacked invite form keeps every section in one scroll',async t=>{environme
  const h=harness(m.InviteModal,{open:true,onClose(){},onSubmit(){}});t.after(()=>h.cleanup());const tree=await h.flush();
  assert.ok(!nodes(tree).some(n=>n.props?.['aria-label']==='Invite sections'));
  for(const field of ['Custom Path','Servers & libraries','Invite Expiration','Maximum Uses','Advanced Options'])assert.ok(text(tree,field),field);
+});
+
+// Editing marks what changed, keeps the footer visible with Update disabled
+// until something differs, and holds closing until the change is reset.
+test('editing an invite marks changes and holds closing until reset',async t=>{environment(t);globalThis.inviteDesktop=true;const m=await load();m.setAccessToken('session');
+ let closed=0;const initialValues={max_uses:5,server_ids:[],grant_library_ids:[]};const h=harness(m.InviteModal,{open:true,isEditing:true,initialValues,onClose(){closed++;},onSubmit(){}});t.after(()=>h.cleanup());let tree=await h.flush();
+ const dialog=()=>nodes(tree).find(n=>n.type==='ResponsiveDialog');const marked=()=>nodes(tree).some(n=>n.type?.name==='ChangedMark');const submit=()=>nodes(tree).find(n=>n.key==='submit');
+ assert.ok(dialog().props.footer.some(Boolean),'footer visible');assert.equal(submit().props.disabled,true,'nothing to update yet');assert.ok(!nodes(tree).some(n=>n.key==='cancel'),'no Cancel');
+ const nav=()=>nodes(tree).find(n=>n.props?.['aria-label']==='Invite sections');nodes(nav()).filter(n=>n.type==='button')[2].props.onClick();tree=await h.flush();assert.ok(!marked());
+ nodes(tree).find(n=>n.type==='Input'&&n.props?.type==='number').props.onChange({target:{type:'number',value:'7'}});tree=await h.flush();
+ assert.ok(marked(),'Maximum Uses is marked');assert.ok(nodes(nav()).some(n=>n.props?.['aria-label']==='Limits has unsaved changes'));assert.equal(submit().props.disabled,false);assert.ok(text(tree,'Careful — you have unsaved changes!'));
+ dialog().props.onOpenChange(false);tree=await h.flush();assert.equal(closed,0,'closing is held');assert.ok(text(tree,'Save or reset your changes before closing.'));assert.match(dialog().props.footerClassName,/border-destructive/);
+ nodes(tree).find(n=>n.key==='reset').props.onClick();tree=await h.flush();assert.ok(!marked());assert.equal(submit().props.disabled,true);
+ nodes(tree).find(n=>n.type==='Input'&&n.props?.type==='number').props.onChange({target:{type:'number',value:'5'}});tree=await h.flush();assert.ok(!marked(),'typing the saved value back is no change');
+ dialog().props.onOpenChange(false);assert.equal(closed,1);
 });

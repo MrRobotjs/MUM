@@ -17,9 +17,9 @@ interface MediaDetailItem {
 }
 
 const DetailCard = ({ label, value }: MediaDetailItem) => (
-    <div className="flex flex-col rounded-lg bg-zinc-900/50 p-3 border border-zinc-800">
-        <span className="text-[10px] uppercase text-zinc-500 font-semibold tracking-wider mb-1">{label}</span>
-        <span className="text-sm font-medium text-zinc-100 truncate" title={String(value)}>{value ?? 'N/A'}</span>
+    <div className="flex flex-col rounded-lg border border-border bg-surface p-3">
+        <span className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider mb-1">{label}</span>
+        <span className="text-sm font-medium text-foreground truncate" title={String(value)}>{value ?? 'N/A'}</span>
     </div>
 );
 
@@ -133,19 +133,19 @@ export function MediaDetailsDialog({ open, onOpenChange, session }: MediaDetails
         <ResponsiveDialog size="md"
             open={open}
             onOpenChange={onOpenChange}
-            title={<span className="text-base font-bold tracking-wide uppercase text-zinc-100">MEDIA DETAILS</span>}
-            contentClassName="bg-black border-zinc-800 text-zinc-100 p-0 gap-0 overflow-hidden"
-            headerClassName="px-6 py-4 border-b border-zinc-800 bg-black"
-            bodyClassName="p-0 bg-black"
+            title={<span className="text-base font-bold tracking-wide uppercase">MEDIA DETAILS</span>}
+            contentClassName="p-0 gap-0 overflow-hidden"
+            headerClassName="px-6 py-4 border-b border-border bg-surface-raised"
+            bodyClassName="p-0"
         >
             <div className="max-h-[80vh] overflow-y-auto">
                 <div className="p-6 space-y-6">
 
                     {/* Path Section */}
-                    <div className="rounded-lg bg-zinc-900/50 p-4 border border-zinc-800 flex items-center justify-between group">
+                    <div className="rounded-lg border border-border bg-surface p-4 flex items-center justify-between group">
                         <div className="flex flex-col min-w-0 pr-4">
-                            <span className="text-[10px] uppercase text-zinc-500 font-semibold tracking-wider mb-1">PATH</span>
-                            <span className="text-sm font-medium text-zinc-100 break-all leading-relaxed font-mono">
+                            <span className="text-[10px] uppercase text-muted-foreground font-semibold tracking-wider mb-1">PATH</span>
+                            <span className="text-sm font-medium text-foreground break-all leading-relaxed font-mono">
                                 {details.path || 'Path unavailable'}
                             </span>
                         </div>
@@ -154,7 +154,8 @@ export function MediaDetailsDialog({ open, onOpenChange, session }: MediaDetails
                                 variant="ghost"
                                 size="icon"
                                 onClick={handleCopyPath}
-                                className="text-zinc-400 hover:text-white hover:bg-zinc-800 shrink-0"
+                                aria-label="Copy path"
+                                className="text-muted-foreground hover:text-foreground hover:bg-accent shrink-0"
                             >
                                 <FontAwesomeIcon icon={faCopy} />
                             </Button>

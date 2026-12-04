@@ -50,11 +50,12 @@ import { PlexResources } from '../components/servers/PlexResources';
 import { serverAvailability, connectionLabel } from '../lib/serverOverview';
 import { capacityTone, homeCapacityLabel, memberCapacityLabel, readMemberCapacity, worstCapacityState } from '../lib/memberCapacity';
 import { subscribeToChannel } from '../lib/realtimeSocket';
+import { ServerUptime } from '../components/servers/ServerUptime';
 import { SettingHeader, SettingIcon, TabHeading } from '../components/users/AccountSettings';
 import '../components/dashboard/ServerHealth.css';
 import { ActivityStatistics } from '../components/dashboard/ActivityCard';
 
-type ServerTab = 'overview' | 'users' | 'libraries' | 'history' | 'graphs' | 'resources';
+type ServerTab = 'overview' | 'users' | 'libraries' | 'history' | 'graphs' | 'resources' | 'uptime';
 
 type ServerStatusPayload = {
   online?: boolean;
@@ -560,6 +561,10 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
 
         {section === 'users' && numericServerId !== undefined ? (
           <ServerUsersCard serverId={numericServerId} serverSlug={serverId} serviceType={serviceType.toLowerCase()} onSync={() => void handleSync('users')} syncing={syncingUsers} syncDisabled={syncUnavailable} />
+        ) : null}
+
+        {section === 'uptime' && numericServerId !== undefined ? (
+          <ServerUptime key={numericServerId} serverId={numericServerId} />
         ) : null}
 
         {/* The server's own dashboard graphs (Plex only for now) */}

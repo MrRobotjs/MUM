@@ -66,6 +66,8 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 		w.status("failed", "INVALID_SOURCE")
 		return
 	}
+	a.closeDanglingSocket(server.ID)
+	a.recordSocketEvent(server.ID, socketDisconnected, "STARTING")
 	client := http.DefaultClient
 	if a.ProviderHTTP != nil {
 		client = a.ProviderHTTP
@@ -126,6 +128,7 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 					a.playback.record(server.ID, []provider.PlaybackEvent{{Barrier: true}}, time.Now().UTC())
 				}
 				w.status("connected", "")
+				a.recordSocketEvent(server.ID, socketConnected, "")
 				if dropped {
 					a.requestHealthCheck(server.ID)
 					dropped = false
@@ -217,6 +220,7 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 		}
 		w.status("backoff", "TRANSPORT_FAILED")
 		if connected {
+			a.recordSocketEvent(server.ID, socketDisconnected, "TRANSPORT_FAILED")
 			a.requestHealthCheck(server.ID)
 			connected, dropped = false, true
 		}
@@ -233,6 +237,7 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 		backoff = min(backoff*2, 30*time.Second)
 	}
 	w.status("stopped", "")
+	a.recordSocketEvent(server.ID, socketStopped, "")
 	a.logger.Info("Provider socket stopped", "server_id", server.ID, "provider", server.Type)
 }
 

@@ -302,12 +302,14 @@ const renderSeparatedWatchTimeTooltip = ({
 };
 
 /** A graph card: icon, title and description, optional header controls, and a loading overlay. */
-export const ChartCard = ({ title, description, icon, loading, actions, children }: {
+export const ChartCard = ({ title, description, icon, loading, actions, compact = false, children }: {
   title: string;
   description: string;
   icon: IconDefinition;
   loading: boolean;
   actions?: React.ReactNode;
+  // compact: content that isn't a chart, so no chart height is kept.
+  compact?: boolean;
   children: React.ReactNode;
 }) => (
     <Card className="pt-0 gap-0 overflow-hidden border border-border/60 shadow-md">
@@ -328,7 +330,7 @@ export const ChartCard = ({ title, description, icon, loading, actions, children
         </div>
       </CardHeader>
       <CardContent className="px-3 pt-5 pb-6">
-        <div className="relative min-h-75">
+        <div className={compact ? 'relative' : 'relative min-h-75'}>
           {loading ? (
             <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-background/70 backdrop-blur-sm">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">

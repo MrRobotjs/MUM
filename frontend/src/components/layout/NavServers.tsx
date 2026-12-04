@@ -11,6 +11,7 @@ import {
   faGear,
   faLayerGroup,
   faGaugeHigh,
+  faHeartPulse,
   faChartPie,
   faClockRotateLeft,
   faRotate,
@@ -67,7 +68,7 @@ export const HISTORY_SERVICES = new Set(["plex", "jellyfin", "emby", "audiobooks
 const LIBRARY_SERVICES = new Set(["plex", "jellyfin", "emby", "kavita", "audiobookshelf", "komga", "romm", "tofa"])
 
 // A server's own pages, in sidebar order. Resources (the server's dashboard
-// graphs) is offered for Plex servers only.
+// graphs) is offered for Plex servers only; every server has Uptime.
 const serverPages = [
   { title: "Overview", suffix: "", to: appPaths.server, icon: faCircleInfo, types: null },
   { title: "Users", suffix: "/users", to: appPaths.serverUsers, icon: faUsers, types: null },
@@ -75,6 +76,7 @@ const serverPages = [
   { title: "History", suffix: "/history", to: appPaths.serverHistory, icon: faClockRotateLeft, types: HISTORY_SERVICES },
   { title: "Graphs", suffix: "/graphs", to: appPaths.serverGraphs, icon: faChartPie, types: ACTIVITY_GRAPH_SERVICES },
   { title: "Resources", suffix: "/resources", to: appPaths.serverResources, icon: faGaugeHigh, types: new Set(["plex"]) },
+  { title: "Uptime", suffix: "/uptime", to: appPaths.serverUptime, icon: faHeartPulse, types: null },
 ] as const
 
 /** The pages a server of this type has, in sidebar order. */
@@ -320,7 +322,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
                 </CollapsibleContent>
               </SidebarMenuSubItem>
             </Collapsible>}
-            {/* The pages after Libraries (History, Graphs, Resources); the ones above are listed with their counts. */}
+            {/* The pages after Libraries (History, Graphs, Resources, Uptime); the ones above are listed with their counts. */}
             {serverPagesFor(server.service_type).filter((page) => !["Overview", "Users", "Libraries"].includes(page.title)).map((page) => (
               <SidebarMenuSubItem key={page.title}>
                 <SidebarMenuSubButton asChild isActive={pathname === serverRoutePath(page.to, serverSlug)}>

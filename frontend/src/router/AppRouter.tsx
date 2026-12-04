@@ -153,6 +153,7 @@ const adminServerLibraries = createRoute({ getParentRoute: () => adminRoute, pat
 const adminServerGraphs = createRoute({ getParentRoute: () => adminRoute, path: 'servers/$serverType/$serverId/graphs', component: () => <ServerDetailPage section="graphs" /> })
 const adminServerHistory = createRoute({ getParentRoute: () => adminRoute, path: 'servers/$serverType/$serverId/history', component: () => <ServerDetailPage section="history" /> })
 const adminServerResources = createRoute({ getParentRoute: () => adminRoute, path: 'servers/$serverType/$serverId/resources', component: () => <ServerDetailPage section="resources" /> })
+const adminServerUptime = createRoute({ getParentRoute: () => adminRoute, path: 'servers/$serverType/$serverId/uptime', component: () => <ServerDetailPage section="uptime" /> })
 const adminLibraryDetail = createRoute({
   getParentRoute: () => adminRoute,
   // A library lives under its server: /admin/servers/<server>/libraries/<library>.
@@ -285,6 +286,7 @@ const routeTree = rootRoute.addChildren([
     adminServerGraphs,
     adminServerHistory,
     adminServerResources,
+    adminServerUptime,
     adminLibraryDetail,
     adminMediaDetail,
     adminEpisodeDetail,

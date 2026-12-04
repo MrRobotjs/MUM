@@ -13,9 +13,10 @@ import (
 // active server about once a minute, with the same test as the Refresh
 // button, a few servers at a time and never holding the database writer
 // during a request. A successful activity read of Plex, Jellyfin or Emby also
-// proves the server is reachable, so a server read for activity is not
-// checked again. Status changes are announced to administrators on the
-// realtime channel; the dashboard then reads the stored status again.
+// marks the server online between checks, but the timed check still runs once
+// a minute so the Uptime page has response times. Status changes are
+// announced to administrators on the realtime channel; the dashboard then
+// reads the stored status again.
 
 const serverHealthChannel = "system.server_health"
 
@@ -36,6 +37,8 @@ const (
 func (a *App) runServerHealth(ctx context.Context) {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
+	// Old uptime history is pruned hourly, the first time a minute after start.
+	lastPrune := time.Now().Add(-uptimePruneInterval + time.Minute)
 	for {
 		select {
 		case <-ctx.Done():
@@ -54,16 +57,23 @@ func (a *App) runServerHealth(ctx context.Context) {
 		if _, err := a.sweepServerHealth(ctx); err != nil && ctx.Err() == nil {
 			a.logger.Warn("Server health check failed", "code", consoleErrorCode(err))
 		}
+		if now := time.Now(); now.Sub(lastPrune) >= uptimePruneInterval {
+			lastPrune = now
+			if err := a.pruneUptime(ctx, now); err != nil && ctx.Err() == nil {
+				a.logger.Warn("Uptime history cleanup failed", "code", consoleErrorCode(err))
+			}
+		}
 		timer.Reset(serverHealthTick)
 	}
 }
 
-// sweepServerHealth checks every active server whose last check is older than
-// the interval and says how many it recorded.
+// sweepServerHealth checks every active server whose last timed check is
+// older than the interval and says how many it recorded.
 func (a *App) sweepServerHealth(ctx context.Context) (int, error) {
 	cutoff := utcTimestamp(time.Now().Add(-serverHealthInterval + 5*time.Second))
 	rows, err := a.store.reader.QueryContext(ctx, `SELECT s.id FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
-	 WHERE s.is_active=1 AND p.enabled=1 AND (s.last_status_check IS NULL OR s.last_status_check<?) ORDER BY s.id LIMIT 1000`, cutoff)
+	 WHERE s.is_active=1 AND p.enabled=1 AND NOT EXISTS(SELECT 1 FROM server_checks c WHERE c.server_id=s.id AND c.source='check' AND c.checked_at>=?)
+	 ORDER BY s.id LIMIT 1000`, cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -127,6 +137,7 @@ func (a *App) checkServerHealth(ctx context.Context, id int64) (written, changed
 		return false, false, nil
 	}
 	probe, cancel := context.WithTimeout(ctx, serverHealthTimeout)
+	started := time.Now()
 	var info ProviderInfo
 	var probeErr error
 	if checker, ok := connection.module().(healthChecker); ok {
@@ -134,6 +145,7 @@ func (a *App) checkServerHealth(ctx context.Context, id int64) (written, changed
 	} else {
 		info, probeErr = connection.Test(probe)
 	}
+	responseMS := time.Since(started).Milliseconds()
 	cancel()
 	if ctx.Err() != nil {
 		return false, false, nil // shutting down: no verdict
@@ -148,6 +160,9 @@ func (a *App) checkServerHealth(ctx context.Context, id int64) (written, changed
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE media_servers SET server_name=CASE WHEN ? THEN ? ELSE server_name END,last_version=CASE WHEN ? THEN ? ELSE last_version END,last_status=?,last_status_check=? WHERE id=? AND revision=?`,
 			online, info.Name, online, info.Version, online, utcTimestamp(time.Now()), s.ID, s.Revision); err != nil {
+			return err
+		}
+		if err := recordServerCheck(ctx, tx, s.ID, time.Now(), online, &responseMS, checkSourceProbe); err != nil {
 			return err
 		}
 		written = true
@@ -176,6 +191,9 @@ func (a *App) markServerReachable(ctx context.Context, id int64) (bool, error) {
 			return nil
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE media_servers SET last_status=1,last_status_check=? WHERE id=? AND is_active=1", utcTimestamp(now), id); err != nil {
+			return err
+		}
+		if err := recordActivityCheck(ctx, tx, id, now); err != nil {
 			return err
 		}
 		changed = !previous.Valid || !previous.Bool

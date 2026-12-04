@@ -55,7 +55,7 @@ func TestServerHealthSweep(t *testing.T) {
 	}
 	// The server comes back; once its check is old enough it is checked again.
 	downMode.Store(0)
-	activityExec(t, s, "UPDATE media_servers SET last_status_check=? WHERE id=?", utcTimestamp(time.Now().Add(-2*serverHealthInterval)), down)
+	activityExec(t, s, "UPDATE server_checks SET checked_at=? WHERE server_id=?", utcTimestamp(time.Now().Add(-2*serverHealthInterval)), down)
 	if checked, err := a.sweepServerHealth(t.Context()); err != nil || checked != 1 {
 		t.Fatal("third sweep", checked, err)
 	}

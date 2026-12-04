@@ -2,6 +2,9 @@ import { appPaths, appLinks } from '../../router/appLinks';
 import { serverNicknameSlug } from '../../lib/serverNickname';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useEffect, useState } from 'react'
+import useSWR from 'swr';
+import { formatInDisplayZone, type DisplayValues } from '../../lib/accountDisplay';
+import { dayStatus, readUptimeSummary, recentSegments, UPTIME_BAR_CLASSES, type UptimeSummaryHour } from '../../lib/serverUptime';
 import { subscribeToChannel } from '../../lib/realtimeSocket';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
@@ -11,7 +14,6 @@ import { faRotate, faHeartPulse } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner'
 import { useAlerts } from '@/contexts';
-import { getServiceMeta } from '@/config/mediaServiceMetadata';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceSettingIcon, TabHeading } from '../users/AccountSettings';
@@ -29,15 +31,35 @@ const StatusPill = ({ status, children }: { status: ServerHealthStatus; children
   <span className="dashboard-health-status" data-status={status}>{children}</span>
 );
 
+// The last 24 hours as twelve two-hour segments, coloured like the Uptime
+// page's bars. The tile is a link, so the segments are not controls; the
+// summary is read out instead.
+const MiniUptime = ({ hours, now, settings }: { hours: UptimeSummaryHour[]; now: string; settings: DisplayValues | undefined }) => {
+  const segments = recentSegments(hours, now);
+  let checks = 0, up = 0;
+  for (const h of hours) { checks += h.checks; up += h.up; }
+  const label = checks ? `Last 24 hours: ${Math.round((up * 1000) / checks) / 10}% uptime` : 'Last 24 hours: no data';
+  const hour = (at: string) => formatInDisplayZone(at, settings, { hour: 'numeric' });
+  return (
+    <div className="mt-2 flex h-2.5 gap-0.5" role="img" aria-label={label}>
+      {segments.map(s => (
+        <span key={s.from} title={`${hour(s.from)}–${hour(s.to)}: ${s.pct === null ? 'no data' : `${s.pct}% uptime`}`}
+          className={`min-w-0 flex-1 rounded-xs ${UPTIME_BAR_CLASSES[dayStatus(s.pct)]}`} />
+      ))}
+    </div>
+  );
+};
+
 // The dashboard's Server Health card: a summary, then one tile per server
-// with its logo, version, status and last check. A tile opens the server.
+// with its logo, status and a bar of its last 24 hours. A tile opens the server.
 export const ServerStatusCard = () => {
   const { servers: colorServers } = useServers();
   // MUM checks servers in the background and announces changes; the card
-  // also re-reads every 30 seconds so each "Checked …" stays current.
+  // also re-reads every 30 seconds, and the uptime bars every minute.
   const { data, loading, error, mutate } = useDashboardData<ServerStatusResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000);
+  const { data: uptime, mutate: mutateUptime } = useSWR('dashboard:server-uptime', () => readUptimeSummary(), { refreshInterval: 60_000 });
   const { success, error: showError } = useAlerts();
-  const { formatTimestamp, formatRelative } = useAccountDisplay();
+  const { formatTimestamp, current: display } = useAccountDisplay();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
 
@@ -50,15 +72,8 @@ export const ServerStatusCard = () => {
   }, [generatedAt]);
 
   useEffect(() => subscribeToChannel('system.server_health', envelope => {
-    if (envelope.type === 'ServerHealth') void mutate();
-  }), [mutate]);
-
-  // Re-render every 15 seconds so the relative times move on.
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => setTick(n => n + 1), 15_000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (envelope.type === 'ServerHealth') { void mutate(); void mutateUptime(); }
+  }), [mutate, mutateUptime]);
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
@@ -67,6 +82,7 @@ export const ServerStatusCard = () => {
     try {
       // An explicit refresh probes each active server before re-reading stored status.
       const refreshed = await mutate(fetchServerHealth(true), { revalidate: false });
+      void mutateUptime();
       const refreshedAt = (refreshed as ServerStatusResponse | undefined)?.meta?.generated_at ?? generatedAt;
       if (refreshedAt) setLastUpdatedAt(refreshedAt);
       if (performance.now() - startedAt > 800) success('Server health updated');
@@ -81,15 +97,7 @@ export const ServerStatusCard = () => {
   const description = loading ? 'Reading server status…'
     : summary && summary.total_servers > 0 ? `${summary.online} of ${summary.total_servers} server${summary.total_servers === 1 ? '' : 's'} online · ${updated}`
     : 'No media servers yet';
-  const note = (server: ServerHealth) => {
-    const checked = server.checked_at ? formatRelative(server.checked_at) : null;
-    switch (server.status) {
-      case 'online': return checked ? `Checked ${checked}` : 'Online';
-      case 'offline': return checked ? `Last check failed ${checked}` : 'Last check failed';
-      case 'disabled': return 'Turned off in MUM';
-      case 'unchecked': return 'Not checked yet';
-    }
-  };
+  const now = new Date().toISOString();
 
   return (
     <Card>
@@ -129,8 +137,7 @@ export const ServerStatusCard = () => {
                       <span>{server.name}</span>
                       <StatusPill status={server.status}>{statusLabels[server.status]}</StatusPill>
                     </div>
-                    <span className="text-sm text-muted-foreground">{getServiceMeta(server.service_type).label}{server.version ? ` ${server.version}` : ''}</span>
-                    <span className="dashboard-health-note">{note(server)}</span>
+                    <MiniUptime hours={uptime?.get(server.id) ?? []} now={now} settings={display?.display} />
                   </div>
                 </Link>
               ))}

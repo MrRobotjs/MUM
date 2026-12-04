@@ -13,6 +13,7 @@ import {
   formatUptimeDuration,
   readServerUptime,
   UPTIME_EMPTY_NOTE,
+  UPTIME_BAR_CLASSES,
   UPTIME_RANGES,
   uptimeRows,
   type UptimeDay,
@@ -29,12 +30,6 @@ import '../dashboard/ServerHealth.css';
 // reads again when MUM announces a status change and once a minute.
 
 const RANGE_LABELS: Record<UptimeRange, string> = { '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' };
-const BAR_CLASSES = {
-  operational: 'bg-status-success',
-  degraded: 'bg-status-warning',
-  down: 'bg-destructive',
-  none: 'bg-muted',
-} as const;
 const AVG_COLOR = 'var(--primary)';
 
 function RangePicker({ value, onChange }: { value: UptimeRange; onChange: (range: UptimeRange) => void }) {
@@ -77,7 +72,7 @@ function StatusRow({ row }: { row: UptimeRow }) {
             key={day.day}
             type="button"
             aria-label={barLabel(day)}
-            className={`min-w-0 flex-1 rounded-xs transition-opacity hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${BAR_CLASSES[dayStatus(day.pct)]}`}
+            className={`min-w-0 flex-1 rounded-xs transition-opacity hover:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${UPTIME_BAR_CLASSES[dayStatus(day.pct)]}`}
             onMouseEnter={() => setFocused(day)}
             onFocus={() => setFocused(day)}
             onBlur={() => setFocused(null)}

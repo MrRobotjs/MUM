@@ -120,3 +120,22 @@ test('a WebSocket observed for under a minute still has a row uptime', async () 
   const [, websocket] = m.uptimeRows(u, utc, '2026-12-04T12:00:00.000Z');
   assert.equal(websocket.uptime, 100);
 });
+
+test('the dashboard bar splits the last day into two-hour segments', async () => {
+  const {recentSegments, parseUptimeSummary} = await load();
+  const summary = parseUptimeSummary({generated_at: '2026-12-04T12:30:00.000Z', hours: 24, servers: [{server_id: 3, hours: [
+    {hour: '2026-12-04T12:00:00Z', checks: 30, up: 30},
+    {hour: '2026-12-04T11:00:00Z', checks: 60, up: 30},
+    {hour: '2026-12-04T02:00:00Z', checks: 60, up: 60},
+  ]}]});
+  const segments = recentSegments(summary.get(3) ?? [], '2026-12-04T12:30:00.000Z');
+  assert.equal(segments.length, 12);
+  // The newest segment holds the current hour (12:00) and the one before it.
+  assert.equal(segments[11].from, '2026-12-04T11:00:00.000Z');
+  assert.equal(segments[11].to, '2026-12-04T13:00:00.000Z');
+  assert.equal(segments[11].pct, 66.67);
+  assert.equal(segments[6].pct, 100);
+  assert.equal(segments[0].pct, null);
+  assert.equal(recentSegments([], '2026-12-04T12:30:00.000Z').every(s => s.pct === null), true);
+  assert.throws(() => parseUptimeSummary({generated_at: 'x', hours: 24, servers: []}), /Unexpected uptime/);
+});

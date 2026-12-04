@@ -190,3 +190,63 @@ func TestUptimeIsAdminOnly(t *testing.T) {
 		t.Fatal("bad range", code)
 	}
 }
+
+// The dashboard reads every server's hourly uptime for the last day in one
+// request; older hours are left out. Administrators only.
+func TestUptimeSummaryForDashboard(t *testing.T) {
+	a, s := testApp(t)
+	token, _ := bootstrapOwner(t, a)
+	upstream, _ := providerFixture(t, "jellyfin")
+	server := createManagedServer(t, a, token, "jellyfin", upstream.URL)
+	clearUptime(t, s)
+	now := time.Now().UTC()
+	seedCheck(t, s, server, now.Add(-time.Hour), true, 10)
+	seedCheck(t, s, server, now.Add(-time.Hour+time.Minute), false, 0)
+	seedCheck(t, s, server, now.Add(-30*time.Hour), true, 10)
+	w := apiRequest(a, "GET", "/api/servers/uptime-summary", token, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	var out struct {
+		Data struct {
+			Servers []struct {
+				ServerID int64 `json:"server_id"`
+				Hours    []struct {
+					Checks int `json:"checks"`
+					Up     int `json:"up"`
+				} `json:"hours"`
+			} `json:"servers"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	checks, up := 0, 0
+	for _, srv := range out.Data.Servers {
+		if srv.ServerID != server {
+			continue
+		}
+		for _, h := range srv.Hours {
+			checks, up = checks+h.Checks, up+h.Up
+		}
+	}
+	if checks != 2 || up != 1 {
+		t.Fatal("last day's hours", checks, up, w.Body.String())
+	}
+	member, err := s.CreateAccount(t.Context(), mustOwner(t, s, token), "summary-member", "fixture-hash", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := apiRequest(a, "GET", "/api/servers/uptime-summary", issueOriginSession(t, s, member, sessionOrigin{Kind: "password"}).Access, nil, nil); w.Code != 403 {
+		t.Fatal("member read the summary", w.Code)
+	}
+}
+
+func mustOwner(t *testing.T, s *Store, token string) string {
+	t.Helper()
+	owner, err := s.Authenticate(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return owner.UUID
+}

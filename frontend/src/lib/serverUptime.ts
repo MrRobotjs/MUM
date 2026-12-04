@@ -37,6 +37,14 @@ export type UptimeDay = { day: string; pct: number | null; checks: number; downM
 export const UPTIME_THRESHOLDS = { operational: 99.5, degraded: 90 } as const;
 export type DayStatus = 'operational' | 'degraded' | 'down' | 'none';
 
+/** The colour of a bar or segment for each status. */
+export const UPTIME_BAR_CLASSES: Record<DayStatus, string> = {
+  operational: 'bg-status-success',
+  degraded: 'bg-status-warning',
+  down: 'bg-destructive',
+  none: 'bg-muted',
+};
+
 export function dayStatus(pct: number | null): DayStatus {
   if (pct === null) return 'none';
   if (pct >= UPTIME_THRESHOLDS.operational) return 'operational';
@@ -235,4 +243,50 @@ export function uptimeRows(u: ServerUptime, settings: DisplayValues | undefined,
     rows.push({ key: 'websocket', label: 'WebSocket', days, uptime: rowUptime(days), badge });
   }
   return rows;
+}
+
+export type UptimeSummaryHour = { hour: string; checks: number; up: number };
+export type UptimeSegment = { from: string; to: string; pct: number | null };
+
+/** Every server's hourly checks for the last day, by server ID. */
+export function parseUptimeSummary(value: unknown): Map<number, UptimeSummaryHour[]> {
+  const v = record(value);
+  time(v.generated_at);
+  const out = new Map<number, UptimeSummaryHour[]>();
+  for (const raw of list(v.servers)) {
+    const s = record(raw);
+    out.set(count(s.server_id), list(s.hours).map((h) => {
+      const r = record(h);
+      const checks = count(r.checks), up = count(r.up);
+      if (up > checks) fail();
+      return { hour: time(r.hour), checks, up };
+    }));
+  }
+  return out;
+}
+
+export async function readUptimeSummary(): Promise<Map<number, UptimeSummaryHour[]>> {
+  const { data } = await requestJson<{ data?: unknown }>('/api/servers/uptime-summary');
+  return parseUptimeSummary(data);
+}
+
+/**
+ * The dashboard's mini bar: the last day in `segments` parts of `size`
+ * hours, newest last; the newest ends with the current hour.
+ */
+export function recentSegments(hours: UptimeSummaryHour[], now: string, segments = 12, size = 2): UptimeSegment[] {
+  const end = Math.floor(Date.parse(now) / HOUR) * HOUR + HOUR;
+  return Array.from({ length: segments }, (_, i) => {
+    const from = end - (segments - i) * size * HOUR;
+    const to = from + size * HOUR;
+    let checks = 0, up = 0;
+    for (const h of hours) {
+      const at = Date.parse(h.hour);
+      if (at >= from && at < to) {
+        checks += h.checks;
+        up += h.up;
+      }
+    }
+    return { from: new Date(from).toISOString(), to: new Date(to).toISOString(), pct: checks ? round2((up * 100) / checks) : null };
+  });
 }

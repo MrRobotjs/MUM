@@ -412,3 +412,49 @@ func uptimePoints(rangeName string, checks []uptimeCheck, hours []uptimeHourRow)
 	}
 	return out
 }
+
+// uptimeSummaryHours is how far back the dashboard's mini uptime bars go.
+const uptimeSummaryHours = 24
+
+// serversUptimeSummary returns every server's hourly checks for the last day,
+// for the dashboard's mini uptime bars, in one read.
+func (a *App) serversUptimeSummary(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.principal(w, r, true); !ok {
+		return
+	}
+	now := time.Now().UTC()
+	rows, err := a.store.reader.QueryContext(r.Context(), "SELECT server_id,hour,checks,up FROM server_uptime_hours WHERE hour>=? ORDER BY server_id,hour",
+		uptimeHourKey(now.Add(-uptimeSummaryHours*time.Hour)))
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	defer rows.Close()
+	type hour struct {
+		Hour   string `json:"hour"`
+		Checks int64  `json:"checks"`
+		Up     int64  `json:"up"`
+	}
+	type server struct {
+		ServerID int64  `json:"server_id"`
+		Hours    []hour `json:"hours"`
+	}
+	servers := []*server{}
+	for rows.Next() {
+		var id int64
+		var h hour
+		if err := rows.Scan(&id, &h.Hour, &h.Checks, &h.Up); err != nil {
+			domainError(w, err)
+			return
+		}
+		if len(servers) == 0 || servers[len(servers)-1].ServerID != id {
+			servers = append(servers, &server{ServerID: id})
+		}
+		servers[len(servers)-1].Hours = append(servers[len(servers)-1].Hours, h)
+	}
+	if err := rows.Err(); err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"generated_at": utcTimestamp(now), "hours": uptimeSummaryHours, "servers": servers})
+}

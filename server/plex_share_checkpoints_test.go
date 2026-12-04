@@ -50,7 +50,7 @@ func readPlexCheckpoint(t *testing.T, s *Store, job string, server int64) plexSh
 	return p
 }
 func checkpointPlan() plexSharePreflight {
-	return plexSharePreflight{Machine: "fixture-machine", Account: "2", State: "unobserved", Sections: []plexShareSection{{"1", "1001"}}}
+	return plexSharePreflight{Machine: "fixture-machine", Account: "2", State: "unobserved", Sections: []plexShareSection{{Key: "1", CloudID: "1001"}}}
 }
 func claimCheckpoint(t *testing.T, s *Store, p plexShareCheckpoint, action string) plexShareCheckpoint {
 	t.Helper()
@@ -236,7 +236,7 @@ func TestPlexCheckpointRevalidatesAuthorityAfterWork(t *testing.T) {
 			case "machine":
 				observed.Machine = "other"
 			case "mapping":
-				observed.Sections = []plexShareSection{{"1", "9999"}}
+				observed.Sections = []plexShareSection{{Key: "1", CloudID: "9999"}}
 			case "share-id":
 				observed.ShareID = "../2"
 			case "unknown-state":

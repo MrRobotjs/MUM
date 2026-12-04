@@ -234,7 +234,7 @@ func TestPlexSelectedAdapterRejectsUnsafePlansBeforeMutation(t *testing.T) {
 				claim.Account = "02"
 				plan.Account = "02"
 			case "changed-section":
-				plan.Sections = []plexShareSection{{"1", "1002"}}
+				plan.Sections = []plexShareSection{{Key: "1", CloudID: "1002"}}
 			}
 			if err := p.createPlexSelectedShare(t.Context(), claim, plan); err == nil || *count != 0 {
 				t.Fatal("unsafe plan reached sharing endpoint", err, *count)

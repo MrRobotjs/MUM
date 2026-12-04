@@ -1,111 +1,11 @@
 package main
 
 import (
-	"app/server/providers/plex"
 	"context"
 	"database/sql"
-	"slices"
 	"strconv"
 	"time"
 )
-
-type plexSentShare struct {
-	Machine, ID    string
-	Pending, Owned bool
-	Known          bool
-}
-type plexSentInvitation struct {
-	Account              string
-	Friend, Home, Server bool
-	Machines             []string
-	Shares               []plexSentShare
-}
-
-// Account IDs are taken only from the invitation's numeric id. Email-only
-// invitations cannot be adopted as the verified recipient's account.
-func (p *serverConnection) plexSentInvitations(ctx context.Context) ([]plexSentInvitation, error) {
-	if p.config.Type != "plex" {
-		return nil, plexShareInvalid("SENT_INPUT")
-	}
-	response, err := p.plexServer().SentInvitations(ctx)
-	if err != nil {
-		return nil, plexShareInvalid("SENT_READ")
-	}
-	count, err := strconv.Atoi(response.Size)
-	if err != nil || count != len(response.Invites) || count > 10000 || response.Offset != "" && response.Offset != "0" || response.Total != "" && response.Total != response.Size {
-		return nil, plexShareInvalid("SENT_COUNT")
-	}
-	result := []plexSentInvitation{}
-	seen := map[string]bool{}
-	for _, invite := range response.Invites {
-		if invite.ID == "" {
-			return nil, plexShareInvalid("SENT_INVITE_ID_MISSING")
-		}
-		if !plexNumericID(invite.ID) {
-			return nil, plexShareInvalid("SENT_INVITE_ID_INVALID")
-		}
-		if seen[invite.ID] {
-			return nil, plexShareInvalid("SENT_INVITE_ID_DUPLICATE")
-		}
-		seen[invite.ID] = true
-		friend, fok := plex.ExplicitBool(invite.Friend)
-		home, hok := plex.ExplicitBool(invite.Home)
-		server, sok := plex.ExplicitBool(invite.Server)
-		if !fok || !hok || !sok {
-			return nil, plexShareInvalid("SENT_INVITE_FLAGS")
-		}
-		item := plexSentInvitation{Account: invite.ID, Friend: friend, Home: home, Server: server, Machines: []string{}}
-		machines := map[string]bool{}
-		shareIDs := map[string]bool{}
-		for _, s := range invite.Servers {
-			if !validProvisionedID(s.Machine) || machines[s.Machine] {
-				return nil, plexShareInvalid("SENT_SERVER_MACHINE")
-			}
-			machines[s.Machine] = true
-			item.Machines = append(item.Machines, s.Machine)
-			pending, pKnown := plex.ExplicitBool(s.Pending)
-			owned, oKnown := plex.ExplicitBool(s.Owned)
-			if s.ID != "" && (!plexNumericID(s.ID) || shareIDs[s.ID]) || s.Pending != "" && !pKnown || s.Owned != "" && !oKnown {
-				return nil, plexShareInvalid("SENT_SHARE_FIELDS")
-			}
-			if s.ID != "" {
-				shareIDs[s.ID] = true
-			}
-			item.Shares = append(item.Shares, plexSentShare{Machine: s.Machine, ID: s.ID, Pending: pending, Owned: owned, Known: s.ID != "" && pKnown && oKnown})
-
-		}
-		if server != (len(item.Machines) > 0) {
-			return nil, plexShareInvalid("SENT_SERVER_MISMATCH")
-		}
-		result = append(result, item)
-	}
-	return result, nil
-}
-func noPlexSentInviteForAccount(invites []plexSentInvitation, account string) bool {
-	for _, invite := range invites {
-		if invite.Account == account {
-			return false
-		}
-	}
-	return true
-}
-
-// A pending invitation is evidence for this server only. A friendship request
-// or another server's invitation must never complete this server's job step.
-func hasPlexSentInviteForServer(invites []plexSentInvitation, account, machine string) bool {
-	if !plexNumericID(account) || !validProvisionedID(machine) {
-		return false
-	}
-	for _, invite := range invites {
-		if invite.Account != account || !invite.Server {
-			continue
-		}
-		if slices.Contains(invite.Machines, machine) {
-			return true
-		}
-	}
-	return false
-}
 
 // This intentionally supports selected libraries for existing friends only.
 // Omitting sharing_settings preserves account-level downloads, Home and filters.

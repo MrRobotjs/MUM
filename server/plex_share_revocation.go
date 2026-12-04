@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"slices"
 	"strconv"
 	"time"
 )
@@ -13,70 +12,15 @@ type plexShareAbsence struct {
 	verified                bool
 }
 
-func completePlexList(size, offset, total string, count int) bool {
-	n, err := strconv.Atoi(size)
-	return err == nil && n == count && n <= 10000 && (offset == "" || offset == "0") && (total == "" || total == size)
-}
-
-// Complete owner-side cloud lists plus sent invitations are required. A missing
-// user reference, empty body, 404 or absent share ID alone is never evidence.
+// inspectPlexShareAbsence proves a claimed share is gone (see
+// plex.Server.ShareAbsent).
 func (p *serverConnection) inspectPlexShareAbsence(ctx context.Context, claim plexShareCheckpoint) (plexShareAbsence, error) {
 	result := plexShareAbsence{machine: claim.Machine, account: claim.Account, share: claim.Share}
-	if p.config.Type != "plex" || !validProvisionedID(claim.Machine) || !plexNumericID(claim.Account) || !plexNumericID(claim.Share) {
+	if p.config.Type != "plex" {
 		return result, ErrConflict
 	}
-	identity, err := p.plexIdentity(ctx)
-	if err != nil || identity.Machine != claim.Machine {
-		return result, errPlexShare
-	}
-	users, err := p.plexServer().Friends(ctx)
-	if err != nil || !completePlexList(users.Size, users.Offset, users.Total, len(users.Users)) {
-		return result, errPlexShare
-	}
-	seen := map[string]bool{}
-	for _, user := range users.Users {
-		if !plexNumericID(user.Attr("id")) || seen[user.Attr("id")] {
-			return result, errPlexShare
-		}
-		seen[user.Attr("id")] = true
-		machines := map[string]bool{}
-		for _, server := range user.Servers {
-			if !validProvisionedID(server.Machine) || machines[server.Machine] {
-				return result, errPlexShare
-			}
-			machines[server.Machine] = true
-			if user.Attr("id") == claim.Account && server.Machine == claim.Machine {
-				return result, ErrConflict
-			}
-		}
-	}
-	shares, err := p.plexServer().SharedServers(ctx, claim.Machine)
-	if err != nil || !completePlexList(shares.Size, shares.Offset, shares.Total, len(shares.Shares)) {
-		return result, errPlexShare
-	}
-	ids := map[string]bool{}
-	accounts := map[string]bool{}
-	for _, share := range shares.Shares {
-		if !plexNumericID(share.ID) || !plexNumericID(share.UserID) || ids[share.ID] || accounts[share.UserID] {
-			return result, errPlexShare
-		}
-		ids[share.ID] = true
-		accounts[share.UserID] = true
-		if share.ID == claim.Share || share.UserID == claim.Account {
-			return result, ErrConflict
-		}
-	}
-	invites, err := p.plexSentInvitations(ctx)
-	if err != nil {
+	if err := p.plexServer().ShareAbsent(ctx, claim.Machine, claim.Account, claim.Share); err != nil {
 		return result, err
-	}
-	for _, invite := range invites {
-		if invite.Account != claim.Account {
-			continue
-		}
-		if slices.Contains(invite.Machines, claim.Machine) {
-			return result, ErrConflict
-		}
 	}
 	result.verified = true
 	return result, nil

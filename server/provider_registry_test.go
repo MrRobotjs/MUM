@@ -81,3 +81,59 @@ func guardedRequest(t *testing.T, p *serverConnection, method, target string, bo
 	}
 	return p.transport().Send(req)
 }
+
+// The service lists and per-service rules MUM derives from its modules must
+// cover exactly the services each feature supports.
+func TestModuleRulesCoverSupportedServices(t *testing.T) {
+	sorted := func(kinds []string) []string { return slices.Sorted(slices.Values(kinds)) }
+	for name, check := range map[string]struct{ got, want []string }{
+		"live activity":   {monitoredActivity, []string{"emby", "jellyfin", "plex", "tofa"}},
+		"history import":  {importableHistory, []string{"audiobookshelf", "emby", "jellyfin", "plex"}},
+		"account avatars": {avatarKinds(), []string{"emby", "jellyfin", "plex", "tofa"}},
+	} {
+		if got := sorted(check.got); !slices.Equal(got, check.want) {
+			t.Errorf("%s: got %v, want %v", name, got, check.want)
+		}
+	}
+	for kind, want := range map[string]string{"plex": "account", "audiobookshelf": "account", "jellyfin": "server", "emby": "server", "tofa": "none", "kavita": "none", "komga": "none", "romm": "none"} {
+		if got := historyImportSupport(kind); got != want {
+			t.Errorf("history import for %s: got %q, want %q", kind, got, want)
+		}
+	}
+	for _, kind := range []string{"plex", "jellyfin", "emby", "tofa", "kavita", "komga", "romm", "audiobookshelf"} {
+		want := kind == "plex" || kind == "jellyfin" || kind == "emby"
+		if transcodePolicySupported(kind) != want {
+			t.Errorf("transcode policy for %s: want %v", kind, want)
+		}
+	}
+	const media = "0a1b2c3d-0a1b-4c3d-8e9f-0a1b2c3d4e5f"
+	for _, c := range []struct {
+		kind, item, path string
+		want             bool
+	}{
+		{"plex", "12", "/library/metadata/12/thumb/1700000000", true},
+		{"plex", "12", "/library/metadata/13/thumb/1700000000", false},
+		{"jellyfin", "abc123", "tag1", true},
+		{"emby", "abc123", "bad/tag", false},
+		{"tofa", media, "poster", true},
+		{"tofa", media, "backdrop", false},
+		{"audiobookshelf", "li_abc", "cover", true},
+		{"kavita", "1", "cover", false},
+	} {
+		if got := validPosterReference(c.kind, c.item, c.path); got != c.want {
+			t.Errorf("poster %s %q %q: got %v", c.kind, c.item, c.path, got)
+		}
+	}
+	if !validActivityAvatar("jellyfin", "user1:tag1") || validActivityAvatar("jellyfin", "user1:tag1:extra") || validActivityAvatar("kavita", "x") {
+		t.Error("playback avatar rules changed")
+	}
+	if path, ok := avatarSource("plex", "1", "https://plex.tv/users/abc123/avatar"); !ok || path != "https://plex.tv/users/abc123/avatar" {
+		t.Errorf("Plex avatar source: %q %v", path, ok)
+	}
+	if path, ok := avatarSource("tofa", media, ""); !ok || path != media {
+		t.Errorf("Tofa avatar source: %q %v", path, ok)
+	}
+	if _, ok := avatarSource("komga", "1", ""); ok {
+		t.Error("Komga has no account pictures")
+	}
+}

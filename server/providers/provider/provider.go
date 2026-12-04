@@ -28,7 +28,38 @@ type Definition struct {
 	// "" when it has not been checked against a real server. Other releases
 	// may work but are unverified.
 	TestedVersion string
+	// Access is how people get access to a server of this service.
+	Access Access
+	// ListOnlyLibraries reports that library access is only ever a list, so
+	// MUM keeps "all libraries" itself and adds new libraries to it.
+	ListOnlyLibraries bool
+	// OwnerAccountID is the account ID the server gives its owner on its own
+	// lists, "" when it has none. It never identifies a person by itself.
+	OwnerAccountID string
+	// MemberLimit reports that the service limits how many people a server
+	// can be shared with, so MUM counts them.
+	MemberLimit bool
+	// Overseerr reports that an Overseerr instance can be attached to a
+	// server of this service.
+	Overseerr bool
+	// TranscodePolicy reports that MUM can enforce a 4K transcode policy: the
+	// server reports transcode decisions and MUM can stop those streams.
+	TranscodePolicy bool
 }
+
+// Access is how people get access to a server.
+type Access string
+
+const (
+	// AccessAccounts: MUM creates an account on the server, with a login.
+	AccessAccounts Access = ""
+	// AccessShare: the server is shared with the person's own account on the
+	// service's cloud (Plex), through MUM's sharing workflow.
+	AccessShare Access = "share"
+	// AccessEmailInvitation: the service emails the person an invitation to
+	// join with their own cloud account (Tofa).
+	AccessEmailInvitation Access = "email_invitation"
+)
 
 // Config is what MUM gives a module for one configured server. Transport
 // already carries MUM's redirect refusal and authority guard.
@@ -105,6 +136,9 @@ type UserRelationship struct {
 type UserProfile struct {
 	AvatarURL string
 	JoinDate  string
+	// AvatarKnown reports that the service reports every user's picture, so
+	// an empty AvatarURL means the user has none.
+	AvatarKnown bool
 }
 
 // Grant is the library access an invitation or Edit operation gives one server.

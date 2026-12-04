@@ -27,10 +27,10 @@ type accountHistoryReader interface {
 // historyImportSupport says how a service's history can be imported for one
 // person: "account" (just theirs), "server" (only a full import) or "none".
 func historyImportSupport(kind string) string {
-	switch kind {
-	case "plex", "audiobookshelf":
+	switch moduleRules(kind).(type) {
+	case accountHistoryReader:
 		return "account"
-	case "jellyfin", "emby":
+	case playHistoryReader:
 		return "server"
 	}
 	return "none"

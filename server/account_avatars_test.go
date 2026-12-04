@@ -56,7 +56,7 @@ func avatarSetup(t *testing.T) (*App, *Store, *avatarFixture, string, string, st
 	activityExec(t, s, "UPDATE provider_settings SET enabled=1 WHERE provider_id IN ('plex','jellyfin','kavita')")
 	accounts := map[string]string{}
 	for _, row := range []struct{ name, kind, account, avatar string }{
-		{"Plex++", "plex", "42", "/accounts/42/thumb"}, {"Jelly++", "jellyfin", "j1", ""}, {"Books", "kavita", "k1", ""},
+		{"Plex++", "plex", "42", "/accounts/42/thumb"}, {"Jelly++", "jellyfin", "j1", "tag1"}, {"Books", "kavita", "k1", ""},
 	} {
 		activityExec(t, s, `INSERT INTO media_servers(server_nickname,service_type,url,api_key,is_active) VALUES(?,?,?,'fixture-secret',1)`, row.name, row.kind, upstream.URL)
 		var server int64

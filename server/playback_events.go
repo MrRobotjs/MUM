@@ -75,7 +75,7 @@ func (b *playbackEvents) record(server int64, events []provider.PlaybackEvent, a
 
 // Item-less notifications are used only for the same observed account and
 // when no session restart or notification gap intervened.
-func tofaStretchEvents(events []provider.PlaybackEvent, session, user, item string, from, until time.Time) []provider.PlaybackEvent {
+func itemlessStretchEvents(events []provider.PlaybackEvent, session, user, item string, from, until time.Time) []provider.PlaybackEvent {
 	var out []provider.PlaybackEvent
 	for _, e := range events {
 		if !e.At.After(from) || e.At.After(until) {

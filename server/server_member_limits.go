@@ -70,7 +70,7 @@ type capacityReader interface {
 // readServerCapacity returns the server's member count against its limit, or
 // nil for a service without one.
 func readServerCapacity(ctx context.Context, q capacityReader, server int64, kind string) (*serverCapacity, error) {
-	if kind != "plex" {
+	if !moduleDefinition(kind).MemberLimit {
 		return nil, nil
 	}
 	group := []int64{server}
@@ -132,7 +132,7 @@ type plexCountCache struct {
 // when the cached ones are older than a minute.
 func (a *App) refreshPlexCounts(ctx context.Context, servers []ManagedServer) {
 	for _, s := range servers {
-		if s.Type != "plex" || s.apiKey == "" || !s.EffectiveActive {
+		if !moduleDefinition(s.Type).MemberLimit || s.apiKey == "" || !s.EffectiveActive {
 			continue
 		}
 		key := tokenHash(s.apiKey)
@@ -177,7 +177,7 @@ func (a *App) refreshPlexCounts(ctx context.Context, servers []ManagedServer) {
 }
 
 func (a *App) cachedPlexCounts(s ManagedServer) (plexLiveCount, bool) {
-	if s.Type != "plex" || s.apiKey == "" {
+	if !moduleDefinition(s.Type).MemberLimit || s.apiKey == "" {
 		return plexLiveCount{}, false
 	}
 	a.plexCounts.mu.Lock()

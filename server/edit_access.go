@@ -15,7 +15,7 @@ import (
 // Disable and Re-enable (edit actions disable_access and enable_access) take
 // a server account's access away while its login stays, and give it back.
 // Plex and Tofa remove the server's share and share it again instead
-// (edit_access_plex.go, edit_access_tofa.go).
+// (plex_access.go, tofa_access.go).
 
 const (
 	editDisableAccess = "disable_access"
@@ -30,10 +30,10 @@ func editAccessAction(action string) bool {
 
 // accessEffect is what disabling does on a server of this type.
 func accessEffect(serviceType string) string {
-	switch serviceType {
-	case "plex", "tofa":
+	switch {
+	case ownCloudAccounts(serviceType):
 		return accessShareRemoved
-	case "romm":
+	case moduleHides(serviceType):
 		return accessPlatformsHidden
 	}
 	return accessLibrariesRemoved
@@ -128,7 +128,7 @@ func (p *serverConnection) accessSuspender() accessSuspender {
 	if s, ok := m.(accessSuspender); ok {
 		return s
 	}
-	if e, ok := m.(libraryAccessEditor); ok && p.config.Type != "plex" {
+	if e, ok := m.(libraryAccessEditor); ok && !sharesServer(p.config.Type) {
 		return libraryAccessSuspender{p, e}
 	}
 	return nil
@@ -142,10 +142,10 @@ func accessProtection(s accessSuspender, u provider.Account) string {
 }
 
 func (p *serverConnection) prepareEditAccess(ctx context.Context, r editProviderRequest) (editProviderSnapshot, error) {
-	switch p.config.Type {
-	case "plex":
+	switch {
+	case sharesServer(p.config.Type):
 		return p.prepareEditPlexAccess(ctx, r)
-	case "tofa":
+	case emailsInvitations(p.config.Type):
 		return p.prepareEditTofaAccess(ctx, r)
 	}
 	s := p.accessSuspender()
@@ -166,10 +166,10 @@ func (p *serverConnection) prepareEditAccess(ctx context.Context, r editProvider
 }
 
 func (p *serverConnection) executeEditAccess(ctx context.Context, r editProviderRequest, fresh editProviderSnapshot, checkpoint func(string) error) (editProviderResult, error) {
-	switch p.config.Type {
-	case "plex":
+	switch {
+	case sharesServer(p.config.Type):
 		return p.executeEditPlexAccess(ctx, r, fresh, checkpoint)
-	case "tofa":
+	case emailsInvitations(p.config.Type):
 		return p.executeEditTofaAccess(ctx, r, checkpoint)
 	}
 	s := p.accessSuspender()
@@ -228,10 +228,10 @@ func (p *serverConnection) executeEditAccess(ctx context.Context, r editProvider
 // reconcileEditAccess settles an uncertain Disable or Re-enable by reading
 // the account only; the change is never sent again.
 func (p *serverConnection) reconcileEditAccess(ctx context.Context, r editProviderRequest) (editProviderResult, error) {
-	switch p.config.Type {
-	case "plex":
+	switch {
+	case sharesServer(p.config.Type):
 		return p.reconcileEditPlexAccess(ctx, r)
-	case "tofa":
+	case emailsInvitations(p.config.Type):
 		return p.reconcileEditTofaAccess(ctx, r)
 	}
 	s := p.accessSuspender()

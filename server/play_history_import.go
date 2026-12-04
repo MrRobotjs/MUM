@@ -8,10 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"app/server/providers/audiobookshelf"
-	"app/server/providers/mediabrowser"
 	"app/server/providers/provider"
-	"app/server/providers/tofa"
 )
 
 // Importing a server's own play history from Plex, Jellyfin, Emby or
@@ -31,9 +28,9 @@ var historyPageSize = 500
 // maxHistoryRecords bounds one run; a larger history needs another run.
 const maxHistoryRecords = 1_000_000
 
-// importableHistory are the services whose history MUM can import, in the
-// order the History tab lists them.
-var importableHistory = []string{"plex", "jellyfin", "emby", "audiobookshelf"}
+// importableHistory are the services whose history MUM can import, in
+// registry order: the order the History tab lists them.
+var importableHistory = moduleKinds(func(m any) bool { _, ok := m.(playHistoryReader); return ok })
 
 // playHistoryReader is the module feature that reads the play history.
 type playHistoryReader interface {
@@ -267,7 +264,7 @@ func (a *App) storeHistoryPage(ctx context.Context, server int64, kind string, p
 		for _, entry := range page.Entries {
 			viewed := utcTimestamp(entry.ViewedAt)
 			posterItem, posterPath := entry.PosterItem, entry.PosterPath
-			if !validHistoryPoster(kind, posterItem, posterPath) {
+			if !validPosterReference(kind, posterItem, posterPath) {
 				posterItem, posterPath = "", ""
 			}
 			var exists bool
@@ -328,8 +325,7 @@ func (a *App) storeHistoryPage(ctx context.Context, server int64, kind string, p
 // without dashes and in either case: a play is stored under the form the
 // server account has, or in canonical form until that account is synced.
 func resolveHistoryAccount(ctx context.Context, tx *sql.Tx, server int64, kind, id string) (string, bool, error) {
-	if kind == "jellyfin" || kind == "emby" {
-		canonical := mediabrowser.CanonicalUserID(id)
+	if canonical, canonicalized := canonicalAccountID(kind, id); canonicalized {
 		var stored string
 		err := tx.QueryRowContext(ctx, "SELECT external_user_id FROM service_accounts WHERE server_id=? AND lower(replace(external_user_id,'-',''))=? ORDER BY removed_at IS NOT NULL LIMIT 1", server, canonical).Scan(&stored)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -340,22 +336,6 @@ func resolveHistoryAccount(ctx context.Context, tx *sql.Tx, server int64, kind, 
 	var known bool
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM service_accounts WHERE server_id=? AND external_user_id=?)", server, id).Scan(&known)
 	return id, known, err
-}
-
-// validHistoryPoster reports whether a stored poster reference is one MUM may
-// fetch from that kind of server.
-func validHistoryPoster(kind, item, path string) bool {
-	switch kind {
-	case "tofa":
-		return tofa.ValidMediaID(item) && path == "poster"
-	case "plex":
-		return validPlexCataloguePoster(item, path)
-	case "jellyfin", "emby":
-		return mediabrowser.ValidToken(item) && mediabrowser.ValidToken(path)
-	case "audiobookshelf":
-		return audiobookshelf.ValidItemID(item) && path == "cover"
-	}
-	return false
 }
 
 func nonNegativeSeconds(v *int64) any {

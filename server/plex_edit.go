@@ -16,46 +16,11 @@ type editPlexState struct {
 
 func (p *serverConnection) prepareEditPlex(ctx context.Context, r editProviderRequest) (editProviderSnapshot, error) {
 	s := editProviderSnapshot{}
-	if !plexNumericID(r.ID) || r.ID == plexOwnerAccountID {
-		return s, ErrConflict
-	}
-	owner, err := p.plexServer().Account(ctx)
+	friend, err := p.plexServer().FriendState(ctx, r.ID, r.Name)
 	if err != nil {
 		return s, err
 	}
-	if !plexNumericID(owner.ID) || owner.ID == r.ID {
-		return s, ErrConflict
-	}
-	users, err := p.plexServer().Friends(ctx)
-	if err != nil {
-		return s, err
-	}
-	if !completePlexList(users.Size, users.Offset, users.Total, len(users.Users)) {
-		return s, ErrConflict
-	}
-	state := editPlexState{Owner: owner.ID, Recipient: r.ID}
-	seen := map[string]bool{}
-	for _, u := range users.Users {
-		if !plexNumericID(u.Attr("id")) || seen[u.Attr("id")] {
-			return s, ErrConflict
-		}
-		seen[u.Attr("id")] = true
-		if u.Attr("id") != r.ID {
-			continue
-		}
-		if u.Attr("username") != r.Name && u.Attr("title") != r.Name {
-			return s, ErrConflict
-		}
-		if restricted := u.Attr("restricted"); restricted != "" && restricted != "0" && restricted != "false" {
-			return s, ErrConflict
-		}
-		if home := u.Attr("home"); home != "" && home != "0" && home != "false" {
-			return s, ErrConflict
-		}
-		state.Friend = true
-		// The protection hash covers every attribute except those checked above.
-		state.Attributes = u.AttrsExcept("id", "username", "title", "restricted", "home")
-	}
+	state := editPlexState{Owner: friend.Owner, Recipient: r.ID, Friend: friend.Friend, Attributes: friend.Attributes}
 	if r.Action == "delete_users" && !state.Friend {
 		identity, err := p.plexIdentity(ctx)
 		if err != nil {
@@ -101,9 +66,9 @@ func (p *serverConnection) prepareEditPlex(ctx context.Context, r editProviderRe
 		}
 		state.Plan = plan
 	}
-	s.PlexOwner = owner.ID
+	s.PlexOwner = friend.Owner
 	s.PlexRecipient = r.ID
-	s.Group = editHash([]string{"plex", owner.ID, r.ID})
+	s.Group = editHash([]string{"plex", friend.Owner, r.ID})
 	s.Absent = !state.Friend
 	s.plex = &state
 	s.Revision = editHash(state)

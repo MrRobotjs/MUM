@@ -9,10 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"app/server/providers/mediabrowser"
-	"app/server/providers/plex"
-	"app/server/providers/tofa"
 )
 
 // Profile pictures beside linked accounts on the account page and the admin
@@ -21,9 +17,11 @@ import (
 // Discord or a media server, and no key reaches it. Each fetch rechecks that
 // the signing session may see the account: an administrator, the account
 // itself, the MUM profile that owns it, or (for Plex) the member whose Plex
-// sign-in link has the same plex.tv ID. Services without pictures
-// (Audiobookshelf, Kavita, Komga) and RomM, whose picture isn't read yet, get
-// no link, and the page shows the name's first letter.
+// sign-in link has the same plex.tv ID. Only an account the server reports a
+// picture for gets a link (Jellyfin and Emby users with a picture tag); other
+// accounts, and services without pictures (Audiobookshelf, Kavita, Komga) or
+// whose picture isn't read yet (RomM), get none, and the page shows the
+// name's first letter.
 
 const (
 	serviceAvatarPurpose = "service-avatar"
@@ -38,18 +36,10 @@ var (
 )
 
 // serviceHasAvatar says whether a service account can have a picture MUM
-// reads: Plex from its stored plex.tv or server picture, Jellyfin and Emby
-// from the server.
+// reads, by the service's own rule for its stored avatar or user ID.
 func serviceHasAvatar(kind, external, avatar string) bool {
-	switch kind {
-	case "plex":
-		return avatar != "" && plex.UserAvatar(avatar) == avatar
-	case "jellyfin", "emby":
-		return mediabrowser.ValidToken(external)
-	case "tofa":
-		return tofa.ValidMediaID(external)
-	}
-	return false
+	_, ok := avatarSource(kind, external, avatar)
+	return ok
 }
 
 func discordAvatarValid(id, hash string) bool {
@@ -101,7 +91,7 @@ func (a *App) readServiceAvatarSource(ctx context.Context, session string, item 
 	source.Actor = actor
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),coalesce(a.external_user_id,''),coalesce(a.external_avatar_url,''),s.id,s.config_revision
 	 FROM identities i JOIN service_accounts a ON a.uuid=i.uuid JOIN media_servers s ON s.id=a.server_id JOIN provider_settings p ON p.provider_id=s.service_type
-	 WHERE i.id=? AND i.kind='service' AND s.is_active=1 AND p.enabled=1 AND s.service_type IN ('plex','jellyfin','emby','tofa')
+	 WHERE i.id=? AND i.kind='service' AND s.is_active=1 AND p.enabled=1 AND s.service_type IN (`+sqlList(avatarKinds())+`)
 	 AND (? OR a.uuid=? OR EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=a.uuid AND l.user_uuid=? AND l.link_kind='owner')
 	  OR s.service_type='plex' AND EXISTS(SELECT 1 FROM plex_connections c WHERE c.owner_uuid=? AND c.status='active' AND c.account_id IN (a.external_user_id,coalesce(a.external_account_id,''))))`,
 		item, admin, actor, actor, actor).Scan(&source.Provider, &source.URL, &source.APIKey, &source.External, &source.Tag, &source.Server, &source.ConfigRevision)
@@ -113,10 +103,8 @@ func (a *App) readServiceAvatarSource(ctx context.Context, session string, item 
 
 func (a *App) serviceAvatarProxy(w http.ResponseWriter, r *http.Request) {
 	a.serveSignedImage(w, r, "item", serviceAvatarPurpose, a.readServiceAvatarSource, func(ctx context.Context, p *serverConnection, s catalogueImageSource) (string, []byte, error) {
-		if s.Provider == "plex" {
-			return p.userAvatar(ctx, s.Tag)
-		}
-		return p.userAvatar(ctx, s.External)
+		path, _ := avatarSource(s.Provider, s.External, s.Tag)
+		return p.userAvatar(ctx, path)
 	})
 }
 

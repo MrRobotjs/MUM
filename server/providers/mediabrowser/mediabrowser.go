@@ -100,9 +100,10 @@ func (s *Server) Libraries(ctx context.Context) ([]provider.Library, error) {
 
 func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 	var rows []struct {
-		ID     string `json:"Id"`
-		Name   string
-		Policy *struct {
+		ID              string `json:"Id"`
+		Name            string
+		PrimaryImageTag string
+		Policy          *struct {
 			IsDisabled               *bool
 			EnableAllFolders         *bool
 			EnabledFolders           []string
@@ -129,7 +130,13 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			access.DownloadsKnown = true
 			access.AllowDownloads = *r.Policy.EnableContentDownloading
 		}
-		result = append(result, provider.User{ID: r.ID, Name: r.Name, Active: !*r.Policy.IsDisabled, AllLibraries: *r.Policy.EnableAllFolders, LibraryIDs: libraries, Access: access})
+		// The picture tag changes whenever the user changes their picture;
+		// no tag means no picture.
+		profile := &provider.UserProfile{AvatarKnown: true}
+		if ValidToken(r.PrimaryImageTag) {
+			profile.AvatarURL = r.PrimaryImageTag
+		}
+		result = append(result, provider.User{ID: r.ID, Name: r.Name, Active: !*r.Policy.IsDisabled, AllLibraries: *r.Policy.EnableAllFolders, LibraryIDs: libraries, Access: access, Profile: profile})
 	}
 	return result, nil
 }

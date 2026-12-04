@@ -19,7 +19,7 @@ import (
 
 // listOnlyLibraries reports whether a service stores library access only as a
 // list, so MUM keeps "all libraries" itself.
-func listOnlyLibraries(kind string) bool { return kind == "kavita" }
+func listOnlyLibraries(kind string) bool { return moduleDefinition(kind).ListOnlyLibraries }
 
 // accountSettingsSQL reads a server account's stored settings, with an account
 // MUM keeps on every library reported as having all libraries.

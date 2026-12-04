@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"app/server/providers/mediabrowser"
 	"app/server/providers/provider"
 )
 
@@ -131,10 +130,11 @@ func resolveServiceAccount(ctx context.Context, tx *sql.Tx, serverID int64, exte
 		return "", "", errServiceLoginServer
 	}
 	match, id := "sa.external_user_id=?", externalID
-	if kind == "jellyfin" || kind == "emby" {
-		match, id = "lower(replace(sa.external_user_id,'-',''))=?", mediabrowser.CanonicalUserID(externalID)
+	if canonical, canonicalized := canonicalAccountID(kind, externalID); canonicalized {
+		match, id = "lower(replace(sa.external_user_id,'-',''))=?", canonical
 	}
-	if id == "" || (kind == "plex" && id == plexOwnerAccountID) {
+	// The server's own ID for its owner never identifies a person.
+	if owner := moduleDefinition(kind).OwnerAccountID; id == "" || owner != "" && id == owner {
 		return "", "", errServiceAccountUnknown
 	}
 	var active bool
@@ -274,7 +274,7 @@ func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 				domainError(w, err)
 				return
 			}
-			if kind == "plex" || kind == "tofa" {
+			if ownCloudAccounts(kind) {
 				continue
 			}
 			item := map[string]any{"id": id, "name": name, "type": kind}

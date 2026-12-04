@@ -1,7 +1,6 @@
 package main
 
 import (
-	"app/server/providers/plex"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -115,7 +114,7 @@ func (a *App) providers(w http.ResponseWriter, r *http.Request) {
 		if supportsDownloadLabels(def.ID) {
 			capabilities = append(capabilities, "labels.downloads.sync")
 		}
-		if def.ID == "plex" {
+		if moduleDefinition(def.ID).Overseerr {
 			capabilities = append(capabilities, "integrations.overseerr")
 		}
 		features := []mediaServiceFeature{}
@@ -375,7 +374,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	}
 	overseerrChanged := create || before[0] != s.Overseerr || before[1] != s.OverseerrURL || before[2] != s.overseerrKey
 	if s.Overseerr {
-		if s.Type != "plex" {
+		if !moduleDefinition(s.Type).Overseerr {
 			fail(w, 422, "UNSUPPORTED_INTEGRATION", "Overseerr can be attached only to a Plex server")
 			return
 		}
@@ -851,6 +850,11 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT r.role_id FROM plex_owner_role r JOIN user_roles u ON u.id=r.role_id AND u.is_auto_managed=1),'')`).Scan(&plexOwnerRole); err != nil {
 				return err
 			}
+			// What this service's module says about synced accounts.
+			rules := moduleRules(s.Type)
+			avatars, _ := rules.(syncedAvatarReader)
+			identities, _ := rules.(syncedIdentityReader)
+			emails, _ := rules.(incompleteEmailReporter)
 			seen := make([]string, 0, len(accounts))
 			for _, account := range accounts {
 				seen = append(seen, account.ID)
@@ -886,33 +890,32 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 					knownDownloads = account.Access.DownloadsKnown
 					allowDownloads = account.Access.AllowDownloads
 				}
-				// Plex Home members count toward Plex's separate Home limit.
-				if s.Type == "plex" && account.Relationship != nil {
+				// Plex Home members count toward Plex's separate Home limit; only
+				// Plex reports relationships.
+				if account.Relationship != nil {
 					policy["plex_home"] = account.Relationship.Home
 				}
 				settings, _ := json.Marshal(policy)
-				avatar, joined := "", ""
+				avatar, joined, avatarKnown := "", "", false
 				if account.Profile != nil {
-					if s.Type == "plex" {
-						avatar = plex.UserAvatar(account.Profile.AvatarURL)
+					avatarKnown = avatars != nil && account.Profile.AvatarKnown
+					if avatars != nil {
+						avatar = avatars.SyncedAvatar(account.Profile.AvatarURL)
 					}
 					if value, err := time.Parse(time.RFC3339, account.Profile.JoinDate); err == nil {
 						joined = value.UTC().Format(time.RFC3339)
 					}
 				}
-				if s.Type == "tofa" && account.Email == "" && stored.Email.Valid {
+				if emails != nil && emails.EmailsIncomplete() && account.Email == "" && stored.Email.Valid {
 					account.Email = stored.Email.String
 				}
 				// Only Plex reports other IDs: the plex.tv account UUID, and the
 				// owner's plex.tv account ID (the server calls the owner 1).
 				alt, cloudID := "", ""
-				if s.Type == "plex" {
-					alt = plex.AccountUUID(account.AltID, "")
-					if plex.NumericID(account.AccountID) {
-						cloudID = account.AccountID
-					}
+				if identities != nil {
+					alt, cloudID = identities.SyncedIdentity(account)
 				}
-				incoming := syncedAccount{AltID: alt, AccountID: cloudID, Name: account.Name, Email: account.Email, Libraries: string(allowed), Settings: string(settings), Active: account.Active, DownloadsKnown: knownDownloads, Downloads: allowDownloads, Avatar: avatar, Joined: joined}
+				incoming := syncedAccount{AltID: alt, AccountID: cloudID, Name: account.Name, Email: account.Email, Libraries: string(allowed), Settings: string(settings), Active: account.Active, DownloadsKnown: knownDownloads, Downloads: allowDownloads, Avatar: avatar, AvatarKnown: avatarKnown, Joined: joined}
 				// Only an account whose stored details differ is rewritten and
 				// counted: rewriting unchanged accounts would look like a change
 				// to everything that watches them.
@@ -929,7 +932,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 					// Missing optional fields are not evidence of removal. In particular,
 					// providers without profile discovery must preserve verified metadata.
 					_, err = tx.ExecContext(ctx, `INSERT INTO service_accounts(uuid,server_id,external_user_id,external_username,external_email,allowed_library_ids,service_settings,is_active,created_at,updated_at,allow_downloads,external_avatar_url,service_join_date,external_user_alt_id,external_account_id)
-				 VALUES(?,?,?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,'')) ON CONFLICT(server_id,external_user_id) DO UPDATE SET removed_at=NULL,external_username=excluded.external_username,external_email=excluded.external_email,allowed_library_ids=excluded.allowed_library_ids,service_settings=excluded.service_settings,is_active=excluded.is_active,updated_at=excluded.updated_at,allow_downloads=CASE WHEN ? THEN excluded.allow_downloads ELSE service_accounts.allow_downloads END,external_avatar_url=coalesce(excluded.external_avatar_url,service_accounts.external_avatar_url),service_join_date=coalesce(excluded.service_join_date,service_accounts.service_join_date),external_user_alt_id=coalesce(excluded.external_user_alt_id,service_accounts.external_user_alt_id),external_account_id=coalesce(excluded.external_account_id,service_accounts.external_account_id)`, uuid, s.ID, account.ID, account.Name, account.Email, string(allowed), string(settings), account.Active, now, now, allowDownloads, avatar, joined, alt, cloudID, knownDownloads)
+				 VALUES(?,?,?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,'')) ON CONFLICT(server_id,external_user_id) DO UPDATE SET removed_at=NULL,external_username=excluded.external_username,external_email=excluded.external_email,allowed_library_ids=excluded.allowed_library_ids,service_settings=excluded.service_settings,is_active=excluded.is_active,updated_at=excluded.updated_at,allow_downloads=CASE WHEN ? THEN excluded.allow_downloads ELSE service_accounts.allow_downloads END,external_avatar_url=CASE WHEN ? THEN excluded.external_avatar_url ELSE coalesce(excluded.external_avatar_url,service_accounts.external_avatar_url) END,service_join_date=coalesce(excluded.service_join_date,service_accounts.service_join_date),external_user_alt_id=coalesce(excluded.external_user_alt_id,service_accounts.external_user_alt_id),external_account_id=coalesce(excluded.external_account_id,service_accounts.external_account_id)`, uuid, s.ID, account.ID, account.Name, account.Email, string(allowed), string(settings), account.Active, now, now, allowDownloads, avatar, joined, alt, cloudID, knownDownloads, avatarKnown)
 					if err != nil {
 						return err
 					}
@@ -948,7 +951,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 						downloadChanges = append(downloadChanges, *change)
 					}
 				}
-				if s.Type == "plex" && account.ID == plexOwnerAccountID && plexOwnerRole != "" {
+				if owner := moduleDefinition(s.Type).OwnerAccountID; owner != "" && account.ID == owner && plexOwnerRole != "" {
 					result, err := tx.ExecContext(ctx, `INSERT INTO identity_user_roles(user_uuid,role_id) VALUES(?,?) ON CONFLICT DO NOTHING`, uuid, plexOwnerRole)
 					if err != nil {
 						return err
@@ -973,7 +976,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			// alone, so an unchanged sync changes nothing. Removed accounts keep
 			// their records and history.
 			missing, _ := json.Marshal(seen)
-			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET is_active=0,removed_at=CASE WHEN coalesce(json_extract(service_settings,'$.invitation_pending'),0)=1 OR EXISTS(SELECT 1 FROM service_access_suspensions x WHERE x.service_uuid=service_accounts.uuid) THEN removed_at ELSE coalesce(removed_at,?) END WHERE server_id=? AND NOT (?='plex' AND coalesce(json_extract(service_settings,'$.activity_observed'),0)=1) AND (external_user_id IS NULL OR external_user_id NOT IN (SELECT value FROM json_each(?))) AND (is_active=1 OR (removed_at IS NULL AND coalesce(json_extract(service_settings,'$.invitation_pending'),0)<>1))`, now, s.ID, s.Type, string(missing)); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET is_active=0,removed_at=CASE WHEN coalesce(json_extract(service_settings,'$.invitation_pending'),0)=1 OR EXISTS(SELECT 1 FROM service_access_suspensions x WHERE x.service_uuid=service_accounts.uuid) THEN removed_at ELSE coalesce(removed_at,?) END WHERE server_id=? AND NOT (? AND coalesce(json_extract(service_settings,'$.activity_observed'),0)=1) AND (external_user_id IS NULL OR external_user_id NOT IN (SELECT value FROM json_each(?))) AND (is_active=1 OR (removed_at IS NULL AND coalesce(json_extract(service_settings,'$.invitation_pending'),0)<>1))`, now, s.ID, sharesServer(s.Type), string(missing)); err != nil {
 				return err
 			}
 			if err := reconcileAccessSuspensions(ctx, tx, actor, s.ID, accounts, now); err != nil {
@@ -986,7 +989,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			}
 			// A Plex account someone connected on their account page before it
 			// was on this server is theirs once a sync finds it here.
-			if s.Type == "plex" {
+			if sharesServer(s.Type) {
 				if err := claimSyncedPlexShares(ctx, tx, s.ID); err != nil {
 					return err
 				}
@@ -997,9 +1000,10 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			if _, err := tx.ExecContext(ctx, `UPDATE activity_monitor_schedules SET next_run_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),revision=revision+1 WHERE server_id=? AND enabled=1 AND run_state<>'running' AND (SELECT mapping_revision FROM media_activity_state WHERE server_id=?)<>?`, s.ID, s.ID, mappingBefore); err != nil {
 				return err
 			}
-			// PMS-observed identities are outside the cloud friend snapshot.
-			// Preserve them without claiming that an absent friend is a deleted account.
-			if s.Type == "plex" {
+			// Accounts seen only in the server's own activity are outside the
+			// cloud friend list. Preserve them without claiming that an absent
+			// friend is a deleted account.
+			if sharesServer(s.Type) {
 				var preserved int
 				if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM service_accounts WHERE server_id=? AND is_active=1 AND coalesce(json_extract(service_settings,'$.activity_observed'),0)=1`, s.ID).Scan(&preserved); err != nil {
 					return err
@@ -1052,12 +1056,12 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 		a.logger.Info("Provider sync updated account", "server_id", s.ID, "provider", s.Type, "external_user_id", change.ExternalID, "fields", strings.Join(change.Fields, ","))
 	}
 	// Platforms added to RomM are hidden from accounts MUM disabled.
-	if libraries && s.Type == "romm" {
+	if libraries {
 		a.keepPlatformsHidden(ctx, s.ID, provider)
 	}
 	// Overseerr links follow the committed Plex users; a failure is recorded on
 	// the Overseerr state and never fails the Plex sync.
-	if users && s.Type == "plex" {
+	if users && moduleDefinition(s.Type).Overseerr {
 		_ = a.refreshOverseerrLinks(ctx, s.ID)
 	}
 	return map[string]int{"libraries": len(libs), "users": len(accounts), "added": added, "updated": updated, "removed": removed}, nil
@@ -1254,6 +1258,8 @@ type storedSyncAccount struct {
 type syncedAccount struct {
 	Name, Email, Libraries, Settings, Avatar, Joined, AltID, AccountID string
 	Active, DownloadsKnown, Downloads                                  bool
+	// AvatarKnown: an empty Avatar means the account has no picture.
+	AvatarKnown bool
 }
 
 // syncAccountChange names the stored details a sync changed, never values.
@@ -1288,6 +1294,8 @@ func (stored storedSyncAccount) changedFields(in syncedAccount) []string {
 	}
 	if in.Avatar != "" {
 		differs("external_avatar_url", stored.Avatar, in.Avatar)
+	} else if in.AvatarKnown && stored.Avatar.Valid {
+		fields = append(fields, "external_avatar_url")
 	}
 	if in.Joined != "" {
 		differs("service_join_date", stored.Joined, in.Joined)

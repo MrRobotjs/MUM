@@ -148,3 +148,17 @@ func ApprovedAvatarRedirect(u *url.URL) bool {
 	}
 	return false
 }
+
+// SyncedAvatar is the avatar MUM keeps for a synced account: a plex.tv
+// avatar it can fetch, or "".
+func (s *Server) SyncedAvatar(value string) string { return UserAvatar(value) }
+
+// SyncedIdentity is the other IDs a synced account carries: the plex.tv
+// account UUID, and for the owner (local ID 1) its plex.tv account ID.
+func (s *Server) SyncedIdentity(u provider.User) (alt, cloud string) {
+	alt = AccountUUID(u.AltID, "")
+	if NumericID(u.AccountID) {
+		cloud = u.AccountID
+	}
+	return alt, cloud
+}

@@ -160,7 +160,7 @@ func validateInvitationGrant(ctx context.Context, tx *sql.Tx, g InvitationGrant)
 	if rule, ok := moduleRules(s.Type).(grantRule); ok && !rule.ValidGrant(g) {
 		return s, ErrConflict
 	}
-	if !s.EffectiveActive || !supportsProvisioning(s.Type) || len(g.LibraryIDs) > 10000 || g.AllLibraries && len(g.LibraryIDs) != 0 || !g.AllLibraries && len(g.LibraryIDs) == 0 || g.InvitesToHome() && s.Type != "plex" {
+	if !s.EffectiveActive || !supportsProvisioning(s.Type) || len(g.LibraryIDs) > 10000 || g.AllLibraries && len(g.LibraryIDs) != 0 || !g.AllLibraries && len(g.LibraryIDs) == 0 || g.InvitesToHome() && !sharesServer(s.Type) {
 		return s, ErrConflict
 	}
 	seen := map[string]bool{}
@@ -810,7 +810,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if s.Type == "plex" {
+			if sharesServer(s.Type) {
 				if _, typed := credentials[s.ID]; typed {
 					return ErrConflict
 				}
@@ -818,7 +818,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 					return errPlexAuthRequired
 				}
 			}
-			if s.Type == "tofa" {
+			if emailsInvitations(s.Type) {
 				if _, typed := credentials[s.ID]; typed {
 					return ErrConflict
 				}
@@ -826,7 +826,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			}
 			// Every other server gets the login the invitee chose for it.
 			c := serverLogin(input, credentials, s.ID)
-			if s.Type != "plex" && s.Type != "tofa" && c.Username == "" {
+			if !ownCloudAccounts(s.Type) && c.Username == "" {
 				return errServerCredentialsRequired
 			}
 			if checker, ok := moduleRules(s.Type).(credentialChecker); ok {
@@ -855,7 +855,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		// chose, or their Plex username once their Plex sign-in is used.
 		label := ""
 		for _, g := range grants {
-			if t := servers[g.ServerID].Type; t != "plex" && t != "tofa" {
+			if !ownCloudAccounts(servers[g.ServerID].Type) {
 				label = serverLogin(input, credentials, g.ServerID).Username
 				break
 			}
@@ -871,9 +871,9 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		for _, g := range grants {
 			snapshot, _ := json.Marshal(g)
 			remoteName := serverLogin(input, credentials, g.ServerID).Username
-			if t := servers[g.ServerID].Type; t == "plex" {
+			if t := servers[g.ServerID].Type; sharesServer(t) {
 				remoteName = ""
-			} else if t == "tofa" {
+			} else if emailsInvitations(t) {
 				remoteName = input.Email
 			}
 			if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_steps(job_id,server_id,status,grant_snapshot,server_revision,remote_username,provider_fingerprint) VALUES(?,?,'pending',?,?,?,?)", jobID, g.ServerID, string(snapshot), servers[g.ServerID].Revision, remoteName, providerFingerprint(servers[g.ServerID])); err != nil {
@@ -886,7 +886,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, s := range servers {
-			if s.Type != "plex" {
+			if !sharesServer(s.Type) {
 				continue
 			}
 			if plexAccount == "" {
@@ -954,7 +954,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			err = providerErr
 			break
 		}
-		if s.Type == "plex" {
+		if sharesServer(s.Type) {
 			var accepted bool
 			accepted, err = provider.sharePlexInvitation(ctx, plexAccount, plexUsername, g, func(stage, remoteID string) error {
 				return a.provisionCheckpoint(ctx, jobID, inviteID, s, stage, remoteID)
@@ -975,7 +975,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if s.Type == "tofa" {
+		if emailsInvitations(s.Type) {
 			if err = a.sendTofaInvitation(ctx, jobID, inviteID, s, input.Email, g); err != nil {
 				break
 			}

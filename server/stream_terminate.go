@@ -107,8 +107,8 @@ func (a *App) terminateStream(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if kind == "tofa" && message != "" {
-		fail(w, 400, "MESSAGE_UNSUPPORTED", "Tofa does not support a message when stopping a stream.")
+	if !terminateMessages(kind) && message != "" {
+		fail(w, 400, "MESSAGE_UNSUPPORTED", moduleDefinition(kind).Name+" does not support a message when stopping a stream.")
 		return
 	}
 	ctx, done, ok := a.startStreamOperation(w, r)
@@ -149,11 +149,8 @@ func (a *App) terminateStream(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "STREAM_ENDED", "This stream has already ended.")
 	case "refused":
 		hint := "The server refused to stop this stream."
-		switch kind {
-		case "plex":
-			hint += " Plex only allows this when the server owner has Plex Pass."
-		case "tofa":
-			hint += " Use a full-admin key or a read-only key allowed to stop streams."
+		if r, ok := moduleRules(kind).(terminateHintRule); ok {
+			hint += " " + r.TerminateRefusedHint()
 		}
 		fail(w, 409, "TERMINATE_REFUSED", hint)
 	default:

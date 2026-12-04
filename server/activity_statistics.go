@@ -24,8 +24,9 @@ import (
 // played and most popular albums, most listened audiobooks, recently played,
 // most active users and most active libraries, ranked by plays or by time.
 
-// monitoredActivity are the server types MUM records itself.
-var monitoredActivity = []string{"plex", "jellyfin", "emby", "tofa"}
+// monitoredActivity are the server types MUM records itself: those whose
+// live streams it reads.
+var monitoredActivity = moduleKinds(func(m any) bool { _, ok := m.(activityReader); return ok })
 
 // importedActivity are the server types whose activity comes from imported history.
 func importedActivity() []string {

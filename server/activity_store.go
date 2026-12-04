@@ -1,7 +1,6 @@
 package main
 
 import (
-	"app/server/providers/plex"
 	"app/server/providers/provider"
 	"context"
 	"database/sql"
@@ -118,6 +117,14 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 	if snapshot.Provider != c.Provider || snapshot.Sessions == nil || len(snapshot.Sessions) > 1000 || snapshot.ObservedAt.IsZero() || snapshot.ObservedAt.Before(c.Started) || snapshot.ObservedAt.After(time.Now().Add(time.Second)) {
 		return result, errActivitySnapshot
 	}
+	// The service's rules, read once: whether an account first seen playing
+	// has unknown library access, how its avatar is kept, and whether its
+	// playback events are only trusted between barriers.
+	rules := moduleRules(c.Provider)
+	librariesRule, _ := rules.(observedLibrariesRule)
+	librariesUnknown := librariesRule != nil && librariesRule.ObservedLibrariesUnknown()
+	avatars, _ := rules.(syncedAvatarReader)
+	barriers := liveBarriers(c.Provider)
 	var previous *string
 	if err := tx.QueryRowContext(ctx, "SELECT observed_at FROM media_activity_state WHERE server_id=?", c.Server).Scan(&previous); err != nil {
 		return result, err
@@ -136,7 +143,7 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 			return result, errActivitySnapshot
 		}
 		seen[session.Session] = true
-		if c.Provider == "plex" || c.Provider == "tofa" {
+		if ownCloudAccounts(c.Provider) {
 			var exists bool
 			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM service_accounts WHERE server_id=? AND external_user_id=?)", c.Server, session.User).Scan(&exists); err != nil {
 				return result, err
@@ -152,7 +159,7 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 				id := newUUID()
 				now := utcTimestamp(time.Now())
 				settings := `{"activity_observed":true}`
-				if c.Provider == "tofa" {
+				if librariesUnknown {
 					settings = `{"activity_observed":true,"library_policy_known":false}`
 					if session.UserName == "" {
 						session.UserName = "Unknown user"
@@ -175,7 +182,7 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 			// owner never appears in the cloud user list). It only fills an empty
 			// avatar, so a cloud profile from user sync is never overwritten, and it
 			// commits or rolls back with the rest of this validated snapshot.
-			if c.Provider == "plex" && session.Display != nil && session.Display.AvatarPath != "" && plex.UserAvatar(session.Display.AvatarPath) == session.Display.AvatarPath {
+			if avatars != nil && session.Display != nil && session.Display.AvatarPath != "" && avatars.SyncedAvatar(session.Display.AvatarPath) == session.Display.AvatarPath {
 				if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET external_avatar_url=? WHERE server_id=? AND external_user_id=? AND coalesce(external_avatar_url,'')=''`, session.Display.AvatarPath, c.Server, session.User); err != nil {
 					return result, err
 				}
@@ -244,7 +251,7 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 			}
 			if reason != "" {
 				events := snapshot.Events
-				if c.Provider == "tofa" {
+				if barriers {
 					events = nil
 				}
 				if err := endActivity(ctx, tx, c.Server, session.Session, old, observed, reason, events, snapshot.ObservedAt); err != nil {
@@ -258,8 +265,8 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 		historyID := old.History
 		if exists {
 			events := stretchEvents(snapshot.Events, session.Session, session.Item, old.LastSeen, snapshot.ObservedAt)
-			if c.Provider == "tofa" {
-				events = tofaStretchEvents(snapshot.Events, session.Session, old.ExternalUser, session.Item, old.LastSeen, snapshot.ObservedAt)
+			if barriers {
+				events = itemlessStretchEvents(snapshot.Events, session.Session, old.ExternalUser, session.Item, old.LastSeen, snapshot.ObservedAt)
 				for _, event := range events {
 					if event.State == "stopped" {
 						events = nil
@@ -325,7 +332,7 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 		// snapshot without them never erases known values.
 		if session.Display != nil {
 			posterItem, posterPath := session.Display.PosterItem, session.Display.PosterPath
-			if !validHistoryPoster(c.Provider, posterItem, posterPath) {
+			if !validPosterReference(c.Provider, posterItem, posterPath) {
 				posterItem, posterPath = "", ""
 			}
 			library := session.Display.Library
@@ -339,8 +346,8 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 	}
 	for id, old := range current {
 		events := snapshot.Events
-		if c.Provider == "tofa" {
-			events = tofaStretchEvents(events, id, old.ExternalUser, old.Item, old.LastSeen, snapshot.ObservedAt)
+		if barriers {
+			events = itemlessStretchEvents(events, id, old.ExternalUser, old.Item, old.LastSeen, snapshot.ObservedAt)
 			if len(events) > 0 && events[len(events)-1].State != "stopped" {
 				events = nil
 			}

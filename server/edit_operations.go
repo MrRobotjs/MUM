@@ -427,7 +427,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		target.Group = snapshot.Group
 		target.PlexOwner = snapshot.PlexOwner
 		target.PlexRecipient = snapshot.PlexRecipient
-		if source.Type == "plex" && stored.Action == "delete_users" {
+		if sharesServer(source.Type) && stored.Action == "delete_users" {
 			stored.Warnings = append(stored.Warnings, "Plex deletion removes the friendship and can revoke shares on other configured or unconfigured servers. The Plex login is not deleted.")
 		}
 	}

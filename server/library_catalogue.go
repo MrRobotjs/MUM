@@ -275,8 +275,8 @@ func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		a.logger.Warn("Provider catalogue synchronization failed", "server_id", library.Server, "library_id", id, "provider", library.Provider, "code", consoleErrorCode(err))
-		if library.Provider == "tofa" && err.Error() == "Tofa library count mismatch" {
-			fail(w, 502, "CATALOGUE_SYNC_FAILED", "Tofa reports different item counts for this library. Previous catalogue retained.")
+		if err.Error() == "Tofa library count mismatch" {
+			fail(w, 502, "CATALOGUE_SYNC_FAILED", moduleDefinition(library.Provider).Name+" reports different item counts for this library. Previous catalogue retained.")
 			return
 		}
 		fail(w, 502, "CATALOGUE_SYNC_FAILED", "Provider catalogue synchronization failed; previous catalogue retained")

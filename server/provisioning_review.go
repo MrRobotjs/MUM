@@ -183,7 +183,7 @@ func (a *App) reviewTargets(ctx context.Context, job redemptionJob) ([]reviewTar
 			return nil, err
 		}
 		var manual bool
-		if s.Type == "tofa" {
+		if emailsInvitations(s.Type) {
 			manual = step.Stage != "pending" && (step.Tofa == nil || step.Tofa.RemoteInviteID == "" || fingerprint == "" || fingerprint != providerFingerprint(s) || !s.EffectiveActive)
 		} else {
 			knownID := validProvisionedID(step.RemoteID)
@@ -360,7 +360,7 @@ func (a *App) reviewProvisioningJob(w http.ResponseWriter, r *http.Request) {
 			}
 			client := provider
 			client.reviewAuthority = &reviewRequestAuthority{a.store, p.UUID, jobID, token}
-			if target.Server.Type == "tofa" {
+			if emailsInvitations(target.Server.Type) {
 				m, ok := client.module().(*tofa.Server)
 				if !ok {
 					_ = a.reviewCheckpoint(ctx, p.UUID, jobID, token, target, "failed", "REMOTE_RECONCILIATION_REQUIRED")

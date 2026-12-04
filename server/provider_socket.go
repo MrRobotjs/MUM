@@ -122,7 +122,7 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 				}
 			}
 			if err == nil {
-				if server.Type == "tofa" {
+				if liveBarriers(server.Type) {
 					a.playback.record(server.ID, []provider.PlaybackEvent{{Barrier: true}}, time.Now().UTC())
 				}
 				w.status("connected", "")
@@ -175,7 +175,7 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 							}
 						}
 					} else {
-						if server.Type == "tofa" {
+						if liveBarriers(server.Type) {
 							a.playback.record(server.ID, []provider.PlaybackEvent{{Barrier: true}}, received)
 						}
 						a.logger.Debug("Provider socket playback states unreadable", "server_id", server.ID, "provider", server.Type)
@@ -205,7 +205,7 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 					w.status("backoff", "QUEUE_REJECTED")
 				}
 			}
-			if server.Type == "tofa" {
+			if liveBarriers(server.Type) {
 				a.playback.record(server.ID, []provider.PlaybackEvent{{Barrier: true}}, time.Now().UTC())
 			}
 			conn.CloseNow()

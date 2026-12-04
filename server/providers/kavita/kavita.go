@@ -20,11 +20,12 @@ import (
 )
 
 var Definition = provider.Definition{
-	ID:             "kavita",
-	Name:           "Kavita",
-	Description:    "Comics, manga and books on your Kavita server. Invites create accounts by username.",
-	DownloadLabels: true,
-	TestedVersion:  "0.9.1.4",
+	ID:                "kavita",
+	Name:              "Kavita",
+	Description:       "Comics, manga and books on your Kavita server. Invites create accounts by username.",
+	DownloadLabels:    true,
+	TestedVersion:     "0.9.1.4",
+	ListOnlyLibraries: true,
 }
 
 var errCredentials = &provider.CredentialsError{Code: "INVALID_KAVITA_CREDENTIALS", Message: "Kavita needs a username without @ and a password of up to 256 characters (accented letters and emoji take up extra space)"}

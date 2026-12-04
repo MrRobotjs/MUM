@@ -25,11 +25,19 @@ type editLocalSelection struct {
 // transcodePolicySupported reports whether MUM can stop a server type's 4K
 // transcodes: it must read its streams and stop them.
 func transcodePolicySupported(kind string) bool {
-	switch kind {
-	case "plex", "jellyfin", "emby":
-		return true
+	return moduleDefinition(kind).TranscodePolicy
+}
+
+// transcodePolicyKinds are the server types that support the 4K transcode
+// policy.
+func transcodePolicyKinds() []string {
+	var kinds []string
+	for _, m := range mediaModules {
+		if m.Definition.TranscodePolicy {
+			kinds = append(kinds, m.Definition.ID)
+		}
 	}
-	return false
+	return kinds
 }
 
 func editLocalExpiry(op editOperationInput, before *string, now time.Time) (*string, error) {

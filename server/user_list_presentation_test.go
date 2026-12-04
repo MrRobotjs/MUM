@@ -236,3 +236,27 @@ func TestUserListLastStreamedIncludesImportedPlexHistory(t *testing.T) {
 		t.Fatal("not listed", want)
 	}
 }
+
+// Every service MUM reads account pictures from shows them in the users list,
+// not only Plex and Tofa.
+func TestUserListShowsJellyfinAvatar(t *testing.T) {
+	a, s, token, _, _ := roleReadFixture(t)
+	sid := seedServer(t, s)
+	service := seedService(t, s, sid)
+	activityExec(t, s, "UPDATE media_servers SET service_type='jellyfin' WHERE id=?", sid)
+	activityExec(t, s, "UPDATE provider_settings SET enabled=1 WHERE provider_id='jellyfin'")
+	activityExec(t, s, "UPDATE service_accounts SET external_user_id='a1b2c3d4e5f6',external_avatar_url='tag1' WHERE uuid=?", service)
+	w := apiRequest(a, "GET", "/api/users/"+service, token, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if avatar, _ := responseData(t, w)["avatar_url"].(string); !strings.HasPrefix(avatar, "/api/user-avatars/") {
+		t.Fatal("Jellyfin account has no picture link", avatar)
+	}
+	// A user without a picture tag has no picture, so no link is made.
+	activityExec(t, s, "UPDATE service_accounts SET external_avatar_url=NULL WHERE uuid=?", service)
+	w = apiRequest(a, "GET", "/api/users/"+service, token, nil, nil)
+	if got := responseData(t, w)["avatar_url"]; got != nil {
+		t.Fatal("picture link for a user without a picture", got)
+	}
+}

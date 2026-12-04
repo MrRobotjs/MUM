@@ -133,21 +133,8 @@ func openDiskImageCache(dir string) (*diskImageCache, error) {
 	return c, nil
 }
 func cacheProviderName(provider string) string {
-	switch provider {
-	case "plex":
-		return "Plex"
-	case "jellyfin":
-		return "Jellyfin"
-	case "emby":
-		return "Emby"
-	case "audiobookshelf":
-		return "Audiobookshelf"
-	case "kavita":
-		return "Kavita"
-	case "komga":
-		return "Komga"
-	case "romm":
-		return "RomM"
+	if name := moduleDefinition(provider).Name; name != "" {
+		return safeCacheName(name)
 	}
 	return safeCacheName(provider)
 }

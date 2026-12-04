@@ -25,7 +25,7 @@ type rommProvisionFixture struct {
 	hidden                                      []romm.Hidden
 	age                                         *int
 	// platforms are the server's platform IDs (default 7).
-	platforms   []int64
+	platforms  []int64
 	hideWrites int
 }
 

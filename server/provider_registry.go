@@ -263,7 +263,118 @@ type (
 	credentialChecker interface {
 		CheckCredentials(name, password string) error
 	}
+	// accountIDCanonicalizer gives the form user IDs are matched in, for
+	// services that write the same ID in several forms.
+	accountIDCanonicalizer interface {
+		CanonicalAccountID(id string) string
+	}
+	// liveBarrierReporter: the live connection's playback events are trusted
+	// only between barriers MUM records when it starts, misreads and ends.
+	liveBarrierReporter interface {
+		LiveBarriers() bool
+	}
+	// terminateMessageRule says whether a stopped stream can show a message.
+	terminateMessageRule interface {
+		TerminateMessages() bool
+	}
+	// incompleteEmailReporter: the user list may leave an email out, so MUM
+	// keeps the one it has.
+	incompleteEmailReporter interface {
+		EmailsIncomplete() bool
+	}
+	// syncedAvatarReader gives the avatar MUM keeps for a synced account.
+	syncedAvatarReader interface {
+		SyncedAvatar(value string) string
+	}
+	// syncedIdentityReader gives a synced account's other IDs.
+	syncedIdentityReader interface {
+		SyncedIdentity(u provider.User) (alt, cloud string)
+	}
+	// posterReferenceRule accepts a poster reference (item and image path)
+	// MUM may fetch for live or recorded plays.
+	posterReferenceRule interface {
+		ValidPosterReference(item, path string) bool
+	}
+	// retainedItemRule accepts an item ID without an image path, which may
+	// only look up an already-cached poster.
+	retainedItemRule interface {
+		ValidRetainedItem(id string) bool
+	}
+	activityAvatarRule interface {
+		ValidActivityAvatar(tag string) bool
+	}
+	// avatarSourceRule gives the path an account's picture is fetched from,
+	// from its external ID and stored avatar.
+	avatarSourceRule interface {
+		AvatarSource(external, avatar string) (string, bool)
+	}
+	terminateHintRule interface {
+		TerminateRefusedHint() string
+	}
+	// sessionAddressRule: sessions give an IP address but no location.
+	sessionAddressRule interface {
+		SessionAddressesOnly() bool
+	}
+	// observedLibrariesRule: an account first seen playing has unknown
+	// library access until a users sync.
+	observedLibrariesRule interface {
+		ObservedLibrariesUnknown() bool
+	}
 )
+
+// moduleDefinition is a service's definition, empty for an unknown one.
+func moduleDefinition(kind string) provider.Definition {
+	m, ok := findMediaModule(kind)
+	if !ok {
+		return provider.Definition{}
+	}
+	return m.Definition
+}
+
+// sharesServer reports that people get access by the server being shared
+// with their own cloud account (Plex), through MUM's sharing workflow.
+func sharesServer(kind string) bool { return moduleDefinition(kind).Access == provider.AccessShare }
+
+// emailsInvitations reports that the service emails people an invitation to
+// join with their own cloud account (Tofa).
+func emailsInvitations(kind string) bool {
+	return moduleDefinition(kind).Access == provider.AccessEmailInvitation
+}
+
+// ownCloudAccounts reports that people use their own cloud account on the
+// service, so MUM never creates or asks for a server login.
+func ownCloudAccounts(kind string) bool {
+	_, known := findMediaModule(kind)
+	return known && moduleDefinition(kind).Access != provider.AccessAccounts
+}
+
+// liveActivity reports that MUM reads the service's live streams.
+func liveActivity(kind string) bool {
+	_, ok := moduleRules(kind).(activityReader)
+	return ok
+}
+
+// canonicalAccountID is the form the service's user IDs are matched in, and
+// whether the service needs one.
+func canonicalAccountID(kind, id string) (string, bool) {
+	c, ok := moduleRules(kind).(accountIDCanonicalizer)
+	if !ok {
+		return id, false
+	}
+	return c.CanonicalAccountID(id), true
+}
+
+// liveBarriers reports that the service's live playback needs barriers.
+func liveBarriers(kind string) bool {
+	b, ok := moduleRules(kind).(liveBarrierReporter)
+	return ok && b.LiveBarriers()
+}
+
+// terminateMessages reports that a stopped stream can show a message.
+func terminateMessages(kind string) bool {
+	t, ok := moduleRules(kind).(terminateMessageRule)
+	return !ok || t.TerminateMessages()
+}
 
 // moduleIdentityValid applies a module's recorded-ID and remote-name rules,
 // defaulting to a URL-safe ID and a non-empty name.
@@ -302,20 +413,20 @@ func moduleCapabilities(m mediaModule) []string {
 	}
 	// Plex sharing (Edit share changes, provisioning by sharing and the Overseerr
 	// integration) is still implemented by the core's sharing workflow.
-	plexSharing := m.Definition.ID == "plex"
+	plexSharing := m.Definition.Access == provider.AccessShare
 	if _, ok := instance.(libraryAccessEditor); ok || plexSharing {
 		capabilities = append(capabilities, "users.libraries.update")
 	}
 	if _, ok := instance.(catalogueReader); ok {
 		capabilities = append(capabilities, "libraries.items.sync")
 	}
-	if moduleRecovers(instance) || plexSharing || m.Definition.ID == "tofa" {
+	if moduleRecovers(instance) || m.Definition.Access != provider.AccessAccounts {
 		capabilities = append(capabilities, "users.provision", "invitations.redeem")
 	}
 	if m.Definition.DownloadLabels {
 		capabilities = append(capabilities, "labels.downloads.sync")
 	}
-	if plexSharing {
+	if m.Definition.Overseerr {
 		capabilities = append(capabilities, "integrations.overseerr")
 	}
 	return capabilities
@@ -334,4 +445,49 @@ func credentialsFailure(w http.ResponseWriter, err error) bool {
 	}
 	fail(w, 400, credentials.Code, credentials.Message)
 	return true
+}
+
+// moduleHides reports that disabling an account hides the server's content
+// from it (RomM platforms) rather than removing libraries or a share.
+func moduleHides(kind string) bool {
+	_, ok := moduleRules(kind).(platformHider)
+	return ok
+}
+
+// moduleKinds are the services whose module matches, in registry order.
+func moduleKinds(matches func(any) bool) []string {
+	var kinds []string
+	for _, m := range mediaModules {
+		if matches(m.New(provider.Config{})) {
+			kinds = append(kinds, m.Definition.ID)
+		}
+	}
+	return kinds
+}
+
+// validPosterReference applies the service's poster reference rule.
+func validPosterReference(kind, item, path string) bool {
+	r, ok := moduleRules(kind).(posterReferenceRule)
+	return ok && r.ValidPosterReference(item, path)
+}
+
+// validActivityAvatar applies the service's playback avatar rule.
+func validActivityAvatar(kind, tag string) bool {
+	r, ok := moduleRules(kind).(activityAvatarRule)
+	return ok && r.ValidActivityAvatar(tag)
+}
+
+// avatarSource is the path a service account's picture is fetched from, and
+// whether MUM can read one.
+func avatarSource(kind, external, avatar string) (string, bool) {
+	r, ok := moduleRules(kind).(avatarSourceRule)
+	if !ok {
+		return "", false
+	}
+	return r.AvatarSource(external, avatar)
+}
+
+// avatarKinds are the services MUM reads account pictures from.
+func avatarKinds() []string {
+	return moduleKinds(func(m any) bool { _, ok := m.(avatarSourceRule); return ok })
 }

@@ -149,3 +149,7 @@ func (s *Server) StateWithoutAccess(user provider.Account) any {
 	}
 	return &Observed{policy}
 }
+
+// CanonicalAccountID is the form MUM matches user IDs in: Jellyfin and Emby
+// write the same ID with or without dashes and in either case.
+func (s *Server) CanonicalAccountID(id string) string { return CanonicalUserID(id) }

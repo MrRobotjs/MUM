@@ -41,7 +41,7 @@ func (p *serverConnection) prepareEditUser(ctx context.Context, r editProviderRe
 	if r.Action == "update_libraries" {
 		// A module that cannot edit library access cannot take part. Plex edit
 		// edits use the core's sharing workflow (prepareEditPlex).
-		if m := p.module(); m != nil && p.config.Type != "plex" {
+		if m := p.module(); m != nil && !sharesServer(p.config.Type) {
 			if _, edits := m.(libraryAccessEditor); !edits {
 				return editProviderSnapshot{}, fmt.Errorf("EDIT_LIBRARY_UNSUPPORTED")
 			}
@@ -65,7 +65,7 @@ func (p *serverConnection) prepareEditUser(ctx context.Context, r editProviderRe
 			seen[id] = true
 		}
 	}
-	if p.config.Type == "plex" {
+	if sharesServer(p.config.Type) {
 		return p.prepareEditPlex(ctx, r)
 	}
 	u, err := p.inspectProvisionedUser(ctx, r.ID, r.Name)
@@ -114,7 +114,7 @@ func (p *serverConnection) executeEditUser(ctx context.Context, r editProviderRe
 	if editAccessAction(r.Action) {
 		return p.executeEditAccess(ctx, r, fresh, checkpoint)
 	}
-	if p.config.Type == "plex" {
+	if sharesServer(p.config.Type) {
 		return p.executeEditPlex(ctx, r, fresh, checkpoint)
 	}
 	if fresh.Absent {
@@ -193,7 +193,7 @@ func (p *serverConnection) reconcileEditUser(ctx context.Context, r editProvider
 	if err != nil {
 		return editProviderResult{"unknown", "REMOTE_INSPECTION_FAILED"}, err
 	}
-	if p.config.Type == "plex" {
+	if sharesServer(p.config.Type) {
 		return p.reconcileEditPlex(r, s), nil
 	}
 	if r.Action == "delete_users" && s.Absent {

@@ -21,11 +21,16 @@ import (
 )
 
 var Definition = provider.Definition{
-	ID:             "plex",
-	Name:           "Plex",
-	Description:    "Movies, TV shows and music on Plex Media Server. Invites share libraries through Plex.",
-	DownloadLabels: true,
-	TestedVersion:  "1.43.5",
+	ID:              "plex",
+	Name:            "Plex",
+	Description:     "Movies, TV shows and music on Plex Media Server. Invites share libraries through Plex.",
+	DownloadLabels:  true,
+	TestedVersion:   "1.43.5",
+	Access:          provider.AccessShare,
+	OwnerAccountID:  OwnerAccountID,
+	MemberLimit:     true,
+	Overseerr:       true,
+	TranscodePolicy: true,
 }
 
 // DefaultClientID identifies MUM to Plex when no per-installation client ID

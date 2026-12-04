@@ -120,10 +120,10 @@ type CloudSection struct {
 // Invitations are pending plex.tv invitations: sent by the owner, or received
 // by an invited account. Each Invite names the other account by its ID.
 type Invitations struct {
-	XMLName xml.Name     `xml:"MediaContainer"`
-	Size    string       `xml:"size,attr"`
-	Offset  string       `xml:"offset,attr"`
-	Total   string       `xml:"totalSize,attr"`
+	XMLName xml.Name `xml:"MediaContainer"`
+	Size    string   `xml:"size,attr"`
+	Offset  string   `xml:"offset,attr"`
+	Total   string   `xml:"totalSize,attr"`
 	Invites []Invite `xml:"Invite"`
 }
 

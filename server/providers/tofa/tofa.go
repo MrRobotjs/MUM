@@ -12,7 +12,21 @@ import (
 	"app/server/providers/provider"
 )
 
-var Definition = provider.Definition{ID: "tofa", Name: "Tofa", Description: "Synchronize user accounts from a Tofa media server.", TestedVersion: "0.14.0"}
+var Definition = provider.Definition{ID: "tofa", Name: "Tofa", Description: "Synchronize user accounts from a Tofa media server.", TestedVersion: "0.14.0", Access: provider.AccessEmailInvitation}
+
+// LiveBarriers reports that Tofa's live playback events are trusted only
+// between barriers: MUM records one when the connection starts, when a frame
+// cannot be read and when it ends.
+func (s *Server) LiveBarriers() bool { return true }
+
+// TerminateMessages reports that Tofa cannot show a message when MUM stops a
+// stream.
+func (s *Server) TerminateMessages() bool { return false }
+
+// EmailsIncomplete reports that Tofa's user list may leave an email out; MUM
+// keeps the one it has.
+func (s *Server) EmailsIncomplete() bool { return true }
+
 var uuid = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 func ValidMediaID(id string) bool { return uuid.MatchString(id) }

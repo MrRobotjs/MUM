@@ -36,27 +36,6 @@ var (
 	errPlexAccountOwned = errors.New("this Plex account already belongs to another MUM user")
 )
 
-// plexShareError is errPlexShare with plex.tv's HTTP status (0 when no
-// response arrived) or the read check that failed, for the administrator log
-// only.
-type plexShareError struct {
-	Status int
-	Reason string
-}
-
-// plexShareInvalid reports which read-only check rejected plex.tv's data.
-func plexShareInvalid(reason string) error { return &plexShareError{Reason: reason} }
-
-func (e *plexShareError) Error() string        { return errPlexShare.Error() }
-func (e *plexShareError) Is(target error) bool { return target == errPlexShare }
-
-func plexShareFailure(err error) error {
-	if status, ok := errors.AsType[*providerHTTPError](err); ok {
-		return &plexShareError{Status: status.StatusCode}
-	}
-	return &plexShareError{}
-}
-
 // invitationFailureLog reduces a provisioning failure to a short code and an
 // upstream HTTP status for the log; no tokens, addresses or bodies.
 func invitationFailureLog(err error) (string, int) {
@@ -325,29 +304,18 @@ func (a *App) acceptPlexInvitationAsInvitee(ctx context.Context, p *serverConnec
 	if err != nil {
 		return false
 	}
-	var invite *plex.Invite
-	for n := range received.Invites {
-		if received.Invites[n].ID == owner.ID {
-			if invite != nil {
-				return false
-			}
-			invite = &received.Invites[n]
-		}
-	}
-	if invite == nil {
+	invite, found, err := plex.InvitationFrom(received, owner.ID, plan.Machine)
+	if !found && err == nil {
 		// Nothing to accept, as when an existing friend is given the server.
 		return a.plexShareAccepted(ctx, p, key.account, grant)
 	}
-	// Each part of the invitation must be stated plainly; an unclear one is not
-	// accepted.
-	friend, fok := plex.ExplicitBool(invite.Friend)
-	server, sok := plex.ExplicitBool(invite.Server)
-	home, hok := plex.ExplicitBool(invite.Home)
-	shares := server && slices.ContainsFunc(invite.Servers, func(s plex.FriendServer) bool { return s.Machine == plan.Machine })
-	if !fok || !sok || !hok || !shares || home && !grant.InvitesToHome() {
+	// Each part of the invitation must be stated plainly and match the grant;
+	// anything else is not accepted.
+	if err != nil || !invite.SharesServer || invite.Home && !grant.InvitesToHome() {
 		a.logger.Warn("Plex invitation not accepted: the pending invitation is not this one")
 		return false
 	}
+	friend, home := invite.Friend, invite.Home
 	if err := invitee.AcceptInvitation(ctx, owner.ID, friend, true, home); err != nil {
 		a.logger.Warn("Plex invitation not accepted: plex.tv refused", "code", consoleErrorCode(err))
 		return false

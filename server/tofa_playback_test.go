@@ -10,7 +10,7 @@ import (
 func TestTofaEventsRequireUserAndUnbrokenSession(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	events := []provider.PlaybackEvent{{Session: "s", User: "u", State: "paused", At: start.Add(time.Second)}, {Session: "s", User: "u", State: "playing", At: start.Add(4 * time.Second)}, {Session: "s", User: "u", State: "stopped", At: start.Add(6 * time.Second)}}
-	bound := tofaStretchEvents(events, "s", "u", "item", start, start.Add(10*time.Second))
+	bound := itemlessStretchEvents(events, "s", "u", "item", start, start.Add(10*time.Second))
 	if len(bound) != 3 || bound[0].Item != "item" {
 		t.Fatal(bound)
 	}
@@ -18,19 +18,19 @@ func TestTofaEventsRequireUserAndUnbrokenSession(t *testing.T) {
 	if out.PausedFor != 3*time.Second || !out.LastSeen.Equal(start.Add(6*time.Second)) {
 		t.Fatal(out)
 	}
-	if len(tofaStretchEvents(events, "s", "different", "item", start, start.Add(10*time.Second))) != 0 {
+	if len(itemlessStretchEvents(events, "s", "different", "item", start, start.Add(10*time.Second))) != 0 {
 		t.Fatal("matched different user")
 	}
 	foreign := append(append([]provider.PlaybackEvent{}, events...), provider.PlaybackEvent{Session: "s", User: "different", State: "playing", At: start.Add(7 * time.Second)})
-	if len(tofaStretchEvents(foreign, "s", "u", "item", start, start.Add(10*time.Second))) != 0 {
+	if len(itemlessStretchEvents(foreign, "s", "u", "item", start, start.Add(10*time.Second))) != 0 {
 		t.Fatal("crossed changed user")
 	}
 	events = append(events, provider.PlaybackEvent{Session: "s", Barrier: true, At: start.Add(7 * time.Second)})
-	if len(tofaStretchEvents(events, "s", "u", "item", start, start.Add(10*time.Second))) != 0 {
+	if len(itemlessStretchEvents(events, "s", "u", "item", start, start.Add(10*time.Second))) != 0 {
 		t.Fatal("crossed session boundary")
 	}
 	events[len(events)-1].Session = ""
-	if len(tofaStretchEvents(events, "s", "u", "item", start, start.Add(10*time.Second))) != 0 {
+	if len(itemlessStretchEvents(events, "s", "u", "item", start, start.Add(10*time.Second))) != 0 {
 		t.Fatal("crossed missed-event boundary")
 	}
 }
@@ -42,12 +42,12 @@ func TestTofaEventBufferMarksOverflowAndExpiry(t *testing.T) {
 		b.record(1, []provider.PlaybackEvent{{Session: "s", User: "u", State: "playing"}}, start.Add(time.Duration(i)*time.Millisecond))
 	}
 	events := b.peek(1, start.Add(time.Minute))
-	if len(events) != playbackEventLimit || len(tofaStretchEvents(events, "s", "u", "item", start.Add(-time.Second), start.Add(time.Minute))) != 0 {
+	if len(events) != playbackEventLimit || len(itemlessStretchEvents(events, "s", "u", "item", start.Add(-time.Second), start.Add(time.Minute))) != 0 {
 		t.Fatal("overflow did not break attribution")
 	}
 	b.record(1, []provider.PlaybackEvent{{Session: "s", User: "u", State: "playing"}}, start.Add(2*playbackEventAge))
 	events = b.peek(1, start.Add(3*playbackEventAge))
-	if len(tofaStretchEvents(events, "s", "u", "item", start, start.Add(3*playbackEventAge))) != 0 {
+	if len(itemlessStretchEvents(events, "s", "u", "item", start, start.Add(3*playbackEventAge))) != 0 {
 		t.Fatal("expiry did not break attribution")
 	}
 }

@@ -86,7 +86,7 @@ func TestActivityStatisticsAcrossServerTypes(t *testing.T) {
 	// Plays a (2h ago, an hour long) and c (3h ago, 90 minutes) overlap.
 	activityExec(t, f.store, "UPDATE media_activity_history SET play_method='transcode' WHERE external_session_id IN ('a','d')")
 	activityExec(t, f.store, "UPDATE media_activity_history SET play_method='direct_play' WHERE external_session_id='c'")
-	activityExec(t, f.store, "UPDATE service_accounts SET external_user_id='0123456789abcdef0123456789abcdef' WHERE uuid=?", f.service)
+	activityExec(t, f.store, "UPDATE service_accounts SET external_user_id='0123456789abcdef0123456789abcdef',external_avatar_url='tag1' WHERE uuid=?", f.service)
 	// The catalogue holds the popular movie and the show with its pilot, so
 	// their rows open their pages; the other titles haven't been synced.
 	activityExec(t, f.store, "INSERT INTO media_libraries(server_id,external_id,name,library_type) VALUES(?,'lib-v','Video','movie')", f.server)

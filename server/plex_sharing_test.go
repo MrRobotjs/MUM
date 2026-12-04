@@ -57,7 +57,7 @@ func TestPlexSharePreflightMapsCloudIDsAndExactAcceptedAccess(t *testing.T) {
 	if err != nil || !plexShareMatches(got, grant) || *count != 5 {
 		t.Fatal(got, err, *count)
 	}
-	if got.Machine != "machine-A" || got.Account != "42" || got.ShareID != "700" || len(got.Sections) != 1 || got.Sections[0] != (plexShareSection{"1", "1001"}) {
+	if got.Machine != "machine-A" || got.Account != "42" || got.ShareID != "700" || len(got.Sections) != 1 || got.Sections[0] != (plexShareSection{Key: "1", CloudID: "1001"}) {
 		t.Fatal("identity/section mapping lost", got)
 	}
 	grant.AllowDownloads = true

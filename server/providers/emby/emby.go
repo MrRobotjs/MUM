@@ -15,10 +15,11 @@ import (
 )
 
 var Definition = provider.Definition{
-	ID:             "emby",
-	Name:           "Emby",
-	Description:    "Movies, TV shows and music on your Emby server. A new account can sign in before its password and settings are applied.",
-	DownloadLabels: true,
+	ID:              "emby",
+	Name:            "Emby",
+	Description:     "Movies, TV shows and music on your Emby server. A new account can sign in before its password and settings are applied.",
+	DownloadLabels:  true,
+	TranscodePolicy: true,
 }
 
 // Server is one configured Emby server.

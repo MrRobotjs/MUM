@@ -1,32 +1,31 @@
-import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faPalette, faKey, faUsers, faPen, faCircleExclamation, faCircleInfo } from '@fortawesome/free-solid-svg-icons'
-import { useAdminRoleDetail, useAdminPermissions } from '../hooks/useAdminRoles'
+import { faArrowLeft, faPalette, faKey, faUsers, faPen, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { useRoleDetail, useRolePermissions } from '../hooks/useRoles'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { AdminRoleDisplayTab } from '../components/roles/AdminRoleDisplayTab'
-import { AdminRolePermissionsTab } from '../components/roles/AdminRolePermissionsTab'
-import { AdminRoleMembersTab } from '../components/roles/AdminRoleMembersTab'
+import { RoleDisplayTab } from '../components/roles/RoleDisplayTab'
+import { RolePermissionsTab } from '../components/roles/RolePermissionsTab'
+import { RoleMembersTab } from '../components/roles/RoleMembersTab'
 import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '../components/ui/badge';
 import { InfoButton } from '../components/common/InfoButton';
-export const AdminSettingsAdminRolesEditPage = () => {
-  const { roleId } = useParams({ from: '/admin/settings/admin-roles/$roleId/edit' })
+export const RoleEditPage = () => {
+  const { roleId } = useParams({ from: '/admin/settings/roles/$roleId/edit' })
   const navigate = useNavigate()
-  const search = useSearch({ from: '/admin/settings/admin-roles/$roleId/edit' })
-  const { role, loading, error, refresh, actor } = useAdminRoleDetail(roleId)
-  const { permissions } = useAdminPermissions()
+  const search = useSearch({ from: '/admin/settings/roles/$roleId/edit' })
+  const { role, loading, error, refresh, actor } = useRoleDetail(roleId)
+  const { permissions } = useRolePermissions()
 
   const activeTab = (search as any).tab || 'display'
 
   const handleTabChange = (value: string) => {
-    navigate({ href: `/admin/settings/admin-roles/${encodeURIComponent(roleId)}/edit?tab=${encodeURIComponent(value)}` })
+    navigate({ href: `/admin/settings/roles/${encodeURIComponent(roleId)}/edit?tab=${encodeURIComponent(value)}` })
   }
 
   const handleBack = () => {
-    navigate({ to: '/admin/settings/admin-roles' })
+    navigate({ to: '/admin/settings/roles' })
   }
 
   if (loading) {
@@ -76,7 +75,7 @@ export const AdminSettingsAdminRolesEditPage = () => {
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold">Edit Admin Role</h1>
+              <h1 className="text-2xl font-bold">Edit Role</h1>
               {isAutoManaged && <span className="flex items-center gap-1"><Badge variant="outline">Auto-managed</Badge>
                 <InfoButton title="Automatically managed role"><p>This role is managed by the system. Effective access comes from its saved permissions, and the role and its members can’t be changed here.</p></InfoButton></span>}
             </div>
@@ -106,11 +105,11 @@ export const AdminSettingsAdminRolesEditPage = () => {
 
         <div className="mt-6 min-h-100">
           <TabsContent value="display" className="mt-0">
-            <fieldset disabled={!role.mutations_available}><AdminRoleDisplayTab key={`${actor}-${role.id}`} role={role} onUpdate={refresh} /></fieldset>
+            <fieldset disabled={!role.mutations_available}><RoleDisplayTab key={`${actor}-${role.id}`} role={role} onUpdate={refresh} /></fieldset>
           </TabsContent>
 
           <TabsContent value="permissions" className="mt-0">
-              <fieldset disabled={!role.mutations_available}><AdminRolePermissionsTab key={`${actor}-${role.id}`}
+              <fieldset disabled={!role.mutations_available}><RolePermissionsTab key={`${actor}-${role.id}`}
                 role={role}
                 permissions={permissions}
                 onUpdate={refresh}
@@ -118,7 +117,7 @@ export const AdminSettingsAdminRolesEditPage = () => {
           </TabsContent>
 
           <TabsContent value="members" className="mt-0">
-            <AdminRoleMembersTab key={`${actor}-${role.id}`} role={role} onUpdate={refresh} />
+            <RoleMembersTab key={`${actor}-${role.id}`} role={role} onUpdate={refresh} />
           </TabsContent>
         </div>
       </Tabs>
@@ -126,4 +125,4 @@ export const AdminSettingsAdminRolesEditPage = () => {
   )
 }
 
-export default AdminSettingsAdminRolesEditPage
+export default RoleEditPage

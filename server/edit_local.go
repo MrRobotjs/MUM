@@ -271,7 +271,7 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 		var localKind string
 		var deleted, admin, running, plex, ownerActor bool
 		var profile, roles int64
-		err = tx.QueryRowContext(ctx, `SELECT u.kind,u.deleted_at IS NOT NULL,EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid),EXISTS(SELECT 1 FROM provisioning_jobs WHERE user_uuid=u.uuid AND resolution IS NULL AND (status IN ('pending','running') OR review_token IS NOT NULL)),EXISTS(SELECT 1 FROM plex_connections WHERE owner_uuid=u.uuid AND status='active'),u.profile_revision,(SELECT revision FROM admin_role_state WHERE singleton=1),
+		err = tx.QueryRowContext(ctx, `SELECT u.kind,u.deleted_at IS NOT NULL,`+holdsAdministratorSQL("u.uuid")+`,EXISTS(SELECT 1 FROM provisioning_jobs WHERE user_uuid=u.uuid AND resolution IS NULL AND (status IN ('pending','running') OR review_token IS NOT NULL)),EXISTS(SELECT 1 FROM plex_connections WHERE owner_uuid=u.uuid AND status='active'),u.profile_revision,(SELECT revision FROM admin_role_state WHERE singleton=1),
 		 EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner') FROM user_accounts u WHERE uuid=?`, actor, target).Scan(&localKind, &deleted, &admin, &running, &plex, &profile, &roles, &ownerActor)
 		if err != nil {
 			return out, err

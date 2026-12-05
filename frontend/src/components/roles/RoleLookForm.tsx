@@ -1,112 +1,99 @@
-import {getAccessToken} from '../../store/authStore'
-import {changeAdminRole, valuesFromRole} from '../../lib/adminRoleChanges'
-import {useAuth} from '../../contexts/AuthContext'
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react'
+import { useState, lazy, Suspense, type ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCog, faPalette, faXmark, faPaintbrush, faGrip, faCheck } from '@fortawesome/free-solid-svg-icons'
-import { AdminRole } from '../../hooks/useAdminRoles'
-import { useAlerts, useTheme } from '../../contexts'
 import { Button } from '@/components/ui/button'
 import { UnsavedChangesBar } from '@/components/common/UnsavedChangesBar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { Badge as CommonBadge, RoleBadge } from '@/components/common/Badge'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
-import { useIsMobile } from '@/hooks/use-mobile'
 import { cn } from '@/lib/utils'
-import { getReadableTextColor, resolveCssVarHex } from '@/lib/themeColors'
+import { getReadableTextColor } from '@/lib/themeColors'
+import { Badge as CommonBadge, RoleBadge } from '@/components/common/Badge'
+import { InfoButton } from '@/components/common/InfoButton'
 import { PRESET_ROLE_COLORS, ROLE_BADGE_STYLE_OPTIONS } from '@/components/roles/roleFormConstants'
 
 import type { FontAwesomeBrowserIcon } from '@/components/icons/FontAwesomeIconBrowser'
-import { InfoButton } from '../common/InfoButton';
+
 const FontAwesomeIconBrowser = lazy(() => import('@/components/icons/FontAwesomeIconBrowser'))
 
-interface AdminRoleDisplayTabProps {
-  role: AdminRole
-  onUpdate: () => Promise<void>
+/** How a role or badge looks. A null colour is the default colour. */
+export type LookValues = {
+  name: string
+  description: string
+  color: string | null
+  icon: string
+  badge_style: string
 }
 
-// Laid out like the user role Display tab (Visual Display, then one Role
-// Settings card); saving uses the admin role change rules.
-export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps) => {
-  const { success, info, error: showError } = useAlerts()
-  const {user} = useAuth()
-  const active = useRef(true)
-  useEffect(() => {active.current=true;return()=>{active.current=false}}, [])
-  const [baseRole, setBaseRole] = useState(role)
-  const { theme } = useTheme()
-  const iconInputRef = useRef<HTMLInputElement | null>(null)
-  const isMobile = useIsMobile()
-  const themePrimaryHex = useMemo(
-    () => resolveCssVarHex('--primary', '#3b82f6'),
-    [theme]
-  )
-  const presetColors = PRESET_ROLE_COLORS
+/** The words the form uses for what it edits. */
+export type LookFormText = {
+  heading: string
+  headingDescription: string
+  settings: string
+  settingsDescription: string
+  name: string
+  namePlaceholder: string
+  color: string
+  /** More about the heading, shown behind an info button. */
+  headingInfo?: ReactNode
+}
+
+interface RoleLookFormProps {
+  formId: string
+  text: LookFormText
+  saved: LookValues
+  canSave: boolean
+  /** The first colour box: the colour shown and the value saved for it. */
+  defaultColor: { hex: string; label: string; value: string | null }
+  onSave: (values: LookValues) => Promise<void>
+}
+
+// The look editor shared by roles and badges: name, description, colour, icon
+// and badge style, saved together with the unsaved-changes bar.
+export const RoleLookForm = ({ formId, text, saved, canSave, defaultColor, onSave }: RoleLookFormProps) => {
+  const [formValues, setFormValues] = useState<LookValues>(saved)
   const [submitting, setSubmitting] = useState(false)
+  const dirty = canSave && (Object.keys(saved) as Array<keyof LookValues>).some((key) => saved[key] !== formValues[key])
 
-  const [formValues, setFormValues] = useState({
-    name: role.name,
-    description: role.description || '',
-    color: role.color || themePrimaryHex,
-    icon: role.icon || '',
-    badge_style: role.badge_style || 'default',
-  })
-  const isDefaultColorSelected = formValues.color.toLowerCase() === themePrimaryHex.toLowerCase()
-
-  const [iconBrowseOpen, setIconBrowseOpen] = useState(false)
-
-  useEffect(() => {
-    setBaseRole(role)
-    setFormValues({
-      name: role.name,
-      description: role.description || '',
-      color: role.color || themePrimaryHex,
-      icon: role.icon || '',
-      badge_style: role.badge_style || 'default',
-    })
-  }, [role, themePrimaryHex])
-
-  
-
-  const handleBrowseOpenChange = (nextOpen: boolean) => {
-    setIconBrowseOpen(nextOpen)
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSubmitting(true)
+    try {
+      await onSave(formValues)
+    } finally {
+      setSubmitting(false)
+    }
   }
+
+  return (
+    <form id={formId} onSubmit={handleSubmit} className="space-y-6">
+      <RoleLookFields text={text} values={formValues} onChange={setFormValues} defaultColor={defaultColor} />
+      <UnsavedChangesBar dirty={dirty} saving={submitting} onReset={() => setFormValues(saved)} formId={formId} />
+    </form>
+  )
+}
+
+interface RoleLookFieldsProps {
+  text: LookFormText
+  values: LookValues
+  onChange: (values: LookValues) => void
+  /** The first colour box: the colour shown and the value saved for it. */
+  defaultColor: { hex: string; label: string; value: string | null }
+}
+
+// The look controls on their own, for a page that saves them with other fields.
+export const RoleLookFields = ({ text, values: formValues, onChange: setFormValues, defaultColor }: RoleLookFieldsProps) => {
+  const presetColors = PRESET_ROLE_COLORS
+  const shownColor = formValues.color ?? defaultColor.hex
+  const isDefaultColorSelected = formValues.color === defaultColor.value || (formValues.color !== null && defaultColor.value !== null && formValues.color.toLowerCase() === defaultColor.value.toLowerCase())
+  const [iconBrowseOpen, setIconBrowseOpen] = useState(false)
 
   const handleIconSelect = (icon: FontAwesomeBrowserIcon) => {
     const prefix = icon.prefix === 'brands' ? 'fa-brands' : icon.prefix === 'regular' ? 'fa-regular' : 'fa-solid'
-    setFormValues((prev) => ({ ...prev, icon: `${prefix} fa-${icon.iconName}` }))
+    setFormValues({ ...formValues, icon: `${prefix} fa-${icon.iconName}` })
     setIconBrowseOpen(false)
-  }
-
-  // The saved display; the save bar shows while the form differs from it.
-  const saved = { name: baseRole.name, description: baseRole.description || '', color: baseRole.color || themePrimaryHex, icon: baseRole.icon || '', badge_style: baseRole.badge_style || 'default' }
-  const dirty = role.mutations_available && (Object.keys(saved) as Array<keyof typeof saved>).some((key) => saved[key] !== formValues[key])
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!role.mutations_available) return
-    // The server refuses an unchanged save; say so instead of sending it.
-    if (!dirty) {
-      info('No changes to save')
-      return
-    }
-    const token = getAccessToken()
-    setSubmitting(true)
-
-    try {
-      if (!user) throw new Error('Sign in as the owner before saving.')
-      await changeAdminRole({actor_uuid:user.uuid,snapshot_revision:baseRole.snapshot_revision,mutations_available:baseRole.mutations_available}, 'update', baseRole, {...valuesFromRole(baseRole),name:formValues.name,description:formValues.description || null,color:formValues.color || null,icon:formValues.icon || null,badge_style:formValues.badge_style})
-      if (!active.current || token !== getAccessToken()) return
-      success('Display settings saved successfully')
-      await onUpdate()
-    } catch (err) {
-      if (!active.current || token !== getAccessToken()) return
-      showError(`Failed to save settings: ${(err as Error).message}`)
-    } finally {
-      if (active.current) setSubmitting(false)
-    }
   }
 
   return (
@@ -119,20 +106,16 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
             </div>
           <div>
             <div className="mb-1 flex items-center gap-1">
-              <h2 className="text-xl font-semibold">Visual Display</h2>
-              <InfoButton title="Display only">
-                <p>These settings change how the role badge looks. What the role can do is set on the Permissions tab.</p>
-              </InfoButton>
+              <h2 className="text-xl font-semibold">{text.heading}</h2>
+              {text.headingInfo && <InfoButton title={text.heading}>{text.headingInfo}</InfoButton>}
             </div>
             <p className="text-sm text-muted-foreground">
-              Customize how this role badge appears to users
+              {text.headingDescription}
             </p>
           </div>
         </div>
       </div>
 
-      {/* Settings Form */}
-      <form id="admin-role-display-form" onSubmit={handleSubmit} className="space-y-6">
         <Card>
           <CardHeader>
             <div className="flex items-center gap-3">
@@ -140,21 +123,21 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                 <FontAwesomeIcon icon={faCog} className="text-sm text-primary" />
               </div>
               <div>
-                <CardTitle className="mb-1 text-xl font-semibold">Role Settings</CardTitle>
-                <CardDescription>Update the role name, colors, and icon style.</CardDescription>
+                <CardTitle className="mb-1 text-xl font-semibold">{text.settings}</CardTitle>
+                <CardDescription>{text.settingsDescription}</CardDescription>
               </div>
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
             {/* Role Name */}
             <div className="space-y-2">
-              <Label htmlFor="name">Role Name</Label>
+              <Label htmlFor="name">{text.name}</Label>
               <Input
                 id="name"
                 value={formValues.name}
                 onChange={(e) => setFormValues({ ...formValues, name: e.target.value })}
                 required
-                placeholder="Moderator"
+                placeholder={text.namePlaceholder}
               />
             </div>
 
@@ -164,7 +147,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
               <Textarea
                 id="description"
                 value={formValues.description}
-                onChange={(e) => setFormValues((prev) => ({ ...prev, description: e.target.value }))}
+                onChange={(e) => setFormValues({ ...formValues, description: e.target.value })}
                 placeholder="Short description shown alongside the badge."
                 rows={3}
               />
@@ -173,7 +156,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
             {/* Color Picker */}
             <div className="space-y-3">
               <div className="space-y-1">
-                <Label htmlFor="color">Role Color</Label>
+                <Label htmlFor="color">{text.color}</Label>
               </div>
 
               <div className="flex flex-wrap gap-3">
@@ -186,18 +169,18 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                       ? 'border-transparent'
                       : 'border-transparent hover:border-border'
                   )}
-                  style={{ backgroundColor: themePrimaryHex }}
-                  title="Default color"
-                  onClick={() => setFormValues({ ...formValues, color: themePrimaryHex })}
+                  style={{ backgroundColor: defaultColor.hex }}
+                  title={defaultColor.label}
+                  onClick={() => setFormValues({ ...formValues, color: defaultColor.value })}
                 >
                   {isDefaultColorSelected && (
                     <FontAwesomeIcon
                       icon={faCheck}
                       className="size-6 drop-shadow-sm"
-                      style={{ color: getReadableTextColor(themePrimaryHex) }}
+                      style={{ color: getReadableTextColor(defaultColor.hex) }}
                     />
                   )}
-                  <span className="sr-only">Default color</span>
+                  <span className="sr-only">{defaultColor.label}</span>
                 </button>
 
                 {/* Custom Color Box */}
@@ -208,18 +191,18 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                       ? 'border-border/60 bg-transparent'
                       : 'border-transparent shadow-sm'
                   )}
-                  style={{ backgroundColor: isDefaultColorSelected ? 'transparent' : formValues.color }}
+                  style={{ backgroundColor: isDefaultColorSelected ? 'transparent' : shownColor }}
                 >
                   {/* Edit Pencil Icon (using Wand to avoid new import for now, or could check if Pencil exists) */}
                   <FontAwesomeIcon
                     icon={faPaintbrush}
                     className="absolute right-1 top-1 size-4 drop-shadow-md"
-                    style={{ color: getReadableTextColor(formValues.color) }}
+                    style={{ color: getReadableTextColor(shownColor) }}
                   />
                   <Input
                     id="color"
                     type="color"
-                    value={formValues.color}
+                    value={shownColor}
                     onChange={(e) => setFormValues({ ...formValues, color: e.target.value })}
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                     aria-label="Choose badge color"
@@ -232,7 +215,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                 {/* Preset Colors Grid */}
                 <div className="grid grid-cols-10 gap-1.5 pt-0.5">
                   {presetColors.map((preset) => {
-                    const isSelected = preset.hex.toLowerCase() === formValues.color.toLowerCase()
+                    const isSelected = formValues.color !== null && preset.hex.toLowerCase() === formValues.color.toLowerCase()
                     return (
                       <button
                         key={preset.hex}
@@ -260,7 +243,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
               </div>
               <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground">Selected</span>
-                <span className="font-mono uppercase">{formValues.color}</span>
+                <span className="font-mono uppercase">{formValues.color ?? defaultColor.label}</span>
               </div>
             </div>
 
@@ -271,7 +254,6 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                 <div className="relative flex-1">
                   <Input
                     id="icon"
-                    ref={iconInputRef}
                     value={formValues.icon}
                     onChange={(e) => setFormValues({ ...formValues, icon: e.target.value })}
                     placeholder="e.g. fa-solid fa-crown"
@@ -288,14 +270,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                   )}
                 </div>
 
-                {isMobile ? (
-                  <>
-                    <Button
-                      variant="outline"
-                      className="gap-2"
-                      type="button"
-                      onClick={() => handleBrowseOpenChange(true)}
-                    >
+                    <Button variant="outline" className="gap-2" type="button" onClick={() => setIconBrowseOpen(true)}>
                       <FontAwesomeIcon icon={faGrip} className="size-4" />
                       Browse Icons
                     </Button>
@@ -303,7 +278,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                       fallback={(
                         <ResponsiveDialog size="lg"
                           open={iconBrowseOpen}
-                          onOpenChange={handleBrowseOpenChange}
+                          onOpenChange={setIconBrowseOpen}
                           title="Browse icons"
                           description="Choose a Font Awesome style and icon."
                         >
@@ -315,34 +290,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                     >
                       <FontAwesomeIconBrowser
                         open={iconBrowseOpen}
-                        onOpenChange={handleBrowseOpenChange}
-                        onSelect={handleIconSelect}
-                      />
-                    </Suspense>
-                  </>
-                ) : (
-                  <>
-                    <Button variant="outline" className="gap-2" type="button" onClick={() => handleBrowseOpenChange(true)}>
-                      <FontAwesomeIcon icon={faGrip} className="size-4" />
-                      Browse Icons
-                    </Button>
-                    <Suspense
-                      fallback={(
-                        <ResponsiveDialog size="lg"
-                          open={iconBrowseOpen}
-                          onOpenChange={handleBrowseOpenChange}
-                          title="Browse icons"
-                          description="Choose a Font Awesome style and icon."
-                        >
-                          <div className="flex h-48 items-center justify-center text-sm text-muted-foreground">
-                            Loading icon browser…
-                          </div>
-                        </ResponsiveDialog>
-                      )}
-                    >
-                      <FontAwesomeIconBrowser
-                        open={iconBrowseOpen}
-                        onOpenChange={handleBrowseOpenChange}
+                        onOpenChange={setIconBrowseOpen}
                         onSelect={handleIconSelect}
                         renderStyleBadge={({ isActive, label, StyleIcon }) => (
                           <CommonBadge color={isActive ? 'bg-primary' : 'bg-muted/60'} icon={<StyleIcon />} shape="pill" hover={false}>
@@ -351,8 +299,6 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                         )}
                       />
                     </Suspense>
-                  </>
-                )}
               </div>
               <p className="text-xs text-muted-foreground">
                 Search and select an icon from the FontAwesome library.
@@ -378,7 +324,7 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
                           : 'border-border bg-muted/30 hover:border-border/60'
                       )}
                     >
-                      <RoleBadge kind="admin" role={{ name: formValues.name || 'Role Name', color: formValues.color, icon: formValues.icon || null, badge_style: option.value }} />
+                      <RoleBadge kind="user" role={{ name: formValues.name || text.name, color: shownColor, icon: formValues.icon || null, badge_style: option.value }} />
                       <div>
                         <div className="text-xs font-semibold text-foreground">{option.label}</div>
                         <div className="text-[10px] text-muted-foreground">{option.description}</div>
@@ -391,9 +337,6 @@ export const AdminRoleDisplayTab = ({ role, onUpdate }: AdminRoleDisplayTabProps
 
           </CardContent>
         </Card>
-
-        <UnsavedChangesBar dirty={dirty} saving={submitting} onReset={() => setFormValues(saved)} formId="admin-role-display-form" />
-      </form>
     </div>
   )
 }

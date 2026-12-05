@@ -58,8 +58,8 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  coalesce(u.email,a.external_email,''),coalesce(u.email,` + humanEmailSQL("u") + `,a.external_email,''),coalesce(u.is_active,a.is_active),coalesce(u.created_at,a.created_at),
  coalesce(u.notes,a.notes,''),a.server_id,coalesce(s.server_nickname,''),coalesce(s.service_type,''),
  (SELECT count(*) FROM service_links l WHERE l.user_uuid=i.uuid AND l.link_kind='owner'),
- (SELECT json_group_array(json_object('name',r.name,'color',r.color,'icon',r.icon,'badge_style',r.badge_style,'description',r.description)) FROM (SELECT r.* FROM admin_privileges ap JOIN admin_roles r ON r.id=ap.role_id WHERE ap.user_uuid=i.uuid ORDER BY r.position,r.id) r),
- (SELECT json_group_array(json_object('name',r.name,'color',r.color,'icon',r.icon,'badge_style',r.badge_style)) FROM (SELECT r.* FROM identity_user_roles ir JOIN user_roles r ON r.id=ir.role_id WHERE ir.user_uuid=i.uuid ORDER BY r.position DESC,r.id) r),
+ ` + accountRolesSQL("i.uuid") + `,
+ ` + accountBadgesSQL("i.uuid") + `,
  coalesce(a.allowed_library_ids,'[]'),` + accountSettingsSQL + `,coalesce(parent.uuid,''),coalesce(parent.local_username,''),coalesce(` + humanNameSQL("parent") + `,''),coalesce(u.access_expires_at,a.access_expires_at),
  coalesce(a.external_avatar_url,''),coalesce(a.service_join_date,''),
  CASE WHEN i.kind='service' THEN ` + lastSignInSQL("parent") + ` ELSE ` + lastSignInSQL("u") + ` END,
@@ -69,7 +69,8 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  coalesce(a.is_active=1 AND s.service_type IN (` + sqlList(avatarKinds()) + `) AND s.is_active=1 AND EXISTS(SELECT 1 FROM provider_settings p WHERE p.provider_id=s.service_type AND p.enabled=1),0),
  ` + lastStreamSQL + ` AS last_stream,
  CASE WHEN s.service_type IN (` + sqlList(transcodePolicyKinds()) + `) THEN a.allow_4k_transcode END,
- a.is_purge_whitelisted,coalesce(u.discord_user_id,''),coalesce(u.discord_username,''),coalesce(a.external_account_id,a.external_user_id,''),coalesce(a.external_user_alt_id,'')
+ a.is_purge_whitelisted,coalesce(u.discord_user_id,''),coalesce(u.discord_username,''),coalesce(a.external_account_id,a.external_user_id,''),coalesce(a.external_user_alt_id,''),
+ coalesce(u.kind='local' AND coalesce(u.password_hash,'')='' AND ` + holdsAdministratorSQL("u.uuid") + `,0)
  FROM identities i LEFT JOIN user_accounts u ON u.uuid=i.uuid LEFT JOIN service_accounts a ON a.uuid=i.uuid
  LEFT JOIN media_servers s ON s.id=a.server_id LEFT JOIN service_links owner ON owner.service_uuid=a.uuid AND owner.link_kind='owner'
  LEFT JOIN user_accounts parent ON parent.uuid=owner.user_uuid`
@@ -142,19 +143,22 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(&where, " AND instr(lower(%s||' '||coalesce(u.email,a.external_email,'')||' '||coalesce(u.notes,a.notes,'')),lower(?))>0", userDisplayNameSQL)
 		args = append(args, value)
 	}
-	if r.URL.Query().Has("role") || r.URL.Query().Has("admin_role_id") && r.URL.Query().Has("user_role_id") {
-		fail(w, 400, "INVALID_ROLE_FILTER", "Select one explicit administrator or visual role ID")
-		return
-	}
-	for _, filter := range []struct{ key, table string }{{"admin_role_id", "admin_privileges"}, {"user_role_id", "identity_user_roles"}} {
-		if role := r.URL.Query().Get(filter.key); role != "" {
-			if !validAdminRoleID(role) {
-				fail(w, 400, "INVALID_ROLE_FILTER", "Select a valid role ID")
-				return
-			}
-			fmt.Fprintf(&where, " AND EXISTS(SELECT 1 FROM %s assignment WHERE assignment.user_uuid=i.uuid AND assignment.role_id=?)", filter.table)
-			args = append(args, role)
+	if value := r.URL.Query().Get("badge"); value != "" {
+		service, badge, ok := validBadgeFilter(value)
+		if !ok {
+			fail(w, 400, "INVALID_BADGE_FILTER", "Select a valid badge")
+			return
 		}
+		where.WriteString(" AND EXISTS(SELECT 1 FROM service_account_badges b JOIN service_accounts sa ON sa.uuid=b.service_uuid JOIN media_servers ms ON ms.id=sa.server_id WHERE b.badge=? AND ms.service_type=? AND (sa.uuid=i.uuid OR (sa.removed_at IS NULL AND sa.uuid IN (SELECT service_uuid FROM service_links WHERE user_uuid=i.uuid AND link_kind='owner'))))")
+		args = append(args, badge, service)
+	}
+	if role := r.URL.Query().Get("role_id"); role != "" {
+		if !validAdminRoleID(role) {
+			fail(w, 400, "INVALID_ROLE_FILTER", "Select a valid role")
+			return
+		}
+		fmt.Fprintf(&where, " AND ? IN (%s)", roleIDsSQL("i.uuid"))
+		args = append(args, role)
 	}
 
 	orders := map[string]string{"": "i.id DESC", "created_desc": "coalesce(u.created_at,a.created_at) DESC,i.id DESC", "created_asc": "coalesce(u.created_at,a.created_at),i.id", "username_asc": userDisplayNameSQL + " COLLATE NOCASE,i.id", "username_desc": userDisplayNameSQL + " COLLATE NOCASE DESC,i.id DESC",
@@ -197,24 +201,24 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 	var avatarRows []map[string]any
 	for rows.Next() {
 		var id, linked int64
-		var uuid, kind, name, displayName, email, shownEmail, created, notes, nickname, provider, roles, visual, libraries, settings, parent, parentName, parentDisplay, avatarTag, joined string
+		var uuid, kind, name, displayName, email, shownEmail, created, notes, nickname, provider, roles, badgesJSON, libraries, settings, parent, parentName, parentDisplay, avatarTag, joined string
 		var active, avatarServed bool
 		var server sql.NullInt64
 		var expiry, lastSeen, lastSignIn sql.NullString
 		var siblings string
 		var allow4K, purgeProtected sql.NullBool
 		var discordID, discordName, externalID, externalAltID string
-		if err := rows.Scan(&id, &uuid, &kind, &name, &displayName, &email, &shownEmail, &active, &created, &notes, &server, &nickname, &provider, &linked, &roles, &visual, &libraries, &settings, &parent, &parentName, &parentDisplay, &expiry, &avatarTag, &joined, &lastSignIn, &siblings, &avatarServed, &lastSeen, &allow4K, &purgeProtected, &discordID, &discordName, &externalID, &externalAltID); err != nil {
+		var adminWaiting bool
+		if err := rows.Scan(&id, &uuid, &kind, &name, &displayName, &email, &shownEmail, &active, &created, &notes, &server, &nickname, &provider, &linked, &roles, &badgesJSON, &libraries, &settings, &parent, &parentName, &parentDisplay, &expiry, &avatarTag, &joined, &lastSignIn, &siblings, &avatarServed, &lastSeen, &allow4K, &purgeProtected, &discordID, &discordName, &externalID, &externalAltID, &adminWaiting); err != nil {
 			rows.Close()
 			domainError(w, err)
 			return
 		}
-		var adminRoleDetails []map[string]any
-		var userRoles []map[string]any
+		var roleList, badges []map[string]any
 		var libraryIDs []string
 		var policy map[string]any
 		linkedAccounts := []map[string]any{}
-		if json.Unmarshal([]byte(siblings), &linkedAccounts) != nil || json.Unmarshal([]byte(roles), &adminRoleDetails) != nil || json.Unmarshal([]byte(visual), &userRoles) != nil || json.Unmarshal([]byte(libraries), &libraryIDs) != nil || json.Unmarshal([]byte(settings), &policy) != nil {
+		if json.Unmarshal([]byte(siblings), &linkedAccounts) != nil || json.Unmarshal([]byte(roles), &roleList) != nil || json.Unmarshal([]byte(badgesJSON), &badges) != nil || json.Unmarshal([]byte(libraries), &libraryIDs) != nil || json.Unmarshal([]byte(settings), &policy) != nil {
 			rows.Close()
 			fail(w, 500, "INVALID_STORED_DATA", "Could not read account metadata")
 			return
@@ -253,7 +257,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		if shownEmail != "" {
 			shownEmailValue = shownEmail
 		}
-		item := map[string]any{"access_expires_at": expiryValue, "id": id, "uuid": uuid, "user_type": kind, "username": name, "display_name": displayName, "email": emailValue, "external_email": shownEmailValue, "is_active": active, "created_at": created, "notes": notes, "server_id": serverValue, "server_nickname": nickname, "service_type": provider, "linked_service_count": linked, "admin_roles": adminRoleNames(adminRoleDetails), "admin_roles_detail": adminRoleDetails, "user_roles": userRoles, "libraries": []string{}, "allowed_library_ids": libraryIDs, "has_all_libraries": allLibraries, "library_policy_known": policy["library_policy_known"] == true, "linked_local_user": parentValue, "avatar_url": nil, "service_join_date": joinValue, "last_streamed_at": nil, "last_streamed_source": nil,
+		item := map[string]any{"access_expires_at": expiryValue, "id": id, "uuid": uuid, "user_type": kind, "username": name, "display_name": displayName, "email": emailValue, "external_email": shownEmailValue, "is_active": active, "created_at": created, "notes": notes, "server_id": serverValue, "server_nickname": nickname, "service_type": provider, "linked_service_count": linked, "roles": roleList, "badges": badges, "libraries": []string{}, "allowed_library_ids": libraryIDs, "has_all_libraries": allLibraries, "library_policy_known": policy["library_policy_known"] == true, "linked_local_user": parentValue, "avatar_url": nil, "service_join_date": joinValue, "last_streamed_at": nil, "last_streamed_source": nil,
 			// When the MUM account (a server account's owner) last signed in,
 			// and the other server accounts that owner has.
 			"mum_last_login_at": nullableString(lastSignIn), "linked_accounts": linkedAccounts,
@@ -262,7 +266,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 			// A server account's IDs, for troubleshooting: its user ID (for the
 			// Plex owner the plex.tv account ID, as Flask MUM showed, rather than
 			// the 1 the server uses) and, for Plex, the plex.tv account UUID.
-			"external_user_id": nullableText(externalID), "external_user_alt_id": nullableText(externalAltID),
+			"external_user_id": nullableText(externalID), "external_user_alt_id": nullableText(externalAltID), "admin_access_waiting": adminWaiting,
 			// 4K transcoding for Plex, Jellyfin and Emby server accounts; null elsewhere.
 			"allow_4k_transcode": nil,
 			// Purge protection of a server account; null for MUM accounts.
@@ -427,13 +431,4 @@ func (a *App) syncAllUsers(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"results": results, "summary": summary})
 }
 
-// adminRoleNames lists the names of a user's admin roles, in order.
-func adminRoleNames(details []map[string]any) []string {
-	names := make([]string, 0, len(details))
-	for _, role := range details {
-		if name, ok := role["name"].(string); ok {
-			names = append(names, name)
-		}
-	}
-	return names
-}
+

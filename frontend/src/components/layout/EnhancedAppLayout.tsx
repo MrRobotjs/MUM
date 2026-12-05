@@ -1,4 +1,5 @@
 import { HOME_PATH } from '@/router/routePaths';
+import { AdminAccessWaitingBanner } from './AdminAccessWaitingBanner';
 import { generateBreadcrumbs } from './breadcrumbs';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, Link } from '@tanstack/react-router';
@@ -174,7 +175,7 @@ export const EnhancedAppLayout = ({
 
         {/* Main content */}
         <main className="flex min-w-0 flex-1 flex-col px-4 py-6 lg:px-8">
-          <div className="mx-auto w-full min-w-0 max-w-7xl">{children}</div>
+          <div className="mx-auto w-full min-w-0 max-w-7xl"><AdminAccessWaitingBanner />{children}</div>
         </main>
       </SidebarInset>
     </SidebarProvider>

@@ -60,7 +60,7 @@ func readHumanActivation(ctx context.Context, tx *sql.Tx, actor, access, target 
 		// Only the owner deactivates or reactivates an administrator, whatever
 		// the ranks.
 		var admin bool
-		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=?)", target).Scan(&admin); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT "+holdsAdministratorSQL("?"), target).Scan(&admin); err != nil {
 			return out, err
 		}
 		if admin {

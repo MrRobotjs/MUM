@@ -2,7 +2,8 @@ import type { HistoryService } from '../lib/playHistory';
 import {useSyncExternalStore} from 'react';
 import {useAuth} from '../contexts/AuthContext';
 import {getAccessToken,getAuthSnapshot,subscribeToAuthStore} from '../store/authStore';
-import {userListRoleFilter} from '../lib/userRoleCatalog';
+import type {AccountRole} from '../lib/accountRoles';
+import {parseBadgeFilter,type AccountBadge} from '../lib/serviceBadges';
 import useSWR from 'swr';
 import { requestJson } from '../util/apiClient';
 
@@ -10,6 +11,8 @@ type UsersFilters = {
   search?: string;
   userType?: string;
   role?: string;
+  /** A service's badge, as "service.badge". */
+  badge?: string;
   serverId?: string;
   filterType?: string;
   sort?: string;
@@ -49,22 +52,9 @@ type UsersResponse = {
       started_at?: string | null;
     } | null;
     is_active: boolean;
-    admin_roles: string[];
-    /** Admin roles with their display settings, in the Admin Roles order. */
-    admin_roles_detail?: Array<{
-      name: string;
-      color?: string | null;
-      description?: string | null;
-      icon?: string | null;
-      badge_style?: string | null;
-    }>;
-    user_roles: Array<{
-      name: string;
-      color?: string | null;
-      description?: string | null;
-      icon?: string | null;
-      badge_style?: string | null;
-    }>;
+    /** Their roles, highest first. */
+    roles: AccountRole[];
+    badges?: AccountBadge[];
     linked_service_count: number;
     service_type?: string;
     server_nickname?: string;
@@ -109,8 +99,8 @@ export const useUsersPaginated = (filters: UsersFilters = {}) => {
 
   if (filters.search) params.set('search', filters.search);
   if (filters.userType) params.set('user_type', filters.userType);
-  const roleFilter=userListRoleFilter(filters.role??'');
-  if(roleFilter)params.set(roleFilter.parameter,roleFilter.id);
+  if(filters.role&&/^[A-Za-z0-9_-]{1,128}$/.test(filters.role))params.set('role_id',filters.role);
+  if(filters.badge&&parseBadgeFilter(filters.badge))params.set('badge',filters.badge);
   // Include extended filters supported by our v2 implementation
   if (filters.serverId && filters.serverId !== 'all') params.set('server_id', filters.serverId);
   if (filters.filterType) params.set('filter_type', filters.filterType);

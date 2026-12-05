@@ -141,6 +141,9 @@ type Principal struct {
 	CreatedAt   string   `json:"created_at"`
 	Admin       bool     `json:"has_admin_access"`
 	Permissions []string `json:"permissions"`
+	// AdminWaiting: the account holds an administrator role that starts
+	// working once it has a MUM password.
+	AdminWaiting bool `json:"admin_access_waiting"`
 }
 
 type queryRower interface {
@@ -150,10 +153,10 @@ type queryRower interface {
 func loadPrincipal(ctx context.Context, db queryRower, uuid string) (Principal, error) {
 	p := Principal{Permissions: []string{}}
 	err := db.QueryRowContext(ctx, `SELECT i.id,u.uuid,coalesce(u.local_username,''),coalesce(`+humanNameSQL("u")+`,''),u.kind,u.is_active,u.created_at,
-	 (u.kind='owner' OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id
-	 JOIN admin_permissions perm ON perm.id=rp.permission_id WHERE a.user_uuid=u.uuid AND perm.name='administrator'))
+	 (u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`),
+	 (u.kind='local' AND coalesce(u.password_hash,'')='' AND `+holdsAdministratorSQL("u.uuid")+`)
 	 FROM user_accounts u JOIN identities i ON i.uuid=u.uuid WHERE u.uuid=? AND u.is_active=1
-	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))`, uuid).Scan(&p.ID, &p.UUID, &p.Username, &p.DisplayName, &p.Kind, &p.Active, &p.CreatedAt, &p.Admin)
+	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))`, uuid).Scan(&p.ID, &p.UUID, &p.Username, &p.DisplayName, &p.Kind, &p.Active, &p.CreatedAt, &p.Admin, &p.AdminWaiting)
 	if err != nil {
 		return p, ErrForbidden
 	}

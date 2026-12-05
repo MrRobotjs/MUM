@@ -66,7 +66,7 @@ func TestPlexUserProfileSnapshotSync(t *testing.T) {
 			t.Fatalf("sharing data changed or secret retained: %s %s", libraries, settings)
 		}
 		var roles int
-		if err := store.reader.QueryRow(`SELECT count(*) FROM identity_user_roles m JOIN user_roles r ON r.id=m.role_id AND r.is_auto_managed=0`).Scan(&roles); err != nil || roles != 0 {
+		if err := store.reader.QueryRow(`SELECT (SELECT count(*) FROM service_account_roles)+(SELECT count(*) FROM admin_privileges)`).Scan(&roles); err != nil || roles != 0 {
 			t.Fatalf("profile sync changed role grants: %d %v", roles, err)
 		}
 	}
@@ -209,7 +209,7 @@ func TestPlexActivityBackfillsAvatarOnlyAfterValidIdentityClaim(t *testing.T) {
 	if avatar != "https://plex.tv/users/cloud-user/avatar" {
 		t.Fatalf("PMS overwrote cloud profile: %q", avatar)
 	}
-	for _, table := range []string{"service_links", "identity_user_roles"} {
+	for _, table := range []string{"service_links", "service_account_roles"} {
 		if err := store.reader.QueryRow(`SELECT count(*) FROM ` + table).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("PMS profile inferred grants/ownership: %s %d %v", table, count, err)
 		}

@@ -141,6 +141,7 @@ export const AdminNotificationsPage = () => {
                   <SelectItem value="SERVER_NOT_SYNCED">Server Not Synced</SelectItem>
                   <SelectItem value="ACCOUNT_EXPIRED">Local Account Expired</SelectItem>
                   <SelectItem value="SERVICE_EXPIRED">Service Account Expired</SelectItem>
+                  <SelectItem value="ADMIN_ACCESS_STARTED">Administrator Access Started</SelectItem>
                   <SelectItem value="SERVER_CONNECTION_FAILED">Server Connection Failed</SelectItem>
                   <SelectItem value="USER_ACCEPTED_INVITE">User Accepted Invite</SelectItem>
                 </SelectContent>

@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {loadFrontend} from './frontendLoader.mjs';
+
+// One ranked role list for everyone; Administrator needs a MUM password.
+const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
+const role = (extra = {}) => ({id: 'mods', name: 'Mods', color: '#123abc', icon: null, badge_style: 'default', description: null, administrator: true, ...extra});
+
+test('account roles are checked before use', async () => {
+  const {parseAccountRoles} = await loadFrontend("export * from './src/lib/accountRoles'");
+  assert.deepEqual(parseAccountRoles(undefined), []);
+  const [parsed] = parseAccountRoles([role()]);
+  assert.equal(parsed.administrator, true);
+  for (const bad of [[role({id: 'bad id'})], [role({administrator: 'yes'})], [role({badge_style: 'glow'})], [role({name: ''})], {}])
+    assert.throws(() => parseAccountRoles(bad), /Unexpected roles/);
+});
+
+test('Settings has one Roles page and no separate user or admin role pages', () => {
+  const nav = source('components/layout/NavSettings.tsx');
+  assert.equal(nav.split("url: '/admin/settings/roles'").length, 2);
+  assert.doesNotMatch(nav, /user-roles|admin-roles/);
+  const router = source('router/AppRouter.tsx');
+  assert.match(router, /path: 'settings\/roles', component: RolesPage/);
+  assert.doesNotMatch(router, /user-roles|admin-roles/);
+});
+
+test('someone waiting for admin access is asked to set a password', () => {
+  const banner = source('components/layout/AdminAccessWaitingBanner.tsx');
+  assert.match(banner, /if \(!user\?\.admin_access_waiting\) return null/);
+  assert.match(banner, /Admin access starts when you set a password/);
+  assert.match(banner, /to="\/account"/);
+  assert.match(source('components/layout/EnhancedAppLayout.tsx'), /<AdminAccessWaitingBanner \/>/);
+});
+
+test('the Administrator permission says it needs a MUM password', () => {
+  assert.match(source('components/roles/RolePermissionFields.tsx'), /Needs a MUM password/);
+});
+
+test('Create Role is a page with Display and Permissions tabs', () => {
+  const router = source('router/AppRouter.tsx');
+  assert.match(router, /path: 'settings\/roles\/new', component: RoleCreatePage/);
+  const roles = source('pages/RolesPage.tsx');
+  assert.match(roles, /navigate\(\{ to: '\/admin\/settings\/roles\/new' \}\)/);
+  assert.doesNotMatch(roles, /ResponsiveDialog/);
+  const page = source('pages/RoleCreatePage.tsx');
+  assert.match(page, /<TabsTrigger value="display">/);
+  assert.match(page, /<TabsTrigger value="permissions">/);
+  // The create page and the edit tabs share the same controls.
+  assert.match(page, /<RoleLookFields /);
+  assert.match(page, /<RolePermissionFields /);
+  assert.match(source('components/roles/RoleDisplayTab.tsx'), /<RoleLookForm/);
+  assert.match(source('components/roles/RolePermissionsTab.tsx'), /<RolePermissionFields /);
+  // Once created, leaving for the new role's Members tab isn't held by the save bar.
+  assert.match(page, /const dirty = createdId === null && /);
+  assert.match(page, /edit\?tab=members/);
+});
+
+test('the owner is told when someone\'s admin access starts', async () => {
+  const lib = source('lib/notifications.ts');
+  assert.match(lib, /'ADMIN_ACCESS_STARTED'\]\.includes\(n\.notification_type\)/);
+});

@@ -1,5 +1,4 @@
 export * from './UsersTable';
-export * from './UserSummaryCard';
 export * from "./ServiceAccountsCard";
 export * from "./ServiceAccountLinkModal";
 export * from "./OverseerrCard";

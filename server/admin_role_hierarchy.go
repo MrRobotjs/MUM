@@ -65,9 +65,7 @@ func readAdminRoleHierarchySession(ctx context.Context, tx *sql.Tx, actor, acces
 func checkAdminRoleHierarchyRole(ctx context.Context, tx *sql.Tx, a adminRoleHierarchyActor, role string, proposedPosition int) error {
 	var position int
 	var protected bool
-	if err := tx.QueryRowContext(ctx, `SELECT r.position,(r.is_auto_managed=1 OR EXISTS(
-	 SELECT 1 FROM admin_privileges g JOIN user_accounts u ON u.uuid=g.user_uuid
-	 WHERE g.role_id=r.id AND u.kind='owner')) FROM admin_roles r WHERE r.id=?`, role).Scan(&position, &protected); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT r.position,r.is_auto_managed=1 FROM admin_roles r WHERE r.id=?`, role).Scan(&position, &protected); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -82,17 +80,16 @@ func checkAdminRoleHierarchyRole(ctx context.Context, tx *sql.Tx, a adminRoleHie
 func checkAdminRoleHierarchyTarget(ctx context.Context, tx *sql.Tx, a adminRoleHierarchyActor, target string) error {
 	var kind string
 	var position int
-	if err := tx.QueryRowContext(ctx, `SELECT kind,coalesce((SELECT max(r.position)
-	 FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id WHERE g.user_uuid=u.uuid),-1)
-	 FROM user_accounts u WHERE u.uuid=?`, target).Scan(&kind, &position); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT i.kind,coalesce((SELECT max(r.position) FROM admin_roles r WHERE r.id IN (`+roleIDsSQL("i.uuid")+`)),-1)
+	 FROM identities i WHERE i.uuid=?`, target).Scan(&kind, &position); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
 	}
-	// All of a target's roles protect them, including cosmetic roles and roles
-	// on an inactive account. Neither state permits a delegated peer demotion.
-	if kind != "local" || target == a.UUID || !a.Owner && position >= a.Ceiling {
+	// All of a target's roles protect them, including label roles and roles on
+	// an inactive account. Only the owner changes the owner's or their own roles.
+	if !a.Owner && (kind == "owner" || target == a.UUID || position >= a.Ceiling) {
 		return ErrForbidden
 	}
 	return nil

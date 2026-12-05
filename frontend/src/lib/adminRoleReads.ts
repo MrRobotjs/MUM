@@ -3,7 +3,13 @@ import {getAccessToken} from '../store/authStore';
 export type RoleCreation={available:boolean;max_position:number|null};
 export type AdminPermission={id:string;name:string;description:string|null;implemented:boolean};
 export type AdminRole={id:string;name:string;description:string|null;position:number;color:string|null;icon:string|null;badge_style:'default'|'fill'|'outline';is_auto_managed:boolean;permissions:AdminPermission[];user_count:number;is_protected:boolean;snapshot_revision:number;can_update:boolean;can_reorder:boolean;reorder_max_position:number|null;mutations_available:boolean;member_changes_available:boolean;member_assignment_available:boolean;can_delete:boolean};
-export type AdminRoleMember={uuid:string;username:string;user_type:'owner'|'local';email:string|null;is_active:boolean;profile_revision:number;can_assign:boolean;can_remove:boolean};
+/** A person in a role: a MUM account, or a server account that holds the role until it has a MUM account. */
+export type AdminRoleMember={uuid:string;username:string;user_type:'owner'|'local'|'service';email:string|null;is_active:boolean;profile_revision:number;can_assign:boolean;can_remove:boolean;service_type:string|null;server_nickname:string|null;has_password:boolean};
+/** Reads one person row shared by member and candidate lists. */
+export function rolePerson(m:AdminRoleMember,can_assign:boolean,can_remove:boolean):AdminRoleMember{
+ if(!m||!uuid(m.uuid)||typeof m.username!=='string'||!['owner','local','service'].includes(m.user_type)||!text(m.email)||typeof m.is_active!=='boolean'||!Number.isSafeInteger(m.profile_revision)||m.profile_revision<1||!text(m.service_type)||!text(m.server_nickname)||typeof m.has_password!=='boolean'||(m.user_type==='service')!==(m.service_type!==null))throw Error('Invalid role member');
+ return{uuid:m.uuid,username:m.username,user_type:m.user_type,email:m.email,is_active:m.is_active,profile_revision:m.profile_revision,can_assign,can_remove,service_type:m.service_type,server_nickname:m.server_nickname,has_password:m.has_password};
+}
 type ReadMeta={actor_uuid:string;snapshot_revision:number;mutations_available:boolean};
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
@@ -41,7 +47,7 @@ export async function fetchAdminRoleMembers(actor:string,role:string){
   const value=await read(`/api/admin-roles/${encodeURIComponent(role)}/users${after?`?after=${encodeURIComponent(after)}`:''}`),authority=meta(value,actor),p=value as{role_id:string;total:number;next_after:string|null;members:AdminRoleMember[];member_changes_available:boolean};
   if(typeof p.member_changes_available!=='boolean'||capability!==null&&capability!==p.member_changes_available||token!==getAccessToken()||p.role_id!==role||!Number.isSafeInteger(p.total)||p.total<0||p.total>10000||!Array.isArray(p.members)||p.members.length>100||p.next_after!==null&&!uuid(p.next_after)||revision!==null&&revision!==authority.snapshot_revision||total!==null&&total!==p.total)throw Error('Role membership changed or is incomplete. Refresh.');
   revision=authority.snapshot_revision;total=p.total;capability=p.member_changes_available;
-  for(const m of p.members){if(!m||!uuid(m.uuid)||typeof m.username!=='string'||!['owner','local'].includes(m.user_type)||!text(m.email)||typeof m.is_active!=='boolean'||!Number.isSafeInteger(m.profile_revision)||m.profile_revision<1||typeof m.can_remove!=='boolean'||m.can_assign!==false||m.can_remove&&(!p.member_changes_available||m.user_type!=='local'||m.uuid===actor)||seen.has(m.uuid)||after&&m.uuid<=after||members.length&&m.uuid<=members[members.length-1].uuid)throw Error('Invalid or repeated role member');seen.add(m.uuid);members.push({uuid:m.uuid,username:m.username,user_type:m.user_type,email:m.email,is_active:m.is_active,profile_revision:m.profile_revision,can_assign:false,can_remove:m.can_remove});}
+  for(const m of p.members){if(!m||typeof m.can_remove!=='boolean'||m.can_assign!==false||m.can_remove&&!p.member_changes_available||seen.has(m.uuid)||after&&m.uuid<=after||members.length&&m.uuid<=members[members.length-1].uuid)throw Error('Invalid or repeated role member');seen.add(m.uuid);members.push(rolePerson(m,false,m.can_remove));}
   if(p.next_after===null){if(members.length!==total)throw Error('Incomplete role member catalog');return{...authority,members,role_id:role,member_changes_available:p.member_changes_available};}
   if(p.members.length!==100||p.next_after!==p.members[99].uuid||p.next_after===after)throw Error('Invalid role member cursor');after=p.next_after;
  }

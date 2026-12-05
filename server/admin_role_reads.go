@@ -34,14 +34,17 @@ type adminRoleRecord struct {
 }
 
 type adminRoleMemberRecord struct {
-	CanAssign bool    `json:"can_assign"`
-	CanRemove bool    `json:"can_remove"`
-	UUID      string  `json:"uuid"`
-	Username  string  `json:"username"`
-	Kind      string  `json:"user_type"`
-	Email     *string `json:"email"`
-	Active    bool    `json:"is_active"`
-	Revision  int64   `json:"profile_revision"`
+	CanAssign   bool    `json:"can_assign"`
+	CanRemove   bool    `json:"can_remove"`
+	UUID        string  `json:"uuid"`
+	Username    string  `json:"username"`
+	Kind        string  `json:"user_type"`
+	Email       *string `json:"email"`
+	Active      bool    `json:"is_active"`
+	Revision    int64   `json:"profile_revision"`
+	ServiceType *string `json:"service_type"`
+	Server      *string `json:"server_nickname"`
+	HasPassword bool    `json:"has_password"`
 }
 
 type adminRoleReadMeta struct {
@@ -132,7 +135,7 @@ func readAdminPermissions(ctx context.Context, tx *sql.Tx, role string) ([]admin
 }
 
 func readAdminRoles(ctx context.Context, tx *sql.Tx, id string) ([]adminRoleRecord, error) {
-	query := `SELECT r.id,r.name,r.description,r.position,r.color,r.icon,r.badge_style,r.is_auto_managed,(r.is_auto_managed=1 OR EXISTS(SELECT 1 FROM admin_privileges a JOIN user_accounts u ON u.uuid=a.user_uuid WHERE a.role_id=r.id AND u.kind='owner')),(SELECT count(*) FROM admin_privileges a WHERE a.role_id=r.id) FROM admin_roles r`
+	query := `SELECT r.id,r.name,r.description,r.position,r.color,r.icon,r.badge_style,r.is_auto_managed,r.is_auto_managed=1,(SELECT count(*) FROM admin_privileges a WHERE a.role_id=r.id)+(SELECT count(*) FROM service_account_roles w WHERE w.role_id=r.id) FROM admin_roles r`
 	args := []any{}
 	if id != "" {
 		query += " WHERE r.id=?"
@@ -386,11 +389,12 @@ func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if err = tx.QueryRowContext(r.Context(), "SELECT count(*) FROM admin_privileges WHERE role_id=?", id).Scan(&total); err != nil {
+	held := ` FROM identities i ` + rolePersonJoins + ` WHERE i.uuid IN (SELECT user_uuid FROM admin_privileges WHERE role_id=? UNION SELECT service_uuid FROM service_account_roles WHERE role_id=?)`
+	if err = tx.QueryRowContext(r.Context(), "SELECT count(*)"+held, id, id).Scan(&total); err != nil {
 		domainError(w, err)
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT u.uuid,coalesce(u.local_username,''),u.kind,u.email,u.is_active,u.profile_revision,(? AND u.kind='local' AND u.uuid<>? AND (? OR coalesce((SELECT max(r.position) FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id WHERE g.user_uuid=u.uuid),-1)<?)) FROM admin_privileges a JOIN user_accounts u ON u.uuid=a.user_uuid WHERE a.role_id=? AND u.uuid>? ORDER BY u.uuid LIMIT 101`, memberChanges, actor.UUID, hierarchy.Owner, hierarchy.Ceiling, id, after)
+	rows, err := tx.QueryContext(r.Context(), `SELECT `+rolePersonColumns+`,(? AND (? OR (i.kind<>'owner' AND i.uuid<>? AND `+rolePersonRankSQL+`<?)))`+held+` AND i.uuid>? ORDER BY i.uuid LIMIT 101`, memberChanges, hierarchy.Owner, actor.UUID, hierarchy.Ceiling, id, id, after)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -398,7 +402,7 @@ func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
 	members := []adminRoleMemberRecord{}
 	for rows.Next() {
 		var p adminRoleMemberRecord
-		if err = rows.Scan(&p.UUID, &p.Username, &p.Kind, &p.Email, &p.Active, &p.Revision, &p.CanRemove); err != nil {
+		if err = rows.Scan(&p.UUID, &p.Username, &p.Kind, &p.Email, &p.Active, &p.Revision, &p.ServiceType, &p.Server, &p.HasPassword, &p.CanRemove); err != nil {
 			break
 		}
 		members = append(members, p)

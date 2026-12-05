@@ -685,6 +685,7 @@ func TestServiceRemoteDeleteRefusesRemoteChangesAndNeverReplays(t *testing.T) {
 			if mode == "delegated" {
 				// Only the owner deletes an administrator's server account, even a
 				// lower-ranked one.
+				activityExec(t, f.store, "INSERT INTO admin_role_permissions VALUES('low','admin') ON CONFLICT DO NOTHING")
 				f.moveService(t, f.member(t, "remote-delete-target", "low"))
 			}
 			p := f.disabledByMUM(t)

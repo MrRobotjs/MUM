@@ -8,7 +8,7 @@ const actor='12345678-1234-1234-1234-123456789abc',other='87654321-1234-1234-123
 const authority=(revision=1)=>({actor_uuid:actor,snapshot_revision:revision,mutations_available:false});
 const permission=()=>({id:'admin',name:'administrator',description:'Full current access',implemented:true});
 const role=()=>({id:'high',name:'Display name',description:null,position:50,color:null,icon:null,badge_style:'default',is_auto_managed:false,is_protected:false,can_reorder:false,reorder_max_position:null,can_update:false,can_delete:false,member_changes_available:false,member_assignment_available:false,permissions:[permission()],user_count:101});
-const member=i=>({uuid:`00000000-0000-4000-8000-${String(i).padStart(12,'0')}`,username:`member-${i}`,user_type:'local',email:null,is_active:true,profile_revision:1,can_assign:false,can_remove:false});
+const member=i=>({uuid:`00000000-0000-4000-8000-${String(i).padStart(12,'0')}`,username:`member-${i}`,user_type:'local',email:null,is_active:true,profile_revision:1,can_assign:false,can_remove:false,service_type:null,server_nickname:null,has_password:true});
 test('current administrator role read adapters',async t=>{
  const oldFetch=globalThis.fetch,oldWindow=globalThis.window;t.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow;});
  const reset=()=>{globalThis.window={location:{origin:'http://mum.test'}};};

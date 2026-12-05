@@ -85,7 +85,8 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.occurred_at,n.notification_type,n.resolved,(n.resolved=1 OR coalesce(r.is_read,0)=1),coalesce((SELECT local_username FROM user_accounts WHERE uuid=n.subject_uuid),(SELECT external_username FROM service_accounts WHERE uuid=n.subject_uuid),'Account')`+notificationFrom+` AND n.id<? ORDER BY n.id DESC LIMIT 101`, actor.UUID, actor.UUID, after)
+	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.occurred_at,n.notification_type,n.resolved,(n.resolved=1 OR coalesce(r.is_read,0)=1),coalesce((SELECT local_username FROM user_accounts WHERE uuid=n.subject_uuid),(SELECT external_username FROM service_accounts WHERE uuid=n.subject_uuid),'Account'),
+ coalesce((SELECT group_concat(r.name,', ') FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id JOIN admin_role_permissions rp ON rp.role_id=r.id AND rp.permission_id='admin' WHERE g.user_uuid=n.subject_uuid),'')`+notificationFrom+` AND n.id<? ORDER BY n.id DESC LIMIT 101`, actor.UUID, actor.UUID, after)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -93,14 +94,21 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 	items := []adminNotification{}
 	for rows.Next() {
 		var item adminNotification
-		var subject string
-		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject); err != nil {
+		var subject, roles string
+		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles); err != nil {
 			break
 		}
 		item.Title = "Server synchronization"
 		item.Message = "A server was added. Complete an initial users or libraries synchronization."
 		if item.Resolved {
 			item.Message = "A server completed an initial synchronization operation."
+		}
+		if item.Kind == "ADMIN_ACCESS_STARTED" {
+			item.Title = "Administrator access started"
+			item.Message = fmt.Sprintf("%q has a MUM password and an administrator role, so their administrator access now works: %s.", subject, roles)
+			if roles == "" {
+				item.Message = fmt.Sprintf("%q gained administrator access, but no longer holds an administrator role.", subject)
+			}
 		}
 		if item.Kind == "ACCOUNT_EXPIRED" {
 			item.Title = "Local account expiry"

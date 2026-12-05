@@ -1,3 +1,3 @@
-export { AdminRoleDisplayTab } from './AdminRoleDisplayTab'
-export { AdminRolePermissionsTab } from './AdminRolePermissionsTab'
-export { AdminRoleMembersTab } from './AdminRoleMembersTab'
+export { RoleDisplayTab } from './RoleDisplayTab'
+export { RolePermissionsTab } from './RolePermissionsTab'
+export { RoleMembersTab } from './RoleMembersTab'

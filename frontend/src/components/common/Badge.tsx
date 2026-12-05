@@ -3,6 +3,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { cn } from '@/lib/utils';
 import { useResolvedIconDefinition } from '@/hooks/useResolvedIconDefinition';
+import type { AccountBadge } from '@/lib/serviceBadges';
 
 /**
  * The one badge used across MUM. It owns every measurement: callers choose
@@ -276,6 +277,22 @@ export const RoleBadge = ({ role, kind, size = 'sm' }: { role: RoleBadgeRole; ki
     hover={false}
   >
     {role.name}
+  </Badge>
+);
+
+/** A badge a server reported, in its own colour or else its server's. */
+export const ServiceBadge = ({ badge, size = 'sm' }: { badge: AccountBadge; size?: BadgeSize }) => (
+  <Badge
+    hexColor={badge.color}
+    color={`bg-${badge.service_type}`}
+    iconClass={badge.icon}
+    variant={badge.badge_style}
+    shape="pill"
+    size={size}
+    title={[badge.server_nickname, badge.description].filter(Boolean).join(' · ') || undefined}
+    hover={false}
+  >
+    {badge.name}
   </Badge>
 );
 

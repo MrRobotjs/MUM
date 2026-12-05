@@ -217,6 +217,8 @@ test('the login page offers Discord only while it is on, and never asks for a pa
 });
 
 test('the settings explain the administrator choice and warn before locking accounts out', async () => {
+  // Administrator access needs a MUM password, so turning the administrators'
+  // switch off locks nobody out: there is no administrators' warning.
   // The warnings hold their own dialog state; React is stubbed so the flat renderer can call them.
   const react = `export const useState=v=>[v,()=>{}];export const useEffect=()=>{};export const useCallback=f=>f;`;
   const m = await loadFrontend(`export {SignInSettingsFields} from './src/components/settings/SignInSettingsCard';${renderer}`, { mock: { filter: s => s === 'react' || /components\/ui|ui\/|@fortawesome\/react-fontawesome|contexts|lib\/serviceSignIn|@tanstack\/react-router|users\/UserAvatar|common\/Badge|mediaServiceMetadata|router\/appLinks/.test(s),
@@ -228,12 +230,12 @@ test('the settings explain the administrator choice and warn before locking acco
   assert.match(on, /Off \(recommended\)/);
   assert.match(on, /controls that media server/);
   assert.match(on, /owner always signs in with the MUM password/);
+  assert.match(on, /signs in as a regular user until they set one/);
   assert.doesNotMatch(on, /will not be able to sign in/);
   assert.match(html({ serviceSignIn: false, admins: false }), /3 accounts have no MUM password/);
-  assert.match(html({ serviceSignIn: true, admins: false }), /1 administrator has no MUM password/);
+  assert.doesNotMatch(html({ serviceSignIn: true, admins: false }), /administrator has no MUM password/);
   // Each warning offers the list of the accounts it counts.
   assert.match(html({ serviceSignIn: false, admins: false }), /<button>View accounts<\/button>/);
-  assert.match(html({ serviceSignIn: true, admins: false }), /<button>View account<\/button>/);
   // The switches stand alone: administrators can be allowed while users aren't.
   const adminsOnly = html({ serviceSignIn: false, admins: true });
   assert.doesNotMatch(adminsOnly, /<input id=service_sign_in_admins disabled>/);

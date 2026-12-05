@@ -3,7 +3,7 @@ import useSWR from 'swr';
 import {useAuth} from '../contexts/AuthContext';
 import {getAccessToken,getAuthSnapshot,subscribeToAuthStore} from '../store/authStore';
 import {fetchProfileMetadata} from '../lib/profileMetadata';
-export type {UserDetail,UserRoleDetail} from '../lib/profileMetadata';
+export type {UserDetail} from '../lib/profileMetadata';
 export function useUserDetail(target?:string){
  const {user,isAdministrator}=useAuth();const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
  const actor=isAdministrator&&session.accessToken?user?.uuid:undefined;

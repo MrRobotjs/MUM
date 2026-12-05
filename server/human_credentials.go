@@ -49,7 +49,7 @@ func readHumanCredentials(ctx context.Context, tx *sql.Tx, actor, access, target
 	out.RoleRevision = activation.RoleRevision
 	var revision int64
 	var administrator bool
-	if err = tx.QueryRowContext(ctx, `SELECT c.revision,coalesce(u.password_hash,'')<>'',EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid)
+	if err = tx.QueryRowContext(ctx, `SELECT c.revision,coalesce(u.password_hash,'')<>'',`+holdsAdministratorSQL("u.uuid")+`
  FROM user_accounts u JOIN human_credential_state c ON c.uuid=u.uuid WHERE u.uuid=?`, target).Scan(&revision, &out.HasPassword, &administrator); err != nil {
 		return out, err
 	}

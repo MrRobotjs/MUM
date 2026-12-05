@@ -102,7 +102,7 @@ func TestDelegatedRoleMembershipLifecycleAndScopedProjections(t *testing.T) {
 }
 
 func TestDelegatedRoleMembershipCurrentHierarchyAndTargetGuards(t *testing.T) {
-	for _, mode := range []string{"peer", "cosmetic-target", "self", "system", "owner-role", "role-tie", "cosmetic-actor", "inactive", "stale-target", "changed-hierarchy", "lost-grant", "expired-session"} {
+	for _, mode := range []string{"peer", "cosmetic-target", "self", "system", "role-tie", "cosmetic-actor", "inactive", "stale-target", "changed-hierarchy", "lost-grant", "expired-session"} {
 		t.Run(mode, func(t *testing.T) {
 			a, s, ownerToken, token, actor := roleReadFixture(t)
 			owner, _ := s.Authenticate(t.Context(), ownerToken)
@@ -121,8 +121,6 @@ func TestDelegatedRoleMembershipCurrentHierarchyAndTargetGuards(t *testing.T) {
 				target = actor
 			case "system":
 				s.writer.Exec("UPDATE admin_roles SET is_auto_managed=1 WHERE id='low'")
-			case "owner-role":
-				s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'low')", owner.UUID)
 			case "role-tie":
 				role = "high"
 			case "cosmetic-actor":

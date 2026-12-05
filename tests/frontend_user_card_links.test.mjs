@@ -18,7 +18,7 @@ export const render=(user,onEdit)=>renderToString(React.createElement(UserCard,{
 }
 
 const base = {uuid: '11111111-1111-4111-8111-111111111111', user_type: 'service', username: 'Jelly', display_name: 'Jelly', is_active: true,
-  admin_roles: [], user_roles: [], linked_service_count: 0, service_type: 'jellyfin', server_nickname: 'Jelly++', server_id: 1, libraries: [], has_all_libraries: false, library_policy_known: true};
+  roles: [], linked_service_count: 0, service_type: 'jellyfin', server_nickname: 'Jelly++', server_id: 1, libraries: [], has_all_libraries: false, library_policy_known: true};
 
 test('server account cards show MUM sign-in and linked accounts', async t => {
   // React keeps MessageChannels open after rendering; close them so the run ends.

@@ -11,4 +11,5 @@ test('shared breadcrumbs retain admin episode links and root pages',async()=>{
  const user=b('/admin/servers/plex/plex++/users/11111111-1111-4111-8111-111111111111');
  assert.equal(user[1].href,'/admin/servers');
  assert.deepEqual(user[3],{label:'Users',href:'/admin/servers/plex/plex++/users'});
+ assert.equal(b('/admin/settings/badges/plex/home_user')[3].label,'Home User');
 });

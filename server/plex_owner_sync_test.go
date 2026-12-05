@@ -8,38 +8,24 @@ import (
 	"testing"
 )
 
-func TestPlexOwnerIsManagedCatalogRole(t *testing.T) {
+// Only the Plex server's own account gets the Owner badge.
+func TestPlexOwnerGetsOwnerBadge(t *testing.T) {
 	upstream, client, _ := extendedProviderFixture(t, "plex")
 	a, store := testApp(t)
 	a.ProviderHTTP = client
 	token, _ := bootstrapOwner(t, a)
 	id := createManagedServer(t, a, token, "plex", upstream.URL+"/proxy")
-	var role string
-	if err := store.reader.QueryRow(`SELECT id FROM user_roles WHERE name='Owner' AND is_auto_managed=1`).Scan(&role); err != nil {
-		t.Fatalf("automatic Owner role missing: %v", err)
-	}
-	if w := apiRequest(a, "POST", fmt.Sprintf("/api/servers/%d/sync", id), token, nil, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
+	for range 2 {
+		if w := apiRequest(a, "POST", fmt.Sprintf("/api/servers/%d/sync", id), token, nil, nil); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
 	}
 	var owners, friends int
-	if err := store.reader.QueryRow(`SELECT count(*) FILTER (WHERE a.external_user_id='1'),count(*) FILTER (WHERE a.external_user_id='2') FROM identity_user_roles m JOIN service_accounts a ON a.uuid=m.user_uuid WHERE a.server_id=? AND m.role_id=?`, id, role).Scan(&owners, &friends); err != nil {
+	if err := store.reader.QueryRow(`SELECT count(*) FILTER (WHERE a.external_user_id='1'),count(*) FILTER (WHERE a.external_user_id='2') FROM service_account_badges b JOIN service_accounts a ON a.uuid=b.service_uuid WHERE a.server_id=? AND b.badge='server_owner'`, id).Scan(&owners, &friends); err != nil {
 		t.Fatal(err)
 	}
 	if owners != 1 || friends != 0 {
-		t.Fatalf("owner memberships=%d friend memberships=%d", owners, friends)
-	}
-	base := responseData(t, apiRequest(a, "GET", "/api/user-role-catalog", token, nil, nil))
-	change := catalogChangeBody(base, "update", role)
-	change["role"] = map[string]any{"name": "Plex Owner", "description": nil, "color": "#123abc", "icon": "fa-solid fa-crown", "badge_style": "outline"}
-	if w := apiRequest(a, "POST", "/api/user-role-catalog/changes", token, change, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	if w := apiRequest(a, "POST", fmt.Sprintf("/api/servers/%d/sync", id), token, nil, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	var name string
-	if err := store.reader.QueryRow(`SELECT r.name FROM user_roles r JOIN identity_user_roles m ON m.role_id=r.id JOIN service_accounts a ON a.uuid=m.user_uuid WHERE a.server_id=? AND a.external_user_id='1' AND r.id=?`, id, role).Scan(&name); err != nil || name != "Plex Owner" {
-		t.Fatalf("renamed role lost on sync: %q %v", name, err)
+		t.Fatalf("owner badges=%d friend badges=%d", owners, friends)
 	}
 }
 
@@ -76,7 +62,7 @@ func TestPlexOwnerHomeStatusFollowsExplicitAccountFlag(t *testing.T) {
 			t.Fatal(w.Code, w.Body.String())
 		}
 		var got bool
-		if err := store.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM service_accounts a JOIN identity_user_roles m ON m.user_uuid=a.uuid JOIN relationship_roles r ON r.role_id=m.role_id WHERE a.server_id=? AND a.external_user_id='1' AND r.kind='home_user')`, id).Scan(&got); err != nil {
+		if err := store.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM service_accounts a JOIN service_account_badges b ON b.service_uuid=a.uuid WHERE a.server_id=? AND a.external_user_id='1' AND b.badge='home_user')`, id).Scan(&got); err != nil {
 			t.Fatal(err)
 		}
 		if got != step.want {
@@ -118,13 +104,13 @@ func TestPlexSyncAddsServerOwnerAsLocalAccountOne(t *testing.T) {
 		t.Fatalf("owner should have full access and no secrets: %s", settings)
 	}
 	profile := responseData(t, apiRequest(a, "GET", "/api/users/owner-observed", token, nil, nil))
-	roles, ok := profile["user_roles"].([]any)
+	badges, ok := profile["badges"].([]any)
 	if !ok {
-		t.Fatalf("missing roles: %#v", profile)
+		t.Fatalf("missing badges: %#v", profile)
 	}
 	foundOwner := false
-	for _, value := range roles {
-		if role, ok := value.(map[string]any); ok && role["name"] == "Owner" {
+	for _, value := range badges {
+		if badge, ok := value.(map[string]any); ok && badge["badge"] == "server_owner" && badge["name"] == "Owner" {
 			foundOwner = true
 		}
 	}

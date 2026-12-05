@@ -67,11 +67,19 @@ func serviceSignInPermittedFor(ctx context.Context, db queryRower, user string) 
 	return serviceSignInPermitted(ctx, db, p)
 }
 
-// administratorAccountSQL is true for the account whose uuid column is given
-// when it holds the administrator permission.
-func administratorAccountSQL(uuid string) string {
+// holdsAdministratorSQL is true when the account whose uuid column is given
+// has a role with the Administrator permission, whether or not that
+// permission works yet.
+func holdsAdministratorSQL(uuid string) string {
 	return `EXISTS(SELECT 1 FROM admin_privileges ap JOIN admin_role_permissions rp ON rp.role_id=ap.role_id
 	 JOIN admin_permissions perm ON perm.id=rp.permission_id WHERE ap.user_uuid=` + uuid + ` AND perm.name='administrator')`
+}
+
+// administratorAccountSQL is true when the account whose uuid column is given
+// is an administrator: it holds the Administrator permission and has a MUM
+// password, since permissions that manage MUM work only with one.
+func administratorAccountSQL(uuid string) string {
+	return `(` + holdsAdministratorSQL(uuid) + ` AND coalesce((SELECT password_hash FROM user_accounts pw WHERE pw.uuid=` + uuid + `),'')<>'')`
 }
 
 // sessionOriginAllowed decides whether a session signed in through origin may
@@ -123,7 +131,7 @@ const passwordlessAccountsSQL = `u.password_hash IS NULL AND u.is_active=1 AND u
 func (a *App) signInSettingsBody(ctx context.Context) (map[string]any, error) {
 	enabled, admins := serviceSignInSettings(ctx, a.store.reader)
 	var accounts, adminAccounts int
-	err := a.store.reader.QueryRowContext(ctx, `SELECT count(*),count(CASE WHEN `+administratorAccountSQL("u.uuid")+` THEN 1 END) FROM user_accounts u WHERE `+passwordlessAccountsSQL).Scan(&accounts, &adminAccounts)
+	err := a.store.reader.QueryRowContext(ctx, `SELECT count(*),count(CASE WHEN `+holdsAdministratorSQL("u.uuid")+` THEN 1 END) FROM user_accounts u WHERE `+passwordlessAccountsSQL).Scan(&accounts, &adminAccounts)
 	return map[string]any{"service_sign_in": enabled, "service_sign_in_admins": admins, "passwordless_accounts": accounts, "passwordless_admins": adminAccounts}, err
 }
 
@@ -211,7 +219,7 @@ func (a *App) passwordlessAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT u.uuid,coalesce(`+humanNameSQL("u")+`,''),coalesce(u.email,`+humanEmailSQL("u")+`,''),`+administratorAccountSQL("u.uuid")+`,
+	rows, err := tx.QueryContext(ctx, `SELECT u.uuid,coalesce(`+humanNameSQL("u")+`,''),coalesce(u.email,`+humanEmailSQL("u")+`,''),`+holdsAdministratorSQL("u.uuid")+`,
 	 coalesce(m.server_nickname,''),coalesce(m.service_type,''),coalesce(sa.external_user_id,''),coalesce(sa.external_avatar_url,''),coalesce(i.id,0)
 	 FROM user_accounts u
 	 LEFT JOIN service_links l ON l.user_uuid=u.uuid AND l.link_kind='owner'

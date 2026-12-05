@@ -82,15 +82,15 @@ func purgeDecision(p purgeAccount, rule editPurgeRule, now time.Time) string {
 // covers accounts linked to the owner, the actor or any administrator.
 // Arguments: the actor, then a service account and a Plex user ID to restrict
 // to, each twice, or "".
-const purgeAccountsSQL = `SELECT a.uuid,coalesce(a.external_username,''),coalesce(a.external_email,''),a.external_user_id,s.id,s.is_active=1,s.server_nickname,
+var purgeAccountsSQL = `SELECT a.uuid,coalesce(a.external_username,''),coalesce(a.external_email,''),a.external_user_id,s.id,s.is_active=1,s.server_nickname,
  coalesce(a.service_join_date,a.created_at),
  (SELECT max(h.last_seen_at) FROM media_activity_history h WHERE h.service_uuid=a.uuid),
  (SELECT max(i.viewed_at) FROM history_imports i WHERE i.server_id=a.server_id AND i.account_id=a.external_user_id),
  a.is_purge_whitelisted,
- EXISTS(SELECT 1 FROM identity_user_roles r JOIN relationship_roles k ON k.role_id=r.role_id WHERE r.user_uuid=a.uuid AND k.kind='shares_back'),
- EXISTS(SELECT 1 FROM identity_user_roles r JOIN relationship_roles k ON k.role_id=r.role_id WHERE r.user_uuid=a.uuid AND k.kind='home_user'),
+ EXISTS(SELECT 1 FROM service_account_badges b WHERE b.service_uuid=a.uuid AND b.badge='shares_back'),
+ EXISTS(SELECT 1 FROM service_account_badges b WHERE b.service_uuid=a.uuid AND b.badge='home_user'),
  EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=a.uuid AND (u.kind='owner' OR u.uuid=?
-  OR EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid))),
+  OR `+holdsAdministratorSQL("u.uuid")+`)),
  coalesce(a.external_avatar_url,''),coalesce((SELECT i.id FROM identities i WHERE i.uuid=a.uuid AND i.kind='service'),0)
  FROM service_accounts a JOIN media_servers s ON s.id=a.server_id
  WHERE s.service_type='plex' AND a.removed_at IS NULL AND a.external_user_id IS NOT NULL AND (?='' OR a.uuid=?) AND (?='' OR a.external_user_id=?)`

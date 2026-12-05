@@ -78,8 +78,6 @@ func pathID(w http.ResponseWriter, r *http.Request, key string) (int64, bool) {
 }
 func domainError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, errAutomaticRoleOwnership):
-		fail(w, 409, "AUTOMATIC_LABEL_CONFLICT", "Automatic Downloads label ownership conflicts with existing data; the previous snapshot was retained")
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNotFound):
 		fail(w, 404, "NOT_FOUND", "Resource not found")
 	case errors.Is(err, ErrForbidden):
@@ -689,25 +687,19 @@ func checkServerSyncAuthority(ctx context.Context, tx *sql.Tx, actor, access str
 	}
 	return requirePermission(ctx, tx, actor, "administrator")
 }
-func (a *App) readServerSyncAuthority(ctx context.Context, actor, access string, s ManagedServer, users bool, claim *serverRefreshClaim) (int64, error) {
+func (a *App) readServerSyncAuthority(ctx context.Context, actor, access string, s ManagedServer, claim *serverRefreshClaim) error {
 	if claim != nil && claim.Server != s.ID {
-		return 0, ErrForbidden
+		return ErrForbidden
 	}
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer tx.Rollback()
 	if err = checkServerSyncAuthority(ctx, tx, actor, access, claim); err != nil {
-		return 0, err
+		return err
 	}
-	var revision int64
-	if users && supportsDownloadLabels(s.Type) {
-		if err = tx.QueryRowContext(ctx, "SELECT revision FROM download_role_state WHERE singleton=1").Scan(&revision); err != nil {
-			return 0, err
-		}
-	}
-	return revision, tx.Commit()
+	return tx.Commit()
 }
 func (a *App) syncServer(ctx context.Context, actor, access string, s ManagedServer, libraries, users bool) (map[string]int, error) {
 	return a.syncServerClaimed(ctx, actor, access, s, libraries, users, nil)
@@ -725,8 +717,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 	if !s.EffectiveActive {
 		return nil, ErrConflict
 	}
-	downloadRoleRevision, err := a.readServerSyncAuthority(ctx, actor, access, s, users, claim)
-	if err != nil {
+	if err := a.readServerSyncAuthority(ctx, actor, access, s, claim); err != nil {
 		return nil, err
 	}
 	provider, err := newServerConnection(ProviderConfig{s.Type, s.URL, s.apiKey}, a.ProviderHTTP)
@@ -788,21 +779,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			return ErrConflict
 		}
 		now := utcTimestamp(time.Now())
-		downloadRole := ""
-		if users && supportsDownloadLabels(s.Type) {
-			for _, account := range accounts {
-				if account.Access != nil && account.Access.DownloadsKnown {
-					var err error
-					downloadRole, err = ensureDownloadRole(ctx, tx, downloadRoleRevision)
-					if err != nil {
-						return err
-					}
-					break
-				}
-			}
-		}
-		downloadChanges := []downloadLabelChange{}
-		var relationshipChanges []relationshipLabelChange
+		var badgeChanges []badgeChange
 		if libraries {
 			if _, err := tx.ExecContext(ctx, "UPDATE media_libraries SET is_available=0 WHERE server_id=?", s.ID); err != nil {
 				return err
@@ -840,14 +817,6 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			}
 			var mappingBefore int64
 			if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT mapping_revision FROM media_activity_state WHERE server_id=?),0)", s.ID).Scan(&mappingBefore); err != nil {
-				return err
-			}
-			relationships, err := loadRelationshipRoles(ctx, tx)
-			if err != nil {
-				return err
-			}
-			var plexOwnerRole string
-			if err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT r.role_id FROM plex_owner_role r JOIN user_roles u ON u.id=r.role_id AND u.is_auto_managed=1),'')`).Scan(&plexOwnerRole); err != nil {
 				return err
 			}
 			// What this service's module says about synced accounts.
@@ -942,33 +911,11 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 						return err
 					}
 				}
-				if downloadRole != "" {
-					change, err := reconcileDownloadLabel(ctx, tx, s, downloadRole, uuid, account, now)
-					if err != nil {
-						return err
-					}
-					if change != nil {
-						downloadChanges = append(downloadChanges, *change)
-					}
-				}
-				if owner := moduleDefinition(s.Type).OwnerAccountID; owner != "" && account.ID == owner && plexOwnerRole != "" {
-					result, err := tx.ExecContext(ctx, `INSERT INTO identity_user_roles(user_uuid,role_id) VALUES(?,?) ON CONFLICT DO NOTHING`, uuid, plexOwnerRole)
-					if err != nil {
-						return err
-					}
-					count, err := result.RowsAffected()
-					if err != nil {
-						return err
-					}
-					if count > 0 {
-						relationshipChanges = append(relationshipChanges, relationshipLabelChange{Service: uuid, Label: "plex_server_owner", Added: true})
-					}
-				}
-				changed, err := reconcileRelationshipRoles(ctx, tx, relationships, uuid, account.Relationship)
+				changed, err := reconcileServiceBadges(ctx, tx, s.Type, uuid, account)
 				if err != nil {
 					return err
 				}
-				relationshipChanges = append(relationshipChanges, changed...)
+				badgeChanges = append(badgeChanges, changed...)
 			}
 			// Accounts missing from this snapshot are marked inactive and, unless
 			// they are invitations still awaiting acceptance or accounts whose
@@ -1012,29 +959,15 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			}
 
 		}
-		if len(downloadChanges) > 0 {
+		if len(badgeChanges) > 0 {
 			details, err := json.Marshal(struct {
-				Server   int64                 `json:"server_id"`
-				Revision int64                 `json:"source_revision"`
-				Role     string                `json:"role_id"`
-				Changes  []downloadLabelChange `json:"observations"`
-			}{s.ID, s.Revision + 1, downloadRole, downloadChanges})
+				Server  int64         `json:"server_id"`
+				Changes []badgeChange `json:"changes"`
+			}{s.ID, badgeChanges})
 			if err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(ctx, "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,'provider.labels.reconcile',?,?)", actor, string(details), now); err != nil {
-				return err
-			}
-		}
-		if len(relationshipChanges) > 0 {
-			details, err := json.Marshal(struct {
-				Server  int64                     `json:"server_id"`
-				Changes []relationshipLabelChange `json:"changes"`
-			}{s.ID, relationshipChanges})
-			if err != nil {
-				return err
-			}
-			if _, err = tx.ExecContext(ctx, "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,'provider.relationship_labels.reconcile',?,?)", actor, string(details), now); err != nil {
+			if _, err = tx.ExecContext(ctx, "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,'provider.badges.reconcile',?,?)", actor, string(details), now); err != nil {
 				return err
 			}
 		}

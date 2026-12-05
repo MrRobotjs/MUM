@@ -113,7 +113,7 @@ func readServiceRemote(ctx context.Context, tx *sql.Tx, actor, access, target st
 				protection = "protected_owner"
 			} else if err = checkAdminRoleHierarchyTarget(ctx, tx, authority, *out.Owner); err != nil {
 				return out, err
-			} else if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=?)", *out.Owner).Scan(&targetAdmin); err != nil {
+			} else if err = tx.QueryRowContext(ctx, "SELECT "+holdsAdministratorSQL("?"), *out.Owner).Scan(&targetAdmin); err != nil {
 				return out, err
 			}
 		}

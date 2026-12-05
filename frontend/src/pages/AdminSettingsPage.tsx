@@ -4,6 +4,7 @@ import {
   faGear,
   faUsers,
   faShield,
+  faTags,
   faUserShield,
   faPuzzlePiece,
   faShieldHalved,
@@ -13,7 +14,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { PageHeader } from '../components';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 
 interface SettingsCategoryProps {
   title: string;
@@ -75,20 +76,20 @@ export const AdminSettingsPage = () => {
           href="/admin/settings/users/general"
         />
 
-        {/* User Roles */}
+        {/* Roles */}
         <SettingsCategory
-          title="User Roles"
-          description="Manage user roles and permissions for end users"
+          title="Roles"
+          description="One ranked list of roles for everyone, with their permissions"
           icon={<FontAwesomeIcon icon={faShield} className="size-6" />}
-          href="/admin/settings/user-roles"
+          href="/admin/settings/roles"
         />
 
-        {/* Admin Roles */}
+        {/* Badges */}
         <SettingsCategory
-          title="Admin Roles"
-          description="Manage administrator roles and access control"
-          icon={<FontAwesomeIcon icon={faUserShield} className="size-6" />}
-          href="/admin/settings/admin-roles"
+          title="Badges"
+          description="How the badges your servers report look"
+          icon={<FontAwesomeIcon icon={faTags} className="size-6" />}
+          href="/admin/settings/badges"
         />
 
         {/* Admins */}

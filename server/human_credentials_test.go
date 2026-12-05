@@ -70,7 +70,7 @@ func TestHumanCredentialsResetRevokesSignInAndPreservesOtherDomains(t *testing.T
 	if err = s.LinkServiceAccounts(t.Context(), owner.UUID, target, []string{service}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.writer.Exec("INSERT INTO user_roles(id,name) VALUES('credential-label','Friend'); INSERT INTO identity_user_roles VALUES(?,'credential-label')", target); err != nil {
+	if _, err = s.writer.Exec("INSERT INTO admin_roles(id,name) VALUES('credential-label','Friend'); INSERT INTO admin_privileges VALUES(?,'credential-label')", target); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(a)
@@ -104,7 +104,7 @@ func TestHumanCredentialsResetRevokesSignInAndPreservesOtherDomains(t *testing.T
 		t.Fatal(after)
 	}
 	var intact bool
-	if err = s.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM service_links WHERE user_uuid=? AND service_uuid=?) AND EXISTS(SELECT 1 FROM identity_user_roles WHERE user_uuid=? AND role_id='credential-label') AND NOT EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=?)`, target, service, target, target).Scan(&intact); err != nil || !intact {
+	if err = s.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM service_links WHERE user_uuid=? AND service_uuid=?) AND EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=? AND role_id='credential-label') AND NOT `+holdsAdministratorSQL("?"), target, service, target, target).Scan(&intact); err != nil || !intact {
 		t.Fatal(intact, err)
 	}
 	if w = apiRequest(a, "PUT", "/api/users/"+target+"/local-credentials", token, input, nil); w.Code != 409 {
@@ -291,7 +291,7 @@ func TestHumanCredentialsUnnamedAtomicIdentityAndSignIn(t *testing.T) {
 			if err := s.LinkServiceAccounts(t.Context(), owner.UUID, target, []string{service}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.writer.Exec("INSERT INTO user_roles(id,name) VALUES('initial-label','Friend'); INSERT INTO identity_user_roles VALUES(?,'initial-label')", target); err != nil {
+			if _, err := s.writer.Exec("INSERT INTO admin_roles(id,name) VALUES('initial-label','Friend'); INSERT INTO admin_privileges VALUES(?,'initial-label')", target); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := s.writer.Exec("UPDATE user_accounts SET local_username=NULL,password_hash=NULL,is_active=? WHERE uuid=?", active, target); err != nil {
@@ -317,7 +317,7 @@ func TestHumanCredentialsUnnamedAtomicIdentityAndSignIn(t *testing.T) {
 				t.Fatal(after)
 			}
 			var intact bool
-			if err := s.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM service_links WHERE user_uuid=? AND service_uuid=?) AND EXISTS(SELECT 1 FROM identity_user_roles WHERE user_uuid=? AND role_id='initial-label') AND NOT EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=?)`, target, service, target, target).Scan(&intact); err != nil || !intact {
+			if err := s.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM service_links WHERE user_uuid=? AND service_uuid=?) AND EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=? AND role_id='initial-label') AND NOT `+holdsAdministratorSQL("?"), target, service, target, target).Scan(&intact); err != nil || !intact {
 				t.Fatal(intact, err)
 			}
 			w = apiRequest(a, "POST", "/api/auth/login", "", map[string]any{"username": "new.local-user", "password": credentialNewPassword}, nil)

@@ -24,7 +24,7 @@ type serverAccountsPage struct {
 		MumLastLoginAt    *string `json:"mum_last_login_at"`
 		UserRoles         []struct {
 			Name string `json:"name"`
-		} `json:"user_roles"`
+		} `json:"roles"`
 		LinkedAccounts []struct {
 			Username string `json:"username"`
 		} `json:"linked_accounts"`
@@ -54,8 +54,8 @@ type serverAccountsPage struct {
 func TestServerAccountsCardDetails(t *testing.T) {
 	a, s, token, server := serverAccountsFixture(t)
 	activityExec(t, s, `UPDATE service_accounts SET created_at='2026-01-01T00:00:00Z',service_join_date='2025-01-01T00:00:00Z' WHERE server_id=? AND external_user_id='42'`, server)
-	activityExec(t, s, `INSERT INTO user_roles(id,name) VALUES('card-test','Friend')`)
-	activityExec(t, s, `INSERT INTO identity_user_roles(user_uuid,role_id) SELECT uuid,'card-test' FROM service_accounts WHERE server_id=? AND external_user_id='42'`, server)
+	activityExec(t, s, `INSERT INTO admin_roles(id,name) VALUES('card-test','Friend')`)
+	activityExec(t, s, `INSERT INTO service_account_roles(service_uuid,role_id) SELECT uuid,'card-test' FROM service_accounts WHERE server_id=? AND external_user_id='42'`, server)
 	activityExec(t, s, `UPDATE user_accounts SET last_login_at='2026-01-02T00:00:00Z' WHERE local_username='viewer'`)
 	activityExec(t, s, `INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) SELECT owner.user_uuid,other.uuid,'owner','2026-01-01T00:00:00Z' FROM service_accounts target JOIN service_links owner ON owner.service_uuid=target.uuid AND owner.link_kind='owner' JOIN service_accounts other ON other.server_id=target.server_id AND other.external_user_id='77' WHERE target.server_id=? AND target.external_user_id='42'`, server)
 	code, page := readServerAccounts(t, a, token, server, url.Values{"search": {"synced"}, "sort": {"plays_desc"}})

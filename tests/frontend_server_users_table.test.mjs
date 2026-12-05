@@ -25,7 +25,7 @@ export {serverAccountSort} from './src/lib/serverAccounts';export {setAccessToke
 
 const account = (uuid, username) => ({uuid, username, email: `${username}@example.test`, is_active: true, access_expires_at: null, plays: 3, watch_seconds: 600,
   last_streamed_at: null, last_played: null, last_ip: '10.0.0.1', last_platform: 'Roku', last_player: 'TV', linked_profile: null, libraries: [], has_all_libraries: true, library_policy_known: true, avatar_url: null,
-  created_at: '2026-01-01', service_join_date: null, mum_last_login_at: null, notes: null, user_roles: [], linked_accounts: []});
+  created_at: '2026-01-01', service_join_date: null, mum_last_login_at: null, notes: null, roles: [], badges: [], linked_accounts: []});
 const page = (extra = {}) => ({server_id: 2, server_name: 'Plex++', service_type: 'plex', live: true, records: 'all', page: 1, page_size: 25, total_items: 2, total_pages: 1,
   items: [account('11111111-1111-4111-8111-111111111111', 'alpha'), account('22222222-2222-4222-8222-222222222222', 'beta')], ...extra});
 const headers = html => [...html.matchAll(/<th[^>]*>.*?<\/th>/g)].map(h => h[0].replace(/<[^>]+>/g, '').replace(/<!-- -->/g, ''));
@@ -72,7 +72,7 @@ test('server users table', async t => {
   await t.test('card view uses the same page and keeps server-specific profile links', () => {
     globalThis.localStorage = {getItem: k => k === 'mum.server-users.view' ? 'cards' : null, setItem() {}};
     const row = {...account('11111111-1111-4111-8111-111111111111', 'alpha'), duplicate_username: true, libraries: ['Movies'], has_all_libraries: false,
-      service_join_date: '2025-01-01', user_roles: [{name: 'Friend'}], linked_accounts: [{uuid: '22222222-2222-4222-8222-222222222222', service_type: 'plex', server_nickname: 'Other', username: 'friend'}]};
+      service_join_date: '2025-01-01', roles: [{id: 'friend', name: 'Friend', color: null, icon: null, badge_style: 'default', description: null, administrator: false}], badges: [{service_type: 'plex', badge: 'downloads', name: 'Downloads', description: null, color: null, icon: null, badge_style: 'default', server_nickname: 'Plex++'}], linked_accounts: [{uuid: '22222222-2222-4222-8222-222222222222', service_type: 'plex', server_nickname: 'Other', username: 'friend'}]};
     globalThis.usersTable = {data: page({items: [row], total_items: 60, total_pages: 3}), cards: []};
     const html = m.render();
     assert.match(html, /aria-label="Show table"/);
@@ -81,7 +81,8 @@ test('server users table', async t => {
     assert.equal(globalThis.usersTable.cards.length, 1);
     assert.deepEqual(globalThis.usersTable.cards[0].user.libraries, ['Movies']);
     assert.equal(globalThis.usersTable.cards[0].user.service_join_date, '2025-01-01');
-    assert.equal(globalThis.usersTable.cards[0].user.user_roles[0].name, 'Friend');
+    assert.equal(globalThis.usersTable.cards[0].user.roles[0].name, 'Friend');
+    assert.equal(globalThis.usersTable.cards[0].user.badges[0].badge, 'downloads');
     assert.equal(globalThis.usersTable.cards[0].user.linked_accounts[0].username, 'friend');
     globalThis.usersTable.cards[0].onOpenProfile();
     assert.deepEqual(globalThis.usersTable.navigation.search, {id: row.uuid});

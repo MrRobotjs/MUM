@@ -45,7 +45,9 @@ func TestSyncAccountChangedFields(t *testing.T) {
 
 // Users and profiles carry each admin role's saved colour, icon and style, so
 // admin role badges look the same as in the Admin Roles settings.
-func TestUserReadsCarryAdminRoleVisuals(t *testing.T) {
+// A user read lists every role with its look, highest first, and says which
+// ones carry the Administrator permission.
+func TestUserReadsCarryRoleVisuals(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	owner, err := s.Authenticate(t.Context(), token)
@@ -56,7 +58,8 @@ func TestUserReadsCarryAdminRoleVisuals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.writer.Exec(`INSERT INTO admin_roles(id,name,description,position,color,icon,badge_style) VALUES('second','Second','Later',20,'#00ff00',NULL,'default'),('first','First','Shown first',10,'#123abc','fa-solid fa-star','outline');
+	if _, err := s.writer.Exec(`INSERT INTO admin_roles(id,name,description,position,color,icon,badge_style) VALUES('second','Second','Later',10,'#00ff00',NULL,'default'),('first','First','Shown first',20,'#123abc','fa-solid fa-star','outline');
+		INSERT INTO admin_role_permissions VALUES('first','admin');
 		INSERT INTO admin_privileges VALUES(?,'second'),(?,'first')`, target, target); err != nil {
 		t.Fatal(err)
 	}
@@ -66,22 +69,22 @@ func TestUserReadsCarryAdminRoleVisuals(t *testing.T) {
 	}
 	var body struct {
 		Data struct {
-			Names   []string `json:"admin_roles"`
-			Details []struct {
+			Roles []struct {
 				Name, Color, Badge string
 				Icon, Description  *string
-			} `json:"admin_roles_detail"`
+				Administrator      bool
+			} `json:"roles"`
 		}
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	got := body.Data
-	if len(got.Names) != 2 || got.Names[0] != "First" || got.Names[1] != "Second" || len(got.Details) != 2 {
-		t.Fatalf("admin roles %s", w.Body.String())
+	roles := body.Data.Roles
+	if len(roles) != 2 {
+		t.Fatalf("roles %s", w.Body.String())
 	}
-	first, second := got.Details[0], got.Details[1]
-	if first.Name != "First" || first.Color != "#123abc" || first.Icon == nil || *first.Icon != "fa-solid fa-star" || first.Description == nil || *first.Description != "Shown first" || second.Name != "Second" || second.Icon != nil {
-		t.Fatalf("admin role visuals %s", w.Body.String())
+	first, second := roles[0], roles[1]
+	if first.Name != "First" || !first.Administrator || first.Color != "#123abc" || first.Icon == nil || *first.Icon != "fa-solid fa-star" || first.Description == nil || *first.Description != "Shown first" || second.Name != "Second" || second.Administrator || second.Icon != nil {
+		t.Fatalf("role visuals %s", w.Body.String())
 	}
 }

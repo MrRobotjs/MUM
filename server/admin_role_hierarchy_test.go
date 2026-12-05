@@ -49,7 +49,7 @@ func TestAdminRoleHierarchyCosmeticActorRoleCannotAmplifyAuthority(t *testing.T)
 }
 
 func TestAdminRoleHierarchyRoleAndTargetBoundaries(t *testing.T) {
-	for _, mode := range []string{"lower", "role-tie", "proposed-tie", "above-to-below", "target-tie", "target-cosmetic", "inactive-peer", "self", "owner", "system", "owner-role", "missing-role", "missing-target", "inactive-lower"} {
+	for _, mode := range []string{"lower", "role-tie", "proposed-tie", "above-to-below", "target-tie", "target-cosmetic", "inactive-peer", "self", "owner", "system", "missing-role", "missing-target", "inactive-lower"} {
 		t.Run(mode, func(t *testing.T) {
 			_, s, token, _, actor := roleReadFixture(t)
 			owner, _ := s.Authenticate(t.Context(), token)
@@ -81,8 +81,6 @@ func TestAdminRoleHierarchyRoleAndTargetBoundaries(t *testing.T) {
 				target = owner.UUID
 			case "system":
 				s.writer.Exec("UPDATE admin_roles SET is_auto_managed=1 WHERE id='low'")
-			case "owner-role":
-				s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'low')", owner.UUID)
 			case "missing-role":
 				role = "absent"
 			case "missing-target":

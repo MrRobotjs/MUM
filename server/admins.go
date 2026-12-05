@@ -37,6 +37,8 @@ type adminListItem struct {
 	LastLogin   *string          `json:"last_login_at"`
 	Roles       []adminRoleBadge `json:"admin_roles"`
 	Revision    int64            `json:"profile_revision"`
+	// Administrator access starts once the account has a MUM password.
+	HasPassword bool `json:"has_password"`
 }
 
 const adminListLimit = 1000
@@ -46,15 +48,15 @@ func readAdminList(ctx context.Context, tx *sql.Tx) ([]adminListItem, int64, err
 	if err := tx.QueryRowContext(ctx, "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&snapshot); err != nil {
 		return nil, 0, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT i.id,u.uuid,coalesce(u.local_username,''),coalesce(`+humanNameSQL("u")+`,''),u.kind,u.email,u.last_login_at,u.profile_revision FROM user_accounts u JOIN identities i ON i.uuid=u.uuid
- WHERE u.kind='owner' OR EXISTS(SELECT 1 FROM admin_privileges g WHERE g.user_uuid=u.uuid) ORDER BY u.kind='owner' DESC,`+humanNameSQL("u")+` COLLATE NOCASE,i.id LIMIT ?`, adminListLimit+1)
+	rows, err := tx.QueryContext(ctx, `SELECT i.id,u.uuid,coalesce(u.local_username,''),coalesce(`+humanNameSQL("u")+`,''),u.kind,u.email,u.last_login_at,u.profile_revision,coalesce(u.password_hash,'')<>'' FROM user_accounts u JOIN identities i ON i.uuid=u.uuid
+ WHERE u.kind='owner' OR `+holdsAdministratorSQL("u.uuid")+` ORDER BY u.kind='owner' DESC,`+humanNameSQL("u")+` COLLATE NOCASE,i.id LIMIT ?`, adminListLimit+1)
 	if err != nil {
 		return nil, 0, err
 	}
 	items := []adminListItem{}
 	for rows.Next() {
 		var item adminListItem
-		if err = rows.Scan(&item.ID, &item.UUID, &item.Username, &item.DisplayName, &item.UserType, &item.Email, &item.LastLogin, &item.Revision); err != nil {
+		if err = rows.Scan(&item.ID, &item.UUID, &item.Username, &item.DisplayName, &item.UserType, &item.Email, &item.LastLogin, &item.Revision, &item.HasPassword); err != nil {
 			break
 		}
 		item.Roles = []adminRoleBadge{}
@@ -134,6 +136,14 @@ func checkAssignableRoles(ctx context.Context, tx *sql.Tx, hierarchy adminRoleHi
 		}
 		if unimplemented {
 			return ErrConflict
+		}
+		// Only the owner gives out the Administrator permission.
+		var administrator bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM admin_role_permissions WHERE role_id=? AND permission_id='admin')", role).Scan(&administrator); err != nil {
+			return err
+		}
+		if administrator && !hierarchy.Owner {
+			return ErrForbidden
 		}
 	}
 	return nil

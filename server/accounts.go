@@ -82,10 +82,10 @@ func requirePermission(ctx context.Context, tx *sql.Tx, user, permission string)
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
 		AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))
-		AND (u.kind='owner' OR EXISTS (
+		AND (u.kind='owner' OR (coalesce(u.password_hash,'')<>'' AND EXISTS (
 		 SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON a.role_id=rp.role_id
 		 JOIN admin_permissions p ON p.id=rp.permission_id
-		 WHERE a.user_uuid=u.uuid AND p.name IN (?, 'administrator'))))`, user, permission).Scan(&allowed)
+		 WHERE a.user_uuid=u.uuid AND p.name IN (?, 'administrator')))))`, user, permission).Scan(&allowed)
 	if err != nil {
 		return err
 	}

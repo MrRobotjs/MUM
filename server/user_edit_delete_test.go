@@ -63,6 +63,7 @@ func TestEditDeleteRetiresLocalAndDeletesServiceAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	activityExec(t, s, "INSERT INTO admin_roles(id,name,position) VALUES('edit-admin','Edit admin',5)")
+	activityExec(t, s, "INSERT INTO admin_role_permissions VALUES('edit-admin','admin')")
 	if err := s.AssignAdminRole(t.Context(), owner.UUID, admin, "edit-admin"); err != nil {
 		t.Fatal(err)
 	}

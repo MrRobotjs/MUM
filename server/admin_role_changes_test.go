@@ -87,13 +87,10 @@ func TestAdminRoleChangesRejectDelegatedProtectedAssignedAndUnsupported(t *testi
 	if w := apiRequest(a, "POST", "/api/admin-roles", admin, roleChangeBody(delegate.UUID, roleRevision(t, s), roleChangeValues("Escalation", 100, "admin")), nil); w.Code != 403 {
 		t.Fatal("delegated write admitted", w.Code)
 	}
-	if _, err := s.writer.Exec("INSERT INTO admin_roles(id,name,is_auto_managed,position) VALUES('auto','System',1,80),('owner-role','Owner assigned',0,90)"); err != nil {
+	if _, err := s.writer.Exec("INSERT INTO admin_roles(id,name,is_auto_managed,position) VALUES('auto','System',1,80)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'owner-role')", owner.UUID); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{"auto", "owner-role"} {
+	for _, id := range []string{"auto"} {
 		if w := apiRequest(a, "PUT", "/api/admin-roles/"+id, token, roleChangeBody(owner.UUID, roleRevision(t, s), roleChangeValues("Protected", 50)), nil); w.Code != 403 {
 			t.Fatal(id, w.Code, w.Body.String())
 		}

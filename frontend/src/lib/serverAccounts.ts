@@ -3,6 +3,8 @@ import { requestJson } from '../util/apiClient';
 import { isPlayPoster } from './playPosters';
 import { avatarLink } from './accountAvatar';
 import type { TimelineRecords } from './identityTimeline';
+import { parseAccountBadges, type AccountBadge } from './serviceBadges';
+import { parseAccountRoles, type AccountRole } from './accountRoles';
 
 // A server's Users page: one page of the server's
 // accounts with their activity on that server only, for the chosen records.
@@ -35,7 +37,8 @@ export type ServerAccount = Readonly<{
   last_ip: string | null; last_platform: string | null; last_player: string | null;
   linked_profile: Readonly<{ uuid: string; name: string; display_name: string }> | null; libraries: readonly string[]; has_all_libraries: boolean; library_policy_known: boolean; avatar_url: string | null;
   created_at: string; service_join_date: string | null; mum_last_login_at: string | null; notes: string | null;
-  user_roles: ReadonlyArray<{ name: string; color: string | null; icon: string | null; badge_style: string | null }>;
+  roles: readonly AccountRole[];
+  badges: readonly AccountBadge[];
   linked_accounts: ReadonlyArray<{ uuid: string; service_type: string; server_nickname: string; username: string }>;
 }>;
 export type ServerAccountsPage = Readonly<{
@@ -76,7 +79,6 @@ function account(value: unknown, seen: Set<string>): ServerAccount {
       !count(v.plays) || !(v.watch_seconds === null || count(v.watch_seconds)) || !optional(v.last_streamed_at) || !optional(v.last_ip) || !optional(v.last_platform) ||
       !optional(v.last_player) || !(linked === null || linked && uuid(linked.uuid) && text(linked.name) && text(linked.display_name)) || !Array.isArray(v.libraries) || !v.libraries.every(text) ||
       !text(v.created_at) || !optional(v.service_join_date) || !optional(v.mum_last_login_at) || !optional(v.notes) ||
-      !Array.isArray(v.user_roles) || !v.user_roles.every((role: Record<string, unknown>) => role && text(role.name) && optional(role.color) && optional(role.icon) && optional(role.badge_style)) ||
       !Array.isArray(v.linked_accounts) || !v.linked_accounts.every((account: Record<string, unknown>) => account && uuid(account.uuid) && text(account.service_type) && text(account.server_nickname) && text(account.username)) ||
       typeof v.has_all_libraries !== 'boolean' || typeof v.library_policy_known !== 'boolean') throw new Error('Invalid server account');
   seen.add(v.uuid);
@@ -87,7 +89,8 @@ function account(value: unknown, seen: Set<string>): ServerAccount {
     last_ip: v.last_ip as string | null, last_platform: v.last_platform as string | null, last_player: v.last_player as string | null,
     linked_profile: linked ? Object.freeze({ uuid: linked.uuid as string, name: linked.name as string, display_name: linked.display_name as string }) : null,
     created_at: v.created_at as string, service_join_date: v.service_join_date as string | null, mum_last_login_at: v.mum_last_login_at as string | null, notes: v.notes as string | null,
-    user_roles: Object.freeze((v.user_roles as ServerAccount['user_roles']).map(role => Object.freeze({...role}))),
+    roles: Object.freeze(parseAccountRoles(v.roles)),
+    badges: Object.freeze(parseAccountBadges(v.badges)),
     linked_accounts: Object.freeze((v.linked_accounts as ServerAccount['linked_accounts']).map(account => Object.freeze({...account}))),
     libraries: Object.freeze([...(v.libraries as string[])]), has_all_libraries: v.has_all_libraries, library_policy_known: v.library_policy_known, avatar_url: avatarLink(v.avatar_url, 'service'),
   });

@@ -11,7 +11,7 @@ import { Button } from '../ui/button';
 import { Card, CardContent, CardFooter } from '../ui/card';
 import { UserDebugModal } from './UserDebugModal';
 import { cn } from '@/lib/utils';
-import { Badge, RoleBadge } from '../common/Badge';
+import { Badge, RoleBadge, ServiceBadge } from '../common/Badge';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
@@ -41,6 +41,7 @@ import {
   faRightToBracket,
   faServer,
   faShieldHalved,
+  faTags,
   faSignal,
   faXmark,
   faSpinner,
@@ -310,9 +311,6 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const linkedAccounts = isService ? user.linked_accounts ?? [] : [];
   const linkedOwner = isService && user.linked_local_user?.username ? user.linked_local_user : null;
   const showLinkedSection = !isService || Boolean(linkedOwner) || linkedAccounts.length > 0;
-  const adminRoleBadges = user.admin_roles_detail && user.admin_roles_detail.length > 0
-    ? user.admin_roles_detail
-    : user.admin_roles.map((role): { name: string; color?: string | null; icon?: string | null; badge_style?: string | null; description?: string | null } => ({ name: role }));
   const expirationInfo = displayExpirationInfo(user.access_expires_at, new Date().toISOString(), displaySettings?.display);
 
   return (
@@ -640,33 +638,34 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           </div>
         )}
 
-        {settings.show_roles_section && user.user_roles.length > 0 && (
+        {settings.show_roles_section && user.roles.length > 0 && (
           <div>
             <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
               <FontAwesomeIcon icon={faShieldHalved} className="h-3 w-3 text-blue-400" />
               Roles
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {user.user_roles.map((role) => (
-                <RoleBadge key={role.name} role={role} kind="user" />
+              {user.roles.map((role) => (
+                <RoleBadge key={role.id} role={role} kind={role.administrator ? 'admin' : 'user'} />
               ))}
             </div>
           </div>
         )}
 
-        {settings.show_roles_section && adminRoleBadges.length > 0 && (
+        {settings.show_roles_section && (user.badges ?? []).length > 0 && (
           <div>
             <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
-              <FontAwesomeIcon icon={faCrown} className="h-3 w-3 text-amber-500" />
-              Admin Roles
+              <FontAwesomeIcon icon={faTags} className="h-3 w-3 text-muted-foreground" />
+              Badges
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {adminRoleBadges.map((role) => (
-                <RoleBadge key={role.name} role={role} kind="admin" />
+              {(user.badges ?? []).map((badge) => (
+                <ServiceBadge key={`${badge.server_nickname}-${badge.badge}`} badge={badge} />
               ))}
             </div>
           </div>
         )}
+
 
       </CardContent>
       <CardFooter className="mt-auto justify-end border-t border-border/90 px-4 py-3 pt-3!">

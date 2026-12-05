@@ -61,5 +61,18 @@ export const resolveCssVarHex = (varName: string, fallback: string) => {
   document.body.appendChild(swatch);
   const computedColor = getComputedStyle(swatch).color;
   swatch.remove();
-  return rgbStringToHex(computedColor) ?? fallback;
+  return rgbStringToHex(computedColor) ?? paintedHex(computedColor) ?? fallback;
+};
+
+// Browsers report colours such as oklch() as written; painting one pixel
+// turns any CSS colour into its sRGB value.
+const paintedHex = (color: string) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return null;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
 };

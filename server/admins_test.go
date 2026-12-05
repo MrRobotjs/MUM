@@ -39,6 +39,8 @@ func adminByName(list adminListResponse, name string) *adminListItem {
 
 func TestAdminManagementCreatesAtomicallyUnderTheHierarchy(t *testing.T) {
 	a, s, owner, delegate, _ := roleReadFixture(t)
+	// Manage Admins lists holders of the Administrator permission.
+	activityExec(t, s, "INSERT INTO admin_role_permissions VALUES('low','admin')")
 	activityExec(t, s, "INSERT INTO admin_permissions(id,name) VALUES('perm-other','not_implemented')")
 	activityExec(t, s, "INSERT INTO admin_roles(id,name,position) VALUES('unimplemented','Unimplemented',5)")
 	activityExec(t, s, "INSERT INTO admin_role_permissions VALUES('unimplemented','perm-other')")
@@ -77,7 +79,11 @@ func TestAdminManagementCreatesAtomicallyUnderTheHierarchy(t *testing.T) {
 	if accounts() != before {
 		t.Fatal("refused creation left an account")
 	}
-	if w := create(delegate, map[string]any{"username": "junior", "password": invitationPassword, "role_ids": []string{"low"}, "snapshot_revision": snapshot}); w.Code != 201 {
+	// Only the owner gives out the Administrator permission.
+	if w := create(delegate, map[string]any{"username": "junior", "password": invitationPassword, "role_ids": []string{"low"}, "snapshot_revision": snapshot}); w.Code != 403 {
+		t.Fatal("delegate granted Administrator", w.Code, w.Body.String())
+	}
+	if w := create(owner, map[string]any{"username": "junior", "password": invitationPassword, "role_ids": []string{"low"}, "snapshot_revision": snapshot}); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	junior := adminByName(readAdmins(t, a, owner), "junior")
@@ -93,6 +99,7 @@ func TestAdminManagementCreatesAtomicallyUnderTheHierarchy(t *testing.T) {
 
 func TestAdminManagementRoleUpdatesAndRefusedActions(t *testing.T) {
 	a, s, owner, delegate, user := roleReadFixture(t)
+	activityExec(t, s, "INSERT INTO admin_role_permissions VALUES('low','admin')")
 	list := readAdmins(t, a, owner)
 	if w := apiRequest(a, "POST", "/api/admins", owner, map[string]any{"username": "managed", "password": invitationPassword, "role_ids": []string{"low"}, "snapshot_revision": list.Meta.Snapshot}, nil); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())

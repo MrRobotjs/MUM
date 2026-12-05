@@ -111,13 +111,10 @@ export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { val
         <Label htmlFor="service_sign_in_admins" className="font-normal cursor-pointer">Allow administrators to sign in with their media server login</Label>
       </div>
       <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-        <li><strong>Off (recommended):</strong> administrators sign in with their MUM password. A leaked or reused media server password cannot open the admin side of MUM, and administrators can still sign in while a media server is down. Administrators need to keep a MUM password.</li>
+        <li><strong>Off (recommended):</strong> administrators sign in with their MUM password. A leaked or reused media server password cannot open the admin side of MUM, and administrators can still sign in while a media server is down.</li>
         <li><strong>On:</strong> administrators can use their media server login too, which is simpler. Anyone who obtains that password, or controls that media server, can then sign in to MUM as that administrator.</li>
       </ul>
-      <p className="text-xs text-muted-foreground">The owner always signs in with the MUM password.</p>
-      {saved.serviceSignInAdmins && !value.admins && saved.passwordlessAdmins > 0 && (
-        <PasswordlessWarning count={saved.passwordlessAdmins} one="administrator has" many="administrators have" adminsOnly />
-      )}
+      <p className="text-xs text-muted-foreground">The owner always signs in with the MUM password. Administrator access needs a MUM password: someone holding an administrator role without one signs in as a regular user until they set one.</p>
     </div>
   </div>
 );

@@ -26,7 +26,7 @@ func userAvatarFixture(t *testing.T) (*App, *Store, string) {
 	}
 	// Use a delegated administrator so revocation tests exercise current grants.
 	activityExec(t, s, "INSERT INTO identities(uuid,kind) VALUES('avatar-admin','local')")
-	activityExec(t, s, "INSERT INTO user_accounts(uuid,kind,local_username,created_at,updated_at) VALUES('avatar-admin','local','avatar-admin','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+	activityExec(t, s, "INSERT INTO user_accounts(uuid,kind,local_username,password_hash,created_at,updated_at) VALUES('avatar-admin','local','avatar-admin','fixture-hash','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
 	activityExec(t, s, "INSERT INTO admin_roles(id,name,position) VALUES('avatar-admin','Avatar admin',1)")
 	activityExec(t, s, "INSERT INTO admin_role_permissions(role_id,permission_id) SELECT 'avatar-admin',id FROM admin_permissions WHERE name='administrator'")
 	activityExec(t, s, "INSERT INTO admin_privileges(user_uuid,role_id) VALUES('avatar-admin','avatar-admin')")

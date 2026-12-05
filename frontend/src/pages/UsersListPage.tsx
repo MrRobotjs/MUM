@@ -6,8 +6,9 @@ import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../l
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
 import { useServerOptions } from '../hooks/useServerOptions';
 import { serverColorStyle } from '../lib/serverColor';
-import { useAdminRoles } from '../hooks/useAdminRoles';
-import { useUserRoles } from '../hooks/useUserRoles';
+import { useRoles } from '../hooks/useRoles';
+import { useBadgeCatalog, serviceLabel } from '../hooks/useBadgeCatalog';
+import { badgeFilterValue } from '../lib/serviceBadges';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { useAuth } from '../contexts/AuthContext';
 import { useAlerts } from '../contexts/AlertContext';
@@ -24,7 +25,6 @@ import {
   SelectContent,
   SelectGroup,
   SelectLabel,
-  SelectSeparator,
   SelectItem,
   SelectTrigger,
   SelectValue,
@@ -68,6 +68,7 @@ import {
   faServer,
   faUsers,
   faUserTag,
+  faTags,
   faUserClock,
   faPenToSquare,
   faTrash,
@@ -119,6 +120,7 @@ export const UsersListPage = () => {
   const [search, setSearch] = useState('');
   const [userType, setUserType] = useState('all');
   const [role, setRole] = useState('');
+  const [badge, setBadge] = useState('');
   const [serverId, setServerId] = useState('all');
   const [filterType, setFilterType] = useState('none');
   const [sort, setSort] = useState('username_asc');
@@ -135,18 +137,19 @@ export const UsersListPage = () => {
       search,
       userType: userType === 'all' ? undefined : userType,
       role: role || undefined,
+      badge: badge || undefined,
       serverId,
       filterType: filterType === 'none' ? undefined : filterType,
       sort,
       pageSize
     }),
-    [page, search, userType, role, serverId, filterType, sort, pageSize]
+    [page, search, userType, role, badge, serverId, filterType, sort, pageSize]
   );
 
   const { users, loading, error: fetchError, pagination, mutate } = useUsersPaginated(filters);
   const { servers } = useServerOptions();
-  const { roles: adminRoles } = useAdminRoles();
-  const { roles: userRoles } = useUserRoles();
+  const { roles } = useRoles();
+  const { data: badgeCatalog } = useBadgeCatalog();
   const [columns, setColumns] = useState<UserColumns>({
     name: true,
     email: true,
@@ -175,7 +178,7 @@ export const UsersListPage = () => {
     setPage(1);
     setSelectedUserIds(new Set());
     setSelectionAnchorUserId(null);
-  }, [search, userType, role, serverId, filterType, sort]);
+  }, [search, userType, role, badge, serverId, filterType, sort]);
 
   // Selection handlers
   const toggleUserSelection = (userId: string, modifiers?: SelectionModifiers) => {
@@ -580,8 +583,6 @@ export const UsersListPage = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="none">All Users</SelectItem>
-            <SelectItem value="home_user">Home Users</SelectItem>
-            <SelectItem value="shares_back">Shares Back</SelectItem>
             <SelectItem value="has_discord">Discord Linked</SelectItem>
             <SelectItem value="no_discord">No Discord Linked</SelectItem>
           </SelectContent>
@@ -600,23 +601,37 @@ export const UsersListPage = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Roles</SelectItem>
-            <SelectGroup>
-              <SelectLabel>Admin Roles</SelectLabel>
-              {adminRoles.map((r) => (
-                <SelectItem key={`admin-${r.id}`} value={`admin:${r.id}`}>
-                  {r.name}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel>User Roles</SelectLabel>
-              {userRoles.map((r) => (
-                <SelectItem key={`user-${r.id}`} value={`user:${r.id}`}>
-                  {r.name}
-                </SelectItem>
-              ))}
-            </SelectGroup>
+            {roles.map((r) => (
+              <SelectItem key={r.id} value={r.id}>
+                {r.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </>
+    ),
+    badge: (
+      <>
+        <Label htmlFor="badge">
+          <FontAwesomeIcon icon={faTags} className="mr-2" />
+          Filter by Badge
+        </Label>
+        <Select value={badge || 'all'} onValueChange={(val) => setBadge(val === 'all' ? '' : val)}>
+          <SelectTrigger id="badge" className={triggerClass}>
+            <SelectValue placeholder="All badges" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Badges</SelectItem>
+            {(badgeCatalog?.services ?? []).map((service) => (
+              <SelectGroup key={service.serviceType}>
+                <SelectLabel>{serviceLabel(service.serviceType)}</SelectLabel>
+                {service.badges.map((b) => (
+                  <SelectItem key={badgeFilterValue(service.serviceType, b.badge)} value={badgeFilterValue(service.serviceType, b.badge)}>
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            ))}
           </SelectContent>
         </Select>
       </>
@@ -627,12 +642,13 @@ export const UsersListPage = () => {
     setSearch('');
     setUserType('all');
     setRole('');
+    setBadge('');
     setServerId('all');
     setFilterType('none');
     setSort('username_asc');
     setPageSize(50);
   };
-  const optionsChanged = userType !== 'all' || role !== '' || serverId !== 'all' || filterType !== 'none' || sort !== 'username_asc' || pageSize !== 50;
+  const optionsChanged = userType !== 'all' || role !== '' || badge !== '' || serverId !== 'all' || filterType !== 'none' || sort !== 'username_asc' || pageSize !== 50;
 
   const panelFields = optionFields();
   const cardFields = optionFields('w-full');
@@ -733,6 +749,7 @@ export const UsersListPage = () => {
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.userType}</div>
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.filterType}</div>
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.role}</div>
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.badge}</div>
 
                 {/* Action Buttons */}
                 <div className="flex gap-2 pt-4">
@@ -766,6 +783,7 @@ export const UsersListPage = () => {
               <div className="space-y-2">{cardFields.userType}</div>
               <div className="space-y-2">{cardFields.filterType}</div>
               <div className="space-y-2">{cardFields.role}</div>
+              <div className="space-y-2">{cardFields.badge}</div>
             </div>
             {optionsChanged && (
               <div className="flex justify-end">

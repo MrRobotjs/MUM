@@ -13,7 +13,8 @@ import (
 // of an administrator, and only the owner grants the Administrator permission.
 
 // lowerAdmin creates a local account holding the 'low' role (ranked below the
-// fixture administrator's 'high' role) and a server account linked to it.
+// fixture administrator's 'high' role, given the Administrator permission) and
+// a server account linked to it.
 func lowerAdmin(t *testing.T, s *Store, ownerToken string, server int64) (string, string) {
 	t.Helper()
 	owner, _ := s.Authenticate(t.Context(), ownerToken)
@@ -21,6 +22,8 @@ func lowerAdmin(t *testing.T, s *Store, ownerToken string, server int64) (string
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Only a role with the Administrator permission makes an administrator.
+	activityExec(t, s, "INSERT INTO admin_role_permissions(role_id,permission_id) VALUES('low','admin') ON CONFLICT DO NOTHING")
 	if err := s.AssignAdminRole(t.Context(), owner.UUID, user, "low"); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +74,7 @@ func TestAdministratorPurgesAndAdministratorsAreNeverListed(t *testing.T) {
 		}
 	}
 	activityExec(t, s, "INSERT INTO admin_roles(id,name,position) VALUES('full','Full',6),('minor','Minor',1)")
-	activityExec(t, s, "INSERT INTO admin_role_permissions VALUES('full','admin')")
+	activityExec(t, s, "INSERT INTO admin_role_permissions VALUES('full','admin'),('minor','admin')")
 	activityExec(t, s, "INSERT INTO admin_privileges SELECT uuid,'full' FROM user_accounts WHERE local_username='full-admin'")
 	activityExec(t, s, "INSERT INTO admin_privileges SELECT uuid,'minor' FROM user_accounts WHERE local_username='listed-admin'")
 	// An inactive Plex account of an administrator is never listed, even for the owner.

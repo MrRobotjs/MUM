@@ -99,7 +99,7 @@ func TestEligibleForPurgeListsInactivePlexAccounts(t *testing.T) {
 	sharer := account(plex, "sharer")
 	home := account(plex, "home")
 	for kind, id := range map[string]string{"shares_back": sharer, "home_user": home} {
-		activityExec(t, s, "INSERT INTO identity_user_roles(user_uuid,role_id) SELECT ?,role_id FROM relationship_roles WHERE kind=?", id, kind)
+		activityExec(t, s, "INSERT INTO service_account_badges(service_uuid,badge) VALUES(?,?)", id, kind)
 	}
 	mine := account(plex, "mine")
 	if err := s.LinkServiceAccounts(t.Context(), owner.UUID, owner.UUID, []string{mine}); err != nil {

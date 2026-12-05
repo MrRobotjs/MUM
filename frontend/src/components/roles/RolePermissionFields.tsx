@@ -1,12 +1,4 @@
-import {getAccessToken} from '../../store/authStore'
-import {changeAdminRole, valuesFromRole} from '../../lib/adminRoleChanges'
-import {useAuth} from '../../contexts/AuthContext'
-import { useState, useEffect, useRef } from 'react'
-import { AdminRole, AdminPermission } from '../../hooks/useAdminRoles'
-import { useAlerts } from '../../contexts'
-import { requestJson } from '../../util/apiClient'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { UnsavedChangesBar } from '@/components/common/UnsavedChangesBar'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -24,12 +16,7 @@ import {
   faUserShield,
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
-import { InfoButton } from '../common/InfoButton';
-interface AdminRolePermissionsTabProps {
-  role: AdminRole
-  permissions: AdminPermission[]
-  onUpdate: () => Promise<void>
-}
+import { InfoButton } from '../common/InfoButton'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -147,68 +134,19 @@ const PERMISSION_ICON_MAP: Record<string, IconDefinition> = {
   server: faServer,
 }
 
-export const AdminRolePermissionsTab = ({ role, permissions, onUpdate }: AdminRolePermissionsTabProps) => {
-  const { success, error: showError } = useAlerts()
-  const {user,isOwner} = useAuth()
-  const active = useRef(true)
-  useEffect(() => {active.current=true;return()=>{active.current=false}}, [])
-  const [baseRole,setBaseRole] = useState(role)
-  const [submitting, setSubmitting] = useState(false)
+interface RolePermissionFieldsProps {
+  /** Whether the role grants Administrator in this form. */
+  administrator: boolean
+  onAdministratorChange: (administrator: boolean) => void
+  /** Whether the server offers the Administrator permission. */
+  available: boolean
+  /** Only the owner gives Administrator; others may only turn it off. */
+  canGrant: boolean
+}
 
-  // Resolve only the current implemented permission, without name aliases.
-  const adminPermission = permissions.find(
-    (p) => p.implemented && p.name === 'administrator'
-  )
-
-  // Track whether Administrator is enabled for this role
-  const [isAdministrator, setIsAdministrator] = useState<boolean>(false)
-
-  // For UI only: keep legacy structure disabled/greyed
-  const [selectedPermissions, setSelectedPermissions] = useState<Set<string>>(new Set())
-
-  useEffect(() => {
-    setBaseRole(role)
-    const rolePermissionNames = new Set((role.permissions || []).map((p) => (p.name || '').toLowerCase()))
-    setSelectedPermissions(rolePermissionNames)
-    setIsAdministrator(rolePermissionNames.has('administrator'))
-  }, [role])
-
-  // Legacy toggles are disabled; keep handler as no-op
-  const togglePermission = (_permissionName: string) => {}
-
-  const toggleCategory = (_category: string, _checked: boolean) => {}
-
-  const isCategoryChecked = (_category: string) => false
-
-  // Saved: whether the role holds Administrator now; the save bar shows while the switch differs.
-  const savedAdministrator = (role.permissions || []).some((p) => (p.name || '').toLowerCase() === 'administrator')
-  const dirty = role.mutations_available && isAdministrator !== savedAdministrator
-
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!role.mutations_available) return
-    const token = getAccessToken()
-    setSubmitting(true)
-
-    try {
-      // Only send the Administrator permission ID when enabled
-      const permissionIds = isAdministrator && adminPermission ? [adminPermission.id] : []
-
-      if (!user) throw new Error('Sign in as the owner before saving.')
-      await changeAdminRole({actor_uuid:user.uuid,snapshot_revision:baseRole.snapshot_revision,mutations_available:baseRole.mutations_available}, 'update', baseRole, {...valuesFromRole(baseRole),permission_ids:permissionIds})
-      if (!active.current || token !== getAccessToken()) return
-      success('Permissions saved successfully')
-      await onUpdate()
-    } catch (err) {
-      if (!active.current || token !== getAccessToken()) return
-      showError(`Failed to save permissions: ${(err as Error).message}`)
-    } finally {
-      if (active.current) setSubmitting(false)
-    }
-  }
-
-  return (
-    <form id="admin-role-permissions-form" onSubmit={handleSubmit} className="space-y-6">
+// What a role can do, shared by the Create Role page and the Permissions tab.
+export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant }: RolePermissionFieldsProps) => (
+    <div className="space-y-6">
       {/* Permissions Overview Section */}
       <div className="rounded-lg border border-border bg-surface p-6">
         <div className="flex items-center gap-3">
@@ -238,15 +176,17 @@ export const AdminRolePermissionsTab = ({ role, permissions, onUpdate }: AdminRo
           <div className="flex-1">
             <h3 className="text-lg font-semibold">Administrator</h3>
             <p className="text-sm text-muted-foreground">Full administrative access to all features</p>
+            {/* Permissions that manage MUM work only once the person has a MUM password. */}
+            <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and their admin access starts when they set one.</p>
           </div>
           {/* Only the owner gives this permission; others may only turn it off. */}
           <Switch
-            checked={isAdministrator}
-            onCheckedChange={(checked) => setIsAdministrator(checked === true)}
-            disabled={!adminPermission || (!isOwner && !isAdministrator)}
+            checked={administrator}
+            onCheckedChange={(checked) => onAdministratorChange(checked === true)}
+            disabled={!available || (!canGrant && !administrator)}
           />
         </div>
-        {!adminPermission && (
+        {!available && (
           <p className="text-xs text-muted-foreground">No Administrator permission available. Contact your server admin.</p>
         )}
         <Alert variant="warning" className="mt-3">
@@ -261,7 +201,6 @@ export const AdminRolePermissionsTab = ({ role, permissions, onUpdate }: AdminRo
       {/* Permission Categories */}
       <div className="space-y-4">
         {Object.entries(PERMISSIONS_STRUCTURE).map(([category, data]) => {
-          const categoryChecked = isCategoryChecked(category)
           const categoryIcon = PERMISSION_ICON_MAP[data.icon] ?? faCircleInfo
 
           return (
@@ -270,7 +209,7 @@ export const AdminRolePermissionsTab = ({ role, permissions, onUpdate }: AdminRo
               <div className="mb-4 flex items-center gap-3">
                 <Label className="flex cursor-pointer items-center gap-3">
                   <Checkbox
-                    checked={categoryChecked}
+                    checked={false}
                     onCheckedChange={() => {}}
                     disabled
                   />
@@ -317,7 +256,5 @@ export const AdminRolePermissionsTab = ({ role, permissions, onUpdate }: AdminRo
         })}
       </div>
 
-      <UnsavedChangesBar dirty={dirty} saving={submitting} onReset={() => setIsAdministrator(savedAdministrator)} formId="admin-role-permissions-form" saveLabel="Save permissions" />
-    </form>
-  )
-}
+    </div>
+)

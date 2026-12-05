@@ -78,27 +78,14 @@ func TestFreshBaselinePreservesSchemaAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	var roles, providers int
-	if err := s.reader.QueryRow(`SELECT count(*) FROM user_roles WHERE is_auto_managed=1`).Scan(&roles); err != nil || roles != 4 {
-		t.Fatalf("automatic roles=%d: %v", roles, err)
+	if err := s.reader.QueryRow(`SELECT count(*) FROM service_badges`).Scan(&roles); err != nil || roles != 10 {
+		t.Fatalf("badges=%d: %v", roles, err)
 	}
 	if err := s.reader.QueryRow(`SELECT count(*) FROM provider_settings`).Scan(&providers); err != nil || providers != 8 {
 		t.Fatalf("providers=%d: %v", providers, err)
 	}
 	if err := s.verifyCurrentSchema(t.Context()); err != nil {
 		t.Fatal(err)
-	}
-	var firstID string
-	if err := s.reader.QueryRow(`SELECT id FROM user_roles WHERE name='Downloads'`).Scan(&firstID); err != nil {
-		t.Fatal(err)
-	}
-	other, err := OpenStore(t.Context(), filepath.Join(t.TempDir(), "other.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer other.Close()
-	var secondID string
-	if err := other.reader.QueryRow(`SELECT id FROM user_roles WHERE name='Downloads'`).Scan(&secondID); err != nil || firstID == secondID {
-		t.Fatalf("role IDs must be independent: %v", err)
 	}
 }
 

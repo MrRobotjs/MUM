@@ -212,7 +212,7 @@ func TestProviderDownloadPolicyKnownUnknownAndMalformed(t *testing.T) {
 	}
 }
 
-func TestProviderDownloadLabelsLifecycleAndRetainedUnknown(t *testing.T) {
+func TestProviderDownloadBadgeLifecycleAndRetainedUnknown(t *testing.T) {
 	for _, provider := range []string{"jellyfin", "emby", "kavita", "audiobookshelf", "komga"} {
 		t.Run(provider, func(t *testing.T) {
 			f := newDownloadPolicyFixture(t, provider)
@@ -221,19 +221,15 @@ func TestProviderDownloadLabelsLifecycleAndRetainedUnknown(t *testing.T) {
 			token, _ := bootstrapOwner(t, a)
 			id := createManagedServer(t, a, token, provider, f.server.URL)
 			syncRomMLabel(t, a, token, id, 200)
-			service, role, allowed, source := rommLabelSource(t, s, id)
-			if !allowed {
+			service, badge := downloadBadge(t, s, id)
+			if !badge {
 				t.Fatal("missing allow")
 			}
 			var settings string
 			if err := s.reader.QueryRow("SELECT service_settings FROM service_accounts WHERE uuid=?", service).Scan(&settings); err != nil || strings.Contains(settings, "content_restrictions_present") {
 				t.Fatal("unobserved content restrictions became a known false", settings, err)
 			}
-			var observedProvider string
-			if err := s.reader.QueryRow("SELECT provider_type FROM download_observations WHERE service_uuid=?", service).Scan(&observedProvider); err != nil || observedProvider != provider {
-				t.Fatal(observedProvider, err)
-			}
-			if _, err := s.writer.Exec("INSERT INTO user_roles(id,name) VALUES('manual','Friend'); INSERT INTO identity_user_roles(user_uuid,role_id) SELECT uuid,'manual' FROM service_accounts WHERE server_id=?", id); err != nil {
+			if _, err := s.writer.Exec("INSERT INTO admin_roles(id,name) VALUES('manual','Friend'); INSERT INTO service_account_roles(service_uuid,role_id) SELECT uuid,'manual' FROM service_accounts WHERE server_id=?", id); err != nil {
 				t.Fatal(err)
 			}
 			for _, mode := range []int32{2, 3} {
@@ -242,9 +238,8 @@ func TestProviderDownloadLabelsLifecycleAndRetainedUnknown(t *testing.T) {
 				}
 				f.mode.Store(mode)
 				syncRomMLabel(t, a, token, id, 200)
-				_, _, kept, revision := rommLabelSource(t, s, id)
-				if !kept || revision != source {
-					t.Fatal("unknown overwrote observation")
+				if _, kept := downloadBadge(t, s, id); !kept {
+					t.Fatal("unknown permission removed the badge")
 				}
 			}
 			failedModes := []int32{4, 5, 8, 9}
@@ -261,25 +256,22 @@ func TestProviderDownloadLabelsLifecycleAndRetainedUnknown(t *testing.T) {
 			}
 			f.mode.Store(6)
 			syncRomMLabel(t, a, token, id, 200)
-			_, _, kept, revision := rommLabelSource(t, s, id)
-			if !kept || revision != source {
-				t.Fatal("absent user erased source")
+			if _, kept := downloadBadge(t, s, id); !kept {
+				t.Fatal("absent user lost the badge")
 			}
 			f.mode.Store(7)
 			syncRomMLabel(t, a, token, id, 200)
-			_, _, kept, _ = rommLabelSource(t, s, id)
-			if !kept {
+			if _, kept := downloadBadge(t, s, id); !kept {
 				t.Fatal("inactive flag inferred denial")
 			}
 			f.mode.Store(1)
 			syncRomMLabel(t, a, token, id, 200)
-			_, _, kept, _ = rommLabelSource(t, s, id)
-			if kept {
+			if _, kept := downloadBadge(t, s, id); kept {
 				t.Fatal("denial ignored")
 			}
-			var member, manual bool
-			if err := s.reader.QueryRow("SELECT EXISTS(SELECT 1 FROM identity_user_roles WHERE user_uuid=? AND role_id=?),EXISTS(SELECT 1 FROM identity_user_roles WHERE user_uuid=? AND role_id='manual')", service, role, service).Scan(&member, &manual); err != nil || member || !manual {
-				t.Fatal(member, manual, err)
+			var manual bool
+			if err := s.reader.QueryRow("SELECT EXISTS(SELECT 1 FROM service_account_roles WHERE service_uuid=? AND role_id='manual')", service).Scan(&manual); err != nil || !manual {
+				t.Fatal(manual, err)
 			}
 			f.mode.Store(0)
 			syncRomMLabel(t, a, token, id, 200)
@@ -288,38 +280,6 @@ func TestProviderDownloadLabelsLifecycleAndRetainedUnknown(t *testing.T) {
 				t.Fatal("provider writes")
 			}
 		})
-	}
-}
-
-func TestProviderDownloadLabelsShareRegistryWithoutSharingIdentity(t *testing.T) {
-	a, s, token, romm, f := rommLabelFixture(t)
-	syncRomMLabel(t, a, token, romm, 200)
-	_, role, _, _ := rommLabelSource(t, s, romm)
-	for _, provider := range []string{"jellyfin", "emby", "kavita", "audiobookshelf", "komga"} {
-		fixture := newDownloadPolicyFixture(t, provider)
-		a.ProviderHTTP = fixture.server.Client()
-		id := createManagedServer(t, a, token, provider, fixture.server.URL)
-		syncRomMLabel(t, a, token, id, 200)
-		_, same, allow, _ := rommLabelSource(t, s, id)
-		if same != role || !allow {
-			t.Fatal("registry not shared")
-		}
-		fixture.mode.Store(1)
-		syncRomMLabel(t, a, token, id, 200)
-	}
-	a.ProviderHTTP = f.server.Client()
-	syncRomMLabel(t, a, token, romm, 200)
-	var count int
-	if err := s.reader.QueryRow("SELECT count(*) FROM identity_user_roles WHERE role_id=?", role).Scan(&count); err != nil || count != 1 {
-		t.Fatal(count, err)
-	}
-	if _, err := s.writer.Exec("UPDATE download_observations SET provider_type='emby' WHERE server_id=?", romm); err != nil {
-		t.Fatal(err)
-	}
-	before := rommLabelState(t, s, romm)
-	syncRomMLabel(t, a, token, romm, 409)
-	if rommLabelState(t, s, romm) != before {
-		t.Fatal("provider provenance drift committed")
 	}
 }
 

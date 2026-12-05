@@ -27,10 +27,11 @@ import ServersPage from '../pages/ServersPage';
 import LibraryDetailPage from '../pages/LibraryDetailPage';
 import ServerDetailPage from '../pages/ServerDetailPage';
 import MediaDetailPage, { EpisodeDetailPage } from '../pages/MediaDetailPage';
-import AdminSettingsAdminRolesPage from '../pages/AdminSettingsAdminRolesPage';
-import AdminSettingsAdminRolesEditPage from '../pages/AdminSettingsAdminRolesEditPage';
-import AdminSettingsUserRolesPage from '../pages/AdminSettingsUserRolesPage';
-import AdminSettingsUserRolesEditPage from '../pages/AdminSettingsUserRolesEditPage';
+import RolesPage from '../pages/RolesPage';
+import RoleEditPage from '../pages/RoleEditPage';
+import RoleCreatePage from '../pages/RoleCreatePage';
+import AdminSettingsBadgesPage from '../pages/AdminSettingsBadgesPage';
+import AdminSettingsBadgeEditPage from '../pages/AdminSettingsBadgeEditPage';
 import AdminSettingsGeneralPage from '../pages/AdminSettingsGeneralPage';
 import AdminSettingsUserGeneralPage from '../pages/AdminSettingsUserGeneralPage';
 import AdminSettingsAdminManagementPage from '../pages/AdminSettingsAdminManagementPage';
@@ -206,10 +207,11 @@ const adminSettingsInfo = createRoute({
   // task: a scheduled task to open, from the top bar's Activity menu.
   validateSearch: (search): { task?: string } => ({ task: typeof search.task === 'string' && /^provider-sync-\d+-(users|libraries)$/.test(search.task) ? search.task : undefined }),
 })
-const adminAdminRoles = createRoute({ getParentRoute: () => adminRoute, path: 'settings/admin-roles', component: AdminSettingsAdminRolesPage })
-const adminAdminRoleEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/admin-roles/$roleId/edit', component: AdminSettingsAdminRolesEditPage })
-const adminUserRoles = createRoute({ getParentRoute: () => adminRoute, path: 'settings/user-roles', component: AdminSettingsUserRolesPage })
-const adminUserRoleEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/user-roles/$roleId/edit', component: AdminSettingsUserRolesEditPage })
+const adminRoles = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles', component: RolesPage })
+const adminRoleCreate = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/new', component: RoleCreatePage })
+const adminRoleEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/$roleId/edit', component: RoleEditPage })
+const adminBadges = createRoute({ getParentRoute: () => adminRoute, path: 'settings/badges', component: AdminSettingsBadgesPage })
+const adminBadgeEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/badges/$serviceType/$badge', component: AdminSettingsBadgeEditPage })
 const adminMediaServers = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers', component: AdminSettingsMediaServersPage })
 const adminMediaService = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId', component: AdminSettingsMediaServicePage })
 const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/add', component: AdminSettingsMediaServerAddPage })
@@ -293,10 +295,11 @@ const routeTree = rootRoute.addChildren([
     adminSettings,
     adminSettingsGeneral,
     adminSettingsInfo,
-    adminAdminRoles,
-    adminAdminRoleEdit,
-    adminUserRoles,
-    adminUserRoleEdit,
+    adminRoles,
+    adminRoleCreate,
+    adminRoleEdit,
+    adminBadges,
+    adminBadgeEdit,
     adminMediaServers,
     adminMediaService,
     adminServerAdd,

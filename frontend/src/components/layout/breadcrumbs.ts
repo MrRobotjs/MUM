@@ -13,7 +13,7 @@ export const generateBreadcrumbs = (pathname: string) => {
     // Capitalize and format the segment
     // The admin servers page is the sidebar's "Media Servers" page.
     const label = segment === 'servers' && index === 0 && isAdminPath(pathname) ? 'Media Servers' : segment
-      .split('-')
+      .split(/[-_]/)
       .map(word => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
 

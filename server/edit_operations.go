@@ -120,8 +120,8 @@ func editServiceTarget(ctx context.Context, tx *sql.Tx, id string) (editTarget, 
 // acting account, or to an administrator unless the actor is the owner, who
 // stands above administrators. Arguments: the
 // service account, then the actor twice.
-const protectedServiceSQL = `SELECT EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=? AND (u.kind='owner' OR u.uuid=?
- OR (EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=u.uuid) AND NOT EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner'))))`
+var protectedServiceSQL = `SELECT EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=? AND (u.kind='owner' OR u.uuid=?
+ OR (`+holdsAdministratorSQL("u.uuid")+` AND NOT EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner'))))`
 
 func editSourceBusy(ctx context.Context, tx *sql.Tx, server int64, except string) (bool, error) {
 	var busy bool

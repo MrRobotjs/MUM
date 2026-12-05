@@ -13,7 +13,9 @@ import { Skeleton } from '../ui/skeleton';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
 import { UserDebugModal } from './UserDebugModal';
-import { Badge, RoleBadge } from '../common/Badge';
+import { Badge, RoleBadge, ServiceBadge } from '../common/Badge';
+import type { AccountBadge } from '@/lib/serviceBadges';
+import type { AccountRole } from '@/lib/accountRoles';
 import { UserAvatar } from './UserAvatar';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -40,20 +42,10 @@ export type UserRow = {
   is_active: boolean;
   /** Set when MUM disabled this server account's access. */
   access_state?: AccessState | null;
-  admin_roles: string[];
-  admin_roles_detail?: Array<{
-    name: string;
-    color?: string | null;
-    icon?: string | null;
-    badge_style?: string | null;
-    description?: string | null;
-  }>;
-  user_roles: Array<{
-    name: string;
-    color?: string | null;
-    icon?: string | null;
-    badge_style?: string | null;
-  }>;
+  /** Their roles, highest first. */
+  roles: AccountRole[];
+  /** Badges their servers report. */
+  badges?: AccountBadge[];
   linked_service_count: number;
   server_id?: number | null;
   server_nickname?: string;
@@ -156,12 +148,6 @@ export const UsersTable = ({
   const navigate = useNavigate();
   const [debugUserUuid, setDebugUserUuid] = useState<string | null>(null);
   const [expandedLibraryUsers, setExpandedLibraryUsers] = useState<Set<string>>(new Set());
-  const getAdminRoleBadges = (user: UserRow) => {
-    if (user.admin_roles_detail && user.admin_roles_detail.length > 0) {
-      return user.admin_roles_detail;
-    }
-    return user.admin_roles.map((role): { name: string; color?: string | null; icon?: string | null; badge_style?: string | null; description?: string | null } => ({ name: role }));
-  };
 
   const toggleLibraryExpansion = (userId: string) => {
     setExpandedLibraryUsers((prev) => {
@@ -306,11 +292,11 @@ export const UsersTable = ({
         <Skeleton className="h-6 w-16" />
       </div>,
       cell: (user) => <div className="flex flex-wrap gap-1">
-        {getAdminRoleBadges(user).map((role) => (
-          <RoleBadge key={role.name} role={role} kind="admin" />
+        {user.roles.map((role) => (
+          <RoleBadge key={role.id} role={role} kind={role.administrator ? 'admin' : 'user'} />
         ))}
-        {user.user_roles.map((role) => (
-          <RoleBadge key={`user-role-${role.name}`} role={role} kind="user" />
+        {(user.badges ?? []).map((badge) => (
+          <ServiceBadge key={`badge-${badge.server_nickname}-${badge.badge}`} badge={badge} />
         ))}
       </div> },
     { id: 'libraries', header: 'Libraries', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-32" />, cell: (user) => renderLibraries(user) },

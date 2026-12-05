@@ -1,9 +1,11 @@
 import {getAccessToken} from '../../store/authStore'
 import {changeAdminRoleMembership,membershipTargets,fetchAdminRoleCandidates,type CandidateSnapshot} from '../../lib/adminRoleMemberships'
 import { useState, useEffect, useRef } from 'react'
-import { AdminRole, useAdminRoleMembers, useAdminRoleCandidates } from '../../hooks/useAdminRoles'
+import { AdminRole, useRoleMembers, useRoleCandidates } from '../../hooks/useRoles'
+import type { AdminRoleMember } from '../../lib/adminRoleReads'
+import { serviceLabel } from '../../hooks/useBadgeCatalog'
 import { useAlerts } from '../../contexts'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -23,12 +25,12 @@ import {
   faUsersSlash
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton';
-interface AdminRoleMembersTabProps {
+interface RoleMembersTabProps {
   role: AdminRole
   onUpdate: () => Promise<void>
 }
 
-export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps) => {
+export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
   const { success, error: showError } = useAlerts()
   const [searchQuery, setSearchQuery] = useState('')
   const [addModalOpen, setAddModalOpen] = useState(false)
@@ -36,8 +38,8 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
   const [submitting, setSubmitting] = useState(false)
   const isAutoManaged = role.is_auto_managed
 
-  const {actor,snapshot: memberSnapshot,members, loading: membersLoading, error: membersError, refresh: refreshMembers} = useAdminRoleMembers(role.id)
-  const candidateRead=useAdminRoleCandidates(role.id,addModalOpen && role.member_assignment_available)
+  const {actor,snapshot: memberSnapshot,members, loading: membersLoading, error: membersError, refresh: refreshMembers} = useRoleMembers(role.id)
+  const candidateRead=useRoleCandidates(role.id,addModalOpen && role.member_assignment_available)
   const [selectionSnapshot,setSelectionSnapshot]=useState<CandidateSnapshot|null>(null)
   const active=useRef(true),pending=useRef(false),currentActor=useRef(actor),currentRole=useRef(role)
   currentActor.current=actor;currentRole.current=role
@@ -49,6 +51,12 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
   const candidateStale=Boolean(selectionSnapshot && (selectionSnapshot.actor_uuid!==actor || selectionSnapshot.role_id!==role.id || selectionSnapshot.snapshot_revision!==role.snapshot_revision || candidateRead.snapshot && candidateRead.snapshot.snapshot_revision>selectionSnapshot.snapshot_revision))
   const candidateUnavailable=Boolean(candidateRead.error)||candidateStale||!selectionSnapshot
   const isOwner = (userType: string) => userType === 'owner'
+  const administrator = role.permissions.some((permission) => permission.name === 'administrator')
+  // Where a person is and what holding this role means for them now.
+  const personNote = (person: AdminRoleMember) =>
+    person.user_type === 'service' ? `${serviceLabel(person.service_type ?? '')} · ${person.server_nickname ?? ''} · moves to their MUM account when they get one`
+      : administrator && !person.has_password ? 'Admin access starts when they set a password'
+      : null
   const refreshCandidates=async()=>{
     if(pending.current || !role.member_assignment_available)return
     const owner=actor,token=getAccessToken();pending.current=true;setSubmitting(true);setSelectedUsers([])
@@ -109,7 +117,7 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
                   <InfoButton title="Auto-managed membership"><p>Assignments for this role are managed by the system, so members can’t be added or removed here.</p></InfoButton></span>}
               </div>
               <p className="text-sm text-muted-foreground">
-                Review explicit role assignments. Manage eligible local accounts within your current role hierarchy.
+                Give this role to anyone: MUM accounts, or server accounts that don't have one yet. You can only manage people ranked below you.
               </p>
               <p className="mt-1 text-sm">
                 {membersError ? 'Membership unavailable' : membersLoading ? 'Loading membership…' : `${members.length} explicit assignment${members.length !== 1 ? 's' : ''} to this role`}
@@ -135,7 +143,7 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
             </div>
             <div>
               <CardTitle className="mb-1 text-xl font-semibold">Member List</CardTitle>
-              <CardDescription>Search and review assigned admins.</CardDescription>
+              <CardDescription>Search the people who hold this role.</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -195,10 +203,11 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
                       <div>
                         <div className="font-semibold">{member.username || member.uuid}</div>
                         {memberIsOwner && <Badge className="mt-1">Owner</Badge>}
-                        {!memberIsOwner && <Badge variant="secondary" className="mt-1">Assigned</Badge>}
+                        {!memberIsOwner && <Badge variant="secondary" className="mt-1">{member.user_type === 'service' ? 'Server account' : 'Assigned'}</Badge>}
+                        {personNote(member) && <p className="mt-1 text-xs text-muted-foreground">{personNote(member)}</p>}
                       </div>
                     </div>
-                    {!memberIsOwner && !isAutoManaged && (
+                    {!isAutoManaged && (
                       <div className="flex items-center gap-2">
                         <Button
                           size="sm"
@@ -212,9 +221,6 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
                         </Button>
                       </div>
                     )}
-                    {memberIsOwner && (
-                      <span className="text-xs text-muted-foreground">Cannot remove owner</span>
-                    )}
                   </div>
                 )
               })}
@@ -227,7 +233,7 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
       <ResponsiveDialog size="md"
         open={addModalOpen}
         onOpenChange={open=>{if(!submitting)setAddModalOpen(open)}}
-        title="Add Users to Role"
+        title="Add People to Role"
         footer={[
           <Button
             key="cancel"
@@ -239,7 +245,7 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
           </Button>,
           <Button key="refresh" variant="outline" onClick={()=>void refreshCandidates()} disabled={submitting}>Refresh Candidates</Button>,
           <Button key="add" onClick={handleAddMembers} disabled={submitting || candidateUnavailable || !selectedUsers.length}>
-            {submitting ? 'Adding...' : `Add ${selectedUsers.length} User(s)`}
+            {submitting ? 'Adding...' : `Add ${selectedUsers.length} ${selectedUsers.length === 1 ? 'person' : 'people'}`}
           </Button>,
         ]}
       >
@@ -248,13 +254,13 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
             <Alert variant="info">
               <FontAwesomeIcon icon={faCircleInfo} />
               <AlertDescription>
-                No eligible unassigned local accounts were found. New grants require an active account with local credentials and unexpired access.
+                Everyone who can get this role already has it, or ranks too high for you to change.
               </AlertDescription>
             </Alert>
           ) : (
             <>
               <p className="text-sm text-muted-foreground">
-                Select up to 100 local accounts to receive this role's permissions. Other role assignments remain unchanged.
+                Select up to 100 people. Server accounts keep the role until they get a MUM account, then it moves to that account. Other roles don't change.
               </p>
 
               <div className="max-h-96 space-y-2 overflow-y-auto">
@@ -278,14 +284,15 @@ export const AdminRoleMembersTab = ({ role, onUpdate }: AdminRoleMembersTabProps
                         <Avatar className="size-10">
                           <AvatarImage src="" alt={user.display_name} />
                           <AvatarFallback>
-                            {user.display_name.charAt(0).toUpperCase()}
+                            {(user.display_name || '?').charAt(0).toUpperCase()}
                           </AvatarFallback>
                         </Avatar>
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
-                            <div className="font-medium">{user.display_name}</div>
-                            <Badge variant="outline" className="text-xs">Eligible account</Badge>
+                            <div className="font-medium">{user.display_name || 'Unnamed account'}</div>
+                            <Badge variant="outline" className="text-xs">{user.user_type === 'service' ? 'Server account' : user.user_type === 'owner' ? 'Owner' : 'MUM account'}</Badge>
                           </div>
+                          {personNote(user) && <p className="text-xs text-muted-foreground">{personNote(user)}</p>}
 
                         </div>
                       </Label>

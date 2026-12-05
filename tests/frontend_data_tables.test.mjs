@@ -31,7 +31,7 @@ const rows = html => [...html.matchAll(/<tr[^>]*>.*?<\/tr>/g)].slice(1).map(r =>
 
 const allColumns = {name: true, email: true, serviceJoinDate: false, lastKnownIp: false, totalPlays: true, totalDuration: false, type: false, roles: false, libraries: false,
   lastStreamed: false, mumAddedDate: false, lastPlayed: false, lastPlatform: false, lastPlayer: false, linked: false, lastLogin: false, actions: true};
-const user = (uuid, name, extra = {}) => ({uuid, username: name, display_name: name, email: `${name}@example.test`, user_type: 'service', is_active: true, admin_roles: [], user_roles: [],
+const user = (uuid, name, extra = {}) => ({uuid, username: name, display_name: name, email: `${name}@example.test`, user_type: 'service', is_active: true, roles: [],
   linked_service_count: 0, total_plays: 7, ...extra});
 
 test('shared data tables', async t => {

@@ -61,6 +61,8 @@ type Admin = {
   last_login_at?: string | null
   admin_roles: AdminRole[]
   profile_revision?: number
+  /** Administrator access starts once they have a MUM password. */
+  has_password?: boolean
 }
 
 type AdminRoleOption = {
@@ -338,8 +340,9 @@ const AdminSettingsAdminManagementPage = () => {
               </AvatarFallback>
             </Avatar>
             <div>
-              <div className="font-medium">{admin.username}</div>
+              <div className="font-medium">{admin.username || admin.display_name}</div>
               {admin.email && <div className="text-sm text-muted-foreground">{admin.email}</div>}
+              {!isOwner(admin) && admin.has_password === false && <div className="text-xs text-muted-foreground">Admin access starts when they set a password</div>}
             </div>
           </div>
     </> }),
@@ -376,7 +379,7 @@ const AdminSettingsAdminManagementPage = () => {
               ))}
             </div>
           ) : (
-            <span className="text-xs italic text-muted-foreground">No admin roles assigned</span>
+            <span className="text-xs italic text-muted-foreground">No roles assigned</span>
           )}
     </> }),
     adminColumnHelper.display({ id: 'actions', header: 'Actions', meta: { headClassName: 'text-right', cellClassName: 'text-right' }, cell: ({ row: { original: admin } }) => <>

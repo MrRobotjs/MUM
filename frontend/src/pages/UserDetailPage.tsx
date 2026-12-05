@@ -36,10 +36,9 @@ import {ServiceExpiryCard} from '../components/users/ServiceExpiryCard';
 import {ServiceRemoteAccessCard} from '../components/users/ServiceRemoteAccessCard';
 import {ProfileRemoteAccessCard} from '../components/users/ProfileRemoteAccessCard';
 import {HumanExpiryCard} from '../components/users/HumanExpiryCard';
-import {HumanUserRolesCard} from '../components/users/HumanUserRolesCard';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
-import { Badge, RoleBadge } from '@/components/common/Badge';
+import { Badge, RoleBadge, ServiceBadge } from '@/components/common/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
 import type { UnifiedSession } from '@/types/realtime';
@@ -156,10 +155,6 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
   const serverNames=useMemo(()=>new Map(servers.map(s=>[String(s.id),s.server_nickname||s.server_name||''])),[servers]);
   const playing=useMemo(()=>nowPlaying(current.page,target,serverNames),[current.page,target,serverNames]);
   const isServiceUser = user.user_type.toLowerCase() === 'service';
-  const roleBadges = user.user_roles_detail;
-  const adminRoleBadges = user.admin_roles_detail && user.admin_roles_detail.length > 0
-    ? user.admin_roles_detail
-    : user.roles.admin_roles.map((role): { name: string; color?: string | null; icon?: string | null; badge_style?: string | null; description?: string | null } => ({ name: role }));
   const playbackInfo=getPlaybackInfo(playing?.state);
   const ids=([['User ID',user.external_user_id],['Alternate user ID',user.external_user_alt_id]] as [string,string|null|undefined][]).filter((id):id is [string,string]=>!!id[1]);
   const count=(value:string)=>BigInt(value).toLocaleString();
@@ -322,25 +317,28 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
         </Card>
 
         <Card>
-          <CardHeading icon={faShieldHalved} title="Roles" description="The admin and user roles they hold." />
+          <CardHeading icon={faShieldHalved} title="Roles" description="The roles they hold and the badges their servers report." />
           <CardContent className="space-y-4">
             <div>
-              <div className="text-xs uppercase text-muted-foreground/60">Admin roles</div>
-              {adminRoleBadges.length === 0 ? (
+              <div className="text-xs uppercase text-muted-foreground/60">Roles</div>
+              {user.roles.length === 0 ? (
                 <p className="mt-1 text-sm text-muted-foreground">None</p>
               ) : (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {adminRoleBadges.map((role) => <RoleBadge key={role.name} role={role} kind="admin" />)}
+                  {user.roles.map((role) => <RoleBadge key={role.id} role={role} kind={role.administrator ? 'admin' : 'user'} />)}
                 </div>
+              )}
+              {user.admin_access_waiting && (
+                <p className="mt-2 text-xs text-muted-foreground">Admin access starts when they set a password.</p>
               )}
             </div>
             <div>
-              <div className="text-xs uppercase text-muted-foreground/60">User roles</div>
-              {roleBadges.length === 0 ? (
+              <div className="text-xs uppercase text-muted-foreground/60">Badges</div>
+              {user.badges.length === 0 ? (
                 <p className="mt-1 text-sm text-muted-foreground">None</p>
               ) : (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {roleBadges.map((role) => <RoleBadge key={role.name} role={role} kind="user" />)}
+                  {user.badges.map((badge) => <ServiceBadge key={`${badge.server_nickname}-${badge.badge}`} badge={badge} />)}
                 </div>
               )}
             </div>
@@ -482,7 +480,6 @@ const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise
     {user.user_type!=='service'&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<HumanCredentialsCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<AdminPlexConnectionCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type!=='service'&&<HumanUserRolesCard target={user.uuid} refreshUser={refreshUser}/>}
   </div>
   </div>
 );

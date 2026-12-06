@@ -107,8 +107,15 @@ interface LibraryServerSelection {
   error?: string | null;
 }
 
-export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
+export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
   const [action, setAction] = useState<string>(initialAction);
+  // Every account the selection stands for (a ticked person is their MUM
+  // account and each server account). Any can be left out before changes are
+  // made; every action and delete use only the accounts still ticked.
+  const chosenKey = [...chosenUserIds].sort().join(',');
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  useEffect(() => { setExcluded(new Set()); }, [chosenKey]);
+  const selectedUserIds = useMemo(() => new Set([...chosenUserIds].filter(id => !excluded.has(id))), [chosenUserIds, excluded]);
   const desktop = useMediaQuery('(min-width: 1024px)');
   const { user } = useAuth();
   const actor = user?.uuid ?? '';
@@ -1606,6 +1613,28 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const selectedAction = actions.find(item => item.value === action);
   const deleting = action === 'manage_server_access' && serverAccess === 'delete';
 
+  const accountsList = chosenUserIds.size > 1 ? (
+    <div className="space-y-2 rounded-lg border border-border bg-surface p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Label className="text-sm font-medium">Accounts</Label>
+        <span className="text-xs text-muted-foreground">{selectedUserIds.size} of {chosenUserIds.size} ticked</span>
+      </div>
+      <p className="text-xs text-muted-foreground">Untick any account to leave it out before choosing changes. Disabling and enabling apply to server accounts only.</p>
+      <div className="max-h-40 space-y-1 overflow-y-auto">
+        {[...chosenUserIds].map(uuid => (
+          <label key={uuid} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted/40">
+            <Checkbox
+              checked={!excluded.has(uuid)}
+              disabled={submitting || dirty.length > 0 || Boolean(review) || Boolean(results)}
+              onCheckedChange={checked => setExcluded(prev => { const next = new Set(prev); if (checked === true) next.delete(uuid); else next.add(uuid); return next; })}
+            />
+            <span className="truncate">{userNames[uuid] || uuid}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  ) : null;
+
   const actionPanel = selectedAction ? (
     <div className="space-y-4">
       <div>
@@ -1651,7 +1680,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           );
         })}
       </nav>
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2">
+      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto pr-2">
+        {accountsList}
         {actionPanel ?? (
           <div className="flex h-full min-h-55 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
             <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary"><FontAwesomeIcon icon={faUsersGear} className="size-5" /></div>
@@ -1665,6 +1695,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   // Tablets and phones keep the dropdown above the action's settings.
   const dropdownBody = (
     <div className="space-y-6 py-4">
+      {accountsList}
       <div className="space-y-2">
         <Label htmlFor="action">
           <FontAwesomeIcon icon={faListCheck} className="text-primary text-sm mr-2" />

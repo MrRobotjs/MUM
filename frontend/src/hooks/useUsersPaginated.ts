@@ -4,6 +4,7 @@ import {useAuth} from '../contexts/AuthContext';
 import {getAccessToken,getAuthSnapshot,subscribeToAuthStore} from '../store/authStore';
 import type {AccountRole} from '../lib/accountRoles';
 import {parseBadgeFilter,type AccountBadge} from '../lib/serviceBadges';
+import {parsePersonServers,type PersonServer} from '../lib/personServers';
 import useSWR from 'swr';
 import { requestJson } from '../util/apiClient';
 
@@ -16,6 +17,10 @@ type UsersFilters = {
   serverId?: string;
   filterType?: string;
   sort?: string;
+  /** One card per person, with their server accounts inside. */
+  people?: boolean;
+  /** Only the server accounts this MUM account owns. */
+  linkedTo?: string;
   page?: number;
   pageSize?: number;
 };
@@ -77,6 +82,8 @@ type UsersResponse = {
       username: string;
     }>;
     notes?: string | null;
+    /** A person's server accounts (people view only). */
+    servers?: PersonServer[];
   }>;
   meta: {
     pagination: {
@@ -105,6 +112,8 @@ export const useUsersPaginated = (filters: UsersFilters = {}) => {
   if (filters.serverId && filters.serverId !== 'all') params.set('server_id', filters.serverId);
   if (filters.filterType) params.set('filter_type', filters.filterType);
   if (filters.sort) params.set('sort', filters.sort);
+  if (filters.people) params.set('people', 'true');
+  if (filters.linkedTo && /^[A-Za-z0-9-]{1,64}$/.test(filters.linkedTo)) params.set('linked_to', filters.linkedTo);
 
   const url=`/api/users?${params.toString()}`;
   const {user,isAdministrator}=useAuth();
@@ -115,7 +124,11 @@ export const useUsersPaginated = (filters: UsersFilters = {}) => {
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
     try{
       const result=await requestJson<UsersResponse>(url,{signal:abort.signal,retryAuthentication:false});
-      if(token!==getAccessToken()||!Array.isArray(result?.data)||result.data.some(u=>!u||typeof u.uuid!=='string'||filters.serverId&&filters.serverId!=='all'&&String(u.server_id)!==filters.serverId)||!result.meta?.pagination)throw Error('Invalid user selection. Refresh.');
+      // In the people view a person matches the server filter through one of their servers.
+      const onServer=(u:UsersResponse['data'][number])=>String(u.server_id)===filters.serverId||Boolean(filters.people&&u.servers?.some(s=>String(s.server_id)===filters.serverId));
+      if(token!==getAccessToken()||!Array.isArray(result?.data)||result.data.some(u=>!u||typeof u.uuid!=='string')||!result.meta?.pagination)throw Error('Invalid user selection. Refresh.');
+      for(const u of result.data)if(u.servers!==undefined)u.servers=parsePersonServers(u.servers);
+      if(filters.serverId&&filters.serverId!=='all'&&result.data.some(u=>!onServer(u)))throw Error('Invalid user selection. Refresh.');
       return result;
     }finally{clearTimeout(timer);}
   },{revalidateOnFocus:false,keepPreviousData:false,shouldRetryOnError:false});

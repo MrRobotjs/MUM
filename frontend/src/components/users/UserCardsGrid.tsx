@@ -19,7 +19,7 @@ interface UserCardsGridProps {
   onEdit?: (userId: string) => void;
 }
 
-const UserCardSkeleton = () => (
+export const UserCardSkeleton = () => (
   <Card className="shadow-lg">
     <CardContent className="p-4">
       <div className="flex flex-row items-center mb-3">

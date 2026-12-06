@@ -121,7 +121,13 @@ const accountRoute = createRoute({
 })
 const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'streaming', component: StreamingPage })
 const adminHistory = createRoute({ getParentRoute: () => adminRoute, path: 'history', component: HistoryPage })
-const adminUsers = createRoute({ getParentRoute: () => adminRoute, path: 'users', component: UsersListPage })
+const adminUsers = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'users',
+  component: UsersListPage,
+  // The search box, so a refresh or a shared link keeps it.
+  validateSearch: (search): { search?: string } => ({ search: typeof search.search === 'string' && search.search !== '' ? search.search : undefined }),
+})
 const userTabs = ['profile', 'history', 'settings', 'linked-accounts', 'overseerr', 'security'] as const
 type UserTab = typeof userTabs[number]
 

@@ -17,6 +17,9 @@ import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { UserAvatar } from './UserAvatar';
+import { PersonLibraries, PersonServerChips, PersonServersPanel, ServerStack } from './PersonServers';
+import { personSummary } from '@/lib/personServers';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { accessStateLabel, accessStateTitle } from '../../lib/accessState';
 import { requestJson } from '@/util/apiClient';
 import { EditOperationsClient, editOutcomeMessage, libraryIdsWithout, runEditOperation } from '@/lib/editOperations';
@@ -87,11 +90,19 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const { formatTimestamp, current: displaySettings } = useAccountDisplay();
   const navigate = useNavigate();
   const { success, error } = useAlerts();
-  const serviceType = user.service_type?.toLowerCase();
   const isService = user.user_type.toLowerCase() === 'service';
+  // A MUM account carries its server accounts (people view). With one, the
+  // card looks like that server's card; with several it lists them.
+  const personServers = !isService ? user.servers ?? [] : [];
+  const singleServer = personServers.length === 1 ? personServers[0] : null;
+  const severalServers = personServers.length > 1;
+  const summary = personSummary(personServers);
+  const isMobile = useIsMobile();
+  const [serversOpen, setServersOpen] = useState(false);
+  const serviceType = (user.service_type || singleServer?.service_type)?.toLowerCase();
   const palette = getServicePalette(serviceType);
   const { servers } = useServers();
-  const server = servers.find(item => item.id === user.server_id);
+  const server = servers.find(item => item.id === (user.server_id ?? singleServer?.server_id));
   const colorStyle = serverColorStyle(serviceType, server?.color);
 
   const [showAllLibraries, setShowAllLibraries] = useState(false);
@@ -270,7 +281,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   };
 
   const cardGradient = () => {
-    if (!isService) {
+    if (!isService && !singleServer) {
       return 'bg-linear-to-br from-surface to-primary/20';
     }
     switch (serviceType) {
@@ -311,9 +322,19 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const linkedAccounts = isService ? user.linked_accounts ?? [] : [];
   const linkedOwner = isService && user.linked_local_user?.username ? user.linked_local_user : null;
   const showLinkedSection = !isService || Boolean(linkedOwner) || linkedAccounts.length > 0;
-  const expirationInfo = displayExpirationInfo(user.access_expires_at, new Date().toISOString(), displaySettings?.display);
+  // A person's own expiry, else the soonest of their servers', naming it.
+  const expiresAt = user.access_expires_at ?? summary.soonestExpiry?.at ?? null;
+  const expiresServer = !user.access_expires_at && severalServers ? summary.soonestExpiry?.server : undefined;
+  const expirationInfo = displayExpirationInfo(expiresAt, new Date().toISOString(), displaySettings?.display);
+  const joinedAt = personServers.length > 0 ? summary.earliestJoin : user.service_join_date;
+  // Which of several servers they were last seen on.
+  const seenServer = severalServers && user.last_streamed_at
+    ? [...personServers].filter((item) => item.last_streamed_at).sort((a, b) => Date.parse(b.last_streamed_at!) - Date.parse(a.last_streamed_at!))[0]?.server_nickname
+    : undefined;
+  const displayName = user.display_name || user.username || 'Unnamed User';
+  const moreServers = personServers.length >= 20 ? Math.max(0, user.linked_service_count - personServers.length) : 0;
 
-  return (
+  return (<>
     <Card
       className={cn(
         'shadow-lg hover:shadow-xl transition-all p-0 duration-200 ease-in-out relative group cursor-pointer flex flex-col gap-0',
@@ -378,7 +399,12 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
               </>) : user.user_type.toLowerCase() === 'owner' ? (
                 <Badge color="bg-amber-500" icon={faCrown} hover={false}>Owner</Badge>
               ) : (
-                <Badge color="bg-primary" icon={faUser} hover={false}>Local User</Badge>
+                <>
+                  {singleServer && (
+                    <Badge color={palette.avatar} icon={<ServiceIcon serviceType={serviceType} />} maxLabelWidth="120px" hover={false}>{singleServer.server_nickname}</Badge>
+                  )}
+                  <Badge color="bg-primary" icon={faUser} hover={false}>MUM account</Badge>
+                </>
               )}
             </div>
           </div>
@@ -405,7 +431,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
             {expirationInfo && (
               <div
                 className="flex items-center gap-1.5 overflow-hidden"
-                title={`Access Expires: ${user.access_expires_at ? formatTimestamp(user.access_expires_at) : 'Unknown'}`}
+                title={`Access Expires: ${expiresAt ? formatTimestamp(expiresAt) : 'Unknown'}${expiresServer ? ` (${expiresServer})` : ''}`}
               >
                 <FontAwesomeIcon
                   icon={faCalendar}
@@ -421,15 +447,15 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                     expirationInfo.isExpired ? 'text-destructive' : undefined
                   )}
                 >
-                  {expirationInfo.formattedDate} ({expirationInfo.relativeLabel})
+                  {expirationInfo.formattedDate} ({expirationInfo.relativeLabel}){expiresServer ? ` · ${expiresServer}` : ''}
                 </span>
               </div>
             )}
-            {user.service_join_date && (
-              <div className="flex items-center gap-1.5 overflow-hidden" title={`Service Join: ${formatTimestamp(user.service_join_date)}`}>
+            {joinedAt && (
+              <div className="flex items-center gap-1.5 overflow-hidden" title={`Service Join: ${formatTimestamp(joinedAt)}`}>
                 <FontAwesomeIcon icon={faServer} className="h-3 w-3 shrink-0 text-blue-400" />
                 <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Joined:</span>
-                <span className="truncate">{formatTimestamp(user.service_join_date, 'date')}</span>
+                <span className="truncate">{formatTimestamp(joinedAt, 'date')}</span>
               </div>
             )}
             {user.mum_last_login_at && (
@@ -443,7 +469,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
               <div className="flex items-center gap-1.5 overflow-hidden" title={`Last Streamed: ${user.last_streamed_at ? formatTimestamp(user.last_streamed_at) : 'Never'}${user.last_streamed_source && user.last_streamed_source !== 'mum' ? ` (${historyServiceName[user.last_streamed_source]} history)` : ''}`}>
                 <FontAwesomeIcon icon={faClock} className={cn("h-3 w-3 shrink-0", user.last_streamed_at && "text-green-500")} />
                 <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Seen:</span>
-                <span className="truncate">{user.last_streamed_at ? formatTimestamp(user.last_streamed_at, 'date') : 'Never'}</span>
+                <span className="truncate">{user.last_streamed_at ? formatTimestamp(user.last_streamed_at, 'date') : 'Never'}{seenServer ? ` · ${seenServer}` : ''}</span>
               </div>
             )}
           </div>
@@ -462,11 +488,23 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         {/* Linked Accounts - Redesigned */}
         {showLinkedSection ? (
           <div className="space-y-1">
-            {!isService && (
+            {severalServers && (
+              <div>
+                <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
+                  <FontAwesomeIcon icon={faServer} className="h-3 w-3 text-blue-400" />
+                  Servers <span className="text-muted-foreground/60 font-normal">({personServers.length + moreServers})</span>
+                </div>
+                {isMobile
+                  ? <ServerStack servers={personServers} label={`Show ${displayName}'s ${personServers.length} servers`} onOpen={() => setServersOpen(true)} />
+                  : <PersonServerChips servers={personServers} more={moreServers} />}
+              </div>
+            )}
+
+            {!isService && personServers.length === 0 && (
               <div className="flex items-center justify-between rounded-md bg-secondary/30 px-2 py-1.5 border border-border/40">
                 <span className="text-[10px] font-medium text-muted-foreground flex items-center gap-1.5">
                   <FontAwesomeIcon icon={faLink} className="h-3 w-3" />
-                  Linked Services
+                  Servers
                 </span>
                 <span className={cn(
                   "text-[10px] font-semibold px-1.5 py-0.5 rounded-sm",
@@ -638,6 +676,16 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           </div>
         )}
 
+        {!isService && personServers.length > 0 && settings.show_libraries_section && (
+          <div>
+            <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
+              <FontAwesomeIcon icon={faBook} className="h-3 w-3 text-blue-400" />
+              Libraries <span className="text-muted-foreground/60 font-normal">({singleServer?.has_all_libraries ? 'All' : summary.libraryCount})</span>
+            </div>
+            <PersonLibraries servers={personServers} />
+          </div>
+        )}
+
         {settings.show_roles_section && user.roles.length > 0 && (
           <div>
             <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
@@ -680,7 +728,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         >
           <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
         </Button>
-        {isService && onEdit && (
+        {(isService || personServers.length > 0) && onEdit && (
           <Button variant="ghost" size="sm" title="Edit User" aria-label="Edit User" onClick={(e) => {
             e.stopPropagation();
             onEdit(user.uuid);
@@ -708,5 +756,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         userUuid={user.uuid}
       />
     </Card>
-  );
+    {/* Outside the card, so clicks in the panel never select or open it. */}
+    {personServers.length > 0 && (
+      <PersonServersPanel person={user.uuid} name={displayName} servers={personServers} open={serversOpen} onOpenChange={setServersOpen} onChanged={onLibraryChanged} />
+    )}
+  </>);
 };

@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useSearch } from '@tanstack/react-router';
+import { expandPersonSelection } from '../lib/personServers';
 import { UsersTable, UserCardsGrid, PurgeUsersModal, PageHeader } from '../components';
 import { UserDisplaySettingsModal } from '../components/users/UserDisplaySettingsModal';
 import { EditUsersModal } from '../components/users/EditUsersModal';
@@ -117,7 +119,25 @@ export const UsersListPage = () => {
   const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(new Set());
   const editUserIds = useMemo(() => singleEditUserId ? new Set([singleEditUserId]) : selectedUserIds, [singleEditUserId, selectedUserIds]);
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
+  // The search box lives in the URL (?search=), so a refresh keeps it. Typing
+  // replaces the history entry rather than adding one per keystroke.
+  const navigate = useNavigate();
+  const urlSearch = useSearch({ from: '/admin/users' }).search ?? '';
+  const [search, setSearch] = useState(urlSearch);
+  const wrote = useRef({ value: urlSearch, pending: false });
+  useEffect(() => {
+    if (search === wrote.current.value) return;
+    wrote.current = { value: search, pending: true };
+    navigate({ to: '/admin/users', search: (prev) => ({ ...prev, search: search || undefined }), replace: true });
+  }, [search, navigate]);
+  useEffect(() => {
+    // The URL catching up to what was typed is not a change; anything else
+    // (the Users link, a pasted address) replaces the box once writes settle.
+    if (urlSearch === wrote.current.value) { wrote.current.pending = false; return; }
+    if (wrote.current.pending) return;
+    wrote.current.value = urlSearch;
+    setSearch(urlSearch);
+  }, [urlSearch]);
   const [userType, setUserType] = useState('all');
   const [role, setRole] = useState('');
   const [badge, setBadge] = useState('');
@@ -141,12 +161,15 @@ export const UsersListPage = () => {
       serverId,
       filterType: filterType === 'none' ? undefined : filterType,
       sort,
-      pageSize
+      pageSize,
+      people: true
     }),
     [page, search, userType, role, badge, serverId, filterType, sort, pageSize]
   );
 
   const { users, loading, error: fetchError, pagination, mutate } = useUsersPaginated(filters);
+  // Bulk edits act on each account a ticked person stands for: their MUM account and every server account.
+  const editSelection = useMemo(() => expandPersonSelection(users, editUserIds), [users, editUserIds]);
   const { servers } = useServerOptions();
   const { roles } = useRoles();
   const { data: badgeCatalog } = useBadgeCatalog();
@@ -165,7 +188,7 @@ export const UsersListPage = () => {
     lastPlayed: true,
     lastPlatform: true,
     lastPlayer: true,
-    linked: true,
+    servers: true,
     lastLogin: true,
     actions: true
   });
@@ -464,7 +487,7 @@ export const UsersListPage = () => {
                   { key: 'lastPlayed', label: 'Last Played' },
                   { key: 'lastPlatform', label: 'Last Platform' },
                   { key: 'lastPlayer', label: 'Last Player' },
-                  { key: 'linked', label: 'Linked services' },
+                  { key: 'servers', label: 'Servers' },
                   { key: 'lastLogin', label: 'Last login' },
                   { key: 'actions', label: 'Actions' }
                 ] as Array<{ key: keyof UserColumns; label: string }>
@@ -565,8 +588,8 @@ export const UsersListPage = () => {
           <SelectContent>
             <SelectItem value="all">All Users</SelectItem>
             <SelectItem value="owner">Owner</SelectItem>
-            <SelectItem value="local">Local</SelectItem>
-            <SelectItem value="service">Service</SelectItem>
+            <SelectItem value="local">MUM accounts</SelectItem>
+            <SelectItem value="service">Server accounts not linked</SelectItem>
           </SelectContent>
         </Select>
       </>
@@ -882,8 +905,8 @@ export const UsersListPage = () => {
       <EditUsersModal
         isOpen={showEditModal}
         onClose={() => { setShowEditModal(false); setSingleEditUserId(null); }}
-        selectedUserIds={editUserIds}
-        userNames={Object.fromEntries(users.map(user => [user.uuid, user.display_name || user.username || user.uuid]))}
+        selectedUserIds={editSelection.ids}
+        userNames={editSelection.names}
         onComplete={() => {
           mutate();
         }}

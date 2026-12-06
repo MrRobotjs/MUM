@@ -112,7 +112,13 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 	// are shown through their server accounts. Roles are held by the account,
 	// so a role filter lists the account itself.
 	query := r.URL.Query()
-	if r.PathValue("user") == "" && query.Get("user_type") == "" && !query.Has("role_id") {
+	// The people view lists each person once: MUM accounts, including those
+	// made by media server sign-in, with their server accounts inside, and
+	// server accounts on their own only while nobody has linked them.
+	people := query.Get("people") == "true"
+	if people {
+		where.WriteString(" AND NOT (i.kind='service' AND owner.user_uuid IS NOT NULL)")
+	} else if r.PathValue("user") == "" && query.Get("user_type") == "" && !query.Has("role_id") {
 		where.WriteString(" AND NOT " + signInOnlySQL)
 	}
 	if r.URL.Query().Get("unlinked") == "true" {
@@ -136,13 +142,24 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "INVALID_ID", "Invalid server ID")
 			return
 		}
-		where.WriteString(" AND a.server_id=?")
-		args = append(args, id)
+		if people {
+			where.WriteString(" AND (a.server_id=? OR EXISTS(SELECT 1 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid WHERE l.user_uuid=i.uuid AND l.link_kind='owner' AND sa.removed_at IS NULL AND sa.server_id=?))")
+			args = append(args, id, id)
+		} else {
+			where.WriteString(" AND a.server_id=?")
+			args = append(args, id)
+		}
 	}
-	// One search matches the name, email and notes.
+	// One search matches the name, email and notes; in the people view also
+	// the usernames and emails of a person's server accounts.
 	if value := r.URL.Query().Get("search"); value != "" {
-		fmt.Fprintf(&where, " AND instr(lower(%s||' '||coalesce(u.email,a.external_email,'')||' '||coalesce(u.notes,a.notes,'')),lower(?))>0", userDisplayNameSQL)
+		fmt.Fprintf(&where, " AND (instr(lower(%s||' '||coalesce(u.email,a.external_email,'')||' '||coalesce(u.notes,a.notes,'')),lower(?))>0", userDisplayNameSQL)
 		args = append(args, value)
+		if people {
+			where.WriteString(" OR EXISTS(SELECT 1 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid WHERE l.user_uuid=i.uuid AND l.link_kind='owner' AND sa.removed_at IS NULL AND instr(lower(coalesce(sa.external_username,'')||' '||coalesce(sa.external_email,'')),lower(?))>0)")
+			args = append(args, value)
+		}
+		where.WriteString(")")
 	}
 	if value := r.URL.Query().Get("badge"); value != "" {
 		service, badge, ok := validBadgeFilter(value)
@@ -312,6 +329,28 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, row := range libraryRows {
 		row.item["libraries"] = userLibraryDisplayNames(names[row.server], row.ids, row.all)
+	}
+	if people {
+		var persons []string
+		for _, item := range items {
+			if kind := item["user_type"]; kind == "owner" || kind == "local" {
+				persons = append(persons, item["uuid"].(string))
+			}
+		}
+		servers, err := readPersonServers(r.Context(), tx, persons, names)
+		if err != nil {
+			domainError(w, err)
+			return
+		}
+		for _, item := range items {
+			if kind := item["user_type"]; kind == "owner" || kind == "local" {
+				list := servers[item["uuid"].(string)]
+				if list == nil {
+					list = []map[string]any{}
+				}
+				item["servers"] = list
+			}
+		}
 	}
 	if len(avatarRows) > 0 {
 		session, err := readCatalogueAuthority(r.Context(), tx, actor.UUID, bearer(r))

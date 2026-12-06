@@ -123,6 +123,36 @@ const colorVariable = (bgClass: string): string => {
   return '--primary';
 };
 
+/**
+ * A badge's tint for a colour: a lighter or darker shade of it behind, the
+ * colour as the outline and a readable shade for the text, in both themes.
+ * Anything drawn like a badge (the server circles) uses these with
+ * `badgeTintClasses`, reading `--badge-bg`, `--badge-border` and `--badge-text`.
+ */
+export const badgeTintVariables = (color: string, hexColor?: string | null): BadgeStyle => ({
+  '--badge-color': hexColor || `var(${colorVariable(color)}, var(--primary))`,
+  '--badge-bg-light': 'color-mix(in oklch, var(--badge-color) 14%, white 86%)',
+  '--badge-border-light': 'color-mix(in oklch, var(--badge-color) 55%, white 20%)',
+  '--badge-text-light': 'color-mix(in oklch, var(--badge-color) 75%, black 15%)',
+  '--badge-bg-hover-light': 'color-mix(in oklch, var(--badge-color) 18%, white 82%)',
+  '--badge-border-hover-light': 'color-mix(in oklch, var(--badge-color) 65%, white 28%)',
+  '--badge-text-hover-light': 'color-mix(in oklch, var(--badge-color) 78%, black 8%)',
+  '--badge-bg-dark': 'color-mix(in oklch, var(--badge-color) 22%, black 20%)',
+  '--badge-border-dark': 'color-mix(in oklch, var(--badge-color) 75%, white 0%)',
+  '--badge-text-dark': 'color-mix(in oklch, var(--badge-color) 70%, white 40%)',
+  '--badge-bg-hover-dark': 'color-mix(in oklch, var(--badge-color) 32%, black 10%)',
+  '--badge-border-hover-dark': 'color-mix(in oklch, var(--badge-color) 90%, white 14%)',
+  '--badge-text-hover-dark': 'color-mix(in oklch, var(--badge-color) 80%, white 45%)',
+});
+
+/** Picks the light or dark shades of `badgeTintVariables` for the theme. */
+export const badgeTintClasses = cn(
+  '[--badge-bg:var(--badge-bg-light)] [--badge-border:var(--badge-border-light)] [--badge-text:var(--badge-text-light)]',
+  '[--badge-bg-hover:var(--badge-bg-hover-light)] [--badge-border-hover:var(--badge-border-hover-light)] [--badge-text-hover:var(--badge-text-hover-light)]',
+  'dark:[--badge-bg:var(--badge-bg-dark)] dark:[--badge-border:var(--badge-border-dark)] dark:[--badge-text:var(--badge-text-dark)]',
+  'dark:[--badge-bg-hover:var(--badge-bg-hover-dark)] dark:[--badge-border-hover:var(--badge-border-hover-dark)] dark:[--badge-text-hover:var(--badge-text-hover-dark)]'
+);
+
 const isIconDefinition = (value: unknown): value is IconDefinition =>
   typeof value === 'object' && value !== null && !isValidElement(value) && 'iconName' in value && 'prefix' in value;
 
@@ -177,19 +207,7 @@ export const Badge = ({
   const style = resolveVariant(variant);
   const tint = (state: string) => (hovered ? `var(--badge-${state}-hover)` : `var(--badge-${state})`);
   const inlineStyle: BadgeStyle = {
-    '--badge-color': hexColor || `var(${colorVariable(color)}, var(--primary))`,
-    '--badge-bg-light': 'color-mix(in oklch, var(--badge-color) 14%, white 86%)',
-    '--badge-border-light': 'color-mix(in oklch, var(--badge-color) 55%, white 20%)',
-    '--badge-text-light': 'color-mix(in oklch, var(--badge-color) 75%, black 15%)',
-    '--badge-bg-hover-light': 'color-mix(in oklch, var(--badge-color) 18%, white 82%)',
-    '--badge-border-hover-light': 'color-mix(in oklch, var(--badge-color) 65%, white 28%)',
-    '--badge-text-hover-light': 'color-mix(in oklch, var(--badge-color) 78%, black 8%)',
-    '--badge-bg-dark': 'color-mix(in oklch, var(--badge-color) 22%, black 20%)',
-    '--badge-border-dark': 'color-mix(in oklch, var(--badge-color) 75%, white 0%)',
-    '--badge-text-dark': 'color-mix(in oklch, var(--badge-color) 70%, white 40%)',
-    '--badge-bg-hover-dark': 'color-mix(in oklch, var(--badge-color) 32%, black 10%)',
-    '--badge-border-hover-dark': 'color-mix(in oklch, var(--badge-color) 90%, white 14%)',
-    '--badge-text-hover-dark': 'color-mix(in oklch, var(--badge-color) 80%, white 45%)',
+    ...badgeTintVariables(color, hexColor),
     textShadow: '0 1px 1px rgba(0,0,0,0.2)',
     backgroundColor: style === 'fill' ? 'var(--badge-color)' : style === 'outline' ? 'transparent' : tint('bg'),
     borderColor: style === 'fill' ? 'var(--badge-color)' : tint('border'),
@@ -213,10 +231,7 @@ export const Badge = ({
         // icon's own width so the gap to the label is always the same.
         '[--fa-width:auto]',
         'transition-[border-color] duration-150 ease-out',
-        '[--badge-bg:var(--badge-bg-light)] [--badge-border:var(--badge-border-light)] [--badge-text:var(--badge-text-light)]',
-        '[--badge-bg-hover:var(--badge-bg-hover-light)] [--badge-border-hover:var(--badge-border-hover-light)] [--badge-text-hover:var(--badge-text-hover-light)]',
-        'dark:[--badge-bg:var(--badge-bg-dark)] dark:[--badge-border:var(--badge-border-dark)] dark:[--badge-text:var(--badge-text-dark)]',
-        'dark:[--badge-bg-hover:var(--badge-bg-hover-dark)] dark:[--badge-border-hover:var(--badge-border-hover-dark)] dark:[--badge-text-hover:var(--badge-text-hover-dark)]'
+        badgeTintClasses
       )}
     >
       <span

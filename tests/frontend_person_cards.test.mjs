@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {loadFrontend} from './frontendLoader.mjs';
+
+// One card (and one table row) per person, with their servers inside.
+const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
+
+test('a person with several servers lists them as chips, or a stack on a phone', () => {
+  const card = source('components/users/UserCard.tsx');
+  assert.match(card, /isMobile\s*\n?\s*\? <ServerStack /);
+  assert.match(card, /: <PersonServerChips servers=\{personServers\}/);
+  assert.match(card, /<PersonLibraries servers=\{personServers\} \/>/);
+  // One server: the card takes that server's look and names it beside "MUM account".
+  assert.match(card, /const serviceType = \(user\.service_type \|\| singleServer\?\.service_type\)/);
+  assert.match(card, /if \(!isService && !singleServer\)/);
+  assert.match(card, />MUM account<\/Badge>/);
+  assert.doesNotMatch(card, /Linked Services|Local User/);
+  // The panel sits outside the card so its clicks never select or open the card.
+  assert.ok(card.indexOf('<PersonServersPanel') > card.indexOf('</Card>'));
+});
+
+test('server details open from a chip, and the phone panel slides up', () => {
+  const pieces = source('components/users/PersonServers.tsx');
+  assert.match(pieces, /<PopoverContent[^>]*>\s*<PersonServerDetails server=\{server\} \/>/);
+  assert.match(pieces, /<ResponsiveDialog[\s\S]*sheetSide="bottom"/);
+  assert.match(pieces, /aria-label=\{label\}\s*className="inline-flex min-h-11/);
+  // Reused badges keep their own colours and styles.
+  assert.match(pieces, /<ServiceBadge key=\{badge\.badge\} badge=\{badge\} \/>/);
+  // Stack circles are tinted and outlined like badges, not solid fills.
+  assert.match(pieces, /badgeTintVariables\(getServicePalette\(server\.service_type\)\.avatar\)/);
+  assert.match(source('components/common/Badge.tsx'), /\.\.\.badgeTintVariables\(color, hexColor\)/);
+  // "All Libraries" sits in a row like the folder badges, so it never stretches across the grid.
+  assert.match(pieces, /<div className="flex flex-wrap items-center gap-1\.5">\s*<Badge color=\{color\} icon=\{faLayerGroup\}/);
+  // All libraries opens to the library names, like a server account's card.
+  assert.match(pieces, /aria-expanded=\{open\}[\s\S]{0,160}?<Badge color=\{color\} hover=\{false\}>\{open \? '-' : '\+'\}\{server\.libraries\.length\}/);
+});
+
+test('now playing names the person\'s server they are watching on', async () => {
+  const {userNowPlaying} = await loadFrontend("export * from './src/lib/userNowPlaying'");
+  const page = {servers: [{server_id: '2', freshness: 'fresh', provider: 'jellyfin'}], items: [{server_id: '2', service_uuid: 'sa', owner_uuid: 'person', ended_observation_at: null, title: 'Film', parent_title: null, position_ticks: null, duration_ticks: null, state: 'playing'}]};
+  const result = userNowPlaying(page, [{uuid: 'person', servers: [{server_id: 2, server_nickname: 'Media Box'}]}]);
+  assert.equal(result.get('person').serverName, 'Media Box');
+});
+
+test('the table has one row per person with a Servers column and open rows', () => {
+  const table = source('components/users/UsersTable.tsx');
+  assert.match(table, /\{ id: 'servers', header: 'Servers'/);
+  assert.match(table, /<ServerStack servers=\{user\.servers\}/);
+  assert.doesNotMatch(table, /Linked Services|id: 'linked'/);
+  assert.match(table, /\{count\} \{count === 1 \? 'library' : 'libraries'\} · \{servers\.length\} servers/);
+  assert.match(table, /personSummary\(user\.servers\)\.earliestJoin/);
+  assert.match(table, /aria-expanded=\{expandedPeople\.has\(user\.uuid\)\}/);
+  assert.match(table, /expandedPeople\.has\(row\.original\.uuid\) && \(row\.original\.servers \?\? \[\]\)\.map/);
+  const page = source('pages/UsersListPage.tsx');
+  assert.match(page, /\{ key: 'servers', label: 'Servers' \}/);
+  assert.match(page, /<SelectItem value="local">MUM accounts<\/SelectItem>/);
+  assert.match(page, /<SelectItem value="service">Server accounts not linked<\/SelectItem>/);
+});
+
+test('bulk edits list each account a ticked person stands for', () => {
+  const page = source('pages/UsersListPage.tsx');
+  assert.match(page, /expandPersonSelection\(users, editUserIds\)/);
+  assert.match(page, /selectedUserIds=\{editSelection\.ids\}/);
+  const modal = source('components/users/EditUsersModal.tsx');
+  assert.match(modal, /selectedUserIds: chosenUserIds/);
+  assert.match(modal, /new Set\(\[\.\.\.chosenUserIds\]\.filter\(id => !excluded\.has\(id\)\)\)/);
+  // Accounts can be left out only before changes are made, so a draft never changes under you.
+  assert.match(modal, /disabled=\{submitting \|\| dirty\.length > 0 \|\| Boolean\(review\) \|\| Boolean\(results\)\}/);
+  assert.match(modal, /Disabling and enabling apply to server accounts only\./);
+});
+
+test('the users search is kept in the address so a refresh keeps it', () => {
+  const router = source('router/AppRouter.tsx');
+  assert.match(router, /path: 'users',\s*component: UsersListPage,[\s\S]*?validateSearch: \(search\): \{ search\?: string \}/);
+  const page = source('pages/UsersListPage.tsx');
+  assert.match(page, /useState\(urlSearch\)/);
+  assert.match(page, /search: search \|\| undefined \}\), replace: true/);
+  // Only the search box: filters and sort stay out of the address.
+  assert.doesNotMatch(page, /search: \(prev\) => \(\{ \.\.\.prev, (sort|role|badge|serverId):/);
+});
+
+test('stack circles size service icons that carry their own size', () => {
+  assert.match(source('components/users/PersonServers.tsx'), /<ServiceIcon serviceType=\{server\.service_type\} className="size-3" \/>/);
+});
+
+test('the servers panel shows each server account as a full user card', () => {
+  const pieces = source('components/users/PersonServers.tsx');
+  assert.match(pieces, /useUsersPaginated\(\{ linkedTo: person, pageSize: 50 \}\)/);
+  assert.match(pieces, /<UserCard key=\{user\.uuid\} user=\{user\}/);
+  assert.match(pieces, /<PersonServerCards person=\{person\} servers=\{servers\} onChanged=\{onChanged\} \/>/);
+  assert.match(source('hooks/useUsersPaginated.ts'), /params\.set\('linked_to', filters\.linkedTo\)/);
+});

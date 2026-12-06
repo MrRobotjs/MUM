@@ -18,6 +18,8 @@ export type NowPlayingUser = {
   uuid: string;
   server_id?: number | null;
   server_nickname?: string | null;
+  /** A person's server accounts, to name the one they are playing on. */
+  servers?: ReadonlyArray<{ server_id: number; server_nickname: string }>;
 };
 
 // The server's own playback state (playing, paused or buffering) when the
@@ -47,7 +49,7 @@ export function userNowPlaying(page: ActivityHistoryPage | undefined, users: Now
       mediaTitle: primary.title,
       subtitle: primary.parent_title ?? null,
       serviceType: fresh.get(primary.server_id)?.provider ?? null,
-      serverName: sameServer ? user.server_nickname ?? null : null,
+      serverName: sameServer ? user.server_nickname ?? null : user.servers?.find((s) => String(s.server_id) === primary.server_id)?.server_nickname ?? null,
       sessionCount: rows.length,
       progress: observationProgress(primary.position_ticks, primary.duration_ticks),
     });

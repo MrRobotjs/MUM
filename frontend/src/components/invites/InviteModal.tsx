@@ -1030,8 +1030,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
 
   const discordFields = (
     <div className="space-y-3">
-      {!discord?.ready && <p className="text-xs text-muted-foreground">Set up Discord under Settings → Discord to use these.</p>}
-      {discord?.ready && !discord.membership && <p className="text-xs text-muted-foreground">To require server membership, add your Discord server's invite link under Settings → Discord.</p>}
+      {!discord?.ready && <p className="text-xs text-muted-foreground">Set up Discord under Settings → Integrations to use these.</p>}
+      {discord?.ready && !discord.membership && <p className="text-xs text-muted-foreground">To require server membership, add your Discord server's invite link under Settings → Integrations → Discord.</p>}
               <div className="space-y-3">
                 <div className="rounded-lg p-4 border bg-background">
                   <div className="flex items-center justify-between">
@@ -1044,7 +1044,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                     </div>
                     <Switch
                       disabled={!discord?.ready && !form.require_discord_auth}
-                      title={discord?.ready ? undefined : 'Set up Discord under Settings → Discord first'}
+                      title={discord?.ready ? undefined : 'Set up Discord under Settings → Integrations first'}
                       checked={form.require_discord_auth ?? false}
                       onCheckedChange={(checked) => handleDiscordRequirementToggle('require_discord_auth', checked)}
                     />
@@ -1062,7 +1062,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                     </div>
                     <Switch
                       disabled={!discord?.membership && !form.require_discord_guild_membership}
-                      title={discord?.membership ? undefined : "Add your Discord server's invite link under Settings → Discord first"}
+                      title={discord?.membership ? undefined : "Add your Discord server's invite link under Settings → Integrations → Discord first"}
                       checked={form.require_discord_guild_membership ?? false}
                       onCheckedChange={(checked) => handleDiscordRequirementToggle('require_discord_guild_membership', checked)}
                     />

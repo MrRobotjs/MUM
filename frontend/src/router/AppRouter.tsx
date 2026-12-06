@@ -41,6 +41,7 @@ import AdminSettingsMediaServicePage from '../pages/AdminSettingsMediaServicePag
 import { AdminSettingsMediaServerAddPage } from '../pages/AdminSettingsMediaServerAddPage';
 import { AdminSettingsMediaServerEditPage } from '../pages/AdminSettingsMediaServerEditPage';
 import AdminSettingsDiscordPage from '../pages/AdminSettingsDiscordPage';
+import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
 import AdminSettingsAdvancedPage from '../pages/AdminSettingsAdvancedPage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
@@ -224,7 +225,8 @@ const adminMediaServers = createRoute({ getParentRoute: () => adminRoute, path: 
 const adminMediaService = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId', component: AdminSettingsMediaServicePage })
 const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/add', component: AdminSettingsMediaServerAddPage })
 const adminServerEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/$serverId/edit', component: AdminSettingsMediaServerEditPage })
-const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/discord', component: AdminSettingsDiscordPage })
+const adminIntegrations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations', component: AdminSettingsIntegrationsPage })
+const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
 const adminAdvanced = createRoute({ getParentRoute: () => adminRoute, path: 'settings/advanced', component: AdminSettingsAdvancedPage })
 const adminApiDebug = createRoute({ getParentRoute: () => adminRoute, path: 'settings/api-debug', component: AdminSettingsApiDebugPage })
 const adminUsersGeneral = createRoute({ getParentRoute: () => adminRoute, path: 'settings/users/general', component: AdminSettingsUserGeneralPage })
@@ -313,6 +315,7 @@ const routeTree = rootRoute.addChildren([
     adminMediaService,
     adminServerAdd,
     adminServerEdit,
+    adminIntegrations,
     adminDiscord,
     adminAdvanced,
     adminApiDebug,

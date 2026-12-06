@@ -16,8 +16,8 @@ import {
   faChevronRight,
   faBook,
   faCircleInfo,
+  faPlug,
 } from "@fortawesome/free-solid-svg-icons"
-import { faDiscord } from "@fortawesome/free-brands-svg-icons"
 import { Link, useLocation } from "@tanstack/react-router"
 
 import {
@@ -136,9 +136,9 @@ export function NavSettings() {
       icon: faServer,
     },
     {
-      title: 'Discord',
-      url: '/admin/settings/discord',
-      icon: faDiscord,
+      title: 'Integrations',
+      url: '/admin/settings/integrations',
+      icon: faPlug,
       permission: 'manage_discord_settings',
     },
     {

@@ -11,8 +11,8 @@ import {
   faCode,
   faChevronRight,
   faCircleInfo,
+  faPlug,
 } from '@fortawesome/free-solid-svg-icons';
-import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { PageHeader } from '../components';
 import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 
@@ -108,12 +108,12 @@ export const AdminSettingsPage = () => {
           href="/admin/settings/media-servers"
         />
 
-        {/* Discord Integration */}
+        {/* Integrations */}
         <SettingsCategory
-          title="Discord"
-          description="Configure Discord bot integration and notifications"
-          icon={<FontAwesomeIcon icon={faDiscord} className="size-6" />}
-          href="/admin/settings/discord"
+          title="Integrations"
+          description="Connect services such as Discord for sign-in and invitations"
+          icon={<FontAwesomeIcon icon={faPlug} className="size-6" />}
+          href="/admin/settings/integrations"
         />
 
         {/* Advanced Settings */}

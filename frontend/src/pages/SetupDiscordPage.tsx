@@ -39,7 +39,7 @@ function SetupDiscordContent() {
             </div>
             <div>
               <CardTitle>Discord OAuth</CardTitle>
-              <CardDescription>Configure client ID/secret inside Admin → Settings → Discord.</CardDescription>
+              <CardDescription>Configure client ID/secret inside Admin → Settings → Integrations → Discord.</CardDescription>
             </div>
             <Badge variant="outline" className="ml-auto border-indigo-300 text-indigo-600">
               Optional

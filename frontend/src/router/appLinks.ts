@@ -16,6 +16,8 @@ export const appPaths = {
   mediaService: '/admin/settings/media-servers/$serviceId',
   serverAdd: '/admin/settings/media-servers/$serviceId/servers/add',
   serverEdit: '/admin/settings/media-servers/$serviceId/servers/$serverId/edit',
+  integrations: '/admin/settings/integrations',
+  discordSettings: '/admin/settings/integrations/discord',
 } as const;
 
 type ID = string | number;

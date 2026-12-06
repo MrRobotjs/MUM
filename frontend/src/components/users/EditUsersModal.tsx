@@ -26,6 +26,9 @@ import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { UserAvatar } from './UserAvatar';
+import { ServerBadge } from './PersonServers';
+import { Badge } from '../common/Badge';
+import type { SelectionAccount, SelectionGroup } from '@/lib/personServers';
 import { ServiceIcon } from '../services/ServiceIcon';
 import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -48,6 +51,7 @@ import {
   faTrash,
   faTriangleExclamation,
   faUnlock,
+  faUser,
   faUsersGear,
 } from '@fortawesome/free-solid-svg-icons';
 import { InfoButton } from '../common/InfoButton';
@@ -58,6 +62,8 @@ interface EditUsersModalProps {
   onComplete?: () => void;
   initialAction?: string;
   userNames?: Readonly<Record<string, string>>;
+  /** The ticked rows: each person with their server accounts under them. */
+  accountGroups?: readonly SelectionGroup[];
 }
 
 interface LibraryChecks {
@@ -107,7 +113,7 @@ interface LibraryServerSelection {
   error?: string | null;
 }
 
-export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
+export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds, onComplete, initialAction = '', userNames = {}, accountGroups }: EditUsersModalProps) => {
   const [action, setAction] = useState<string>(initialAction);
   // Every account the selection stands for (a ticked person is their MUM
   // account and each server account). Any can be left out before changes are
@@ -1613,6 +1619,21 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
   const selectedAction = actions.find(item => item.value === action);
   const deleting = action === 'manage_server_access' && serverAccess === 'delete';
 
+  const accountRow = (account: SelectionAccount) => (
+    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-muted/40">
+      <Checkbox
+        checked={!excluded.has(account.uuid)}
+        disabled={submitting || dirty.length > 0 || Boolean(review) || Boolean(results)}
+        onCheckedChange={checked => setExcluded(prev => { const next = new Set(prev); if (checked === true) next.delete(account.uuid); else next.add(account.uuid); return next; })}
+      />
+      <UserAvatar user={{ avatar_url: account.avatar_url, display_name: account.name, user_type: account.user_type, service_type: account.service_type }} />
+      <span className="min-w-0 truncate font-medium">{account.name}</span>
+      {account.user_type === 'service'
+        ? account.service_type && account.server_nickname && <ServerBadge server={{ service_type: account.service_type, server_id: account.server_id }} label={account.server_nickname} />
+        : <Badge color="bg-primary" icon={faUser} hover={false}>MUM account</Badge>}
+    </label>
+  );
+
   const accountsList = chosenUserIds.size > 1 ? (
     <div className="space-y-2 rounded-lg border border-border bg-surface p-3">
       <div className="flex items-center justify-between gap-2">
@@ -1620,16 +1641,17 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
         <span className="text-xs text-muted-foreground">{selectedUserIds.size} of {chosenUserIds.size} ticked</span>
       </div>
       <p className="text-xs text-muted-foreground">Untick any account to leave it out before choosing changes. Disabling and enabling apply to server accounts only.</p>
-      <div className="max-h-40 space-y-1 overflow-y-auto">
-        {[...chosenUserIds].map(uuid => (
-          <label key={uuid} className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 text-sm hover:bg-muted/40">
-            <Checkbox
-              checked={!excluded.has(uuid)}
-              disabled={submitting || dirty.length > 0 || Boolean(review) || Boolean(results)}
-              onCheckedChange={checked => setExcluded(prev => { const next = new Set(prev); if (checked === true) next.delete(uuid); else next.add(uuid); return next; })}
-            />
-            <span className="truncate">{userNames[uuid] || uuid}</span>
-          </label>
+      <div className="max-h-72 space-y-1 overflow-y-auto">
+        {(accountGroups ?? [...chosenUserIds].map(uuid => ({ uuid, name: userNames[uuid] || uuid, user_type: 'service', accounts: [] }))).map(group => (
+          <div key={group.uuid}>
+            {accountRow(group)}
+            {group.accounts.length > 0 && (
+              // A person's server accounts hang under their MUM account.
+              <div className="ml-5 space-y-1 border-l-2 border-border pl-3">
+                {group.accounts.map(account => <div key={account.uuid}>{accountRow(account)}</div>)}
+              </div>
+            )}
+          </div>
         ))}
       </div>
     </div>

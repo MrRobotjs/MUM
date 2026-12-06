@@ -337,7 +337,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 				persons = append(persons, item["uuid"].(string))
 			}
 		}
-		servers, err := readPersonServers(r.Context(), tx, persons, names)
+		servers, pictures, err := readPersonServers(r.Context(), tx, persons, names)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -351,6 +351,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 				item["servers"] = list
 			}
 		}
+		avatarRows = append(avatarRows, pictures...)
 	}
 	if len(avatarRows) > 0 {
 		session, err := readCatalogueAuthority(r.Context(), tx, actor.UUID, bearer(r))

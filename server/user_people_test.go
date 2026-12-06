@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -181,4 +182,24 @@ func TestLinkedServerAccountShowsPersonRoles(t *testing.T) {
 func jsonNumber(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// A person's server accounts carry their picture when the server has one, so
+// every place that lists them can show it.
+func TestPeopleViewServerPictures(t *testing.T) {
+	f := newPeopleFixture(t)
+	activityExec(t, f.s, "UPDATE media_servers SET is_active=1 WHERE id IN (?,?)", f.first, f.second)
+	activityExec(t, f.s, "UPDATE service_accounts SET external_user_id='j1',external_avatar_url='tag1' WHERE uuid=?", f.jellyAccount)
+	found, _ := f.list(t, "?people=true")
+	pictures := map[string]any{}
+	for _, raw := range found[f.person]["servers"].([]any) {
+		server := raw.(map[string]any)
+		pictures[server["uuid"].(string)] = server["avatar_url"]
+	}
+	if url, _ := pictures[f.jellyAccount].(string); !strings.HasPrefix(url, "/api/user-avatars/") {
+		t.Fatalf("picture %v", pictures)
+	}
+	if pictures[f.plexAccount] != nil {
+		t.Fatalf("an account without a picture got %v", pictures[f.plexAccount])
+	}
 }

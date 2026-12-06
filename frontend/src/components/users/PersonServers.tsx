@@ -23,14 +23,16 @@ import { UserCardSkeleton } from './UserCardsGrid';
 // them. Clicks stay inside: a card or row behind them never opens or selects.
 const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 
+type ColoredServer = { service_type: string; server_id?: number | null };
+
 /** The colour a server is shown in: its own colour, else its service's. */
 const useServerColor = () => {
   const { servers } = useServers();
-  return (server: PersonServer) => serverColorStyle(server.service_type, servers.find((item) => item.id === server.server_id)?.color);
+  return (server: ColoredServer) => serverColorStyle(server.service_type, servers.find((item) => item.id === server.server_id)?.color);
 };
 
 /** A server shown as a badge in its colour, with its service's icon. */
-const ServerBadge = ({ server, label }: { server: PersonServer; label: string }) => {
+export const ServerBadge = ({ server, label }: { server: ColoredServer; label: string }) => {
   const colorFor = useServerColor();
   return (
     <span style={colorFor(server)} className="inline-flex">
@@ -125,8 +127,14 @@ export const ServerStack = ({ servers, label, onOpen }: { servers: readonly Pers
   );
 };
 
-/** One server's libraries as badges, folded after a few. */
-const ServerLibraries = ({ server, max }: { server: PersonServer; max: number }) => {
+/** One server's libraries, in that server's colour: badges folded after a
+ * few, or All Libraries that opens to their names. Cards and the table use it. */
+export const ServerLibraries = ({ server, max }: { server: ColoredServer & { libraries: readonly string[]; has_all_libraries: boolean }; max: number }) => {
+  const colorFor = useServerColor();
+  return <div className="contents" style={colorFor(server)}><ServerLibraryBadges server={server} max={max} /></div>;
+};
+
+const ServerLibraryBadges = ({ server, max }: { server: ColoredServer & { libraries: readonly string[]; has_all_libraries: boolean }; max: number }) => {
   const [open, setOpen] = useState(false);
   const color = getServicePalette(server.service_type).avatar;
   // Always inside a wrapping row, so a lone badge keeps its own width in the

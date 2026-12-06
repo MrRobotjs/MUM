@@ -17,13 +17,11 @@ import { Badge, RoleBadge, ServiceBadge } from '../common/Badge';
 import type { AccountBadge } from '@/lib/serviceBadges';
 import type { AccountRole } from '@/lib/accountRoles';
 import { personSummary, type PersonServer } from '@/lib/personServers';
-import { PersonServersPanel, ServerStack } from './PersonServers';
+import { PersonServersPanel, ServerBadge, ServerLibraries, ServerStack } from './PersonServers';
 import { UserAvatar } from './UserAvatar';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faLayerGroup,
   faFolderOpen,
-  faFolder,
   faCircleInfo,
   faUser,
   faChevronDown,
@@ -153,7 +151,6 @@ export const UsersTable = ({
   const { formatTimestamp } = useAccountDisplay();
   const navigate = useNavigate();
   const [debugUserUuid, setDebugUserUuid] = useState<string | null>(null);
-  const [expandedLibraryUsers, setExpandedLibraryUsers] = useState<Set<string>>(new Set());
   // People whose rows are open to one line per server, and whose servers panel is open.
   const [expandedPeople, setExpandedPeople] = useState<Set<string>>(new Set());
   const [panelPerson, setPanelPerson] = useState<UserRow | null>(null);
@@ -163,18 +160,6 @@ export const UsersTable = ({
     return next;
   });
   const personName = (user: UserRow) => user.display_name || user.username || 'Unnamed User';
-
-  const toggleLibraryExpansion = (userId: string) => {
-    setExpandedLibraryUsers((prev) => {
-      const next = new Set(prev);
-      if (next.has(userId)) {
-        next.delete(userId);
-      } else {
-        next.add(userId);
-      }
-      return next;
-    });
-  };
 
   const handleRowClick = (e: React.MouseEvent, user: UserRow) => {
     // Don't navigate if clicking checkbox
@@ -230,50 +215,17 @@ export const UsersTable = ({
     );
   };
 
+  // Libraries in their server's colour, as the cards show them.
   const renderLibraries = (user: UserRow) => {
     if (!user.library_policy_known) {
       return <Badge color="bg-muted" icon={faFolderOpen} hover={false}>Library access unavailable</Badge>;
     }
-    if (user.has_all_libraries) {
-      return (
-        <Badge color="bg-blue-500" icon={faLayerGroup} hover={false}>
-          {user.server_nickname ? `All libraries on ${user.server_nickname}` : 'All libraries'}
-        </Badge>
-      );
-    }
-
-    if (!user.libraries || user.libraries.length === 0) {
+    if (!user.has_all_libraries && (!user.libraries || user.libraries.length === 0)) {
       return (
         <Badge color="bg-muted" icon={faFolderOpen} hover={false}>No libraries</Badge>
       );
     }
-
-    const maxVisible = 3;
-    const isExpanded = expandedLibraryUsers.has(user.uuid);
-    const visibleLibraries = isExpanded ? user.libraries : user.libraries.slice(0, maxVisible);
-    const hiddenCount = Math.max(user.libraries.length - maxVisible, 0);
-
-    return (
-      <div className="flex flex-wrap items-center gap-1">
-        {visibleLibraries.map((library) => (
-          <Badge key={library} color="bg-blue-500" icon={faFolder} hover={false}>{library}</Badge>
-        ))}
-        {hiddenCount > 0 && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-6 px-2 text-xs"
-            onClick={(event) => {
-              event.stopPropagation();
-              toggleLibraryExpansion(user.uuid);
-            }}
-          >
-            {isExpanded ? `-${hiddenCount}` : `+${hiddenCount}`}
-          </Button>
-        )}
-      </div>
-    );
+    return <ServerLibraries server={{ service_type: user.service_type ?? '', server_id: user.server_id, libraries: user.libraries ?? [], has_all_libraries: Boolean(user.has_all_libraries) }} max={3} />;
   };
 
   // What each column shows, its header and its loading placeholder.
@@ -433,9 +385,12 @@ export const UsersTable = ({
                   <TableRow key={server.uuid} className="bg-muted/20 text-xs hover:bg-muted/30" onClick={(event) => event.stopPropagation()}>
                     <TableCell colSpan={visibleColumns.length || 1}>
                       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pl-10">
-                        <span className="font-medium text-foreground">{server.username || '—'}</span>
-                        <span className="text-muted-foreground">{server.server_nickname}</span>
-                        <span className="min-w-0">{renderLibraries({ ...row.original, uuid: server.uuid, libraries: server.libraries, has_all_libraries: server.has_all_libraries, library_policy_known: true, server_nickname: server.server_nickname })}</span>
+                        <span className="flex items-center gap-2">
+                          <UserAvatar user={{ avatar_url: server.avatar_url, display_name: server.username, user_type: 'service', service_type: server.service_type }} />
+                          <span className="font-medium text-foreground">{server.username || '—'}</span>
+                          <ServerBadge server={server} label={server.server_nickname} />
+                        </span>
+                        <span className="flex min-w-0 flex-wrap items-center gap-1.5"><ServerLibraries server={server} max={3} /></span>
                         {server.badges.map((badge) => <ServiceBadge key={badge.badge} badge={badge} />)}
                         <span className="text-muted-foreground">Joined {formatDate(server.service_join_date)}</span>
                         <span className="text-muted-foreground">Seen {server.last_streamed_at ? formatDate(server.last_streamed_at) : 'Never'}</span>

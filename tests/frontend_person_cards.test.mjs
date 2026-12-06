@@ -91,3 +91,22 @@ test('the servers panel shows each server account as a full user card', () => {
   assert.match(pieces, /<PersonServerCards person=\{person\} servers=\{servers\} onChanged=\{onChanged\} \/>/);
   assert.match(source('hooks/useUsersPaginated.ts'), /params\.set\('linked_to', filters\.linkedTo\)/);
 });
+
+test('the Edit dialog lists a person\'s server accounts under their MUM account', () => {
+  const modal = source('components/users/EditUsersModal.tsx');
+  assert.match(modal, /<div className="ml-5 space-y-1 border-l-2 border-border pl-3">\s*\{group\.accounts\.map/);
+  assert.match(modal, /<UserAvatar user=\{\{ avatar_url: account\.avatar_url/);
+  assert.match(modal, /<ServerBadge server=\{\{ service_type: account\.service_type, server_id: account\.server_id \}\} label=\{account\.server_nickname\} \/>/);
+  assert.match(modal, />MUM account<\/Badge>/);
+  assert.match(source('pages/UsersListPage.tsx'), /accountGroups=\{editSelection\.groups\}/);
+});
+
+test('the table shows libraries in their server colour, and open rows like the cards', () => {
+  const table = source('components/users/UsersTable.tsx');
+  assert.doesNotMatch(table, /All libraries on|color="bg-blue-500"/);
+  assert.match(table, /<ServerLibraries server=\{\{ service_type: user\.service_type \?\? '', server_id: user\.server_id/);
+  assert.match(table, /<UserAvatar user=\{\{ avatar_url: server\.avatar_url/);
+  assert.match(table, /<ServerBadge server=\{server\} label=\{server\.server_nickname\} \/>/);
+  assert.match(table, /<ServerLibraries server=\{server\} max=\{3\} \/>/);
+  assert.match(source('components/users/PersonServers.tsx'), /export const ServerLibraries = [\s\S]*?style=\{colorFor\(server\)\}/);
+});

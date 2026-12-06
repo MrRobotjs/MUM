@@ -14,6 +14,8 @@ export type PersonServer = {
   libraries: string[];
   has_all_libraries: boolean;
   badges: AccountBadge[];
+  /** Their picture on that server, when it has one. */
+  avatar_url: string | null;
 };
 
 const fail = (): never => { throw new Error('Unexpected servers'); };
@@ -36,6 +38,7 @@ export function parsePersonServers(value: unknown): PersonServer[] {
       uuid, server_id: v.server_id as number, server_nickname: text(v.server_nickname), service_type: serviceType, username: text(v.username),
       email: optional(v.email), service_join_date: optional(v.service_join_date), access_expires_at: optional(v.access_expires_at),
       last_streamed_at: optional(v.last_streamed_at), libraries: (v.libraries as unknown[]).map(text), has_all_libraries: v.has_all_libraries as boolean, badges,
+      avatar_url: optional(v.avatar_url),
     };
   });
 }
@@ -60,9 +63,26 @@ type SelectableUser = {
   user_type: string;
   display_name?: string;
   username?: string;
+  avatar_url?: string | null;
+  service_type?: string;
+  server_id?: number | null;
   server_nickname?: string;
   servers?: readonly PersonServer[];
 };
+
+/** One account in a bulk selection, as the Edit dialog lists it. */
+export type SelectionAccount = {
+  uuid: string;
+  name: string;
+  user_type: string;
+  avatar_url?: string | null;
+  service_type?: string;
+  server_id?: number | null;
+  server_nickname?: string;
+};
+
+/** A ticked row: a person with their server accounts under them, or one account. */
+export type SelectionGroup = SelectionAccount & { accounts: SelectionAccount[] };
 
 /**
  * What bulk actions act on: a ticked person is their MUM account and each of
@@ -71,10 +91,13 @@ type SelectableUser = {
 export function expandPersonSelection(users: readonly SelectableUser[], selected: ReadonlySet<string>) {
   const ids = new Set<string>();
   const names: Record<string, string> = {};
+  const groups: SelectionGroup[] = [];
   for (const user of users) {
     if (!selected.has(user.uuid)) continue;
     const name = user.display_name || user.username || user.uuid;
     ids.add(user.uuid);
+    const group: SelectionGroup = { uuid: user.uuid, name, user_type: user.user_type, avatar_url: user.avatar_url, service_type: user.service_type, server_id: user.server_id, server_nickname: user.server_nickname, accounts: [] };
+    groups.push(group);
     if (user.user_type === 'service') {
       names[user.uuid] = user.server_nickname ? `${name} · ${user.server_nickname}` : name;
       continue;
@@ -83,9 +106,14 @@ export function expandPersonSelection(users: readonly SelectableUser[], selected
     for (const server of user.servers ?? []) {
       ids.add(server.uuid);
       names[server.uuid] = `${name} · ${server.server_nickname}`;
+      group.accounts.push({ uuid: server.uuid, name: server.username || name, user_type: 'service', avatar_url: server.avatar_url, service_type: server.service_type, server_id: server.server_id, server_nickname: server.server_nickname });
     }
   }
   // Accounts ticked on another page are not in this list; they stay selected as they are.
-  for (const uuid of selected) if (!ids.has(uuid)) ids.add(uuid);
-  return { ids, names };
+  for (const uuid of selected) {
+    if (ids.has(uuid)) continue;
+    ids.add(uuid);
+    groups.push({ uuid, name: uuid, user_type: 'service', accounts: [] });
+  }
+  return { ids, names, groups };
 }

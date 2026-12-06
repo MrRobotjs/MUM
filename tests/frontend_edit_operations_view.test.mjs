@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {loadFrontend} from './frontendLoader.mjs';
 const directory=fileURLToPath(new URL('../frontend/',import.meta.url));
 async function load(){
- return loadFrontend("export {EditUsersModal} from './src/components/users/EditUsersModal';export {setAccessToken} from './src/store/authStore';",{mock:{filter:/^react(?:\/jsx-runtime)?$|\/ui\/|UserAvatar$|ServiceIcon$|contexts\/(AuthContext|AlertContext)$|hooks\/(useProviderFeatures|useServerOptions)$|store\/mediaQueryStore$|@fortawesome\/react-fontawesome/,module:path=>(({path:p})=>{
+ return loadFrontend("export {EditUsersModal} from './src/components/users/EditUsersModal';export {setAccessToken} from './src/store/authStore';",{mock:{filter:/^react(?:\/jsx-runtime)?$|\/ui\/|UserAvatar$|ServiceIcon$|PersonServers$|common\/Badge$|contexts\/(AuthContext|AlertContext)$|hooks\/(useProviderFeatures|useServerOptions)$|store\/mediaQueryStore$|@fortawesome\/react-fontawesome/,module:path=>(({path:p})=>{
  if(p==='react/jsx-runtime')return{contents:'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;export const Fragment="fragment";'};
  if(p==='react')return{contents:'export const useState=(v)=>globalThis.editView.state(v);export const useRef=(v)=>globalThis.editView.ref(v);export const useEffect=(f,d)=>globalThis.editView.effect(f,d);export const useMemo=(f)=>f();export const useSyncExternalStore=(s,r)=>r();'};
  if(p.endsWith('AlertContext'))return{contents:'export const useAlerts=()=>({success:m=>globalThis.editAlerts.push(["success",m]),error:m=>globalThis.editAlerts.push(["error",m])});'};
@@ -12,7 +12,7 @@ async function load(){
  if(p.endsWith('useProviderFeatures'))return{contents:'export const useProviderFeatures=()=>({data:globalThis.editFeatures??{}});'};
  if(p.endsWith('mediaQueryStore'))return{contents:'export const useMediaQuery=()=>globalThis.editDesktop===true;'};
  if(p.endsWith('useServerOptions'))return{contents:'const servers=[];export const useServerOptions=()=>({servers:globalThis.editServers??servers});'};
- const names=p.endsWith('/select')?['Select','SelectContent','SelectItem','SelectTrigger','SelectValue']:p.endsWith('/alert')?['Alert','AlertDescription','AlertTitle']:p.endsWith('/popover')?['Popover','PopoverContent','PopoverTrigger']:p.endsWith('react-fontawesome')?['FontAwesomeIcon']:p.endsWith('/responsive-dialog')?['ResponsiveDialog']:[p.split('/').at(-1).replace(/^./,x=>x.toUpperCase())];
+ const names=p.endsWith('/select')?['Select','SelectContent','SelectItem','SelectTrigger','SelectValue']:p.endsWith('/alert')?['Alert','AlertDescription','AlertTitle']:p.endsWith('/popover')?['Popover','PopoverContent','PopoverTrigger']:p.endsWith('react-fontawesome')?['FontAwesomeIcon']:p.endsWith('/responsive-dialog')?['ResponsiveDialog']:p.endsWith('PersonServers')?['ServerBadge']:[p.split('/').at(-1).replace(/^./,x=>x.toUpperCase())];
  return{contents:names.map(n=>`export const ${n}=${JSON.stringify(n)};`).join('')};
  })({path}).contents}});
 }

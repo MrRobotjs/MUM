@@ -34,7 +34,9 @@ import {
   faGripVertical,
   faCircleExclamation,
   faShield,
+  faUsers,
 } from '@fortawesome/free-solid-svg-icons'
+import { EVERYONE_DESCRIPTION } from '@/components/roles/roleLook'
 import { InfoButton } from '../components/common/InfoButton';
 
 export const RolesPage = () => {
@@ -57,7 +59,8 @@ export const RolesPage = () => {
   useEffect(() => {setReordering(false)}, [actor])
 
   useEffect(() => {
-    setSortedRoles([...roles].sort((a, b) => a.position - b.position))
+    // Highest first, as everywhere else roles are listed; larger positions rank higher.
+    setSortedRoles([...roles].sort((a, b) => b.position - a.position))
   }, [roles, actor])
 
 
@@ -139,9 +142,11 @@ export const RolesPage = () => {
     let movableIndex=0
     const moved=sortedRoles.map(role=>role.can_reorder?reorderedMovable[movableIndex++]:role)
     let positions: {id:string;position:number}[]
-    try { positions=roleOrderPositions(sortedRoles,moved.map(role=>role.id)) }
+    // The list shows the highest role first; positions are handed out lowest first.
+    try { positions=roleOrderPositions(sortedRoles,moved.map(role=>role.id).reverse()) }
     catch (error) { showError((error as Error).message); return }
-    const reordered = moved.map((role,idx) => ({...role,position:positions[idx].position}))
+    const newPositions = new Map(positions.map(entry => [entry.id, entry.position]))
+    const reordered = moved.map(role => ({...role,position:newPositions.get(role.id) ?? role.position}))
 
     setSortedRoles(reordered)
 
@@ -241,6 +246,7 @@ export const RolesPage = () => {
                       ))}
                     </DragDropProvider>
                   )}
+                  <EveryoneRow onOpen={() => navigate({ to: '/admin/settings/roles/everyone' })} />
                 </TableBody>
               </Table>
             </div>
@@ -251,6 +257,43 @@ export const RolesPage = () => {
     </div>
   )
 }
+
+// @everyone: what every account can do before its roles add more. It is always
+// last, can't be moved or deleted, and everyone holds it.
+const EveryoneRow = ({ onOpen }: { onOpen: () => void }) => (
+  <TableRow>
+    <TableCell className="w-12" />
+    <TableCell>
+      <div className="flex items-center gap-3">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-border bg-muted/40">
+          <FontAwesomeIcon icon={faUsers} className="text-muted-foreground" />
+        </div>
+        <div className="min-w-0 max-w-50 md:max-w-none">
+          <div className="truncate font-medium">@everyone</div>
+          <p className="truncate text-sm text-muted-foreground">{EVERYONE_DESCRIPTION}</p>
+        </div>
+      </div>
+    </TableCell>
+    <TableCell>
+      <span className="text-xs text-muted-foreground">None</span>
+    </TableCell>
+    <TableCell>
+      <span className="text-sm text-muted-foreground">0</span>
+    </TableCell>
+    <TableCell>
+      <span className="text-sm text-muted-foreground">Everyone</span>
+    </TableCell>
+    <TableCell>
+      <span className="text-sm text-muted-foreground">Last</span>
+    </TableCell>
+    <TableCell className="text-right">
+      <Button variant="ghost" size="sm" onClick={onOpen}>
+        <FontAwesomeIcon icon={faPenToSquare} className="mr-1 size-3" />
+        <span className="hidden md:inline">Edit</span>
+      </Button>
+    </TableCell>
+  </TableRow>
+)
 
 const rolePointerSensor = PointerSensor.configure({
   activationConstraints: (event) =>

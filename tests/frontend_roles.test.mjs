@@ -60,3 +60,16 @@ test('the owner is told when someone\'s admin access starts', async () => {
   const lib = source('lib/notifications.ts');
   assert.match(lib, /'ADMIN_ACCESS_STARTED'\]\.includes\(n\.notification_type\)/);
 });
+
+test('@everyone is the last row and shows only placeholder permissions', () => {
+  const roles = source('pages/RolesPage.tsx');
+  // Highest first, so @everyone at the bottom sits below every role.
+  assert.match(roles, /sort\(\(a, b\) => b\.position - a\.position\)/);
+  assert.match(roles, /roleOrderPositions\(sortedRoles,moved\.map\(role=>role\.id\)\.reverse\(\)\)/);
+  assert.ok(roles.indexOf('<EveryoneRow ') > roles.indexOf('</DragDropProvider>'));
+  assert.match(source('router/AppRouter.tsx'), /path: 'settings\/roles\/everyone', component: RoleEveryonePage/);
+  const page = source('pages/RoleEveryonePage.tsx');
+  assert.match(page, /showAdministrator=\{false\}/);
+  assert.doesNotMatch(page, /value="display"|value="members"|UnsavedChangesBar/);
+  assert.match(source('components/roles/RolePermissionFields.tsx'), /\{showAdministrator && /);
+});

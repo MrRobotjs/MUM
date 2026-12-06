@@ -30,6 +30,7 @@ import MediaDetailPage, { EpisodeDetailPage } from '../pages/MediaDetailPage';
 import RolesPage from '../pages/RolesPage';
 import RoleEditPage from '../pages/RoleEditPage';
 import RoleCreatePage from '../pages/RoleCreatePage';
+import RoleEveryonePage from '../pages/RoleEveryonePage';
 import AdminSettingsBadgesPage from '../pages/AdminSettingsBadgesPage';
 import AdminSettingsBadgeEditPage from '../pages/AdminSettingsBadgeEditPage';
 import AdminSettingsGeneralPage from '../pages/AdminSettingsGeneralPage';
@@ -209,6 +210,7 @@ const adminSettingsInfo = createRoute({
 })
 const adminRoles = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles', component: RolesPage })
 const adminRoleCreate = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/new', component: RoleCreatePage })
+const adminRoleEveryone = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/everyone', component: RoleEveryonePage })
 const adminRoleEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/$roleId/edit', component: RoleEditPage })
 const adminBadges = createRoute({ getParentRoute: () => adminRoute, path: 'settings/badges', component: AdminSettingsBadgesPage })
 const adminBadgeEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/badges/$serviceType/$badge', component: AdminSettingsBadgeEditPage })
@@ -297,6 +299,7 @@ const routeTree = rootRoute.addChildren([
     adminSettingsInfo,
     adminRoles,
     adminRoleCreate,
+    adminRoleEveryone,
     adminRoleEdit,
     adminBadges,
     adminBadgeEdit,

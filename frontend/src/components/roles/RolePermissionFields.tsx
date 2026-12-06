@@ -142,10 +142,12 @@ interface RolePermissionFieldsProps {
   available: boolean
   /** Only the owner gives Administrator; others may only turn it off. */
   canGrant: boolean
+  /** @everyone never holds Administrator, so it leaves that card out. */
+  showAdministrator?: boolean
 }
 
 // What a role can do, shared by the Create Role page and the Permissions tab.
-export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant }: RolePermissionFieldsProps) => (
+export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant, showAdministrator = true }: RolePermissionFieldsProps) => (
     <div className="space-y-6">
       {/* Permissions Overview Section */}
       <div className="rounded-lg border border-border bg-surface p-6">
@@ -168,7 +170,7 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
       </div>
 
       {/* Administrator Permission */}
-      <div className="rounded-lg border border-border bg-surface p-6">
+      {showAdministrator && <div className="rounded-lg border border-border bg-surface p-6">
         <div className="mb-2 flex items-center gap-3">
           <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
             <FontAwesomeIcon icon={faLock} className="text-primary" />
@@ -196,7 +198,7 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
             Administrators can do everything the owner can — manage users, servers, invites, roles and removals — except act against the owner or administrators ranked at or above them. Only the owner can delete, deactivate or remove the server accounts of an administrator, and only the owner can give this permission. Give it only to people you fully trust.
           </AlertDescription>
         </Alert>
-      </div>
+      </div>}
 
       {/* Permission Categories */}
       <div className="space-y-4">

@@ -21,3 +21,6 @@ export const useRoleDefaultColor = () => {
   const hex = useMemo(() => resolveCssVarHex('--primary', '#3b82f6'), [theme])
   return { hex, label: 'Default color', value: hex }
 }
+
+/** Who @everyone covers. The owner already has full access. */
+export const EVERYONE_DESCRIPTION = 'Everyone: MUM accounts and server accounts'

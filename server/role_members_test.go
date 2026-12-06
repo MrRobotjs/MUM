@@ -53,3 +53,36 @@ func TestRolesGoToAnyone(t *testing.T) {
 		t.Fatal("role stayed on the linked server account", waiting, err)
 	}
 }
+
+// An account made by media server sign-in shows through its server account in
+// the plain list, but a Role filter lists it, since the role is on the account.
+func TestRoleFilterListsSignInAccounts(t *testing.T) {
+	a, s, owner, _, _ := roleReadFixture(t)
+	p, _ := s.Authenticate(t.Context(), owner)
+	person, err := s.CreateAccount(t.Context(), p.UUID, "signed-in", "fixture-hash", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activityExec(t, s, "UPDATE user_accounts SET password_hash=NULL,local_username=NULL WHERE uuid=?", person)
+	service := seedService(t, s, seedServer(t, s))
+	if err := s.LinkServiceAccounts(t.Context(), p.UUID, person, []string{service}); err != nil {
+		t.Fatal(err)
+	}
+	body := membershipBody(p.UUID, roleRevision(t, s), "assign", adminRoleTarget{person, 1})
+	if w := apiRequest(a, "POST", "/api/admin-roles/low/memberships", owner, body, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	listed := func(query string) map[string]bool {
+		found := map[string]bool{}
+		for _, row := range responseList(t, apiRequest(a, "GET", "/api/users"+query, owner, nil, nil)) {
+			found[row["uuid"].(string)] = true
+		}
+		return found
+	}
+	if plain := listed(""); plain[person] || !plain[service] {
+		t.Fatal("the plain list should show the server account instead", plain)
+	}
+	if filtered := listed("?role_id=low"); !filtered[person] {
+		t.Fatal("the Role filter missed the account holding the role", filtered)
+	}
+}

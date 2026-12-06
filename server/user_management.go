@@ -109,9 +109,10 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		where.WriteString(" AND a.removed_at IS NULL AND u.deleted_at IS NULL")
 	}
 	// Without a type or role filter, accounts created by media server sign-in
-	// are shown through their server accounts.
+	// are shown through their server accounts. Roles are held by the account,
+	// so a role filter lists the account itself.
 	query := r.URL.Query()
-	if r.PathValue("user") == "" && query.Get("user_type") == "" && !query.Has("admin_role_id") && !query.Has("user_role_id") {
+	if r.PathValue("user") == "" && query.Get("user_type") == "" && !query.Has("role_id") {
 		where.WriteString(" AND NOT " + signInOnlySQL)
 	}
 	if r.URL.Query().Get("unlinked") == "true" {
@@ -430,5 +431,3 @@ func (a *App) syncAllUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, map[string]any{"results": results, "summary": summary})
 }
-
-

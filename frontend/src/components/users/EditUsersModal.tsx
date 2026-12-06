@@ -17,7 +17,7 @@ import { type Library } from '../../hooks/useLibraries';
 import { useProviderFeatures } from '../../hooks/useProviderFeatures';
 import { useServerOptions } from '../../hooks/useServerOptions';
 import { requestJson } from '../../util/apiClient';
-import { EditOperationsClient, runEditOperation, editOutcomeMessage, editLibraryExternalIds, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
+import { EditOperationsClient, editLibraryExternalIds, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
 import { savedEditIds, saveEditIds, readEditReceipts, canFinishEditReview } from '../../lib/editOperations';
 import { runReviewedEdits, type ReviewedEdit, type ReviewedEditResult } from '../../lib/reviewedEdits';
 import { useAlerts } from '../../contexts/AlertContext';
@@ -26,9 +26,9 @@ import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { UserAvatar } from './UserAvatar';
-import { ServerBadge } from './PersonServers';
+import { ServerBadge, ServerChip } from './PersonServers';
 import { Badge } from '../common/Badge';
-import type { SelectionAccount, SelectionGroup } from '@/lib/personServers';
+import { cn } from '@/lib/utils';
 import { ServiceIcon } from '../services/ServiceIcon';
 import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -40,6 +40,7 @@ import {
   faCalendar,
   faCalendarPlus,
   faCheck,
+  faChevronRight,
   faCircleInfo,
   faFilm,
   faFolder,
@@ -62,9 +63,36 @@ interface EditUsersModalProps {
   onComplete?: () => void;
   initialAction?: string;
   userNames?: Readonly<Record<string, string>>;
-  /** The ticked rows: each person with their server accounts under them. */
-  accountGroups?: readonly SelectionGroup[];
 }
+
+/** A selected account as Server access and Review show it. */
+type AccessAccount = {
+  uuid: string;
+  name: string;
+  mum: boolean;
+  serverId: number | null;
+  serverName: string;
+  serviceType: string;
+  avatarUrl: string | null;
+  /** The MUM account a server account belongs to. */
+  owner: string | null;
+};
+
+type AccessDetail = {
+  uuid?: string;
+  user_type?: string;
+  display_name?: string | null;
+  username?: string | null;
+  server_id?: number | null;
+  server_nickname?: string | null;
+  service_type?: string | null;
+  avatar_url?: string | null;
+  linked_local_user?: { display_name?: string | null; username?: string | null } | null;
+};
+
+/** "A", "A and B", "A, B and C". */
+const listNames = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 interface LibraryChecks {
   [libraryId: string]: boolean;
@@ -113,20 +141,13 @@ interface LibraryServerSelection {
   error?: string | null;
 }
 
-export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds, onComplete, initialAction = '', userNames = {}, accountGroups }: EditUsersModalProps) => {
+export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
   const [action, setAction] = useState<string>(initialAction);
-  // Every account the selection stands for (a ticked person is their MUM
-  // account and each server account). Any can be left out before changes are
-  // made; every action and delete use only the accounts still ticked.
-  const chosenKey = [...chosenUserIds].sort().join(',');
-  const [excluded, setExcluded] = useState<Set<string>>(new Set());
-  useEffect(() => { setExcluded(new Set()); }, [chosenKey]);
-  const selectedUserIds = useMemo(() => new Set([...chosenUserIds].filter(id => !excluded.has(id))), [chosenUserIds, excluded]);
   const desktop = useMediaQuery('(min-width: 1024px)');
   const { user } = useAuth();
   const actor = user?.uuid ?? '';
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot);
-  const { success, error } = useAlerts();
+  const { error } = useAlerts();
   const client = useRef(new EditOperationsClient());
   const busy = useRef(false);
   const selectionKey = [...selectedUserIds].sort().join(',');
@@ -212,6 +233,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
   // Purge protection state
   const [purgeProtection, setPurgeProtection] = useState<'unchanged' | 'protect' | 'unprotect'>('unchanged');
   const [serverAccess, setServerAccess] = useState<'unchanged' | 'disable' | 'enable' | 'delete'>('unchanged');
+  // Server access reaches the servers left on, and Delete what the scope names;
+  // each account is read from MUM, so accounts on other pages count too.
+  const [accessAccounts, setAccessAccounts] = useState<AccessAccount[] | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
+  const [leftOutServers, setLeftOutServers] = useState<Set<number>>(new Set());
+  const [deleteScope, setDeleteScope] = useState<'everything' | 'servers' | 'mum'>('everything');
+  const [reviewSearch, setReviewSearch] = useState('');
+  const [openReviewGroups, setOpenReviewGroups] = useState<Set<string>>(new Set());
   // Delete runs on its own, so it waits until other changes are applied or reset.
   const otherChanges = dirty.some(item => item !== 'manage_server_access');
 
@@ -278,6 +307,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
       setAllow4kTranscode('unchanged');
       setPurgeProtection('unchanged');
       setServerAccess('unchanged');
+      setLeftOutServers(new Set());
+      setDeleteScope('everything');
+      setReviewSearch('');
+      setOpenReviewGroups(new Set());
       setTargetLocalUserUuid('');
       setLocalLinkMode('link');
       setSelectedServiceUserUuids(new Set());
@@ -873,28 +906,53 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
       setLibrarySelectionsByServer(next);
   };
 
-  const handleDelete = async () => {
-    if (busy.current || recovering || recovery || dirty.length > 0) return;
+  // Server access needs each account's kind and server; a few reads at a time.
+  useEffect(() => {
+    if (!isOpen || action !== 'manage_server_access' || selectedUserIds.size === 0) return;
+    let cancelled = false;
+    setAccessAccounts(null);
+    setAccessError(null);
     const ids = [...selectedUserIds];
-    const plural = `${ids.length} user${ids.length === 1 ? '' : 's'}`;
-    if (!confirm(`Permanently delete ${plural}? Server accounts are removed from their server and their watch history is deleted from MUM. This cannot be undone.`)) return;
-    busy.current = true;
-    setSubmitting(true);
-    try {
-      const receipt = await runEditOperation(client.current, ids, {action: 'delete_users'});
-      const problem = editOutcomeMessage([receipt]);
-      if (problem) error(problem);
-      else success(`Deleted ${plural}`);
-      onComplete?.();
-      onClose();
-    } catch (err) {
-      error(`Failed to delete users: ${err instanceof Error ? err.message : 'Unknown error'}`);
-      onComplete?.();
-    } finally {
-      busy.current = false;
-      setSubmitting(false);
-    }
-  };
+    const found: AccessAccount[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (next < ids.length) {
+        const index = next++;
+        const uuid = ids[index];
+        let detail: AccessDetail | undefined;
+        try { detail = (await requestJson<{ data?: AccessDetail }>(`/api/users/${uuid}`))?.data; } catch { detail = undefined; }
+        if (!detail || detail.uuid !== uuid || !detail.user_type) throw Error(`Could not load selected account ${uuid}. Nothing will be changed.`);
+        const mum = detail.user_type !== 'service';
+        found[index] = {
+          uuid, mum, name: detail.display_name || detail.username || uuid,
+          serverId: mum ? null : detail.server_id ?? null, serverName: mum ? '' : detail.server_nickname || 'Unknown server', serviceType: mum ? '' : detail.service_type || '',
+          avatarUrl: detail.avatar_url ?? null, owner: detail.linked_local_user ? detail.linked_local_user.display_name || detail.linked_local_user.username || null : null,
+        };
+      }
+    };
+    Promise.all(Array.from({ length: Math.min(6, ids.length) }, worker)).then(
+      () => { if (!cancelled) setAccessAccounts(found); },
+      err => { if (!cancelled) setAccessError(err instanceof Error ? err.message : 'Could not load the selected accounts.'); },
+    );
+    return () => { cancelled = true; };
+    // selectionKey stands for selectedUserIds.
+  }, [isOpen, action, selectionKey, auth.accessToken, draftEpoch]);
+
+  // What Server access reaches with the current choices.
+  const accessServers: { id: number; name: string; serviceType: string; count: number }[] = [];
+  for (const account of accessAccounts ?? []) {
+    if (account.mum || account.serverId === null) continue;
+    const known = accessServers.find(server => server.id === account.serverId);
+    if (known) known.count++;
+    else accessServers.push({ id: account.serverId, name: account.serverName, serviceType: account.serviceType, count: 1 });
+  }
+  const accessMum = (accessAccounts ?? []).filter(account => account.mum);
+  const accessService = (accessAccounts ?? []).filter(account => !account.mum && (account.serverId === null || !leftOutServers.has(account.serverId)));
+  const reachedServers = accessServers.filter(server => !leftOutServers.has(server.id));
+  const keptServers = accessServers.filter(server => leftOutServers.has(server.id));
+  const deleteTargets = deleteScope === 'servers' ? accessService : deleteScope === 'mum' ? accessMum : [...accessMum, ...accessService];
+  const accessIds = serverAccess === 'delete' ? deleteTargets.map(account => account.uuid) : accessService.map(account => account.uuid);
+  const toggleServer = (id: number) => setLeftOutServers(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   const renderActionContent = () => {
     switch (action) {
@@ -1238,7 +1296,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
               </div>
               <Select
                 value={serverAccess}
-                onValueChange={(value: 'unchanged' | 'disable' | 'enable' | 'delete') => { setServerAccess(value); change('manage_server_access', value === 'disable' || value === 'enable'); }}
+                onValueChange={(value: 'unchanged' | 'disable' | 'enable' | 'delete') => { setServerAccess(value); change('manage_server_access', value !== 'unchanged'); }}
               >
                 <SelectTrigger id="server-access-mode" className="h-11">
                   <SelectValue />
@@ -1260,25 +1318,72 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
                 </SelectContent>
               </Select>
             </div>
-            {serverAccess === 'delete' && <>
-              <Alert variant="destructive">
-                <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
-                <AlertTitle>Permanent Deletion</AlertTitle>
-                <AlertDescription>
-                  This will permanently delete {selectedUserIds.size} user{selectedUserIds.size !== 1 ? 's' : ''}. This action cannot be undone.
-                </AlertDescription>
-              </Alert>
-
-              <div className="rounded-lg border border-border bg-muted/40 p-4">
-                <div className="space-y-2 text-sm">
-                  <p className="font-medium">What happens to each user:</p>
-                  <ul className="list-disc list-inside space-y-1 text-muted-foreground">
-                    <li>Server accounts are removed from their media server, and MUM deletes their record, library access and watch history.</li>
-                    <li>MUM accounts are deleted and can no longer sign in. Their linked server accounts stay on their servers with their watch history, no longer linked.</li>
-                  </ul>
+            {serverAccess !== 'unchanged' && accessError && <p role="alert" className="text-sm text-destructive">{accessError}</p>}
+            {serverAccess !== 'unchanged' && !accessError && !accessAccounts && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading the selected accounts…</p>}
+            {serverAccess === 'delete' && accessAccounts && (
+              <fieldset className="space-y-2">
+                <legend className="mb-2 text-sm font-medium">What to delete</legend>
+                {([
+                  ['everything', 'MUM accounts and their server accounts', 'The person is gone: they can no longer sign in, and their accounts are removed from their servers.'],
+                  ['servers', 'Server accounts only', 'Removes them from their servers. Their MUM accounts stay and can still sign in.'],
+                  ['mum', 'MUM accounts only', 'They can no longer sign in. Their server accounts stay on their servers, no longer linked.'],
+                ] as const).map(([value, title, text]) => (
+                  <label key={value} className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3', deleteScope === value ? 'border-destructive bg-destructive/10' : 'border-border bg-surface')}>
+                    <input type="radio" name="delete-scope" value={value} checked={deleteScope === value} onChange={() => setDeleteScope(value)} className="mt-0.5 size-4 shrink-0 accent-destructive" />
+                    <span className="space-y-0.5">
+                      <span className="block text-sm font-semibold">{title}</span>
+                      <span className="block text-sm text-muted-foreground">{text}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {serverAccess !== 'unchanged' && accessAccounts && accessServers.length > 0 && !(serverAccess === 'delete' && deleteScope === 'mum') && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-sm font-medium">On these servers</span>
+                  <span className="text-xs text-muted-foreground">Tap a server to leave it out</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {accessServers.map(server => (
+                    <ServerChip key={server.id} server={{ service_type: server.serviceType, server_id: server.id }} label={server.name} count={server.count} on={!leftOutServers.has(server.id)} onToggle={() => toggleServer(server.id)} />
+                  ))}
                 </div>
               </div>
-            </>}
+            )}
+            {(serverAccess === 'disable' || serverAccess === 'enable') && accessAccounts && (
+              <div className="space-y-1 rounded-lg border border-border bg-surface p-4 text-sm">
+                <p className="font-semibold">
+                  {accessService.length === 0
+                    ? 'No server accounts to change. Turn a server back on, or choose other users.'
+                    : `${serverAccess === 'disable' ? 'Disables' : 'Re-enables'} ${plural(accessService.length, 'server account')} on ${listNames(reachedServers.map(server => server.name))}.`}
+                </p>
+                {(accessMum.length > 0 || keptServers.length > 0) && (
+                  <p className="text-muted-foreground">
+                    {accessMum.length > 0 && 'MUM accounts are never disabled. '}
+                    {keptServers.length > 0 && `The ${listNames(keptServers.map(server => `${server.count} ${server.name}`))} account${keptServers.reduce((sum, server) => sum + server.count, 0) === 1 ? ' is left as it is' : 's are left as they are'}.`}
+                  </p>
+                )}
+              </div>
+            )}
+            {serverAccess === 'delete' && accessAccounts && (
+              <Alert variant="destructive">
+                <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
+                <AlertTitle>
+                  {deleteTargets.length === 0
+                    ? 'Nothing to delete with these choices.'
+                    : deleteScope === 'servers'
+                      ? `Removes ${plural(accessService.length, 'server account')} from ${plural(reachedServers.length, 'server')}.`
+                      : deleteScope === 'mum'
+                        ? `Deletes ${plural(accessMum.length, 'MUM account')}.`
+                        : `Deletes ${plural(accessMum.length, 'MUM account')} and removes ${plural(accessService.length, 'server account')} from ${plural(reachedServers.length, 'server')}.`}
+                </AlertTitle>
+                <AlertDescription>
+                  {deleteScope !== 'mum' && keptServers.length > 0 && `Accounts on ${listNames(keptServers.map(server => server.name))} stay on their servers. `}
+                  This can't be undone. You'll see every account in Review before anything is deleted.
+                </AlertDescription>
+              </Alert>
+            )}
           </div>
         );
 
@@ -1547,7 +1652,13 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
       }
       if (dirty.includes('manage_4k_transcode')) requests.push({label: '4K transcoding', ids, intent: {action: 'set_4k_transcode', allow_4k_transcode: allow4kTranscode === 'allow'}});
       if (dirty.includes('manage_purge_protection')) requests.push({label: 'Purge protection', ids, intent: {action: 'set_purge_protection', purge_protected: purgeProtection === 'protect'}});
-      if (dirty.includes('manage_server_access')) requests.push({label: serverAccess === 'disable' ? 'Disable access' : 'Re-enable access', ids, intent: {action: serverAccess === 'disable' ? 'disable_access' : 'enable_access'}});
+      if (dirty.includes('manage_server_access')) {
+        if (!accessAccounts) throw Error(accessError ?? 'Account details are not ready.');
+        if (serverAccess === 'delete' && dirty.length > 1) throw Error('Delete runs on its own. Reset the other changes first.');
+        if (!accessIds.length) throw Error(serverAccess === 'delete' ? 'Nothing to delete with these choices.' : 'No server accounts to change.');
+        const label = serverAccess === 'delete' ? 'Delete users' : serverAccess === 'disable' ? 'Disable access' : 'Re-enable access';
+        requests.push({label, ids: accessIds, intent: {action: serverAccess === 'delete' ? 'delete_users' : serverAccess === 'disable' ? 'disable_access' : 'enable_access'}});
+      }
       if (dirty.includes('manage_local_link')) {
         if (localLinkMode === 'unlink') requests.push({label: 'Unlink accounts', ids, intent: {action: 'unlink_local'}});
         else {
@@ -1596,6 +1707,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
       case 'unlink_local': return 'Unlink selected service accounts.';
       case 'disable_access': return 'Take away their access to the server. Their MUM account, links and history stay.';
       case 'enable_access': return 'Give back the access they had when they were disabled.';
+      case 'delete_users': return deleteScope === 'servers' ? 'Removed from their servers. Their MUM accounts stay.' : deleteScope === 'mum' ? 'MUM accounts are deleted and can no longer sign in. Their server accounts stay, no longer linked.' : 'MUM accounts are deleted and server accounts are removed from their servers.';
       default: return request.label;
     }
   };
@@ -1603,8 +1715,27 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
     const service = Object.values(librarySelectionsByServer).flatMap(group => group.users).find(user => user.uuid === uuid)
       ?? selectionServiceUsers.find(user => user.uuid === uuid)
       ?? selectionLocalUsers.find(user => user.uuid === uuid);
-    return service?.displayName || userNames[uuid] || uuid;
+    return accessAccounts?.find(account => account.uuid === uuid)?.name || service?.displayName || userNames[uuid] || uuid;
   };
+
+  // Review lists a change's accounts folded by MUM accounts and by server.
+  const reviewGroups = (ids: readonly string[]) => {
+    const groups: { key: string; label: string; serverId: number | null; serviceType: string; accounts: AccessAccount[] }[] = [];
+    for (const uuid of ids) {
+      const account = accessAccounts?.find(item => item.uuid === uuid)
+        ?? { uuid, name: accountLabel(uuid), mum: false, serverId: null, serverName: '', serviceType: '', avatarUrl: null, owner: null };
+      const key = account.mum ? 'mum' : account.serverId !== null ? `server-${account.serverId}` : 'accounts';
+      let group = groups.find(item => item.key === key);
+      if (!group) {
+        group = { key, label: account.mum ? 'MUM accounts' : account.serverId !== null ? account.serverName : 'Accounts', serverId: account.serverId, serviceType: account.serviceType, accounts: [] };
+        groups.push(group);
+      }
+      group.accounts.push(account);
+    }
+    return groups;
+  };
+  const reviewQuery = reviewSearch.trim().toLowerCase();
+  const reviewRowLimit = 20;
 
   // The dropdown and the desktop sidebar list the same actions; Server access,
   // which also deletes users, is kept apart at the end.
@@ -1618,44 +1749,6 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
   ];
   const selectedAction = actions.find(item => item.value === action);
   const deleting = action === 'manage_server_access' && serverAccess === 'delete';
-
-  const accountRow = (account: SelectionAccount) => (
-    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-muted/40">
-      <Checkbox
-        checked={!excluded.has(account.uuid)}
-        disabled={submitting || dirty.length > 0 || Boolean(review) || Boolean(results)}
-        onCheckedChange={checked => setExcluded(prev => { const next = new Set(prev); if (checked === true) next.delete(account.uuid); else next.add(account.uuid); return next; })}
-      />
-      <UserAvatar user={{ avatar_url: account.avatar_url, display_name: account.name, user_type: account.user_type, service_type: account.service_type }} />
-      <span className="min-w-0 truncate font-medium">{account.name}</span>
-      {account.user_type === 'service'
-        ? account.service_type && account.server_nickname && <ServerBadge server={{ service_type: account.service_type, server_id: account.server_id }} label={account.server_nickname} />
-        : <Badge color="bg-primary" icon={faUser} hover={false}>MUM account</Badge>}
-    </label>
-  );
-
-  const accountsList = chosenUserIds.size > 1 ? (
-    <div className="space-y-2 rounded-lg border border-border bg-surface p-3">
-      <div className="flex items-center justify-between gap-2">
-        <Label className="text-sm font-medium">Accounts</Label>
-        <span className="text-xs text-muted-foreground">{selectedUserIds.size} of {chosenUserIds.size} ticked</span>
-      </div>
-      <p className="text-xs text-muted-foreground">Untick any account to leave it out before choosing changes. Disabling and enabling apply to server accounts only.</p>
-      <div className="max-h-72 space-y-1 overflow-y-auto">
-        {(accountGroups ?? [...chosenUserIds].map(uuid => ({ uuid, name: userNames[uuid] || uuid, user_type: 'service', accounts: [] }))).map(group => (
-          <div key={group.uuid}>
-            {accountRow(group)}
-            {group.accounts.length > 0 && (
-              // A person's server accounts hang under their MUM account.
-              <div className="ml-5 space-y-1 border-l-2 border-border pl-3">
-                {group.accounts.map(account => <div key={account.uuid}>{accountRow(account)}</div>)}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-    </div>
-  ) : null;
 
   const actionPanel = selectedAction ? (
     <div className="space-y-4">
@@ -1702,8 +1795,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
           );
         })}
       </nav>
-      <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto pr-2">
-        {accountsList}
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pr-2">
         {actionPanel ?? (
           <div className="flex h-full min-h-55 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
             <div className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary"><FontAwesomeIcon icon={faUsersGear} className="size-5" /></div>
@@ -1717,7 +1809,6 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
   // Tablets and phones keep the dropdown above the action's settings.
   const dropdownBody = (
     <div className="space-y-6 py-4">
-      {accountsList}
       <div className="space-y-2">
         <Label htmlFor="action">
           <FontAwesomeIcon icon={faListCheck} className="text-primary text-sm mr-2" />
@@ -1750,9 +1841,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
   ] : review ? [
     closeWarning && <span key="message" role="status" className="mr-auto self-center text-sm font-medium text-destructive">Apply or go back and reset your changes before closing.</span>,
     <Button key="back" variant="outline" disabled={submitting} onClick={() => setReview(null)}>Back</Button>,
-    <Button key="apply" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Applying…' : 'Apply changes'}</Button>,
-  ] : deleting ? [
-    <Button key="submit" variant="destructive" onClick={handleDelete} disabled={submitting || recovering || Boolean(recovery) || dirty.length > 0}>Delete users</Button>,
+    review.some(request => request.intent.action === 'delete_users')
+      ? <Button key="apply" variant="destructive" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Deleting…' : `Delete ${plural(review.reduce((sum, request) => sum + request.ids.length, 0), 'account')}`}</Button>
+      : <Button key="apply" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Applying…' : 'Apply changes'}</Button>,
   ] : [
     dirty.length > 0 && <span key="message" role="status" className={`mr-auto self-center text-sm font-medium ${closeWarning ? 'text-destructive' : ''}`}>{closeWarning ? 'Review or reset your changes before closing.' : 'Careful — you have unsaved changes!'}</span>,
     dirty.length > 0 && <Button key="reset" variant="ghost" disabled={submitting} onClick={() => { dirtyRef.current = []; setDirty([]); setDraftEpoch(value => value + 1); }}>Reset all</Button>,
@@ -1762,12 +1853,46 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds: chosenUserIds
   const reviewBody = review && <div className="space-y-4 overflow-y-auto">
     <h3 className="text-lg font-semibold">{results ? 'Results' : 'Review changes'}</h3>
     {dirty.includes('modify_libraries') && unsupportedLibraryServiceUsers.length > 0 && <p className="text-sm text-muted-foreground">Library access is unavailable for {unsupportedLibraryServiceUsers.map(user => user.displayName).join(', ')}; those accounts will be skipped for this action.</p>}
+    {review.some(request => request.ids.length > 5) && (
+      <div className="flex items-center gap-3">
+        <Input type="search" aria-label="Find an account" placeholder="Find an account…" value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} className="h-11 flex-1" />
+      </div>
+    )}
     {review.map((request, index) => {
       const result = results?.[index];
-      return <div key={index} className="space-y-2 rounded-lg border bg-surface p-4 text-sm">
-        <div className="font-semibold">{request.label} · {request.ids.length} user{request.ids.length === 1 ? '' : 's'}</div>
-        <div className="break-all text-muted-foreground">{request.ids.map(accountLabel).join(', ')}</div>
+      return <div key={index} className="space-y-3 rounded-lg border bg-surface p-4 text-sm">
+        <div className="font-semibold">{request.label} · {plural(request.ids.length, 'account')}</div>
         <div className="text-muted-foreground">{describeIntent(request)}</div>
+        <div className="space-y-2">
+          {reviewGroups(request.ids).map(group => {
+            const shown = reviewQuery ? group.accounts.filter(account => `${account.name} ${account.owner ?? ''}`.toLowerCase().includes(reviewQuery)) : group.accounts;
+            if (reviewQuery && shown.length === 0) return null;
+            const groupKey = `${index}-${group.key}`;
+            const open = Boolean(reviewQuery) || openReviewGroups.has(groupKey);
+            const all = openReviewGroups.has(`${groupKey}-all`);
+            return <div key={group.key} className="overflow-hidden rounded-lg border border-border bg-background/40">
+              <button type="button" aria-expanded={open} onClick={() => setOpenReviewGroups(prev => { const next = new Set(prev); if (next.has(groupKey)) next.delete(groupKey); else next.add(groupKey); return next; })} className="flex min-h-12 w-full items-center gap-3 px-3 text-left">
+                <FontAwesomeIcon icon={faChevronRight} className={cn('size-3 text-muted-foreground transition-transform', open && 'rotate-90')} />
+                {group.serverId !== null
+                  ? <ServerBadge server={{ service_type: group.serviceType, server_id: group.serverId }} label={group.label} />
+                  : <Badge color="bg-primary" icon={faUser} hover={false}>{group.label}</Badge>}
+                <span className="ml-auto font-semibold">{shown.length}</span>
+              </button>
+              {open && <div className="border-t border-border px-3 pb-2 pl-9">
+                {(all || reviewQuery ? shown : shown.slice(0, reviewRowLimit)).map(account => (
+                  <div key={account.uuid} className="flex min-h-11 items-center gap-3 border-b border-border/60 last:border-b-0">
+                    <UserAvatar user={{ avatar_url: account.avatarUrl, display_name: account.name, user_type: account.mum ? 'local' : 'service', service_type: account.serviceType }} />
+                    <span className="min-w-0 truncate font-medium">{account.name}</span>
+                    {account.owner && <span className="truncate text-muted-foreground">MUM account: {account.owner}</span>}
+                  </div>
+                ))}
+                {!all && !reviewQuery && shown.length > reviewRowLimit && (
+                  <Button type="button" variant="link" size="sm" className="h-11 px-0" onClick={() => setOpenReviewGroups(prev => new Set(prev).add(`${groupKey}-all`))}>Show {shown.length - reviewRowLimit} more</Button>
+                )}
+              </div>}
+            </div>;
+          })}
+        </div>
         {result && <div role="status"><div>{result.status.replace('_', ' ')}{result.receipt ? ` · Reference ${result.receipt.id}` : ''}</div>
           {result.message && <div>{result.message}</div>}
           {result.receipt?.results.map(row => <div key={row.uuid} className="break-all text-xs">{accountLabel(row.uuid)}: {row.outcome}{row.reason ? ` (${row.reason.replace(/_/g, ' ')})` : ''}</div>)}

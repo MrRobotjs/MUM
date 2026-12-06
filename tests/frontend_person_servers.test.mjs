@@ -45,11 +45,6 @@ test('ticking a person selects them and each of their server accounts', async ()
   assert.equal(names.loner, 'loner · Media Box');
   // An account ticked on another page stays selected.
   assert.ok(expandPersonSelection(users, new Set(['elsewhere'])).ids.has('elsewhere'));
-  // The dialog lists a person with their server accounts under them.
-  const {groups} = expandPersonSelection(users, new Set(['person', 'loner']));
-  assert.deepEqual(groups.map(g => [g.uuid, g.accounts.map(a => a.uuid)]), [['person', ['aaaaaaaa-0000-4000-8000-000000000001', 'second']], ['loner', []]]);
-  assert.equal(groups[0].accounts[1].server_nickname, 'Home Plex');
-  assert.equal(groups[0].accounts[0].name, 'hello.w');
 });
 
 test('the Users page asks for one card per person and the server page does not', () => {

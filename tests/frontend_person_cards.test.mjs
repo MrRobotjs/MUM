@@ -58,16 +58,17 @@ test('the table has one row per person with a Servers column and open rows', () 
   assert.match(page, /<SelectItem value="service">Server accounts not linked<\/SelectItem>/);
 });
 
-test('bulk edits list each account a ticked person stands for', () => {
+test('bulk edits act on each account a ticked person stands for, with no tick list', () => {
   const page = source('pages/UsersListPage.tsx');
   assert.match(page, /expandPersonSelection\(users, editUserIds\)/);
   assert.match(page, /selectedUserIds=\{editSelection\.ids\}/);
   const modal = source('components/users/EditUsersModal.tsx');
-  assert.match(modal, /selectedUserIds: chosenUserIds/);
-  assert.match(modal, /new Set\(\[\.\.\.chosenUserIds\]\.filter\(id => !excluded\.has\(id\)\)\)/);
-  // Accounts can be left out only before changes are made, so a draft never changes under you.
-  assert.match(modal, /disabled=\{submitting \|\| dirty\.length > 0 \|\| Boolean\(review\) \|\| Boolean\(results\)\}/);
-  assert.match(modal, /Disabling and enabling apply to server accounts only\./);
+  assert.doesNotMatch(modal, /excluded|accountsList|ticked/);
+  // Server access reaches the servers left on; Delete asks what to delete.
+  assert.match(modal, /<ServerChip key=\{server\.id\}/);
+  assert.match(modal, /'MUM accounts and their server accounts'/);
+  assert.match(modal, /'Server accounts only'/);
+  assert.match(modal, /'MUM accounts only'/);
 });
 
 test('the users search is kept in the address so a refresh keeps it', () => {
@@ -92,13 +93,13 @@ test('the servers panel shows each server account as a full user card', () => {
   assert.match(source('hooks/useUsersPaginated.ts'), /params\.set\('linked_to', filters\.linkedTo\)/);
 });
 
-test('the Edit dialog lists a person\'s server accounts under their MUM account', () => {
+test('review folds a change\'s accounts by MUM accounts and by server', () => {
   const modal = source('components/users/EditUsersModal.tsx');
-  assert.match(modal, /<div className="ml-5 space-y-1 border-l-2 border-border pl-3">\s*\{group\.accounts\.map/);
-  assert.match(modal, /<UserAvatar user=\{\{ avatar_url: account\.avatar_url/);
-  assert.match(modal, /<ServerBadge server=\{\{ service_type: account\.service_type, server_id: account\.server_id \}\} label=\{account\.server_nickname\} \/>/);
-  assert.match(modal, />MUM account<\/Badge>/);
-  assert.match(source('pages/UsersListPage.tsx'), /accountGroups=\{editSelection\.groups\}/);
+  assert.match(modal, /label: account\.mum \? 'MUM accounts' : account\.serverId !== null \? account\.serverName : 'Accounts'/);
+  assert.match(modal, /<ServerBadge server=\{\{ service_type: group\.serviceType, server_id: group\.serverId \}\} label=\{group\.label\} \/>/);
+  assert.match(modal, /<UserAvatar user=\{\{ avatar_url: account\.avatarUrl/);
+  assert.match(modal, /Show \{shown\.length - reviewRowLimit\} more/);
+  assert.match(modal, /aria-label="Find an account"/);
 });
 
 test('the table shows libraries in their server colour, and open rows like the cards', () => {

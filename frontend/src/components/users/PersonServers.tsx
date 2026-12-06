@@ -43,6 +43,29 @@ export const ServerBadge = ({ server, label }: { server: ColoredServer; label: s
   );
 };
 
+/**
+ * A server as a switch: tinted like its badges while on, greyed and struck
+ * through while off. Used to pick which servers a change reaches.
+ */
+export const ServerChip = ({ server, label, count, on, onToggle }: { server: ColoredServer; label: string; count: number; on: boolean; onToggle: () => void }) => {
+  const colorFor = useServerColor();
+  return (
+    <span style={colorFor(server)} className="inline-flex">
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={onToggle}
+        style={on ? { ...badgeTintVariables(getServicePalette(server.service_type).avatar), backgroundColor: 'var(--badge-bg)', borderColor: 'var(--badge-border)', color: 'var(--badge-text)' } : undefined}
+        className={cn('inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors', badgeTintClasses, !on && 'border-border text-muted-foreground line-through')}
+      >
+        <ServiceIcon serviceType={server.service_type} className="size-3.5" />
+        <span>{label}</span>
+        <span className="font-medium opacity-75">· {count}</span>
+      </button>
+    </span>
+  );
+};
+
 /** One server account's details: their name there, dates and badges. */
 export const PersonServerDetails = ({ server }: { server: PersonServer }) => {
   const { formatTimestamp } = useAccountDisplay();

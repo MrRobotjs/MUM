@@ -907,7 +907,6 @@ export const UsersListPage = () => {
         onClose={() => { setShowEditModal(false); setSingleEditUserId(null); }}
         selectedUserIds={editSelection.ids}
         userNames={editSelection.names}
-        accountGroups={editSelection.groups}
         onComplete={() => {
           mutate();
         }}

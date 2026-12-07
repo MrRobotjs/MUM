@@ -15,6 +15,9 @@ import { HOME_PATH } from './routePaths';
 import DashboardPage from '../pages/DashboardPage';
 import GraphsPage from '../pages/GraphsPage';
 import HomePage from '../pages/HomePage';
+import DiscoverPage from '../pages/DiscoverPage';
+import DiscoverTitlePage from '../pages/DiscoverTitlePage';
+import DiscoverCollectionPage from '../pages/DiscoverCollectionPage';
 import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
@@ -39,12 +42,14 @@ import AdminSettingsMediaServicePage from '../pages/AdminSettingsMediaServicePag
 import { AdminSettingsMediaServerAddPage } from '../pages/AdminSettingsMediaServerAddPage';
 import { AdminSettingsMediaServerEditPage } from '../pages/AdminSettingsMediaServerEditPage';
 import AdminSettingsDiscordPage from '../pages/AdminSettingsDiscordPage';
+import AdminSettingsArrServersPage from '../pages/AdminSettingsArrServersPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
 import AdminSettingsAdvancedPage from '../pages/AdminSettingsAdvancedPage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
 import AdminSettingsPage from '../pages/AdminSettingsPage';
 import AdminNotificationsPage from '../pages/AdminNotificationsPage';
+import AdminRequestsPage from '../pages/AdminRequestsPage';
 const ApiDocsPage = lazy(() => import('../pages/ApiDocsPage'));
 import AccountPage from '../pages/AccountPage';
 import SetupAccountPage from '../pages/SetupAccountPage';
@@ -103,7 +108,25 @@ const adminDashboard = createRoute({ getParentRoute: () => adminRoute, path: 'da
 const adminGraphs = createRoute({ getParentRoute: () => adminRoute, path: 'graphs', component: GraphsPage })
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'home', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
 const homeIndex = createRoute({ getParentRoute: () => homeRoute, path: '/', component: HomePage })
+const homeDiscover = createRoute({
+  getParentRoute: () => homeRoute,
+  path: 'discover',
+  component: DiscoverPage,
+  // The search is kept in the address so title pages can carry it on and Back returns to it.
+  validateSearch: (search): { q?: string } => (typeof search.q === 'string' && search.q.trim() !== '' && [...search.q].length <= 200 ? { q: search.q } : {}),
+})
+const homeDiscoverCollection = createRoute({ getParentRoute: () => homeRoute, path: 'discover/collection/$collectionId', component: DiscoverCollectionPage })
+const homeDiscoverTitle = createRoute({
+  getParentRoute: () => homeRoute,
+  path: 'discover/$mediaType/$tmdbId',
+  component: DiscoverTitlePage,
+  validateSearch: (search): { tvdb?: number } => {
+    const tvdb = Number(search.tvdb)
+    return Number.isSafeInteger(tvdb) && tvdb > 0 && tvdb <= 2147483648 ? { tvdb } : {}
+  },
+})
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
+const adminRequests = createRoute({ getParentRoute: () => adminRoute, path: 'requests', component: AdminRequestsPage })
 const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'preferences'] as const
 type AdminAccountTab = typeof adminAccountTabs[number]
 const accountRoute = createRoute({
@@ -229,6 +252,8 @@ const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'se
 const adminServerEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/$serverId/edit', component: AdminSettingsMediaServerEditPage })
 const adminIntegrations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations', component: AdminSettingsIntegrationsPage })
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
+// Radarr and Sonarr; the page answers any other value with a notice.
+const adminArrServers = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/$kind', component: AdminSettingsArrServersPage })
 const adminAdvanced = createRoute({ getParentRoute: () => adminRoute, path: 'settings/advanced', component: AdminSettingsAdvancedPage })
 const adminApiDebug = createRoute({ getParentRoute: () => adminRoute, path: 'settings/api-debug', component: AdminSettingsApiDebugPage })
 const adminUsersGeneral = createRoute({ getParentRoute: () => adminRoute, path: 'settings/users/general', component: AdminSettingsUserGeneralPage })
@@ -278,7 +303,7 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
-  homeRoute.addChildren([homeIndex]),
+  homeRoute.addChildren([homeIndex, homeDiscover, homeDiscoverCollection, homeDiscoverTitle]),
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,
@@ -286,6 +311,7 @@ const routeTree = rootRoute.addChildren([
     adminDashboard,
     adminGraphs,
     adminNotifications,
+    adminRequests,
     adminStreaming,
     adminHistory,
     adminUsers,
@@ -317,6 +343,7 @@ const routeTree = rootRoute.addChildren([
     adminServerEdit,
     adminIntegrations,
     adminDiscord,
+    adminArrServers,
     adminAdvanced,
     adminApiDebug,
     adminUsersGeneral,

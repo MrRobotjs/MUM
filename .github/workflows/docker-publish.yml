@@ -52,6 +52,8 @@ jobs:
         with:
           context: .
           file: deploy/docker/Dockerfile
+          secrets: |
+            tmdb_key=${{ secrets.TMDB_API_KEY }}
           build-args: |
             VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('edge-{0}', github.sha) }}
           push: ${{ github.event_name != 'pull_request' }} # Only push if not a pull request

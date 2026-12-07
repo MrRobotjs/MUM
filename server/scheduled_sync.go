@@ -15,6 +15,7 @@ type syncScheduler struct {
 	done             chan struct{}
 	healthDone       chan struct{} // closed when the server health monitor stops
 	refreshDone      chan struct{}
+	arrSearchDone    chan struct{} // closed when the Keep searching worker stops
 	started, closing bool
 	runner           string
 	checkpointErr    error
@@ -54,6 +55,10 @@ func (a *App) StartScheduler() error {
 	}
 	s.started = true
 	go a.superviseProviderSockets(s.ctx)
+	go func() {
+		defer close(s.arrSearchDone)
+		a.runArrSearchLoop(s.ctx)
+	}()
 	go func() {
 		defer close(s.healthDone)
 		a.runServerHealth(s.ctx)
@@ -113,7 +118,7 @@ func (a *App) StartScheduler() error {
 	}()
 	go func() {
 		defer close(s.done)
-		defer func() { s.cancel(); <-a.providerSockets.done; <-s.healthDone; <-s.refreshDone }()
+		defer func() { s.cancel(); <-a.providerSockets.done; <-s.healthDone; <-s.refreshDone; <-s.arrSearchDone }()
 		if err := a.store.write(s.ctx, func(tx *sql.Tx) error {
 			if err := reconcileAutomaticActivity(s.ctx, tx); err != nil {
 				return err

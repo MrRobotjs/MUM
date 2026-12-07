@@ -18,6 +18,11 @@ export const appPaths = {
   serverEdit: '/admin/settings/media-servers/$serviceId/servers/$serverId/edit',
   integrations: '/admin/settings/integrations',
   discordSettings: '/admin/settings/integrations/discord',
+  arrServers: '/admin/settings/integrations/$kind',
+  discover: '/home/discover',
+  discoverTitle: '/home/discover/$mediaType/$tmdbId',
+  discoverCollection: '/home/discover/collection/$collectionId',
+  requests: '/admin/requests',
 } as const;
 
 type ID = string | number;
@@ -38,7 +43,11 @@ export const appLinks = {
   episode: (serverId: string, libraryId: ID, mediaId: ID, episodeId: ID) => ({to: appPaths.episode, params: {...serverParams(serverId), libraryId: String(libraryId), mediaId: String(mediaId), episodeId: String(episodeId)}}),
   mediaService: (serviceId: string) => ({to: appPaths.mediaService, params: {serviceId}}),
   serverAdd: (serviceId: string) => ({to: appPaths.serverAdd, params: {serviceId}}),
+  arrServers: (kind: 'radarr' | 'sonarr') => ({to: appPaths.arrServers, params: {kind}}),
   serverEdit: (serviceId: string, serverId: string) => ({to: appPaths.serverEdit, params: {serviceId, serverId}}),
+  // A show's TVDB ID lets Sonarr describe it when TMDB can't.
+  discoverCollection: (id: number) => ({to: appPaths.discoverCollection, params: {collectionId: String(id)}}),
+  discoverTitle: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.discoverTitle, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id)}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
 };
 
 export const LOGIN_PATH = "/login";

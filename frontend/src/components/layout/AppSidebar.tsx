@@ -1,4 +1,5 @@
 import { HOME_PATH } from '@/router/routePaths'
+import { appPaths } from '@/router/appLinks'
 "use client"
 
 import * as React from "react"
@@ -6,8 +7,10 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faChartLine,
   faHouse,
+  faCompass,
   faUsers,
   faTicket,
+  faInbox,
   faTowerBroadcast,
   faChartPie,
   faClockRotateLeft,
@@ -36,6 +39,7 @@ import { syncAllUsers, userSyncNotices } from "@/lib/userSync"
 import { useSyncStatus } from "@/hooks/useSyncStatus"
 import { USER_TOTAL_KEY_PREFIX, useUserTotal } from "@/hooks/useUserTotal"
 import { SidebarCount } from "@/components/layout/SidebarCount"
+import { usePendingRequestCount } from "@/hooks/useRequestReview"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -51,6 +55,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
+  const pendingRequests = usePendingRequestCount(isAdministrator)
   // A finished user sync refreshes every sidebar user count.
   const { mutate } = useSWRConfig()
   const refreshUserTotals = React.useCallback(() => {
@@ -168,7 +173,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const isFocusedRoute = isSettingsRoute || isAccountRoute
 
   // Home sits above the Admin category.
-  const homeItems = [{ title: 'Home', url: HOME_PATH, icon: faHouse, isActive: isNavItemActive(HOME_PATH) }]
+  const homeItems = [
+    { title: 'Home', url: HOME_PATH, icon: faHouse, isActive: isNavItemActive(HOME_PATH) },
+    { title: 'Discover', url: appPaths.discover, icon: faCompass, isActive: isNavItemActive(appPaths.discover) },
+  ]
 
   // All nav items are visible to administrators (owner or users with admin roles)
   const navMainItems = isAdministrator
@@ -211,6 +219,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 url: '/admin/invites',
                 icon: faTicket,
                 isActive: isNavItemActive('/admin/invites'),
+              },
+              {
+                title: 'Requests',
+                url: appPaths.requests,
+                icon: faInbox,
+                isActive: isNavItemActive(appPaths.requests),
+                count: pendingRequests ? <SidebarCount value={pendingRequests} singular="pending request" plural="pending requests" /> : null,
               },
               {
                 title: 'Streaming',

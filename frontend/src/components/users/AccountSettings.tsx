@@ -82,14 +82,14 @@ const appendSize = (icon: ReturnType<typeof getServiceMeta>['icon']) => cloneEle
 
 // TabHeading opens a settings tab like the settings pages do: an icon, a
 // title and one line about it.
-export function TabHeading({ icon, title, description }: { icon: IconDefinition; title: string; description: string }) {
+export function TabHeading({ icon, title, description }: { icon: IconDefinition; title: string; description?: string }) {
   return <div className="flex items-center gap-3">
     <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
       <FontAwesomeIcon icon={icon} className="size-5 text-primary" />
     </div>
     <div>
-      <h2 className="mb-1 text-xl font-semibold">{title}</h2>
-      <p className="text-sm text-muted-foreground">{description}</p>
+      <h2 className={description ? 'mb-1 text-xl font-semibold' : 'text-xl font-semibold'}>{title}</h2>
+      {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
     </div>
   </div>;
 }

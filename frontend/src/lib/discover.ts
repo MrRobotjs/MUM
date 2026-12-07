@@ -1,0 +1,280 @@
+import { requestJson } from '../util/apiClient'
+import type { RequestStatus } from './requests'
+
+export type DiscoverMediaType = 'movie' | 'tv'
+
+export type DiscoverLink = { server_id: number; library_id: number; media_id: number }
+
+/** A server and library that have the title; color is the server's own badge colour, empty for its service's. */
+export type DiscoverAvailability = { server: string; service_type: string; color: string; library: string; link: DiscoverLink | null }
+
+/** An open request for the title: its furthest status, the seasons asked for and whether you asked. Requesters' names are never shown. */
+export type DiscoverRequestState = { status: Extract<RequestStatus, 'pending' | 'approved' | 'processing'>; seasons: number[]; mine: boolean }
+
+export type DiscoverTitle = {
+  media_type: DiscoverMediaType
+  tmdb_id: number
+  tvdb_id: number | null
+  title: string
+  year: number | null
+  overview: string
+  poster_url: string | null
+  availability: DiscoverAvailability[]
+  request: DiscoverRequestState | null
+}
+
+/** Available is true when a media server has every episode of the season. */
+export type DiscoverSeason = { season_number: number; name: string; episode_count: number; air_date: string | null; available: boolean }
+
+export type DiscoverDetails = DiscoverTitle & {
+  /** Who described the title: TMDB, or Radarr or Sonarr when TMDB isn't available. */
+  source: DiscoverSource
+  backdrop_url: string | null
+  runtime: number | null
+  rating: number | null
+  status: string
+  genres: string[]
+  cast: DiscoverCast[]
+  trailer_url: string | null
+  imdb_id: string | null
+  seasons: DiscoverSeason[]
+  tagline: string
+  /** A movie's release date or a show's first air date. */
+  release_date: string | null
+  crew: DiscoverCrew[]
+  /** A movie's production companies or a show's networks. */
+  studios: string[]
+  budget: number | null
+  revenue: number | null
+  recommendations: DiscoverTitle[]
+  /** TMDB's tags for the title. */
+  keywords: string[]
+  /** An ISO 639-1 code such as "en"; empty when unknown. */
+  original_language: string
+  countries: string[]
+  collection: DiscoverCollectionRef | null
+  /** Subscription services carrying it in the viewer's region. */
+  streaming: DiscoverProvider[]
+}
+
+export type DiscoverCollectionRef = { id: number; name: string; backdrop_url: string | null }
+export type DiscoverProvider = { name: string; logo_url: string | null }
+
+/** A movie series from TMDB, oldest first. */
+export type DiscoverCollection = { id: number; name: string; overview: string; poster_url: string | null; backdrop_url: string | null; parts: DiscoverTitle[] }
+
+export type DiscoverCast = { name: string; character: string; profile_url: string | null }
+export type DiscoverCrew = { job: string; name: string }
+
+/** Where results came from: TMDB, or the Radarr and Sonarr servers when TMDB isn't available. */
+export type DiscoverSource = 'tmdb' | 'arr'
+
+export type DiscoverSearch = { source: DiscoverSource; page: number; total_pages: number; results: DiscoverTitle[] }
+
+export const MEDIA_TYPE_LABELS: Record<DiscoverMediaType, string> = { movie: 'Movie', tv: 'Show' }
+
+const id = (v: unknown, max = 2147483648): v is number => Number.isSafeInteger(v) && (v as number) > 0 && (v as number) <= max
+const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
+// Image links come from MUM's own picture route only.
+const image = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length <= 1024 && v.startsWith('/api/discover/images?'))
+const year = (v: unknown) => v === null || (Number.isSafeInteger(v) && (v as number) >= 1870 && (v as number) <= 2200)
+
+function parseAvailability(value: unknown): DiscoverAvailability {
+  const v = value as DiscoverAvailability
+  if (!v || !text(v.server, 1000) || !text(v.library, 1000) || !(typeof v.service_type === 'string' && /^[a-z]{1,40}$/.test(v.service_type)) ||
+    !(v.color === '' || (typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color))) ||
+    (v.link !== null && (!v.link || !id(v.link.server_id, Number.MAX_SAFE_INTEGER) || !id(v.link.library_id, Number.MAX_SAFE_INTEGER) || !id(v.link.media_id, Number.MAX_SAFE_INTEGER))))
+    throw Error('Invalid availability')
+  return { server: v.server, service_type: v.service_type, color: v.color, library: v.library, link: v.link ? { server_id: v.link.server_id, library_id: v.link.library_id, media_id: v.link.media_id } : null }
+}
+
+function parseRequestState(value: unknown): DiscoverRequestState | null {
+  if (value === null || value === undefined) return null
+  const v = value as DiscoverRequestState
+  if ((v.status !== 'pending' && v.status !== 'approved' && v.status !== 'processing') || typeof v.mine !== 'boolean' ||
+    !Array.isArray(v.seasons) || v.seasons.length > 100 || !v.seasons.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 1000))
+    throw Error('Invalid request state')
+  return { status: v.status, seasons: [...v.seasons], mine: v.mine }
+}
+
+export function parseDiscoverTitle(value: unknown): DiscoverTitle {
+  const v = value as DiscoverTitle
+  if (!v || (v.media_type !== 'movie' && v.media_type !== 'tv') || !id(v.tmdb_id) || (v.tvdb_id !== null && !id(v.tvdb_id)) || !text(v.title, 300) || v.title === '' ||
+    !year(v.year) || !text(v.overview, 2000) || !image(v.poster_url) || !Array.isArray(v.availability) || v.availability.length > 100)
+    throw Error('Invalid title')
+  return { media_type: v.media_type, tmdb_id: v.tmdb_id, tvdb_id: v.tvdb_id, title: v.title, year: v.year, overview: v.overview, poster_url: v.poster_url,
+    availability: v.availability.map(parseAvailability), request: parseRequestState(v.request) }
+}
+
+export function parseDiscoverSearch(value: unknown): DiscoverSearch {
+  const v = value as DiscoverSearch
+  if (!v || (v.source !== 'tmdb' && v.source !== 'arr') || !id(v.page, 500) || !id(v.total_pages, 500) || !Array.isArray(v.results) || v.results.length > 40)
+    throw Error('Invalid search results')
+  return { source: v.source, page: v.page, total_pages: v.total_pages, results: v.results.map(parseDiscoverTitle) }
+}
+
+export function parseDiscoverDetails(value: unknown): DiscoverDetails {
+  const v = value as DiscoverDetails
+  const base = parseDiscoverTitle(v)
+  if ((v.source !== 'tmdb' && v.source !== 'arr') || !image(v.backdrop_url) || (v.runtime !== null && !id(v.runtime, 2000)) || (v.rating !== null && (typeof v.rating !== 'number' || v.rating < 0 || v.rating > 10)) ||
+    !text(v.status, 60) || !Array.isArray(v.genres) || v.genres.length > 20 || !v.genres.every((g) => text(g, 60)) ||
+    !Array.isArray(v.cast) || v.cast.length > 20 || !v.cast.every((c) => c && text(c.name, 120) && text(c.character, 120) && image(c.profile_url)) ||
+    !text(v.tagline, 300) || (v.release_date !== null && !(typeof v.release_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.release_date))) ||
+    !Array.isArray(v.crew) || v.crew.length > 8 || !v.crew.every((c) => c && text(c.job, 60) && text(c.name, 120)) ||
+    !Array.isArray(v.studios) || v.studios.length > 5 || !v.studios.every((n) => text(n, 120)) ||
+    (v.budget !== null && !id(v.budget, Number.MAX_SAFE_INTEGER)) || (v.revenue !== null && !id(v.revenue, Number.MAX_SAFE_INTEGER)) ||
+    !Array.isArray(v.recommendations) || v.recommendations.length > 20 ||
+    !Array.isArray(v.keywords) || v.keywords.length > 30 || !v.keywords.every((k) => text(k, 60)) ||
+    !(v.original_language === '' || (typeof v.original_language === 'string' && /^[a-z]{2}$/.test(v.original_language))) ||
+    !Array.isArray(v.countries) || v.countries.length > 5 || !v.countries.every((c) => text(c, 120)) ||
+    (v.collection !== null && !(v.collection && id(v.collection.id) && text(v.collection.name, 200) && v.collection.name !== '' && image(v.collection.backdrop_url))) ||
+    !Array.isArray(v.streaming) || v.streaming.length > 20 || !v.streaming.every((p) => p && text(p.name, 80) && p.name !== '' && image(p.logo_url)) ||
+    (v.trailer_url !== null && !(typeof v.trailer_url === 'string' && /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{6,20}$/.test(v.trailer_url))) ||
+    (v.imdb_id !== null && !(typeof v.imdb_id === 'string' && /^tt\d{6,10}$/.test(v.imdb_id))) ||
+    !Array.isArray(v.seasons) || v.seasons.length > 100 ||
+    !v.seasons.every((s) => s && Number.isSafeInteger(s.season_number) && s.season_number >= 0 && s.season_number <= 1000 && text(s.name, 120) &&
+      Number.isSafeInteger(s.episode_count) && s.episode_count >= 0 && typeof s.available === 'boolean' && (s.air_date === null || (typeof s.air_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.air_date)))))
+    throw Error('Invalid title details')
+  return { ...base, source: v.source, backdrop_url: v.backdrop_url, runtime: v.runtime, rating: v.rating, status: v.status, genres: [...v.genres], cast: v.cast.map((c) => ({ name: c.name, character: c.character, profile_url: c.profile_url })),
+    trailer_url: v.trailer_url, imdb_id: v.imdb_id, seasons: v.seasons.map((s) => ({ season_number: s.season_number, name: s.name, episode_count: s.episode_count, air_date: s.air_date, available: s.available })),
+    tagline: v.tagline, release_date: v.release_date, crew: v.crew.map((c) => ({ job: c.job, name: c.name })), studios: [...v.studios], budget: v.budget, revenue: v.revenue,
+    recommendations: v.recommendations.map(parseDiscoverTitle), keywords: [...v.keywords], original_language: v.original_language, countries: [...v.countries],
+    collection: v.collection ? { id: v.collection.id, name: v.collection.name, backdrop_url: v.collection.backdrop_url } : null,
+    streaming: v.streaming.map((p) => ({ name: p.name, logo_url: p.logo_url })) }
+}
+
+export function parseDiscoverCollection(value: unknown): DiscoverCollection {
+  const v = value as DiscoverCollection
+  if (!v || !id(v.id) || !text(v.name, 200) || v.name === '' || !text(v.overview, 2000) || !image(v.poster_url) || !image(v.backdrop_url) || !Array.isArray(v.parts) || v.parts.length > 40)
+    throw Error('Invalid collection')
+  return { id: v.id, name: v.name, overview: v.overview, poster_url: v.poster_url, backdrop_url: v.backdrop_url, parts: v.parts.map(parseDiscoverTitle) }
+}
+
+/** The search text as the server accepts it, or null when there's nothing to search. */
+export function searchText(input: string): string | null {
+  const query = input.trim()
+  return query === '' || [...query].length > 200 ? null : query
+}
+
+export const discoverSearchPath = (query: string, page: number) => `/api/discover/search?${new URLSearchParams({ query, page: String(page) })}`
+export const discoverDetailsPath = (title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id'> & { tvdb_id?: number | null }, region: string) => {
+  const search = new URLSearchParams({ region })
+  if (title.media_type === 'tv' && title.tvdb_id) search.set('tvdb', String(title.tvdb_id))
+  return `/api/discover/${title.media_type}/${title.tmdb_id}?${search}`
+}
+export const discoverCollectionPath = (id: number) => `/api/discover/collection/${id}`
+
+/** The viewer's country for streaming services, from the browser's language ("en-GB" → "GB"); US when it names none. */
+export function viewerRegion(languages: readonly string[] = typeof navigator === 'undefined' ? [] : navigator.languages) {
+  for (const language of languages) {
+    try {
+      const region = new Intl.Locale(language).maximize().region
+      if (region && /^[A-Z]{2}$/.test(region)) return region
+    } catch { /* not a language tag */ }
+  }
+  return 'US'
+}
+
+/** "English" for "en"; the code itself when the browser has no name for it. */
+export function languageName(code: string) {
+  if (!code) return null
+  try {
+    return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+/** TMDB's 0–10 score as the percentage its site shows. */
+export const tmdbScore = (rating: number | null) => (rating === null ? null : `${Math.round(rating * 10)}%`)
+
+/** Links to the title on other sites, for the facts panel. */
+export function externalLinks(details: Pick<DiscoverDetails, 'media_type' | 'tmdb_id' | 'tvdb_id' | 'imdb_id' | 'source'>) {
+  const links: { label: string; href: string }[] = []
+  links.push({ label: 'TMDB', href: `https://www.themoviedb.org/${details.media_type}/${details.tmdb_id}` })
+  if (details.imdb_id) links.push({ label: 'IMDb', href: `https://www.imdb.com/title/${details.imdb_id}/` })
+  if (details.media_type === 'tv' && details.tvdb_id) links.push({ label: 'TheTVDB', href: `https://thetvdb.com/dereferrer/series/${details.tvdb_id}` })
+  links.push({ label: 'Trakt', href: `https://trakt.tv/search/tmdb/${details.tmdb_id}?id_type=${details.media_type === 'tv' ? 'show' : 'movie'}` })
+  if (details.media_type === 'movie') links.push({ label: 'Letterboxd', href: `https://letterboxd.com/tmdb/${details.tmdb_id}` })
+  return links
+}
+
+/** The status pills on a title page: whether media servers have all of it or
+ * only some seasons, and where an open request stands. */
+export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'availability' | 'request' | 'seasons'>) {
+  const statuses: { status: 'available' | 'partial' | 'pending' | 'approved'; label: string }[] = []
+  if (details.availability.length) {
+    const missing = details.media_type === 'tv' && details.seasons.some((s) => s.season_number > 0 && s.episode_count > 0 && !s.available)
+    statuses.push(missing ? { status: 'partial', label: 'Partially available' } : { status: 'available', label: 'Available' })
+  }
+  if (details.request) statuses.push(details.request.status === 'pending' ? { status: 'pending', label: 'Pending' } : { status: 'approved', label: details.request.status === 'processing' ? 'Processing' : 'Approved' })
+  return statuses
+}
+
+/** The status a poster shows in its corner: on a media server, or requested and waiting or on its way. */
+export function posterStatus(title: Pick<DiscoverTitle, 'availability' | 'request'>): 'available' | 'pending' | 'approved' | null {
+  if (title.availability.length) return 'available'
+  if (title.request?.status === 'pending') return 'pending'
+  return title.request ? 'approved' : null
+}
+
+/** "$63,000,000" for a movie's budget or revenue. */
+export const describeMoney = (amount: number | null) => (amount ? amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : null)
+
+/** Crew credits grouped by job in the order the page lists them: "Director" → ["Lana Wachowski"]. */
+export function crewByJob(crew: DiscoverCrew[]) {
+  const jobs = new Map<string, string[]>()
+  for (const c of crew) jobs.set(c.job, [...(jobs.get(c.job) ?? []), c.name])
+  return [...jobs].map(([job, names]) => ({ job, names }))
+}
+
+export async function fetchDiscoverSearch(path: string): Promise<DiscoverSearch> {
+  const { data } = await requestJson<{ data: unknown }>(path)
+  return parseDiscoverSearch(data)
+}
+
+export async function fetchDiscoverCollection(path: string): Promise<DiscoverCollection> {
+  const { data } = await requestJson<{ data: { collection?: unknown } }>(path)
+  return parseDiscoverCollection(data?.collection)
+}
+
+export async function fetchDiscoverDetails(path: string): Promise<DiscoverDetails> {
+  const { data } = await requestJson<{ data: { title?: unknown; source?: unknown } }>(path)
+  return parseDiscoverDetails({ ...(data?.title as object), source: data?.source })
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** "2h 16m" for a movie; "60 min episodes" for a show. */
+export function describeRuntime(title: Pick<DiscoverDetails, 'media_type' | 'runtime'>) {
+  if (!title.runtime) return null
+  if (title.media_type === 'tv') return `${title.runtime} min episodes`
+  const hours = Math.floor(title.runtime / 60), minutes = title.runtime % 60
+  return hours ? `${hours}h${minutes ? ` ${minutes}m` : ''}` : `${minutes}m`
+}
+
+/** Seasons without specials (season 0), with their episode count. */
+export function describeSeasons(seasons: DiscoverSeason[]) {
+  const regular = seasons.filter((s) => s.season_number > 0)
+  if (regular.length === 0) return null
+  return `${plural(regular.length, 'season')} · ${plural(regular.reduce((sum, s) => sum + s.episode_count, 0), 'episode')}`
+}
+
+/** "Available on Plex Home" for the result tiles; null when no server has it. */
+export function availabilityLabel(availability: DiscoverAvailability[]) {
+  const servers = [...new Set(availability.map((a) => a.server))]
+  if (servers.length === 0) return null
+  return servers.length === 1 ? `On ${servers[0]}` : `On ${servers.length} servers`
+}
+
+/** The rows on Discover, in order. They need TMDB and are hidden without it. */
+export const DISCOVER_LISTS = [
+  { id: 'trending', title: 'Trending' },
+  { id: 'popular-movies', title: 'Popular movies' },
+  { id: 'popular-tv', title: 'Popular shows' },
+  { id: 'upcoming', title: 'Upcoming movies' },
+] as const
+
+export type DiscoverListId = typeof DISCOVER_LISTS[number]['id']
+
+export const discoverListPath = (list: DiscoverListId) => `/api/discover/lists/${list}`

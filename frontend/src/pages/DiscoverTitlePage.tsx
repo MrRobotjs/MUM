@@ -1,0 +1,268 @@
+import { useRef, type ReactNode } from 'react'
+import { Link, useParams, useSearch } from '@tanstack/react-router'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUser, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { DiscoverRowItem, MediaTypeBadge, StatusPill } from '../components/discover/DiscoverPosters'
+import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
+import { AvailabilityList, RequestState, SeasonPicker, useTitleRequest } from '../components/discover/TitleRequest'
+import { CardActions } from '../components/common/CardActions'
+import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
+import { useDiscoverDetails } from '../hooks/useDiscover'
+import { crewByJob, describeMoney, describeRuntime, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
+import { formatCalendarDate } from '../util/calendarDates'
+import { appLinks, appPaths } from '../router/appLinks'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
+
+const BackToDiscover = () => (
+  <Button variant="ghost" size="sm" asChild>
+    <Link to={appPaths.discover}><FontAwesomeIcon icon={faArrowLeft} />Discover</Link>
+  </Button>
+)
+
+/** The movie series this title belongs to, opening its page. */
+const CollectionCard = ({ collection }: { collection: DiscoverCollectionRef }) => (
+  <div className="relative overflow-hidden rounded-xl border bg-surface">
+    {collection.backdrop_url ? <img src={collection.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" /> : null}
+    <div className="absolute inset-0 bg-linear-to-r from-surface via-surface/70 to-surface/20" />
+    <div className="relative flex min-h-20 items-center justify-between gap-3 p-4">
+      <span className="min-w-0 font-semibold wrap-break-word">{collection.name}</span>
+      <Button size="sm" variant="secondary" asChild><Link {...appLinks.discoverCollection(collection.id)}>View</Link></Button>
+    </div>
+  </div>
+)
+
+const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="flex justify-between gap-4 px-4 py-2.5">
+    <span className="font-semibold whitespace-nowrap">{label}</span>
+    <span className="min-w-0 text-right text-muted-foreground wrap-break-word">{children}</span>
+  </div>
+)
+
+const FactSection = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="space-y-2 px-4 py-3">
+    <p className="font-semibold">{label}</p>
+    {children}
+  </div>
+)
+
+/** The panel beside the overview: score, facts, streaming services, where it
+ * already is and links to the title elsewhere. */
+const Facts = ({ details }: { details: DiscoverDetails }) => {
+  const runtime = describeRuntime(details)
+  const seasons = describeSeasons(details.seasons)
+  const score = tmdbScore(details.rating)
+  const language = languageName(details.original_language)
+  const isShow = details.media_type === 'tv'
+  // Without TMDB only the IMDb link is known to be right.
+  const links = externalLinks(details).filter((l) => details.source === 'tmdb' || l.label === 'IMDb')
+  return (
+    <Card className="gap-0 overflow-hidden py-0 text-sm">
+      <div className="divide-y divide-border/70">
+        {score ? (
+          <div className="flex items-center gap-2 px-4 py-3" title="TMDB user score">
+            <FontAwesomeIcon icon={faStar} className="text-yellow-400" />
+            <span className="font-semibold">{score}</span>
+            <span className="text-muted-foreground">TMDB</span>
+          </div>
+        ) : null}
+        {details.status ? <Fact label="Status">{details.status}</Fact> : null}
+        {details.release_date ? <Fact label={isShow ? 'First aired' : 'Release date'}>{formatCalendarDate(details.release_date, 'full')}</Fact> : null}
+        {runtime ? <Fact label="Runtime">{runtime}</Fact> : null}
+        {seasons ? <Fact label="Seasons">{seasons}</Fact> : null}
+        {describeMoney(details.revenue) ? <Fact label="Revenue">{describeMoney(details.revenue)}</Fact> : null}
+        {describeMoney(details.budget) ? <Fact label="Budget">{describeMoney(details.budget)}</Fact> : null}
+        {language ? <Fact label="Original language">{language}</Fact> : null}
+        {details.countries.length ? <Fact label={details.countries.length === 1 ? 'Production country' : 'Production countries'}>{details.countries.map((c) => <span key={c} className="block">{c}</span>)}</Fact> : null}
+        {details.studios.length ? <Fact label={isShow ? 'Network' : 'Studios'}>{details.studios.map((s) => <span key={s} className="block">{s}</span>)}</Fact> : null}
+        {details.streaming.length ? (
+          <FactSection label="Currently streaming on">
+            <ul className="flex flex-wrap gap-2">
+              {details.streaming.map((p) => (
+                <li key={p.name} title={p.name}>
+                  {p.logo_url ? <img src={p.logo_url} alt={p.name} className="size-10 rounded-lg ring-1 ring-border" loading="lazy" /> : <Badge variant="outline">{p.name}</Badge>}
+                </li>
+              ))}
+            </ul>
+          </FactSection>
+        ) : null}
+        <FactSection label="Available on"><AvailabilityList availability={details.availability} /></FactSection>
+        {links.length ? (
+          <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 py-3">
+            {links.map((l) => (
+              <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                {l.label} <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="size-2.5" />
+              </a>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </Card>
+  )
+}
+
+const PageSkeleton = () => (
+  <div className="space-y-6">
+    <Skeleton className="h-9 w-full" />
+    <Skeleton className="h-80 w-full rounded-xl" />
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="space-y-3"><Skeleton className="h-6 w-1/3" /><Skeleton className="h-24 w-full" /></div>
+      <Skeleton className="h-64 w-full" />
+    </div>
+  </div>
+)
+
+/**
+ * One movie or show from Discover: its backdrop, facts and credits from TMDB,
+ * which media servers already have it, and requesting it when the account may.
+ */
+export const DiscoverTitlePage = () => {
+  const { mediaType, tmdbId } = useParams({ strict: false }) as { mediaType?: string; tmdbId?: string }
+  const { tvdb } = useSearch({ strict: false }) as { tvdb?: number }
+  // A new title starts with nothing picked.
+  return <DiscoverTitleView key={`${mediaType}/${tmdbId}`} mediaType={mediaType} tmdbId={tmdbId} tvdb={tvdb} />
+}
+
+const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tmdbId?: string; tvdb?: number }) => {
+  const id = Number(tmdbId)
+  const valid = (mediaType === 'movie' || mediaType === 'tv') && Number.isSafeInteger(id) && id > 0 && id <= 2147483648
+  const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
+  const request = useTitleRequest(details, details)
+  const seasonsCard = useRef<HTMLDivElement>(null)
+
+  if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
+  if (loading && !details) return <PageSkeleton />
+  if (error || !details) {
+    return (
+      <div className="space-y-4">
+        <DiscoverSearchBar />
+        <BackToDiscover />
+        <Alert variant="destructive">
+          <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
+          <AlertTitle>This title can’t be shown</AlertTitle>
+          <AlertDescription>{error ? (error as Error).message : 'No details.'}</AlertDescription>
+        </Alert>
+      </div>
+    )
+  }
+
+  const runtime = describeRuntime(details)
+  const crew = crewByJob(details.crew)
+  const isShow = details.media_type === 'tv'
+  // A show's request is made from its Seasons card; the hero button takes you there.
+  const heroRequest = () => (isShow ? seasonsCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : request.send())
+
+  return (
+    <div className="space-y-6">
+      <DiscoverSearchBar />
+      <div className="relative overflow-hidden rounded-xl border bg-surface">
+        {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
+        <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
+        <div className="relative flex min-h-80 flex-col items-center gap-6 p-6 sm:flex-row sm:items-end sm:p-8">
+          <Poster url={details.poster_url} title={details.title} className="aspect-2/3 w-40 shrink-0 shadow-lg sm:w-48" />
+          <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
+            <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
+              <MediaTypeBadge kind={details.media_type} />
+              {titleStatuses(details).map((s) => <StatusPill key={s.status} status={s.status} label={s.label} />)}
+            </div>
+            <h1 className="text-3xl font-bold wrap-break-word sm:text-4xl">
+              {details.title}{details.year ? <span className="ml-2 text-2xl font-normal text-muted-foreground">({details.year})</span> : null}
+            </h1>
+            <p className="text-sm text-muted-foreground">{[runtime, details.genres.join(', ')].filter(Boolean).join(' · ')}</p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {details.trailer_url ? (
+              <Button variant="outline" asChild>
+                <a href={details.trailer_url} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faFilm} />Watch trailer</a>
+              </Button>
+            ) : null}
+            {request.canRequest ? (
+              <Button onClick={heroRequest} disabled={request.sending}>
+                {request.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-6">
+          {details.tagline ? <p className="text-lg italic text-muted-foreground">{details.tagline}</p> : null}
+          <section className="space-y-2">
+            <h2 className="text-xl font-semibold">Overview</h2>
+            <p className="text-sm leading-relaxed">{details.overview || 'No overview.'}</p>
+          </section>
+          {crew.length ? (
+            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              {crew.map((c) => (
+                <div key={c.job}>
+                  <dt className="text-sm font-semibold">{c.job}</dt>
+                  <dd className="text-sm text-muted-foreground">{c.names.join(', ')}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {details.keywords.length ? (
+            <ul className="flex flex-wrap gap-2" aria-label="Tags">
+              {details.keywords.map((k) => (
+                <li key={k}><Badge variant="outline" className="gap-1.5 rounded-full px-3 py-1"><FontAwesomeIcon icon={faTag} className="size-3" />{k}</Badge></li>
+              ))}
+            </ul>
+          ) : null}
+          {details.request ? <RequestState title={details} /> : null}
+          {isShow ? (
+            <div ref={seasonsCard} className="scroll-mt-20">
+              <Card>
+                <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>
+                <CardContent className="space-y-4">
+                  <SeasonPicker details={details} selected={request.selected} onChange={request.setSelected} disabled={!request.allowed} />
+                  {request.canRequest ? (
+                    <CardActions>
+                      <Button onClick={request.send} disabled={!request.input || request.sending}>{request.sending ? <Spinner className="size-4" /> : null}Request</Button>
+                    </CardActions>
+                  ) : null}
+                </CardContent>
+              </Card>
+            </div>
+          ) : null}
+        </div>
+        <div className="space-y-4 self-start">
+          {details.collection ? <CollectionCard collection={details.collection} /> : null}
+          <Facts details={details} />
+        </div>
+      </div>
+
+      {details.cast.length ? (
+        <PosterCarousel icon={faUsers} title="Cast" label="cast">
+          {details.cast.map((c, i) => (
+            <div key={`${c.name}-${i}`} className="account-recent-item text-left" title={c.character ? `${c.name} as ${c.character}` : c.name}>
+              <div className="account-recent-poster">
+                {c.profile_url ? <Poster url={c.profile_url} title={c.name} className="w-full h-full" />
+                  : <div className="flex h-full w-full items-center justify-center bg-muted/30 text-muted-foreground/40"><FontAwesomeIcon icon={faUser} className="h-8 w-8" /></div>}
+              </div>
+              <div className="mt-2 text-sm font-medium truncate">{c.name}</div>
+              {c.character ? <div className="text-xs text-muted-foreground truncate">{c.character}</div> : null}
+            </div>
+          ))}
+        </PosterCarousel>
+      ) : null}
+
+      {details.recommendations.length ? (
+        <PosterCarousel icon={faThumbsUp} title="Recommended" label="recommended titles">
+          {details.recommendations.map((t) => <DiscoverRowItem key={`${t.media_type}-${t.tmdb_id}`} title={t} />)}
+        </PosterCarousel>
+      ) : null}
+
+      <p className="border-t pt-4 text-xs text-muted-foreground">
+        {details.source === 'tmdb' ? 'This product uses the TMDB API but is not endorsed or certified by TMDB.' : `Details come from ${isShow ? 'Sonarr' : 'Radarr'} because TMDB isn’t available.`}
+        {details.streaming.length ? ' Streaming services come from JustWatch.' : ''}
+      </p>
+    </div>
+  )
+}
+
+export default DiscoverTitlePage

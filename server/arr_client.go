@@ -1,0 +1,322 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// arrMinimumMajor is the oldest supported major version per kind: only
+// current Radarr and Sonarr releases are supported.
+var arrMinimumMajor = map[string]int{"radarr": 5, "sonarr": 4}
+
+var arrAppName = map[string]string{"radarr": "Radarr", "sonarr": "Sonarr"}
+
+// arrClient reads one Radarr or Sonarr server. Requests go only to the
+// configured origin plus fixed API paths, redirects are refused so the key
+// never leaves that origin, and every response is size-bounded.
+type arrClient struct {
+	kind   string
+	base   string
+	key    string
+	client *http.Client
+}
+
+// validArrURL accepts an HTTP(S) base URL without credentials, query or
+// fragment. Trailing slashes are removed by the caller.
+func validArrURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil &&
+		u.RawQuery == "" && u.Fragment == "" && !u.ForceQuery && len(raw) <= 512 && !strings.ContainsAny(raw, " \t\r\n\\")
+}
+
+func validArrKey(key string) bool {
+	if len(key) < 1 || len(key) > 256 {
+		return false
+	}
+	for _, c := range key {
+		if c <= ' ' || c > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+func normalArrURL(raw string) string {
+	return strings.TrimRight(strings.TrimSpace(raw), "/")
+}
+
+func newArrClient(kind, rawURL, key string, client *http.Client) (*arrClient, error) {
+	rawURL = normalArrURL(rawURL)
+	if _, ok := arrAppName[kind]; !ok || !validArrURL(rawURL) || !validArrKey(key) {
+		return nil, errArrInput
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	copied := *client
+	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &arrClient{kind: kind, base: rawURL, key: key, client: &copied}, nil
+}
+
+var (
+	errArrInput       = errors.New("invalid Radarr/Sonarr connection details")
+	errArrUnreachable = errors.New("unreachable")
+	errArrMalformed   = errors.New("malformed")
+)
+
+func (c *arrClient) get(ctx context.Context, path string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return errArrInput
+	}
+	req.Header.Set("X-Api-Key", c.key)
+	req.Header.Set("Accept", "application/json")
+	response, err := c.client.Do(req)
+	if err != nil {
+		return errArrUnreachable
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return &providerHTTPError{StatusCode: response.StatusCode}
+	}
+	const limit = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil || len(body) > limit {
+		return errArrMalformed
+	}
+	if json.Unmarshal(body, out) != nil {
+		return errArrMalformed
+	}
+	return nil
+}
+
+// arrMessage maps a failure to fixed text; upstream bodies are never echoed.
+func arrMessage(kind string, err error) string {
+	name := arrAppName[kind]
+	if status, ok := errors.AsType[*providerHTTPError](err); ok {
+		switch status.StatusCode {
+		case 401, 403:
+			return "Invalid " + name + " API key"
+		case 404:
+			return "No " + name + " API at this address"
+		}
+		return name + " returned HTTP " + strconv.Itoa(status.StatusCode)
+	}
+	switch {
+	case errors.Is(err, errArrUnreachable):
+		return name + " is unreachable or timed out"
+	case errors.Is(err, errArrVersion):
+		return "This " + name + " version is not supported; update to " + name + " " + strconv.Itoa(arrMinimumMajor[kind]) + " or newer"
+	case errors.Is(err, errArrWrongApp):
+		return "This address is not a " + name + " server"
+	case errors.Is(err, errArrInput):
+		return "Use an HTTP or HTTPS address without credentials, query or fragment, and a valid API key"
+	}
+	return name + " returned an unexpected response"
+}
+
+var (
+	errArrVersion  = errors.New("unsupported version")
+	errArrWrongApp = errors.New("wrong application")
+)
+
+type arrQualityProfile struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+type arrRootFolder struct {
+	Path      string `json:"path"`
+	FreeSpace int64  `json:"free_space"`
+}
+
+type arrTag struct {
+	ID    int64  `json:"id"`
+	Label string `json:"label"`
+}
+
+// arrInspection is what a server offers for the defaults form.
+type arrInspection struct {
+	Version         string              `json:"version"`
+	QualityProfiles []arrQualityProfile `json:"quality_profiles"`
+	RootFolders     []arrRootFolder     `json:"root_folders"`
+	Tags            []arrTag            `json:"tags"`
+}
+
+// inspect checks the application and version, then reads quality profiles,
+// root folders and tags. Any missing or malformed part fails the whole read.
+func (c *arrClient) inspect(ctx context.Context) (arrInspection, error) {
+	var result arrInspection
+	var status struct {
+		AppName string `json:"appName"`
+		Version string `json:"version"`
+	}
+	if err := c.get(ctx, "/api/v3/system/status", &status); err != nil {
+		return result, err
+	}
+	if !strings.EqualFold(status.AppName, arrAppName[c.kind]) {
+		return result, errArrWrongApp
+	}
+	majorText, _, _ := strings.Cut(status.Version, ".")
+	major, err := strconv.Atoi(majorText)
+	if err != nil || len(status.Version) > 64 {
+		return result, errArrMalformed
+	}
+	if major < arrMinimumMajor[c.kind] {
+		return result, errArrVersion
+	}
+	result.Version = status.Version
+
+	var profiles []arrQualityProfile
+	if err := c.get(ctx, "/api/v3/qualityprofile", &profiles); err != nil {
+		return result, err
+	}
+	var folders []struct {
+		Path       string `json:"path"`
+		Accessible *bool  `json:"accessible"`
+		FreeSpace  int64  `json:"freeSpace"`
+	}
+	if err := c.get(ctx, "/api/v3/rootfolder", &folders); err != nil {
+		return result, err
+	}
+	var tags []arrTag
+	if err := c.get(ctx, "/api/v3/tag", &tags); err != nil {
+		return result, err
+	}
+	if len(profiles) > 500 || len(folders) > 500 || len(tags) > 1000 {
+		return result, errArrMalformed
+	}
+	result.QualityProfiles = []arrQualityProfile{}
+	for _, p := range profiles {
+		if p.ID < 1 || p.Name == "" || len(p.Name) > 200 {
+			return result, errArrMalformed
+		}
+		result.QualityProfiles = append(result.QualityProfiles, p)
+	}
+	result.RootFolders = []arrRootFolder{}
+	for _, f := range folders {
+		if f.Path == "" || len(f.Path) > 1024 {
+			return result, errArrMalformed
+		}
+		// Folders the server reports as unreachable are not offered.
+		if f.Accessible != nil && !*f.Accessible {
+			continue
+		}
+		result.RootFolders = append(result.RootFolders, arrRootFolder{Path: f.Path, FreeSpace: max(f.FreeSpace, 0)})
+	}
+	result.Tags = []arrTag{}
+	for _, t := range tags {
+		if t.ID < 1 || t.Label == "" || len(t.Label) > 200 {
+			return result, errArrMalformed
+		}
+		result.Tags = append(result.Tags, t)
+	}
+	return result, nil
+}
+
+// post sends a command. Only search commands are sent; the reply is read
+// (bounded) and discarded.
+func (c *arrClient) post(ctx context.Context, path string, body any) error {
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return errArrInput
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(encoded))
+	if err != nil {
+		return errArrInput
+	}
+	req.Header.Set("X-Api-Key", c.key)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	response, err := c.client.Do(req)
+	if err != nil {
+		return errArrUnreachable
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return &providerHTTPError{StatusCode: response.StatusCode}
+	}
+	return nil
+}
+
+// arrWantedRecord is one entry of Wanted → Missing or Cutoff Unmet: a movie
+// on Radarr, an episode (with its series) on Sonarr.
+type arrWantedRecord struct {
+	ID              int64   `json:"id"`
+	Title           string  `json:"title"`
+	Monitored       bool    `json:"monitored"`
+	Tags            []int64 `json:"tags"`
+	IsAvailable     bool    `json:"isAvailable"`
+	InCinemas       *string `json:"inCinemas"`
+	PhysicalRelease *string `json:"physicalRelease"`
+	DigitalRelease  *string `json:"digitalRelease"`
+	SeriesID        int64   `json:"seriesId"`
+	SeasonNumber    int     `json:"seasonNumber"`
+	EpisodeNumber   int     `json:"episodeNumber"`
+	AirDateUTC      *string `json:"airDateUtc"`
+	Series          *struct {
+		ID        int64   `json:"id"`
+		Title     string  `json:"title"`
+		Monitored bool    `json:"monitored"`
+		Tags      []int64 `json:"tags"`
+	} `json:"series"`
+}
+
+const arrWantedPageSize = 50
+
+type arrWantedPage struct {
+	TotalRecords int               `json:"totalRecords"`
+	Records      []arrWantedRecord `json:"records"`
+}
+
+// wanted reads one page of Wanted → Missing ("missing") or Cutoff Unmet
+// ("upgrade").
+func (c *arrClient) wanted(ctx context.Context, list string, page int, monitoredOnly bool) (arrWantedPage, error) {
+	path := "/api/v3/wanted/missing"
+	if list == "upgrade" {
+		path = "/api/v3/wanted/cutoff"
+	}
+	query := url.Values{"page": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(arrWantedPageSize)}}
+	if monitoredOnly {
+		query.Set("monitored", "true")
+	}
+	if c.kind == "sonarr" {
+		query.Set("includeSeries", "true")
+	}
+	var result arrWantedPage
+	if err := c.get(ctx, path+"?"+query.Encode(), &result); err != nil {
+		return result, err
+	}
+	if result.TotalRecords < 0 || result.TotalRecords > 10_000_000 || len(result.Records) > arrWantedPageSize {
+		return result, errArrMalformed
+	}
+	for _, r := range result.Records {
+		if r.ID < 1 || len(r.Title) > 500 || len(r.Tags) > 100 || c.kind == "sonarr" && (r.SeriesID < 1 || r.Series == nil || r.Series.ID != r.SeriesID || len(r.Series.Tags) > 100) {
+			return result, errArrMalformed
+		}
+	}
+	return result, nil
+}
+
+// queueSize is how many items the download queue holds.
+func (c *arrClient) queueSize(ctx context.Context) (int, error) {
+	var result struct {
+		TotalRecords *int `json:"totalRecords"`
+	}
+	if err := c.get(ctx, "/api/v3/queue?page=1&pageSize=1", &result); err != nil {
+		return 0, err
+	}
+	if result.TotalRecords == nil || *result.TotalRecords < 0 {
+		return 0, errArrMalformed
+	}
+	return *result.TotalRecords, nil
+}

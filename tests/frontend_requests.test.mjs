@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {loadFrontend} from './frontendLoader.mjs';
+
+const load = () => loadFrontend("export * from './src/lib/requests';");
+const poster = '/api/discover/images?p=tmdb%2Fw342%2Fa.jpg&s=sig&e=1&g=x';
+const request = (extra = {}) => ({id: 7, media_type: 'tv', tmdb_id: 1399, title: 'Thrones', year: 2011, poster_url: poster, seasons: [1, 2], status: 'pending',
+  decline_reason: null, mine: true, following: false, followers: 2, revision: 1, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z', ...extra});
+
+test('Request adapters', async t => {
+  const a = await load();
+
+  await t.test('requests are strict and carry no requester names', () => {
+    assert.deepEqual(a.parseMediaRequest({...request(), requested_by: 'uuid', follower_names: ['x']}), request());
+    for (const bad of [request({status: 'lost'}), request({poster_url: 'https://evil.example/a.jpg'}), request({seasons: [1001]}), request({mine: 'yes'}),
+      request({followers: -1}), request({decline_reason: 'x'.repeat(501)}), request({id: 0}), request({media_type: 'book'})])
+      assert.throws(() => a.parseMediaRequest(bad));
+    assert.deepEqual(a.parseRequestPage({requests: [request()], next_before: 7}), {requests: [request()], next_before: 7});
+    assert.throws(() => a.parseRequestPage({requests: Array(26).fill(request()), next_before: null}));
+  });
+
+  await t.test('pages of your own requests', () => {
+    assert.equal(a.myRequestsPath(), '/api/requests?scope=mine');
+    assert.equal(a.myRequestsPath(42), '/api/requests?scope=mine&before=42');
+  });
+
+  await t.test('who can cancel or leave', () => {
+    assert.equal(a.canWithdraw(request()), true);
+    assert.equal(a.canWithdraw(request({status: 'approved'})), false);
+    assert.equal(a.canWithdraw(request({status: 'approved', mine: false, following: true})), true);
+  });
+
+  await t.test('seasons and badges', () => {
+    assert.equal(a.describeRequestedSeasons([]), null);
+    assert.equal(a.describeRequestedSeasons([3]), 'Season 3');
+    assert.equal(a.describeRequestedSeasons([1, 2, 4]), 'Seasons 1, 2 and 4');
+    assert.equal(a.describeRequestedSeasons([0]), 'Specials');
+    assert.equal(a.describeRequestedSeasons([0, 1]), 'Season 1 and Specials');
+    const seasons = [0, 1, 2].map(n => ({season_number: n, name: `S${n}`, episode_count: 5, air_date: null, available: n === 1}));
+    assert.deepEqual(a.seasonChoices({seasons, request: {status: 'pending', seasons: [2], mine: false}}).map(c => c.state), ['open', 'available', 'requested']);
+    assert.deepEqual(a.seasonChoices({seasons, request: null}).map(c => c.state), ['open', 'available', 'open']);
+    assert.equal(a.requestBadge({request: null}), null);
+    assert.equal(a.requestBadge({request: {status: 'pending'}}), 'Requested');
+    assert.equal(a.requestBadge({request: {status: 'processing'}}), 'Processing');
+    assert.equal(a.requestPermission('movie'), 'request_movies');
+    assert.equal(a.requestPermission('tv'), 'request_series');
+  });
+});

@@ -47,6 +47,7 @@ var publicAPIRoutes = map[string]string{
 	"POST /api/auth/logout":                                       "Ends the session named by the HttpOnly refresh cookie, if any",
 	"GET /api/settings/general":                                   "Application name and URLs shown on sign-in pages",
 	"GET /api/media/images/{item}":                                "Signed, short-lived link; the session is rechecked on every fetch",
+	"GET /api/discover/images":                                    "Signed, short-lived link to TMDB or TVDB artwork; the session is rechecked on every fetch",
 	"GET /api/media/collections/images/{collection}":              "Signed, short-lived link; the session is rechecked on every fetch",
 	"GET /api/public/invitations/{token}":                         "Invitation token",
 	"GET /api/public/invitation-paths/{path}":                     "Custom invite path",

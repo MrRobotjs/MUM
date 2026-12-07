@@ -1,0 +1,27 @@
+import useSWR from 'swr'
+import { discoverCollectionPath, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle } from '../lib/discover'
+
+/** Search results for Discover; nothing is requested until there is text to search.
+ * Failures are not retried: each search counts against the per-account limit. */
+export const useDiscoverSearch = (query: string | null, page: number) => {
+  const { data, error, isLoading } = useSWR(query ? discoverSearchPath(query, page) : null, fetchDiscoverSearch, { keepPreviousData: true, revalidateOnFocus: false, shouldRetryOnError: false })
+  return { search: data, error, loading: isLoading }
+}
+
+/** One title's details for its page, with streaming services for the viewer's country. */
+export const useDiscoverDetails = (title: (Pick<DiscoverTitle, 'media_type' | 'tmdb_id'> & { tvdb_id?: number | null }) | null) => {
+  const { data, error, isLoading } = useSWR(title ? discoverDetailsPath(title, viewerRegion()) : null, fetchDiscoverDetails, { revalidateOnFocus: false, shouldRetryOnError: false })
+  return { details: data, error, loading: isLoading }
+}
+
+/** One Discover row (Trending, Popular movies, …); lists change slowly, so they are not refreshed on focus. */
+export const useDiscoverList = (list: DiscoverListId) => {
+  const { data, error, isLoading } = useSWR(discoverListPath(list), fetchDiscoverSearch, { revalidateOnFocus: false, shouldRetryOnError: false })
+  return { titles: data?.results, error, loading: isLoading }
+}
+
+/** A movie series and its movies, for its page. */
+export const useDiscoverCollection = (id: number | null) => {
+  const { data, error, isLoading } = useSWR(id ? discoverCollectionPath(id) : null, fetchDiscoverCollection, { revalidateOnFocus: false, shouldRetryOnError: false })
+  return { collection: data, error, loading: isLoading }
+}

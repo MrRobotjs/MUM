@@ -87,6 +87,11 @@ type App struct {
 	healthNow        chan int64 // servers whose live connection connected or dropped
 	// statisticsSlots bounds concurrent server statistics reads.
 	statisticsSlots chan struct{}
+	// tmdb reads titles for Discover; the limiters cap each account's Discover
+	// reads and new requests.
+	tmdb           *tmdbClient
+	discoverLimits *accountLimiter
+	requestLimits  *accountLimiter
 }
 
 func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
@@ -96,7 +101,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a := &App{logger: slog.Default(), store: store, queue: queue, dummyHash: dummy, passwordSlots: make(chan struct{}, 4), attempts: make(map[string]attemptWindow)}
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
-	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), runner: newUUID()}
+	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), arrSearchDone: make(chan struct{}), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
 	a.healthNow = make(chan int64, 32)
 	a.providerSockets = &providerSocketRuntime{workers: map[int64]*providerSocketWorker{}, done: make(chan struct{}), dialSlots: make(chan struct{}, 8)}
@@ -121,6 +126,12 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 		}
 	}
 	a.statisticsSlots = make(chan struct{}, 4)
+	a.tmdb = newTMDBClient(tmdbBuildKey)
+	a.discoverLimits = &accountLimiter{limit: discoverAccountLimit, window: time.Minute}
+	a.requestLimits = &accountLimiter{limit: requestAccountLimit, window: time.Hour}
+	if err := a.loadTMDBKey(context.Background()); err != nil {
+		return nil, err
+	}
 	// Provider HTTP goes through the debug log's transport, which records
 	// responses only while a service's HTTP stream is switched on.
 	a.debugLogs = newDebugPayloadLog(store)
@@ -189,8 +200,14 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/account/discord", a.accountDiscord)
 	handle("POST /api/account/discord", a.startDiscordLink)
 	handle("DELETE /api/account/discord", a.unlinkDiscord)
+	handle("GET /api/admin-requests", a.reviewRequests)
+	handle("GET /api/admin-requests/summary", a.requestReviewSummary)
+	handle("POST /api/admin-requests/{request}/approve", a.decideRequest("approved"))
+	handle("POST /api/admin-requests/{request}/decline", a.decideRequest("declined"))
 	handle("GET /api/admin-roles", a.adminRolesRead)
 	handle("GET /api/admin-roles/{role}", a.adminRolesRead)
+	handle("GET /api/admin-roles/everyone", a.everyonePermissionsRead)
+	handle("PUT /api/admin-roles/everyone", a.changeEveryonePermissions)
 	handle("GET /api/admin-roles/{role}/users", a.adminRoleMembersRead)
 	handle("GET /api/admin-permissions", a.adminPermissionsRead)
 	handle("POST /api/admin-roles", a.changeAdminRole)
@@ -258,6 +275,26 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/settings/discord", a.getDiscordSettings)
 	handle("PATCH /api/settings/discord", a.saveDiscordSettings)
 	handle("POST /api/settings/discord/test", a.testDiscordSettings)
+	handle("GET /api/arr-servers", a.listArrServers)
+	handle("POST /api/arr-servers", a.createArrServer)
+	handle("POST /api/arr-servers/test", a.testArrServer)
+	handle("PUT /api/arr-servers/{server}", a.updateArrServer)
+	handle("DELETE /api/arr-servers/{server}", a.deleteArrServer)
+	handle("GET /api/arr-servers/keep-searching", a.listKeepSearching)
+	handle("PUT /api/arr-servers/{server}/keep-searching", a.saveKeepSearching)
+	handle("POST /api/arr-servers/{server}/keep-searching/run", a.runKeepSearchingNow)
+	handle("GET /api/settings/tmdb", a.getTMDBSettings)
+	handle("PUT /api/settings/tmdb", a.saveTMDBKey)
+	handle("DELETE /api/settings/tmdb", a.removeTMDBKey)
+	handle("GET /api/discover/search", a.discoverSearch)
+	handle("GET /api/discover/movie/{tmdb}", a.discoverDetailsHandler("movie"))
+	handle("GET /api/discover/tv/{tmdb}", a.discoverDetailsHandler("tv"))
+	handle("GET /api/discover/images", a.discoverImage)
+	handle("GET /api/discover/collection/{collection}", a.discoverCollectionHandler)
+	handle("GET /api/discover/lists/{list}", a.discoverList)
+	handle("GET /api/requests", a.listRequests)
+	handle("POST /api/requests", a.createRequest)
+	handle("DELETE /api/requests/{request}", a.cancelRequest)
 	handle("GET /api/settings/scheduled-tasks", a.scheduledTasks)
 	handle("GET /api/servers/{server}/refresh-settings", a.serverRefreshSettings)
 	handle("GET /api/servers/{server}/refresh-runs", a.serverRefreshRuns)

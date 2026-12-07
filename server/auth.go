@@ -162,6 +162,11 @@ func loadPrincipal(ctx context.Context, db queryRower, uuid string) (Principal, 
 	}
 	if p.Admin {
 		p.Permissions = []string{"administrator"}
+		return p, nil
+	}
+	// Request permissions come from roles even without a MUM password.
+	if p.Permissions, err = requestPermissions(ctx, db, uuid); err != nil {
+		return p, err
 	}
 	return p, nil
 }

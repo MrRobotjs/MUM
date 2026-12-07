@@ -90,15 +90,17 @@ type artifact struct {
 }
 
 type manifest struct {
-	Version       string     `json:"version"`
-	License       string     `json:"license"`
-	Commit        string     `json:"commit"`
-	Dirty         bool       `json:"dirty"`
-	GoVersion     string     `json:"go_version"`
-	FrontendBuilt bool       `json:"frontend_built"`
-	CGOEnabled    bool       `json:"cgo_enabled"`
-	Artifacts     []artifact `json:"artifacts"`
-	ThirdParty    struct {
+	Version       string `json:"version"`
+	License       string `json:"license"`
+	Commit        string `json:"commit"`
+	Dirty         bool   `json:"dirty"`
+	GoVersion     string `json:"go_version"`
+	FrontendBuilt bool   `json:"frontend_built"`
+	CGOEnabled    bool   `json:"cgo_enabled"`
+	// TMDB reports whether a TMDB key was built in; the key itself is not recorded.
+	TMDB       bool       `json:"tmdb_key_built_in"`
+	Artifacts  []artifact `json:"artifacts"`
+	ThirdParty struct {
 		GoModules    int `json:"go_modules"`
 		NpmPackages  int `json:"npm_packages"`
 		LicenseFiles int `json:"license_files"`
@@ -163,11 +165,22 @@ func run() error {
 		return fmt.Errorf("go toolchain unavailable: %w", err)
 	}
 	result.GoVersion = goVersion
+	// TMDB_API_KEY, when set, becomes the TMDB key Discover uses. It is never
+	// printed or written to the manifest.
+	ldflags := "-s -w -X main.version=" + *versionFlag
+	tmdbKey := strings.TrimSpace(os.Getenv("TMDB_API_KEY"))
+	if tmdbKey != "" {
+		if strings.ContainsAny(tmdbKey, " \t\r\n\"'") {
+			return fmt.Errorf("TMDB_API_KEY contains spaces or quotes")
+		}
+		ldflags += " -X main.tmdbBuildKey=" + tmdbKey
+	}
+	result.TMDB = tmdbKey != ""
 	for _, target := range releaseTargets {
 		path := filepath.Join(directory, target.File)
 		fmt.Printf("building %s/%s ...\n", target.GOOS, target.GOARCH)
 		output, err := command(".", buildEnv(os.Environ(), target), "go", "build", "-trimpath",
-			"-ldflags", "-s -w -X main.version="+*versionFlag, "-o", path, serverPackage)
+			"-ldflags", ldflags, "-o", path, serverPackage)
 		if err != nil {
 			return fmt.Errorf("build %s/%s failed: %w\n%s", target.GOOS, target.GOARCH, err, output)
 		}

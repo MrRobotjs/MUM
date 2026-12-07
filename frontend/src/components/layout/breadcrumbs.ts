@@ -17,6 +17,13 @@ export const generateBreadcrumbs = (pathname: string) => {
       .map(word => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
 
+    // A Discover title's address has no page at ".../discover/movie"; the
+    // title itself is labelled by its type, a collection as Collection.
+    if (paths[0] === 'home' && paths[1] === 'discover' && paths.length === 4 && index >= 2) {
+      if (index === 3) breadcrumbs.push({ label: paths[2] === 'tv' ? 'Show' : paths[2] === 'collection' ? 'Collection' : 'Movie', href: currentPath });
+      return;
+    }
+
     // An episode's address has no page at ".../<show>/episodes"; that crumb
     // opens the show's Episodes tab instead.
     if (segment === 'episodes' && paths[0] === 'servers' && paths[3] === 'libraries' && index === 6) {

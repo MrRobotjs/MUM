@@ -139,7 +139,7 @@ interface RolePermissionFieldsProps {
   showAdministrator?: boolean
   /** The Request permission IDs this role holds in the form. */
   requestPermissions: readonly string[]
-  /** Left out where Request can't be changed yet (such as @everyone). */
+  /** Left out where Request can't be changed. */
   onRequestPermissionsChange?: (ids: string[]) => void
   /** Whether the server offers the Request permissions. */
   requestAvailable: boolean

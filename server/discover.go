@@ -1,0 +1,1077 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// Discover lets every signed-in account search for movies and shows and see
+// whether a media server already has them. Titles come from TMDB, or from the
+// default Radarr and Sonarr servers when MUM has no TMDB key or TMDB fails.
+
+type discoverAvailability struct {
+	Server      string `json:"server"`
+	ServiceType string `json:"service_type"`
+	// Color is the server's own badge colour; empty uses its service's.
+	Color   string `json:"color"`
+	Library string `json:"library"`
+	// Link opens the item's media page; only administrators get it.
+	Link *discoverLink `json:"link"`
+}
+
+type discoverLink struct {
+	ServerID  int64 `json:"server_id"`
+	LibraryID int64 `json:"library_id"`
+	MediaID   int64 `json:"media_id"`
+}
+
+type discoverTitle struct {
+	MediaType    string                 `json:"media_type"`
+	TMDBID       int64                  `json:"tmdb_id"`
+	TVDBID       *int64                 `json:"tvdb_id"`
+	Title        string                 `json:"title"`
+	Year         *int                   `json:"year"`
+	Overview     string                 `json:"overview"`
+	PosterURL    *string                `json:"poster_url"`
+	Availability []discoverAvailability `json:"availability"`
+	// Request is the title's open request, if any: its furthest status, the
+	// seasons asked for, and whether the viewer made or follows one. It never
+	// says who asked.
+	Request *discoverRequestState `json:"request"`
+	poster  string
+}
+
+type discoverRequestState struct {
+	Status  string `json:"status"`
+	Seasons []int  `json:"seasons"`
+	Mine    bool   `json:"mine"`
+}
+
+type discoverCast struct {
+	Name       string  `json:"name"`
+	Character  string  `json:"character"`
+	ProfileURL *string `json:"profile_url"`
+	profile    string
+}
+
+// discoverCrew is one credit shown on a title page: Director, Writer,
+// Producer, or Creator for a show.
+type discoverCrew struct {
+	Job  string `json:"job"`
+	Name string `json:"name"`
+}
+
+type discoverSeason struct {
+	Number   int     `json:"season_number"`
+	Name     string  `json:"name"`
+	Episodes int     `json:"episode_count"`
+	AirDate  *string `json:"air_date"`
+	// Available is true when a media server has every episode of the season.
+	Available bool `json:"available"`
+}
+
+type discoverDetails struct {
+	discoverTitle
+	BackdropURL *string          `json:"backdrop_url"`
+	Runtime     *int             `json:"runtime"`
+	Rating      *float64         `json:"rating"`
+	Status      string           `json:"status"`
+	Genres      []string         `json:"genres"`
+	Cast        []discoverCast   `json:"cast"`
+	TrailerURL  *string          `json:"trailer_url"`
+	IMDBID      *string          `json:"imdb_id"`
+	Seasons     []discoverSeason `json:"seasons"`
+	Tagline     string           `json:"tagline"`
+	// ReleaseDate is a movie's release date or a show's first air date.
+	ReleaseDate *string        `json:"release_date"`
+	Crew        []discoverCrew `json:"crew"`
+	// Studios are a movie's production companies or a show's networks.
+	Studios         []string         `json:"studios"`
+	Budget          *int64           `json:"budget"`
+	Revenue         *int64           `json:"revenue"`
+	Recommendations []*discoverTitle `json:"recommendations"`
+	// Keywords are TMDB's tags for the title.
+	Keywords []string `json:"keywords"`
+	// OriginalLanguage is an ISO 639-1 code such as "en".
+	OriginalLanguage string   `json:"original_language"`
+	Countries        []string `json:"countries"`
+	// Collection is the movie series the title belongs to.
+	Collection *discoverCollectionRef `json:"collection"`
+	// Streaming lists the subscription services carrying the title in the
+	// viewer's region, from TMDB's JustWatch data.
+	Streaming []discoverProvider `json:"streaming"`
+	backdrop  string
+	providers map[string][]discoverProvider
+}
+
+type discoverCollectionRef struct {
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	BackdropURL *string `json:"backdrop_url"`
+	backdrop    string
+}
+
+type discoverProvider struct {
+	Name    string  `json:"name"`
+	LogoURL *string `json:"logo_url"`
+	logo    string
+}
+
+var (
+	serverColor   = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	watchRegion   = regexp.MustCompile(`^[A-Z]{2}$`)
+	isoLanguage   = regexp.MustCompile(`^[a-z]{2}$`)
+	defaultRegion = "US"
+)
+
+const (
+	discoverSearchTTL  = 10 * time.Minute
+	discoverDetailsTTL = 6 * time.Hour
+	// Each account may make this many searches and title reads a minute.
+	discoverAccountLimit = 60
+)
+
+// accountLimiter counts each account's calls in fixed windows.
+type accountLimiter struct {
+	limit   int
+	window  time.Duration
+	mu      sync.Mutex
+	windows map[string]accountWindow
+}
+
+type accountWindow struct {
+	start time.Time
+	count int
+}
+
+func (l *accountLimiter) allow(account string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.windows == nil || len(l.windows) > 10000 {
+		l.windows = map[string]accountWindow{}
+	}
+	w := l.windows[account]
+	if now.Sub(w.start) >= l.window {
+		w = accountWindow{start: now}
+	}
+	if w.count >= l.limit {
+		return false
+	}
+	w.count++
+	l.windows[account] = w
+	return true
+}
+
+// clip keeps at most n characters of upstream text.
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "")
+	}
+	if utf8.RuneCountInString(s) > n {
+		s = string([]rune(s)[:n])
+	}
+	return s
+}
+
+func releaseYear(date string) *int {
+	if len(date) < 4 {
+		return nil
+	}
+	year, err := strconv.Atoi(date[:4])
+	if err != nil || year < 1870 || year > 2200 {
+		return nil
+	}
+	return &year
+}
+
+// sessionID returns the session of the request's access token, which signed
+// picture links are bound to.
+func (a *App) sessionID(r *http.Request) (string, error) {
+	var session string
+	err := a.store.reader.QueryRowContext(r.Context(), "SELECT session_id FROM session_access_tokens WHERE token_hash=?", tokenHash(bearer(r))).Scan(&session)
+	return session, err
+}
+
+// discoverPrincipal signs the caller in, applies the per-account limit and
+// returns the session the image links are signed for.
+func (a *App) discoverPrincipal(w http.ResponseWriter, r *http.Request) (Principal, string, bool) {
+	actor, ok := a.principal(w, r, false)
+	if !ok {
+		return actor, "", false
+	}
+	session, err := a.sessionID(r)
+	if err != nil {
+		fail(w, 401, "UNAUTHENTICATED", "Sign in required")
+		return actor, "", false
+	}
+	if !a.discoverLimits.allow(actor.UUID, time.Now()) {
+		w.Header().Set("Retry-After", "60")
+		fail(w, 429, "DISCOVER_RATE_LIMITED", "Too many searches; wait a minute and try again")
+		return actor, "", false
+	}
+	return actor, session, true
+}
+
+func (a *App) signDiscoverImage(session, ref string, expires int64) string {
+	mac := hmac.New(sha256.New, a.imageKey)
+	fmt.Fprintf(mac, "discover-image|%s|%s|%d", session, ref, expires)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (a *App) discoverImageURL(session, ref string, now time.Time) *string {
+	if ref == "" {
+		return nil
+	}
+	expires := imageLinkExpiry(now)
+	link := "/api/discover/images?" + url.Values{"p": {ref}, "s": {session}, "e": {strconv.FormatInt(expires, 10)}, "g": {a.signDiscoverImage(session, ref, expires)}}.Encode()
+	return &link
+}
+
+// fillAvailability adds where each title already is, from the catalogue's
+// TMDB and TVDB IDs, and signs the posters.
+func (a *App) fillAvailability(ctx context.Context, actor Principal, session string, titles []*discoverTitle) error {
+	now := time.Now()
+	movies, shows, tvdb := []any{}, []any{}, []any{}
+	for _, t := range titles {
+		t.PosterURL = a.discoverImageURL(session, t.poster, now)
+		t.Availability = []discoverAvailability{}
+		if t.MediaType == "movie" {
+			movies = append(movies, t.TMDBID)
+		} else {
+			shows = append(shows, t.TMDBID)
+			if t.TVDBID != nil {
+				tvdb = append(tvdb, *t.TVDBID)
+			}
+		}
+	}
+	in := func(values []any) string {
+		if len(values) == 0 {
+			return "NULL"
+		}
+		return strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
+	}
+	args := append(append(append([]any{}, movies...), shows...), tvdb...)
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT i.id,s.id,l.id,i.item_type,coalesce(i.tmdb_id,0),coalesce(i.tvdb_id,0),s.server_nickname,s.service_type,coalesce(s.color,''),l.name
+	 FROM media_items i JOIN media_libraries l ON l.id=i.library_id JOIN media_servers s ON s.id=l.server_id JOIN provider_settings p ON p.provider_id=s.service_type
+	 WHERE i.parent_id IS NULL AND l.is_available=1 AND s.is_active=1 AND p.enabled=1 AND (
+	  (i.item_type='movie' AND i.tmdb_id IN (`+in(movies)+`)) OR
+	  (i.item_type IN ('show','series') AND (i.tmdb_id IN (`+in(shows)+`) OR i.tvdb_id IN (`+in(tvdb)+`))))
+	 ORDER BY s.server_nickname,l.name,i.id LIMIT 2000`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item, serverID, libraryID, tmdb, tvdbID int64
+		var kind, server, service, color, library string
+		if err := rows.Scan(&item, &serverID, &libraryID, &kind, &tmdb, &tvdbID, &server, &service, &color, &library); err != nil {
+			return err
+		}
+		if !serverColor.MatchString(color) {
+			color = ""
+		}
+		for _, t := range titles {
+			match := t.MediaType == "movie" && kind == "movie" && t.TMDBID == tmdb ||
+				t.MediaType == "tv" && kind != "movie" && (t.TMDBID == tmdb || t.TVDBID != nil && *t.TVDBID == tvdbID)
+			if !match || slices.ContainsFunc(t.Availability, func(v discoverAvailability) bool { return v.Server == server && v.Library == library }) {
+				continue
+			}
+			entry := discoverAvailability{Server: server, ServiceType: service, Color: color, Library: library}
+			if actor.Admin {
+				entry.Link = &discoverLink{ServerID: serverID, LibraryID: libraryID, MediaID: item}
+			}
+			t.Availability = append(t.Availability, entry)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return a.fillRequestState(ctx, actor, titles)
+}
+
+// fillRequestState adds each title's open requests.
+func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*discoverTitle) error {
+	if len(titles) == 0 {
+		return nil
+	}
+	args := []any{actor.UUID, actor.UUID}
+	pairs := []string{}
+	for _, t := range titles {
+		pairs = append(pairs, "(t.media_type=? AND t.tmdb_id=?)")
+		args = append(args, t.MediaType, t.TMDBID)
+	}
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT t.media_type,t.tmdb_id,r.status,
+	 r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
+	 FROM request_titles t JOIN media_requests r ON r.title_id=t.id LEFT JOIN media_request_seasons s ON s.request_id=r.id
+	 WHERE r.status IN `+openRequestStatuses+` AND (`+strings.Join(pairs, " OR ")+`) LIMIT 5000`, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	rank := map[string]int{"pending": 1, "approved": 2, "processing": 3}
+	for rows.Next() {
+		var kind, status string
+		var tmdb int64
+		var mine bool
+		var season int
+		if err := rows.Scan(&kind, &tmdb, &status, &mine, &season); err != nil {
+			return err
+		}
+		for _, t := range titles {
+			if t.MediaType != kind || t.TMDBID != tmdb {
+				continue
+			}
+			if t.Request == nil {
+				t.Request = &discoverRequestState{Status: status, Seasons: []int{}}
+			}
+			if rank[status] > rank[t.Request.Status] {
+				t.Request.Status = status
+			}
+			t.Request.Mine = t.Request.Mine || mine
+			if season >= 0 && !slices.Contains(t.Request.Seasons, season) {
+				t.Request.Seasons = append(t.Request.Seasons, season)
+				slices.Sort(t.Request.Seasons)
+			}
+		}
+	}
+	return rows.Err()
+}
+
+type tmdbSearchResult struct {
+	MediaType    string `json:"media_type"`
+	ID           int64  `json:"id"`
+	Title        string `json:"title"`
+	Name         string `json:"name"`
+	ReleaseDate  string `json:"release_date"`
+	FirstAirDate string `json:"first_air_date"`
+	PosterPath   string `json:"poster_path"`
+	Overview     string `json:"overview"`
+	Adult        bool   `json:"adult"`
+}
+
+// tmdbTitles reads a TMDB result page. Lists of one kind leave media_type out;
+// kind fills it in.
+func tmdbTitles(body []byte, kind string) ([]*discoverTitle, int, error) {
+	var response struct {
+		TotalPages int                `json:"total_pages"`
+		Results    []tmdbSearchResult `json:"results"`
+	}
+	if json.Unmarshal(body, &response) != nil {
+		return nil, 0, errTMDBUnavailable
+	}
+	titles := []*discoverTitle{}
+	for _, r := range response.Results {
+		if r.MediaType == "" {
+			r.MediaType = kind
+		}
+		if r.Adult || r.ID < 1 || r.ID > 2147483648 || r.MediaType != "movie" && r.MediaType != "tv" || len(titles) >= 40 {
+			continue
+		}
+		t := &discoverTitle{MediaType: r.MediaType, TMDBID: r.ID, Overview: clip(r.Overview, 2000), poster: tmdbImage(r.PosterPath, "w342")}
+		if r.MediaType == "movie" {
+			t.Title, t.Year = clip(r.Title, 300), releaseYear(r.ReleaseDate)
+		} else {
+			t.Title, t.Year = clip(r.Name, 300), releaseYear(r.FirstAirDate)
+		}
+		if t.Title != "" {
+			titles = append(titles, t)
+		}
+	}
+	return titles, min(max(response.TotalPages, 1), 500), nil
+}
+
+func (a *App) searchTMDB(ctx context.Context, query string, page int) ([]*discoverTitle, int, error) {
+	body, err := a.tmdb.get(ctx, "/search/multi", url.Values{"query": {query}, "page": {strconv.Itoa(page)}, "include_adult": {"false"}, "language": {tmdbLanguage}}, discoverSearchTTL)
+	if err != nil {
+		return nil, 0, err
+	}
+	return tmdbTitles(body, "")
+}
+
+// discoverLists are the rows on Discover, each one TMDB list.
+var discoverLists = map[string]struct{ path, kind string }{
+	"trending":       {"/trending/all/week", ""},
+	"popular-movies": {"/movie/popular", "movie"},
+	"popular-tv":     {"/tv/popular", "tv"},
+	"upcoming":       {"/movie/upcoming", "movie"},
+}
+
+const discoverListTTL = time.Hour
+
+// discoverList serves GET /api/discover/lists/{list}. Lists need TMDB; the
+// screen hides them without it.
+func (a *App) discoverList(w http.ResponseWriter, r *http.Request) {
+	actor, session, ok := a.discoverPrincipal(w, r)
+	if !ok {
+		return
+	}
+	list, known := discoverLists[r.PathValue("list")]
+	if !known {
+		fail(w, 404, "LIST_NOT_FOUND", "No such list")
+		return
+	}
+	body, err := a.tmdb.get(r.Context(), list.path, url.Values{"page": {"1"}, "language": {tmdbLanguage}}, discoverListTTL)
+	var titles []*discoverTitle
+	if err == nil {
+		titles, _, err = tmdbTitles(body, list.kind)
+	}
+	switch {
+	case errors.Is(err, errTMDBOff):
+		fail(w, 503, "TMDB_UNAVAILABLE", "Lists need TMDB, which isn't set up")
+		return
+	case err != nil:
+		fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now")
+		return
+	}
+	if len(titles) > 20 {
+		titles = titles[:20]
+	}
+	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"source": "tmdb", "page": 1, "total_pages": 1, "results": titles})
+}
+
+type arrLookupRecord struct {
+	Title    string `json:"title"`
+	Year     int    `json:"year"`
+	Overview string `json:"overview"`
+	TMDBID   int64  `json:"tmdbId"`
+	TVDBID   int64  `json:"tvdbId"`
+	Images   []struct {
+		CoverType string `json:"coverType"`
+		RemoteURL string `json:"remoteUrl"`
+	} `json:"images"`
+}
+
+var errSearchUnavailable = errors.New("no search source")
+
+// searchArr searches the default Radarr and Sonarr servers. Results without
+// a TMDB ID are left out because requests are keyed by it.
+func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, error) {
+	rows, err := a.store.reader.QueryContext(ctx, "SELECT kind,url,api_key FROM arr_servers WHERE enabled=1 AND is_default=1 ORDER BY kind")
+	if err != nil {
+		return nil, err
+	}
+	type target struct{ kind, url, key string }
+	targets := []target{}
+	for rows.Next() {
+		var t target
+		if err := rows.Scan(&t.kind, &t.url, &t.key); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		targets = append(targets, t)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(targets) == 0 {
+		return nil, errSearchUnavailable
+	}
+	results := make([][]*discoverTitle, len(targets))
+	failures := make([]error, len(targets))
+	var wg sync.WaitGroup
+	for i, t := range targets {
+		wg.Go(func() {
+			client, err := newArrClient(t.kind, t.url, t.key, a.ProviderHTTP)
+			if err != nil {
+				failures[i] = err
+				return
+			}
+			path := "/api/v3/movie/lookup?term="
+			if t.kind == "sonarr" {
+				path = "/api/v3/series/lookup?term="
+			}
+			var records []arrLookupRecord
+			if err := client.get(ctx, path+url.QueryEscape(query), &records); err != nil {
+				failures[i] = err
+				return
+			}
+			for _, r := range records {
+				if len(results[i]) >= 20 {
+					break
+				}
+				if r.TMDBID < 1 || r.TMDBID > 2147483648 || clip(r.Title, 300) == "" {
+					continue
+				}
+				title := &discoverTitle{MediaType: "movie", TMDBID: r.TMDBID, Title: clip(r.Title, 300), Overview: clip(r.Overview, 2000)}
+				if r.Year >= 1870 && r.Year <= 2200 {
+					year := r.Year
+					title.Year = &year
+				}
+				if t.kind == "sonarr" {
+					title.MediaType = "tv"
+					if r.TVDBID > 0 && r.TVDBID <= 2147483648 {
+						id := r.TVDBID
+						title.TVDBID = &id
+					}
+				}
+				for _, image := range r.Images {
+					if image.CoverType == "poster" && title.poster == "" {
+						title.poster = remoteImage(image.RemoteURL, "w342")
+					}
+				}
+				results[i] = append(results[i], title)
+			}
+		})
+	}
+	wg.Wait()
+	titles := []*discoverTitle{}
+	for i := range targets {
+		titles = append(titles, results[i]...)
+	}
+	if len(titles) == 0 && !slices.Contains(failures, nil) {
+		return nil, errSearchUnavailable
+	}
+	return titles, nil
+}
+
+func discoverQuery(r *http.Request) (string, int, bool) {
+	query := strings.TrimSpace(r.URL.Query().Get("query"))
+	page := 1
+	if raw := r.URL.Query().Get("page"); raw != "" {
+		var err error
+		if page, err = strconv.Atoi(raw); err != nil {
+			return "", 0, false
+		}
+	}
+	return query, page, query != "" && utf8.ValidString(query) && utf8.RuneCountInString(query) <= 200 && page >= 1 && page <= 500
+}
+
+// discoverSearch serves GET /api/discover/search?query=&page=.
+func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
+	actor, session, ok := a.discoverPrincipal(w, r)
+	if !ok {
+		return
+	}
+	query, page, valid := discoverQuery(r)
+	if !valid {
+		fail(w, 400, "INVALID_SEARCH", "Enter up to 200 characters to search for")
+		return
+	}
+	source := "tmdb"
+	titles, pages, err := a.searchTMDB(r.Context(), query, page)
+	if err != nil && r.Context().Err() == nil {
+		// Radarr and Sonarr have no pages; later pages are empty there.
+		source, pages = "arr", 1
+		if page == 1 {
+			titles, err = a.searchArr(r.Context(), query)
+		} else {
+			titles, err = []*discoverTitle{}, nil
+		}
+	}
+	if err != nil {
+		switch {
+		case errors.Is(err, errSearchUnavailable):
+			fail(w, 503, "SEARCH_UNAVAILABLE", "Search needs TMDB or a default Radarr or Sonarr server that answers")
+		case r.Context().Err() != nil:
+			fail(w, 503, "SEARCH_UNAVAILABLE", "The search was cancelled")
+		default:
+			domainError(w, err)
+		}
+		return
+	}
+	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"source": source, "page": page, "total_pages": pages, "results": titles})
+}
+
+type tmdbDetails struct {
+	ID           int64   `json:"id"`
+	Title        string  `json:"title"`
+	Name         string  `json:"name"`
+	ReleaseDate  string  `json:"release_date"`
+	FirstAirDate string  `json:"first_air_date"`
+	Overview     string  `json:"overview"`
+	PosterPath   string  `json:"poster_path"`
+	BackdropPath string  `json:"backdrop_path"`
+	Runtime      int     `json:"runtime"`
+	EpisodeTimes []int   `json:"episode_run_time"`
+	VoteAverage  float64 `json:"vote_average"`
+	Status       string  `json:"status"`
+	Adult        bool    `json:"adult"`
+	Tagline      string  `json:"tagline"`
+	Budget       int64   `json:"budget"`
+	Revenue      int64   `json:"revenue"`
+	Companies    []struct {
+		Name string `json:"name"`
+	} `json:"production_companies"`
+	Networks []struct {
+		Name string `json:"name"`
+	} `json:"networks"`
+	CreatedBy []struct {
+		Name string `json:"name"`
+	} `json:"created_by"`
+	Recommendations  json.RawMessage `json:"recommendations"`
+	OriginalLanguage string          `json:"original_language"`
+	Countries        []struct {
+		Name string `json:"name"`
+	} `json:"production_countries"`
+	Collection *struct {
+		ID           int64  `json:"id"`
+		Name         string `json:"name"`
+		BackdropPath string `json:"backdrop_path"`
+	} `json:"belongs_to_collection"`
+	// Movies list keywords under "keywords", shows under "results".
+	Keywords struct {
+		Keywords []struct {
+			Name string `json:"name"`
+		} `json:"keywords"`
+		Results []struct {
+			Name string `json:"name"`
+		} `json:"results"`
+	} `json:"keywords"`
+	WatchProviders struct {
+		Results map[string]struct {
+			Flatrate []tmdbProvider `json:"flatrate"`
+		} `json:"results"`
+	} `json:"watch/providers"`
+	Genres []struct {
+		Name string `json:"name"`
+	} `json:"genres"`
+	ExternalIDs struct {
+		IMDBID string `json:"imdb_id"`
+		TVDBID int64  `json:"tvdb_id"`
+	} `json:"external_ids"`
+	Credits struct {
+		Cast []struct {
+			Name        string `json:"name"`
+			Character   string `json:"character"`
+			ProfilePath string `json:"profile_path"`
+		} `json:"cast"`
+		Crew []struct {
+			Name string `json:"name"`
+			Job  string `json:"job"`
+		} `json:"crew"`
+	} `json:"credits"`
+	Videos struct {
+		Results []struct {
+			Site     string `json:"site"`
+			Type     string `json:"type"`
+			Key      string `json:"key"`
+			Official bool   `json:"official"`
+		} `json:"results"`
+	} `json:"videos"`
+	Seasons []struct {
+		Number   int    `json:"season_number"`
+		Name     string `json:"name"`
+		Episodes int    `json:"episode_count"`
+		AirDate  string `json:"air_date"`
+	} `json:"seasons"`
+}
+
+type tmdbProvider struct {
+	Name     string `json:"provider_name"`
+	Logo     string `json:"logo_path"`
+	Priority int    `json:"display_priority"`
+}
+
+var (
+	youtubeKey = regexp.MustCompile(`^[A-Za-z0-9_-]{6,20}$`)
+	imdbID     = regexp.MustCompile(`^tt[0-9]{6,10}$`)
+	airDate    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+)
+
+func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
+	v := discoverDetails{MediaType: kind, TMDBID: d.ID, Overview: clip(d.Overview, 2000), poster: tmdbImage(d.PosterPath, "w342"),
+		Status: clip(d.Status, 60), Genres: []string{}, Cast: []discoverCast{}, Seasons: []discoverSeason{}, backdrop: tmdbImage(d.BackdropPath, "w1280"),
+		Tagline: clip(d.Tagline, 300), Crew: []discoverCrew{}, Studios: []string{}, Recommendations: []*discoverTitle{},
+		Keywords: []string{}, Countries: []string{}, Streaming: []discoverProvider{}, providers: map[string][]discoverProvider{}}
+	released := d.FirstAirDate
+	if isoLanguage.MatchString(d.OriginalLanguage) {
+		v.OriginalLanguage = d.OriginalLanguage
+	}
+	for _, c := range d.Countries {
+		if name := clip(c.Name, 120); name != "" && len(v.Countries) < 5 {
+			v.Countries = append(v.Countries, name)
+		}
+	}
+	for _, k := range append(d.Keywords.Keywords, d.Keywords.Results...) {
+		if name := clip(k.Name, 60); name != "" && len(v.Keywords) < 30 && !slices.Contains(v.Keywords, name) {
+			v.Keywords = append(v.Keywords, name)
+		}
+	}
+	if c := d.Collection; c != nil && c.ID > 0 && c.ID <= 2147483648 && clip(c.Name, 200) != "" {
+		v.Collection = &discoverCollectionRef{ID: c.ID, Name: clip(c.Name, 200), backdrop: tmdbImage(c.BackdropPath, "w780")}
+	}
+	for region, offers := range d.WatchProviders.Results {
+		if !watchRegion.MatchString(region) || len(v.providers) >= 300 {
+			continue
+		}
+		flat := slices.Clone(offers.Flatrate)
+		slices.SortStableFunc(flat, func(x, y tmdbProvider) int { return cmp.Compare(x.Priority, y.Priority) })
+		list := []discoverProvider{}
+		for _, p := range flat {
+			if name := clip(p.Name, 80); name != "" && len(list) < 20 {
+				list = append(list, discoverProvider{Name: name, logo: tmdbImage(p.Logo, "w92")})
+			}
+		}
+		v.providers[region] = list
+	}
+	addCrew := func(job, name string) {
+		name = clip(name, 120)
+		if name == "" || len(v.Crew) >= 8 || slices.Contains(v.Crew, discoverCrew{job, name}) {
+			return
+		}
+		v.Crew = append(v.Crew, discoverCrew{job, name})
+	}
+	if kind == "movie" {
+		v.Title, v.Year = clip(d.Title, 300), releaseYear(d.ReleaseDate)
+		released = d.ReleaseDate
+		if d.Budget > 0 {
+			v.Budget = &d.Budget
+		}
+		if d.Revenue > 0 {
+			v.Revenue = &d.Revenue
+		}
+		for _, c := range d.Companies {
+			if name := clip(c.Name, 120); name != "" && len(v.Studios) < 5 {
+				v.Studios = append(v.Studios, name)
+			}
+		}
+		// Credits in the order a title page lists them.
+		for _, job := range []string{"Director", "Screenplay", "Writer", "Producer"} {
+			for _, c := range d.Credits.Crew {
+				if c.Job == job {
+					addCrew(job, c.Name)
+				}
+			}
+		}
+		if d.Runtime > 0 && d.Runtime < 2000 {
+			runtime := d.Runtime
+			v.Runtime = &runtime
+		}
+	} else {
+		v.Title, v.Year = clip(d.Name, 300), releaseYear(d.FirstAirDate)
+		if len(d.EpisodeTimes) > 0 && d.EpisodeTimes[0] > 0 && d.EpisodeTimes[0] < 2000 {
+			runtime := d.EpisodeTimes[0]
+			v.Runtime = &runtime
+		}
+		for _, c := range d.CreatedBy {
+			addCrew("Creator", c.Name)
+		}
+		for _, n := range d.Networks {
+			if name := clip(n.Name, 120); name != "" && len(v.Studios) < 5 {
+				v.Studios = append(v.Studios, name)
+			}
+		}
+		if d.ExternalIDs.TVDBID > 0 && d.ExternalIDs.TVDBID <= 2147483648 {
+			id := d.ExternalIDs.TVDBID
+			v.TVDBID = &id
+		}
+		for _, s := range d.Seasons {
+			if len(v.Seasons) >= 100 || s.Number < 0 || s.Number > 1000 || s.Episodes < 0 || s.Episodes > 10000 {
+				continue
+			}
+			season := discoverSeason{Number: s.Number, Name: clip(s.Name, 120), Episodes: s.Episodes}
+			if airDate.MatchString(s.AirDate) {
+				date := s.AirDate
+				season.AirDate = &date
+			}
+			v.Seasons = append(v.Seasons, season)
+		}
+	}
+	if airDate.MatchString(released) {
+		v.ReleaseDate = &released
+	}
+	if len(d.Recommendations) > 0 {
+		if titles, _, err := tmdbTitles(d.Recommendations, kind); err == nil {
+			v.Recommendations = titles[:min(len(titles), 20)]
+		}
+	}
+	if d.VoteAverage > 0 && d.VoteAverage <= 10 {
+		rating := float64(int(d.VoteAverage*10+0.5)) / 10
+		v.Rating = &rating
+	}
+	for _, g := range d.Genres {
+		if name := clip(g.Name, 60); name != "" && len(v.Genres) < 20 {
+			v.Genres = append(v.Genres, name)
+		}
+	}
+	for _, c := range d.Credits.Cast {
+		if name := clip(c.Name, 120); name != "" && len(v.Cast) < 20 {
+			v.Cast = append(v.Cast, discoverCast{Name: name, Character: clip(c.Character, 120), profile: tmdbImage(c.ProfilePath, "w185")})
+		}
+	}
+	for _, video := range d.Videos.Results {
+		if video.Site == "YouTube" && video.Type == "Trailer" && youtubeKey.MatchString(video.Key) && (v.TrailerURL == nil || video.Official) {
+			link := "https://www.youtube.com/watch?v=" + video.Key
+			v.TrailerURL = &link
+		}
+	}
+	if imdbID.MatchString(d.ExternalIDs.IMDBID) {
+		id := d.ExternalIDs.IMDBID
+		v.IMDBID = &id
+	}
+	return v
+}
+
+// tmdbTitleDetails reads one movie or show from TMDB (cached).
+func (a *App) tmdbTitleDetails(ctx context.Context, kind string, id int64) (discoverDetails, error) {
+	body, err := a.tmdb.get(ctx, "/"+kind+"/"+strconv.FormatInt(id, 10), url.Values{"append_to_response": {"external_ids,credits,videos,recommendations,keywords,watch/providers"}, "language": {tmdbLanguage}}, discoverDetailsTTL)
+	if err != nil {
+		return discoverDetails{}, err
+	}
+	var d tmdbDetails
+	if json.Unmarshal(body, &d) != nil || d.ID != id {
+		return discoverDetails{}, errTMDBUnavailable
+	}
+	if d.Adult {
+		return discoverDetails{}, errTMDBNotFound
+	}
+	return detailsFromTMDB(kind, d), nil
+}
+
+// discoverDetailsHandler serves GET /api/discover/movie/{tmdb} and
+// /api/discover/tv/{tmdb}. Details need TMDB; without it the screen shows
+// what the search result already had.
+func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		actor, session, ok := a.discoverPrincipal(w, r)
+		if !ok {
+			return
+		}
+		id, err := strconv.ParseInt(r.PathValue("tmdb"), 10, 64)
+		if err != nil || id < 1 || id > 2147483648 {
+			fail(w, 400, "INVALID_TITLE", "Invalid TMDB ID")
+			return
+		}
+		// A show's TVDB ID lets Sonarr answer when TMDB can't.
+		var tvdb *int64
+		if raw := r.URL.Query().Get("tvdb"); raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || n < 1 || n > 2147483648 || kind != "tv" {
+				fail(w, 400, "INVALID_TITLE", "Invalid TVDB ID")
+				return
+			}
+			tvdb = &n
+		}
+		// Streaming services differ by country; the page sends the viewer's.
+		region := r.URL.Query().Get("region")
+		if region == "" {
+			region = defaultRegion
+		}
+		if !watchRegion.MatchString(region) {
+			fail(w, 400, "INVALID_REGION", "Invalid region")
+			return
+		}
+		v, source, err := a.titleDetails(r.Context(), kind, id, tvdb)
+		switch {
+		case errors.Is(err, errTMDBNotFound):
+			fail(w, 404, "TITLE_NOT_FOUND", "No such title")
+			return
+		case errors.Is(err, errTMDBOff):
+			fail(w, 503, "TMDB_UNAVAILABLE", "Title details need TMDB, or a default Radarr or Sonarr server")
+			return
+		case err != nil:
+			fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now")
+			return
+		}
+		if err := a.fillAvailability(r.Context(), actor, session, append([]*discoverTitle{&v.discoverTitle}, v.Recommendations...)); err != nil {
+			domainError(w, err)
+			return
+		}
+		if kind == "tv" && len(v.Seasons) > 0 {
+			have, err := a.catalogueSeasons(r.Context(), v.TMDBID, v.TVDBID)
+			if err != nil {
+				domainError(w, err)
+				return
+			}
+			// The seasons may be shared with the details cache.
+			v.Seasons = slices.Clone(v.Seasons)
+			for i := range v.Seasons {
+				v.Seasons[i].Available = seasonAvailable(have, v.Seasons[i])
+			}
+		}
+		now := time.Now()
+		v.BackdropURL = a.discoverImageURL(session, v.backdrop, now)
+		for i := range v.Cast {
+			v.Cast[i].ProfileURL = a.discoverImageURL(session, v.Cast[i].profile, now)
+		}
+		v.Streaming = []discoverProvider{}
+		for _, p := range v.providers[region] {
+			p.LogoURL = a.discoverImageURL(session, p.logo, now)
+			v.Streaming = append(v.Streaming, p)
+		}
+		if v.Collection != nil {
+			c := *v.Collection
+			c.BackdropURL = a.discoverImageURL(session, c.backdrop, now)
+			v.Collection = &c
+		}
+		// Radarr and Sonarr have no tags or countries.
+		if v.Keywords == nil {
+			v.Keywords = []string{}
+		}
+		if v.Countries == nil {
+			v.Countries = []string{}
+		}
+		respond(w, 200, map[string]any{"title": v, "source": source})
+	}
+}
+
+type discoverCollection struct {
+	ID          int64            `json:"id"`
+	Name        string           `json:"name"`
+	Overview    string           `json:"overview"`
+	PosterURL   *string          `json:"poster_url"`
+	BackdropURL *string          `json:"backdrop_url"`
+	Parts       []*discoverTitle `json:"parts"`
+}
+
+// discoverCollectionHandler serves GET /api/discover/collection/{collection}:
+// a movie series from TMDB, oldest first, with where each movie already is.
+func (a *App) discoverCollectionHandler(w http.ResponseWriter, r *http.Request) {
+	actor, session, ok := a.discoverPrincipal(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("collection"), 10, 64)
+	if err != nil || id < 1 || id > 2147483648 {
+		fail(w, 400, "INVALID_COLLECTION", "Invalid collection ID")
+		return
+	}
+	body, err := a.tmdb.get(r.Context(), "/collection/"+strconv.FormatInt(id, 10), url.Values{"language": {tmdbLanguage}}, discoverDetailsTTL)
+	var c struct {
+		ID           int64           `json:"id"`
+		Name         string          `json:"name"`
+		Overview     string          `json:"overview"`
+		PosterPath   string          `json:"poster_path"`
+		BackdropPath string          `json:"backdrop_path"`
+		Parts        json.RawMessage `json:"parts"`
+	}
+	var parts []*discoverTitle
+	if err == nil {
+		if json.Unmarshal(body, &c) != nil || c.ID != id || clip(c.Name, 200) == "" {
+			err = errTMDBUnavailable
+		} else if len(c.Parts) > 0 {
+			parts, _, err = tmdbTitles([]byte(`{"results":`+string(c.Parts)+`}`), "movie")
+		}
+	}
+	switch {
+	case errors.Is(err, errTMDBNotFound):
+		fail(w, 404, "COLLECTION_NOT_FOUND", "No such collection")
+		return
+	case errors.Is(err, errTMDBOff):
+		fail(w, 503, "TMDB_UNAVAILABLE", "Collections need TMDB, which isn't set up")
+		return
+	case err != nil:
+		fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now")
+		return
+	}
+	if parts == nil {
+		parts = []*discoverTitle{}
+	}
+	// Oldest first; unreleased movies without a year go last.
+	slices.SortStableFunc(parts, func(x, y *discoverTitle) int {
+		if x.Year == nil || y.Year == nil {
+			return cmp.Compare(boolRank(x.Year == nil), boolRank(y.Year == nil))
+		}
+		return cmp.Compare(*x.Year, *y.Year)
+	})
+	if err := a.fillAvailability(r.Context(), actor, session, parts); err != nil {
+		domainError(w, err)
+		return
+	}
+	now := time.Now()
+	respond(w, 200, map[string]any{"collection": discoverCollection{ID: c.ID, Name: clip(c.Name, 200), Overview: clip(c.Overview, 2000),
+		PosterURL: a.discoverImageURL(session, tmdbImage(c.PosterPath, "w342"), now), BackdropURL: a.discoverImageURL(session, tmdbImage(c.BackdropPath, "w1280"), now), Parts: parts}})
+}
+
+// discoverImage serves GET /api/discover/images?p=&s=&e=&g=. The link is
+// signed for one session and picture; the session is rechecked on every
+// fetch, and only the fixed image hosts are contacted.
+func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	ref, session, signature := query.Get("p"), query.Get("s"), query.Get("g")
+	expires, expErr := strconv.ParseInt(query.Get("e"), 10, 64)
+	now := time.Now()
+	if !validImageRef(ref) || expErr != nil || session == "" || len(session) > 128 || expires < now.Unix() || expires > now.Add(catalogueImageTTL+imageLinkStep+time.Minute).Unix() ||
+		!hmac.Equal([]byte(signature), []byte(a.signDiscoverImage(session, ref, expires))) {
+		w.Header().Set("Cache-Control", "no-store")
+		fail(w, 403, "IMAGE_LINK_INVALID", "This image link is invalid or expired")
+		return
+	}
+	var active bool
+	err := a.store.reader.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM app_sessions s JOIN user_accounts u ON u.uuid=s.user_uuid WHERE s.id=? AND s.refresh_expires_at>? AND u.is_active=1)`, session, utcTimestamp(now)).Scan(&active)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		domainError(w, err)
+		return
+	}
+	if !active {
+		w.Header().Set("Cache-Control", "no-store")
+		fail(w, 403, "IMAGE_LINK_INVALID", "This image link is invalid or expired")
+		return
+	}
+	key := imageCacheKey{server: -1, purpose: "discover", external: ref}
+	version := a.imageCache.generation(-1)
+	kind, body, hit := a.imageCache.get(key, now)
+	if !hit {
+		select {
+		case a.imageSlots <- struct{}{}:
+			defer func() { <-a.imageSlots }()
+		default:
+			w.Header().Set("Retry-After", "1")
+			fail(w, 503, "IMAGE_PROXY_BUSY", "Too many image requests are in progress")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		if kind, body, err = a.fetchDiscoverImage(ctx, ref); err != nil {
+			fail(w, 502, "IMAGE_UNAVAILABLE", "The picture couldn't be loaded")
+			return
+		}
+		a.imageCache.put(key, kind, body, time.Now(), version)
+	}
+	// Pictures are public artwork; the link itself expires.
+	w.Header().Set("Cache-Control", "private, max-age=1800")
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(body)
+}
+
+func (a *App) fetchDiscoverImage(ctx context.Context, ref string) (string, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.tmdb.imageURL(ref), nil)
+	if err != nil {
+		return "", nil, err
+	}
+	response, err := a.tmdb.http.Do(req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer response.Body.Close()
+	kind, _, _ := strings.Cut(response.Header.Get("Content-Type"), ";")
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	if response.StatusCode != 200 || kind != "image/jpeg" && kind != "image/png" && kind != "image/webp" {
+		return "", nil, errors.New("unexpected image response")
+	}
+	const limit = 8 << 20
+	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil || len(body) == 0 || len(body) > limit {
+		return "", nil, errors.New("unexpected image body")
+	}
+	return kind, body, nil
+}

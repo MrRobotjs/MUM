@@ -21,7 +21,12 @@ RUN go mod download
 COPY server/ ./server/
 COPY --from=frontend /src/server/dist ./server/dist
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/mum ./server \
+# The TMDB key for Discover comes from an optional build secret (tmdb_key),
+# so it never appears in the image history. Without it, Discover searches
+# through Radarr and Sonarr.
+RUN --mount=type=secret,id=tmdb_key,required=false \
+    TMDB_KEY="$(cat /run/secrets/tmdb_key 2>/dev/null || true)" \
+ && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.tmdbBuildKey=${TMDB_KEY}" -o /out/mum ./server \
  && /out/mum --version
 
 FROM alpine:3.22

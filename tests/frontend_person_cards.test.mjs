@@ -112,3 +112,14 @@ test('the table shows libraries in their server colour, and open rows like the c
   assert.match(table, /<ServerLibraries server=\{server\} max=\{3\} \/>/);
   assert.match(source('components/users/PersonServers.tsx'), /export const ServerLibraries = [\s\S]*?style=\{colorFor\(server\)\}/);
 });
+
+test('the users table puts Servers after User, drops Type and lines opened rows up with the columns', () => {
+  const table = source('components/users/UsersTable.tsx');
+  assert.ok(table.indexOf("{ id: 'servers', header: 'Servers'") > table.indexOf("{ id: 'name', header: 'User'"));
+  assert.ok(table.indexOf("{ id: 'servers', header: 'Servers'") < table.indexOf("{ id: 'email', header: 'Email'"));
+  assert.doesNotMatch(table, /id: 'type'|type: boolean/);
+  assert.match(table, /\{visibleColumns\.map\(column => <TableCell key=\{column\.id\} className=\{column\.columnDef\.meta\?\.cellClassName\}>\{children\[column\.id as UserColumnId\]\?\.\(server\)\}<\/TableCell>\)\}/);
+  assert.doesNotMatch(table, /colSpan=\{visibleColumns\.length \|\| 1\}>\s*<div className="flex flex-wrap items-center gap-x-6/);
+  const page = source('pages/UsersListPage.tsx');
+  assert.doesNotMatch(page, /key: 'type'|\btype: true/);
+});

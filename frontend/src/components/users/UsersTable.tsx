@@ -88,12 +88,12 @@ export type UserRow = {
 
 export type UserColumns = {
   name: boolean;
+  servers: boolean;
   email: boolean;
   serviceJoinDate: boolean;
   lastKnownIp: boolean;
   totalPlays: boolean;
   totalDuration: boolean;
-  type: boolean;
   roles: boolean;
   libraries: boolean;
   lastStreamed: boolean;
@@ -101,7 +101,6 @@ export type UserColumns = {
   lastPlayed: boolean;
   lastPlatform: boolean;
   lastPlayer: boolean;
-  servers: boolean;
   lastLogin: boolean;
   actions: boolean;
 };
@@ -117,9 +116,9 @@ export type SelectionModifiers = {
 // "name" choice, and the checkbox column appears when rows can be selected.
 type UserColumnId = 'select' | 'avatar' | keyof UserColumns;
 const columnChoice: Record<Exclude<UserColumnId, 'select'>, keyof UserColumns> = {
-  avatar: 'name', name: 'name', email: 'email', serviceJoinDate: 'serviceJoinDate', lastKnownIp: 'lastKnownIp', totalPlays: 'totalPlays', totalDuration: 'totalDuration',
-  type: 'type', roles: 'roles', libraries: 'libraries', lastStreamed: 'lastStreamed', mumAddedDate: 'mumAddedDate', lastPlayed: 'lastPlayed', lastPlatform: 'lastPlatform',
-  lastPlayer: 'lastPlayer', servers: 'servers', lastLogin: 'lastLogin', actions: 'actions',
+  avatar: 'name', name: 'name', servers: 'servers', email: 'email', serviceJoinDate: 'serviceJoinDate', lastKnownIp: 'lastKnownIp', totalPlays: 'totalPlays', totalDuration: 'totalDuration',
+  roles: 'roles', libraries: 'libraries', lastStreamed: 'lastStreamed', mumAddedDate: 'mumAddedDate', lastPlayed: 'lastPlayed', lastPlatform: 'lastPlatform',
+  lastPlayer: 'lastPlayer', lastLogin: 'lastLogin', actions: 'actions',
 };
 const columnHelper = createAppColumnHelper<UserRow>();
 
@@ -229,7 +228,7 @@ export const UsersTable = ({
   };
 
   // What each column shows, its header and its loading placeholder.
-  const columnDefs: Array<{ id: UserColumnId; header: ReactNode; headClassName?: string; cellClassName?: string; title?: (user: UserRow) => string | undefined; skeleton: ReactNode; cell: (user: UserRow) => ReactNode }> = [
+  const columnDefs: Array<{ id: UserColumnId; header: ReactNode; headClassName?: string; cellClassName?: string; title?: (user: UserRow) => string | undefined; skeleton: ReactNode; cell: (user: UserRow) => ReactNode; child?: (server: PersonServer) => ReactNode }> = [
     { id: 'select', headClassName: 'w-12', skeleton: <Skeleton className="h-4 w-4" />,
       header: <Checkbox
         checked={selectAllState === 'all'}
@@ -253,7 +252,8 @@ export const UsersTable = ({
           });
         }}
       /> },
-    { id: 'avatar', header: null, headClassName: 'w-12', skeleton: <Skeleton className="h-8 w-8 rounded-full" />, cell: (user) => <UserAvatar user={user} /> },
+    { id: 'avatar', header: null, headClassName: 'w-12', skeleton: <Skeleton className="h-8 w-8 rounded-full" />, cell: (user) => <UserAvatar user={user} />,
+      child: (server) => <UserAvatar user={{ avatar_url: server.avatar_url, display_name: server.username, user_type: 'service', service_type: server.service_type }} /> },
     { id: 'name', header: 'User', cellClassName: 'font-medium', skeleton: <Skeleton className="h-4 w-32" />,
       cell: (user) => <span className="inline-flex items-center gap-2">
         {(user.servers?.length ?? 0) > 0 && (
@@ -273,13 +273,19 @@ export const UsersTable = ({
         onClick={(event) => event.stopPropagation()}
       >
         {user.display_name || user.username || 'Unnamed User'}
-      </a></span> },
-    { id: 'email', header: 'Email', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-40" />, cell: (user) => user.external_email ?? user.email ?? '-' },
-    { id: 'serviceJoinDate', header: 'Service Join', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-24" />, cell: (user) => formatDate(user.servers?.length ? personSummary(user.servers).earliestJoin : user.service_join_date) },
+      </a></span>,
+      // Lined up with the person's name, past the open/close button.
+      child: (server) => <a href={buildUserProfilePath({ uuid: server.uuid })} className="pl-9 text-foreground hover:underline" onClick={(event) => event.stopPropagation()}>{server.username || '—'}</a> },
+    { id: 'servers', header: 'Servers', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-8" />,
+      cell: (user) => user.servers?.length
+        ? <ServerStack servers={user.servers} label={`Show ${personName(user)}'s servers`} onOpen={() => setPanelPerson(user)} />
+        : user.user_type === 'service' && user.server_nickname ? <ServerBadge server={{ service_type: user.service_type ?? '', server_id: user.server_id }} label={user.server_nickname} /> : '-',
+      child: (server) => <ServerBadge server={server} label={server.server_nickname} /> },
+    { id: 'email', header: 'Email', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-40" />, cell: (user) => user.external_email ?? user.email ?? '-', child: (server) => server.email ?? '-' },
+    { id: 'serviceJoinDate', header: 'Service Join', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-24" />, cell: (user) => formatDate(user.servers?.length ? personSummary(user.servers).earliestJoin : user.service_join_date), child: (server) => formatDate(server.service_join_date) },
     { id: 'lastKnownIp', header: 'Last Known IP', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-24" />, cell: (user) => user.last_known_ip ?? '-' },
     { id: 'totalPlays', header: 'Total Plays', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-12" />, cell: (user) => user.total_plays ?? 0 },
     { id: 'totalDuration', header: 'Total Duration', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-16" />, cell: (user) => formatDuration(user.total_duration) },
-    { id: 'type', header: 'Type', cellClassName: 'capitalize text-muted-foreground', skeleton: <Skeleton className="h-4 w-20" />, cell: (user) => user.user_type },
     { id: 'roles', header: 'Roles', skeleton: <div className="flex gap-1">
         <Skeleton className="h-6 w-16" />
         <Skeleton className="h-6 w-16" />
@@ -291,21 +297,19 @@ export const UsersTable = ({
         {(user.badges ?? []).map((badge) => (
           <ServiceBadge key={`badge-${badge.server_nickname}-${badge.badge}`} badge={badge} />
         ))}
-      </div> },
-    { id: 'libraries', header: 'Libraries', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-32" />, cell: (user) => user.servers?.length ? renderPersonLibraries(user, user.servers) : renderLibraries(user) },
+      </div>,
+      child: (server) => <div className="flex flex-wrap gap-1">{server.badges.map((badge) => <ServiceBadge key={badge.badge} badge={badge} />)}</div> },
+    { id: 'libraries', header: 'Libraries', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-32" />, cell: (user) => user.servers?.length ? renderPersonLibraries(user, user.servers) : renderLibraries(user),
+      child: (server) => <div className="flex min-w-0 flex-wrap items-center gap-1.5"><ServerLibraries server={server} max={3} /></div> },
     { id: 'lastStreamed', header: 'Last Streamed', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-28" />,
       title: (user) => user.last_streamed_source && user.last_streamed_source !== 'mum' ? `From ${historyServiceName[user.last_streamed_source]} history` : undefined,
-      cell: (user) => formatDateTime(user.last_streamed_at) },
+      cell: (user) => formatDateTime(user.last_streamed_at), child: (server) => formatDateTime(server.last_streamed_at) },
     { id: 'mumAddedDate', header: 'MUM Added', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-20" />, cell: (user) => formatDate(user.created_at) },
     { id: 'lastPlayed', header: 'Last Played', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-32" />,
       title: (user) => user.last_played?.started_at ? formatTimestamp(user.last_played.started_at) : undefined,
       cell: (user) => user.last_played?.media_title ?? 'Never' },
     { id: 'lastPlatform', header: 'Last Platform', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-24" />, cell: (user) => formatTextValue(user.last_platform) },
     { id: 'lastPlayer', header: 'Last Player', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-24" />, cell: (user) => formatTextValue(user.last_player) },
-    { id: 'servers', header: 'Servers', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-8" />,
-      cell: (user) => user.servers?.length
-        ? <ServerStack servers={user.servers} label={`Show ${personName(user)}'s servers`} onOpen={() => setPanelPerson(user)} />
-        : user.user_type === 'service' ? user.server_nickname || '-' : '-' },
     { id: 'lastLogin', header: 'Last Login', cellClassName: 'text-xs text-muted-foreground', skeleton: <Skeleton className="h-4 w-32" />, cell: (user) => user.last_login_at ? formatTimestamp(user.last_login_at) : '-' },
     { id: 'actions', header: 'Actions', headClassName: 'text-right', cellClassName: 'text-right', skeleton: <div className="flex justify-end gap-1">
         <Skeleton className="h-8 w-8" />
@@ -334,12 +338,18 @@ export const UsersTable = ({
         >
           <FontAwesomeIcon icon={faUser} />
         </Button>
+      </div>,
+      child: (server) => <div className="flex items-center justify-end gap-1">
+        <Button variant="ghost" size="icon-sm" title="View User Profile" onClick={(e) => { e.stopPropagation(); navigate({ to: buildUserProfilePath({ uuid: server.uuid }), state: { userUuid: server.uuid } }); }}>
+          <FontAwesomeIcon icon={faUser} />
+        </Button>
       </div> },
   ];
   const tableColumns = columnDefs.map(def => columnHelper.display({
     id: def.id, header: () => def.header, cell: ({ row }) => def.cell(row.original), meta: { headClassName: def.headClassName, cellClassName: def.cellClassName },
   }));
   const skeletons = Object.fromEntries(columnDefs.map(def => [def.id, def.skeleton])) as Record<UserColumnId, ReactNode>;
+  const children = Object.fromEntries(columnDefs.map(def => [def.id, def.child])) as Record<UserColumnId, ((server: PersonServer) => ReactNode) | undefined>;
   const titles = Object.fromEntries(columnDefs.map(def => [def.id, def.title])) as Record<UserColumnId, ((user: UserRow) => string | undefined) | undefined>;
   // The page chooses the columns; selection follows the page's own rules (shift and ctrl).
   const columnVisibility = useMemo<ColumnVisibilityState>(() => ({
@@ -380,22 +390,10 @@ export const UsersTable = ({
                     <table.FlexRender cell={cell} />
                   </TableCell>)}
                 </TableRow>
-                {/* One line per server account when the person's row is open. */}
+                {/* One row per server account when the person's row is open, in the same columns. */}
                 {expandedPeople.has(row.original.uuid) && (row.original.servers ?? []).map((server) => (
                   <TableRow key={server.uuid} className="bg-muted/20 text-xs hover:bg-muted/30" onClick={(event) => event.stopPropagation()}>
-                    <TableCell colSpan={visibleColumns.length || 1}>
-                      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 pl-10">
-                        <span className="flex items-center gap-2">
-                          <UserAvatar user={{ avatar_url: server.avatar_url, display_name: server.username, user_type: 'service', service_type: server.service_type }} />
-                          <span className="font-medium text-foreground">{server.username || '—'}</span>
-                          <ServerBadge server={server} label={server.server_nickname} />
-                        </span>
-                        <span className="flex min-w-0 flex-wrap items-center gap-1.5"><ServerLibraries server={server} max={3} /></span>
-                        {server.badges.map((badge) => <ServiceBadge key={badge.badge} badge={badge} />)}
-                        <span className="text-muted-foreground">Joined {formatDate(server.service_join_date)}</span>
-                        <span className="text-muted-foreground">Seen {server.last_streamed_at ? formatDate(server.last_streamed_at) : 'Never'}</span>
-                      </div>
-                    </TableCell>
+                    {visibleColumns.map(column => <TableCell key={column.id} className={column.columnDef.meta?.cellClassName}>{children[column.id as UserColumnId]?.(server)}</TableCell>)}
                   </TableRow>
                 ))}
                 </Fragment>

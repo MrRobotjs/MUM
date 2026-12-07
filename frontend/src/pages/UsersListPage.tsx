@@ -186,12 +186,12 @@ export const UsersListPage = () => {
   const { data: badgeCatalog } = useBadgeCatalog();
   const [columns, setColumns] = useState<UserColumns>({
     name: true,
+    servers: true,
     email: true,
     serviceJoinDate: true,
     lastKnownIp: true,
     totalPlays: true,
     totalDuration: true,
-    type: true,
     roles: true,
     libraries: true,
     lastStreamed: true,
@@ -199,7 +199,6 @@ export const UsersListPage = () => {
     lastPlayed: true,
     lastPlatform: true,
     lastPlayer: true,
-    servers: true,
     lastLogin: true,
     actions: true
   });
@@ -491,12 +490,12 @@ export const UsersListPage = () => {
               {(
                 [
                   { key: 'name', label: 'Name' },
+                  { key: 'servers', label: 'Servers' },
                   { key: 'email', label: 'Email' },
                   { key: 'serviceJoinDate', label: 'Service Join Date' },
                   { key: 'lastKnownIp', label: 'Last Known IP' },
                   { key: 'totalPlays', label: 'Total Plays' },
                   { key: 'totalDuration', label: 'Total Duration' },
-                  { key: 'type', label: 'Type' },
                   { key: 'roles', label: 'Roles' },
                   { key: 'libraries', label: 'Libraries' },
                   { key: 'lastStreamed', label: 'Last Streamed' },
@@ -504,7 +503,6 @@ export const UsersListPage = () => {
                   { key: 'lastPlayed', label: 'Last Played' },
                   { key: 'lastPlatform', label: 'Last Platform' },
                   { key: 'lastPlayer', label: 'Last Player' },
-                  { key: 'servers', label: 'Servers' },
                   { key: 'lastLogin', label: 'Last login' },
                   { key: 'actions', label: 'Actions' }
                 ] as Array<{ key: keyof UserColumns; label: string }>

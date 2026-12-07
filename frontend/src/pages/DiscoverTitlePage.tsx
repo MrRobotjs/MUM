@@ -202,7 +202,9 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
                 {crew.map((c) => (
                   <div key={`${c.job}|${c.name}`}>
                     <dt className="text-sm font-semibold">{c.job}</dt>
-                    <dd className="text-sm text-muted-foreground">{c.name}</dd>
+                    <dd className="text-sm text-muted-foreground">
+                      {c.id > 0 ? <Link {...appLinks.discoverPerson(c.id)} className="underline-offset-4 hover:text-foreground hover:underline">{c.name}</Link> : c.name}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -216,7 +218,11 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           {details.keywords.length ? (
             <ul className="flex flex-wrap gap-2" aria-label="Tags">
               {details.keywords.map((k) => (
-                <li key={k}><Badge variant="outline" className="gap-1.5 rounded-full px-3 py-1"><FontAwesomeIcon icon={faTag} className="size-3" />{k}</Badge></li>
+                <li key={k.id}>
+                  <Badge variant="outline" className="rounded-full px-3 py-1 transition-colors hover:border-foreground/30 hover:bg-accent" asChild>
+                    <Link {...appLinks.discoverKeyword(k.id, details.media_type)} className="gap-1.5"><FontAwesomeIcon icon={faTag} className="size-3" />{k.name}</Link>
+                  </Badge>
+                </li>
               ))}
             </ul>
           ) : null}
@@ -239,7 +245,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
       {details.cast.length ? (
         <PosterCarousel icon={faUsers} title="Cast" label="cast"
           action={details.cast.length > featuredCast(details.cast).length ? <Button variant="ghost" size="sm" asChild><Link {...credits('cast')}>View full cast<FontAwesomeIcon icon={faArrowRight} /></Link></Button> : undefined}>
-          {featuredCast(details.cast).map((c, i) => <PersonCard key={`${c.name}-${i}`} name={c.name} role={c.character} photo={c.profile_url} className={`${DISCOVER_ROW_ITEM} py-2`} />)}
+          {featuredCast(details.cast).map((c, i) => <PersonCard key={`${c.name}-${i}`} personId={c.id} name={c.name} role={c.character} photo={c.profile_url} className={`${DISCOVER_ROW_ITEM} py-2`} />)}
         </PosterCarousel>
       ) : null}
 

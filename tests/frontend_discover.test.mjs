@@ -5,9 +5,9 @@ import {loadFrontend} from './frontendLoader.mjs';
 const load = () => loadFrontend("export * from './src/lib/discover';");
 const poster = '/api/discover/images?p=tmdb%2Fw342%2Fposter.jpg&s=x&e=1&g=y';
 const title = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, tvdb_id: null, title: 'The Matrix', year: 1999, overview: 'A hacker.', poster_url: poster, availability: [{server: 'Plex Home', service_type: 'plex', color: '', library: 'Movies', link: null}], request: null, ...extra});
-const details = (extra = {}) => ({...title(), source: 'tmdb', backdrop_url: null, runtime: 136, rating: 8.2, status: 'Released', genres: ['Action'], cast: [{name: 'Keanu Reeves', character: 'Neo', profile_url: null}], trailer_url: 'https://www.youtube.com/watch?v=m8e-FF8MsqU', imdb_id: 'tt0133093', seasons: [],
-  tagline: 'Welcome to the real world.', release_date: '1999-03-31', crew: [{job: 'Director', department: 'Directing', name: 'Lana Wachowski', profile_url: null}], studios: ['Village Roadshow'], budget: 63000000, revenue: null, recommendations: [],
-  keywords: ['hacker'], original_language: 'en', countries: ['United States of America'], collection: null, streaming: [], ...extra});
+const details = (extra = {}) => ({...title(), source: 'tmdb', backdrop_url: null, runtime: 136, rating: 8.2, status: 'Released', genres: ['Action'], cast: [{id: 6384, name: 'Keanu Reeves', character: 'Neo', profile_url: null}], trailer_url: 'https://www.youtube.com/watch?v=m8e-FF8MsqU', imdb_id: 'tt0133093', seasons: [],
+  tagline: 'Welcome to the real world.', release_date: '1999-03-31', crew: [{id: 9340, job: 'Director', department: 'Directing', name: 'Lana Wachowski', profile_url: null}], studios: ['Village Roadshow'], budget: 63000000, revenue: null, recommendations: [],
+  keywords: [{id: 1, name: 'hacker'}], original_language: 'en', countries: ['United States of America'], collection: null, streaming: [], ...extra});
 const place = (extra = {}) => ({server: 'x', service_type: 'plex', color: '', library: 'y', link: null, ...extra});
 
 test('Discover adapters', async t => {
@@ -35,15 +35,15 @@ test('Discover adapters', async t => {
   });
 
   await t.test('title page facts', () => {
-    const page = a.parseDiscoverDetails(details({recommendations: [title({tmdb_id: 604, extra: 1})], cast: [{name: 'Keanu Reeves', character: 'Neo', profile_url: poster}]}));
+    const page = a.parseDiscoverDetails(details({recommendations: [title({tmdb_id: 604, extra: 1})], cast: [{id: 6384, name: 'Keanu Reeves', character: 'Neo', profile_url: poster}]}));
     assert.deepEqual(page.recommendations, [title({tmdb_id: 604})]);
     assert.equal(page.cast[0].profile_url, poster);
-    for (const bad of [details({cast: [{name: 'K', character: '', profile_url: 'https://image.tmdb.org/x.jpg'}]}), details({release_date: '1999'}), details({budget: -1}),
-      details({crew: Array(501).fill({job: 'Producer', department: 'Production', name: 'X', profile_url: null})}), details({crew: [{job: 'Director', department: 'Directing', name: '', profile_url: null}]}),
-      details({crew: [{job: 'Director', department: 'Directing', name: 'X', profile_url: 'https://image.tmdb.org/x.jpg'}]}), details({cast: Array(201).fill({name: 'K', character: '', profile_url: null})}), details({studios: ['x'.repeat(121)]}), details({recommendations: Array(21).fill(title())})])
+    for (const bad of [details({cast: [{id: 1, name: 'K', character: '', profile_url: 'https://image.tmdb.org/x.jpg'}]}), details({cast: [{name: 'K', character: '', profile_url: null}]}), details({cast: [{id: -1, name: 'K', character: '', profile_url: null}]}), details({release_date: '1999'}), details({budget: -1}),
+      details({crew: Array(501).fill({id: 0, job: 'Producer', department: 'Production', name: 'X', profile_url: null})}), details({crew: [{id: 0, job: 'Director', department: 'Directing', name: '', profile_url: null}]}),
+      details({crew: [{id: 0, job: 'Director', department: 'Directing', name: 'X', profile_url: 'https://image.tmdb.org/x.jpg'}]}), details({cast: Array(201).fill({id: 0, name: 'K', character: '', profile_url: null})}), details({studios: ['x'.repeat(121)]}), details({recommendations: Array(21).fill(title())})])
       assert.throws(() => a.parseDiscoverDetails(bad));
     // Every job is its own entry: two directors stay two people.
-    const crew = Array.from({length: 8}, (_, i) => ({job: i < 2 ? 'Director' : 'Writer', department: 'Writing', name: `P${i}`, profile_url: null}));
+    const crew = Array.from({length: 8}, (_, i) => ({id: i, job: i < 2 ? 'Director' : 'Writer', department: 'Writing', name: `P${i}`, profile_url: null}));
     assert.deepEqual(a.featuredCrew(crew).map(c => c.name), ['P0', 'P1', 'P2', 'P3', 'P4', 'P5']);
     assert.equal(a.parseDiscoverDetails(details({crew})).crew.length, 8);
     assert.equal(a.featuredCast(Array(30).fill({name: 'K'})).length, 20);
@@ -59,7 +59,9 @@ test('Discover adapters', async t => {
     const page = a.parseDiscoverDetails(details({collection: {id: 2344, name: 'The Matrix Collection', backdrop_url: null, extra: 1}, streaming: [{name: 'Netflix', logo_url: logo, extra: 1}]}));
     assert.deepEqual(page.collection, {id: 2344, name: 'The Matrix Collection', backdrop_url: null});
     assert.deepEqual(page.streaming, [{name: 'Netflix', logo_url: logo}]);
-    for (const bad of [details({keywords: Array(31).fill('x')}), details({original_language: 'english'}), details({countries: 'US'}), details({collection: {id: 0, name: 'x', backdrop_url: null}}),
+    assert.deepEqual(page.keywords, [{id: 1, name: 'hacker'}]);
+    assert.deepEqual(a.parseDiscoverDetails(details()).cast[0], {id: 6384, name: 'Keanu Reeves', character: 'Neo', profile_url: null});
+    for (const bad of [details({keywords: Array(31).fill({id: 1, name: 'x'})}), details({keywords: ['hacker']}), details({keywords: [{id: 0, name: 'x'}]}), details({original_language: 'english'}), details({countries: 'US'}), details({collection: {id: 0, name: 'x', backdrop_url: null}}),
       details({streaming: [{name: 'Netflix', logo_url: 'https://image.tmdb.org/nf.png'}]}), details({streaming: undefined})])
       assert.throws(() => a.parseDiscoverDetails(bad));
     assert.equal(a.viewerRegion(['en-GB', 'en']), 'GB');
@@ -121,4 +123,26 @@ test('Discover rows', async () => {
   assert.deepEqual(a.DISCOVER_LISTS.map(l => l.id), ['trending', 'popular-movies', 'popular-tv', 'upcoming']);
   assert.ok(a.DISCOVER_LISTS.every(l => !('description' in l)), 'rows show only their titles');
   assert.equal(a.discoverListPath('popular-tv'), '/api/discover/lists/popular-tv');
+});
+
+test('tag and person pages', async () => {
+  const a = await load();
+  assert.equal(a.discoverKeywordPath(2, 'tv', 3), '/api/discover/keyword/2?type=tv&page=3');
+  assert.equal(a.discoverPersonPath(6384), '/api/discover/person/6384');
+  const tagged = a.parseDiscoverKeywordPage({keyword: {id: 2, name: 'simulated reality', extra: 1}, page: 1, total_pages: 2, results: [title()]});
+  assert.deepEqual(tagged, {keyword: {id: 2, name: 'simulated reality'}, page: 1, total_pages: 2, results: [title()]});
+  for (const bad of [{keyword: {id: 0, name: 'x'}, page: 1, total_pages: 1, results: []}, {keyword: {id: 2, name: ''}, page: 1, total_pages: 1, results: []},
+    {keyword: {id: 2, name: 'x'}, page: 501, total_pages: 1, results: []}, {keyword: {id: 2, name: 'x'}, page: 1, total_pages: 1, results: Array(41).fill(title())}])
+    assert.throws(() => a.parseDiscoverKeywordPage(bad));
+
+  const person = (extra = {}) => ({id: 6384, name: 'Keanu Reeves', biography: 'An actor.', birthday: '1964-09-02', deathday: null, place_of_birth: 'Beirut, Lebanon', known_for_department: 'Acting',
+    also_known_as: ['Keanu'], profile_url: null, imdb_id: 'nm0000206', cast: [{...title(), role: 'Neo'}], crew: [], ...extra});
+  const page = a.parseDiscoverPerson({...person(), extra: 1});
+  assert.deepEqual(page, person());
+  for (const bad of [person({name: ''}), person({birthday: '1964'}), person({imdb_id: 'tt0133093'}), person({profile_url: 'https://image.tmdb.org/x.jpg'}),
+    person({cast: [{...title(), role: 'x'.repeat(301)}]}), person({crew: Array(201).fill({...title(), role: ''})}), person({also_known_as: Array(11).fill('x')}), person({cast: [{...title(), role: 'Neo', tmdb_id: 0}]})])
+    assert.throws(() => a.parseDiscoverPerson(bad));
+  assert.equal(a.describeLifespan({birthday: '1964-09-02', deathday: null}, 'en-US'), 'Born September 2, 1964');
+  assert.equal(a.describeLifespan({birthday: '1964-09-02', deathday: '2020-01-31'}, 'en-US'), 'September 2, 1964 – January 31, 2020');
+  assert.equal(a.describeLifespan({birthday: null, deathday: '2020-01-31'}), null);
 });

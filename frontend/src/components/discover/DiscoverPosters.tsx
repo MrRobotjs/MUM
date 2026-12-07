@@ -86,10 +86,10 @@ export const DiscoverRowItem = ({ title }: { title: DiscoverTitle }) => <Discove
 
 /** A cast or crew member as a card: round photo, name and their part or job.
  * Hovering lifts the card like a poster. */
-export const PersonCard = ({ name, role, photo, className }: { name: string; role: string; photo: string | null; className?: string }) => {
+export const PersonCard = ({ personId, name, role, photo, className }: { personId: number; name: string; role: string; photo: string | null; className?: string }) => {
   const [failed, setFailed] = useState(false)
-  return (
-    <div className={cn('group', className)} title={role ? `${name} · ${role}` : name}>
+  const card = (
+    <>
       <div className="flex aspect-2/3 flex-col items-center overflow-hidden rounded-xl border bg-linear-to-b from-surface to-accent/60 px-3 pt-4 text-center shadow-sm transition-all duration-300 group-hover:scale-105 group-hover:border-foreground/30 group-hover:bg-accent group-hover:shadow-xl">
         <div className="flex aspect-square w-3/4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted/40 ring-1 ring-border">
           {photo && !failed ? <img src={photo} alt="" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(true)} />
@@ -98,6 +98,10 @@ export const PersonCard = ({ name, role, photo, className }: { name: string; rol
         <div className="mt-3 w-full truncate text-sm font-bold md:text-base">{name}</div>
         {role ? <div className="line-clamp-2 w-full text-xs text-muted-foreground md:text-sm">{role}</div> : null}
       </div>
-    </div>
+    </>
   )
+  // People from Radarr or Sonarr have no TMDB page to open.
+  return personId > 0
+    ? <Link {...appLinks.discoverPerson(personId)} className={cn('group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)} title={role ? `${name} · ${role}` : name}>{card}</Link>
+    : <div className={cn('group', className)} title={role ? `${name} · ${role}` : name}>{card}</div>
 }

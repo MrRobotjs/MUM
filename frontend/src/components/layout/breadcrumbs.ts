@@ -21,7 +21,7 @@ export const generateBreadcrumbs = (pathname: string) => {
     // title itself is labelled by its type, a collection as Collection, and
     // its full cast or crew page follows it.
     if (paths[0] === 'discover' && (paths.length === 3 || paths.length === 4) && index >= 1) {
-      if (index === 2) breadcrumbs.push({ label: paths[1] === 'tv' ? 'Show' : paths[1] === 'collection' ? 'Collection' : 'Movie', href: currentPath });
+      if (index === 2) breadcrumbs.push({ label: ({ tv: 'Show', collection: 'Collection', keyword: 'Tag', person: 'Person' } as Record<string, string>)[paths[1]] ?? 'Movie', href: currentPath });
       if (index === 3) breadcrumbs.push({ label: segment === 'cast' ? 'Full Cast' : 'Full Crew', href: currentPath });
       return;
     }

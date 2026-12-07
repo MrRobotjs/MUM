@@ -292,6 +292,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/discover/tv/{tmdb}/season/{season}", a.discoverSeasonHandler)
 	handle("GET /api/discover/images", a.discoverImage)
 	handle("GET /api/discover/collection/{collection}", a.discoverCollectionHandler)
+	handle("GET /api/discover/keyword/{keyword}", a.discoverKeywordHandler)
+	handle("GET /api/discover/person/{person}", a.discoverPersonHandler)
 	handle("GET /api/discover/lists/{list}", a.discoverList)
 	handle("GET /api/requests", a.listRequests)
 	handle("POST /api/requests", a.createRequest)

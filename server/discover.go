@@ -64,7 +64,10 @@ type discoverRequestState struct {
 	Mine    bool   `json:"mine"`
 }
 
+// A person's ID is 0 when the title came from Radarr or Sonarr, which
+// don't link people to TMDB.
 type discoverCast struct {
+	ID         int64   `json:"id"`
 	Name       string  `json:"name"`
 	Character  string  `json:"character"`
 	ProfileURL *string `json:"profile_url"`
@@ -74,6 +77,7 @@ type discoverCast struct {
 // discoverCrew is one person's job on a title. Each job is its own entry,
 // so two directors are two entries.
 type discoverCrew struct {
+	ID         int64   `json:"id"`
 	Job        string  `json:"job"`
 	Department string  `json:"department"`
 	Name       string  `json:"name"`
@@ -120,7 +124,7 @@ type discoverDetails struct {
 	Revenue         *int64           `json:"revenue"`
 	Recommendations []*discoverTitle `json:"recommendations"`
 	// Keywords are TMDB's tags for the title.
-	Keywords []string `json:"keywords"`
+	Keywords []discoverKeyword `json:"keywords"`
 	// OriginalLanguage is an ISO 639-1 code such as "en".
 	OriginalLanguage string   `json:"original_language"`
 	Countries        []string `json:"countries"`
@@ -131,6 +135,11 @@ type discoverDetails struct {
 	Streaming []discoverProvider `json:"streaming"`
 	backdrop  string
 	providers map[string][]discoverProvider
+}
+
+type discoverKeyword struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 type discoverCollectionRef struct {
@@ -394,21 +403,36 @@ func tmdbTitles(body []byte, kind string) ([]*discoverTitle, int, error) {
 		if r.MediaType == "" {
 			r.MediaType = kind
 		}
-		if r.Adult || r.ID < 1 || r.ID > 2147483648 || r.MediaType != "movie" && r.MediaType != "tv" || len(titles) >= 40 {
-			continue
+		if len(titles) >= 40 {
+			break
 		}
-		t := &discoverTitle{MediaType: r.MediaType, TMDBID: r.ID, Overview: clip(r.Overview, 2000), poster: tmdbImage(r.PosterPath, "w342")}
-		if r.MediaType == "movie" {
-			t.Title, t.Year = clip(r.Title, 300), releaseYear(r.ReleaseDate)
-		} else {
-			t.Title, t.Year = clip(r.Name, 300), releaseYear(r.FirstAirDate)
-		}
-		if t.Title != "" {
+		if t := titleFromTMDB(r); t != nil {
 			titles = append(titles, t)
 		}
 	}
 	return titles, min(max(response.TotalPages, 1), 500), nil
 }
+
+// titleFromTMDB reads one movie or show from a TMDB result; anything else,
+// adult titles and titles without a name give nil.
+func titleFromTMDB(r tmdbSearchResult) *discoverTitle {
+	if r.Adult || !validTMDBID(r.ID) || r.MediaType != "movie" && r.MediaType != "tv" {
+		return nil
+	}
+	t := &discoverTitle{MediaType: r.MediaType, TMDBID: r.ID, Overview: clip(r.Overview, 2000), poster: tmdbImage(r.PosterPath, "w342")}
+	if r.MediaType == "movie" {
+		t.Title, t.Year = clip(r.Title, 300), releaseYear(r.ReleaseDate)
+	} else {
+		t.Title, t.Year = clip(r.Name, 300), releaseYear(r.FirstAirDate)
+	}
+	if t.Title == "" {
+		return nil
+	}
+	return t
+}
+
+// validTMDBID reports whether id is in the range MUM accepts for TMDB IDs.
+func validTMDBID(id int64) bool { return id >= 1 && id <= 2147483648 }
 
 func (a *App) searchTMDB(ctx context.Context, query string, page int) ([]*discoverTitle, int, error) {
 	body, err := a.tmdb.get(ctx, "/search/multi", url.Values{"query": {query}, "page": {strconv.Itoa(page)}, "include_adult": {"false"}, "language": {tmdbLanguage}}, discoverSearchTTL)
@@ -636,6 +660,7 @@ type tmdbDetails struct {
 		Name string `json:"name"`
 	} `json:"networks"`
 	CreatedBy []struct {
+		ID          int64  `json:"id"`
 		Name        string `json:"name"`
 		ProfilePath string `json:"profile_path"`
 	} `json:"created_by"`
@@ -651,12 +676,8 @@ type tmdbDetails struct {
 	} `json:"belongs_to_collection"`
 	// Movies list keywords under "keywords", shows under "results".
 	Keywords struct {
-		Keywords []struct {
-			Name string `json:"name"`
-		} `json:"keywords"`
-		Results []struct {
-			Name string `json:"name"`
-		} `json:"results"`
+		Keywords []tmdbKeyword `json:"keywords"`
+		Results  []tmdbKeyword `json:"results"`
 	} `json:"keywords"`
 	WatchProviders struct {
 		Results map[string]struct {
@@ -672,6 +693,7 @@ type tmdbDetails struct {
 	} `json:"external_ids"`
 	Credits struct {
 		Cast []struct {
+			ID          int64  `json:"id"`
 			Name        string `json:"name"`
 			Character   string `json:"character"`
 			ProfilePath string `json:"profile_path"`
@@ -694,7 +716,13 @@ type tmdbDetails struct {
 	} `json:"seasons"`
 }
 
+type tmdbKeyword struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 type tmdbCrewCredit struct {
+	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Job         string `json:"job"`
 	Department  string `json:"department"`
@@ -717,7 +745,7 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 	v := discoverDetails{MediaType: kind, TMDBID: d.ID, Overview: clip(d.Overview, 2000), poster: tmdbImage(d.PosterPath, "w342"),
 		Status: clip(d.Status, 60), Genres: []string{}, Cast: []discoverCast{}, Seasons: []discoverSeason{}, backdrop: tmdbImage(d.BackdropPath, "w1280"),
 		Tagline: clip(d.Tagline, 300), Crew: []discoverCrew{}, Studios: []string{}, Recommendations: []*discoverTitle{},
-		Keywords: []string{}, Countries: []string{}, Streaming: []discoverProvider{}, providers: map[string][]discoverProvider{}}
+		Keywords: []discoverKeyword{}, Countries: []string{}, Streaming: []discoverProvider{}, providers: map[string][]discoverProvider{}}
 	released := d.FirstAirDate
 	if isoLanguage.MatchString(d.OriginalLanguage) {
 		v.OriginalLanguage = d.OriginalLanguage
@@ -728,8 +756,9 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 		}
 	}
 	for _, k := range append(d.Keywords.Keywords, d.Keywords.Results...) {
-		if name := clip(k.Name, 60); name != "" && len(v.Keywords) < 30 && !slices.Contains(v.Keywords, name) {
-			v.Keywords = append(v.Keywords, name)
+		if name := clip(k.Name, 60); name != "" && validTMDBID(k.ID) && len(v.Keywords) < 30 &&
+			!slices.ContainsFunc(v.Keywords, func(have discoverKeyword) bool { return have.ID == k.ID }) {
+			v.Keywords = append(v.Keywords, discoverKeyword{ID: k.ID, Name: name})
 		}
 	}
 	if c := d.Collection; c != nil && c.ID > 0 && c.ID <= 2147483648 && clip(c.Name, 200) != "" {
@@ -749,13 +778,16 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 		}
 		v.providers[region] = list
 	}
-	addCrew := func(job, department, name, profile string) {
+	addCrew := func(id int64, job, department, name, profile string) {
 		job, department, name = clip(job, 60), clip(department, 60), clip(name, 120)
 		if name == "" || job == "" || len(v.Crew) >= discoverCrewLimit ||
 			slices.ContainsFunc(v.Crew, func(c discoverCrew) bool { return c.Job == job && c.Name == name }) {
 			return
 		}
-		v.Crew = append(v.Crew, discoverCrew{Job: job, Department: department, Name: name, profile: tmdbImage(profile, "w185")})
+		if !validTMDBID(id) {
+			id = 0
+		}
+		v.Crew = append(v.Crew, discoverCrew{ID: id, Job: job, Department: department, Name: name, profile: tmdbImage(profile, "w185")})
 	}
 	if kind == "movie" {
 		v.Title, v.Year = clip(d.Title, 300), releaseYear(d.ReleaseDate)
@@ -782,7 +814,7 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 			v.Runtime = &runtime
 		}
 		for _, c := range d.CreatedBy {
-			addCrew("Creator", "Writing", c.Name, c.ProfilePath)
+			addCrew(c.ID, "Creator", "Writing", c.Name, c.ProfilePath)
 		}
 		for _, n := range d.Networks {
 			if name := clip(n.Name, 120); name != "" && len(v.Studios) < 5 {
@@ -832,11 +864,15 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 	crew := slices.Clone(d.Credits.Crew)
 	slices.SortStableFunc(crew, func(x, y tmdbCrewCredit) int { return cmp.Compare(rank(x.Job), rank(y.Job)) })
 	for _, c := range crew {
-		addCrew(c.Job, c.Department, c.Name, c.ProfilePath)
+		addCrew(c.ID, c.Job, c.Department, c.Name, c.ProfilePath)
 	}
 	for _, c := range d.Credits.Cast {
 		if name := clip(c.Name, 120); name != "" && len(v.Cast) < discoverCastLimit {
-			v.Cast = append(v.Cast, discoverCast{Name: name, Character: clip(c.Character, 120), profile: tmdbImage(c.ProfilePath, "w185")})
+			id := c.ID
+			if !validTMDBID(id) {
+				id = 0
+			}
+			v.Cast = append(v.Cast, discoverCast{ID: id, Name: name, Character: clip(c.Character, 120), profile: tmdbImage(c.ProfilePath, "w185")})
 		}
 	}
 	for _, video := range d.Videos.Results {
@@ -951,7 +987,7 @@ func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
 		}
 		// Radarr and Sonarr have no tags or countries.
 		if v.Keywords == nil {
-			v.Keywords = []string{}
+			v.Keywords = []discoverKeyword{}
 		}
 		if v.Countries == nil {
 			v.Countries = []string{}
@@ -1230,4 +1266,197 @@ func (a *App) discoverSeasonHandler(w http.ResponseWriter, r *http.Request) {
 		v.Episodes = append(v.Episodes, episode)
 	}
 	respond(w, 200, map[string]any{"season": v})
+}
+
+// discoverKeywordHandler serves GET /api/discover/keyword/{keyword}?type=&page=:
+// the movies or shows TMDB tags with one keyword, most popular first.
+func (a *App) discoverKeywordHandler(w http.ResponseWriter, r *http.Request) {
+	actor, session, ok := a.discoverPrincipal(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("keyword"), 10, 64)
+	kind, page := r.URL.Query().Get("type"), 1
+	if raw := r.URL.Query().Get("page"); raw != "" && err == nil {
+		page, err = strconv.Atoi(raw)
+	}
+	if err != nil || !validTMDBID(id) || kind != "movie" && kind != "tv" || page < 1 || page > 500 {
+		fail(w, 400, "INVALID_KEYWORD", "Invalid tag, type or page")
+		return
+	}
+	idText := strconv.FormatInt(id, 10)
+	body, err := a.tmdb.get(r.Context(), "/keyword/"+idText, url.Values{}, discoverDetailsTTL)
+	var keyword tmdbKeyword
+	if err == nil && (json.Unmarshal(body, &keyword) != nil || keyword.ID != id || clip(keyword.Name, 60) == "") {
+		err = errTMDBUnavailable
+	}
+	var titles []*discoverTitle
+	pages := 1
+	if err == nil {
+		body, err = a.tmdb.get(r.Context(), "/discover/"+kind, url.Values{"with_keywords": {idText}, "page": {strconv.Itoa(page)}, "include_adult": {"false"},
+			"sort_by": {"popularity.desc"}, "language": {tmdbLanguage}}, discoverListTTL)
+		if err == nil {
+			titles, pages, err = tmdbTitles(body, kind)
+		}
+	}
+	switch {
+	case errors.Is(err, errTMDBNotFound):
+		fail(w, 404, "KEYWORD_NOT_FOUND", "No such tag")
+		return
+	case errors.Is(err, errTMDBOff):
+		fail(w, 503, "TMDB_UNAVAILABLE", "Tags need TMDB, which isn't set up")
+		return
+	case err != nil:
+		fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now")
+		return
+	}
+	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"keyword": discoverKeyword{ID: id, Name: clip(keyword.Name, 60)}, "page": page, "total_pages": pages, "results": titles})
+}
+
+// discoverPerson is an actor's or crew member's page: who they are and the
+// titles they worked on.
+type discoverPerson struct {
+	ID           int64    `json:"id"`
+	Name         string   `json:"name"`
+	Biography    string   `json:"biography"`
+	Birthday     *string  `json:"birthday"`
+	Deathday     *string  `json:"deathday"`
+	PlaceOfBirth string   `json:"place_of_birth"`
+	KnownFor     string   `json:"known_for_department"`
+	AlsoKnownAs  []string `json:"also_known_as"`
+	ProfileURL   *string  `json:"profile_url"`
+	IMDBID       *string  `json:"imdb_id"`
+	// Cast and Crew list each title once, most voted first; Role joins the
+	// person's characters or jobs on it.
+	Cast []discoverCredit `json:"cast"`
+	Crew []discoverCredit `json:"crew"`
+}
+
+type discoverCredit struct {
+	*discoverTitle
+	Role  string `json:"role"`
+	votes int
+}
+
+type tmdbPersonCredit struct {
+	tmdbSearchResult
+	Character string `json:"character"`
+	Job       string `json:"job"`
+	VoteCount int    `json:"vote_count"`
+}
+
+const discoverPersonCreditLimit = 200
+
+var imdbPerson = regexp.MustCompile(`^nm[0-9]{6,10}$`)
+
+// personCredits lists each movie or show once, joining the roles, most voted
+// first.
+func personCredits(credits []tmdbPersonCredit, role func(tmdbPersonCredit) string) []discoverCredit {
+	list := []discoverCredit{}
+	seen := map[string]int{}
+	for _, c := range credits {
+		t := titleFromTMDB(c.tmdbSearchResult)
+		if t == nil {
+			continue
+		}
+		name := clip(role(c), 120)
+		key := t.MediaType + ":" + strconv.FormatInt(t.TMDBID, 10)
+		if i, ok := seen[key]; ok {
+			if name != "" && len(list[i].Role) < 300 && !slices.Contains(strings.Split(list[i].Role, ", "), name) {
+				list[i].Role = strings.TrimPrefix(list[i].Role+", "+name, ", ")
+			}
+			continue
+		}
+		if len(list) >= discoverPersonCreditLimit {
+			continue
+		}
+		seen[key] = len(list)
+		list = append(list, discoverCredit{discoverTitle: t, Role: name, votes: c.VoteCount})
+	}
+	slices.SortStableFunc(list, func(x, y discoverCredit) int { return cmp.Compare(y.votes, x.votes) })
+	return list
+}
+
+// discoverPersonHandler serves GET /api/discover/person/{person}.
+func (a *App) discoverPersonHandler(w http.ResponseWriter, r *http.Request) {
+	actor, session, ok := a.discoverPrincipal(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("person"), 10, 64)
+	if err != nil || !validTMDBID(id) {
+		fail(w, 400, "INVALID_PERSON", "Invalid person ID")
+		return
+	}
+	body, err := a.tmdb.get(r.Context(), "/person/"+strconv.FormatInt(id, 10), url.Values{"append_to_response": {"combined_credits"}, "language": {tmdbLanguage}}, discoverDetailsTTL)
+	var p struct {
+		ID           int64    `json:"id"`
+		Name         string   `json:"name"`
+		Biography    string   `json:"biography"`
+		Birthday     string   `json:"birthday"`
+		Deathday     string   `json:"deathday"`
+		PlaceOfBirth string   `json:"place_of_birth"`
+		KnownFor     string   `json:"known_for_department"`
+		AlsoKnownAs  []string `json:"also_known_as"`
+		ProfilePath  string   `json:"profile_path"`
+		IMDBID       string   `json:"imdb_id"`
+		Adult        bool     `json:"adult"`
+		Credits      struct {
+			Cast []tmdbPersonCredit `json:"cast"`
+			Crew []tmdbPersonCredit `json:"crew"`
+		} `json:"combined_credits"`
+	}
+	if err == nil && (json.Unmarshal(body, &p) != nil || p.ID != id || clip(p.Name, 120) == "") {
+		err = errTMDBUnavailable
+	}
+	if err == nil && p.Adult {
+		err = errTMDBNotFound
+	}
+	switch {
+	case errors.Is(err, errTMDBNotFound):
+		fail(w, 404, "PERSON_NOT_FOUND", "No such person")
+		return
+	case errors.Is(err, errTMDBOff):
+		fail(w, 503, "TMDB_UNAVAILABLE", "People need TMDB, which isn't set up")
+		return
+	case err != nil:
+		fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now")
+		return
+	}
+	person := discoverPerson{ID: id, Name: clip(p.Name, 120), Biography: clip(p.Biography, 10000), PlaceOfBirth: clip(p.PlaceOfBirth, 200),
+		KnownFor: clip(p.KnownFor, 60), AlsoKnownAs: []string{},
+		Cast: personCredits(p.Credits.Cast, func(c tmdbPersonCredit) string { return c.Character }),
+		Crew: personCredits(p.Credits.Crew, func(c tmdbPersonCredit) string { return c.Job })}
+	for _, date := range []struct {
+		raw  string
+		into **string
+	}{{p.Birthday, &person.Birthday}, {p.Deathday, &person.Deathday}} {
+		if airDate.MatchString(date.raw) {
+			value := date.raw
+			*date.into = &value
+		}
+	}
+	for _, name := range p.AlsoKnownAs {
+		if name = clip(name, 120); name != "" && len(person.AlsoKnownAs) < 10 && !slices.Contains(person.AlsoKnownAs, name) {
+			person.AlsoKnownAs = append(person.AlsoKnownAs, name)
+		}
+	}
+	if imdbPerson.MatchString(p.IMDBID) {
+		value := p.IMDBID
+		person.IMDBID = &value
+	}
+	titles := []*discoverTitle{}
+	for _, c := range append(slices.Clone(person.Cast), person.Crew...) {
+		titles = append(titles, c.discoverTitle)
+	}
+	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
+		domainError(w, err)
+		return
+	}
+	person.ProfileURL = a.discoverImageURL(session, tmdbImage(p.ProfilePath, "w342"), time.Now())
+	respond(w, 200, map[string]any{"person": person})
 }

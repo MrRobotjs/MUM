@@ -22,6 +22,8 @@ export const appPaths = {
   discover: '/discover',
   discoverTitle: '/discover/$mediaType/$tmdbId',
   discoverCollection: '/discover/collection/$collectionId',
+  discoverKeyword: '/discover/keyword/$keywordId',
+  discoverPerson: '/discover/person/$personId',
   discoverCredits: '/discover/$mediaType/$tmdbId/$part',
   requests: '/admin/requests',
 } as const;
@@ -49,6 +51,8 @@ export const appLinks = {
   // A show's TVDB ID lets Sonarr describe it when TMDB can't.
   discoverCredits: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}, part: 'cast' | 'crew') => ({to: appPaths.discoverCredits, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id), part}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
   discoverCollection: (id: number) => ({to: appPaths.discoverCollection, params: {collectionId: String(id)}}),
+  discoverKeyword: (id: number, type: 'movie' | 'tv') => ({to: appPaths.discoverKeyword, params: {keywordId: String(id)}, search: {type}}),
+  discoverPerson: (id: number) => ({to: appPaths.discoverPerson, params: {personId: String(id)}}),
   discoverTitle: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.discoverTitle, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id)}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
 };
 

@@ -80,21 +80,21 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 				"external_ids":      map[string]any{"imdb_id": "tt0133093"},
 				"original_language": "en", "production_countries": []map[string]any{{"name": "United States of America"}},
 				"belongs_to_collection": map[string]any{"id": 2344, "name": "The Matrix Collection", "backdrop_path": "/coll.jpg"},
-				"keywords":              map[string]any{"keywords": []map[string]any{{"name": "hacker"}, {"name": "hacker"}, {"name": "simulated reality"}}},
+				"keywords":              map[string]any{"keywords": []map[string]any{{"id": 1, "name": "hacker"}, {"id": 1, "name": "hacker"}, {"id": 2, "name": "simulated reality"}, {"name": "no id"}}},
 				"watch/providers": map[string]any{"results": map[string]any{
 					"US":  map[string]any{"flatrate": []map[string]any{{"provider_name": "Max", "logo_path": "/max.png", "display_priority": 2}, {"provider_name": "Netflix", "logo_path": "/nf.png", "display_priority": 1}}, "buy": []map[string]any{{"provider_name": "Shop"}}},
 					"GB":  map[string]any{"flatrate": []map[string]any{{"provider_name": "Now", "logo_path": "../now.png"}}},
 					"bad": map[string]any{"flatrate": []map[string]any{{"provider_name": "Nope"}}},
 				}},
 				"tagline": "Welcome to the real world.", "budget": 63000000, "revenue": 0, "production_companies": []map[string]any{{"name": "Village Roadshow"}},
-				"credits": map[string]any{"cast": []map[string]any{{"name": "Keanu Reeves", "character": "Neo", "profile_path": "/keanu.jpg"}, {"name": "Carrie-Anne Moss", "profile_path": "../x.jpg"}},
-					"crew": []map[string]any{{"name": "Joel Silver", "job": "Producer", "department": "Production"}, {"name": "Lana Wachowski", "job": "Director", "department": "Directing", "profile_path": "/lana.jpg"},
+				"credits": map[string]any{"cast": []map[string]any{{"id": 6384, "name": "Keanu Reeves", "character": "Neo", "profile_path": "/keanu.jpg"}, {"name": "Carrie-Anne Moss", "profile_path": "../x.jpg"}},
+					"crew": []map[string]any{{"name": "Joel Silver", "job": "Producer", "department": "Production"}, {"id": 9340, "name": "Lana Wachowski", "job": "Director", "department": "Directing", "profile_path": "/lana.jpg"},
 						{"name": "Lana Wachowski", "job": "Director"}, {"name": "Grip", "job": "Key Grip"}, {"name": "Lilly Wachowski", "job": "Director", "department": "Directing"}, {"name": "Lana Wachowski", "job": "Writer"}}},
 				"recommendations": map[string]any{"results": []map[string]any{{"id": 604, "title": "The Matrix Reloaded", "release_date": "2003-05-15", "poster_path": "/reloaded.jpg"}, {"id": 1, "title": "Adult", "adult": true}}},
 				"videos":          map[string]any{"results": []map[string]any{{"site": "Vimeo", "type": "Trailer", "key": "abcdefg"}, {"site": "YouTube", "type": "Trailer", "key": "m8e-FF8MsqU", "official": true}, {"site": "YouTube", "type": "Trailer", "key": "bad key!"}}}})
 		case "/tv/1399":
 			json.NewEncoder(w).Encode(map[string]any{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17", "episode_run_time": []int{60},
-				"created_by": []map[string]any{{"name": "David Benioff"}}, "keywords": map[string]any{"results": []map[string]any{{"name": "dragon"}}}, "networks": []map[string]any{{"name": "HBO"}},
+				"created_by": []map[string]any{{"name": "David Benioff"}}, "keywords": map[string]any{"results": []map[string]any{{"id": 3, "name": "dragon"}}}, "networks": []map[string]any{{"name": "HBO"}},
 				"external_ids": map[string]any{"tvdb_id": 121361}, "seasons": []map[string]any{{"season_number": 0, "name": "Specials", "episode_count": 3}, {"season_number": 1, "name": "Season 1", "episode_count": 10, "air_date": "2011-04-17"}}})
 		case "/tv/1399/season/1":
 			json.NewEncoder(w).Encode(map[string]any{"season_number": 1, "name": "Season 1", "overview": "Winter is coming.", "air_date": "2011-04-17", "episodes": []map[string]any{
@@ -103,6 +103,23 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 				{"episode_number": 3, "name": "Lord Snow"}}})
 		case "/tv/1399/season/7":
 			json.NewEncoder(w).Encode(map[string]any{"season_number": 6, "name": "Wrong"})
+		case "/keyword/2":
+			w.Write([]byte(`{"id":2,"name":"simulated reality"}`))
+		case "/discover/movie":
+			if r.URL.Query().Get("with_keywords") != "2" || r.URL.Query().Get("include_adult") != "false" {
+				w.WriteHeader(400)
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 2, "results": []map[string]any{{"id": 603, "title": "The Matrix", "release_date": "1999-03-31"}, {"id": 9, "title": "Adult", "adult": true}}})
+		case "/person/6384":
+			json.NewEncoder(w).Encode(map[string]any{"id": 6384, "name": "Keanu Reeves", "biography": "An actor.", "birthday": "1964-09-02", "deathday": nil, "place_of_birth": "Beirut, Lebanon",
+				"known_for_department": "Acting", "also_known_as": []string{"Keanu", "Keanu", ""}, "profile_path": "/keanu.jpg", "imdb_id": "nm0000206",
+				"combined_credits": map[string]any{
+					"cast": []map[string]any{{"media_type": "movie", "id": 603, "title": "The Matrix", "character": "Neo", "vote_count": 100}, {"media_type": "movie", "id": 603, "title": "The Matrix", "character": "Thomas Anderson", "vote_count": 100},
+						{"media_type": "tv", "id": 1399, "name": "Thrones", "character": "Self", "vote_count": 500}, {"media_type": "movie", "id": 9, "title": "Adult", "adult": true}},
+					"crew": []map[string]any{{"media_type": "movie", "id": 604, "title": "The Matrix Reloaded", "job": "Producer"}}}})
+		case "/person/7":
+			w.Write([]byte(`{"id":7,"name":"Someone","adult":true}`))
 		case "/collection/2344":
 			json.NewEncoder(w).Encode(map[string]any{"id": 2344, "name": "The Matrix Collection", "overview": "Neo's story.", "poster_path": "/poster.jpg", "backdrop_path": "/back.jpg",
 				"parts": []map[string]any{{"id": 604, "title": "The Matrix Reloaded", "release_date": "2003-05-15"}, {"id": 999, "title": "The Matrix 5"}, {"id": 603, "title": "The Matrix", "release_date": "1999-03-31"}, {"id": 7, "title": "Adult", "adult": true}}})
@@ -254,7 +271,8 @@ func TestDiscoverDetails(t *testing.T) {
 
 	// Tags, collection and streaming: providers are the viewer's region's subscriptions in TMDB's order.
 	streaming, collection := movie["streaming"].([]any), movie["collection"].(map[string]any)
-	if fmt.Sprint(movie["keywords"]) != "[hacker simulated reality]" || movie["original_language"] != "en" || movie["countries"].([]any)[0] != "United States of America" ||
+	if fmt.Sprint(movie["keywords"]) != "[map[id:1 name:hacker] map[id:2 name:simulated reality]]" ||
+		cast[0].(map[string]any)["id"] != float64(6384) || cast[1].(map[string]any)["id"] != float64(0) || crew[0].(map[string]any)["id"] != float64(9340) || movie["original_language"] != "en" || movie["countries"].([]any)[0] != "United States of America" ||
 		collection["id"] != float64(2344) || collection["name"] != "The Matrix Collection" || collection["backdrop_url"] == nil ||
 		len(streaming) != 2 || streaming[0].(map[string]any)["name"] != "Netflix" || !strings.Contains(streaming[0].(map[string]any)["logo_url"].(string), "w92") {
 		t.Fatal(movie)
@@ -274,7 +292,7 @@ func TestDiscoverDetails(t *testing.T) {
 		len(show["availability"].([]any)) != 1 || show["crew"].([]any)[0].(map[string]any)["job"] != "Creator" || show["studios"].([]any)[0] != "HBO" {
 		t.Fatal("a show matches the catalogue by its TVDB ID", show)
 	}
-	if fmt.Sprint(show["keywords"]) != "[dragon]" || show["collection"] != nil || len(show["streaming"].([]any)) != 0 {
+	if fmt.Sprint(show["keywords"]) != "[map[id:3 name:dragon]]" || show["collection"] != nil || len(show["streaming"].([]any)) != 0 {
 		t.Fatal(show)
 	}
 
@@ -358,6 +376,60 @@ func TestDiscoverCollections(t *testing.T) {
 	a.tmdb.builtIn = ""
 	if w := apiRequest(a, "GET", "/api/discover/collection/2344", member, nil, nil); w.Code != 503 {
 		t.Fatal("collections need TMDB", w.Code)
+	}
+}
+
+func TestDiscoverKeywordsAndPeople(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	newTMDBFixture(t, a)
+	catalogueTitle(t, s, "movie", 603, nil)
+	member := discoverMember(t, s, owner)
+
+	w := apiRequest(a, "GET", "/api/discover/keyword/2?type=movie", member, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	tagged := responseData(t, w)
+	results := tagged["results"].([]any)
+	if fmt.Sprint(tagged["keyword"]) != "map[id:2 name:simulated reality]" || tagged["total_pages"] != float64(2) || len(results) != 1 ||
+		results[0].(map[string]any)["media_type"] != "movie" || len(results[0].(map[string]any)["availability"].([]any)) != 1 {
+		t.Fatal("a tag lists TMDB's titles with it, adult titles left out, with where each is", tagged)
+	}
+	for path, code := range map[string]int{"/api/discover/keyword/2": 400, "/api/discover/keyword/2?type=person": 400, "/api/discover/keyword/0?type=tv": 400,
+		"/api/discover/keyword/2?type=movie&page=501": 400, "/api/discover/keyword/5?type=movie": 404} {
+		if w := apiRequest(a, "GET", path, member, nil, nil); w.Code != code {
+			t.Fatal(path, w.Code)
+		}
+	}
+
+	w = apiRequest(a, "GET", "/api/discover/person/6384", member, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	person := responseData(t, w)["person"].(map[string]any)
+	cast, crew := person["cast"].([]any), person["crew"].([]any)
+	if person["name"] != "Keanu Reeves" || person["birthday"] != "1964-09-02" || person["deathday"] != nil || person["imdb_id"] != "nm0000206" ||
+		fmt.Sprint(person["also_known_as"]) != "[Keanu]" || person["profile_url"] == nil || person["known_for_department"] != "Acting" {
+		t.Fatal(person)
+	}
+	if len(cast) != 2 || cast[0].(map[string]any)["media_type"] != "tv" || cast[1].(map[string]any)["role"] != "Neo, Thomas Anderson" ||
+		len(cast[1].(map[string]any)["availability"].([]any)) != 1 || len(crew) != 1 || crew[0].(map[string]any)["role"] != "Producer" {
+		t.Fatal("each title once with every role, most voted first, adult titles left out", cast, crew)
+	}
+	for path, code := range map[string]int{"/api/discover/person/7": 404, "/api/discover/person/8": 404, "/api/discover/person/x": 400} {
+		if w := apiRequest(a, "GET", path, member, nil, nil); w.Code != code {
+			t.Fatal(path, w.Code)
+		}
+	}
+	if w := apiRequest(a, "GET", "/api/discover/person/6384", "", nil, nil); w.Code != 401 {
+		t.Fatal("people need a session", w.Code)
+	}
+	a.tmdb.builtIn = ""
+	for _, path := range []string{"/api/discover/person/6384", "/api/discover/keyword/2?type=movie&page=2"} {
+		if w := apiRequest(a, "GET", path, member, nil, nil); w.Code != 503 {
+			t.Fatal(path, "needs TMDB", w.Code)
+		}
 	}
 }
 

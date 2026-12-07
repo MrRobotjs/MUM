@@ -48,7 +48,7 @@ export type DiscoverDetails = DiscoverTitle & {
   revenue: number | null
   recommendations: DiscoverTitle[]
   /** TMDB's tags for the title. */
-  keywords: string[]
+  keywords: DiscoverKeyword[]
   /** An ISO 639-1 code such as "en"; empty when unknown. */
   original_language: string
   countries: string[]
@@ -63,9 +63,11 @@ export type DiscoverProvider = { name: string; logo_url: string | null }
 /** A movie series from TMDB, oldest first. */
 export type DiscoverCollection = { id: number; name: string; overview: string; poster_url: string | null; backdrop_url: string | null; parts: DiscoverTitle[] }
 
-export type DiscoverCast = { name: string; character: string; profile_url: string | null }
+/** A person's id is 0 when the title came from Radarr or Sonarr, which don't link people. */
+export type DiscoverCast = { id: number; name: string; character: string; profile_url: string | null }
+export type DiscoverKeyword = { id: number; name: string }
 /** One person's job; two directors are two entries. Headline jobs come first. */
-export type DiscoverCrew = { job: string; department: string; name: string; profile_url: string | null }
+export type DiscoverCrew = { id: number; job: string; department: string; name: string; profile_url: string | null }
 
 /** Where results came from: TMDB, or the Radarr and Sonarr servers when TMDB isn't available. */
 export type DiscoverSource = 'tmdb' | 'arr'
@@ -78,6 +80,8 @@ const id = (v: unknown, max = 2147483648): v is number => Number.isSafeInteger(v
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 // Image links come from MUM's own picture route only.
 const image = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length <= 1024 && v.startsWith('/api/discover/images?'))
+const personId = (v: unknown) => v === 0 || id(v)
+const keyword = (k: DiscoverKeyword) => Boolean(k) && id(k.id) && text(k.name, 60) && k.name !== ''
 const year = (v: unknown) => v === null || (Number.isSafeInteger(v) && (v as number) >= 1870 && (v as number) <= 2200)
 
 function parseAvailability(value: unknown): DiscoverAvailability {
@@ -119,13 +123,13 @@ export function parseDiscoverDetails(value: unknown): DiscoverDetails {
   const base = parseDiscoverTitle(v)
   if ((v.source !== 'tmdb' && v.source !== 'arr') || !image(v.backdrop_url) || (v.runtime !== null && !id(v.runtime, 2000)) || (v.rating !== null && (typeof v.rating !== 'number' || v.rating < 0 || v.rating > 10)) ||
     !text(v.status, 60) || !Array.isArray(v.genres) || v.genres.length > 20 || !v.genres.every((g) => text(g, 60)) ||
-    !Array.isArray(v.cast) || v.cast.length > 200 || !v.cast.every((c) => c && text(c.name, 120) && text(c.character, 120) && image(c.profile_url)) ||
+    !Array.isArray(v.cast) || v.cast.length > 200 || !v.cast.every((c) => c && personId(c.id) && text(c.name, 120) && text(c.character, 120) && image(c.profile_url)) ||
     !text(v.tagline, 300) || (v.release_date !== null && !(typeof v.release_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.release_date))) ||
-    !Array.isArray(v.crew) || v.crew.length > 500 || !v.crew.every((c) => c && text(c.job, 60) && c.job !== '' && text(c.department, 60) && text(c.name, 120) && c.name !== '' && image(c.profile_url)) ||
+    !Array.isArray(v.crew) || v.crew.length > 500 || !v.crew.every((c) => c && personId(c.id) && text(c.job, 60) && c.job !== '' && text(c.department, 60) && text(c.name, 120) && c.name !== '' && image(c.profile_url)) ||
     !Array.isArray(v.studios) || v.studios.length > 5 || !v.studios.every((n) => text(n, 120)) ||
     (v.budget !== null && !id(v.budget, Number.MAX_SAFE_INTEGER)) || (v.revenue !== null && !id(v.revenue, Number.MAX_SAFE_INTEGER)) ||
     !Array.isArray(v.recommendations) || v.recommendations.length > 20 ||
-    !Array.isArray(v.keywords) || v.keywords.length > 30 || !v.keywords.every((k) => text(k, 60)) ||
+    !Array.isArray(v.keywords) || v.keywords.length > 30 || !v.keywords.every(keyword) ||
     !(v.original_language === '' || (typeof v.original_language === 'string' && /^[a-z]{2}$/.test(v.original_language))) ||
     !Array.isArray(v.countries) || v.countries.length > 5 || !v.countries.every((c) => text(c, 120)) ||
     (v.collection !== null && !(v.collection && id(v.collection.id) && text(v.collection.name, 200) && v.collection.name !== '' && image(v.collection.backdrop_url))) ||
@@ -136,10 +140,10 @@ export function parseDiscoverDetails(value: unknown): DiscoverDetails {
     !v.seasons.every((s) => s && Number.isSafeInteger(s.season_number) && s.season_number >= 0 && s.season_number <= 1000 && text(s.name, 120) &&
       Number.isSafeInteger(s.episode_count) && s.episode_count >= 0 && typeof s.available === 'boolean' && (s.air_date === null || (typeof s.air_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.air_date)))))
     throw Error('Invalid title details')
-  return { ...base, source: v.source, backdrop_url: v.backdrop_url, runtime: v.runtime, rating: v.rating, status: v.status, genres: [...v.genres], cast: v.cast.map((c) => ({ name: c.name, character: c.character, profile_url: c.profile_url })),
+  return { ...base, source: v.source, backdrop_url: v.backdrop_url, runtime: v.runtime, rating: v.rating, status: v.status, genres: [...v.genres], cast: v.cast.map((c) => ({ id: c.id, name: c.name, character: c.character, profile_url: c.profile_url })),
     trailer_url: v.trailer_url, imdb_id: v.imdb_id, seasons: v.seasons.map((s) => ({ season_number: s.season_number, name: s.name, episode_count: s.episode_count, air_date: s.air_date, available: s.available })),
-    tagline: v.tagline, release_date: v.release_date, crew: v.crew.map((c) => ({ job: c.job, department: c.department, name: c.name, profile_url: c.profile_url })), studios: [...v.studios], budget: v.budget, revenue: v.revenue,
-    recommendations: v.recommendations.map(parseDiscoverTitle), keywords: [...v.keywords], original_language: v.original_language, countries: [...v.countries],
+    tagline: v.tagline, release_date: v.release_date, crew: v.crew.map((c) => ({ id: c.id, job: c.job, department: c.department, name: c.name, profile_url: c.profile_url })), studios: [...v.studios], budget: v.budget, revenue: v.revenue,
+    recommendations: v.recommendations.map(parseDiscoverTitle), keywords: v.keywords.map((k) => ({ id: k.id, name: k.name })), original_language: v.original_language, countries: [...v.countries],
     collection: v.collection ? { id: v.collection.id, name: v.collection.name, backdrop_url: v.collection.backdrop_url } : null,
     streaming: v.streaming.map((p) => ({ name: p.name, logo_url: p.logo_url })) }
 }
@@ -164,6 +168,8 @@ export const discoverDetailsPath = (title: Pick<DiscoverTitle, 'media_type' | 't
   return `/api/discover/${title.media_type}/${title.tmdb_id}?${search}`
 }
 export const discoverCollectionPath = (id: number) => `/api/discover/collection/${id}`
+export const discoverKeywordPath = (keyword: number, type: DiscoverMediaType, page: number) => `/api/discover/keyword/${keyword}?${new URLSearchParams({ type, page: String(page) })}`
+export const discoverPersonPath = (person: number) => `/api/discover/person/${person}`
 export const discoverSeasonPath = (show: Pick<DiscoverTitle, 'tmdb_id' | 'tvdb_id'>, season: number) =>
   `/api/discover/tv/${show.tmdb_id}/season/${season}${show.tvdb_id ? `?tvdb=${show.tvdb_id}` : ''}`
 
@@ -182,6 +188,52 @@ export function parseDiscoverSeason(value: unknown): DiscoverSeasonDetails {
     throw Error('Invalid season')
   return { season_number: v.season_number, name: v.name, overview: v.overview, air_date: v.air_date,
     episodes: v.episodes.map((e) => ({ episode_number: e.episode_number, name: e.name, overview: e.overview, air_date: e.air_date, runtime: e.runtime, still_url: e.still_url, available: e.available })) }
+}
+
+/** One page of the titles with a tag. */
+export type DiscoverKeywordPage = { keyword: DiscoverKeyword; page: number; total_pages: number; results: DiscoverTitle[] }
+
+export function parseDiscoverKeywordPage(value: unknown): DiscoverKeywordPage {
+  const v = value as DiscoverKeywordPage
+  if (!v || !keyword(v.keyword) || !id(v.page, 500) || !id(v.total_pages, 500) || !Array.isArray(v.results) || v.results.length > 40) throw Error('Invalid tag')
+  return { keyword: { id: v.keyword.id, name: v.keyword.name }, page: v.page, total_pages: v.total_pages, results: v.results.map(parseDiscoverTitle) }
+}
+
+/** A title on a person's page with their characters or jobs on it. */
+export type DiscoverCredit = DiscoverTitle & { role: string }
+export type DiscoverPerson = {
+  id: number; name: string; biography: string; birthday: string | null; deathday: string | null; place_of_birth: string; known_for_department: string
+  also_known_as: string[]; profile_url: string | null; imdb_id: string | null; cast: DiscoverCredit[]; crew: DiscoverCredit[]
+}
+
+const credits = (v: unknown): v is DiscoverCredit[] => Array.isArray(v) && v.length <= 200 && v.every((c) => c && text(c.role, 300))
+
+export function parseDiscoverPerson(value: unknown): DiscoverPerson {
+  const v = value as DiscoverPerson
+  if (!v || !id(v.id) || !text(v.name, 120) || v.name === '' || !text(v.biography, 10000) || !date(v.birthday) || !date(v.deathday) || !text(v.place_of_birth, 200) ||
+    !text(v.known_for_department, 60) || !Array.isArray(v.also_known_as) || v.also_known_as.length > 10 || !v.also_known_as.every((n) => text(n, 120)) ||
+    !image(v.profile_url) || !(v.imdb_id === null || (typeof v.imdb_id === 'string' && /^nm\d{6,10}$/.test(v.imdb_id))) || !credits(v.cast) || !credits(v.crew))
+    throw Error('Invalid person')
+  const credit = (c: DiscoverCredit): DiscoverCredit => ({ ...parseDiscoverTitle(c), role: c.role })
+  return { id: v.id, name: v.name, biography: v.biography, birthday: v.birthday, deathday: v.deathday, place_of_birth: v.place_of_birth, known_for_department: v.known_for_department,
+    also_known_as: [...v.also_known_as], profile_url: v.profile_url, imdb_id: v.imdb_id, cast: v.cast.map(credit), crew: v.crew.map(credit) }
+}
+
+export async function fetchDiscoverKeywordPage(path: string): Promise<DiscoverKeywordPage> {
+  const { data } = await requestJson<{ data: unknown }>(path)
+  return parseDiscoverKeywordPage(data)
+}
+
+export async function fetchDiscoverPerson(path: string): Promise<DiscoverPerson> {
+  const { data } = await requestJson<{ data: { person?: unknown } }>(path)
+  return parseDiscoverPerson(data?.person)
+}
+
+/** "Born September 2, 1964" or "September 2, 1964 – June 1, 2020"; dates are calendar days, read in UTC. */
+export function describeLifespan(person: Pick<DiscoverPerson, 'birthday' | 'deathday'>, locale?: string) {
+  const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' })
+  if (!person.birthday) return null
+  return person.deathday ? `${day(person.birthday)} – ${day(person.deathday)}` : `Born ${day(person.birthday)}`
 }
 
 export async function fetchDiscoverSeason(path: string): Promise<DiscoverSeasonDetails> {

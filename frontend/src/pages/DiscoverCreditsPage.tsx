@@ -20,8 +20,8 @@ export const DiscoverCreditsPage = () => {
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const heading = part === 'cast' ? 'Full cast' : 'Full crew'
   const people = !details ? [] : part === 'cast'
-    ? details.cast.map((c) => ({ key: `${c.name}|${c.character}`, name: c.name, role: c.character, photo: c.profile_url }))
-    : details.crew.map((c) => ({ key: `${c.name}|${c.job}`, name: c.name, role: c.job, photo: c.profile_url }))
+    ? details.cast.map((c) => ({ key: `${c.name}|${c.character}`, id: c.id, name: c.name, role: c.character, photo: c.profile_url }))
+    : details.crew.map((c) => ({ key: `${c.name}|${c.job}`, id: c.id, name: c.name, role: c.job, photo: c.profile_url }))
 
   return (
     <div className="space-y-6">
@@ -53,7 +53,7 @@ export const DiscoverCreditsPage = () => {
           </div>
           {people.length ? (
             <div className={DISCOVER_GRID}>
-              {people.map((p) => <PersonCard key={p.key} name={p.name} role={p.role} photo={p.photo} />)}
+              {people.map((p) => <PersonCard key={p.key} personId={p.id} name={p.name} role={p.role} photo={p.photo} />)}
             </div>
           ) : <p className="text-sm text-muted-foreground">{part === 'cast' ? 'No cast is listed for this title.' : 'No crew is listed for this title.'}</p>}
           {details.source === 'tmdb' ? <p className="border-t pt-4 text-xs text-muted-foreground">This product uses the TMDB API but is not endorsed or certified by TMDB.</p> : null}

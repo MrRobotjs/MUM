@@ -18,6 +18,8 @@ import HomePage from '../pages/HomePage';
 import DiscoverPage from '../pages/DiscoverPage';
 import DiscoverTitlePage from '../pages/DiscoverTitlePage';
 import DiscoverCollectionPage from '../pages/DiscoverCollectionPage';
+import DiscoverKeywordPage from '../pages/DiscoverKeywordPage';
+import DiscoverPersonPage from '../pages/DiscoverPersonPage';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
@@ -123,6 +125,13 @@ const tvdbSearch = (search: Record<string, unknown>): { tvdb?: number } => {
 }
 const discoverCredits = createRoute({ getParentRoute: () => discoverRoute, path: '$mediaType/$tmdbId/$part', component: DiscoverCreditsPage, validateSearch: tvdbSearch })
 const discoverCollection = createRoute({ getParentRoute: () => discoverRoute, path: 'collection/$collectionId', component: DiscoverCollectionPage })
+const discoverKeyword = createRoute({
+  getParentRoute: () => discoverRoute,
+  path: 'keyword/$keywordId',
+  component: DiscoverKeywordPage,
+  validateSearch: (search): { type: 'movie' | 'tv' } => ({ type: search.type === 'tv' ? 'tv' : 'movie' }),
+})
+const discoverPerson = createRoute({ getParentRoute: () => discoverRoute, path: 'person/$personId', component: DiscoverPersonPage })
 const discoverTitle = createRoute({
   getParentRoute: () => discoverRoute,
   path: '$mediaType/$tmdbId',
@@ -308,7 +317,7 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
   homeRoute.addChildren([homeIndex]),
-  discoverRoute.addChildren([discoverIndex, discoverCollection, discoverTitle, discoverCredits]),
+  discoverRoute.addChildren([discoverIndex, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,

@@ -3,28 +3,45 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {loadFrontend} from './frontendLoader.mjs';
 
-// Badges: what servers report about their accounts, with one look per service.
+// Badges: what servers report about their accounts, with fixed looks in the
+// server's colour.
 const load = () => loadFrontend("export * from './src/lib/serviceBadges'");
 const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
 
 const look = (extra = {}) => ({badge: 'downloads', name: 'Downloads', description: null, color: null, icon: 'fa-solid fa-download', badge_style: 'default', ...extra});
-const catalog = (extra = {}) => ({revision: '3', can_edit: true, services: [{service_type: 'plex', badges: [look({badge: 'home_user', name: 'Home User', color: '#a855f7'}), look()]}], ...extra});
+const reported = (extra = {}) => ({badge: 'downloads', name: 'Downloads', description: 'Allowed to download from this server.', icon: 'fa-solid fa-download', badge_style: 'default', count: 3, ...extra});
+const catalog = (servers) => ({servers: servers ?? [
+  {server_id: 1, server_nickname: 'Tofa++', service_type: 'plex', color: '#112233', badges: [reported({badge: 'home_user', name: 'Home User', count: 0}), reported()]},
+  {server_id: 2, server_nickname: 'Second Plex', service_type: 'plex', color: null, badges: [reported()]},
+  {server_id: 3, server_nickname: 'Jelly', service_type: 'jellyfin', color: null, badges: [reported({count: 9})]},
+]});
 
-test('the badge catalogue is checked before use', async () => {
+test('the badge catalogue lists each server and is checked before use', async () => {
   const {parseBadgeCatalog} = await load();
   const parsed = parseBadgeCatalog(catalog());
-  assert.equal(parsed.revision, '3');
-  assert.equal(parsed.canEdit, true);
-  assert.equal(parsed.services[0].serviceType, 'plex');
-  assert.equal(parsed.services[0].badges[1].color, null);
+  assert.equal(parsed.servers.length, 3);
+  assert.equal(parsed.servers[0].serverNickname, 'Tofa++');
+  assert.equal(parsed.servers[0].color, '#112233');
+  assert.equal(parsed.servers[0].badges[0].count, 0);
+  assert.equal(parsed.servers[2].badges[0].count, 9);
+  const server = (extra) => catalog([{server_id: 1, server_nickname: 'P', service_type: 'plex', color: null, badges: [reported()], ...extra}]);
   for (const bad of [
-    catalog({revision: 3}),
-    catalog({can_edit: 'yes'}),
-    catalog({services: [{service_type: 'plex', badges: [look({badge: 'admin'})]}]}),
-    catalog({services: [{service_type: 'plex', badges: [look({color: 'red'})]}]}),
-    catalog({services: [{service_type: 'plex', badges: [look({badge_style: 'glow'})]}]}),
-    catalog({services: [{service_type: 'Plex!', badges: []}]}),
+    {},
+    server({server_id: '1'}),
+    server({color: 'red'}),
+    server({service_type: 'Plex!'}),
+    server({badges: [reported({badge: 'admin'})]}),
+    server({badges: [reported({count: -1})]}),
+    server({badges: [reported({badge_style: 'glow'})]}),
   ]) assert.throws(() => parseBadgeCatalog(bad), /Unexpected badges/);
+});
+
+test('the Users badge filter offers each service once', async () => {
+  const {parseBadgeCatalog, badgeFilterGroups} = await load();
+  const groups = badgeFilterGroups(parseBadgeCatalog(catalog()));
+  assert.deepEqual(groups.map(g => g.serviceType), ['plex', 'jellyfin']);
+  assert.deepEqual(groups[0].badges.map(b => b.badge), ['home_user', 'downloads']);
+  assert.deepEqual(badgeFilterGroups(undefined), []);
 });
 
 test('account badges keep their server and fall back to an empty list', async () => {
@@ -45,26 +62,23 @@ test('the Users page filter names one service badge', async () => {
   assert.equal(parseBadgeFilter('downloads'), null);
 });
 
-test('a badge change sends the revision it was edited from', async () => {
-  const sent = [];
-  const m = await loadFrontend("export * from './src/lib/serviceBadges'", {mock: {filter: s => /util\/apiClient$/.test(s), module: () =>
-    "export const requestJson=async(url,init)=>{globalThis.badgeRequests.push({url,init});return {data:{revision:'4',can_edit:true,services:[]}}};"}});
-  globalThis.badgeRequests = sent;
-  const base = m.parseBadgeCatalog(catalog());
-  const fresh = await m.changeBadgeLook(base, 'plex', 'downloads', {name: 'Can Download', description: null, color: null, icon: null, badge_style: 'fill'});
-  assert.equal(fresh.revision, '4');
-  assert.equal(sent[0].url, '/api/badges/plex/downloads');
-  assert.equal(sent[0].init.method, 'PUT');
-  assert.deepEqual(JSON.parse(sent[0].init.body), {expected_revision: '3', name: 'Can Download', description: null, color: null, icon: null, badge_style: 'fill'});
-  await assert.rejects(m.changeBadgeLook({...base, canEdit: false}, 'plex', 'downloads', {name: 'X', description: null, color: null, icon: null, badge_style: 'default'}), /Only the owner/);
-});
-
 test('Badges sits just above Roles in Settings and has its pages', () => {
   const nav = source('components/layout/NavSettings.tsx');
   assert.ok(nav.indexOf("url: '/admin/settings/badges'") > 0 && nav.indexOf("url: '/admin/settings/badges'") < nav.indexOf("url: '/admin/settings/roles'"));
   const router = source('router/AppRouter.tsx');
   assert.match(router, /path: 'settings\/badges', component: AdminSettingsBadgesPage/);
-  assert.match(router, /path: 'settings\/badges\/\$serviceType\/\$badge', component: AdminSettingsBadgeEditPage/);
+  assert.doesNotMatch(router, /AdminSettingsBadgeEditPage|settings\/badges\/\$serviceType/);
+});
+
+test('the Badges page shows each server in its colour with counts that open Users', () => {
+  const page = source('pages/AdminSettingsBadgesPage.tsx');
+  assert.match(page, /<Card style=\{serverColorStyle\(server\.serviceType, server\.color\)\}>/);
+  assert.match(page, /color: server\.color, service_type: server\.serviceType/);
+  assert.match(page, /search=\{\{ badge: badgeFilterValue\(server\.serviceType, badge\.badge\), server: String\(server\.serverId\) \}\}/);
+  assert.doesNotMatch(page, /Edit|changeBadgeLook|navigate\(/);
+  const users = source('pages/UsersListPage.tsx');
+  assert.match(users, /useState\(\(\) => \(urlParams\.badge && parseBadgeFilter\(urlParams\.badge\) \? urlParams\.badge : ''\)\)/);
+  assert.match(users, /search: \(prev\) => \(\{ \.\.\.prev, badge: undefined, server: undefined \}\)/);
 });
 
 test('a badge without its own colour uses the service colour', () => {

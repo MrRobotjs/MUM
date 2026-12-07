@@ -1,8 +1,9 @@
 import { requestJson } from '../util/apiClient';
 
 // Badges are what a server reports about one of its accounts (downloads, Plex
-// Home, sharing back, owning the Plex server). Each service has its own look
-// for each badge; only server sync decides who has one.
+// Home, sharing back, owning the Plex server). Their looks are fixed and take
+// the colour of the server the account is on; only server sync decides who
+// has one.
 
 export type BadgeKind = 'server_owner' | 'home_user' | 'shares_back' | 'downloads';
 export const BADGE_KINDS: readonly BadgeKind[] = ['server_owner', 'home_user', 'shares_back', 'downloads'];
@@ -20,23 +21,26 @@ export type AccountBadge = {
   server_nickname: string;
 };
 
-/** How one service's badge looks. A null colour follows the server's colour. */
-export type BadgeLook = {
+/** One badge a server can report, and how many of its accounts have it. */
+export type ReportedBadge = {
   badge: BadgeKind;
   name: string;
-  description: string | null;
-  color: string | null;
-  icon: string | null;
+  description: string;
+  icon: string;
   badge_style: BadgeStyle;
+  count: number;
 };
 
-export type BadgeCatalog = {
-  revision: string;
-  canEdit: boolean;
-  services: { serviceType: string; badges: BadgeLook[] }[];
+/** A server and the badges it can report. A null colour shows the service's colour. */
+export type ServerBadges = {
+  serverId: number;
+  serverNickname: string;
+  serviceType: string;
+  color: string | null;
+  badges: ReportedBadge[];
 };
 
-export type BadgeLookValues = Omit<BadgeLook, 'badge'>;
+export type BadgeCatalog = { servers: ServerBadges[] };
 
 const fail = (): never => { throw new Error('Unexpected badges'); };
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : fail());
@@ -47,7 +51,7 @@ const style = (v: unknown): BadgeStyle => (v === 'default' || v === 'fill' || v 
 const color = (v: unknown): string | null => (v === null || v === undefined ? null : typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : fail());
 const service = (v: unknown): string => (typeof v === 'string' && /^[a-z]{1,32}$/.test(v) ? v : fail());
 
-function look(raw: unknown): BadgeLook {
+function look(raw: unknown) {
   const b = record(raw);
   return { badge: kind(b.badge), name: text(b.name), description: optionalText(b.description), color: color(b.color), icon: optionalText(b.icon), badge_style: style(b.badge_style) };
 }
@@ -62,16 +66,25 @@ export function parseAccountBadges(value: unknown): AccountBadge[] {
   });
 }
 
+const count = (v: unknown): number => (Number.isSafeInteger(v) && (v as number) >= 0 ? v as number : fail());
+
 export function parseBadgeCatalog(value: unknown): BadgeCatalog {
   const v = record(value);
-  if (typeof v.revision !== 'string' || !/^[1-9][0-9]{0,18}$/.test(v.revision) || typeof v.can_edit !== 'boolean' || !Array.isArray(v.services)) fail();
+  if (!Array.isArray(v.servers)) fail();
   return {
-    revision: v.revision as string,
-    canEdit: v.can_edit as boolean,
-    services: (v.services as unknown[]).map((raw) => {
+    servers: (v.servers as unknown[]).map((raw) => {
       const s = record(raw);
-      if (!Array.isArray(s.badges)) fail();
-      return { serviceType: service(s.service_type), badges: (s.badges as unknown[]).map(look) };
+      if (!Number.isSafeInteger(s.server_id) || !Array.isArray(s.badges)) fail();
+      return {
+        serverId: s.server_id as number,
+        serverNickname: text(s.server_nickname),
+        serviceType: service(s.service_type),
+        color: color(s.color),
+        badges: (s.badges as unknown[]).map((rawBadge) => {
+          const b = record(rawBadge);
+          return { badge: kind(b.badge), name: text(b.name), description: text(b.description), icon: text(b.icon), badge_style: style(b.badge_style), count: count(b.count) };
+        }),
+      };
     }),
   };
 }
@@ -81,15 +94,13 @@ export async function readBadgeCatalog(): Promise<BadgeCatalog> {
   return parseBadgeCatalog(data);
 }
 
-/** Saves one service's badge look against the catalogue it was edited from. */
-export async function changeBadgeLook(base: BadgeCatalog, serviceType: string, badge: BadgeKind, values: BadgeLookValues): Promise<BadgeCatalog> {
-  if (!base.canEdit) throw new Error('Only the owner can change badges.');
-  const { data } = await requestJson<{ data?: unknown }>(`/api/badges/${encodeURIComponent(serviceType)}/${encodeURIComponent(badge)}`, {
-    method: 'PUT',
-    retryAuthentication: false,
-    body: JSON.stringify({ expected_revision: base.revision, ...values }),
-  });
-  return parseBadgeCatalog(data);
+/** The Users badge filter's choices: each service type once, with the badges its servers report. */
+export function badgeFilterGroups(catalog: BadgeCatalog | undefined): { serviceType: string; badges: ReportedBadge[] }[] {
+  const groups: { serviceType: string; badges: ReportedBadge[] }[] = [];
+  for (const server of catalog?.servers ?? []) {
+    if (!groups.some((group) => group.serviceType === server.serviceType)) groups.push({ serviceType: server.serviceType, badges: server.badges });
+  }
+  return groups;
 }
 
 /** The Users page filter value for one service's badge. */

@@ -77,10 +77,7 @@ func TestFreshBaselinePreservesSchemaAndDefaults(t *testing.T) {
 	if err := s.CheckIntegrity(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	var roles, providers int
-	if err := s.reader.QueryRow(`SELECT count(*) FROM service_badges`).Scan(&roles); err != nil || roles != 10 {
-		t.Fatalf("badges=%d: %v", roles, err)
-	}
+	var providers int
 	if err := s.reader.QueryRow(`SELECT count(*) FROM provider_settings`).Scan(&providers); err != nil || providers != 8 {
 		t.Fatalf("providers=%d: %v", providers, err)
 	}

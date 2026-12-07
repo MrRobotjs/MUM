@@ -9,34 +9,25 @@ import (
 	"testing"
 )
 
-// A fresh database has every service's badges, following the server colour.
-func TestBadgeLooksExistFromTheStart(t *testing.T) {
+// Badge looks are fixed in code: no table keeps them, and every badge kind
+// sync gives has a definition.
+func TestBadgeDefinitionsAreFixed(t *testing.T) {
 	_, s := testApp(t)
-	rows, err := s.reader.Query(`SELECT service_type,badge,name,coalesce(color,'server'),icon FROM service_badges WHERE service_type IN ('plex','jellyfin') ORDER BY service_type,badge`)
-	if err != nil {
-		t.Fatal(err)
+	var stored bool
+	if err := s.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name IN ('service_badges','service_badge_state'))`).Scan(&stored); err != nil || stored {
+		t.Fatal("badge looks still stored", err)
 	}
-	defer rows.Close()
-	var got []string
-	for rows.Next() {
-		var service, badge, name, color, icon string
-		if err := rows.Scan(&service, &badge, &name, &color, &icon); err != nil {
-			t.Fatal(err)
+	var defined []string
+	for _, d := range serviceBadgeDefinitions {
+		defined = append(defined, d.Badge)
+	}
+	for _, kind := range serviceBadgeKinds {
+		if !slices.Contains(defined, kind) {
+			t.Fatal("no definition for", kind)
 		}
-		got = append(got, fmt.Sprintf("%s.%s|%s|%s|%s", service, badge, name, color, icon))
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{
-		"jellyfin.downloads|Downloads|server|fa-solid fa-download",
-		"plex.downloads|Downloads|server|fa-solid fa-download",
-		"plex.home_user|Home User|server|fa-solid fa-house",
-		"plex.server_owner|Owner|server|fa-solid fa-crown",
-		"plex.shares_back|Shares Back|server|fa-solid fa-share",
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("badges %v, want %v", got, want)
+	if !serviceReportsBadge("plex", "home_user") || serviceReportsBadge("jellyfin", "home_user") || !serviceReportsBadge("jellyfin", "downloads") {
+		t.Fatal("badges reported by the wrong services")
 	}
 	var roles int
 	if err := s.reader.QueryRow(`SELECT count(*) FROM admin_roles`).Scan(&roles); err != nil || roles != 0 {

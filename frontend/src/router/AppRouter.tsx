@@ -32,7 +32,6 @@ import RoleEditPage from '../pages/RoleEditPage';
 import RoleCreatePage from '../pages/RoleCreatePage';
 import RoleEveryonePage from '../pages/RoleEveryonePage';
 import AdminSettingsBadgesPage from '../pages/AdminSettingsBadgesPage';
-import AdminSettingsBadgeEditPage from '../pages/AdminSettingsBadgeEditPage';
 import AdminSettingsGeneralPage from '../pages/AdminSettingsGeneralPage';
 import AdminSettingsUserGeneralPage from '../pages/AdminSettingsUserGeneralPage';
 import AdminSettingsMediaServersPage from '../pages/AdminSettingsMediaServersPage';
@@ -125,8 +124,13 @@ const adminUsers = createRoute({
   getParentRoute: () => adminRoute,
   path: 'users',
   component: UsersListPage,
-  // The search box, so a refresh or a shared link keeps it.
-  validateSearch: (search): { search?: string } => ({ search: typeof search.search === 'string' && search.search !== '' ? search.search : undefined }),
+  // The search box, so a refresh or a shared link keeps it. The Badges page
+  // links with a badge and server to filter by.
+  validateSearch: (search): { search?: string; badge?: string; server?: string } => ({
+    search: typeof search.search === 'string' && search.search !== '' ? search.search : undefined,
+    badge: typeof search.badge === 'string' && search.badge !== '' ? search.badge : undefined,
+    server: typeof search.server === 'string' || typeof search.server === 'number' ? String(search.server) : undefined,
+  }),
 })
 const userTabs = ['profile', 'history', 'settings', 'linked-accounts', 'overseerr', 'security'] as const
 type UserTab = typeof userTabs[number]
@@ -219,7 +223,6 @@ const adminRoleCreate = createRoute({ getParentRoute: () => adminRoute, path: 's
 const adminRoleEveryone = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/everyone', component: RoleEveryonePage })
 const adminRoleEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/$roleId/edit', component: RoleEditPage })
 const adminBadges = createRoute({ getParentRoute: () => adminRoute, path: 'settings/badges', component: AdminSettingsBadgesPage })
-const adminBadgeEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/badges/$serviceType/$badge', component: AdminSettingsBadgeEditPage })
 const adminMediaServers = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers', component: AdminSettingsMediaServersPage })
 const adminMediaService = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId', component: AdminSettingsMediaServicePage })
 const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/add', component: AdminSettingsMediaServerAddPage })
@@ -308,7 +311,6 @@ const routeTree = rootRoute.addChildren([
     adminRoleEveryone,
     adminRoleEdit,
     adminBadges,
-    adminBadgeEdit,
     adminMediaServers,
     adminMediaService,
     adminServerAdd,

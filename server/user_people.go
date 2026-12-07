@@ -22,7 +22,7 @@ var personServerSQL = `SELECT l.user_uuid,a.uuid,a.server_id,ms.server_nickname,
  i.id,coalesce(a.external_account_id,a.external_user_id,''),coalesce(a.external_avatar_url,''),
  coalesce(a.is_active=1 AND ms.service_type IN (` + sqlList(avatarKinds()) + `) AND ms.is_active=1 AND EXISTS(SELECT 1 FROM provider_settings p WHERE p.provider_id=ms.service_type AND p.enabled=1),0)
  FROM service_links l JOIN service_accounts a ON a.uuid=l.service_uuid JOIN identities i ON i.uuid=a.uuid JOIN media_servers ms ON ms.id=a.server_id
- WHERE l.link_kind='owner' AND a.removed_at IS NULL AND l.user_uuid IN (%s) ORDER BY l.user_uuid,l.created_at,a.uuid`
+ WHERE l.link_kind='owner' AND a.removed_at IS NULL AND l.user_uuid IN (%s) ORDER BY l.user_uuid,l.created_at,l.rowid`
 
 // readPersonServers lists each person's server accounts for their card:
 // server, username, dates, library names and badges. names caches each

@@ -345,7 +345,6 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/users/{user}/plex-connection", a.adminPlexConnection)
 	handle("POST /api/users/{user}/plex-connection/disconnect", a.adminDisconnectPlex)
 	handle("GET /api/badges", a.serviceBadges)
-	handle("PUT /api/badges/{service}/{badge}", a.changeServiceBadge)
 	handle("POST /api/users/sync-all", a.syncAllUsers)
 	handle("POST /api/users/edit", a.editUsers)
 	handle("POST /api/users/edit/prepare", a.prepareEdit)

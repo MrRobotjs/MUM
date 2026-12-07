@@ -11,7 +11,7 @@ import { useServerOptions } from '../hooks/useServerOptions';
 import { serverColorStyle } from '../lib/serverColor';
 import { useRoles } from '../hooks/useRoles';
 import { useBadgeCatalog, serviceLabel } from '../hooks/useBadgeCatalog';
-import { badgeFilterValue } from '../lib/serviceBadges';
+import { badgeFilterGroups, badgeFilterValue, parseBadgeFilter } from '../lib/serviceBadges';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { useAuth } from '../contexts/AuthContext';
 import { useAlerts } from '../contexts/AlertContext';
@@ -125,7 +125,8 @@ export const UsersListPage = () => {
   // The search box lives in the URL (?search=), so a refresh keeps it. Typing
   // replaces the history entry rather than adding one per keystroke.
   const navigate = useNavigate();
-  const urlSearch = useSearch({ from: '/admin/users' }).search ?? '';
+  const urlParams = useSearch({ from: '/admin/users' });
+  const urlSearch = urlParams.search ?? '';
   const [search, setSearch] = useState(urlSearch);
   const wrote = useRef({ value: urlSearch, pending: false });
   useEffect(() => {
@@ -143,8 +144,15 @@ export const UsersListPage = () => {
   }, [urlSearch]);
   const [userType, setUserType] = useState('all');
   const [role, setRole] = useState('');
-  const [badge, setBadge] = useState('');
-  const [serverId, setServerId] = useState('all');
+  // The Badges page links here with a badge and server picked; they set the
+  // filters once and leave the address, as filters are not kept in it.
+  const [badge, setBadge] = useState(() => (urlParams.badge && parseBadgeFilter(urlParams.badge) ? urlParams.badge : ''));
+  const [serverId, setServerId] = useState(() => (urlParams.server && /^[1-9][0-9]*$/.test(urlParams.server) ? urlParams.server : 'all'));
+  useEffect(() => {
+    if (urlParams.badge !== undefined || urlParams.server !== undefined) {
+      navigate({ to: '/admin/users', search: (prev) => ({ ...prev, badge: undefined, server: undefined }), replace: true });
+    }
+  }, [urlParams.badge, urlParams.server, navigate]);
   const [filterType, setFilterType] = useState('none');
   const [sort, setSort] = useState('username_asc');
   const [pageSize, setPageSize] = useState(50);
@@ -655,7 +663,7 @@ export const UsersListPage = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Badges</SelectItem>
-            {(badgeCatalog?.services ?? []).map((service) => (
+            {badgeFilterGroups(badgeCatalog).map((service) => (
               <SelectGroup key={service.serviceType}>
                 <SelectLabel>{serviceLabel(service.serviceType)}</SelectLabel>
                 {service.badges.map((b) => (

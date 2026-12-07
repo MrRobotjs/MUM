@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -65,50 +64,6 @@ INSERT INTO identity_user_roles(user_uuid,role_id) SELECT 'plex-a',role_id FROM 
 INSERT INTO identity_user_roles(user_uuid,role_id) SELECT 'plex-a',role_id FROM plex_owner_role;
 `
 
-// Customised looks carry over; looks never changed from the defaults follow
-// the server's colour.
-func TestBadgeMigrationKeepsLooks(t *testing.T) {
-	s := badgeUpgradeStore(t, badgeUpgradeAccounts+`
-UPDATE user_roles SET name='Can Download',icon='fa-solid fa-arrow-down' WHERE id=(SELECT role_id FROM download_role);
-UPDATE user_roles SET color='#ff0000',badge_style='fill' WHERE id=(SELECT role_id FROM relationship_roles WHERE kind='home_user');`)
-	looks := map[string]string{}
-	rows, err := s.reader.Query(`SELECT service_type||'.'||badge,name,coalesce(color,'server'),coalesce(icon,''),badge_style FROM service_badges`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var key, name, color, icon, style string
-		if err := rows.Scan(&key, &name, &color, &icon, &style); err != nil {
-			t.Fatal(err)
-		}
-		looks[key] = fmt.Sprint(name, "|", color, "|", icon, "|", style)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{
-		"plex.downloads":           "Can Download|server|fa-solid fa-arrow-down|default",
-		"jellyfin.downloads":       "Can Download|server|fa-solid fa-arrow-down|default",
-		"romm.downloads":           "Can Download|server|fa-solid fa-arrow-down|default",
-		"plex.home_user":           "Home User|#ff0000|fa-solid fa-house|fill",
-		"plex.shares_back":         "Shares Back|server|fa-solid fa-share|default",
-		"plex.server_owner":        "Owner|server|fa-solid fa-crown|outline",
-		"emby.downloads":           "Can Download|server|fa-solid fa-arrow-down|default",
-		"kavita.downloads":         "Can Download|server|fa-solid fa-arrow-down|default",
-		"audiobookshelf.downloads": "Can Download|server|fa-solid fa-arrow-down|default",
-		"komga.downloads":          "Can Download|server|fa-solid fa-arrow-down|default",
-	}
-	if len(looks) != len(want) {
-		t.Fatal(looks)
-	}
-	for key, value := range want {
-		if looks[key] != value {
-			t.Fatalf("%s: got %q want %q", key, looks[key], value)
-		}
-	}
-}
-
 // Members move onto badges; the old automatic roles are gone and other roles
 // keep their members.
 func TestBadgeMigrationMovesMembers(t *testing.T) {
@@ -127,7 +82,7 @@ func TestBadgeMigrationMovesMembers(t *testing.T) {
 	if roles != 1 || members != 1 || automatic != 0 {
 		t.Fatal(roles, members, automatic)
 	}
-	for _, table := range []string{"download_role", "download_role_state", "download_observations", "relationship_roles", "plex_owner_role"} {
+	for _, table := range []string{"download_role", "download_role_state", "download_observations", "relationship_roles", "plex_owner_role", "service_badges", "service_badge_state"} {
 		var exists bool
 		if err := s.reader.QueryRow(`SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name=?)`, table).Scan(&exists); err != nil || exists {
 			t.Fatal(table, exists, err)

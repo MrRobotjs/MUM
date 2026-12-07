@@ -73,12 +73,13 @@ test('bulk edits act on each account a ticked person stands for, with no tick li
 
 test('the users search is kept in the address so a refresh keeps it', () => {
   const router = source('router/AppRouter.tsx');
-  assert.match(router, /path: 'users',\s*component: UsersListPage,[\s\S]*?validateSearch: \(search\): \{ search\?: string \}/);
+  assert.match(router, /path: 'users',\s*component: UsersListPage,[\s\S]*?validateSearch: \(search\): \{ search\?: string; badge\?: string; server\?: string \}/);
   const page = source('pages/UsersListPage.tsx');
   assert.match(page, /useState\(urlSearch\)/);
   assert.match(page, /search: search \|\| undefined \}\), replace: true/);
-  // Only the search box: filters and sort stay out of the address.
-  assert.doesNotMatch(page, /search: \(prev\) => \(\{ \.\.\.prev, (sort|role|badge|serverId):/);
+  // Only the search box: filters and sort stay out of the address (a badge
+  // link's filters are read once and cleared).
+  assert.doesNotMatch(page, /search: \(prev\) => \(\{ \.\.\.prev, (sort|role|badge|serverId|server): (?!undefined)/);
 });
 
 test('stack circles size service icons that carry their own size', () => {

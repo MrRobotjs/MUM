@@ -6,7 +6,7 @@ import { SERVICE_TYPES } from '../config/serviceTypes';
 /** The SWR key every screen shares for the badge catalogue. */
 export const BADGE_CATALOG_KEY = 'badges:catalog';
 
-/** Badge looks for every service that has a server. */
+/** Every server with the badges it can report and how many accounts have each. */
 export function useBadgeCatalog() {
   const { isAdministrator } = useAuth();
   return useSWR(isAdministrator ? BADGE_CATALOG_KEY : null, readBadgeCatalog);

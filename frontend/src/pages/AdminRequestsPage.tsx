@@ -1,23 +1,16 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
 import { ConfirmAction } from '../components/users/AccountSettings'
-import { AvatarName } from '../components/users/AccountAvatar'
-import { Poster } from '../components/library/LibraryOverview'
+import { RequestCard } from '../components/discover/RequestCard'
 import { useAlerts } from '../contexts/AlertContext'
-import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useRefreshRequests } from '../hooks/useRequests'
 import { useReviewRequests } from '../hooks/useRequestReview'
-import { MEDIA_TYPE_LABELS } from '../lib/discover'
-import { REQUEST_STATUS_LABELS, describeRequestedSeasons } from '../lib/requests'
+import { REQUEST_STATUS_LABELS } from '../lib/requests'
 import { DECLINE_REASON_LIMIT, REVIEW_FILTERS, approveRequest, declineReason, declineRequest, type ReviewFilter, type ReviewRequest } from '../lib/requestReview'
-import { appLinks } from '../router/appLinks'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -29,9 +22,7 @@ const FILTER_LABELS: Record<ReviewFilter, string> = { all: 'All statuses', ...RE
 const ReviewItem = ({ request, onDecline }: { request: ReviewRequest; onDecline: (request: ReviewRequest) => void }) => {
   const { success, error } = useAlerts()
   const refresh = useRefreshRequests()
-  const { formatRelative } = useAccountDisplay()
   const [busy, setBusy] = useState(false)
-  const seasons = request.media_type === 'tv' ? describeRequestedSeasons(request.seasons) : null
 
   const approve = async () => {
     setBusy(true)
@@ -47,39 +38,14 @@ const ReviewItem = ({ request, onDecline }: { request: ReviewRequest; onDecline:
   }
 
   return (
-    <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center">
-      <div className="flex min-w-0 flex-1 gap-3">
-        <Link {...appLinks.discoverTitle(request)} className="shrink-0">
-          <Poster url={request.poster_url} title={request.title} className="aspect-2/3 w-12" />
-        </Link>
-        <div className="min-w-0 flex-1 space-y-1">
-          <Link {...appLinks.discoverTitle(request)} className="block truncate text-sm font-medium hover:underline" title={request.title}>
-            {request.title}{request.year ? ` (${request.year})` : ''}
-          </Link>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Badge variant={request.status === 'pending' ? 'default' : 'secondary'}>{REQUEST_STATUS_LABELS[request.status]}</Badge>
-            <span>{MEDIA_TYPE_LABELS[request.media_type]}{seasons ? ` · ${seasons}` : ''}</span>
-            {request.followers ? <span>{request.followers === 1 ? '1 more person wants it' : `${request.followers} more people want it`}</span> : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <AvatarName key={request.requested_by.uuid} url={request.requested_by.avatar_url} name={request.requested_by.name} />
-              <span>asked {formatRelative(request.created_at)}</span>
-            </span>
-            {request.decided_by && request.decided_at ? (
-              <span>{request.status === 'declined' ? 'Declined' : 'Approved'} by {request.decided_by.name} {formatRelative(request.decided_at)}</span>
-            ) : null}
-          </div>
-          {request.decline_reason ? <p className="text-xs text-muted-foreground">“{request.decline_reason}”</p> : null}
-        </div>
-      </div>
-      {request.status === 'pending' ? (
-        <div className="flex gap-2 sm:shrink-0">
-          <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onDecline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
-          <Button size="sm" className="flex-1 sm:flex-none" onClick={approve} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
-        </div>
-      ) : null}
-    </li>
+    <RequestCard request={request} requestedBy={request.requested_by}
+      decided={request.decided_by && request.decided_at ? { by: request.decided_by, at: request.decided_at } : null}
+      actions={request.status === 'pending' ? (
+        <>
+          <Button className="bg-green-600 text-white hover:bg-green-700" onClick={approve} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
+          <Button variant="destructive" onClick={() => onDecline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
+        </>
+      ) : undefined} />
   )
 }
 
@@ -108,17 +74,13 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
   }
 
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
-  if (loading || !requests) return <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-20 w-full" />)}</div>
+  if (loading || !requests) return <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}</div>
   return (
     <>
       {requests.length === 0 ? (
         <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{empty}</div>
       ) : (
-        <Card>
-          <CardContent className="py-0">
-            <ul className="divide-y divide-border/70">{requests.map((r) => <ReviewItem key={r.id} request={r} onDecline={(next) => { setReason(''); setDeclining(next) }} />)}</ul>
-          </CardContent>
-        </Card>
+        <ul className="space-y-3">{requests.map((r) => <ReviewItem key={r.id} request={r} onDecline={(next) => { setReason(''); setDeclining(next) }} />)}</ul>
       )}
       {hasMore ? <div className="flex justify-center"><Button variant="outline" size="sm" onClick={loadMore}>Show more</Button></div> : null}
       <ConfirmAction open={declining !== null} onOpenChange={(open) => { if (!open) setDeclining(null) }} title={declining ? `Decline ${declining.title}?` : 'Decline'}

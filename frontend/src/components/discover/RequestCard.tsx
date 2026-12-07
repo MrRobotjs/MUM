@@ -1,0 +1,83 @@
+import type { ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
+import { AvatarName } from '../users/AccountAvatar'
+import { Poster } from '../library/LibraryOverview'
+import { useAccountDisplay } from '../../hooks/useAccountDisplay'
+import type { MediaRequest, RequestStatus } from '../../lib/requests'
+import type { RequestPerson } from '../../lib/requestReview'
+import { appLinks } from '../../router/appLinks'
+import { cn } from '@/lib/utils'
+
+/** The short status a request card shows, coloured like the posters' status marks. */
+const STATUS_PILLS: Record<RequestStatus, { label: string; className: string }> = {
+  pending: { label: 'Pending', className: 'bg-yellow-500 ring-yellow-300' },
+  approved: { label: 'Approved', className: 'bg-indigo-500 ring-indigo-300' },
+  processing: { label: 'Processing', className: 'bg-indigo-500 ring-indigo-300' },
+  completed: { label: 'Available', className: 'bg-green-500 ring-green-300' },
+  declined: { label: 'Declined', className: 'bg-red-500 ring-red-300' },
+  failed: { label: 'Failed', className: 'bg-red-500 ring-red-300' },
+}
+
+export const RequestStatusPill = ({ status }: { status: RequestStatus }) => (
+  <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm ring-1', STATUS_PILLS[status].className)}>
+    {STATUS_PILLS[status].label}
+  </span>
+)
+
+const Label = ({ children }: { children: ReactNode }) => <span className="font-semibold text-muted-foreground">{children}</span>
+
+/**
+ * One request as a card: poster, year, title and the seasons asked for; its
+ * status, who asked and when; and the actions the page offers on the right.
+ */
+export const RequestCard = ({ request, requestedBy, decided, actions }: {
+  request: MediaRequest
+  /** Who asked; left out on your own requests. */
+  requestedBy?: RequestPerson
+  decided?: { by: RequestPerson; at: string } | null
+  actions?: ReactNode
+}) => {
+  const { formatRelative } = useAccountDisplay()
+  const link = appLinks.discoverTitle(request)
+  return (
+    <li className="flex flex-col gap-4 rounded-xl border bg-surface p-4 shadow-sm lg:flex-row lg:items-center">
+      <div className="flex min-w-0 flex-1 items-center gap-4">
+        <Link {...link} className="shrink-0">
+          <Poster url={request.poster_url} title={request.title} className="aspect-2/3 w-12 shadow-sm sm:w-16" />
+        </Link>
+        <div className="min-w-0 space-y-1">
+          {request.year ? <div className="text-xs font-medium text-muted-foreground">{request.year}</div> : null}
+          <Link {...link} className="block truncate text-lg font-bold underline-offset-4 hover:underline" title={request.title}>{request.title}</Link>
+          {request.media_type === 'tv' && request.seasons.length ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-sm">
+              <Label>Seasons</Label>
+              {request.seasons.map((n) => (
+                <span key={n} className="flex h-6 min-w-6 items-center justify-center rounded-full bg-indigo-500 px-1.5 text-xs font-semibold text-white">
+                  {n === 0 ? 'Specials' : n}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div className="min-w-0 space-y-1.5 text-sm lg:w-96">
+        <div className="flex items-center gap-2"><Label>Status</Label><RequestStatusPill status={request.status} /></div>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <Label>{request.following ? 'Following since' : 'Requested'}</Label>
+          <span>{formatRelative(request.created_at)}</span>
+          {requestedBy ? <>by <AvatarName key={requestedBy.uuid} url={requestedBy.avatar_url} name={requestedBy.name} /></> : null}
+        </div>
+        {decided ? (
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <Label>{request.status === 'declined' ? 'Declined' : 'Approved'}</Label>
+            <span>{formatRelative(decided.at)}</span>
+            by <AvatarName key={decided.by.uuid} url={decided.by.avatar_url} name={decided.by.name} />
+          </div>
+        ) : null}
+        {request.followers ? <div className="text-muted-foreground">{request.followers === 1 ? '1 more person wants it' : `${request.followers} more people want it`}</div> : null}
+        {request.decline_reason ? <div className="text-muted-foreground">“{request.decline_reason}”</div> : null}
+      </div>
+      {actions ? <div className="grid gap-2 sm:grid-cols-2 lg:w-64">{actions}</div> : null}
+    </li>
+  )
+}

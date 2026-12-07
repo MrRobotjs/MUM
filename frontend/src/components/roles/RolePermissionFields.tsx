@@ -7,6 +7,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faBook,
   faCircleInfo,
+  faFilm,
   faTriangleExclamation,
   faLock,
   faPlay,
@@ -17,6 +18,7 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
+import { REQUEST_PERMISSIONS } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -135,10 +137,22 @@ interface RolePermissionFieldsProps {
   canGrant: boolean
   /** @everyone never holds Administrator, so it leaves that card out. */
   showAdministrator?: boolean
+  /** The Request permission IDs this role holds in the form. */
+  requestPermissions: readonly string[]
+  /** Left out where Request can't be changed yet (such as @everyone). */
+  onRequestPermissionsChange?: (ids: string[]) => void
+  /** Whether the server offers the Request permissions. */
+  requestAvailable: boolean
 }
 
 // What a role can do, shared by the Create Role page and the Permissions tab.
-export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant, showAdministrator = true }: RolePermissionFieldsProps) => (
+export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant, showAdministrator = true, requestPermissions, onRequestPermissionsChange, requestAvailable }: RolePermissionFieldsProps) => {
+  const requestEditable = requestAvailable && onRequestPermissionsChange !== undefined
+  const allRequests = REQUEST_PERMISSIONS.every((p) => requestPermissions.includes(p.id))
+  // Keep the editor's order whatever order the role was saved in.
+  const setRequest = (id: string, on: boolean) =>
+    onRequestPermissionsChange?.(REQUEST_PERMISSIONS.map((p) => p.id).filter((p) => (p === id ? on : requestPermissions.includes(p))))
+  return (
     <div className="space-y-6">
       {/* Permissions Overview Section */}
       <div className="rounded-lg border border-border bg-surface p-6">
@@ -190,6 +204,51 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
           </AlertDescription>
         </Alert>
       </div>}
+
+      {/* Request: what members can ask for */}
+      <div className="rounded-lg border border-border bg-surface p-6">
+        <div className="mb-4 flex items-center gap-3">
+          <Label className="flex cursor-pointer items-center gap-3">
+            <Checkbox
+              checked={allRequests}
+              onCheckedChange={(checked) => onRequestPermissionsChange?.(checked === true ? REQUEST_PERMISSIONS.map((p) => p.id) : [])}
+              disabled={!requestEditable}
+              aria-label="All request permissions"
+            />
+            <div className="flex items-center gap-3">
+              <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
+                <FontAwesomeIcon icon={faFilm} className="text-sm text-primary" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold">Request</h3>
+                <p className="text-xs text-muted-foreground">What members can ask to have added</p>
+              </div>
+            </div>
+          </Label>
+        </div>
+        <div className="ml-11 space-y-3">
+          {REQUEST_PERMISSIONS.map((permission) => (
+            <Label
+              key={permission.id}
+              className={requestEditable ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
+            >
+              <Switch
+                checked={requestPermissions.includes(permission.id)}
+                onCheckedChange={(checked) => setRequest(permission.id, checked === true)}
+                className="mt-1"
+                disabled={!requestEditable}
+              />
+              <div className="flex-1">
+                <span className="block text-sm font-medium">{permission.label}</span>
+                <p className="mt-1 text-xs text-muted-foreground">{permission.description}</p>
+              </div>
+            </Label>
+          ))}
+        </div>
+        {!requestAvailable && (
+          <p className="text-xs text-muted-foreground">Request permissions are not available on this server.</p>
+        )}
+      </div>
 
       {/* Permission Categories */}
       <div className="space-y-4">
@@ -247,4 +306,5 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
       </div>
 
     </div>
-)
+  )
+}

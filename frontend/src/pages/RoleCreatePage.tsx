@@ -15,6 +15,7 @@ import { UnsavedChangesBar } from '@/components/common/UnsavedChangesBar'
 import { RoleLookFields, type LookValues } from '@/components/roles/RoleLookForm'
 import { RolePermissionFields } from '@/components/roles/RolePermissionFields'
 import { roleLookText, useRoleDefaultColor } from '@/components/roles/roleLook'
+import { REQUEST_PERMISSION_IDS } from '@/lib/rolePermissions'
 
 const formId = 'role-create-form'
 
@@ -31,6 +32,7 @@ export const RoleCreatePage = () => {
   const blank: LookValues = { name: '', description: '', color: defaultColor.hex, icon: '', badge_style: 'default' }
   const [look, setLook] = useState<LookValues>(blank)
   const [administrator, setAdministrator] = useState(false)
+  const [requests, setRequests] = useState<string[]>([])
   const [tab, setTab] = useState('display')
   const [submitting, setSubmitting] = useState(false)
   const [createdId, setCreatedId] = useState<string | null>(null)
@@ -38,10 +40,11 @@ export const RoleCreatePage = () => {
   const currentActor = useRef(actor)
   currentActor.current = actor
   const adminPermission = permissions.find((p) => p.implemented && p.name === 'administrator')
+  const requestAvailable = REQUEST_PERMISSION_IDS.every((id) => permissions.some((p) => p.implemented && p.id === id))
 
   // The save bar shows once anything differs from a blank role, and goes away
   // once the role is created so leaving for its page isn't held.
-  const changed = administrator || (Object.keys(blank) as Array<keyof LookValues>).some((key) => blank[key] !== look[key])
+  const changed = administrator || requests.length > 0 || (Object.keys(blank) as Array<keyof LookValues>).some((key) => blank[key] !== look[key])
   const dirty = createdId === null && creationAvailable && changed
 
   useEffect(() => {
@@ -53,6 +56,7 @@ export const RoleCreatePage = () => {
   const reset = () => {
     setLook(blank)
     setAdministrator(false)
+    setRequests([])
   }
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -75,7 +79,7 @@ export const RoleCreatePage = () => {
         color: look.color || null,
         icon: look.icon || null,
         badge_style: look.badge_style as RoleValues['badge_style'],
-        permission_ids: administrator && adminPermission ? [adminPermission.id] : [],
+        permission_ids: [...(administrator && adminPermission ? [adminPermission.id] : []), ...(requestAvailable ? requests : [])],
       }
       const result = await changeAdminRole(catalog, 'create', undefined, values)
       if (currentActor.current !== runActor || token !== getAccessToken()) return
@@ -143,7 +147,7 @@ export const RoleCreatePage = () => {
                 <RoleLookFields text={roleLookText} values={look} onChange={setLook} defaultColor={defaultColor} />
               </TabsContent>
               <TabsContent value="permissions" className="mt-0">
-                <RolePermissionFields administrator={administrator} onAdministratorChange={setAdministrator} available={!!adminPermission} canGrant={isOwner} />
+                <RolePermissionFields administrator={administrator} onAdministratorChange={setAdministrator} available={!!adminPermission} canGrant={isOwner} requestPermissions={requests} onRequestPermissionsChange={setRequests} requestAvailable={requestAvailable} />
               </TabsContent>
             </div>
           </Tabs>

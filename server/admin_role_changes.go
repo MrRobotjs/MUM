@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -50,7 +51,7 @@ type adminRoleChangeAudit struct {
 }
 
 func validAdminRoleValues(v adminRoleValues) bool {
-	if v.Name != strings.TrimSpace(v.Name) || len(v.Name) < 1 || len(v.Name) > 100 || !utf8.ValidString(v.Name) || v.Position < 0 || v.Position > 1000000 || v.Permissions == nil || len(v.Permissions) > 1 {
+	if v.Name != strings.TrimSpace(v.Name) || len(v.Name) < 1 || len(v.Name) > 100 || !utf8.ValidString(v.Name) || v.Position < 0 || v.Position > 1000000 || v.Permissions == nil {
 		return false
 	}
 	for _, c := range v.Name {
@@ -84,7 +85,18 @@ func validAdminRoleValues(v adminRoleValues) bool {
 			}
 		}
 	}
-	return len(v.Permissions) == 0 || v.Permissions[0] == "admin"
+	// Each permission at most once and only ones a role can hold; the handler
+	// sorts them so the stored order and change detection never depend on the
+	// order the editor sent.
+	if len(v.Permissions) > len(rolePermissions) {
+		return false
+	}
+	for i, id := range v.Permissions {
+		if slices.Contains(v.Permissions[:i], id) || !slices.ContainsFunc(rolePermissions, func(p struct{ ID, Name string }) bool { return p.ID == id }) {
+			return false
+		}
+	}
+	return true
 }
 
 func adminRoleChangeAuthority(ctx context.Context, tx *sql.Tx, p adminRoleChange) (adminRoleHierarchyActor, error) {
@@ -221,13 +233,15 @@ func commitAdminRoleChange(ctx context.Context, tx *sql.Tx, p adminRoleChange) (
 			if duplicate {
 				return result, ErrConflict
 			}
-			if len(p.Values.Permissions) > 0 {
-				var supported bool
-				if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM admin_permissions WHERE id='admin' AND name='administrator')").Scan(&supported); err != nil {
-					return result, err
-				}
-				if !supported {
+			// The stored rows must still be the supported permissions.
+			for _, id := range p.Values.Permissions {
+				var name string
+				err := tx.QueryRowContext(ctx, "SELECT name FROM admin_permissions WHERE id=?", id).Scan(&name)
+				if errors.Is(err, sql.ErrNoRows) || err == nil && !permissionImplemented(id, name) {
 					return result, ErrConflict
+				}
+				if err != nil {
+					return result, err
 				}
 			}
 			oldIDs := []string{}
@@ -382,7 +396,8 @@ func (a *App) changeAdminRole(w http.ResponseWriter, r *http.Request) {
 		v := input.Role
 		valid = valid && v != nil && input.Order == nil && !input.Delete
 		if v != nil && v.Name != nil && v.Position != nil && v.Badge != nil && v.Permissions != nil && len(v.Description) > 0 && len(v.Color) > 0 && len(v.Icon) > 0 {
-			p.Values = adminRoleValues{Name: strings.TrimSpace(*v.Name), Position: *v.Position, Badge: *v.Badge, Permissions: *v.Permissions}
+			p.Values = adminRoleValues{Name: strings.TrimSpace(*v.Name), Position: *v.Position, Badge: *v.Badge, Permissions: slices.Clone(*v.Permissions)}
+			slices.Sort(p.Values.Permissions)
 			valid = valid && json.Unmarshal(v.Description, &p.Values.Description) == nil && json.Unmarshal(v.Color, &p.Values.Color) == nil && json.Unmarshal(v.Icon, &p.Values.Icon) == nil && validAdminRoleValues(p.Values)
 		} else {
 			valid = false

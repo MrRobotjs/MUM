@@ -38,13 +38,21 @@ func TestAdminRoleReadsFreshCatalogAndSupportedPermission(t *testing.T) {
 	token, _ := bootstrapOwner(t, a)
 	w := apiRequest(a, "GET", "/api/admin-roles", token, nil, nil)
 	data := responseData(t, w)
-	if w.Code != 200 || len(data["roles"].([]any)) != 0 || data["mutations_available"] != true || data["snapshot_revision"] != float64(1) {
+	if w.Code != 200 || len(data["roles"].([]any)) != 0 || data["mutations_available"] != true || data["snapshot_revision"] != float64(3) {
 		t.Fatal(w.Code, data)
 	}
 	w = apiRequest(a, "GET", "/api/admin-permissions", token, nil, nil)
 	data = responseData(t, w)
 	items := data["permissions"].([]any)
-	if len(items) != 1 || items[0].(map[string]any)["name"] != "administrator" || items[0].(map[string]any)["implemented"] != true {
+	names := []string{}
+	for _, item := range items {
+		p := item.(map[string]any)
+		if p["implemented"] != true {
+			t.Fatal(data)
+		}
+		names = append(names, p["name"].(string))
+	}
+	if strings.Join(names, ",") != "administrator,request_movies,request_series" {
 		t.Fatal(data)
 	}
 	if w.Header().Get("Cache-Control") != "no-store" {

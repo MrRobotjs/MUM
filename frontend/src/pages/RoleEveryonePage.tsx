@@ -42,7 +42,7 @@ export const RoleEveryonePage = () => {
 
         <div className="mt-6 min-h-100">
           <TabsContent value="permissions" className="mt-0">
-            <RolePermissionFields administrator={false} onAdministratorChange={() => {}} available={false} canGrant={false} showAdministrator={false} />
+            <RolePermissionFields administrator={false} onAdministratorChange={() => {}} available={false} canGrant={false} showAdministrator={false} requestPermissions={[]} requestAvailable />
           </TabsContent>
         </div>
       </Tabs>

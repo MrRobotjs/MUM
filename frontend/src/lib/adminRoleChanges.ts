@@ -1,6 +1,7 @@
 import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
 import {roleCatalog,type AdminRole,type RoleCreation} from './adminRoleReads';
+import {ROLE_PERMISSIONS} from './rolePermissions';
 export const ROLE_CHANGE_EVENT='mum:admin-roles-changed';
 export function refreshRoleViews(actor:string){try{if(typeof window!=='undefined'&&typeof window.dispatchEvent==='function')window.dispatchEvent(new CustomEvent(ROLE_CHANGE_EVENT,{detail:{actor_uuid:actor}}));}catch{/* Optional cache signal; never changes a confirmed durable outcome. */}}
 export type RoleValues={name:string;description:string|null;position:number;color:string|null;icon:string|null;badge_style:'default'|'fill'|'outline';permission_ids:string[]};
@@ -17,7 +18,7 @@ export function roleOrderPositions(original:AdminRole[],orderedIDs:string[]){
 }
 export function roleValues(input:RoleValues):RoleValues{
  const v={...input,name:input.name.trim(),permission_ids:[...input.permission_ids]};
- if(!v.name||new TextEncoder().encode(v.name).length>100||/[\u0000-\u001f\u007f]/.test(v.name)||!Number.isSafeInteger(v.position)||v.position<0||v.position>1000000||v.description!==null&&(typeof v.description!=='string'||new TextEncoder().encode(v.description).length>4000)||v.color!==null&&!/^#[0-9a-f]{6}$/i.test(v.color)||v.icon!==null&&!/^[A-Za-z0-9 _-]{0,128}$/.test(v.icon)||!['default','fill','outline'].includes(v.badge_style)||v.permission_ids.length>1||v.permission_ids.some(p=>p!=='admin'))throw Error('Use valid complete role fields and only the implemented Administrator permission.');
+ if(!v.name||new TextEncoder().encode(v.name).length>100||/[\u0000-\u001f\u007f]/.test(v.name)||!Number.isSafeInteger(v.position)||v.position<0||v.position>1000000||v.description!==null&&(typeof v.description!=='string'||new TextEncoder().encode(v.description).length>4000)||v.color!==null&&!/^#[0-9a-f]{6}$/i.test(v.color)||v.icon!==null&&!/^[A-Za-z0-9 _-]{0,128}$/.test(v.icon)||!['default','fill','outline'].includes(v.badge_style)||v.permission_ids.length>ROLE_PERMISSIONS.length||new Set(v.permission_ids).size!==v.permission_ids.length||v.permission_ids.some(p=>!ROLE_PERMISSIONS.some(r=>r.id===p)))throw Error('Use valid complete role fields and only supported permissions.');
  return v;
 }
 const pending=new Set<string>();

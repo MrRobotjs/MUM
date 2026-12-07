@@ -119,12 +119,14 @@ func checkAssignableRoles(ctx context.Context, tx *sql.Tx, hierarchy adminRoleHi
 		if err := checkAdminRoleHierarchyRole(ctx, tx, hierarchy, role, -1); err != nil {
 			return err
 		}
-		var unimplemented bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM admin_role_permissions rp JOIN admin_permissions p ON p.id=rp.permission_id WHERE rp.role_id=? AND p.name<>'administrator')", role).Scan(&unimplemented); err != nil {
+		permissions, err := readAdminPermissions(ctx, tx, role)
+		if err != nil {
 			return err
 		}
-		if unimplemented {
-			return ErrConflict
+		for _, permission := range permissions {
+			if !permission.Implemented {
+				return ErrConflict
+			}
 		}
 		// Only the owner gives out the Administrator permission.
 		var administrator bool

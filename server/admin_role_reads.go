@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 )
 
 type adminPermissionRecord struct {
@@ -54,6 +55,22 @@ type adminRoleReadMeta struct {
 	NextAfter *string `json:"next_after,omitempty"`
 	Role      string  `json:"role_id,omitempty"`
 	Total     *int    `json:"total,omitempty"`
+}
+
+// rolePermissions are the permissions a role can hold, by ID and stored name,
+// in their canonical (sorted) order. "admin" is full access; the request
+// permissions let members ask for movies or series.
+var rolePermissions = []struct{ ID, Name string }{
+	{"admin", "administrator"},
+	{"request_movies", "request_movies"},
+	{"request_series", "request_series"},
+}
+
+// permissionImplemented reports whether MUM supports a stored permission.
+// Both the ID and the name must match, so a renamed or unknown row is never
+// treated as supported.
+func permissionImplemented(id, name string) bool {
+	return slices.ContainsFunc(rolePermissions, func(p struct{ ID, Name string }) bool { return p.ID == id && p.Name == name })
 }
 
 func validAdminRoleID(value string) bool {
@@ -122,7 +139,7 @@ func readAdminPermissions(ctx context.Context, tx *sql.Tx, role string) ([]admin
 		if err := rows.Scan(&p.ID, &p.Name, &p.Description); err != nil {
 			return nil, err
 		}
-		p.Implemented = p.Name == "administrator"
+		p.Implemented = permissionImplemented(p.ID, p.Name)
 		result = append(result, p)
 	}
 	if err := rows.Err(); err != nil {

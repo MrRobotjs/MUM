@@ -1,5 +1,6 @@
 import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
+import {permissionImplemented} from './rolePermissions';
 export type RoleCreation={available:boolean;max_position:number|null};
 export type AdminPermission={id:string;name:string;description:string|null;implemented:boolean};
 export type AdminRole={id:string;name:string;description:string|null;position:number;color:string|null;icon:string|null;badge_style:'default'|'fill'|'outline';is_auto_managed:boolean;permissions:AdminPermission[];user_count:number;is_protected:boolean;snapshot_revision:number;can_update:boolean;can_reorder:boolean;reorder_max_position:number|null;mutations_available:boolean;member_changes_available:boolean;member_assignment_available:boolean;can_delete:boolean};
@@ -19,7 +20,7 @@ function meta(value:unknown,actor:string):ReadMeta{
  return{actor_uuid:actor,snapshot_revision:p.snapshot_revision,mutations_available:p.mutations_available};
 }
 export function permissionRecord(value:unknown):AdminPermission{
- const p=value as AdminPermission;if(!p||!id(p.id)||typeof p.name!=='string'||!p.name||!text(p.description)||p.implemented!==(p.name==='administrator'))throw Error('Invalid administrator permission');
+ const p=value as AdminPermission;if(!p||!id(p.id)||typeof p.name!=='string'||!p.name||!text(p.description)||p.implemented!==permissionImplemented(p.id,p.name))throw Error('Invalid administrator permission');
  return{id:p.id,name:p.name,description:p.description,implemented:p.implemented};
 }
 export function roleRecord(value:unknown,revision=0):AdminRole{

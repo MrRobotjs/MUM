@@ -19,10 +19,10 @@ export const appPaths = {
   integrations: '/admin/settings/integrations',
   discordSettings: '/admin/settings/integrations/discord',
   arrServers: '/admin/settings/integrations/$kind',
-  discover: '/home/discover',
-  discoverTitle: '/home/discover/$mediaType/$tmdbId',
-  discoverCollection: '/home/discover/collection/$collectionId',
-  discoverCredits: '/home/discover/$mediaType/$tmdbId/$part',
+  discover: '/discover',
+  discoverTitle: '/discover/$mediaType/$tmdbId',
+  discoverCollection: '/discover/collection/$collectionId',
+  discoverCredits: '/discover/$mediaType/$tmdbId/$part',
   requests: '/admin/requests',
 } as const;
 

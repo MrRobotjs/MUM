@@ -163,6 +163,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     // For Servers page, also match server pages, including their library and media pages
     if (url === '/admin/servers' && location.pathname.startsWith('/admin/servers/')) return true
 
+    // Discover stays selected on its title, collection and cast/crew pages
+    if (url === appPaths.discover && location.pathname.startsWith(`${appPaths.discover}/`)) return true
+
     return false
   }
 

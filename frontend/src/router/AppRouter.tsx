@@ -109,9 +109,10 @@ const adminDashboard = createRoute({ getParentRoute: () => adminRoute, path: 'da
 const adminGraphs = createRoute({ getParentRoute: () => adminRoute, path: 'graphs', component: GraphsPage })
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'home', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
 const homeIndex = createRoute({ getParentRoute: () => homeRoute, path: '/', component: HomePage })
-const homeDiscover = createRoute({
-  getParentRoute: () => homeRoute,
-  path: 'discover',
+const discoverRoute = createRoute({ getParentRoute: () => rootRoute, path: 'discover', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
+const discoverIndex = createRoute({
+  getParentRoute: () => discoverRoute,
+  path: '/',
   component: DiscoverPage,
   // The search is kept in the address so title pages can carry it on and Back returns to it.
   validateSearch: (search): { q?: string } => (typeof search.q === 'string' && search.q.trim() !== '' && [...search.q].length <= 200 ? { q: search.q } : {}),
@@ -120,11 +121,11 @@ const tvdbSearch = (search: Record<string, unknown>): { tvdb?: number } => {
   const tvdb = Number(search.tvdb)
   return Number.isSafeInteger(tvdb) && tvdb > 0 && tvdb <= 2147483648 ? { tvdb } : {}
 }
-const homeDiscoverCredits = createRoute({ getParentRoute: () => homeRoute, path: 'discover/$mediaType/$tmdbId/$part', component: DiscoverCreditsPage, validateSearch: tvdbSearch })
-const homeDiscoverCollection = createRoute({ getParentRoute: () => homeRoute, path: 'discover/collection/$collectionId', component: DiscoverCollectionPage })
-const homeDiscoverTitle = createRoute({
-  getParentRoute: () => homeRoute,
-  path: 'discover/$mediaType/$tmdbId',
+const discoverCredits = createRoute({ getParentRoute: () => discoverRoute, path: '$mediaType/$tmdbId/$part', component: DiscoverCreditsPage, validateSearch: tvdbSearch })
+const discoverCollection = createRoute({ getParentRoute: () => discoverRoute, path: 'collection/$collectionId', component: DiscoverCollectionPage })
+const discoverTitle = createRoute({
+  getParentRoute: () => discoverRoute,
+  path: '$mediaType/$tmdbId',
   component: DiscoverTitlePage,
   validateSearch: tvdbSearch,
 })
@@ -306,7 +307,8 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
-  homeRoute.addChildren([homeIndex, homeDiscover, homeDiscoverCollection, homeDiscoverTitle, homeDiscoverCredits]),
+  homeRoute.addChildren([homeIndex]),
+  discoverRoute.addChildren([discoverIndex, discoverCollection, discoverTitle, discoverCredits]),
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,

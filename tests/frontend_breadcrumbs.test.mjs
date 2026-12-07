@@ -12,4 +12,8 @@ test('shared breadcrumbs retain admin episode links and root pages',async()=>{
  assert.equal(user[1].href,'/admin/servers');
  assert.deepEqual(user[3],{label:'Users',href:'/admin/servers/plex/plex++/users'});
  assert.equal(b('/admin/settings/badges/plex/home_user')[3].label,'Home User');
+ assert.deepEqual(b('/discover'),[{label:'Discover',href:'/discover'}]);
+ assert.deepEqual(b('/discover/movie/603'),[{label:'Discover',href:'/discover'},{label:'Movie',href:'/discover/movie/603'}]);
+ assert.deepEqual(b('/discover/tv/1399/cast').map(c=>c.label),['Discover','Show','Full Cast']);
+ assert.deepEqual(b('/discover/collection/2344').map(c=>c.label),['Discover','Collection']);
 });

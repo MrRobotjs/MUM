@@ -351,7 +351,7 @@ func (a *App) purgeInvitations(w http.ResponseWriter, r *http.Request, p Princip
 				}
 			}
 		}
-		return auditAdmin(r.Context(), tx, p.UUID, "invitation.purge", map[string]any{"invitation_ids": ids})
+		return auditDetails(r.Context(), tx, p.UUID, "invitation.purge", map[string]any{"invitation_ids": ids})
 	})
 	switch {
 	case errors.Is(err, errInvitationNotArchived):

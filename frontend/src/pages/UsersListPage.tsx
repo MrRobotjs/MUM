@@ -4,6 +4,7 @@ import { expandPersonSelection } from '../lib/personServers';
 import { UsersTable, UserCardsGrid, PurgeUsersModal, PageHeader } from '../components';
 import { UserDisplaySettingsModal } from '../components/users/UserDisplaySettingsModal';
 import { EditUsersModal } from '../components/users/EditUsersModal';
+import { AddUserDialog } from '../components/users/AddUserDialog';
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../lib/editOperations';
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
 import { useServerOptions } from '../hooks/useServerOptions';
@@ -78,6 +79,7 @@ import {
   faSquareCheck,
   faSquareMinus,
   faEllipsis,
+  faUserPlus,
   faRotate,
 } from '@fortawesome/free-solid-svg-icons';
 import type { SelectionModifiers } from '../components/users/UsersTable';
@@ -105,6 +107,7 @@ export const UsersListPage = () => {
   const [view, setView] = useState<'table' | 'cards'>(preferredView);
   const [showPurgeModal, setShowPurgeModal] = useState(false);
   const [showDisplaySettingsModal, setShowDisplaySettingsModal] = useState(false);
+  const [showAddUser, setShowAddUser] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [singleEditUserId, setSingleEditUserId] = useState<string | null>(null);
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
@@ -333,6 +336,12 @@ export const UsersListPage = () => {
   };
 
   const headerActions = (
+    <>
+    {hasPermission('administrator') && (
+      <Button size="sm" onClick={() => setShowAddUser(true)}>
+        <FontAwesomeIcon icon={faUserPlus} />Add User
+      </Button>
+    )}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="sm" type="button" title="More options">
@@ -506,6 +515,7 @@ export const UsersListPage = () => {
         </DropdownMenuContent>
       </DropdownMenuPortal>
     </DropdownMenu>
+    </>
   );
 
   // The sort and filter options, shown in the side panel on smaller screens
@@ -896,6 +906,8 @@ export const UsersListPage = () => {
           }}
         />
       )}
+
+      <AddUserDialog open={showAddUser} onOpenChange={setShowAddUser} onAdded={() => mutate()} />
 
       <UserDisplaySettingsModal
         isOpen={showDisplaySettingsModal}

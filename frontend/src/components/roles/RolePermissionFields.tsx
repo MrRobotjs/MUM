@@ -32,6 +32,10 @@ const PERMISSIONS_STRUCTURE: Record<
     icon: 'user-shield',
     children: {
       view_user: { label: 'View User', description: 'Can view user profile.' },
+      create_users: {
+        label: 'Create Users',
+        description: "Can add MUM accounts for people who aren't on any of your servers.",
+      },
       edit_user: {
         label: 'Edit User',
         description: 'Can edit user details, notes, whitelists, and library access.',
@@ -59,24 +63,11 @@ const PERMISSIONS_STRUCTURE: Record<
       },
     },
   },
-  Admins: {
-    label: 'Admins & Roles',
+  Roles: {
+    label: 'Roles',
     icon: 'users-gear',
     children: {
-      view_admins_tab: {
-        label: 'View Admin Management Section',
-        description: 'Allows user to see the "Admins" and "Roles" tabs in settings.',
-      },
-      create_admin: { label: 'Create Admin', description: 'Can create new administrator accounts.' },
-      edit_admin: {
-        label: 'Edit Admin',
-        description: 'Can edit other administrators. (roles, reset password etc.)',
-      },
-      delete_admin: {
-        label: 'Delete Admin',
-        description: 'Can delete other non-primary administrators.',
-      },
-      create_role: { label: 'Create Role', description: 'Can create new administrator roles.' },
+      create_role: { label: 'Create Role', description: 'Can create new roles.' },
       edit_role: {
         label: 'Edit Role Permissions',
         description: "Can edit a role's name, color, and permissions.",
@@ -230,9 +221,6 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
               {/* Individual Permissions */}
               <div className="ml-11 space-y-3">
                 {Object.entries(data.children).map(([permKey, permData]) => {
-                  // Hide view_admins_tab as it's implicit
-                  if (permKey === 'view_admins_tab') return null
-
                   return (
                     <Label
                       key={permKey}

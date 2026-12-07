@@ -5,8 +5,7 @@ import {
   faUsers,
   faShield,
   faTags,
-  faUserShield,
-  faPuzzlePiece,
+  faServer,
   faShieldHalved,
   faCode,
   faChevronRight,
@@ -92,19 +91,12 @@ export const AdminSettingsPage = () => {
           href="/admin/settings/badges"
         />
 
-        {/* Admins */}
-        <SettingsCategory
-          title="Admin Management"
-          description="Manage administrator accounts and privileges"
-          icon={<FontAwesomeIcon icon={faUserShield} className="size-6" />}
-          href="/admin/settings/admins"
-        />
 
         {/* Media Servers */}
         <SettingsCategory
           title="Media Servers"
           description="Connect and configure media servers (Plex, Jellyfin, Emby, etc.)"
-          icon={<FontAwesomeIcon icon={faPuzzlePiece} className="size-6" />}
+          icon={<FontAwesomeIcon icon={faServer} className="size-6" />}
           href="/admin/settings/media-servers"
         />
 

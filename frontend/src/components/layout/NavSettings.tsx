@@ -9,7 +9,6 @@ import {
   faUsers,
   faUserCircle,
   faTags,
-  faShieldHalved,
   faServer,
   faCode,
   faGauge,
@@ -125,12 +124,6 @@ export function NavSettings() {
       permission: 'manage_roles',
     },
     {
-      title: 'Manage Admins',
-      url: '/admin/settings/admins',
-      icon: faShieldHalved,
-      permission: 'manage_admins',
-    },
-    {
       title: 'Media Servers',
       url: '/admin/settings/media-servers',
       icon: faServer,
@@ -166,8 +159,7 @@ export function NavSettings() {
     hasAnyPermission(
       'manage_general_settings',
       'manage_discord_settings',
-      'manage_advanced_settings',
-      'view_admins_tab'
+      'manage_advanced_settings'
     )
 
   const filterByPermission = (item: NavItem) => {

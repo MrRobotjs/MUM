@@ -35,7 +35,6 @@ import AdminSettingsBadgesPage from '../pages/AdminSettingsBadgesPage';
 import AdminSettingsBadgeEditPage from '../pages/AdminSettingsBadgeEditPage';
 import AdminSettingsGeneralPage from '../pages/AdminSettingsGeneralPage';
 import AdminSettingsUserGeneralPage from '../pages/AdminSettingsUserGeneralPage';
-import AdminSettingsAdminManagementPage from '../pages/AdminSettingsAdminManagementPage';
 import AdminSettingsMediaServersPage from '../pages/AdminSettingsMediaServersPage';
 import AdminSettingsMediaServicePage from '../pages/AdminSettingsMediaServicePage';
 import { AdminSettingsMediaServerAddPage } from '../pages/AdminSettingsMediaServerAddPage';
@@ -230,7 +229,6 @@ const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'sett
 const adminAdvanced = createRoute({ getParentRoute: () => adminRoute, path: 'settings/advanced', component: AdminSettingsAdvancedPage })
 const adminApiDebug = createRoute({ getParentRoute: () => adminRoute, path: 'settings/api-debug', component: AdminSettingsApiDebugPage })
 const adminUsersGeneral = createRoute({ getParentRoute: () => adminRoute, path: 'settings/users/general', component: AdminSettingsUserGeneralPage })
-const adminAdmins = createRoute({ getParentRoute: () => adminRoute, path: 'settings/admins', component: AdminSettingsAdminManagementPage })
 // API Docs is a standalone administrator page.
 const adminApiDocsStandalone = createRoute({
   getParentRoute: () => rootRoute,
@@ -320,7 +318,6 @@ const routeTree = rootRoute.addChildren([
     adminAdvanced,
     adminApiDebug,
     adminUsersGeneral,
-    adminAdmins,
   ]),
   adminApiDocsStandalone,
   inviteRoute.addChildren([inviteLanding, inviteWizard]),

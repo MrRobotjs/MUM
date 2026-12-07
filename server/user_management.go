@@ -384,38 +384,6 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"data": items, "meta": map[string]any{"pagination": map[string]int{"page": page, "page_size": size, "total_items": total, "total_pages": (total + size - 1) / size}}})
 }
 
-func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
-	if !ok {
-		return
-	}
-	var input struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-	}
-	if !decodeBody(w, r, &input) {
-		return
-	}
-	if strings.TrimSpace(input.Username) == "" || len(input.Username) > 255 {
-		fail(w, 400, "INVALID_USERNAME", "Enter a username of up to 255 characters")
-		return
-	}
-	if !a.passwordAdmission(w, r) {
-		return
-	}
-	defer func() { <-a.passwordSlots }()
-	hash, err := hashPassword(input.Password)
-	if err != nil {
-		fail(w, 400, "INVALID_PASSWORD", err.Error())
-		return
-	}
-	uuid, err := a.store.CreateAccount(r.Context(), p.UUID, input.Username, hash, false)
-	if err != nil {
-		domainError(w, err)
-		return
-	}
-	respond(w, 201, map[string]string{"uuid": uuid, "username": input.Username})
-}
 func (a *App) syncAllUsers(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.principal(w, r, true)
 	if !ok {

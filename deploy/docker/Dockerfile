@@ -29,7 +29,7 @@ RUN --mount=type=secret,id=tmdb_key,required=false \
  && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION} -X main.tmdbBuildKey=${TMDB_KEY}" -o /out/mum ./server \
  && /out/mum --version
 
-FROM alpine:3.22
+FROM alpine:3.25
 # CA certificates for HTTPS to media services and plex.tv; tzdata for TZ.
 RUN apk add --no-cache ca-certificates tzdata \
  && adduser -D -H -u 1000 mum \

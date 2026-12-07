@@ -1102,3 +1102,132 @@ func (a *App) fetchDiscoverImage(ctx context.Context, ref string) (string, []byt
 	}
 	return kind, body, nil
 }
+
+type discoverEpisode struct {
+	Number   int     `json:"episode_number"`
+	Name     string  `json:"name"`
+	Overview string  `json:"overview"`
+	AirDate  *string `json:"air_date"`
+	Runtime  *int    `json:"runtime"`
+	StillURL *string `json:"still_url"`
+	// Available is true when a media server has the episode.
+	Available bool `json:"available"`
+}
+
+type discoverSeasonDetails struct {
+	Number   int               `json:"season_number"`
+	Name     string            `json:"name"`
+	Overview string            `json:"overview"`
+	AirDate  *string           `json:"air_date"`
+	Episodes []discoverEpisode `json:"episodes"`
+}
+
+// catalogueEpisodes returns the episode numbers of one season that a media
+// server has, matched by the show's TMDB or TVDB ID.
+func (a *App) catalogueEpisodes(ctx context.Context, tmdb int64, tvdb *int64, season int) (map[int]bool, error) {
+	var tvdbID any
+	if tvdb != nil {
+		tvdbID = *tvdb
+	}
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT DISTINCT e.episode_number FROM media_items e
+	 JOIN media_items show ON show.library_id=e.library_id AND show.external_id=e.parent_id AND show.parent_id IS NULL JOIN media_libraries l ON l.id=e.library_id JOIN media_servers s ON s.id=l.server_id
+	 JOIN provider_settings p ON p.provider_id=s.service_type
+	 WHERE e.item_type='episode' AND e.season_number=? AND e.episode_number IS NOT NULL AND show.item_type IN ('show','series') AND (show.tmdb_id=? OR show.tvdb_id=?)
+	  AND l.is_available=1 AND s.is_active=1 AND p.enabled=1`, season, tmdb, tvdbID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	have := map[int]bool{}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		have[n] = true
+	}
+	return have, rows.Err()
+}
+
+// discoverSeasonHandler serves GET /api/discover/tv/{tmdb}/season/{season}:
+// one season's episodes from TMDB, each marked when a media server has it.
+func (a *App) discoverSeasonHandler(w http.ResponseWriter, r *http.Request) {
+	_, session, ok := a.discoverPrincipal(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("tmdb"), 10, 64)
+	if err != nil || id < 1 || id > 2147483648 {
+		fail(w, 400, "INVALID_TITLE", "Invalid TMDB ID")
+		return
+	}
+	number, err := strconv.Atoi(r.PathValue("season"))
+	if err != nil || number < 0 || number > 1000 {
+		fail(w, 400, "INVALID_SEASON", "Invalid season")
+		return
+	}
+	var tvdb *int64
+	if raw := r.URL.Query().Get("tvdb"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 1 || n > 2147483648 {
+			fail(w, 400, "INVALID_TITLE", "Invalid TVDB ID")
+			return
+		}
+		tvdb = &n
+	}
+	body, err := a.tmdb.get(r.Context(), "/tv/"+strconv.FormatInt(id, 10)+"/season/"+strconv.Itoa(number), url.Values{"language": {tmdbLanguage}}, discoverDetailsTTL)
+	var s struct {
+		Number   *int   `json:"season_number"`
+		Name     string `json:"name"`
+		Overview string `json:"overview"`
+		AirDate  string `json:"air_date"`
+		Episodes []struct {
+			Number    int    `json:"episode_number"`
+			Name      string `json:"name"`
+			Overview  string `json:"overview"`
+			AirDate   string `json:"air_date"`
+			Runtime   int    `json:"runtime"`
+			StillPath string `json:"still_path"`
+		} `json:"episodes"`
+	}
+	if err == nil && (json.Unmarshal(body, &s) != nil || s.Number == nil || *s.Number != number) {
+		err = errTMDBUnavailable
+	}
+	switch {
+	case errors.Is(err, errTMDBNotFound):
+		fail(w, 404, "SEASON_NOT_FOUND", "No such season")
+		return
+	case errors.Is(err, errTMDBOff):
+		fail(w, 503, "TMDB_UNAVAILABLE", "Episodes need TMDB, which isn't set up")
+		return
+	case err != nil:
+		fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now")
+		return
+	}
+	have, err := a.catalogueEpisodes(r.Context(), id, tvdb, number)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	date := func(raw string) *string {
+		if !airDate.MatchString(raw) {
+			return nil
+		}
+		return &raw
+	}
+	v := discoverSeasonDetails{Number: number, Name: clip(s.Name, 120), Overview: clip(s.Overview, 2000), AirDate: date(s.AirDate), Episodes: []discoverEpisode{}}
+	now := time.Now()
+	for _, e := range s.Episodes {
+		if e.Number < 0 || e.Number > 10000 || len(v.Episodes) >= 500 {
+			continue
+		}
+		episode := discoverEpisode{Number: e.Number, Name: clip(e.Name, 200), Overview: clip(e.Overview, 2000), AirDate: date(e.AirDate), Available: have[e.Number],
+			StillURL: a.discoverImageURL(session, tmdbImage(e.StillPath, "w342"), now)}
+		if e.Runtime > 0 && e.Runtime < 2000 {
+			runtime := e.Runtime
+			episode.Runtime = &runtime
+		}
+		v.Episodes = append(v.Episodes, episode)
+	}
+	respond(w, 200, map[string]any{"season": v})
+}

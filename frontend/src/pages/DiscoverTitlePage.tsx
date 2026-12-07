@@ -4,7 +4,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
-import { AvailabilityList, RequestSeasonsDialog, RequestState, SeasonPicker, useTitleRequest } from '../components/discover/TitleRequest'
+import { AvailabilityList, RequestSeasonsDialog, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
+import { SeasonList } from '../components/discover/SeasonList'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
 import { describeMoney, describeRuntime, featuredCast, featuredCrew, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
@@ -224,7 +225,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             <Card>
               <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>
               <CardContent>
-                <SeasonPicker details={details} selected={[]} onChange={() => {}} disabled />
+                <SeasonList details={details} />
               </CardContent>
             </Card>
           ) : null}

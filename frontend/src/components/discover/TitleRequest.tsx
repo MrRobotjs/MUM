@@ -21,7 +21,6 @@ import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Checkbox } from '@/components/ui/checkbox'
 
 /** Where a title already is: each server's badge with its libraries' badges,
  * in the server's colour. Administrators can open the item's media page. */
@@ -71,38 +70,6 @@ export const RequestState = ({ title }: { title: DiscoverTitle }) => {
       <Badge variant="secondary" className="mr-2">{REQUEST_STATUS_LABELS[state.status]}</Badge>
       {state.mine ? 'You requested this' : 'Someone has requested this'}{seasons ? ` · ${seasons}` : ''}.
     </p>
-  )
-}
-
-/** Seasons to request: complete and already requested seasons can't be picked. */
-export const SeasonPicker = ({ details, selected, onChange, disabled }: { details: DiscoverDetails; selected: number[]; onChange: (next: number[]) => void; disabled?: boolean }) => {
-  const choices = seasonChoices(details)
-  const open = choices.filter((c) => c.state === 'open').map((c) => c.season_number)
-  if (choices.length === 0) return <p className="text-sm text-muted-foreground">TMDB lists no seasons for this show.</p>
-  const all = open.length > 0 && open.every((n) => selected.includes(n))
-  return (
-    <div className="space-y-2">
-      {open.length > 1 && !disabled ? (
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <Checkbox checked={all} onCheckedChange={(on) => onChange(on === true ? open : [])} />Every season
-        </label>
-      ) : null}
-      <ul className="divide-y divide-border/70 rounded-lg border border-border/70">
-        {choices.map((c) => (
-          <li key={c.season_number}>
-            <label className="flex items-center gap-3 px-3 py-2 text-sm">
-              {disabled ? null : (
-                <Checkbox disabled={c.state !== 'open'} checked={c.state !== 'open' || selected.includes(c.season_number)}
-                  onCheckedChange={(on) => onChange(on === true ? [...selected, c.season_number].sort((a, b) => a - b) : selected.filter((n) => n !== c.season_number))} />
-              )}
-              <span className="min-w-0 flex-1 truncate">{c.name}</span>
-              {c.episode_count ? <span className="text-xs text-muted-foreground">{c.episode_count} {c.episode_count === 1 ? 'episode' : 'episodes'}</span> : null}
-              {c.state === 'available' ? <Badge variant="outline">Available</Badge> : c.state === 'requested' ? <Badge variant="secondary">Requested</Badge> : null}
-            </label>
-          </li>
-        ))}
-      </ul>
-    </div>
   )
 }
 

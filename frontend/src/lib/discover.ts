@@ -164,6 +164,30 @@ export const discoverDetailsPath = (title: Pick<DiscoverTitle, 'media_type' | 't
   return `/api/discover/${title.media_type}/${title.tmdb_id}?${search}`
 }
 export const discoverCollectionPath = (id: number) => `/api/discover/collection/${id}`
+export const discoverSeasonPath = (show: Pick<DiscoverTitle, 'tmdb_id' | 'tvdb_id'>, season: number) =>
+  `/api/discover/tv/${show.tmdb_id}/season/${season}${show.tvdb_id ? `?tvdb=${show.tvdb_id}` : ''}`
+
+/** One episode of a season; available when a media server has it. */
+export type DiscoverEpisode = { episode_number: number; name: string; overview: string; air_date: string | null; runtime: number | null; still_url: string | null; available: boolean }
+export type DiscoverSeasonDetails = { season_number: number; name: string; overview: string; air_date: string | null; episodes: DiscoverEpisode[] }
+
+const date = (v: unknown) => v === null || (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v))
+
+export function parseDiscoverSeason(value: unknown): DiscoverSeasonDetails {
+  const v = value as DiscoverSeasonDetails
+  if (!v || !Number.isSafeInteger(v.season_number) || v.season_number < 0 || v.season_number > 1000 || !text(v.name, 120) || !text(v.overview, 2000) || !date(v.air_date) ||
+    !Array.isArray(v.episodes) || v.episodes.length > 500 ||
+    !v.episodes.every((e) => e && Number.isSafeInteger(e.episode_number) && e.episode_number >= 0 && e.episode_number <= 10000 && text(e.name, 200) && text(e.overview, 2000) &&
+      date(e.air_date) && (e.runtime === null || id(e.runtime, 2000)) && image(e.still_url) && typeof e.available === 'boolean'))
+    throw Error('Invalid season')
+  return { season_number: v.season_number, name: v.name, overview: v.overview, air_date: v.air_date,
+    episodes: v.episodes.map((e) => ({ episode_number: e.episode_number, name: e.name, overview: e.overview, air_date: e.air_date, runtime: e.runtime, still_url: e.still_url, available: e.available })) }
+}
+
+export async function fetchDiscoverSeason(path: string): Promise<DiscoverSeasonDetails> {
+  const { data } = await requestJson<{ data: { season?: unknown } }>(path)
+  return parseDiscoverSeason(data?.season)
+}
 
 /** The viewer's country for streaming services, from the browser's language ("en-GB" → "GB"); US when it names none. */
 export function viewerRegion(languages: readonly string[] = typeof navigator === 'undefined' ? [] : navigator.languages) {

@@ -289,6 +289,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/discover/search", a.discoverSearch)
 	handle("GET /api/discover/movie/{tmdb}", a.discoverDetailsHandler("movie"))
 	handle("GET /api/discover/tv/{tmdb}", a.discoverDetailsHandler("tv"))
+	handle("GET /api/discover/tv/{tmdb}/season/{season}", a.discoverSeasonHandler)
 	handle("GET /api/discover/images", a.discoverImage)
 	handle("GET /api/discover/collection/{collection}", a.discoverCollectionHandler)
 	handle("GET /api/discover/lists/{list}", a.discoverList)

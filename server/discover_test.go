@@ -96,6 +96,13 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			json.NewEncoder(w).Encode(map[string]any{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17", "episode_run_time": []int{60},
 				"created_by": []map[string]any{{"name": "David Benioff"}}, "keywords": map[string]any{"results": []map[string]any{{"name": "dragon"}}}, "networks": []map[string]any{{"name": "HBO"}},
 				"external_ids": map[string]any{"tvdb_id": 121361}, "seasons": []map[string]any{{"season_number": 0, "name": "Specials", "episode_count": 3}, {"season_number": 1, "name": "Season 1", "episode_count": 10, "air_date": "2011-04-17"}}})
+		case "/tv/1399/season/1":
+			json.NewEncoder(w).Encode(map[string]any{"season_number": 1, "name": "Season 1", "overview": "Winter is coming.", "air_date": "2011-04-17", "episodes": []map[string]any{
+				{"episode_number": 1, "name": "Winter Is Coming", "air_date": "2011-04-17", "runtime": 62, "still_path": "/still.jpg", "overview": "Lord Stark is troubled."},
+				{"episode_number": 2, "name": "The Kingsroad", "air_date": "bad", "still_path": "../x.jpg"},
+				{"episode_number": 3, "name": "Lord Snow"}}})
+		case "/tv/1399/season/7":
+			json.NewEncoder(w).Encode(map[string]any{"season_number": 6, "name": "Wrong"})
 		case "/collection/2344":
 			json.NewEncoder(w).Encode(map[string]any{"id": 2344, "name": "The Matrix Collection", "overview": "Neo's story.", "poster_path": "/poster.jpg", "backdrop_path": "/back.jpg",
 				"parts": []map[string]any{{"id": 604, "title": "The Matrix Reloaded", "release_date": "2003-05-15"}, {"id": 999, "title": "The Matrix 5"}, {"id": 603, "title": "The Matrix", "release_date": "1999-03-31"}, {"id": 7, "title": "Adult", "adult": true}}})
@@ -279,6 +286,44 @@ func TestDiscoverDetails(t *testing.T) {
 	a.tmdb.builtIn = ""
 	if w := apiRequest(a, "GET", "/api/discover/tv/1399", owner, nil, nil); w.Code != 503 {
 		t.Fatal("details without TMDB", w.Code)
+	}
+}
+
+func TestDiscoverSeasonEpisodes(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	newTMDBFixture(t, a)
+	show := catalogueTitle(t, s, "show", nil, 121361)
+	for _, n := range []int{1, 3} {
+		activityExec(t, s, `INSERT INTO media_items(library_id,server_id,external_id,parent_id,title,item_type,season_number,episode_number)
+		 SELECT library_id,server_id,?,external_id,'Episode','episode',1,? FROM media_items WHERE id=?`, "ep-1-"+itoa(int64(n)), n, show)
+	}
+	member := discoverMember(t, s, owner)
+
+	w := apiRequest(a, "GET", "/api/discover/tv/1399/season/1?tvdb=121361", member, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	season := responseData(t, w)["season"].(map[string]any)
+	episodes := season["episodes"].([]any)
+	first, second, third := episodes[0].(map[string]any), episodes[1].(map[string]any), episodes[2].(map[string]any)
+	if season["name"] != "Season 1" || season["overview"] != "Winter is coming." || len(episodes) != 3 ||
+		first["name"] != "Winter Is Coming" || first["runtime"] != float64(62) || first["air_date"] != "2011-04-17" || first["still_url"] == nil || first["available"] != true ||
+		second["air_date"] != nil || second["still_url"] != nil || second["available"] != false || third["available"] != true {
+		t.Fatal("episodes come from TMDB, marked when a media server has them", season)
+	}
+	if w := apiRequest(a, "GET", "/api/discover/tv/1399/season/1", member, nil, nil); w.Code != 200 ||
+		responseData(t, w)["season"].(map[string]any)["episodes"].([]any)[0].(map[string]any)["available"] != false {
+		t.Fatal("without the TVDB ID the catalogue show isn't matched", w.Code)
+	}
+	for path, code := range map[string]int{"/api/discover/tv/1399/season/2": 404, "/api/discover/tv/1399/season/7": 503, "/api/discover/tv/1399/season/-1": 400,
+		"/api/discover/tv/0/season/1": 400, "/api/discover/tv/1399/season/1?tvdb=x": 400} {
+		if w := apiRequest(a, "GET", path, member, nil, nil); w.Code != code {
+			t.Fatal(path, w.Code)
+		}
+	}
+	if w := apiRequest(a, "GET", "/api/discover/tv/1399/season/1", "", nil, nil); w.Code != 401 {
+		t.Fatal("episodes need a session", w.Code)
 	}
 }
 

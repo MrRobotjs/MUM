@@ -52,7 +52,7 @@ export const RequestCard = ({ request, requestedBy, decided, actions }: {
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
               <Label>Seasons</Label>
               {request.seasons.map((n) => (
-                <span key={n} className="flex h-6 min-w-6 items-center justify-center rounded-full bg-indigo-500 px-1.5 text-xs font-semibold text-white">
+                <span key={n} className="flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">
                   {n === 0 ? 'Specials' : n}
                 </span>
               ))}

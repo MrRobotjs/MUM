@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFolder } from '@fortawesome/free-solid-svg-icons'
+import { faCircleInfo, faFolder } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
@@ -13,7 +13,14 @@ import { appLinks } from '../../router/appLinks'
 import { getServicePalette } from '../../config/mediaServiceMetadata'
 import { Badge as TintBadge } from '../common/Badge'
 import { ServiceIcon } from '../services/ServiceIcon'
+import { cn } from '@/lib/utils'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
+import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Checkbox } from '@/components/ui/checkbox'
 
 /** Where a title already is: each server's badge with its libraries' badges,
@@ -99,6 +106,79 @@ export const SeasonPicker = ({ details, selected, onChange, disabled }: { detail
   )
 }
 
+const SEASON_STATES = {
+  open: { label: 'Not requested', className: 'bg-primary text-primary-foreground' },
+  requested: { label: 'Requested', className: 'bg-yellow-500 text-white' },
+  available: { label: 'Available', className: 'bg-green-500 text-white' },
+} as const
+
+/**
+ * Requesting a show: every season with its episodes and whether it's open,
+ * already requested or on a media server. Open seasons are switched on to
+ * request them; the switch in the header picks every open season.
+ */
+export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
+  details: DiscoverDetails
+  request: ReturnType<typeof useTitleRequest>
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) => {
+  const choices = seasonChoices(details)
+  const openSeasons = choices.filter((c) => c.state === 'open').map((c) => c.season_number)
+  const all = openSeasons.length > 0 && openSeasons.every((n) => request.selected.includes(n))
+  const count = request.selected.length
+  const toggle = (n: number, on: boolean) => request.setSelected(on ? [...request.selected, n].sort((a, b) => a - b) : request.selected.filter((s) => s !== n))
+  const submit = async () => { if (await request.send()) onOpenChange(false) }
+  return (
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} size="md" title="Request show" description={details.title}
+      footer={
+        <>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={request.sending}>Cancel</Button>
+          <Button onClick={() => void submit()} disabled={!request.input || request.sending}>
+            {request.sending ? <Spinner className="size-4" /> : null}
+            {count === 0 ? 'Select seasons' : `Request ${count} ${count === 1 ? 'season' : 'seasons'}`}
+          </Button>
+        </>
+      }>
+      <div className="space-y-4">
+        <Alert>
+          <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
+          <AlertDescription>An administrator reviews requests before they’re sent.</AlertDescription>
+        </Alert>
+        <div className="overflow-hidden rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                <TableHead className="w-14">
+                  <Switch checked={all} onCheckedChange={(on) => request.setSelected(on ? openSeasons : [])} disabled={openSeasons.length === 0} aria-label="Every season" />
+                </TableHead>
+                <TableHead className="text-xs uppercase tracking-wide">Season</TableHead>
+                <TableHead className="text-xs uppercase tracking-wide"># of episodes</TableHead>
+                <TableHead className="text-xs uppercase tracking-wide">Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {choices.map((c) => (
+                <TableRow key={c.season_number}>
+                  <TableCell>
+                    <Switch checked={c.state !== 'open' || request.selected.includes(c.season_number)} disabled={c.state !== 'open'}
+                      onCheckedChange={(on) => toggle(c.season_number, on)} aria-label={c.name} />
+                  </TableCell>
+                  <TableCell className="font-medium">{c.name}</TableCell>
+                  <TableCell>{c.episode_count || '—'}</TableCell>
+                  <TableCell>
+                    <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', SEASON_STATES[c.state].className)}>{SEASON_STATES[c.state].label}</span>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+    </ResponsiveDialog>
+  )
+}
+
 /**
  * What this account can request for a title, and sending it. A movie on a
  * media server, or one already requested, has nothing left to ask for; a show
@@ -119,16 +199,19 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
     : selected.length === 0 ? null : selected.length === openSeasons.length ? { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, all_seasons: true }
     : { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, seasons: selected }
 
+  /** Sends the request; true once it's made, so a dialog can close. */
   const send = async () => {
-    if (!input || !title) return
+    if (!input || !title) return false
     setSending(true)
     try {
       const { created } = await createRequest(input)
       success(created ? `${title.title} requested.` : `Someone already asked for ${title.title}; you’ll follow their request.`)
       setSelected([])
       await refresh()
+      return true
     } catch (e) {
       showError((e as Error).message)
+      return false
     } finally {
       setSending(false)
     }

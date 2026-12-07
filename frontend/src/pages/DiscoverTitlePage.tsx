@@ -1,11 +1,10 @@
-import { useRef, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
-import { AvailabilityList, RequestState, SeasonPicker, useTitleRequest } from '../components/discover/TitleRequest'
-import { CardActions } from '../components/common/CardActions'
+import { AvailabilityList, RequestSeasonsDialog, RequestState, SeasonPicker, useTitleRequest } from '../components/discover/TitleRequest'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
 import { describeMoney, describeRuntime, featuredCast, featuredCrew, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
@@ -130,7 +129,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const valid = (mediaType === 'movie' || mediaType === 'tv') && Number.isSafeInteger(id) && id > 0 && id <= 2147483648
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
-  const seasonsCard = useRef<HTMLDivElement>(null)
+  const [picking, setPicking] = useState(false)
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
   if (loading && !details) return <PageSkeleton />
@@ -152,12 +151,13 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const crew = featuredCrew(details.crew)
   const credits = (part: 'crew' | 'cast') => appLinks.discoverCredits(details, part)
   const isShow = details.media_type === 'tv'
-  // A show's request is made from its Seasons card; the hero button takes you there.
-  const heroRequest = () => (isShow ? seasonsCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : request.send())
+  // A show's seasons are picked in the request dialog; a movie is requested straight away.
+  const heroRequest = () => (isShow ? setPicking(true) : void request.send())
 
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
+      {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking} onOpenChange={setPicking} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
         <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
@@ -221,19 +221,12 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           ) : null}
           {details.request ? <RequestState title={details} /> : null}
           {isShow ? (
-            <div ref={seasonsCard} className="scroll-mt-20">
-              <Card>
-                <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>
-                <CardContent className="space-y-4">
-                  <SeasonPicker details={details} selected={request.selected} onChange={request.setSelected} disabled={!request.allowed} />
-                  {request.canRequest ? (
-                    <CardActions>
-                      <Button onClick={request.send} disabled={!request.input || request.sending}>{request.sending ? <Spinner className="size-4" /> : null}Request</Button>
-                    </CardActions>
-                  ) : null}
-                </CardContent>
-              </Card>
-            </div>
+            <Card>
+              <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>
+              <CardContent>
+                <SeasonPicker details={details} selected={[]} onChange={() => {}} disabled />
+              </CardContent>
+            </Card>
           ) : null}
         </div>
         <div className="space-y-4 self-start">

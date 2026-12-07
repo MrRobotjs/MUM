@@ -71,12 +71,24 @@ type discoverCast struct {
 	profile    string
 }
 
-// discoverCrew is one credit shown on a title page: Director, Writer,
-// Producer, or Creator for a show.
+// discoverCrew is one person's job on a title. Each job is its own entry,
+// so two directors are two entries.
 type discoverCrew struct {
-	Job  string `json:"job"`
-	Name string `json:"name"`
+	Job        string  `json:"job"`
+	Department string  `json:"department"`
+	Name       string  `json:"name"`
+	ProfileURL *string `json:"profile_url"`
+	profile    string
 }
+
+// crewPriority orders the jobs a title page shows first; everyone else
+// follows in TMDB's order.
+var crewPriority = []string{"Director", "Creator", "Screenplay", "Writer", "Composer", "Editor", "Director of Photography", "Lyricist"}
+
+const (
+	discoverCastLimit = 200
+	discoverCrewLimit = 500
+)
 
 type discoverSeason struct {
 	Number   int     `json:"season_number"`
@@ -624,7 +636,8 @@ type tmdbDetails struct {
 		Name string `json:"name"`
 	} `json:"networks"`
 	CreatedBy []struct {
-		Name string `json:"name"`
+		Name        string `json:"name"`
+		ProfilePath string `json:"profile_path"`
 	} `json:"created_by"`
 	Recommendations  json.RawMessage `json:"recommendations"`
 	OriginalLanguage string          `json:"original_language"`
@@ -663,10 +676,7 @@ type tmdbDetails struct {
 			Character   string `json:"character"`
 			ProfilePath string `json:"profile_path"`
 		} `json:"cast"`
-		Crew []struct {
-			Name string `json:"name"`
-			Job  string `json:"job"`
-		} `json:"crew"`
+		Crew []tmdbCrewCredit `json:"crew"`
 	} `json:"credits"`
 	Videos struct {
 		Results []struct {
@@ -682,6 +692,13 @@ type tmdbDetails struct {
 		Episodes int    `json:"episode_count"`
 		AirDate  string `json:"air_date"`
 	} `json:"seasons"`
+}
+
+type tmdbCrewCredit struct {
+	Name        string `json:"name"`
+	Job         string `json:"job"`
+	Department  string `json:"department"`
+	ProfilePath string `json:"profile_path"`
 }
 
 type tmdbProvider struct {
@@ -732,12 +749,13 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 		}
 		v.providers[region] = list
 	}
-	addCrew := func(job, name string) {
-		name = clip(name, 120)
-		if name == "" || len(v.Crew) >= 8 || slices.Contains(v.Crew, discoverCrew{job, name}) {
+	addCrew := func(job, department, name, profile string) {
+		job, department, name = clip(job, 60), clip(department, 60), clip(name, 120)
+		if name == "" || job == "" || len(v.Crew) >= discoverCrewLimit ||
+			slices.ContainsFunc(v.Crew, func(c discoverCrew) bool { return c.Job == job && c.Name == name }) {
 			return
 		}
-		v.Crew = append(v.Crew, discoverCrew{job, name})
+		v.Crew = append(v.Crew, discoverCrew{Job: job, Department: department, Name: name, profile: tmdbImage(profile, "w185")})
 	}
 	if kind == "movie" {
 		v.Title, v.Year = clip(d.Title, 300), releaseYear(d.ReleaseDate)
@@ -753,14 +771,6 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 				v.Studios = append(v.Studios, name)
 			}
 		}
-		// Credits in the order a title page lists them.
-		for _, job := range []string{"Director", "Screenplay", "Writer", "Producer"} {
-			for _, c := range d.Credits.Crew {
-				if c.Job == job {
-					addCrew(job, c.Name)
-				}
-			}
-		}
 		if d.Runtime > 0 && d.Runtime < 2000 {
 			runtime := d.Runtime
 			v.Runtime = &runtime
@@ -772,7 +782,7 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 			v.Runtime = &runtime
 		}
 		for _, c := range d.CreatedBy {
-			addCrew("Creator", c.Name)
+			addCrew("Creator", "Writing", c.Name, c.ProfilePath)
 		}
 		for _, n := range d.Networks {
 			if name := clip(n.Name, 120); name != "" && len(v.Studios) < 5 {
@@ -812,8 +822,20 @@ func detailsFromTMDB(kind string, d tmdbDetails) discoverDetails {
 			v.Genres = append(v.Genres, name)
 		}
 	}
+	// The jobs a title page shows first, then everyone else in TMDB's order.
+	rank := func(job string) int {
+		if i := slices.Index(crewPriority, job); i >= 0 {
+			return i
+		}
+		return len(crewPriority)
+	}
+	crew := slices.Clone(d.Credits.Crew)
+	slices.SortStableFunc(crew, func(x, y tmdbCrewCredit) int { return cmp.Compare(rank(x.Job), rank(y.Job)) })
+	for _, c := range crew {
+		addCrew(c.Job, c.Department, c.Name, c.ProfilePath)
+	}
 	for _, c := range d.Credits.Cast {
-		if name := clip(c.Name, 120); name != "" && len(v.Cast) < 20 {
+		if name := clip(c.Name, 120); name != "" && len(v.Cast) < discoverCastLimit {
 			v.Cast = append(v.Cast, discoverCast{Name: name, Character: clip(c.Character, 120), profile: tmdbImage(c.ProfilePath, "w185")})
 		}
 	}
@@ -911,6 +933,11 @@ func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
 		v.BackdropURL = a.discoverImageURL(session, v.backdrop, now)
 		for i := range v.Cast {
 			v.Cast[i].ProfileURL = a.discoverImageURL(session, v.Cast[i].profile, now)
+		}
+		// The crew may be shared with the details cache.
+		v.Crew = slices.Clone(v.Crew)
+		for i := range v.Crew {
+			v.Crew[i].ProfileURL = a.discoverImageURL(session, v.Crew[i].profile, now)
 		}
 		v.Streaming = []discoverProvider{}
 		for _, p := range v.providers[region] {

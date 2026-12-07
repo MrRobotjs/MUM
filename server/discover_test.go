@@ -88,7 +88,8 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 				}},
 				"tagline": "Welcome to the real world.", "budget": 63000000, "revenue": 0, "production_companies": []map[string]any{{"name": "Village Roadshow"}},
 				"credits": map[string]any{"cast": []map[string]any{{"name": "Keanu Reeves", "character": "Neo", "profile_path": "/keanu.jpg"}, {"name": "Carrie-Anne Moss", "profile_path": "../x.jpg"}},
-					"crew": []map[string]any{{"name": "Joel Silver", "job": "Producer"}, {"name": "Lana Wachowski", "job": "Director"}, {"name": "Lana Wachowski", "job": "Director"}, {"name": "Grip", "job": "Key Grip"}}},
+					"crew": []map[string]any{{"name": "Joel Silver", "job": "Producer", "department": "Production"}, {"name": "Lana Wachowski", "job": "Director", "department": "Directing", "profile_path": "/lana.jpg"},
+						{"name": "Lana Wachowski", "job": "Director"}, {"name": "Grip", "job": "Key Grip"}, {"name": "Lilly Wachowski", "job": "Director", "department": "Directing"}, {"name": "Lana Wachowski", "job": "Writer"}}},
 				"recommendations": map[string]any{"results": []map[string]any{{"id": 604, "title": "The Matrix Reloaded", "release_date": "2003-05-15", "poster_path": "/reloaded.jpg"}, {"id": 1, "title": "Adult", "adult": true}}},
 				"videos":          map[string]any{"results": []map[string]any{{"site": "Vimeo", "type": "Trailer", "key": "abcdefg"}, {"site": "YouTube", "type": "Trailer", "key": "m8e-FF8MsqU", "official": true}, {"site": "YouTube", "type": "Trailer", "key": "bad key!"}}}})
 		case "/tv/1399":
@@ -234,10 +235,11 @@ func TestDiscoverDetails(t *testing.T) {
 	if w := apiRequest(a, "GET", movie["backdrop_url"].(string), "", nil, nil); w.Code != 200 || !strings.Contains(movie["backdrop_url"].(string), "w1280") {
 		t.Fatal("backdrop", w.Code)
 	}
-	// The page's extra facts: crew in page order without duplicates or minor jobs, cast photos only from the fixed host.
+	// The page's extra facts: every crew job as its own entry, headline jobs first, no repeats; photos only from the fixed host.
 	crew, cast, recommended := movie["crew"].([]any), movie["cast"].([]any), movie["recommendations"].([]any)
 	if movie["tagline"] != "Welcome to the real world." || movie["release_date"] != "1999-03-31" || movie["budget"] != float64(63000000) || movie["revenue"] != nil ||
-		movie["studios"].([]any)[0] != "Village Roadshow" || len(crew) != 2 || crew[0].(map[string]any)["job"] != "Director" || crew[1].(map[string]any)["name"] != "Joel Silver" ||
+		movie["studios"].([]any)[0] != "Village Roadshow" || fmt.Sprint(crewNames(crew)) != "[Director:Lana Wachowski Director:Lilly Wachowski Writer:Lana Wachowski Producer:Joel Silver Key Grip:Grip]" ||
+		crew[0].(map[string]any)["department"] != "Directing" || crew[0].(map[string]any)["profile_url"] == nil || crew[1].(map[string]any)["profile_url"] != nil ||
 		cast[0].(map[string]any)["profile_url"] == nil || cast[1].(map[string]any)["profile_url"] != nil ||
 		len(recommended) != 1 || recommended[0].(map[string]any)["tmdb_id"] != float64(604) || recommended[0].(map[string]any)["poster_url"] == nil {
 		t.Fatal(movie)
@@ -430,4 +432,12 @@ func TestDiscoverListsComeFromTMDB(t *testing.T) {
 	if w := apiRequest(a, "GET", "/api/discover/lists/upcoming", member, nil, nil); w.Code != 503 {
 		t.Fatal("lists without TMDB", w.Code)
 	}
+}
+
+func crewNames(crew []any) []string {
+	names := []string{}
+	for _, c := range crew {
+		names = append(names, c.(map[string]any)["job"].(string)+":"+c.(map[string]any)["name"].(string))
+	}
+	return names
 }

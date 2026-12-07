@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCalendarDays, faChevronLeft, faChevronRight, faCircleExclamation, faFire, faStar, faTv } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
 import { useAuth } from '../contexts/AuthContext'
-import { DiscoverPoster, DiscoverRowItem } from '../components/discover/DiscoverPosters'
+import { DISCOVER_GRID, DiscoverPoster, DiscoverRowItem } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
 import { MyRequests } from '../components/discover/MyRequests'
 import { useDiscoverList, useDiscoverSearch } from '../hooks/useDiscover'
@@ -98,7 +98,7 @@ export const DiscoverPage = () => {
               {DISCOVER_LISTS.map((list) => <DiscoverRow key={list.id} list={list} />)}
             </div>
           ) : loading && !search ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-4">
+            <div className={DISCOVER_GRID}>
               {Array.from({ length: 12 }).map((_, idx) => (
                 <Skeleton key={idx} className="aspect-2/3 w-full rounded-lg" />
               ))}
@@ -107,7 +107,7 @@ export const DiscoverPage = () => {
             <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">Nothing found for “{query}”.</div>
           ) : (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-4">
+              <div className={DISCOVER_GRID}>
                 {results.map((title) => <DiscoverPoster key={`${title.media_type}-${title.tmdb_id}`} title={title} />)}
               </div>
               {search && search.total_pages > 1 ? (

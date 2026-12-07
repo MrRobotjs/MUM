@@ -172,10 +172,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const isAccountRoute = location.pathname === '/account' || location.pathname === '/account/'
   const isFocusedRoute = isSettingsRoute || isAccountRoute
 
-  // Home sits above the Admin category.
+  // Home sits above the Admin category on every sidebar; Discover only on
+  // the full navigation, not the Settings and Account sidebars.
   const homeItems = [
     { title: 'Home', url: HOME_PATH, icon: faHouse, isActive: isNavItemActive(HOME_PATH) },
-    { title: 'Discover', url: appPaths.discover, icon: faCompass, isActive: isNavItemActive(appPaths.discover) },
+    ...(isFocusedRoute ? [] : [{ title: 'Discover', url: appPaths.discover, icon: faCompass, isActive: isNavItemActive(appPaths.discover) }]),
   ]
 
   // All nav items are visible to administrators (owner or users with admin roles)

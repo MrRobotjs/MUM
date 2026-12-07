@@ -22,6 +22,7 @@ export const appPaths = {
   discover: '/home/discover',
   discoverTitle: '/home/discover/$mediaType/$tmdbId',
   discoverCollection: '/home/discover/collection/$collectionId',
+  discoverCredits: '/home/discover/$mediaType/$tmdbId/$part',
   requests: '/admin/requests',
 } as const;
 
@@ -46,6 +47,7 @@ export const appLinks = {
   arrServers: (kind: 'radarr' | 'sonarr') => ({to: appPaths.arrServers, params: {kind}}),
   serverEdit: (serviceId: string, serverId: string) => ({to: appPaths.serverEdit, params: {serviceId, serverId}}),
   // A show's TVDB ID lets Sonarr describe it when TMDB can't.
+  discoverCredits: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}, part: 'cast' | 'crew') => ({to: appPaths.discoverCredits, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id), part}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
   discoverCollection: (id: number) => ({to: appPaths.discoverCollection, params: {collectionId: String(id)}}),
   discoverTitle: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.discoverTitle, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id)}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
 };

@@ -1,11 +1,15 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDown, faCheck, faClock, faFilm, faMinus } from '@fortawesome/free-solid-svg-icons'
+import { faArrowDown, faCheck, faClock, faFilm, faMinus, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
 import { requestBadge } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
+
+/** Poster widths: 9rem, 11rem from medium screens up, in rows and grids alike. */
+export const DISCOVER_ROW_ITEM = 'w-36 flex-none snap-start md:w-44'
+export const DISCOVER_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-4 md:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]'
 
 const TYPE_COLORS: Record<DiscoverMediaType, string> = { movie: 'bg-blue-500/90', tv: 'bg-purple-600/90' }
 
@@ -30,8 +34,8 @@ export type TitleStatus = keyof typeof STATUS_ICONS
 export const StatusIcon = ({ status, label, className }: { status: TitleStatus; label: string; className?: string }) => {
   const { icon, className: colors } = STATUS_ICONS[status]
   return (
-    <span role="img" aria-label={label} title={label} className={cn('flex size-6 items-center justify-center rounded-full text-white shadow-sm ring-1', colors, className)}>
-      <FontAwesomeIcon icon={icon} className="size-3" />
+    <span role="img" aria-label={label} title={label} className={cn('flex size-5 items-center justify-center rounded-full text-white shadow-sm ring-1 md:size-6', colors, className)}>
+      <FontAwesomeIcon icon={icon} className="size-3.5 md:size-4" />
     </span>
   )
 }
@@ -40,8 +44,8 @@ export const StatusIcon = ({ status, label, className }: { status: TitleStatus; 
 export const StatusPill = ({ status, label }: { status: TitleStatus; label: string }) => {
   const { icon, className: colors } = STATUS_ICONS[status]
   return (
-    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm ring-1', colors)}>
-      <FontAwesomeIcon icon={icon} className="size-3" />{label}
+    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold text-white shadow-sm ring-1', colors)}>
+      <FontAwesomeIcon icon={icon} className="size-3.5" />{label}
     </span>
   )
 }
@@ -78,4 +82,22 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
 }
 
 /** A poster in a sideways row (Trending, Recommended, …). */
-export const DiscoverRowItem = ({ title }: { title: DiscoverTitle }) => <DiscoverPoster title={title} className="account-recent-item py-2" />
+export const DiscoverRowItem = ({ title }: { title: DiscoverTitle }) => <DiscoverPoster title={title} className={cn(DISCOVER_ROW_ITEM, 'py-2')} />
+
+/** A cast or crew member as a card: round photo, name and their part or job.
+ * Hovering lifts the card like a poster. */
+export const PersonCard = ({ name, role, photo, className }: { name: string; role: string; photo: string | null; className?: string }) => {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className={cn('group', className)} title={role ? `${name} · ${role}` : name}>
+      <div className="flex aspect-2/3 flex-col items-center overflow-hidden rounded-xl border bg-linear-to-b from-surface to-accent/60 px-3 pt-4 text-center shadow-sm transition-all duration-300 group-hover:scale-105 group-hover:border-foreground/30 group-hover:bg-accent group-hover:shadow-xl">
+        <div className="flex aspect-square w-3/4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted/40 ring-1 ring-border">
+          {photo && !failed ? <img src={photo} alt="" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(true)} />
+            : <FontAwesomeIcon icon={faUser} className="text-5xl text-muted-foreground/50" />}
+        </div>
+        <div className="mt-3 w-full truncate text-sm font-bold md:text-base">{name}</div>
+        {role ? <div className="line-clamp-2 w-full text-xs text-muted-foreground md:text-sm">{role}</div> : null}
+      </div>
+    </div>
+  )
+}

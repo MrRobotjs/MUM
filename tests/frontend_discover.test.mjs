@@ -6,7 +6,7 @@ const load = () => loadFrontend("export * from './src/lib/discover';");
 const poster = '/api/discover/images?p=tmdb%2Fw342%2Fposter.jpg&s=x&e=1&g=y';
 const title = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, tvdb_id: null, title: 'The Matrix', year: 1999, overview: 'A hacker.', poster_url: poster, availability: [{server: 'Plex Home', service_type: 'plex', color: '', library: 'Movies', link: null}], request: null, ...extra});
 const details = (extra = {}) => ({...title(), source: 'tmdb', backdrop_url: null, runtime: 136, rating: 8.2, status: 'Released', genres: ['Action'], cast: [{name: 'Keanu Reeves', character: 'Neo', profile_url: null}], trailer_url: 'https://www.youtube.com/watch?v=m8e-FF8MsqU', imdb_id: 'tt0133093', seasons: [],
-  tagline: 'Welcome to the real world.', release_date: '1999-03-31', crew: [{job: 'Director', name: 'Lana Wachowski'}], studios: ['Village Roadshow'], budget: 63000000, revenue: null, recommendations: [],
+  tagline: 'Welcome to the real world.', release_date: '1999-03-31', crew: [{job: 'Director', department: 'Directing', name: 'Lana Wachowski', profile_url: null}], studios: ['Village Roadshow'], budget: 63000000, revenue: null, recommendations: [],
   keywords: ['hacker'], original_language: 'en', countries: ['United States of America'], collection: null, streaming: [], ...extra});
 const place = (extra = {}) => ({server: 'x', service_type: 'plex', color: '', library: 'y', link: null, ...extra});
 
@@ -39,10 +39,14 @@ test('Discover adapters', async t => {
     assert.deepEqual(page.recommendations, [title({tmdb_id: 604})]);
     assert.equal(page.cast[0].profile_url, poster);
     for (const bad of [details({cast: [{name: 'K', character: '', profile_url: 'https://image.tmdb.org/x.jpg'}]}), details({release_date: '1999'}), details({budget: -1}),
-      details({crew: Array(9).fill({job: 'Producer', name: 'X'})}), details({studios: ['x'.repeat(121)]}), details({recommendations: Array(21).fill(title())})])
+      details({crew: Array(501).fill({job: 'Producer', department: 'Production', name: 'X', profile_url: null})}), details({crew: [{job: 'Director', department: 'Directing', name: '', profile_url: null}]}),
+      details({crew: [{job: 'Director', department: 'Directing', name: 'X', profile_url: 'https://image.tmdb.org/x.jpg'}]}), details({cast: Array(201).fill({name: 'K', character: '', profile_url: null})}), details({studios: ['x'.repeat(121)]}), details({recommendations: Array(21).fill(title())})])
       assert.throws(() => a.parseDiscoverDetails(bad));
-    assert.deepEqual(a.crewByJob([{job: 'Director', name: 'A'}, {job: 'Producer', name: 'B'}, {job: 'Director', name: 'C'}]),
-      [{job: 'Director', names: ['A', 'C']}, {job: 'Producer', names: ['B']}]);
+    // Every job is its own entry: two directors stay two people.
+    const crew = Array.from({length: 8}, (_, i) => ({job: i < 2 ? 'Director' : 'Writer', department: 'Writing', name: `P${i}`, profile_url: null}));
+    assert.deepEqual(a.featuredCrew(crew).map(c => c.name), ['P0', 'P1', 'P2', 'P3', 'P4', 'P5']);
+    assert.equal(a.parseDiscoverDetails(details({crew})).crew.length, 8);
+    assert.equal(a.featuredCast(Array(30).fill({name: 'K'})).length, 20);
     assert.equal(a.describeMoney(63000000), '$63,000,000');
     assert.equal(a.describeMoney(null), null);
     assert.throws(() => a.parseDiscoverDetails(details({source: 'imdb'})));

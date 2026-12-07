@@ -59,8 +59,10 @@ export const Row = ({ label, children }: { label: string; children: ReactNode })
 
 // A card whose posters scroll sideways, with left and right buttons; a
 // button is disabled at its end of the row.
-export function PosterCarousel({ icon, title, description, label, children, empty }: {
+export function PosterCarousel({ icon, title, description, label, children, empty, action }: {
   icon: IconDefinition; title: string; description?: string; label: string; children: ReactNode; empty?: ReactNode;
+  /** A link beside the scroll buttons, such as a page with the whole list. */
+  action?: ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const [ends, setEnds] = useState({ start: true, end: true });
@@ -80,6 +82,7 @@ export function PosterCarousel({ icon, title, description, label, children, empt
       <div className="flex flex-wrap items-start justify-between gap-4">
         <TabHeading icon={icon} title={title} description={description} />
         {!empty && <div className="flex items-center gap-1">
+          {action}
           <Button type="button" variant="ghost" size="icon" aria-label={`Scroll ${label} left`} disabled={ends.start} onClick={() => scroll(-1)}><FontAwesomeIcon icon={faChevronLeft} /></Button>
           <Button type="button" variant="ghost" size="icon" aria-label={`Scroll ${label} right`} disabled={ends.end} onClick={() => scroll(1)}><FontAwesomeIcon icon={faChevronRight} /></Button>
         </div>}

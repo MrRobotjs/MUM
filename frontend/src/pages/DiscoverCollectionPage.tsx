@@ -1,7 +1,7 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
-import { DiscoverPoster } from '../components/discover/DiscoverPosters'
+import { DISCOVER_GRID, DiscoverPoster } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { Poster } from '../components/library/LibraryOverview'
 import { useDiscoverCollection } from '../hooks/useDiscover'
@@ -35,7 +35,7 @@ export const DiscoverCollectionPage = () => {
       ) : loading || !collection ? (
         <>
           <Skeleton className="h-72 w-full rounded-xl" />
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+          <div className={DISCOVER_GRID}>
             {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 w-full rounded-lg" />)}
           </div>
         </>
@@ -56,7 +56,7 @@ export const DiscoverCollectionPage = () => {
           <section className="space-y-4">
             <h2 className="text-xl font-semibold">Movies</h2>
             {collection.parts.length ? (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+              <div className={DISCOVER_GRID}>
                 {collection.parts.map((t) => <DiscoverPoster key={t.tmdb_id} title={t} />)}
               </div>
             ) : <p className="text-sm text-muted-foreground">TMDB lists no movies in this collection.</p>}

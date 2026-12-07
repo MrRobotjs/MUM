@@ -18,6 +18,7 @@ import HomePage from '../pages/HomePage';
 import DiscoverPage from '../pages/DiscoverPage';
 import DiscoverTitlePage from '../pages/DiscoverTitlePage';
 import DiscoverCollectionPage from '../pages/DiscoverCollectionPage';
+import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
@@ -115,15 +116,17 @@ const homeDiscover = createRoute({
   // The search is kept in the address so title pages can carry it on and Back returns to it.
   validateSearch: (search): { q?: string } => (typeof search.q === 'string' && search.q.trim() !== '' && [...search.q].length <= 200 ? { q: search.q } : {}),
 })
+const tvdbSearch = (search: Record<string, unknown>): { tvdb?: number } => {
+  const tvdb = Number(search.tvdb)
+  return Number.isSafeInteger(tvdb) && tvdb > 0 && tvdb <= 2147483648 ? { tvdb } : {}
+}
+const homeDiscoverCredits = createRoute({ getParentRoute: () => homeRoute, path: 'discover/$mediaType/$tmdbId/$part', component: DiscoverCreditsPage, validateSearch: tvdbSearch })
 const homeDiscoverCollection = createRoute({ getParentRoute: () => homeRoute, path: 'discover/collection/$collectionId', component: DiscoverCollectionPage })
 const homeDiscoverTitle = createRoute({
   getParentRoute: () => homeRoute,
   path: 'discover/$mediaType/$tmdbId',
   component: DiscoverTitlePage,
-  validateSearch: (search): { tvdb?: number } => {
-    const tvdb = Number(search.tvdb)
-    return Number.isSafeInteger(tvdb) && tvdb > 0 && tvdb <= 2147483648 ? { tvdb } : {}
-  },
+  validateSearch: tvdbSearch,
 })
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
 const adminRequests = createRoute({ getParentRoute: () => adminRoute, path: 'requests', component: AdminRequestsPage })
@@ -303,7 +306,7 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
-  homeRoute.addChildren([homeIndex, homeDiscover, homeDiscoverCollection, homeDiscoverTitle]),
+  homeRoute.addChildren([homeIndex, homeDiscover, homeDiscoverCollection, homeDiscoverTitle, homeDiscoverCredits]),
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,

@@ -1,14 +1,14 @@
 import { useRef, type ReactNode } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUser, faUsers } from '@fortawesome/free-solid-svg-icons'
-import { DiscoverRowItem, MediaTypeBadge, StatusPill } from '../components/discover/DiscoverPosters'
+import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestState, SeasonPicker, useTitleRequest } from '../components/discover/TitleRequest'
 import { CardActions } from '../components/common/CardActions'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
-import { crewByJob, describeMoney, describeRuntime, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
+import { describeMoney, describeRuntime, featuredCast, featuredCrew, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
 import { formatCalendarDate } from '../util/calendarDates'
 import { appLinks, appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -53,7 +53,6 @@ const FactSection = ({ label, children }: { label: string; children: ReactNode }
 /** The panel beside the overview: score, facts, streaming services, where it
  * already is and links to the title elsewhere. */
 const Facts = ({ details }: { details: DiscoverDetails }) => {
-  const runtime = describeRuntime(details)
   const seasons = describeSeasons(details.seasons)
   const score = tmdbScore(details.rating)
   const language = languageName(details.original_language)
@@ -72,7 +71,6 @@ const Facts = ({ details }: { details: DiscoverDetails }) => {
         ) : null}
         {details.status ? <Fact label="Status">{details.status}</Fact> : null}
         {details.release_date ? <Fact label={isShow ? 'First aired' : 'Release date'}>{formatCalendarDate(details.release_date, 'full')}</Fact> : null}
-        {runtime ? <Fact label="Runtime">{runtime}</Fact> : null}
         {seasons ? <Fact label="Seasons">{seasons}</Fact> : null}
         {describeMoney(details.revenue) ? <Fact label="Revenue">{describeMoney(details.revenue)}</Fact> : null}
         {describeMoney(details.budget) ? <Fact label="Budget">{describeMoney(details.budget)}</Fact> : null}
@@ -151,7 +149,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   }
 
   const runtime = describeRuntime(details)
-  const crew = crewByJob(details.crew)
+  const crew = featuredCrew(details.crew)
+  const credits = (part: 'crew' | 'cast') => appLinks.discoverCredits(details, part)
   const isShow = details.media_type === 'tv'
   // A show's request is made from its Seasons card; the hero button takes you there.
   const heroRequest = () => (isShow ? seasonsCard.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : request.send())
@@ -166,7 +165,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           <Poster url={details.poster_url} title={details.title} className="aspect-2/3 w-40 shrink-0 shadow-lg sm:w-48" />
           <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
             <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-              <MediaTypeBadge kind={details.media_type} />
+              <MediaTypeBadge kind={details.media_type} className="px-3 py-1 text-sm" />
               {titleStatuses(details).map((s) => <StatusPill key={s.status} status={s.status} label={s.label} />)}
             </div>
             <h1 className="text-3xl font-bold wrap-break-word sm:text-4xl">
@@ -197,14 +196,21 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             <p className="text-sm leading-relaxed">{details.overview || 'No overview.'}</p>
           </section>
           {crew.length ? (
-            <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-              {crew.map((c) => (
-                <div key={c.job}>
-                  <dt className="text-sm font-semibold">{c.job}</dt>
-                  <dd className="text-sm text-muted-foreground">{c.names.join(', ')}</dd>
+            <div className="space-y-3">
+              <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                {crew.map((c) => (
+                  <div key={`${c.job}|${c.name}`}>
+                    <dt className="text-sm font-semibold">{c.job}</dt>
+                    <dd className="text-sm text-muted-foreground">{c.name}</dd>
+                  </div>
+                ))}
+              </dl>
+              {details.crew.length > crew.length ? (
+                <div className="flex justify-end">
+                  <Button variant="ghost" size="sm" asChild><Link {...credits('crew')}>View full crew<FontAwesomeIcon icon={faArrowRight} /></Link></Button>
                 </div>
-              ))}
-            </dl>
+              ) : null}
+            </div>
           ) : null}
           {details.keywords.length ? (
             <ul className="flex flex-wrap gap-2" aria-label="Tags">
@@ -237,17 +243,9 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
       </div>
 
       {details.cast.length ? (
-        <PosterCarousel icon={faUsers} title="Cast" label="cast">
-          {details.cast.map((c, i) => (
-            <div key={`${c.name}-${i}`} className="account-recent-item text-left" title={c.character ? `${c.name} as ${c.character}` : c.name}>
-              <div className="account-recent-poster">
-                {c.profile_url ? <Poster url={c.profile_url} title={c.name} className="w-full h-full" />
-                  : <div className="flex h-full w-full items-center justify-center bg-muted/30 text-muted-foreground/40"><FontAwesomeIcon icon={faUser} className="h-8 w-8" /></div>}
-              </div>
-              <div className="mt-2 text-sm font-medium truncate">{c.name}</div>
-              {c.character ? <div className="text-xs text-muted-foreground truncate">{c.character}</div> : null}
-            </div>
-          ))}
+        <PosterCarousel icon={faUsers} title="Cast" label="cast"
+          action={details.cast.length > featuredCast(details.cast).length ? <Button variant="ghost" size="sm" asChild><Link {...credits('cast')}>View full cast<FontAwesomeIcon icon={faArrowRight} /></Link></Button> : undefined}>
+          {featuredCast(details.cast).map((c, i) => <PersonCard key={`${c.name}-${i}`} name={c.name} role={c.character} photo={c.profile_url} className={`${DISCOVER_ROW_ITEM} py-2`} />)}
         </PosterCarousel>
       ) : null}
 

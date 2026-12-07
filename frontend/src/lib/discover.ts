@@ -64,7 +64,8 @@ export type DiscoverProvider = { name: string; logo_url: string | null }
 export type DiscoverCollection = { id: number; name: string; overview: string; poster_url: string | null; backdrop_url: string | null; parts: DiscoverTitle[] }
 
 export type DiscoverCast = { name: string; character: string; profile_url: string | null }
-export type DiscoverCrew = { job: string; name: string }
+/** One person's job; two directors are two entries. Headline jobs come first. */
+export type DiscoverCrew = { job: string; department: string; name: string; profile_url: string | null }
 
 /** Where results came from: TMDB, or the Radarr and Sonarr servers when TMDB isn't available. */
 export type DiscoverSource = 'tmdb' | 'arr'
@@ -118,9 +119,9 @@ export function parseDiscoverDetails(value: unknown): DiscoverDetails {
   const base = parseDiscoverTitle(v)
   if ((v.source !== 'tmdb' && v.source !== 'arr') || !image(v.backdrop_url) || (v.runtime !== null && !id(v.runtime, 2000)) || (v.rating !== null && (typeof v.rating !== 'number' || v.rating < 0 || v.rating > 10)) ||
     !text(v.status, 60) || !Array.isArray(v.genres) || v.genres.length > 20 || !v.genres.every((g) => text(g, 60)) ||
-    !Array.isArray(v.cast) || v.cast.length > 20 || !v.cast.every((c) => c && text(c.name, 120) && text(c.character, 120) && image(c.profile_url)) ||
+    !Array.isArray(v.cast) || v.cast.length > 200 || !v.cast.every((c) => c && text(c.name, 120) && text(c.character, 120) && image(c.profile_url)) ||
     !text(v.tagline, 300) || (v.release_date !== null && !(typeof v.release_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.release_date))) ||
-    !Array.isArray(v.crew) || v.crew.length > 8 || !v.crew.every((c) => c && text(c.job, 60) && text(c.name, 120)) ||
+    !Array.isArray(v.crew) || v.crew.length > 500 || !v.crew.every((c) => c && text(c.job, 60) && c.job !== '' && text(c.department, 60) && text(c.name, 120) && c.name !== '' && image(c.profile_url)) ||
     !Array.isArray(v.studios) || v.studios.length > 5 || !v.studios.every((n) => text(n, 120)) ||
     (v.budget !== null && !id(v.budget, Number.MAX_SAFE_INTEGER)) || (v.revenue !== null && !id(v.revenue, Number.MAX_SAFE_INTEGER)) ||
     !Array.isArray(v.recommendations) || v.recommendations.length > 20 ||
@@ -137,7 +138,7 @@ export function parseDiscoverDetails(value: unknown): DiscoverDetails {
     throw Error('Invalid title details')
   return { ...base, source: v.source, backdrop_url: v.backdrop_url, runtime: v.runtime, rating: v.rating, status: v.status, genres: [...v.genres], cast: v.cast.map((c) => ({ name: c.name, character: c.character, profile_url: c.profile_url })),
     trailer_url: v.trailer_url, imdb_id: v.imdb_id, seasons: v.seasons.map((s) => ({ season_number: s.season_number, name: s.name, episode_count: s.episode_count, air_date: s.air_date, available: s.available })),
-    tagline: v.tagline, release_date: v.release_date, crew: v.crew.map((c) => ({ job: c.job, name: c.name })), studios: [...v.studios], budget: v.budget, revenue: v.revenue,
+    tagline: v.tagline, release_date: v.release_date, crew: v.crew.map((c) => ({ job: c.job, department: c.department, name: c.name, profile_url: c.profile_url })), studios: [...v.studios], budget: v.budget, revenue: v.revenue,
     recommendations: v.recommendations.map(parseDiscoverTitle), keywords: [...v.keywords], original_language: v.original_language, countries: [...v.countries],
     collection: v.collection ? { id: v.collection.id, name: v.collection.name, backdrop_url: v.collection.backdrop_url } : null,
     streaming: v.streaming.map((p) => ({ name: p.name, logo_url: p.logo_url })) }
@@ -221,12 +222,11 @@ export function posterStatus(title: Pick<DiscoverTitle, 'availability' | 'reques
 /** "$63,000,000" for a movie's budget or revenue. */
 export const describeMoney = (amount: number | null) => (amount ? amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : null)
 
-/** Crew credits grouped by job in the order the page lists them: "Director" → ["Lana Wachowski"]. */
-export function crewByJob(crew: DiscoverCrew[]) {
-  const jobs = new Map<string, string[]>()
-  for (const c of crew) jobs.set(c.job, [...(jobs.get(c.job) ?? []), c.name])
-  return [...jobs].map(([job, names]) => ({ job, names }))
-}
+/** The crew a title page shows under the overview; the rest is on the full crew page. */
+export const featuredCrew = (crew: DiscoverCrew[]) => crew.slice(0, 6)
+
+/** The cast in the title page's row; the rest is on the full cast page. */
+export const featuredCast = (cast: DiscoverCast[]) => cast.slice(0, 20)
 
 export async function fetchDiscoverSearch(path: string): Promise<DiscoverSearch> {
   const { data } = await requestJson<{ data: unknown }>(path)

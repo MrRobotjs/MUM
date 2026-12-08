@@ -4,10 +4,15 @@ import (
 	"container/list"
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
 )
+
+const imageSlotWait = 3 * time.Second
+
+var errImageProxyBusy = errors.New("image proxy busy")
 
 // Keys contain only validated source identifiers, never provider credentials.
 type imageCacheKey struct {
@@ -20,10 +25,17 @@ type cachedImage struct {
 	body    []byte
 	expires time.Time
 }
+type imageFetchCall struct {
+	done chan struct{}
+	kind string
+	body []byte
+	err  error
+}
 type imageCache struct {
 	mu          sync.Mutex
 	entries     map[imageCacheKey]*list.Element
 	order       list.List
+	inflight    map[imageCacheKey]*imageFetchCall
 	versions    map[int64]uint64
 	global      uint64
 	size, limit int
@@ -56,9 +68,7 @@ func (c *imageCache) get(key imageCacheKey, now time.Time) (string, []byte, bool
 	c.order.MoveToFront(e)
 	return entry.kind, entry.body, true
 }
-func (c *imageCache) put(key imageCacheKey, kind string, body []byte, now time.Time, version uint64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+func (c *imageCache) putLocked(key imageCacheKey, kind string, body []byte, now time.Time, version uint64) {
 	if c.limit <= 0 || c.ttl <= 0 || len(body) == 0 || len(body) > c.limit || c.versions[key.server]+c.global != version {
 		return
 	}
@@ -74,6 +84,69 @@ func (c *imageCache) put(key imageCacheKey, kind string, body []byte, now time.T
 	entry := &cachedImage{key: key, kind: kind, body: append([]byte(nil), body...), expires: now.Add(c.ttl)}
 	c.entries[key] = c.order.PushFront(entry)
 	c.size += len(body)
+}
+func (c *imageCache) put(key imageCacheKey, kind string, body []byte, now time.Time, version uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.putLocked(key, kind, body, now, version)
+}
+
+// coalesce shares one upstream image fetch across concurrent requests for the
+// same cache key so duplicate requests do not consume extra proxy slots.
+func (c *imageCache) coalesce(ctx context.Context, key imageCacheKey, now time.Time, load func(context.Context) (string, []byte, error)) (string, []byte, error) {
+	c.mu.Lock()
+	if e := c.entries[key]; e != nil {
+		entry := e.Value.(*cachedImage)
+		if now.Before(entry.expires) {
+			c.order.MoveToFront(e)
+			kind, body := entry.kind, entry.body
+			c.mu.Unlock()
+			return kind, body, nil
+		}
+		c.remove(e)
+	}
+	call := c.inflight[key]
+	if call == nil {
+		if c.inflight == nil {
+			c.inflight = make(map[imageCacheKey]*imageFetchCall)
+		}
+		version := c.versions[key.server] + c.global
+		call = &imageFetchCall{done: make(chan struct{})}
+		c.inflight[key] = call
+		go func() {
+			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second+imageSlotWait)
+			defer cancel()
+			kind, body, err := load(fetchCtx)
+			c.mu.Lock()
+			if err == nil {
+				c.putLocked(key, kind, body, time.Now(), version)
+			}
+			delete(c.inflight, key)
+			c.mu.Unlock()
+			call.kind, call.body, call.err = kind, body, err
+			close(call.done)
+		}()
+	}
+	c.mu.Unlock()
+	select {
+	case <-call.done:
+		return call.kind, call.body, call.err
+	case <-ctx.Done():
+		return "", nil, ctx.Err()
+	}
+}
+
+func (a *App) acquireImageSlot(ctx context.Context, wait time.Duration) (func(), error) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case a.imageSlots <- struct{}{}:
+		return func() { <-a.imageSlots }, nil
+	case <-timer.C:
+		return nil, errImageProxyBusy
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 func (c *imageCache) clear(server int64) {
 	c.mu.Lock()

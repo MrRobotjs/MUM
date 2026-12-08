@@ -199,4 +199,21 @@ func TestPlexCatalogueAdapterImages(t *testing.T) {
 			t.Fatal("cancelled request succeeded")
 		}
 	})
+	t.Run("oversized raw poster falls back to Plex transcode resizer", func(t *testing.T) {
+		p := plexCatalogueFixture(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/jpeg")
+			if strings.HasSuffix(r.URL.Path, "/photo/:/transcode") {
+				if r.URL.Query().Get("url") != "/library/metadata/1/thumb/123" {
+					t.Fatalf("unexpected transcode url param: %q", r.URL.Query().Get("url"))
+				}
+				_, _ = fmt.Fprint(w, "resized-poster")
+				return
+			}
+			_, _ = fmt.Fprint(w, strings.Repeat("x", catalogueImageMax+1))
+		})
+		mime, body, err := p.catalogueImage(t.Context(), "1", "/library/metadata/1/thumb/123")
+		if err != nil || mime != "image/jpeg" || string(body) != "resized-poster" {
+			t.Fatalf("expected resized fallback, got mime=%q len=%d err=%v", mime, len(body), err)
+		}
+	})
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowDown, faCheck, faClock, faFilm, faMinus, faUser } from '@fortawesome/free-solid-svg-icons'
@@ -50,25 +50,75 @@ export const StatusPill = ({ status, label }: { status: TitleStatus; label: stri
   )
 }
 
+const POSTER_RETRY_DELAYS = [600, 1500, 3000]
+
+/**
+ * Loads a Discover image with a loading shimmer and bounded retries so a
+ * transient proxy burst does not leave a poster stuck on its fallback icon.
+ */
+const DiscoverImage = ({ src, className, fallback }: { src: string; className?: string; fallback: React.ReactNode }) => {
+  const [attempt, setAttempt] = useState(0)
+  const [loaded, setLoaded] = useState(false)
+  const [retrying, setRetrying] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    if (!retrying) return
+    const delay = POSTER_RETRY_DELAYS[attempt]
+    if (delay === undefined) return
+    const timer = window.setTimeout(() => {
+      setAttempt((n) => n + 1)
+      setRetrying(false)
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [retrying, attempt])
+
+  if (failed) return <>{fallback}</>
+
+  return (
+    <>
+      {!loaded ? <div className="absolute inset-0 animate-pulse bg-muted/60" /> : null}
+      {!retrying ? (
+        <img
+          key={attempt}
+          src={src}
+          alt=""
+          className={cn(className, 'transition-opacity duration-200', loaded ? 'opacity-100' : 'opacity-0')}
+          loading="lazy"
+          onLoad={() => setLoaded(true)}
+          onError={() => {
+            setLoaded(false)
+            if (attempt < POSTER_RETRY_DELAYS.length) {
+              setRetrying(true)
+            } else {
+              setFailed(true)
+            }
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
+
 /**
  * A movie or show poster that opens its page. Hovering shows the year, title
  * and overview over the picture; the corners show its type and status.
  */
 export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; className?: string }) => {
-  const [failed, setFailed] = useState(false)
   const status = posterStatus(title)
   const statusLabel = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : requestBadge(title) ?? ''
+  const fallback = (
+    <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
+      <FontAwesomeIcon icon={faFilm} className="h-10 w-10" />
+    </div>
+  )
   return (
     <Link {...appLinks.discoverTitle(title)} aria-label={title.year ? `${title.title} (${title.year})` : title.title}
       className={cn('group block cursor-pointer rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}>
       <div className="relative aspect-2/3 overflow-hidden rounded-lg bg-accent shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30">
-        {title.poster_url && !failed ? (
-          <img src={title.poster_url} alt="" className="h-full w-full object-cover" loading="lazy" onError={() => setFailed(true)} />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-            <FontAwesomeIcon icon={faFilm} className="h-10 w-10" />
-          </div>
-        )}
+        {title.poster_url ? (
+          <DiscoverImage key={title.poster_url} src={title.poster_url} className="h-full w-full object-cover" fallback={fallback} />
+        ) : fallback}
         <div className="absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/95 via-black/75 to-black/40 p-2.5 text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
           {title.year ? <span className="text-xs font-medium text-white/80">{title.year}</span> : null}
           <span className="line-clamp-3 text-sm font-bold leading-tight">{title.title}</span>
@@ -87,13 +137,12 @@ export const DiscoverRowItem = ({ title }: { title: DiscoverTitle }) => <Discove
 /** A cast or crew member as a card: round photo, name and their part or job.
  * Hovering lifts the card like a poster. */
 export const PersonCard = ({ personId, name, role, photo, className }: { personId: number; name: string; role: string; photo: string | null; className?: string }) => {
-  const [failed, setFailed] = useState(false)
+  const fallback = <FontAwesomeIcon icon={faUser} className="text-5xl text-muted-foreground/50" />
   const card = (
     <>
       <div className="flex aspect-2/3 flex-col items-center overflow-hidden rounded-xl border bg-linear-to-b from-surface to-accent/60 px-3 pt-4 text-center shadow-sm transition-all duration-300 group-hover:scale-105 group-hover:border-foreground/30 group-hover:bg-accent group-hover:shadow-xl">
-        <div className="flex aspect-square w-3/4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted/40 ring-1 ring-border">
-          {photo && !failed ? <img src={photo} alt="" loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(true)} />
-            : <FontAwesomeIcon icon={faUser} className="text-5xl text-muted-foreground/50" />}
+        <div className="relative flex aspect-square w-3/4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted/40 ring-1 ring-border">
+          {photo ? <DiscoverImage key={photo} src={photo} className="h-full w-full object-cover" fallback={fallback} /> : fallback}
         </div>
         <div className="mt-3 w-full truncate text-sm font-bold md:text-base">{name}</div>
         {role ? <div className="line-clamp-2 w-full text-xs text-muted-foreground md:text-sm">{role}</div> : null}

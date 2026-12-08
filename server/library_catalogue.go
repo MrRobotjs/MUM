@@ -981,14 +981,16 @@ func (a *App) serveSignedImage(w http.ResponseWriter, r *http.Request, param, pu
 			fail(w, 404, "IMAGE_UNAVAILABLE", "The poster is not cached")
 			return
 		}
-		select {
-		case a.imageSlots <- struct{}{}:
-			defer func() { <-a.imageSlots }()
-		default:
+		release, slotErr := a.acquireImageSlot(r.Context(), imageSlotWait)
+		if slotErr != nil {
+			if r.Context().Err() != nil {
+				return
+			}
 			w.Header().Set("Retry-After", "1")
 			fail(w, 503, "IMAGE_PROXY_BUSY", "Too many image requests are in progress")
 			return
 		}
+		defer release()
 		// An image not kept on a media server (a Discord avatar) has no provider.
 		var client *serverConnection
 		if source.Provider != "" {

@@ -488,6 +488,25 @@ func (s *Server) CollectionImage(ctx context.Context, collection, poster string)
 // Plex may redirect metadata artwork to its public image service. Never send
 // the Plex token, browser cookies or other credentials to that service.
 func (s *Server) cataloguePoster(ctx context.Context, path string) (string, []byte, error) {
+	kind, body, err := s.fetchPosterPath(ctx, path)
+	if errors.Is(err, provider.ErrUnreadableBody) {
+		// Fall back to Plex's photo resizer when the raw poster exceeds
+		// CatalogueImageMax so high-resolution artwork still loads within bounds.
+		resized := "/photo/:/transcode?" + url.Values{
+			"width":   {"600"},
+			"height":  {"900"},
+			"minSize": {"1"},
+			"upscale": {"1"},
+			"url":     {path},
+		}.Encode()
+		if resizedKind, resizedBody, resizedErr := s.fetchPosterPath(ctx, resized); resizedErr == nil {
+			return resizedKind, resizedBody, nil
+		}
+	}
+	return kind, body, err
+}
+
+func (s *Server) fetchPosterPath(ctx context.Context, path string) (string, []byte, error) {
 	origin, err := url.Parse(s.url)
 	if err != nil {
 		return "", nil, errors.New("invalid Plex poster origin")

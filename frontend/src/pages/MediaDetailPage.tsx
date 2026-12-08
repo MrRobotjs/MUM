@@ -133,6 +133,14 @@ interface Episode {
 const MEDIA_ROUTE = appPaths.media;
 const EPISODE_ROUTE = appPaths.episode;
 
+function MediaPoster({ src, alt, className, loading, fallback }: {
+  src?: string; alt: string; className?: string; loading?: 'lazy' | 'eager'; fallback: React.ReactNode;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return <>{fallback}</>;
+  return <img src={src} alt={alt} className={className} loading={loading} onError={() => setFailed(true)} />;
+}
+
 export const MediaDetailPage = () => {
   const { libraryId, mediaId } = useParams({ from: MEDIA_ROUTE });
   const { user, isAdministrator } = useAuth();
@@ -572,19 +580,15 @@ const MediaDetailPageView = () => {
           <div className="flex flex-col lg:flex-row items-center gap-8">
             {/* Media Poster */}
             <div className="shrink-0">
-              {mediaItem.thumb ? (
-                <div className="w-48 h-72 rounded-lg overflow-hidden shadow-lg bg-accent">
-                  <img
-                    src={mediaItem.thumb || ''}
-                    alt={mediaItem.title}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ) : (
-                <div className="w-48 h-72 rounded-lg bg-accent flex items-center justify-center text-6xl text-muted-foreground">
-                  <FontAwesomeIcon icon={faFilm} className="h-24 w-24" />
-                </div>
-              )}
+              <div className="w-48 h-72 rounded-lg overflow-hidden shadow-lg bg-accent flex items-center justify-center text-6xl text-muted-foreground">
+                <MediaPoster
+                  key={mediaItem.thumb || ''}
+                  src={mediaItem.thumb}
+                  alt={mediaItem.title}
+                  className="w-full h-full object-cover"
+                  fallback={<FontAwesomeIcon icon={faFilm} className="h-24 w-24" />}
+                />
+              </div>
             </div>
 
             {/* Media Info */}
@@ -930,18 +934,18 @@ const MediaDetailPageView = () => {
                       <Link key={episode.id} {...appLinks.episode(serverId, libraryId, mediaId, episode.id)} className="group cursor-pointer block">
                         {/* Episode Poster Container */}
                         <div className="relative aspect-2/3 bg-accent rounded-lg overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 group-hover:scale-105">
-                          {episode.thumb ? (
-                            <img
-                              src={episode.thumb || ''}
-                              alt={episode.title}
-                              className="w-full h-full object-cover"
-                              loading="lazy"
-                            />
-                          ) : (
-                            <div className="absolute inset-0 bg-accent flex items-center justify-center text-muted-foreground">
-                              <FontAwesomeIcon icon={faTv} className="h-12 w-12" />
-                            </div>
-                          )}
+                          <MediaPoster
+                            key={episode.thumb || ''}
+                            src={episode.thumb}
+                            alt={episode.title}
+                            className="w-full h-full object-cover"
+                            loading="lazy"
+                            fallback={(
+                              <div className="absolute inset-0 bg-accent flex items-center justify-center text-muted-foreground">
+                                <FontAwesomeIcon icon={faTv} className="h-12 w-12" />
+                              </div>
+                            )}
+                          />
 
                           {/* Hover Overlay */}
                           <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">

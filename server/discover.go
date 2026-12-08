@@ -1090,24 +1090,30 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := imageCacheKey{server: -1, purpose: "discover", external: ref}
-	version := a.imageCache.generation(-1)
 	kind, body, hit := a.imageCache.get(key, now)
 	if !hit {
-		select {
-		case a.imageSlots <- struct{}{}:
-			defer func() { <-a.imageSlots }()
-		default:
-			w.Header().Set("Retry-After", "1")
-			fail(w, 503, "IMAGE_PROXY_BUSY", "Too many image requests are in progress")
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-		if kind, body, err = a.fetchDiscoverImage(ctx, ref); err != nil {
+		kind, body, err = a.imageCache.coalesce(r.Context(), key, now, func(fetchCtx context.Context) (string, []byte, error) {
+			release, slotErr := a.acquireImageSlot(fetchCtx, imageSlotWait)
+			if slotErr != nil {
+				return "", nil, slotErr
+			}
+			defer release()
+			upstreamCtx, cancel := context.WithTimeout(fetchCtx, 10*time.Second)
+			defer cancel()
+			return a.fetchDiscoverImage(upstreamCtx, ref)
+		})
+		if err != nil {
+			if r.Context().Err() != nil {
+				return
+			}
+			if errors.Is(err, errImageProxyBusy) {
+				w.Header().Set("Retry-After", "1")
+				fail(w, 503, "IMAGE_PROXY_BUSY", "Too many image requests are in progress")
+				return
+			}
 			fail(w, 502, "IMAGE_UNAVAILABLE", "The picture couldn't be loaded")
 			return
 		}
-		a.imageCache.put(key, kind, body, time.Now(), version)
 	}
 	// Pictures are public artwork; the link itself expires.
 	w.Header().Set("Cache-Control", "private, max-age=1800")

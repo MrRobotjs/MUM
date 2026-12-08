@@ -112,7 +112,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.episodeRuns = map[int64]bool{}
 	a.episodeOutcomes = map[int64]map[string]any{}
 	a.catalogueCtx, a.catalogueCancel = context.WithCancel(context.Background())
-	a.imageSlots = make(chan struct{}, 8)
+	a.imageSlots = make(chan struct{}, 16)
 	a.imageCache.limit = 64 << 20
 	a.imageCache.ttl = 30 * time.Minute
 	if a.diskImages, err = openDiskImageCache(store.dataDir); err != nil {

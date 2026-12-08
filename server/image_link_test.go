@@ -1,6 +1,11 @@
 package main
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -22,6 +27,69 @@ func TestImageLinksStayStableBetweenUpdates(t *testing.T) {
 		left := time.Unix(imageLinkExpiry(now), 0).Sub(now)
 		if left < catalogueImageTTL || left > catalogueImageTTL+imageLinkStep {
 			t.Fatalf("link valid for %s at offset %s", left, offset)
+		}
+	}
+}
+
+func TestDiscoverImageCoalescesAndQueuesBursts(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	p, err := s.Authenticate(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := s.issueSession(t.Context(), p.UUID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessionID string
+	if err := s.reader.QueryRowContext(t.Context(), "SELECT session_id FROM session_access_tokens WHERE token_hash=?", tokenHash(sess.Access)).Scan(&sessionID); err != nil {
+		t.Fatal(err)
+	}
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		time.Sleep(30 * time.Millisecond)
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("jpeg-" + r.URL.Path))
+	}))
+	defer upstream.Close()
+	a.tmdb.images["tmdb"] = upstream.URL
+	a.imageSlots = make(chan struct{}, 2)
+
+	// Duplicate concurrent requests for the same poster share one upstream fetch.
+	const duplicates = 6
+	var wg sync.WaitGroup
+	codes := make([]int, duplicates)
+	link := *a.discoverImageURL(sessionID, "tmdb/w342/same.jpg", time.Now())
+	for i := range duplicates {
+		wg.Go(func() {
+			codes[i] = apiRequest(a, "GET", link, "", nil, nil).Code
+		})
+	}
+	wg.Wait()
+	for i, code := range codes {
+		if code != http.StatusOK {
+			t.Fatalf("duplicate request %d returned %d", i, code)
+		}
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("expected 1 coalesced upstream fetch, got %d", got)
+	}
+
+	// Bursts larger than imageSlots wait for a slot instead of immediately returning 503.
+	const burst = 6
+	burstCodes := make([]int, burst)
+	for i := range burst {
+		url := *a.discoverImageURL(sessionID, fmt.Sprintf("tmdb/w342/poster-%d.jpg", i), time.Now())
+		wg.Go(func() {
+			burstCodes[i] = apiRequest(a, "GET", url, "", nil, nil).Code
+		})
+	}
+	wg.Wait()
+	for i, code := range burstCodes {
+		if code != http.StatusOK {
+			t.Fatalf("burst request %d returned %d", i, code)
 		}
 	}
 }

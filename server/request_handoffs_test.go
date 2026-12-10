@@ -26,6 +26,7 @@ type arrLibraryFixture struct {
 	addReply string
 	nextID   int64
 	tags     []map[string]any
+	queue    []map[string]any // the download queue
 }
 
 func newArrLibraryFixture(t *testing.T, app string) *arrLibraryFixture {
@@ -127,6 +128,12 @@ func newArrLibraryFixture(t *testing.T, app string) *arrLibraryFixture {
 		case path == "/api/v3/command" && r.Method == "POST":
 			w.WriteHeader(201)
 			w.Write([]byte(`{"id":1}`))
+		case path == "/api/v3/queue" && r.Method == "GET":
+			records := f.queue
+			if records == nil {
+				records = []map[string]any{}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"page": 1, "pageSize": 200, "totalRecords": len(records), "records": records})
 		case path == "/api/v3/wanted/missing" || path == "/api/v3/wanted/cutoff":
 			w.Write([]byte(`{"page":1,"pageSize":50,"totalRecords":0,"records":[]}`))
 		default:

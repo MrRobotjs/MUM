@@ -336,7 +336,9 @@ func (c *arrClient) queueSize(ctx context.Context) (int, error) {
 }
 
 // arrQueueRecord is one download in the queue. Sizes are bytes; added is when
-// the release was grabbed.
+// the release was grabbed. Radarr fills MovieID; Sonarr SeriesID and
+// SeasonNumber, one record per episode, so a season pack is listed once per
+// episode with the same DownloadID.
 type arrQueueRecord struct {
 	ID                    int64   `json:"id"`
 	Title                 string  `json:"title"`
@@ -349,6 +351,10 @@ type arrQueueRecord struct {
 	DownloadID            string  `json:"downloadId"`
 	Protocol              string  `json:"protocol"`
 	Added                 *string `json:"added"`
+	MovieID               int64   `json:"movieId"`
+	SeriesID              int64   `json:"seriesId"`
+	SeasonNumber          *int    `json:"seasonNumber"`
+	EstimatedCompletion   *string `json:"estimatedCompletionTime"`
 }
 
 const (

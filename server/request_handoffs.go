@@ -572,7 +572,8 @@ func (a *App) recoverHandoffs(ctx context.Context) error {
 }
 
 // runHandoffLoop is the scheduler's requests worker: hand-off attempts one at
-// a time, and the check that completes requests whose titles have arrived.
+// a time, download progress, and the check that completes requests whose
+// titles have arrived.
 func (a *App) runHandoffLoop(ctx context.Context) {
 	for ctx.Err() == nil {
 		if err := a.recoverHandoffs(ctx); err == nil {
@@ -587,8 +588,16 @@ func (a *App) runHandoffLoop(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	var lastCheck time.Time
-	checkDue := time.Now()
+	checkDue, downloadsDue := time.Now(), time.Now()
 	for {
+		if now := time.Now(); !now.Before(downloadsDue) {
+			downloadsDue = now.Add(requestDownloadsEvery)
+			if err := a.runRequestDownloads(ctx); err != nil {
+				a.scheduler.mu.Lock()
+				a.scheduler.checkpointErr = err
+				a.scheduler.mu.Unlock()
+			}
+		}
 		if now := time.Now(); !now.Before(checkDue) {
 			lastCheck, checkDue = now, now.Add(requestCheckEvery)
 			if err := a.runRequestCheck(ctx); err != nil {

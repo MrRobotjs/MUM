@@ -150,6 +150,9 @@ type mediaRequestView struct {
 	Revision  int64  `json:"revision"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+	// Download is what Radarr or Sonarr is downloading for a sent request,
+	// when it said so in the last few minutes.
+	Download *requestDownloadView `json:"download"`
 }
 
 // readRequests returns up to limit requests matching where, newest first.
@@ -160,8 +163,10 @@ func (a *App) readRequests(ctx context.Context, q interface {
 	 EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),
 	 (SELECT count(*) FROM media_request_followers f WHERE f.request_id=r.id),
 	 coalesce((SELECT group_concat(season_number) FROM (SELECT season_number FROM media_request_seasons s WHERE s.request_id=r.id ORDER BY season_number)),''),
-	 r.revision,r.created_at,r.updated_at,r.is_4k
-	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id WHERE `+where+` ORDER BY r.id DESC LIMIT ?`, append(append([]any{viewer, viewer}, args...), limit)...)
+	 r.revision,r.created_at,r.updated_at,r.is_4k,d.size,d.size_left,d.downloads,d.state,d.eta
+	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id
+	 LEFT JOIN request_downloads d ON d.request_id=r.id AND r.status='processing' AND d.seen_at>?
+	 WHERE `+where+` ORDER BY r.id DESC LIMIT ?`, append(append([]any{viewer, viewer, utcTimestamp(time.Now().Add(-requestDownloadsFresh))}, args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -173,9 +178,13 @@ func (a *App) readRequests(ctx context.Context, q interface {
 		var year sql.NullInt64
 		var poster, seasons string
 		var reason sql.NullString
-		if err := rows.Scan(&v.ID, &v.MediaType, &v.TMDBID, &v.Title, &year, &poster, &v.Status, &reason, &v.Mine, &v.Following, &v.Followers, &seasons, &v.Revision, &v.CreatedAt, &v.UpdatedAt, &v.Is4K); err != nil {
+		var size, sizeLeft, downloads sql.NullInt64
+		var state, eta sql.NullString
+		if err := rows.Scan(&v.ID, &v.MediaType, &v.TMDBID, &v.Title, &year, &poster, &v.Status, &reason, &v.Mine, &v.Following, &v.Followers, &seasons, &v.Revision, &v.CreatedAt, &v.UpdatedAt, &v.Is4K,
+			&size, &sizeLeft, &downloads, &state, &eta); err != nil {
 			return nil, err
 		}
+		v.Download = downloadView(size, sizeLeft, downloads, state, eta)
 		if year.Valid {
 			y := int(year.Int64)
 			v.Year = &y

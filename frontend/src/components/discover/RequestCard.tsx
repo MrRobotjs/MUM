@@ -3,10 +3,11 @@ import { Link } from '@tanstack/react-router'
 import { AvatarName } from '../users/AccountAvatar'
 import { Poster } from '../library/LibraryOverview'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
-import type { MediaRequest, RequestStatus } from '../../lib/requests'
+import { describeDownload, type MediaRequest, type RequestDownload, type RequestStatus } from '../../lib/requests'
 import type { RequestArr, RequestPerson, RequestSearching } from '../../lib/requestReview'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
+import { Progress } from '@/components/ui/progress'
 
 /** The short status a request card shows, coloured like the posters' status marks. */
 const STATUS_PILLS: Record<RequestStatus, { label: string; className: string }> = {
@@ -25,6 +26,16 @@ export const RequestStatusPill = ({ status }: { status: RequestStatus }) => (
 )
 
 const Label = ({ children }: { children: ReactNode }) => <span className="font-semibold text-muted-foreground">{children}</span>
+
+/** How far along a sent request's download is, with a bar while it downloads. */
+const DownloadProgress = ({ download }: { download: RequestDownload }) => (
+  <div className="space-y-1.5">
+    <div className={download.state === 'stalled' || download.state === 'import_failed' ? 'text-status-warning' : undefined}>{describeDownload(download)}</div>
+    {download.state === 'downloading' || download.state === 'stalled'
+      ? <Progress value={download.percent} aria-label={`${download.percent}% downloaded`} />
+      : null}
+  </div>
+)
 
 /**
  * One request as a card: poster, year, title and the seasons asked for; its
@@ -87,6 +98,7 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
         {request.followers ? <div className="text-muted-foreground">{request.followers === 1 ? '1 more person wants it' : `${request.followers} more people want it`}</div> : null}
         {request.decline_reason ? <div className="text-muted-foreground">“{request.decline_reason}”</div> : null}
         {failure ? <div className="text-destructive">{failure}</div> : null}
+        {request.download ? <DownloadProgress download={request.download} /> : null}
         {searching ? (
           <>
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -96,7 +108,7 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
                 ? <span className="text-muted-foreground">· searched {searching.searches === 1 ? 'once' : `${searching.searches} times`}, last {formatRelative(searching.last_searched_at)}</span>
                 : null}
             </div>
-            {arr ? (
+            {arr && !request.download ? (
               <div className={arr.ready ? undefined : 'text-muted-foreground'}>
                 {arr.ready ? <>Downloaded in {arrName}</> : <>Waiting for download in {arrName}</>}
               </div>

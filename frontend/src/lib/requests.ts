@@ -31,6 +31,19 @@ export type MediaRequest = {
   revision: number
   created_at: string
   updated_at: string
+  /** What Radarr or Sonarr is downloading for a sent request, when it said so lately. */
+  download: RequestDownload | null
+}
+
+export type DownloadState = 'downloading' | 'queued' | 'stalled' | 'importing' | 'import_failed'
+
+export type RequestDownload = {
+  percent: number
+  state: DownloadState
+  /** When the downloads should finish, as the download client estimates. */
+  eta: string | null
+  /** Separate downloads; a season pack is one. */
+  downloads: number
 }
 
 export type RequestPage = { requests: MediaRequest[]; next_before: number | null }
@@ -39,6 +52,36 @@ const STATUSES = Object.keys(REQUEST_STATUS_LABELS)
 const id = (v: unknown, max = Number.MAX_SAFE_INTEGER): v is number => Number.isSafeInteger(v) && (v as number) > 0 && (v as number) <= max
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const seasonList = (v: unknown): v is number[] => Array.isArray(v) && v.length <= 100 && v.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 1000)
+const DOWNLOAD_STATES = ['downloading', 'queued', 'stalled', 'importing', 'import_failed']
+
+function parseDownload(value: unknown): RequestDownload | null {
+  if (value === null) return null
+  const d = value as RequestDownload
+  if (!d || !Number.isSafeInteger(d.percent) || d.percent < 0 || d.percent > 100 || !DOWNLOAD_STATES.includes(d.state) ||
+    (d.eta !== null && !(text(d.eta, 64) && Number.isFinite(Date.parse(d.eta)))) || !id(d.downloads, 1000))
+    throw Error('Invalid download')
+  return { percent: d.percent, state: d.state, eta: d.eta, downloads: d.downloads }
+}
+
+function timeLeft(eta: string, now: number) {
+  const minutes = Math.round((Date.parse(eta) - now) / 60000)
+  if (minutes <= 0) return 'almost done'
+  if (minutes < 60) return `about ${minutes} min left`
+  if (minutes < 48 * 60) return `about ${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''} left`
+  return `about ${Math.round(minutes / 1440)} days left`
+}
+
+/** One line saying how far along a request's download is. */
+export function describeDownload(d: RequestDownload, now = Date.now()) {
+  switch (d.state) {
+    case 'queued': return 'Queued in the download client'
+    case 'stalled': return `Stalled at ${d.percent}%`
+    case 'importing': return 'Downloaded, importing'
+    case 'import_failed': return 'Downloaded, but the import failed'
+  }
+  const what = `Downloading ${d.downloads > 1 ? `${d.downloads} files, ` : ''}${d.percent}%`
+  return d.eta ? `${what} · ${timeLeft(d.eta, now)}` : what
+}
 
 export function parseMediaRequest(value: unknown): MediaRequest {
   const v = value as MediaRequest
@@ -47,10 +90,11 @@ export function parseMediaRequest(value: unknown): MediaRequest {
     (v.poster_url !== null && !(text(v.poster_url, 1024) && v.poster_url.startsWith('/api/discover/images?'))) ||
     !seasonList(v.seasons) || typeof v.is_4k !== 'boolean' || !STATUSES.includes(v.status) || (v.decline_reason !== null && !text(v.decline_reason, 500)) ||
     typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' || !Number.isSafeInteger(v.followers) || v.followers < 0 || !id(v.revision) ||
-    !text(v.created_at, 64) || !text(v.updated_at, 64))
+    !text(v.created_at, 64) || !text(v.updated_at, 64) || v.download === undefined)
     throw Error('Invalid request')
   return { id: v.id, media_type: v.media_type, tmdb_id: v.tmdb_id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], is_4k: v.is_4k, status: v.status,
-    decline_reason: v.decline_reason, mine: v.mine, following: v.following, followers: v.followers, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
+    decline_reason: v.decline_reason, mine: v.mine, following: v.following, followers: v.followers, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at,
+    download: parseDownload(v.download) }
 }
 
 export function parseRequestPage(value: unknown): RequestPage {

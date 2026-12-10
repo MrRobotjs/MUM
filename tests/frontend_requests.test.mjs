@@ -5,7 +5,8 @@ import {loadFrontend} from './frontendLoader.mjs';
 const load = () => loadFrontend("export * from './src/lib/requests';");
 const poster = '/api/discover/images?p=tmdb%2Fw342%2Fa.jpg&s=sig&e=1&g=x';
 const request = (extra = {}) => ({id: 7, media_type: 'tv', tmdb_id: 1399, title: 'Thrones', year: 2011, poster_url: poster, seasons: [1, 2], is_4k: false, status: 'pending',
-  decline_reason: null, mine: true, following: false, followers: 2, revision: 1, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z', ...extra});
+  decline_reason: null, mine: true, following: false, followers: 2, revision: 1, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z', download: null, ...extra});
+const download = (extra = {}) => ({percent: 45, state: 'downloading', eta: '2026-12-10T13:12:00Z', downloads: 1, ...extra});
 
 test('Request adapters', async t => {
   const a = await load();
@@ -13,10 +14,26 @@ test('Request adapters', async t => {
   await t.test('requests are strict and carry no requester names', () => {
     assert.deepEqual(a.parseMediaRequest({...request(), requested_by: 'uuid', follower_names: ['x']}), request());
     for (const bad of [request({status: 'lost'}), request({poster_url: 'https://evil.example/a.jpg'}), request({seasons: [1001]}), request({mine: 'yes'}),
-      request({followers: -1}), request({decline_reason: 'x'.repeat(501)}), request({id: 0}), request({media_type: 'book'}), request({is_4k: undefined})])
+      request({followers: -1}), request({decline_reason: 'x'.repeat(501)}), request({id: 0}), request({media_type: 'book'}), request({is_4k: undefined}),
+      request({download: undefined}), request({download: download({percent: 101})}), request({download: download({state: 'seeding'})}), request({download: download({eta: 'soon'})}),
+      request({download: download({downloads: 0})})])
       assert.throws(() => a.parseMediaRequest(bad));
     assert.deepEqual(a.parseRequestPage({requests: [request()], next_before: 7}), {requests: [request()], next_before: 7});
     assert.throws(() => a.parseRequestPage({requests: Array(26).fill(request()), next_before: null}));
+  });
+
+  await t.test('downloads say how far along they are', () => {
+    const sent = request({status: 'processing', download: {...download(), release: 'x'}});
+    assert.deepEqual(a.parseMediaRequest(sent).download, download());
+    const now = Date.parse('2026-12-10T13:00:00Z');
+    assert.equal(a.describeDownload(download(), now), 'Downloading 45% · about 12 min left');
+    assert.equal(a.describeDownload(download({eta: '2026-12-10T15:30:00Z', downloads: 3}), now), 'Downloading 3 files, 45% · about 2 h 30 min left');
+    assert.equal(a.describeDownload(download({eta: '2026-12-13T13:00:00Z'}), now), 'Downloading 45% · about 3 days left');
+    assert.equal(a.describeDownload(download({eta: '2026-12-10T12:59:00Z'}), now), 'Downloading 45% · almost done');
+    assert.equal(a.describeDownload(download({eta: null, state: 'queued', percent: 0}), now), 'Queued in the download client');
+    assert.equal(a.describeDownload(download({state: 'stalled'}), now), 'Stalled at 45%');
+    assert.equal(a.describeDownload(download({state: 'importing', percent: 100}), now), 'Downloaded, importing');
+    assert.equal(a.describeDownload(download({state: 'import_failed', percent: 100}), now), 'Downloaded, but the import failed');
   });
 
   await t.test('pages of your own requests', () => {

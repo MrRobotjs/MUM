@@ -25,6 +25,11 @@ export const render=(props)=>renderToString(React.createElement(DiscoverPagedGri
     assert.doesNotMatch(html, />Load more</);
   });
 
+  await t.test('a title TMDB has no poster for says so', () => {
+    const html = m.render({titles: [{...titles[0], poster_url: null}], hasMore: false});
+    assert.match(html, />No poster</);
+  });
+
   await t.test('without an error the next page is offered', () => {
     const html = m.render({titles});
     assert.match(html, />Load more</);

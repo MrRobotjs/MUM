@@ -107,9 +107,11 @@ const DiscoverImage = ({ src, className, fallback }: { src: string; className?: 
 export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; className?: string }) => {
   const status = posterStatus(title)
   const statusLabel = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : requestBadge(title) ?? ''
+  // TMDB has no poster for some little-known titles; one that fails to load says so instead.
   const fallback = (
-    <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
       <FontAwesomeIcon icon={faFilm} className="h-10 w-10" />
+      <span className="text-xs">{title.poster_url ? 'Poster unavailable' : 'No poster'}</span>
     </div>
   )
   return (

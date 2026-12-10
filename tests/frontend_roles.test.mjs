@@ -20,6 +20,9 @@ test('Settings has one Roles page and no separate user or admin role pages', () 
   const nav = source('components/layout/NavSettings.tsx');
   assert.equal(nav.split("url: '/admin/settings/roles'").length, 2);
   assert.doesNotMatch(nav, /user-roles|admin-roles/);
+  const users = nav.slice(nav.indexOf("title: 'Users'"), nav.indexOf("title: 'Media Servers'"));
+  assert.match(users, /title: 'Roles',\s*url: '\/admin\/settings\/roles'/, 'Roles is in the Users section');
+  assert.doesNotMatch(users, /permission: 'view_users',\s*items/, 'the section shows whenever one of its pages may be opened');
   const router = source('router/AppRouter.tsx');
   assert.match(router, /path: 'settings\/roles', component: RolesPage/);
   assert.doesNotMatch(router, /user-roles|admin-roles/);

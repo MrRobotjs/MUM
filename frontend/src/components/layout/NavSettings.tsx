@@ -103,7 +103,6 @@ export function NavSettings() {
     {
       title: 'Users',
       icon: faUsers,
-      permission: 'view_users',
       items: [
         {
           title: 'General',
@@ -117,13 +116,13 @@ export function NavSettings() {
           icon: faTags,
           permission: 'manage_roles',
         },
+        {
+          title: 'Roles',
+          url: '/admin/settings/roles',
+          icon: faUserCircle,
+          permission: 'manage_roles',
+        },
       ],
-    },
-    {
-      title: 'Roles',
-      url: '/admin/settings/roles',
-      icon: faUserCircle,
-      permission: 'manage_roles',
     },
     {
       title: 'Media Servers',

@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFile} from 'node:fs/promises';
+import {loadFrontend} from './frontendLoader.mjs';
+
+const load = () => loadFrontend("export * from './src/lib/discoverSettings';export {setAccessToken} from './src/store/authStore';");
+const source = path => readFile(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
+const saved = {enabled: true, movies: true, tv: false, revision: 4, radarr_ready: true, sonarr_ready: false, tmdb: true};
+
+test('Discover settings', async t => {
+  const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
+  t.after(() => { globalThis.fetch = oldFetch; globalThis.window = oldWindow; });
+  globalThis.window = {location: {origin: 'http://mum.test'}};
+  const a = await load();
+  a.setAccessToken('session');
+
+  await t.test('reads the switches and what each request type needs', async () => {
+    globalThis.fetch = async () => Response.json({data: saved});
+    assert.deepEqual(await a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH), {enabled: true, movies: true, tv: false, revision: 4, radarrReady: true, sonarrReady: false, tmdb: true});
+    for (const data of [{...saved, enabled: 'yes'}, {...saved, revision: 0}, {...saved, radarr_ready: 1}, null]) {
+      globalThis.fetch = async () => Response.json({data});
+      await assert.rejects(a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH));
+    }
+  });
+
+  await t.test('a request type needs its Radarr or Sonarr to be turned on', () => {
+    const s = a.parseDiscoverSettings(saved);
+    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: true}, s), 'Connect Sonarr on Integrations first');
+    assert.equal(a.discoverSettingsProblem({enabled: true, movies: false, tv: false}, s), null);
+    const noRadarr = a.parseDiscoverSettings({...saved, movies: false, radarr_ready: false});
+    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: false}, noRadarr), 'Connect Radarr on Integrations first');
+    // One already on may stay on after Radarr goes away.
+    const lost = a.parseDiscoverSettings({...saved, radarr_ready: false});
+    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: false}, lost), null);
+  });
+
+  await t.test('changes are measured against what is saved', () => {
+    const s = a.parseDiscoverSettings(saved);
+    const form = a.discoverSettingsForm(s);
+    assert.equal(a.discoverSettingsChanged(form, s), false);
+    assert.equal(a.discoverSettingsChanged({...form, movies: false}, s), true);
+  });
+
+  await t.test('saving sends every switch with the revision', async () => {
+    const sent = [];
+    globalThis.fetch = async r => { sent.push([r.method, new URL(r.url).pathname, await r.json()]); return Response.json({data: {saved: true}}); };
+    await a.saveDiscoverSettings({enabled: true, movies: false, tv: false}, 4);
+    assert.deepEqual(sent, [['PUT', '/api/settings/discover', {revision: 4, enabled: true, movies: false, tv: false}]]);
+  });
+
+  await t.test('the session flags say what can be browsed and requested', () => {
+    assert.deepEqual(a.discoverFeatureFrom(undefined), {discover: false, movies: false, tv: false, requests: false});
+    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: false, request_tv: false}), {discover: true, movies: false, tv: false, requests: false});
+    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: true, request_tv: false}), {discover: true, movies: true, tv: false, requests: true});
+  });
+});
+
+test('Discover follows its switches across the app', async () => {
+  const [router, shell, nav, settings, sidebar, titleRequest, discover, account, discord, page, card] = await Promise.all([
+    'router/AppRouter.tsx', 'router/AppShell.tsx', 'components/layout/NavSettings.tsx', 'pages/AdminSettingsPage.tsx', 'components/layout/AppSidebar.tsx',
+    'components/discover/TitleRequest.tsx', 'pages/DiscoverPage.tsx', 'pages/AccountPage.tsx', 'components/notifications/DiscordAgentCard.tsx',
+    'pages/AdminSettingsDiscoverPage.tsx', 'components/discover/RequestCard.tsx'].map(source));
+  assert.match(router, /path: 'settings\/discover', component: AdminSettingsDiscoverPage/);
+  assert.match(router, /<AppShell discoverOnly \/>/);
+  assert.match(shell, /<DiscoverGate>/);
+  assert.match(router, /<DiscoverGate><AdminRequestsPage \/><\/DiscoverGate>/);
+  assert.match(nav, /title: 'Discover',\s+url: '\/admin\/settings\/discover'/);
+  assert.match(settings, /href="\/admin\/settings\/discover"/);
+  assert.match(sidebar, /useDiscoverFeature\(\)/);
+  assert.match(sidebar, /requests \|\| pendingRequests/);
+  assert.match(titleRequest, /allows\(title!\.media_type\)/);
+  assert.match(discover, /\{feature\.discover \? \(\s*<TabsList>/);
+  assert.match(account, /requests \? <RequestNotificationsCard/);
+  assert.match(discord, /Turn on requests in Settings → Discover to use these/);
+  assert.match(page, /disabled=\{saving \|\| \(!form\.movies && !saved\.radarrReady\)\}/);
+  assert.match(card, /Downloaded in \{arrName\}/);
+  assert.match(card, /Waiting for download in \{arrName\}/);
+});

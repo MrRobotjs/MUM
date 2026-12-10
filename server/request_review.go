@@ -29,6 +29,14 @@ type reviewRequestView struct {
 	// Searching is how Keep searching has looked for a request that was
 	// sent and hasn't reached a library yet.
 	Searching *requestSearchingView `json:"searching"`
+	// Arr is whether Radarr or Sonarr has the files of a request that was
+	// sent and hasn't been marked ready yet.
+	Arr *requestArrView `json:"arr"`
+}
+
+type requestArrView struct {
+	Kind  string `json:"kind"`
+	Ready bool   `json:"ready"`
 }
 
 type requestSearchingView struct {
@@ -63,7 +71,7 @@ func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 // administrators, newest first, 25 a page.
 func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, true)
-	if !ok {
+	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	session, err := a.sessionID(r)
@@ -126,12 +134,12 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		var requester, requesterName string
 		var decider, deciderName, decidedAt, failure, sentAt, lastSearched sql.NullString
 		var searches int
-		var keepSearching bool
+		var keepSearching, arrReady bool
 		err := tx.QueryRowContext(r.Context(), `SELECT r.requested_by,coalesce(`+humanNameSQL("u")+`,''),r.decided_by,`+humanNameSQL("d")+`,r.decided_at,r.failure_code,
-		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM arr_search_settings k WHERE k.server_id=h.server_id AND k.enabled=1)
+		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM arr_search_settings k WHERE k.server_id=h.server_id AND k.enabled=1),h.arr_ready_at IS NOT NULL
 		 FROM media_requests r JOIN user_accounts u ON u.uuid=r.requested_by LEFT JOIN user_accounts d ON d.uuid=r.decided_by
 		 LEFT JOIN request_handoffs h ON h.request_id=r.id AND h.stage='done' WHERE r.id=?`, v.ID).
-			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &sentAt, &searches, &lastSearched, &keepSearching)
+			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &sentAt, &searches, &lastSearched, &keepSearching, &arrReady)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -163,6 +171,11 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 			sent, err := time.Parse(time.RFC3339Nano, sentAt.String)
 			s.StillSearching = err == nil && now.Sub(sent) >= requestStillAfter
 			out[i].Searching = s
+			kind := "radarr"
+			if v.MediaType == "tv" {
+				kind = "sonarr"
+			}
+			out[i].Arr = &requestArrView{Kind: kind, Ready: arrReady}
 		}
 	}
 	respond(w, 200, map[string]any{"requests": out, "next_before": next})
@@ -171,7 +184,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 // requestReviewSummary serves GET /api/admin-requests/summary: the pending
 // count for the sidebar.
 func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.principal(w, r, true); !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	var pending int
@@ -188,7 +201,7 @@ func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
 func (a *App) decideRequest(decision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		actor, ok := a.principal(w, r, true)
-		if !ok {
+		if !ok || !a.discoverAvailable(w, r) {
 			return
 		}
 		id, err := strconv.ParseInt(r.PathValue("request"), 10, 64)
@@ -218,13 +231,14 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			fail(w, 400, "INVALID_DECISION", "Give the request's revision")
 			return
 		}
+		var kind string
 		err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 			if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 				return err
 			}
 			var status string
 			var revision int64
-			if err := tx.QueryRowContext(r.Context(), "SELECT status,revision FROM media_requests WHERE id=?", id).Scan(&status, &revision); err != nil {
+			if err := tx.QueryRowContext(r.Context(), "SELECT status,revision,media_type FROM media_requests WHERE id=?", id).Scan(&status, &revision, &kind); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					return ErrNotFound
 				}
@@ -236,6 +250,12 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			// A failed hand-off can be declined instead of retried.
 			if status != "pending" && !(status == "failed" && decision == "declined") {
 				return ErrConflict
+			}
+			// An approval needs a Radarr or Sonarr to send the request to.
+			if decision == "approved" {
+				if err := requireArrReady(r.Context(), tx, kind); err != nil {
+					return err
+				}
 			}
 			at := time.Now()
 			now := utcTimestamp(at)
@@ -271,6 +291,8 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			fail(w, 404, "NOT_FOUND", "No such request")
 		case errors.Is(err, errRequestChanged):
 			fail(w, 409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again")
+		case errors.Is(err, errArrNotSetUp):
+			arrNotSetUp(w, kind)
 		case errors.Is(err, ErrConflict):
 			fail(w, 409, "REQUEST_NOT_PENDING", "Only a pending request can be approved, or a pending or failed one declined")
 		case err != nil:

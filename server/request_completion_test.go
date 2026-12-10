@@ -1,7 +1,12 @@
 package main
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -214,5 +219,160 @@ func TestRequestsStillSearchingAfterTwoWeeksAreFlagged(t *testing.T) {
 	checkRequests(t, a)
 	if view := reviewList(t, a, owner, "completed")[0].(map[string]any); view["searching"] != nil {
 		t.Fatal(view["searching"])
+	}
+}
+
+// requestArr is the Radarr or Sonarr status an administrator sees on a request.
+func requestArr(t *testing.T, a *App, token string, id float64) any {
+	t.Helper()
+	for _, raw := range reviewList(t, a, token, "processing") {
+		if view := raw.(map[string]any); view["id"] == id {
+			return view["arr"]
+		}
+	}
+	t.Fatal("request not listed as processing")
+	return nil
+}
+
+func TestRadarrMarksRequestsReadyWithoutAMovieLibrary(t *testing.T) {
+	a, s, owner, f, id, _, remote := searchRequestSetup(t, "radarr")
+	checkRequests(t, a)
+	if status, _ := requestStatus(t, s, id); status != "processing" {
+		t.Fatal(status)
+	}
+	if arr := requestArr(t, a, owner, id).(map[string]any); arr["kind"] != "radarr" || arr["ready"] != false {
+		t.Fatal(arr)
+	}
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["hasFile"] = true })
+	checkRequests(t, a)
+	if status, _ := requestStatus(t, s, id); status != "completed" {
+		t.Fatal("a downloaded movie with no movie library to watch it in wasn't marked ready", status)
+	}
+	if countRows(t, s, "SELECT count(*) FROM admin_notifications WHERE notification_type='REQUEST_AVAILABLE'") != 1 {
+		t.Fatal("the requester wasn't told")
+	}
+}
+
+func TestMediaServerDecidesWhenItHasALibrary(t *testing.T) {
+	a, s, owner, f, id, _, remote := searchRequestSetup(t, "radarr")
+	catalogueTitle(t, s, "movie", 13, nil) // a movie library holding another movie
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["hasFile"] = true })
+	checkRequests(t, a)
+	if status, _ := requestStatus(t, s, id); status != "processing" {
+		t.Fatal("Radarr completed a request a media server should decide", status)
+	}
+	if arr := requestArr(t, a, owner, id).(map[string]any); arr["ready"] != true {
+		t.Fatal("administrators don't see Radarr has it", arr)
+	}
+	member := apiRequest(a, "GET", "/api/requests", mustSession(t, s, id), nil, nil)
+	if strings.Contains(member.Body.String(), `"arr"`) {
+		t.Fatal("a member sees the Radarr status", member.Body.String())
+	}
+}
+
+// mustSession signs in the person who made a request.
+func mustSession(t *testing.T, s *Store, id float64) string {
+	t.Helper()
+	var user string
+	if err := s.reader.QueryRow("SELECT requested_by FROM media_requests WHERE id=?", int64(id)).Scan(&user); err != nil {
+		t.Fatal(err)
+	}
+	session, err := s.issueSession(t.Context(), user, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return session.Access
+}
+
+func TestSonarrMarksShowsReadyWhenEveryRequestedSeasonHasFiles(t *testing.T) {
+	a, s, _, f, id, _, remote := searchRequestSetup(t, "sonarr")
+	rows, err := s.reader.Query("SELECT season_number FROM media_request_seasons WHERE request_id=?", int64(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requested []int
+	for rows.Next() {
+		var n int
+		rows.Scan(&n)
+		requested = append(requested, n)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	rows.Close()
+	seasons := func(missing int) []any {
+		out := []any{map[string]any{"seasonNumber": 99, "monitored": true, "statistics": map[string]any{"episodeCount": 10, "episodeFileCount": 0}}}
+		for _, n := range requested {
+			files := 10
+			if n == missing {
+				files = 3
+			}
+			out = append(out, map[string]any{"seasonNumber": n, "monitored": true, "statistics": map[string]any{"episodeCount": 10, "episodeFileCount": files}})
+		}
+		return out
+	}
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["seasons"] = seasons(requested[0]) })
+	checkRequests(t, a)
+	if status, _ := requestStatus(t, s, id); status != "processing" {
+		t.Fatal("a show missing a requested season was marked ready", status)
+	}
+	// Every requested season on disk; an unrequested one doesn't matter.
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["seasons"] = seasons(-1) })
+	checkRequests(t, a)
+	if status, _ := requestStatus(t, s, id); status != "completed" {
+		t.Fatal(status)
+	}
+}
+
+func TestArrCheckLeavesRequestsAloneWhenUnreachable(t *testing.T) {
+	a, s, owner, f, id, _, remote := searchRequestSetup(t, "radarr")
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["hasFile"] = true })
+	checkRequests(t, a)
+	// Radarr reported it; then the title is removed there: the record is cleared.
+	f.set(func(f *arrLibraryFixture) { delete(f.titles, remote) })
+	activityExec(t, s, "UPDATE media_requests SET status='processing',completed_at=NULL")
+	activityExec(t, s, "UPDATE request_handoffs SET arr_ready_at=NULL")
+	checkRequests(t, a)
+	if status, code := requestStatus(t, s, id); status != "processing" || code != "" {
+		t.Fatal("a title gone from Radarr changed the request", status, code)
+	}
+	f.Close()
+	checkRequests(t, a)
+	if status, _ := requestStatus(t, s, id); status != "processing" {
+		t.Fatal(status)
+	}
+	if arr := requestArr(t, a, owner, id).(map[string]any); arr["ready"] != false {
+		t.Fatal(arr)
+	}
+}
+
+func TestSilentRadarrDoesNotHoldUpCompletion(t *testing.T) {
+	a, s, _, _, id := handoffSetup(t, "radarr")
+	runHandoff(t, a)
+	// A second sent movie on the same Radarr.
+	activityExec(t, s, "INSERT INTO request_titles(media_type,tmdb_id,title,created_at,updated_at) VALUES('movie',604,'Reloaded','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+	activityExec(t, s, "INSERT INTO media_requests(title_id,media_type,requested_by,status,created_at,updated_at) SELECT id,'movie',(SELECT requested_by FROM media_requests LIMIT 1),'processing','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z' FROM request_titles WHERE tmdb_id=604")
+	activityExec(t, s, `INSERT INTO request_handoffs(request_id,kind,server_id,stage,remote_id,created_at,updated_at)
+	 SELECT r.id,'radarr',(SELECT server_id FROM request_handoffs LIMIT 1),'done',999,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z' FROM media_requests r JOIN request_titles t ON t.id=r.title_id WHERE t.tmdb_id=604`)
+	// Radarr stops answering: requests hang instead of being refused.
+	var hits atomic.Int32
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(silent.Close)
+	activityExec(t, s, "UPDATE arr_servers SET url=?", silent.URL)
+	catalogueTitle(t, s, "movie", 603, nil)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := a.checkRequests(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := requestStatus(t, s, id); status != "completed" {
+		t.Fatal("a silent Radarr kept a movie in a library from completing", status)
+	}
+	if n := hits.Load(); n != 1 {
+		t.Fatal("kept asking a Radarr that didn't answer", n)
 	}
 }

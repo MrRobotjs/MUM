@@ -26,6 +26,9 @@ const (
 // kind for the request is replaced, so a request that fails again is unread
 // again.
 func notifyAdministrators(ctx context.Context, tx *sql.Tx, request int64, kind string) error {
+	if feature, err := readDiscoverSettings(ctx, tx); err != nil || !feature.Enabled {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM admin_notifications WHERE request_id=? AND notification_type=? AND audience='administrators'", request, kind); err != nil {
 		return err
 	}
@@ -38,6 +41,9 @@ func notifyAdministrators(ctx context.Context, tx *sql.Tx, request int64, kind s
 // notifyRequesters tells the person who asked and every follower. The
 // channel message goes out whatever their own settings.
 func notifyRequesters(ctx context.Context, tx *sql.Tx, request int64, kind string) error {
+	if feature, err := readDiscoverSettings(ctx, tx); err != nil || !feature.Enabled {
+		return err
+	}
 	if err := queueChannelNotice(ctx, tx, request, kind); err != nil {
 		return err
 	}
@@ -118,7 +124,7 @@ func requestNoticeText(kind, title string, year *int64, who, reason string) (str
 // whether the signed-in account gets request notices. A change applies at once.
 func (a *App) requestNotificationSetting(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, false)
-	if !ok {
+	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	var input struct {

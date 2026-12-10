@@ -1,8 +1,10 @@
 package main
 
 import (
+	"database/sql"
 	"strings"
 	"testing"
+	"time"
 )
 
 // notices returns the inbox entries of one kind.
@@ -68,8 +70,8 @@ func TestRequestNoticesFollowTheRequest(t *testing.T) {
 		t.Fatal("receipts are not per account")
 	}
 
-	// With no Radarr server the hand-off fails: administrators hear about it.
-	runHandoff(t, a)
+	// The hand-off fails: administrators hear about it.
+	failHandoffNow(t, a, int64(view["id"].(float64)))
 	failed := notices(t, a, owner, noticeRequestFailed)
 	if len(failed) != 1 || failed[0]["read"] != false || failed[0]["link"] != "/admin/requests" {
 		t.Fatal(failed)
@@ -82,7 +84,7 @@ func TestRequestNoticesFollowTheRequest(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	// Failing again brings back one unread notice.
-	runHandoff(t, a)
+	failHandoffNow(t, a, id)
 	if failed := notices(t, a, owner, noticeRequestFailed); len(failed) != 1 || failed[0]["read"] != false {
 		t.Fatal("a second failure is not unread", failed)
 	}
@@ -172,5 +174,21 @@ INSERT INTO admin_notification_receipts(user_uuid,notification_id,is_read) VALUE
 	}
 	if countRows(t, s, "SELECT count(*) FROM user_accounts WHERE request_notifications=1") != 1 {
 		t.Fatal("request notices are not on by default")
+	}
+}
+
+// failHandoffNow fails a request's hand-off where it stands, as a remote
+// error would.
+func failHandoffNow(t *testing.T, a *App, request int64) {
+	t.Helper()
+	err := a.store.write(t.Context(), func(tx *sql.Tx) error {
+		var stage string
+		if err := tx.QueryRow("SELECT stage FROM request_handoffs WHERE request_id=?", request).Scan(&stage); err != nil {
+			return err
+		}
+		return failHandoff(t.Context(), tx, request, stage, handoffNoServer, time.Now())
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

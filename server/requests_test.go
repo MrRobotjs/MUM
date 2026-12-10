@@ -11,6 +11,11 @@ import (
 // to a new member, returning the member's token and UUID.
 func requestMember(t *testing.T, a *App, s *Store, ownerToken, name string, permissions ...string) (string, string) {
 	t.Helper()
+	// Discover and requests start off; tests that make requests turn them on
+	// with a Radarr and Sonarr to send to.
+	standInArr(t, s, "radarr")
+	standInArr(t, s, "sonarr")
+	activityExec(t, s, "UPDATE discover_settings SET enabled=1,request_movies=1,request_tv=1 WHERE singleton=1 AND revision=1")
 	owner, _ := s.Authenticate(t.Context(), ownerToken)
 	user, err := s.CreateAccount(t.Context(), owner.UUID, name, "fixture-hash", false)
 	if err != nil {

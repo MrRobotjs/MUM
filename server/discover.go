@@ -235,7 +235,7 @@ func (a *App) sessionID(r *http.Request) (string, error) {
 // returns the session the image links are signed for.
 func (a *App) discoverPrincipal(w http.ResponseWriter, r *http.Request) (Principal, string, bool) {
 	actor, ok := a.principal(w, r, false)
-	if !ok {
+	if !ok || !a.discoverAvailable(w, r) {
 		return actor, "", false
 	}
 	session, err := a.sessionID(r)

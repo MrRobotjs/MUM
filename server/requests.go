@@ -39,7 +39,17 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 	if err != nil || names == "" {
 		return []string{}, err
 	}
-	return strings.Split(names, ","), nil
+	feature, err := readDiscoverSettings(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	held := []string{}
+	for name := range strings.SplitSeq(names, ",") {
+		if name == "request_movies" && feature.allows("movie") || name == "request_series" && feature.allows("tv") {
+			held = append(held, name)
+		}
+	}
+	return held, nil
 }
 
 // requireRequestPermission checks, from current grants (its roles' and
@@ -47,8 +57,15 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 // server sign-ins without a MUM password count; Administrator counts only with
 // a password, as everywhere else.
 func requireRequestPermission(ctx context.Context, db queryRower, user, kind string) error {
+	feature, err := readDiscoverSettings(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !feature.allows(kind) {
+		return ErrForbidden
+	}
 	var allowed bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
+	err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
 	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))
 	 AND (u.kind='owner' OR `+administratorAccountSQL("u.uuid")+` OR EXISTS(SELECT 1 FROM admin_permissions p WHERE p.name=?
 	  AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
@@ -458,6 +475,9 @@ func (a *App) listRequests(w http.ResponseWriter, r *http.Request) {
 func (a *App) cancelRequest(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, false)
 	if !ok {
+		return
+	}
+	if !a.discoverAvailable(w, r) {
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("request"), 10, 64)

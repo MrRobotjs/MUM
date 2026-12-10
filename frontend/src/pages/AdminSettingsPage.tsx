@@ -12,6 +12,7 @@ import {
   faCircleInfo,
   faPlug,
   faBell,
+  faCompass,
 } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
@@ -107,6 +108,14 @@ export const AdminSettingsPage = () => {
           description="Connect services such as Discord for sign-in and invitations"
           icon={<FontAwesomeIcon icon={faPlug} className="size-6" />}
           href="/admin/settings/integrations"
+        />
+
+        {/* Discover */}
+        <SettingsCategory
+          title="Discover"
+          description="Let people browse movies and shows, and request them through Radarr and Sonarr"
+          icon={<FontAwesomeIcon icon={faCompass} className="size-6" />}
+          href="/admin/settings/discover"
         />
 
         {/* Notifications */}

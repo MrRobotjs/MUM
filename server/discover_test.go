@@ -27,6 +27,10 @@ type tmdbFixture struct {
 
 func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 	t.Helper()
+	// Discover starts off.
+	if _, err := a.store.writer.Exec("UPDATE discover_settings SET enabled=1 WHERE singleton=1 AND enabled=0 AND revision=1"); err != nil {
+		t.Fatal(err)
+	}
 	f := &tmdbFixture{calls: map[string]int{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()

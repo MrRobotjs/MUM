@@ -3,7 +3,6 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCalendarDays, faChevronLeft, faChevronRight, faCircleExclamation, faFire, faStar, faTv } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
-import { useAuth } from '../contexts/AuthContext'
 import { DISCOVER_GRID, DiscoverPoster, DiscoverRowItem } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
 import { MyRequests } from '../components/discover/MyRequests'
@@ -15,6 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
 
 const LIST_ICONS = { 'trending': faFire, 'popular-movies': faStar, 'popular-tv': faTv, 'upcoming': faCalendarDays } as const
 
@@ -51,8 +51,9 @@ export const DiscoverPage = () => {
   const page = paged.query === query ? paged.page : 1
   const setPage = (next: (current: number) => number) => setPaged({ query, page: next(page) })
   const [tab, setTab] = useState<'discover' | 'requests'>('discover')
-  const { hasAnyPermission } = useAuth()
-  const canRequest = hasAnyPermission('request_movies', 'request_series')
+  // Everyone may have requests to look at, including ones of a media type
+  // that has since been turned off.
+  const feature = useDiscoverFeature()
   const { search, error, loading } = useDiscoverSearch(query, page)
   // The rows share their requests with this one; without TMDB they all fail.
   const trending = useDiscoverList('trending')
@@ -76,7 +77,7 @@ export const DiscoverPage = () => {
       <PageHeader title="Discover" description="Browse and search movies and shows, see whether a media server already has them and request what’s missing." />
 
       <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="space-y-6">
-        {canRequest ? (
+        {feature.discover ? (
           <TabsList>
             <TabsTrigger value="discover">Discover</TabsTrigger>
             <TabsTrigger value="requests">My requests</TabsTrigger>

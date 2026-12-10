@@ -4,7 +4,7 @@ import { AvatarName } from '../users/AccountAvatar'
 import { Poster } from '../library/LibraryOverview'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import type { MediaRequest, RequestStatus } from '../../lib/requests'
-import type { RequestPerson, RequestSearching } from '../../lib/requestReview'
+import type { RequestArr, RequestPerson, RequestSearching } from '../../lib/requestReview'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 
@@ -30,7 +30,7 @@ const Label = ({ children }: { children: ReactNode }) => <span className="font-s
  * One request as a card: poster, year, title and the seasons asked for; its
  * status, who asked and when; and the actions the page offers on the right.
  */
-export const RequestCard = ({ request, requestedBy, decided, failure, searching, actions }: {
+export const RequestCard = ({ request, requestedBy, decided, failure, searching, arr, actions }: {
   request: MediaRequest
   /** Who asked; left out on your own requests. */
   requestedBy?: RequestPerson
@@ -39,9 +39,12 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
   failure?: string | null
   /** When it was sent and how Keep searching has looked for it since; administrators only. */
   searching?: RequestSearching | null
+  /** Whether Radarr or Sonarr has the files; administrators only. */
+  arr?: RequestArr | null
   actions?: ReactNode
 }) => {
   const { formatRelative } = useAccountDisplay()
+  const arrName = arr?.kind === 'sonarr' ? 'Sonarr' : 'Radarr'
   const link = appLinks.discoverTitle(request)
   return (
     <li className="flex flex-col gap-4 rounded-xl border bg-surface p-4 shadow-sm lg:flex-row lg:items-center">
@@ -90,6 +93,11 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
                 ? <span className="text-muted-foreground">· searched {searching.searches === 1 ? 'once' : `${searching.searches} times`}, last {formatRelative(searching.last_searched_at)}</span>
                 : null}
             </div>
+            {arr ? (
+              <div className={arr.ready ? undefined : 'text-muted-foreground'}>
+                {arr.ready ? <>Downloaded in {arrName}</> : <>Waiting for download in {arrName}</>}
+              </div>
+            ) : null}
             {searching.still_searching ? (
               <div className="text-status-warning">
                 Still searching after 14 days{searching.keep_searching ? '' : '; Keep searching is off for this server'}

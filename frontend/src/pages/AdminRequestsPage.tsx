@@ -39,7 +39,7 @@ const ReviewItem = ({ request, onDecline }: { request: ReviewRequest; onDecline:
 
   return (
     <RequestCard request={request} requestedBy={request.requested_by}
-      decided={request.decided_by && request.decided_at ? { by: request.decided_by, at: request.decided_at } : null} failure={request.failure} searching={request.searching}
+      decided={request.decided_by && request.decided_at ? { by: request.decided_by, at: request.decided_at } : null} failure={request.failure} searching={request.searching} arr={request.arr}
       actions={request.status === 'pending' || request.status === 'failed' ? (
         <>
           {request.status === 'pending'

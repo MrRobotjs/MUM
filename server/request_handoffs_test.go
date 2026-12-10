@@ -351,6 +351,8 @@ func TestUnreachableServersAreTriedAgainLater(t *testing.T) {
 
 func TestHandoffsWithoutAServerFailAndCanBeRetriedOrDeclined(t *testing.T) {
 	a, s, owner, _, id := handoffSetup(t, "radarr")
+	// The server chosen for the hand-off goes away before it is sent.
+	activityExec(t, s, "UPDATE request_handoffs SET server_id=(SELECT id FROM arr_servers)")
 	activityExec(t, s, "UPDATE arr_servers SET enabled=0")
 	runHandoff(t, a)
 	if status, code := requestStatus(t, s, id); status != "failed" || code != handoffNoServer {
@@ -373,6 +375,36 @@ func TestHandoffsWithoutAServerFailAndCanBeRetriedOrDeclined(t *testing.T) {
 	}
 	if countRows(t, s, "SELECT count(*) FROM request_handoffs") != 0 {
 		t.Fatal("a declined request kept its hand-off")
+	}
+}
+
+// Retry checks the Radarr the hand-off goes to: the one it already chose,
+// not whichever is the default now.
+func TestRetryChecksTheChosenServer(t *testing.T) {
+	a, s, owner, f, id := handoffSetup(t, "radarr")
+	activityExec(t, s, "UPDATE request_handoffs SET server_id=(SELECT id FROM arr_servers)")
+	activityExec(t, s, "UPDATE arr_servers SET enabled=0")
+	runHandoff(t, a)
+	// A new default Radarr is connected; the chosen one stays off.
+	other := radarrBody("Second", f.URL, arrFixtureKey, 0, true)
+	other["root_folder"], other["tags"] = "/media", []int64{2}
+	if w := apiRequest(a, "POST", "/api/arr-servers", owner, other, nil); w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	activityExec(t, s, "UPDATE arr_servers SET is_default=(name='Second'),enabled=(name='Second')")
+	path := "/api/admin-requests/" + itoa(int64(id)) + "/retry"
+	failed := reviewList(t, a, owner, "failed")[0].(map[string]any)
+	w := apiRequest(a, "POST", path, owner, map[string]any{"revision": failed["revision"]}, nil)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "ARR_NOT_SET_UP") {
+		t.Fatal("retried towards a Radarr that is switched off", w.Code, w.Body.String())
+	}
+	if status, _ := requestStatus(t, s, id); status != "failed" {
+		t.Fatal(status)
+	}
+	// The chosen one is on again but no longer the default: retry goes ahead.
+	activityExec(t, s, "UPDATE arr_servers SET enabled=1")
+	if w := apiRequest(a, "POST", path, owner, map[string]any{"revision": failed["revision"]}, nil); w.Code != 200 {
+		t.Fatal("refused a retry towards the chosen Radarr", w.Code, w.Body.String())
 	}
 }
 

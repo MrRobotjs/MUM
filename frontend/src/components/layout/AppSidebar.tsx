@@ -43,9 +43,11 @@ import { usePendingRequestCount } from "@/hooks/useRequestReview"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
+import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, isOwner, hasAdminAccess } = useAuth()
+  const { discover, requests } = useDiscoverFeature()
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
   const { syncStatus } = useSyncStatus({ enabled: hasAdminAccess })
@@ -55,7 +57,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
-  const pendingRequests = usePendingRequestCount(isAdministrator)
+  const pendingRequests = usePendingRequestCount(isAdministrator && discover)
   // A finished user sync refreshes every sidebar user count.
   const { mutate } = useSWRConfig()
   const refreshUserTotals = React.useCallback(() => {
@@ -179,7 +181,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // the full navigation, not the Settings and Account sidebars.
   const homeItems = [
     { title: 'Home', url: HOME_PATH, icon: faHouse, isActive: isNavItemActive(HOME_PATH) },
-    ...(isFocusedRoute ? [] : [{ title: 'Discover', url: appPaths.discover, icon: faCompass, isActive: isNavItemActive(appPaths.discover) }]),
+    ...(isFocusedRoute || !discover ? [] : [{ title: 'Discover', url: appPaths.discover, icon: faCompass, isActive: isNavItemActive(appPaths.discover) }]),
   ]
 
   // All nav items are visible to administrators (owner or users with admin roles)
@@ -224,13 +226,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 icon: faTicket,
                 isActive: isNavItemActive('/admin/invites'),
               },
-              {
+              // Requests shows while a type can be requested or requests still wait.
+              ...(discover && (requests || pendingRequests) ? [{
                 title: 'Requests',
                 url: appPaths.requests,
                 icon: faInbox,
                 isActive: isNavItemActive(appPaths.requests),
                 count: pendingRequests ? <SidebarCount value={pendingRequests} singular="pending request" plural="pending requests" /> : null,
-              },
+              }] : []),
               {
                 title: 'Streaming',
                 url: '/admin/streaming',

@@ -24,6 +24,7 @@ import { fetchPersonalProfile } from '../lib/plexConnection';
 import { useAlerts } from '../contexts/AlertContext';
 import { AccountDisplayCard } from '../components/users/AccountDisplayCard';
 import { RequestNotificationsCard } from '../components/users/RequestNotificationsCard';
+import { useDiscoverFeature } from '../hooks/useDiscoverFeature';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
 import './AccountPage.css';
@@ -212,6 +213,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
 
 const AccountPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
+  const { requests } = useDiscoverFeature();
   const { formatTimestamp: formatIsoDate } = useAccountDisplay();
   const { success, error: showError } = useAlerts();
 
@@ -342,7 +344,7 @@ const AccountPage = () => {
           <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you, and what MUM tells you about" />
           <div className="account-settings-panels">
             <AccountDisplayCard />
-            <RequestNotificationsCard />
+            {requests ? <RequestNotificationsCard /> : null}
           </div>
         </section>}
       </div>

@@ -17,6 +17,7 @@ import {
   faCircleInfo,
   faPlug,
   faBell,
+  faCompass,
 } from "@fortawesome/free-solid-svg-icons"
 import { Link, useLocation } from "@tanstack/react-router"
 
@@ -133,6 +134,12 @@ export function NavSettings() {
       title: 'Integrations',
       url: '/admin/settings/integrations',
       icon: faPlug,
+      permission: 'manage_discord_settings',
+    },
+    {
+      title: 'Discover',
+      url: '/admin/settings/discover',
+      icon: faCompass,
       permission: 'manage_discord_settings',
     },
     {

@@ -48,6 +48,8 @@ import AdminSettingsDiscordPage from '../pages/AdminSettingsDiscordPage';
 import AdminSettingsArrServersPage from '../pages/AdminSettingsArrServersPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
 import AdminSettingsNotificationsPage from '../pages/AdminSettingsNotificationsPage';
+import AdminSettingsDiscoverPage from '../pages/AdminSettingsDiscoverPage';
+import { DiscoverGate } from '../components/discover/DiscoverOffPage';
 import AdminSettingsAdvancedPage from '../pages/AdminSettingsAdvancedPage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
@@ -112,7 +114,7 @@ const adminDashboard = createRoute({ getParentRoute: () => adminRoute, path: 'da
 const adminGraphs = createRoute({ getParentRoute: () => adminRoute, path: 'graphs', component: GraphsPage })
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'home', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
 const homeIndex = createRoute({ getParentRoute: () => homeRoute, path: '/', component: HomePage })
-const discoverRoute = createRoute({ getParentRoute: () => rootRoute, path: 'discover', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
+const discoverRoute = createRoute({ getParentRoute: () => rootRoute, path: 'discover', component: () => <SignedInGuard><AppShell discoverOnly /></SignedInGuard> })
 const discoverIndex = createRoute({
   getParentRoute: () => discoverRoute,
   path: '/',
@@ -140,7 +142,7 @@ const discoverTitle = createRoute({
   validateSearch: tvdbSearch,
 })
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
-const adminRequests = createRoute({ getParentRoute: () => adminRoute, path: 'requests', component: AdminRequestsPage })
+const adminRequests = createRoute({ getParentRoute: () => adminRoute, path: 'requests', component: () => <DiscoverGate><AdminRequestsPage /></DiscoverGate> })
 const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'preferences'] as const
 type AdminAccountTab = typeof adminAccountTabs[number]
 const accountRoute = createRoute({
@@ -265,6 +267,7 @@ const adminMediaService = createRoute({ getParentRoute: () => adminRoute, path: 
 const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/add', component: AdminSettingsMediaServerAddPage })
 const adminServerEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/$serverId/edit', component: AdminSettingsMediaServerEditPage })
 const adminIntegrations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations', component: AdminSettingsIntegrationsPage })
+const adminDiscoverSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/discover', component: AdminSettingsDiscoverPage })
 const adminNotificationSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/notifications', component: AdminSettingsNotificationsPage })
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
 // Radarr and Sonarr; the page answers any other value with a notice.
@@ -358,6 +361,7 @@ const routeTree = rootRoute.addChildren([
     adminServerAdd,
     adminServerEdit,
     adminIntegrations,
+    adminDiscoverSettings,
     adminNotificationSettings,
     adminDiscord,
     adminArrServers,

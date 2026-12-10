@@ -12,6 +12,7 @@ import { InfoButton } from '@/components/common/InfoButton'
 import { SettingIcon } from '../users/AccountSettings'
 import { useAlerts } from '../../contexts'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
+import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
 import { cn } from '@/lib/utils'
 import {
   CHANNEL_EVENTS, CHANNEL_EVENT_LABELS, discordAgentChanged, discordAgentForm, saveDiscordAgent, testDiscordAgent, validWebhook,
@@ -25,6 +26,7 @@ import {
 export function DiscordAgentCard({ agent, publicAddress, onSaved }: { agent: DiscordAgent; publicAddress: boolean; onSaved: () => Promise<unknown> }) {
   const { success, error: showError } = useAlerts()
   const { formatRelative } = useAccountDisplay()
+  const { requests } = useDiscoverFeature()
   const [form, setForm] = useState<DiscordAgentForm>(() => discordAgentForm(agent))
   const [busy, setBusy] = useState<'save' | 'test' | null>(null)
   const webhookProblem = form.webhookUrl.trim() !== '' && !validWebhook(form.webhookUrl)
@@ -107,10 +109,11 @@ export function DiscordAgentCard({ agent, publicAddress, onSaved }: { agent: Dis
           </div>
           <fieldset className="space-y-3">
             <legend className="mb-3 text-sm font-medium">Post when</legend>
+            {!requests ? <p className="text-sm text-muted-foreground">Turn on requests in Settings → Discover to use these.</p> : null}
             {CHANNEL_EVENTS.map((event) => (
               <div key={event} className="flex items-start gap-3">
-                <Checkbox id={`discord-event-${event}`} checked={form.events.includes(event)} onCheckedChange={(on) => toggleEvent(event, on === true)} className="mt-0.5" />
-                <div className="space-y-0.5">
+                <Checkbox id={`discord-event-${event}`} checked={form.events.includes(event)} disabled={!requests} onCheckedChange={(on) => toggleEvent(event, on === true)} className="mt-0.5" />
+                <div className={cn('space-y-0.5', !requests && 'opacity-60')}>
                   <Label htmlFor={`discord-event-${event}`}>{CHANNEL_EVENT_LABELS[event].label}</Label>
                   <p className="text-sm text-muted-foreground">{CHANNEL_EVENT_LABELS[event].hint}</p>
                 </div>

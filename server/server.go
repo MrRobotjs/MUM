@@ -189,6 +189,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/account/request-notifications", a.requestNotificationSetting)
 	handle("PUT /api/account/request-notifications", a.requestNotificationSetting)
 	handle("GET /api/settings/notifications", a.notificationAgents)
+	handle("GET /api/settings/discover", a.discoverSettingsView)
+	handle("PUT /api/settings/discover", a.saveDiscoverSettings)
 	handle("PUT /api/settings/notifications/discord", a.saveDiscordAgent)
 	handle("POST /api/settings/notifications/discord/test", a.testDiscordAgent)
 	handle("GET /api/account/sessions", a.accountSessions)
@@ -699,7 +701,12 @@ func (a *App) session(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	respond(w, 200, map[string]any{"user": p, "permissions": p.Permissions, "setup_complete": a.setting(r.Context(), "SETUP_COMPLETE", "") == "true", "feature_flags": map[string]bool{}, "app_name": a.setting(r.Context(), "APP_NAME", "MUM")})
+	features, err := readDiscoverSettings(r.Context(), a.store.reader)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"user": p, "permissions": p.Permissions, "setup_complete": a.setting(r.Context(), "SETUP_COMPLETE", "") == "true", "feature_flags": features.flags(), "app_name": a.setting(r.Context(), "APP_NAME", "MUM")})
 }
 
 func (a *App) setting(ctx context.Context, key, fallback string) string {

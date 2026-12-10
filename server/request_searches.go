@@ -38,6 +38,9 @@ type requestSearch struct {
 // loadRequestSearches reads the requests sent to a server that are due for a
 // search, the longest waiting first.
 func loadRequestSearches(ctx context.Context, tx *sql.Tx, server int64, now time.Time) ([]requestSearch, error) {
+	if feature, err := readDiscoverSettings(ctx, tx); err != nil || !feature.Enabled {
+		return []requestSearch{}, err
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT h.request_id,h.remote_id,t.title,h.searches,coalesce(h.last_searched_at,h.sent_at),
 	 coalesce((SELECT group_concat(season_number) FROM media_request_seasons s WHERE s.request_id=r.id),'')
 	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id

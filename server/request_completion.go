@@ -39,6 +39,13 @@ func (a *App) wakeRequestCheck() {
 // checkRequests completes every request whose title is now available and
 // returns how many it completed.
 func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
+	// While Discover is off, nothing is completed or announced.
+	if feature, err := readDiscoverSettings(ctx, a.store.reader); err != nil || !feature.Enabled {
+		return 0, err
+	}
+	// Radarr and Sonarr not answering doesn't stop completion from media
+	// servers; the error is reported after it.
+	arrErr := a.checkArrArrivals(ctx, now)
 	stamp := utcTimestamp(now)
 	completed := 0
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
@@ -62,6 +69,11 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
+		fromArr, err := completeFromArr(ctx, tx, stamp)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, fromArr...)
 		for _, id := range ids {
 			if err := requestCompleted(ctx, tx, id); err != nil {
 				return err
@@ -75,7 +87,7 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 	}
 	ready, err := a.completeShowRequests(ctx)
 	if err != nil || len(ready) == 0 {
-		return completed, err
+		return completed, errors.Join(err, arrErr)
 	}
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
 		for _, id := range ready {
@@ -96,7 +108,7 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 		}
 		return nil
 	})
-	return completed, err
+	return completed, errors.Join(err, arrErr)
 }
 
 // requestCompleted closes a completed request's failure notice and tells the

@@ -121,13 +121,22 @@ func (a *App) wakeHandoffs() {
 	}
 }
 
+// handoffServerWait is how often a request with no server to go to looks
+// for one again.
+const handoffServerWait = time.Minute
+
 // claimHandoff takes the most overdue hand-off of an approved request, or one
 // whose runner stopped holding it, and reads everything the attempt needs.
-// A request with no server to send to fails here.
+// A request with no default server waits; one whose chosen server is gone
+// fails here.
 func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, bool, error) {
 	var job *handoffJob
 	ran := false
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		// While Discover is off, approved requests wait here.
+		if feature, err := readDiscoverSettings(ctx, tx); err != nil || !feature.Enabled {
+			return err
+		}
 		var j handoffJob
 		var server sql.NullInt64
 		var tvdb sql.NullInt64
@@ -157,6 +166,12 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		}
 		var tags string
 		err = tx.QueryRowContext(ctx, query, args...).Scan(&j.ServerID, &j.URL, &j.Key, &j.Profile, &j.RootFolder, &tags, &j.MinimumAvailability, &j.SeriesType, &j.SeasonFolders, &j.SearchOnAdd)
+		if errors.Is(err, sql.ErrNoRows) && !server.Valid {
+			// No default server yet: the request waits until one is connected.
+			_, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET next_attempt_at=? WHERE request_id=?", utcTimestamp(now.Add(handoffServerWait)), j.RequestID)
+			ran = false
+			return err
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return failHandoff(ctx, tx, j.RequestID, j.Stage, handoffNoServer, now)
 		}
@@ -589,7 +604,7 @@ func (a *App) runHandoffLoop(ctx context.Context) {
 // request is approved again and its hand-off starts from the recorded stage.
 func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, true)
-	if !ok {
+	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("request"), 10, 64)
@@ -607,13 +622,14 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_DECISION", "Give the request's revision")
 		return
 	}
+	var kind string
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
 		var status string
 		var revision int64
-		if err := tx.QueryRowContext(r.Context(), "SELECT status,revision FROM media_requests WHERE id=?", id).Scan(&status, &revision); err != nil {
+		if err := tx.QueryRowContext(r.Context(), "SELECT status,revision,media_type FROM media_requests WHERE id=?", id).Scan(&status, &revision, &kind); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -624,6 +640,9 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		if status != "failed" {
 			return ErrConflict
+		}
+		if err := requireHandoffServer(r.Context(), tx, id, kind); err != nil {
+			return err
 		}
 		now := time.Now()
 		if _, err := tx.ExecContext(r.Context(), "UPDATE media_requests SET status='approved',failure_code=NULL,revision=revision+1,updated_at=? WHERE id=?", utcTimestamp(now), id); err != nil {
@@ -642,6 +661,8 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "NOT_FOUND", "No such request")
 	case errors.Is(err, errRequestChanged):
 		fail(w, 409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again")
+	case errors.Is(err, errArrNotSetUp):
+		arrNotSetUp(w, kind)
 	case errors.Is(err, ErrConflict):
 		fail(w, 409, "REQUEST_NOT_FAILED", "Only a failed request can be sent again")
 	case err != nil:

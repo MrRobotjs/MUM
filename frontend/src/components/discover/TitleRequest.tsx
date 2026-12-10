@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faFolder } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useAuth } from '../../contexts/AuthContext'
+import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
 import { useRefreshRequests } from '../../hooks/useRequests'
 import type { DiscoverAvailability, DiscoverDetails, DiscoverTitle } from '../../lib/discover'
 import { REQUEST_STATUS_LABELS, createRequest, describeRequestedSeasons, requestPermission, seasonChoices, type RequestInput } from '../../lib/requests'
@@ -153,12 +154,13 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
  */
 export function useTitleRequest(title: DiscoverTitle | undefined, details: DiscoverDetails | undefined) {
   const { hasPermission } = useAuth()
+  const { allows } = useDiscoverFeature()
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
   const [selected, setSelected] = useState<number[]>([])
   const [sending, setSending] = useState(false)
 
-  const allowed = Boolean(title) && hasPermission(requestPermission(title!.media_type))
+  const allowed = Boolean(title) && allows(title!.media_type) && hasPermission(requestPermission(title!.media_type))
   const openSeasons = details?.media_type === 'tv' ? seasonChoices(details).filter((c) => c.state === 'open').map((c) => c.season_number) : []
   const canRequest = Boolean(title) && allowed && (title!.media_type === 'movie' ? title!.availability.length === 0 && !title!.request : openSeasons.length > 0)
   const tvdb = title?.tvdb_id ? { tvdb_id: title.tvdb_id } : {}

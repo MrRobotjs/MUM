@@ -1,10 +1,12 @@
 import { Outlet } from '@tanstack/react-router';
 import { EnhancedAppLayout } from '../components';
+import { DiscoverGate } from '../components/discover/DiscoverOffPage';
 
-export const AppShell = () => {
+/** The signed-in layout; discoverOnly pages show only while Discover is on. */
+export const AppShell = ({ discoverOnly = false }: { discoverOnly?: boolean }) => {
   return (
     <EnhancedAppLayout showSidebar={true}>
-      <Outlet />
+      {discoverOnly ? <DiscoverGate><Outlet /></DiscoverGate> : <Outlet />}
     </EnhancedAppLayout>
   );
 };

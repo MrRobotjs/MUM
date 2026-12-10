@@ -6,7 +6,7 @@ const load = () => loadFrontend("export * from './src/lib/requestReview';");
 const person = (extra = {}) => ({uuid: '0123abcd-0123-4abc-8abc-0123456789ab', name: 'member', avatar_url: null, ...extra});
 const item = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], status: 'pending', decline_reason: null,
   mine: false, following: false, followers: 1, revision: 2, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z',
-  requested_by: person(), decided_by: null, decided_at: null, failure: null, searching: null, ...extra});
+  requested_by: person(), decided_by: null, decided_at: null, failure: null, searching: null, arr: null, ...extra});
 
 test('Request review adapters', async t => {
   const a = await load();
@@ -31,6 +31,15 @@ test('Request review adapters', async t => {
     assert.equal(a.parseReviewRequest(old).searching, null);
     for (const bad of [{...searching, sent_at: 'soon'}, {...searching, searches: -1}, {...searching, searches: 1.5}, {...searching, last_searched_at: 7}, {...searching, keep_searching: 'yes'}, {...searching, still_searching: undefined}, 'searching'])
       assert.throws(() => a.parseReviewRequest(item({status: 'processing', searching: bad})));
+  });
+
+  await t.test('sent requests say whether Radarr or Sonarr has the files', () => {
+    const sent = item({status: 'processing', arr: {kind: 'radarr', ready: true}});
+    assert.deepEqual(a.parseReviewRequest(sent), sent);
+    const {arr: _, ...old} = item();
+    assert.equal(a.parseReviewRequest(old).arr, null);
+    for (const bad of [{kind: 'lidarr', ready: true}, {kind: 'sonarr', ready: 'yes'}, 'arr'])
+      assert.throws(() => a.parseReviewRequest(item({status: 'processing', arr: bad})));
   });
 
   await t.test('paths, filters and reasons', () => {

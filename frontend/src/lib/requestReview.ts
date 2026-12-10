@@ -11,11 +11,15 @@ export type RequestSearching = { sent_at: string; searches: number; last_searche
   /** Sent 14 days ago or more and still not in a library. */
   still_searching: boolean }
 
+/** Whether Radarr or Sonarr has the files of a request that was sent. */
+export type RequestArr = { kind: 'radarr' | 'sonarr'; ready: boolean }
+
 /** A request as administrators see it: who asked and who decided. */
 export type ReviewRequest = MediaRequest & { requested_by: RequestPerson; decided_by: RequestPerson | null; decided_at: string | null
   /** Why sending it to Radarr or Sonarr failed, for a failed request. */
   failure: string | null
-  searching: RequestSearching | null }
+  searching: RequestSearching | null
+  arr: RequestArr | null }
 
 export type ReviewPage = { requests: ReviewRequest[]; next_before: number | null }
 
@@ -42,13 +46,20 @@ function parseSearching(value: unknown): RequestSearching | null {
   return { sent_at: v.sent_at, searches: v.searches, last_searched_at: v.last_searched_at, keep_searching: v.keep_searching, still_searching: v.still_searching }
 }
 
+function parseArr(value: unknown): RequestArr | null {
+  if (value === null || value === undefined) return null
+  const v = value as RequestArr
+  if (typeof v !== 'object' || (v.kind !== 'radarr' && v.kind !== 'sonarr') || typeof v.ready !== 'boolean') throw Error('Invalid request')
+  return { kind: v.kind, ready: v.ready }
+}
+
 export function parseReviewRequest(value: unknown): ReviewRequest {
   const v = value as ReviewRequest
   const base = parseMediaRequest(v)
   if (!v || (v.decided_at !== null && !(typeof v.decided_at === 'string' && v.decided_at.length <= 64)) || (v.failure !== null && !(typeof v.failure === 'string' && v.failure.length <= 200)))
     throw Error('Invalid request')
   return { ...base, requested_by: parsePerson(v.requested_by), decided_by: v.decided_by === null ? null : parsePerson(v.decided_by), decided_at: v.decided_at, failure: v.failure,
-    searching: parseSearching(v.searching) }
+    searching: parseSearching(v.searching), arr: parseArr(v.arr) }
 }
 
 export function parseReviewPage(value: unknown): ReviewPage {

@@ -39,8 +39,8 @@ export const discoverSettingsChanged = (form: DiscoverSettingsForm, s: DiscoverS
  * needs its Radarr or Sonarr; one already on may stay on without it.
  */
 export function discoverSettingsProblem(form: DiscoverSettingsForm, saved: DiscoverSettings): string | null {
-  if (form.movies && !saved.movies && !saved.radarrReady) return 'Connect Radarr on Integrations first'
-  if (form.tv && !saved.tv && !saved.sonarrReady) return 'Connect Sonarr on Integrations first'
+  if (form.movies && !saved.movies && !saved.radarrReady) return 'Add a Radarr server first'
+  if (form.tv && !saved.tv && !saved.sonarrReady) return 'Add a Sonarr server first'
   return null
 }
 

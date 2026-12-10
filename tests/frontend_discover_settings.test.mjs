@@ -25,10 +25,10 @@ test('Discover settings', async t => {
 
   await t.test('a request type needs its Radarr or Sonarr to be turned on', () => {
     const s = a.parseDiscoverSettings(saved);
-    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: true}, s), 'Connect Sonarr on Integrations first');
+    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: true}, s), 'Add a Sonarr server first');
     assert.equal(a.discoverSettingsProblem({enabled: true, movies: false, tv: false}, s), null);
     const noRadarr = a.parseDiscoverSettings({...saved, movies: false, radarr_ready: false});
-    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: false}, noRadarr), 'Connect Radarr on Integrations first');
+    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: false}, noRadarr), 'Add a Radarr server first');
     // One already on may stay on after Radarr goes away.
     const lost = a.parseDiscoverSettings({...saved, radarr_ready: false});
     assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: false}, lost), null);
@@ -72,7 +72,25 @@ test('Discover follows its switches across the app', async () => {
   assert.match(discover, /\{feature\.discover \? \(\s*<TabsList>/);
   assert.match(account, /requests \? <RequestNotificationsCard/);
   assert.match(discord, /Turn on requests in Settings → Discover to get these/);
-  assert.match(page, /disabled=\{saving \|\| \(!form\.movies && !saved\.radarrReady\)\}/);
+  assert.match(page, /disabled=\{saving \|\| !form\.enabled \|\| \(!form\.movies && !saved\.radarrReady\)\}/);
   assert.match(card, /Downloaded in \{arrName\}/);
   assert.match(card, /Waiting for download in \{arrName\}/);
+});
+
+test('Radarr and Sonarr are set up under Discover settings', async () => {
+  const [router, links, page, integrations, servers, block, goServer] = await Promise.all([
+    'router/AppRouter.tsx', 'router/appLinks.ts', 'pages/AdminSettingsDiscoverPage.tsx', 'pages/AdminSettingsIntegrationsPage.tsx',
+    'pages/AdminSettingsArrServersPage.tsx', 'components/discover/RequestServers.tsx',
+    readFile(new URL('../server/discover_settings.go', import.meta.url), 'utf8')].map(p => typeof p === 'string' ? source(p) : p));
+  assert.match(router, /path: 'settings\/discover\/\$kind', component: AdminSettingsArrServersPage/);
+  assert.match(links, /arrServers: '\/admin\/settings\/discover\/\$kind'/);
+  // Each request switch sits on the servers it sends to.
+  assert.match(page, /id="requests-movies"[\s\S]*?<RequestServers kind="radarr"/);
+  assert.match(page, /id="requests-tv"[\s\S]*?<RequestServers kind="sonarr"/);
+  assert.doesNotMatch(page, /\{form\.enabled \? \(/);
+  assert.doesNotMatch(integrations, /Arr|Radarr|Sonarr/);
+  assert.match(block, /Manage \$\{app\.name\}|`Manage \$\{app\.name\}`/);
+  assert.match(servers, /Back to Discover/);
+  assert.doesNotMatch(servers, /Integrations/);
+  assert.doesNotMatch(goServer, /on Integrations/);
 });

@@ -1,0 +1,63 @@
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCircleCheck, faCircleMinus, faFilm, faGear, faTv } from '@fortawesome/free-solid-svg-icons'
+import { useNavigate } from '@tanstack/react-router'
+import { ARR_APPS, type ArrKind, type ArrServer } from '../../lib/arrServers'
+import { appLinks } from '../../router/appLinks'
+import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import { SettingIcon } from '../users/AccountSettings'
+import { cn } from '@/lib/utils'
+
+/** Each app's icon and colour, used in Discover settings and on its page. */
+export const ARR_LOOK: Record<ArrKind, { icon: typeof faFilm; tint: string }> = {
+  radarr: { icon: faFilm, tint: 'bg-amber-500/10 text-amber-500' },
+  sonarr: { icon: faTv, tint: 'bg-sky-500/10 text-sky-500' },
+}
+
+type Props = { kind: ArrKind; servers: ArrServer[]; loading: boolean; error?: unknown }
+
+/**
+ * Settings → Discover → Requests: the Radarr or Sonarr servers a request
+ * type sends to, which one is the default, and the way into its settings.
+ */
+export const RequestServers = ({ kind, servers, loading, error }: Props) => {
+  const navigate = useNavigate()
+  const app = ARR_APPS[kind]
+  const own = servers.filter((s) => s.kind === kind)
+  const on = own.filter((s) => s.enabled)
+  const summary = own.length === 0 ? 'Not set up' : `${own.length} server${own.length === 1 ? '' : 's'} · ${on.length} on`
+  return (
+    <div className="flex flex-wrap items-start gap-4 p-4 sm:flex-nowrap">
+      <SettingIcon className={ARR_LOOK[kind].tint}><FontAwesomeIcon icon={ARR_LOOK[kind].icon} /></SettingIcon>
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h3 className="font-semibold">{app.name}</h3>
+          {loading || error ? null : <p className="text-sm text-muted-foreground">{summary}</p>}
+        </div>
+        {error ? (
+          <p className="text-sm text-destructive">Couldn’t load {app.name} servers: {(error as Error).message}</p>
+        ) : loading ? (
+          <Skeleton className="h-5 w-40" />
+        ) : own.length > 0 ? (
+          <ul className="space-y-1 text-sm">
+            {own.map((s) => (
+              <li key={s.id} className={cn('flex items-center gap-2', !s.enabled && 'text-muted-foreground')}>
+                <FontAwesomeIcon icon={s.enabled ? faCircleCheck : faCircleMinus} className={s.enabled ? 'h-3 w-3 text-primary' : 'h-3 w-3 opacity-50'} />
+                <span className="truncate">{s.name}</span>
+                {s.is_default ? <span className="text-xs text-muted-foreground">Default</span> : null}
+                <span className="sr-only">{s.enabled ? '(on)' : '(off)'}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Add a server to send approved {app.item} requests to {app.name} and keep it searching for what’s missing.</p>
+        )}
+      </div>
+      <Button type="button" variant="outline" size="sm" className="basis-full sm:basis-auto" onClick={() => navigate(appLinks.arrServers(kind))}>
+        <FontAwesomeIcon icon={faGear} />{own.length ? `Manage ${app.name}` : `Set up ${app.name}`}
+      </Button>
+    </div>
+  )
+}
+
+export default RequestServers

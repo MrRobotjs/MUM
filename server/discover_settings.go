@@ -89,10 +89,10 @@ func requireHandoffServer(ctx context.Context, q queryRower, request int64, kind
 // request.
 func arrNotSetUp(w http.ResponseWriter, kind string) {
 	if kind == "tv" {
-		fail(w, 409, "ARR_NOT_SET_UP", "Sonarr isn't set up; connect it on Integrations")
+		fail(w, 409, "ARR_NOT_SET_UP", "Sonarr isn't set up; add a server in Settings → Discover")
 		return
 	}
-	fail(w, 409, "ARR_NOT_SET_UP", "Radarr isn't set up; connect it on Integrations")
+	fail(w, 409, "ARR_NOT_SET_UP", "Radarr isn't set up; add a server in Settings → Discover")
 }
 
 // discoverAvailable answers 404 while Discover is off.
@@ -185,9 +185,9 @@ func (a *App) saveDiscoverSettings(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case missing == "radarr":
-		fail(w, 400, "RADARR_NOT_SET_UP", "Connect Radarr on Integrations first")
+		fail(w, 400, "RADARR_NOT_SET_UP", "Add a Radarr server first")
 	case missing == "sonarr":
-		fail(w, 400, "SONARR_NOT_SET_UP", "Connect Sonarr on Integrations first")
+		fail(w, 400, "SONARR_NOT_SET_UP", "Add a Sonarr server first")
 	case errors.Is(err, ErrConflict):
 		fail(w, 409, "DISCOVER_SETTINGS_CHANGED", "These settings changed since you opened them; reload and try again")
 	case err != nil:

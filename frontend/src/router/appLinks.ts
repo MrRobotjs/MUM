@@ -20,7 +20,7 @@ export const appPaths = {
   discoverSettings: '/admin/settings/discover',
   notificationSettings: '/admin/settings/notifications',
   discordSettings: '/admin/settings/integrations/discord',
-  arrServers: '/admin/settings/integrations/$kind',
+  arrServers: '/admin/settings/discover/$kind',
   discover: '/discover',
   discoverTitle: '/discover/$mediaType/$tmdbId',
   discoverCollection: '/discover/collection/$collectionId',

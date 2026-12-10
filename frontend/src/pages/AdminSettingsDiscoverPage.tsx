@@ -14,6 +14,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { appPaths } from '../router/appLinks'
 import { cn } from '@/lib/utils'
+import { useArrServers } from '../hooks/useArrServers'
+import { RequestServers } from '../components/discover/RequestServers'
 import {
   DISCOVER_SETTINGS_PATH, discoverSettingsChanged, discoverSettingsForm, discoverSettingsProblem, fetchDiscoverSettings, saveDiscoverSettings,
   type DiscoverSettings, type DiscoverSettingsForm,
@@ -40,6 +42,12 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
   const { refresh: refreshSession } = useAuth()
   const [form, setForm] = useState<DiscoverSettingsForm>(() => discoverSettingsForm(saved))
   const [saving, setSaving] = useState(false)
+  const arr = useArrServers()
+  // Requests need a default server that is on; say which part is missing.
+  const arrMissing = (kind: 'radarr' | 'sonarr') => {
+    const name = kind === 'radarr' ? 'Radarr' : 'Sonarr'
+    return arr.servers.some((s) => s.kind === kind) ? `Turn on a default ${name} server first.` : `Add a ${name} server below first.`
+  }
   const problem = discoverSettingsProblem(form, saved)
   const dirty = discoverSettingsChanged(form, saved)
 
@@ -83,48 +91,56 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
           <Readiness ready={saved.tmdb}>{saved.tmdb ? 'TMDB is set up for Discover.' : <>Discover works best with a TMDB key; add one on {integrationsLink}.</>}</Readiness>
         </CardContent>
       </Card>
-      {form.enabled ? (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <CardIcon icon={faInbox} />
-              <div>
-                <CardTitle className="mb-1 text-xl font-semibold">Requests</CardTitle>
-                <CardDescription>Let people ask for what’s missing; approved requests go to Radarr or Sonarr</CardDescription>
-              </div>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <CardIcon icon={faInbox} />
+            <div>
+              <CardTitle className="mb-1 text-xl font-semibold">Requests</CardTitle>
+              <CardDescription>Let people ask for what’s missing; approved requests go to Radarr or Sonarr</CardDescription>
             </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {form.enabled ? null : <p className="rounded-lg bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Discover is off, so nobody can request. Radarr and Sonarr stay connected for Keep searching.</p>}
+          <div className="overflow-hidden rounded-lg border border-border/70">
+            <div className="space-y-2 border-b border-border/70 bg-muted/40 p-4">
               <div className="flex items-center gap-3">
-                <Switch id="requests-movies" checked={form.movies} disabled={saving || (!form.movies && !saved.radarrReady)} onCheckedChange={(movies) => setForm((prev) => ({ ...prev, movies }))} />
+                <Switch id="requests-movies" checked={form.movies} disabled={saving || !form.enabled || (!form.movies && !saved.radarrReady)} onCheckedChange={(movies) => setForm((prev) => ({ ...prev, movies }))} />
                 <Label htmlFor="requests-movies" className="font-normal cursor-pointer">Movies</Label>
               </div>
-              <Readiness ready={saved.radarrReady}>{saved.radarrReady ? 'Radarr is connected.' : <>Connect Radarr on {integrationsLink} first.{form.movies ? ' Until then, movies can’t be requested.' : ''}</>}</Readiness>
+              <Readiness ready={saved.radarrReady}>{saved.radarrReady ? 'Approved movie requests go to Radarr.' : `${arrMissing('radarr')}${form.movies ? ' Until then, movies can’t be requested.' : ''}`}</Readiness>
             </div>
-            <div className="space-y-2">
+            <RequestServers kind="radarr" servers={arr.servers} loading={arr.loading} error={arr.error} />
+          </div>
+          <div className="overflow-hidden rounded-lg border border-border/70">
+            <div className="space-y-2 border-b border-border/70 bg-muted/40 p-4">
               <div className="flex items-center gap-3">
-                <Switch id="requests-tv" checked={form.tv} disabled={saving || (!form.tv && !saved.sonarrReady)} onCheckedChange={(tv) => setForm((prev) => ({ ...prev, tv }))} />
+                <Switch id="requests-tv" checked={form.tv} disabled={saving || !form.enabled || (!form.tv && !saved.sonarrReady)} onCheckedChange={(tv) => setForm((prev) => ({ ...prev, tv }))} />
                 <Label htmlFor="requests-tv" className="font-normal cursor-pointer">TV Shows</Label>
               </div>
-              <Readiness ready={saved.sonarrReady}>{saved.sonarrReady ? 'Sonarr is connected.' : <>Connect Sonarr on {integrationsLink} first.{form.tv ? ' Until then, shows can’t be requested.' : ''}</>}</Readiness>
+              <Readiness ready={saved.sonarrReady}>{saved.sonarrReady ? 'Approved show requests go to Sonarr.' : `${arrMissing('sonarr')}${form.tv ? ' Until then, shows can’t be requested.' : ''}`}</Readiness>
             </div>
-            {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
-            <p className="text-xs text-muted-foreground">With both off, people can browse without requesting. Roles decide who may request. Without a media server library for a type, MUM marks requests ready when Radarr or Sonarr has the files.</p>
-          </CardContent>
-        </Card>
-      ) : null}
+            <RequestServers kind="sonarr" servers={arr.servers} loading={arr.loading} error={arr.error} />
+          </div>
+          {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
+          <p className="text-xs text-muted-foreground">With both off, people can browse without requesting. Roles decide who may request. Without a media server library for a type, MUM marks requests ready when Radarr or Sonarr has the files.</p>
+        </CardContent>
+      </Card>
       <UnsavedChangesBar dirty={dirty} saving={saving} onReset={() => setForm(discoverSettingsForm(saved))} formId="discover-settings-form" />
     </form>
   )
 }
 
-/** Settings → Discover: browsing, and which media types can be requested. */
+/**
+ * Settings → Discover: browsing, which media types can be requested, and the
+ * Radarr and Sonarr servers requests go to.
+ */
 export const AdminSettingsDiscoverPage = () => {
   const { data, error, mutate } = useSWR(DISCOVER_SETTINGS_PATH, fetchDiscoverSettings)
   return (
     <div className="space-y-6">
-      <PageHeader title="Discover" description="Whether people can browse movies and shows, and which they can request." />
+      <PageHeader title="Discover" description="Whether people can browse movies and shows, which they can request, and where requests go." />
       {error ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />

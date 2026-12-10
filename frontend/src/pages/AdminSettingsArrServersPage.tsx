@@ -9,9 +9,9 @@ import { useAlerts } from '../contexts'
 import { ARR_APPS, MINIMUM_AVAILABILITY, SERIES_TYPES, deleteArrServer, isArrKind, type ArrKind, type ArrServer } from '../lib/arrServers'
 import { KEEP_SEARCHING_STATES, RUN_OUTCOMES, describeKeepSearching, searchNow, type KeepSearching } from '../lib/keepSearching'
 import { appPaths } from '../router/appLinks'
-import { ARR_LOOK } from '../components/integrations/ArrIntegrationCard'
-import { ArrServerDialog } from '../components/integrations/ArrServerDialog'
-import { KeepSearchingDialog } from '../components/integrations/KeepSearchingDialog'
+import { ARR_LOOK } from '../components/discover/RequestServers'
+import { ArrServerDialog } from '../components/discover/ArrServerDialog'
+import { KeepSearchingDialog } from '../components/discover/KeepSearchingDialog'
 import { ConfirmAction, SettingIcon, TabHeading } from '../components/users/AccountSettings'
 import { Row } from '../components/library/LibraryOverview'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -20,7 +20,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
 
 /**
- * Settings → Integrations → Radarr or Sonarr: its servers, each with its
+ * Settings → Discover → Radarr or Sonarr: its servers, each with its
  * address, version and the defaults MUM uses when adding a title, and Add,
  * Edit and Remove, and its Keep searching schedule with the latest runs.
  */
@@ -41,8 +41,8 @@ export const AdminSettingsArrServersPage = () => {
     return (
       <Alert variant="destructive">
         <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
-        <AlertTitle>Unknown integration</AlertTitle>
-        <AlertDescription>Choose Radarr or Sonarr from Settings → Integrations.</AlertDescription>
+        <AlertTitle>Unknown app</AlertTitle>
+        <AlertDescription>Choose Radarr or Sonarr from Settings → Discover.</AlertDescription>
       </Alert>
     )
   }
@@ -85,9 +85,9 @@ export const AdminSettingsArrServersPage = () => {
   return (
     <div className="space-y-6">
       <div className="flex items-center">
-        <Button variant="ghost" size="sm" onClick={() => navigate({ to: appPaths.integrations })}>
+        <Button variant="ghost" size="sm" onClick={() => navigate({ to: appPaths.discoverSettings })}>
           <FontAwesomeIcon icon={faArrowLeft} className="mr-2 size-4" />
-          Back to Integrations
+          Back to Discover
         </Button>
       </div>
 

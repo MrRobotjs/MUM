@@ -4,7 +4,7 @@ import { parseArrServers, type ArrServer } from '../lib/arrServers'
 
 const emptyServers: ArrServer[] = []
 
-/** Every Radarr and Sonarr server, for Settings → Integrations. */
+/** Every Radarr and Sonarr server, for Settings → Discover. */
 export const useArrServers = () => {
   const { data, error, isLoading, mutate } = useSWR('/api/arr-servers', async (url: string) => {
     const { data } = await requestJson<{ data: unknown }>(url)

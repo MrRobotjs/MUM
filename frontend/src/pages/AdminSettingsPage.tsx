@@ -113,7 +113,7 @@ export const AdminSettingsPage = () => {
         {/* Discover */}
         <SettingsCategory
           title="Discover"
-          description="Let people browse movies and shows, and request them through Radarr and Sonarr"
+          description="Let people browse movies and shows, and connect the Radarr and Sonarr servers requests go to"
           icon={<FontAwesomeIcon icon={faCompass} className="size-6" />}
           href="/admin/settings/discover"
         />

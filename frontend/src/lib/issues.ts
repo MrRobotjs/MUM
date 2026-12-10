@@ -102,7 +102,7 @@ export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode
 const CHANGES: Record<Exclude<IssuePostKind, 'message'>, string> = { fixed: 'marked this fixed', wont_fix: 'marked this won’t fix', reopened: 'reopened this' }
 
 /** The line a status change shows in the thread. */
-export const postLine = (post: IssuePost) => (post.kind === 'message' ? post.body ?? '' : `${post.author ?? 'Someone'} ${CHANGES[post.kind]}`)
+export const postLine = (post: IssuePost) => (post.kind === 'message' ? post.body ?? '' : `${post.mine ? 'You' : post.author ?? 'Someone'} ${CHANGES[post.kind]}`)
 
 /**
  * The statuses someone may move an issue to: administrators close an open

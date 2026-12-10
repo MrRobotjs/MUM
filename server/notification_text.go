@@ -41,6 +41,7 @@ var (
 	requestPlaceholders    = []string{"full_title", "title", "year", "media_type", "requester", "reason", "seasons", "link", "datetime"}
 	serverPlaceholders     = []string{"server", "datetime"}
 	invitationPlaceholders = []string{"user", "invitation", "servers", "datetime"}
+	issuePlaceholders      = []string{"number", "full_title", "title", "year", "media_type", "reporter", "problem", "message", "link", "datetime"}
 )
 
 // notificationTriggers in the order the settings show them.
@@ -67,6 +68,8 @@ var notificationTriggers = []notificationTrigger{
 		Title: "Now available", Message: "{full_title} is ready to watch."},
 	{ID: noticeRequestFailed, Group: "Requests", Label: "Request Failed", Placeholders: requestPlaceholders, Fields: []string{"user", "media_type"},
 		Title: "Request not sent", Message: "{full_title} couldn't be sent to Radarr or Sonarr. Retry or decline it on Requests."},
+	{ID: noticeIssueOpened, Group: "Issues", Label: "Issue Reported", Placeholders: issuePlaceholders, Fields: []string{"user", "media_type"},
+		Note: "Also sent when the reporter reopens an issue.", Title: "Issue {number}: {full_title}", Message: "{reporter} reported a problem: {problem}\n{message}"},
 	{ID: triggerInvitationUsed, Group: "Invitations", Label: "Invitation Used", Placeholders: invitationPlaceholders, Fields: []string{"user"},
 		Title: "{user} joined", Message: "{user} used the invitation {invitation} and can now use {servers}."},
 }

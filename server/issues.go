@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -165,6 +166,9 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor.UUID, message, now); err != nil {
+			return err
+		}
+		if err := notifyIssueAdministrators(r.Context(), tx, id, noticeIssueOpened); err != nil {
 			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.create", map[string]any{"issue_id": id, "media_type": in.MediaType, "tmdb_id": in.TMDBID, "kind": in.Kind, "season": in.Season, "episode": in.Episode})
@@ -444,14 +448,14 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		reporter, status, _, _, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
+		reporter, status, _, staff, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
 		if err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
+		reopened := false
 		if status != "open" && reporter == actor.UUID {
-			reopened, err := reopenIssue(r.Context(), tx, id, now)
-			if err != nil {
+			if reopened, err = reopenIssue(r.Context(), tx, id, now); err != nil {
 				return err
 			}
 			if reopened {
@@ -463,8 +467,10 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor.UUID, strings.TrimSpace(in.Message), now); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(r.Context(), "UPDATE media_issues SET updated_at=? WHERE id=?", now, id)
-		return err
+		if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET updated_at=? WHERE id=?", now, id); err != nil {
+			return err
+		}
+		return issueNotices(r.Context(), tx, id, staff, reporter == actor.UUID, reopened, true)
 	})
 	if err != nil {
 		issueError(w, err)
@@ -497,7 +503,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		_, status, revision, staff, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
+		reporter, status, revision, staff, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
 		if err != nil {
 			return err
 		}
@@ -524,6 +530,9 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,created_at) VALUES(?,?,?,?)", id, actor.UUID, post, now); err != nil {
 			return err
 		}
+		if err := issueNotices(r.Context(), tx, id, staff, reporter == actor.UUID, in.Status == "open", false); err != nil {
+			return err
+		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.status", map[string]any{"issue_id": id, "from": status, "to": in.Status})
 	})
 	if err != nil {
@@ -531,4 +540,144 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, map[string]any{"id": id, "status": in.Status})
+}
+
+// issueNotices tells the other side of the thread about a reply or status
+// change. An administrator's action settles the administrators' notices and
+// tells the reporter; the reporter's reply tells administrators, as a new
+// issue when it reopened one. A reporter closing their own issue settles the
+// administrators' notices.
+func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, staff, reporter, reopened, reply bool) error {
+	switch {
+	case staff:
+		if err := resolveIssueNotices(ctx, tx, issue); err != nil || reporter {
+			return err
+		}
+		return notifyIssueReporter(ctx, tx, issue)
+	case reopened:
+		return notifyIssueAdministrators(ctx, tx, issue, noticeIssueOpened)
+	case reply:
+		return notifyIssueAdministrators(ctx, tx, issue, noticeIssueReply)
+	}
+	return resolveIssueNotices(ctx, tx, issue)
+}
+
+const (
+	noticeIssueOpened  = "ISSUE_OPENED"
+	noticeIssueReply   = "ISSUE_REPLY"
+	noticeIssueUpdated = "ISSUE_UPDATED"
+)
+
+// notifyIssueAdministrators adds a fresh shared notice for the issue,
+// replacing an earlier one of the same kind so it is unread again. A new or
+// reopened issue also goes to the notification channels.
+func notifyIssueAdministrators(ctx context.Context, tx *sql.Tx, issue int64, kind string) error {
+	if feature, err := readDiscoverSettings(ctx, tx); err != nil || !feature.Enabled {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM admin_notifications WHERE issue_id=? AND notification_type=? AND audience='administrators'", issue, kind); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO admin_notifications(notification_type,audience,issue_id) VALUES(?,'administrators',?)", kind, issue); err != nil {
+		return err
+	}
+	if kind != noticeIssueOpened {
+		return nil
+	}
+	return queueIssueChannelNotice(ctx, tx, issue)
+}
+
+// notifyIssueReporter tells the reporter that an administrator replied or
+// changed the status; one notice per issue, unread again each time.
+func notifyIssueReporter(ctx context.Context, tx *sql.Tx, issue int64) error {
+	if feature, err := readDiscoverSettings(ctx, tx); err != nil || !feature.Enabled {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM admin_notifications WHERE issue_id=? AND notification_type=? AND audience='recipient'", issue, noticeIssueUpdated); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO admin_notifications(notification_type,audience,recipient_uuid,issue_id)
+	 SELECT ?,'recipient',u.uuid,i.id FROM media_issues i JOIN user_accounts u ON u.uuid=i.reported_by
+	 WHERE i.id=? AND u.request_notifications=1 AND u.deleted_at IS NULL`, noticeIssueUpdated, issue)
+	return err
+}
+
+// resolveIssueNotices marks the issue's administrator notices handled once an
+// administrator has replied or changed its status.
+func resolveIssueNotices(ctx context.Context, tx *sql.Tx, issue int64) error {
+	_, err := tx.ExecContext(ctx, "UPDATE admin_notifications SET resolved=1 WHERE issue_id=? AND audience='administrators' AND resolved=0", issue)
+	return err
+}
+
+// issueNoticeText words an issue notice. who is the reporter, problem the kind
+// of problem, and status the issue's status now.
+func issueNoticeText(kind string, issue int64, title string, year *int64, who, problem, status string) (string, string) {
+	name := fmt.Sprintf("%q", title)
+	if year != nil {
+		name = fmt.Sprintf("%q (%d)", title, *year)
+	}
+	number := "#" + strconv.FormatInt(issue, 10)
+	switch kind {
+	case noticeIssueOpened:
+		return "New issue " + number, fmt.Sprintf("%s reported a problem with %s: %s.", who, name, issueKindLabels[problem])
+	case noticeIssueReply:
+		return "Issue " + number + " reply", fmt.Sprintf("%s replied about %s.", who, name)
+	}
+	switch status {
+	case "fixed":
+		return "Issue " + number + " fixed", fmt.Sprintf("Your report on %s was marked fixed.", name)
+	case "wont_fix":
+		return "Issue " + number + " closed", fmt.Sprintf("Your report on %s was marked won't fix.", name)
+	}
+	return "Issue " + number + " reply", fmt.Sprintf("An administrator replied about your report on %s.", name)
+}
+
+var issueKindLabels = map[string]string{"video": "Video", "audio": "Audio", "subtitles": "Subtitles", "other": "Other"}
+
+// issueWhere names the part of a show an issue is about; empty for a movie.
+func issueWhere(season, episode *int64) string {
+	switch {
+	case season == nil:
+		return ""
+	case episode == nil && *season == 0:
+		return "Specials"
+	case episode == nil:
+		return "Season " + strconv.FormatInt(*season, 10)
+	case *season == 0:
+		return "Specials · Episode " + strconv.FormatInt(*episode, 10)
+	}
+	return "Season " + strconv.FormatInt(*season, 10) + " · Episode " + strconv.FormatInt(*episode, 10)
+}
+
+// queueIssueChannelNotice posts a new or reopened issue to the channels whose
+// agents have the trigger.
+func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error {
+	var mediaType, title, poster, reporter, reporterUUID, kind, message string
+	var year, season, episode *int64
+	err := tx.QueryRowContext(ctx, `SELECT t.media_type,t.title,t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by,i.kind,i.season_number,i.episode_number,
+	 coalesce((SELECT body FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message' ORDER BY p.id LIMIT 1),'')
+	 FROM media_issues i JOIN request_titles t ON t.id=i.title_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by WHERE i.id=?`, issue).
+		Scan(&mediaType, &title, &year, &poster, &reporter, &reporterUUID, &kind, &season, &episode, &message)
+	if err != nil {
+		return err
+	}
+	full, yearText := title, ""
+	if year != nil {
+		yearText = strconv.FormatInt(*year, 10)
+		full = title + " (" + yearText + ")"
+	}
+	problem := issueKindLabels[kind]
+	if where := issueWhere(season, episode); where != "" {
+		problem += " · " + where
+	}
+	ev := notificationEvent{Trigger: noticeIssueOpened, Person: reporterUUID, MediaType: mediaType, Values: map[string]string{
+		"full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show"}[mediaType],
+		"reporter": reporter, "problem": problem, "message": message, "number": "#" + strconv.FormatInt(issue, 10),
+	}}
+	if public := publicAddressTx(ctx, tx); public != "" {
+		ev.URL = public + "/discover/issues/" + strconv.FormatInt(issue, 10)
+		ev.Values["link"] = ev.URL
+	}
+	ev.Thumbnail = posterThumbnail(poster)
+	return queueNotification(ctx, tx, ev)
 }

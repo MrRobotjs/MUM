@@ -42,8 +42,9 @@ test('Issue adapters', async t => {
     assert.equal(a.issueWhere(issue({media_type: 'movie', season: null, episode: null})), null);
     assert.equal(a.ISSUE_KINDS.subtitles, 'Subtitles');
     assert.equal(a.ISSUE_STATUS.wont_fix, 'Won’t fix');
-    assert.equal(a.postLine(post({kind: 'fixed', author: 'admin'})), 'admin marked this fixed');
-    assert.equal(a.postLine(post({kind: 'reopened', author: null})), 'Someone reopened this');
+    assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: false})), 'admin marked this fixed');
+    assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: true})), 'You marked this fixed');
+    assert.equal(a.postLine(post({kind: 'reopened', author: null, mine: false})), 'Someone reopened this');
   });
 
   await t.test('what each person may do with an issue', () => {

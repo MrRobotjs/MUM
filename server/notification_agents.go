@@ -188,15 +188,22 @@ func queueChannelNotice(ctx context.Context, tx *sql.Tx, request int64, kind str
 		}
 		ev.Values["link"] = ev.URL
 	}
-	if validImageRef(poster) {
-		source, rest, _ := strings.Cut(poster, "/")
-		base := tmdbImages
-		if source == "tvdb" {
-			base = tvdbImages
-		}
-		ev.Thumbnail = base + "/" + rest
-	}
+	ev.Thumbnail = posterThumbnail(poster)
 	return queueNotification(ctx, tx, ev)
+}
+
+// posterThumbnail is the public image address of a stored poster, for channel
+// messages; empty when there is none.
+func posterThumbnail(poster string) string {
+	if !validImageRef(poster) {
+		return ""
+	}
+	source, rest, _ := strings.Cut(poster, "/")
+	base := tmdbImages
+	if source == "tvdb" {
+		base = tvdbImages
+	}
+	return base + "/" + rest
 }
 
 // deliveryResult is how a send went: sent, try again after Wait, or given up
@@ -742,6 +749,7 @@ var sampleValues = map[string]string{
 	"user": "Sample User", "server": "Sample Server", "full_title": "Big Buck Bunny (2008)", "title": "Big Buck Bunny", "show": "", "media_type": "Movie",
 	"library": "Movies", "player": "Living Room TV", "platform": "Android", "play_method": "Direct play", "quality": "1080p", "year": "2008",
 	"requester": "Sample User", "reason": "", "seasons": "", "link": "", "invitation": "Friends", "servers": "Sample Server",
+	"reporter": "Sample User", "problem": "Audio", "message": "No sound after the first scene", "number": "#1",
 }
 
 // testNotificationAgent serves POST /api/settings/notifications/agents/test:

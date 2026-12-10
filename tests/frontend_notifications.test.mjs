@@ -21,6 +21,8 @@ test('current administrator notification adapters',async t=>{
   globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({})]}});assert.equal('link' in (await a.fetchNotifications(actor)).notifications[0],false);
   for(const link of ['https://evil.example/','//evil.example','/discover/movie/0','/admin/users','/discover/book/1',7]){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({link})]}});await assert.rejects(a.fetchNotifications(actor))}
   globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type:'REQUEST_SOMETHING'})]}});await assert.rejects(a.fetchNotifications(actor));
+  for(const notification_type of ['ISSUE_OPENED','ISSUE_REPLY','ISSUE_UPDATED']){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type,link:'/discover/issues/12'})]}});assert.equal((await a.fetchNotifications(actor)).notifications[0].link,'/discover/issues/12')}
+  for(const link of ['/discover/issues/0','/discover/issues/x']){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type:'ISSUE_REPLY',link})]}});await assert.rejects(a.fetchNotifications(actor))}
  });
 
 });

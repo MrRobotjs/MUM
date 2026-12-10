@@ -35,7 +35,10 @@ export const IssueCard = ({ issue, showReporter }: { issue: Issue; showReporter?
           <Poster url={issue.poster_url} title={issue.title} className="aspect-2/3 w-12 shrink-0 shadow-sm sm:w-16" />
           <div className="min-w-0 space-y-1">
             {issue.year ? <div className="text-xs font-medium text-muted-foreground">{issue.year}</div> : null}
-            <div className="truncate text-lg font-bold" title={issue.title}>{issue.title}</div>
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate text-lg font-bold" title={issue.title}>{issue.title}</span>
+              <span className="shrink-0 text-sm text-muted-foreground">#{issue.id}</span>
+            </div>
             <div className="text-sm text-muted-foreground"><IssueSubject issue={issue} /></div>
           </div>
         </div>

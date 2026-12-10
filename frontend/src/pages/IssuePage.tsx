@@ -51,7 +51,7 @@ const IssueHeader = ({ issue }: { issue: Issue }) => {
     <div className="flex items-center gap-4 rounded-xl border bg-surface p-4 shadow-sm">
       <Link {...link} className="shrink-0"><Poster url={issue.poster_url} title={issue.title} className="aspect-2/3 w-16 shadow-sm sm:w-20" /></Link>
       <div className="min-w-0 space-y-1.5">
-        <Link {...link} className="block truncate text-xl font-bold underline-offset-4 hover:underline" title={issue.title}>{issue.title}{issue.year ? <span className="ml-2 font-normal text-muted-foreground">({issue.year})</span> : null}</Link>
+        <Link {...link} className="block truncate text-xl font-bold underline-offset-4 hover:underline" title={issue.title}>{issue.title}{issue.year ? <span className="ml-2 font-normal text-muted-foreground">({issue.year})</span> : null}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></Link>
         <div className="text-sm text-muted-foreground"><IssueSubject issue={issue} /></div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <IssueStatusPill status={issue.status} />

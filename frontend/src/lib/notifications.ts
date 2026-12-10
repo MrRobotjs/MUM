@@ -1,9 +1,9 @@
 import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
-export const NOTIFICATION_TYPES=['SERVER_NOT_SYNCED','ACCOUNT_EXPIRED','SERVICE_EXPIRED','ADMIN_ACCESS_STARTED','REQUEST_PENDING','REQUEST_FAILED','REQUEST_APPROVED','REQUEST_DECLINED','REQUEST_AVAILABLE'] as const;
-// link is the page a request notice opens: Requests, or the title's page.
+export const NOTIFICATION_TYPES=['SERVER_NOT_SYNCED','ACCOUNT_EXPIRED','SERVICE_EXPIRED','ADMIN_ACCESS_STARTED','REQUEST_PENDING','REQUEST_FAILED','REQUEST_APPROVED','REQUEST_DECLINED','REQUEST_AVAILABLE','ISSUE_OPENED','ISSUE_REPLY','ISSUE_UPDATED'] as const;
+// link is the page a request or issue notice opens: Requests, the title's page or the issue's thread.
 export type Notification={id:number;timestamp:string;notification_type:typeof NOTIFICATION_TYPES[number];title:string;message:string;read:boolean;resolved:boolean;link?:string;details?:Record<string,unknown>};
-const link=(v:unknown)=>v===undefined||typeof v==='string'&&/^\/(admin\/requests|discover\/(movie|tv)\/[1-9][0-9]{0,9})$/.test(v);
+const link=(v:unknown)=>v===undefined||typeof v==='string'&&/^\/(admin\/requests|discover\/(movie|tv)\/[1-9][0-9]{0,9}|discover\/issues\/[1-9][0-9]{0,15})$/.test(v);
 export type NotificationSnapshot={actor_uuid:string;content_revision:number;inbox_revision:number;notifications:Notification[];total:number;unread_count:number};
 const integer=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0;
 export const NOTIFICATIONS_EVENT='mum:notifications-changed';

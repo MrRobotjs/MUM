@@ -20,6 +20,7 @@ import {
   faCircleExclamation,
   faCircleInfo,
   faCircleXmark,
+  faComment,
   faEllipsisVertical,
   faFilm,
   faTriangleExclamation
@@ -57,6 +58,11 @@ export const NotificationDropdown = () => {
         return { icon: faCircleXmark, className: 'text-destructive' };
       case 'REQUEST_PENDING':
         return { icon: faFilm, className: 'text-primary' };
+      case 'ISSUE_OPENED':
+        return { icon: faTriangleExclamation, className: 'text-yellow-500' };
+      case 'ISSUE_REPLY':
+      case 'ISSUE_UPDATED':
+        return { icon: faComment, className: 'text-primary' };
       case 'SERVER_NOT_SYNCED':
       default:
         return { icon: faCircleInfo, className: 'text-blue-500' };

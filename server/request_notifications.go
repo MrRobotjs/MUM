@@ -75,7 +75,8 @@ type notificationViewer struct {
 
 // notificationFrom limits notices to the viewer's; use it with viewer.args().
 const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
- WHERE (n.audience='administrators' AND ? OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL) AND (n.request_id IS NULL OR ?) AND coalesce(r.dismissed,0)=0`
+ WHERE (n.audience='administrators' AND ? OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL)
+ AND ((n.request_id IS NULL AND n.issue_id IS NULL) OR ?) AND coalesce(r.dismissed,0)=0`
 
 func (v notificationViewer) args(extra ...any) []any {
 	return append([]any{v.UUID, v.Admin, v.UUID, v.Admin, v.Requests}, extra...)

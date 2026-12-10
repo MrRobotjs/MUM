@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
-import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle } from '../lib/discover'
+import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices } from '../lib/discover'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
 // focus after 10 minutes refreshes stale URLs when returning to an idle tab.
@@ -25,6 +26,67 @@ export const useDiscoverList = (list: DiscoverListId) => {
   return { titles: data?.results, error, loading: isLoading }
 }
 
+/** What a page of posters needs from pages fetched one after another. */
+const pagedTitles = (data: { page: number; total_pages: number; results: DiscoverTitle[] }[] | undefined, isValidating: boolean, size: number, setSize: (size: number) => unknown) => {
+  const last = data?.[data.length - 1]
+  return {
+    titles: data?.flatMap((page) => page.results),
+    loadingMore: isValidating && size > (data?.length ?? 0),
+    hasMore: Boolean(last && last.page < last.total_pages),
+    loadMore: () => void setSize(size + 1),
+    // The page that failed has nothing cached, so keeping the size asks for it again.
+    retry: () => void setSize(size),
+  }
+}
+
+/** A Discover row's whole list (Trending, …), a TMDB page at a time. */
+export const useDiscoverListPages = (list: DiscoverListId | null) => {
+  const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
+    (index: number, previous: DiscoverSearch | null) => (list === null || (previous && previous.page >= previous.total_pages) ? null : discoverListPath(list, index + 1)),
+    fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
+  )
+  return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
+}
+
+/** Every movie or TV show TMDB has, sorted as asked, a page at a time. A new sort starts again at page 1. */
+export const useDiscoverBrowse = (type: DiscoverMediaType, query: DiscoverBrowseQuery) => {
+  const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
+    (index: number, previous: DiscoverSearch | null) => (previous && previous.page >= previous.total_pages ? null : discoverBrowsePath(type, query, index + 1, viewerRegion())),
+    fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
+  )
+  return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
+}
+
+// The filter panel's choices change rarely: once fetched, they are reused for the rest of the session.
+const LOOKUP_OPTIONS = { revalidateOnFocus: false, revalidateIfStale: false, shouldRetryOnError: false } as const
+
+/** Genres for the filter panel. */
+export const useDiscoverGenres = (type: DiscoverMediaType) => useSWR(`/api/discover/genres/${type}`, fetchDiscoverChoices, LOOKUP_OPTIONS).data
+
+/** Original languages for the filter panel, by name. */
+export const useDiscoverLanguages = () => useSWR('/api/discover/languages', fetchDiscoverLanguages, LOOKUP_OPTIONS).data
+
+/** Content ratings in the viewer's region, mildest first. */
+export const useDiscoverRatings = (type: DiscoverMediaType) => useSWR(`/api/discover/certifications/${type}?region=${viewerRegion()}`, fetchDiscoverRatings, LOOKUP_OPTIONS).data
+
+/** Streaming services in the viewer's region, the most shown first. Their logos are signed links, so they refresh like posters. */
+export const useDiscoverStreamingServices = (type: DiscoverMediaType) =>
+  useSWR(`/api/discover/providers/${type}?region=${viewerRegion()}`, fetchDiscoverStreamingServices, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
+
+const FIND_PAUSE_MS = 300
+
+/** Studios or keywords matching what is typed, asked for once typing pauses; nothing is asked for until there is text. */
+export const useDiscoverFind = (kind: 'companies' | 'keywords', query: string) => {
+  const text = query.trim()
+  const [asked, setAsked] = useState(text)
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(text), FIND_PAUSE_MS)
+    return () => clearTimeout(timer)
+  }, [text])
+  const { data, error, isLoading } = useSWR(asked ? `/api/discover/${kind}?${new URLSearchParams({ query: asked })}` : null, fetchDiscoverChoices, { ...LOOKUP_OPTIONS, keepPreviousData: true })
+  return { found: text ? data : undefined, searching: text !== asked || isLoading, error: text && text === asked ? error : undefined }
+}
+
 /** A movie series and its movies, for its page. */
 export const useDiscoverCollection = (id: number | null) => {
   const { data, error, isLoading } = useSWR(id ? discoverCollectionPath(id) : null, fetchDiscoverCollection, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
@@ -43,16 +105,7 @@ export const useDiscoverKeyword = (keyword: number | null, type: DiscoverMediaTy
     (index: number, previous: DiscoverKeywordPage | null) => (keyword === null || (previous && previous.page >= previous.total_pages) ? null : discoverKeywordPath(keyword, type, index + 1)),
     fetchDiscoverKeywordPage, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
   )
-  const last = data?.[data.length - 1]
-  return {
-    keyword: data?.[0]?.keyword,
-    titles: data?.flatMap((page) => page.results),
-    error,
-    loading: isLoading,
-    loadingMore: isValidating && size > (data?.length ?? 0),
-    hasMore: Boolean(last && last.page < last.total_pages),
-    loadMore: () => setSize(size + 1),
-  }
+  return { ...pagedTitles(data, isValidating, size, setSize), keyword: data?.[0]?.keyword, error, loading: isLoading }
 }
 
 /** An actor's or crew member's page. */

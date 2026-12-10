@@ -122,7 +122,7 @@ test('Discover rows', async () => {
   const a = await load();
   assert.deepEqual(a.DISCOVER_LISTS.map(l => l.id), ['trending', 'popular-movies', 'popular-tv', 'upcoming']);
   assert.ok(a.DISCOVER_LISTS.every(l => !('description' in l)), 'rows show only their titles');
-  assert.equal(a.discoverListPath('popular-tv'), '/api/discover/lists/popular-tv');
+  assert.equal(a.discoverListPath('popular-tv'), '/api/discover/lists/popular-tv?page=1');
 });
 
 test('tag and person pages', async () => {

@@ -23,6 +23,8 @@ type tmdbFixture struct {
 	mu    sync.Mutex
 	calls map[string]int
 	keys  []string
+	// queries holds the last query sent to each path.
+	queries map[string]url.Values
 }
 
 func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
@@ -31,10 +33,11 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 	if _, err := a.store.writer.Exec("UPDATE discover_settings SET enabled=1 WHERE singleton=1 AND enabled=0 AND revision=1"); err != nil {
 		t.Fatal(err)
 	}
-	f := &tmdbFixture{calls: map[string]int{}}
+	f := &tmdbFixture{calls: map[string]int{}, queries: map[string]url.Values{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.calls[r.URL.Path]++
+		f.queries[r.URL.Path] = r.URL.Query()
 		f.mu.Unlock()
 		if strings.HasPrefix(r.URL.Path, "/img/") {
 			switch r.URL.Path {
@@ -75,7 +78,7 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 				{"media_type": "movie", "id": 9, "title": "Adult", "adult": true},
 			}})
 		case "/trending/all/week":
-			json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"media_type": "movie", "id": 603, "title": "The Matrix"}, {"media_type": "person", "id": 5, "name": "Someone"}, {"media_type": "tv", "id": 1399, "name": "Thrones"}}})
+			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 7, "results": []map[string]any{{"media_type": "movie", "id": 603, "title": "The Matrix"}, {"media_type": "person", "id": 5, "name": "Someone"}, {"media_type": "tv", "id": 1399, "name": "Thrones"}}})
 		case "/tv/popular":
 			json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17"}}})
 		case "/movie/603":
@@ -109,7 +112,27 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			json.NewEncoder(w).Encode(map[string]any{"season_number": 6, "name": "Wrong"})
 		case "/keyword/2":
 			w.Write([]byte(`{"id":2,"name":"simulated reality"}`))
+		case "/genre/movie/list":
+			w.Write([]byte(`{"genres":[{"id":28,"name":"Action"},{"id":12,"name":"Adventure"},{"id":0,"name":"Bad"}]}`))
+		case "/genre/tv/list":
+			w.Write([]byte(`{"genres":[{"id":10765,"name":"Sci-Fi & Fantasy"}]}`))
+		case "/configuration/languages":
+			w.Write([]byte(`[{"iso_639_1":"fr","english_name":"French"},{"iso_639_1":"en","english_name":"English"},{"iso_639_1":"xx","english_name":"No Language"},{"iso_639_1":"bad!","english_name":"Bad"}]`))
+		case "/certification/movie/list":
+			w.Write([]byte(`{"certifications":{"US":[{"certification":"R","order":4},{"certification":"PG","order":2},{"certification":"bad cert","order":1}],"GB":[{"certification":"15","order":4}]}}`))
+		case "/watch/providers/movie":
+			w.Write([]byte(`{"results":[{"provider_id":9,"provider_name":"Prime Video","logo_path":"/prime.png","display_priorities":{"US":2}},{"provider_id":8,"provider_name":"Netflix","logo_path":"/nf.png","display_priorities":{"US":1}},{"provider_id":0,"provider_name":"Bad"}]}`))
+		case "/search/company":
+			w.Write([]byte(`{"page":1,"results":[{"id":420,"name":"Marvel Studios"},{"id":0,"name":"Bad"}]}`))
+		case "/search/keyword":
+			w.Write([]byte(`{"page":1,"results":[{"id":1,"name":"hacker"}]}`))
+		case "/discover/tv":
+			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 900, "results": []map[string]any{{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17"}}})
 		case "/discover/movie":
+			if r.URL.Query().Get("with_keywords") != "2" {
+				json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 12, "results": []map[string]any{{"id": 603, "title": "The Matrix", "release_date": "1999-03-31"}, {"id": 9, "title": "Adult", "adult": true}}})
+				return
+			}
 			if r.URL.Query().Get("with_keywords") != "2" || r.URL.Query().Get("include_adult") != "false" {
 				w.WriteHeader(400)
 				return
@@ -141,6 +164,13 @@ func (f *tmdbFixture) hits(path string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls[path]
+}
+
+// query returns the last query sent to a path, or nil.
+func (f *tmdbFixture) query(path string) url.Values {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.queries[path]
 }
 
 // catalogueTitle adds a top-level item with external IDs to a Plex library.

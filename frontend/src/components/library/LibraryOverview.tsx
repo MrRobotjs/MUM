@@ -59,10 +59,12 @@ export const Row = ({ label, children }: { label: string; children: ReactNode })
 
 // A card whose posters scroll sideways, with left and right buttons; a
 // button is disabled at its end of the row.
-export function PosterCarousel({ icon, title, description, label, children, empty, action }: {
+export function PosterCarousel({ icon, title, description, label, children, empty, action, to }: {
   icon: IconDefinition; title: string; description?: string; label: string; children: ReactNode; empty?: ReactNode;
   /** A link beside the scroll buttons, such as a page with the whole list. */
   action?: ReactNode;
+  /** The page with the whole list; the heading links to it. */
+  to?: { to: string; params?: Record<string, string> };
 }) {
   const row = useRef<HTMLDivElement>(null);
   const [ends, setEnds] = useState({ start: true, end: true });
@@ -81,7 +83,12 @@ export function PosterCarousel({ icon, title, description, label, children, empt
   return <Card className="gap-3">
     <CardHeader>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <TabHeading icon={icon} title={title} description={description} />
+        {to ? (
+          <Link {...to} aria-label={`See all ${label}`} className="group/heading flex items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <TabHeading icon={icon} title={title} description={description} />
+            <FontAwesomeIcon icon={faChevronRight} className="size-3.5 text-muted-foreground transition-transform group-hover/heading:translate-x-0.5 group-hover/heading:text-foreground" />
+          </Link>
+        ) : <TabHeading icon={icon} title={title} description={description} />}
         {!empty && <div className="flex items-center gap-1">
           {action}
           <Button type="button" variant="ghost" size="icon" aria-label={`Scroll ${label} left`} disabled={ends.start} onClick={() => scroll(-1)}><FontAwesomeIcon icon={faChevronLeft} /></Button>

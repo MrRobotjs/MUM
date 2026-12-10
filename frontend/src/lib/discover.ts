@@ -350,10 +350,165 @@ export function availabilityLabel(availability: DiscoverAvailability[]) {
 export const DISCOVER_LISTS = [
   { id: 'trending', title: 'Trending' },
   { id: 'popular-movies', title: 'Popular movies' },
-  { id: 'popular-tv', title: 'Popular shows' },
+  { id: 'popular-tv', title: 'Popular TV shows' },
   { id: 'upcoming', title: 'Upcoming movies' },
 ] as const
 
 export type DiscoverListId = typeof DISCOVER_LISTS[number]['id']
 
-export const discoverListPath = (list: DiscoverListId) => `/api/discover/lists/${list}`
+export const discoverListPath = (list: DiscoverListId, page = 1) => `/api/discover/lists/${list}?page=${page}`
+
+/** A list's title, or null when there is no such list. */
+export const discoverListTitle = (list: string) => DISCOVER_LISTS.find((l) => l.id === list)?.title ?? null
+
+/** Which Discover page the sidebar marks: Movies, TV Shows, or Discover itself for every other Discover page. */
+export const discoverNav = (pathname: string) => {
+  const inDiscover = pathname === '/discover' || pathname.startsWith('/discover/')
+  const movies = inDiscover && /^\/discover\/movies\/?$/.test(pathname)
+  const tv = inDiscover && /^\/discover\/tv\/?$/.test(pathname)
+  return { inDiscover, home: inDiscover && !movies && !tv, movies, tv }
+}
+
+/** How the Movies and TV Shows pages can be sorted. */
+const SORT_IDS = ['popularity-desc', 'popularity-asc', 'release-desc', 'release-asc', 'rating-desc', 'rating-asc', 'title-asc', 'title-desc'] as const
+export type DiscoverSort = typeof SORT_IDS[number]
+
+/** The sort menu's choices; a show's release is its first air date. */
+export const browseSorts = (type: DiscoverMediaType): { id: DiscoverSort; label: string }[] => {
+  const release = type === 'tv' ? 'First Air Date' : 'Release Date'
+  return [
+    { id: 'popularity-desc', label: 'Popularity Descending' }, { id: 'popularity-asc', label: 'Popularity Ascending' },
+    { id: 'release-desc', label: `${release} Descending` }, { id: 'release-asc', label: `${release} Ascending` },
+    { id: 'rating-desc', label: 'TMDB Rating Descending' }, { id: 'rating-asc', label: 'TMDB Rating Ascending' },
+    { id: 'title-asc', label: 'Title (A-Z) Ascending' }, { id: 'title-desc', label: 'Title (Z-A) Descending' },
+  ]
+}
+
+/** What the Movies and TV Shows pages keep in their address: the sort and the filters. */
+export type DiscoverBrowseQuery = {
+  sort?: DiscoverSort
+  from?: string; to?: string
+  studio?: number
+  genres?: number[]; status?: number[]; keywords?: number[]; exclude_keywords?: number[]
+  language?: string
+  rating?: string; rating_min?: string; rating_max?: string
+  runtime_min?: number; runtime_max?: number
+  score_min?: number; score_max?: number
+  votes_min?: number; votes_max?: number
+  providers?: number[]
+}
+
+/** The query's keys in the order they are sent. */
+const BROWSE_KEYS = ['sort', 'from', 'to', 'studio', 'genres', 'status', 'keywords', 'exclude_keywords', 'language', 'rating', 'rating_min', 'rating_max',
+  'runtime_min', 'runtime_max', 'score_min', 'score_max', 'votes_min', 'votes_max', 'providers'] as const
+
+const browseDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
+const browseList = (v: unknown, limit: number, valid: (n: number) => boolean): number[] | undefined => {
+  const parts = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : typeof v === 'number' ? [v] : null
+  if (!parts || parts.length === 0 || parts.length > limit) return undefined
+  const list = parts.map((p) => (typeof p === 'string' && /^\d+$/.test(p) ? Number(p) : p))
+  return list.every((n) => typeof n === 'number' && Number.isSafeInteger(n) && valid(n)) ? list as number[] : undefined
+}
+const browseNumber = (v: unknown, valid: (n: number) => boolean) => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v
+  return typeof n === 'number' && Number.isFinite(n) && valid(n) ? n : undefined
+}
+const tmdbID = (n: number) => n > 0 && n <= 2147483648
+const browseRating = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9+-]{1,8}$/.test(v)
+// A typed link may carry a rating like 12 as a number.
+const ratingText = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? String(v) : v)
+
+/** Exact or Range content rating: whichever the address uses, else the one last picked. */
+export const contentRatingMode = (q: DiscoverBrowseQuery, picked: 'exact' | 'range'): 'exact' | 'range' =>
+  q.rating ? 'exact' : q.rating_min || q.rating_max ? 'range' : picked
+
+/**
+ * Reads the address's query, keeping only valid values. A number range that
+ * runs high to low is dropped; a To date before From drops To. Given a type,
+ * filters the other type has (studio for movies, status for TV shows) are dropped.
+ */
+export const browseSearch = (search: Record<string, unknown>, type?: DiscoverMediaType): DiscoverBrowseQuery => {
+  const q: DiscoverBrowseQuery = {}
+  if ((SORT_IDS as readonly unknown[]).includes(search.sort)) q.sort = search.sort as DiscoverSort
+  if (browseDate(search.from)) q.from = search.from
+  if (browseDate(search.to)) q.to = search.to
+  const studio = browseList(search.studio, 1, tmdbID)
+  if (studio && type !== 'tv') q.studio = studio[0]
+  for (const key of ['genres', 'keywords', 'exclude_keywords', 'providers'] as const) {
+    const list = browseList(search[key], 20, tmdbID)
+    if (list) q[key] = list
+  }
+  const status = browseList(search.status, 6, (n) => n >= 0 && n <= 5)
+  if (status && type !== 'movie') q.status = status
+  if (typeof search.language === 'string' && /^[a-z]{2}$/.test(search.language)) q.language = search.language
+  for (const key of ['rating', 'rating_min', 'rating_max'] as const) {
+    const value = ratingText(search[key])
+    if (browseRating(value)) q[key] = value
+  }
+  if (q.rating) { delete q.rating_min; delete q.rating_max }
+  const ranges = [['runtime', (n: number) => Number.isInteger(n) && n >= 0 && n <= 400], ['votes', (n: number) => Number.isInteger(n) && n >= 0 && n <= 1000000],
+    ['score', (n: number) => n >= 0 && n <= 10 && Math.round(n * 10) === n * 10]] as const
+  for (const [name, valid] of ranges) {
+    const low = browseNumber(search[`${name}_min`], valid)
+    const high = browseNumber(search[`${name}_max`], valid)
+    if (low !== undefined && high !== undefined && low > high) continue
+    if (low !== undefined) q[`${name}_min`] = low
+    if (high !== undefined) q[`${name}_max`] = high
+  }
+  if (q.from && q.to && q.from > q.to) delete q.to
+  return q
+}
+
+/** How many filters are on: each range, and the streaming services, count once; the sort isn't a filter. */
+export const countActiveFilters = (q: DiscoverBrowseQuery) => {
+  const groups = [['from', 'to'], ['studio'], ['genres'], ['status'], ['keywords'], ['exclude_keywords'], ['language'], ['rating', 'rating_min', 'rating_max'],
+    ['runtime_min', 'runtime_max'], ['score_min', 'score_max'], ['votes_min', 'votes_max'], ['providers']] as const
+  return groups.filter((keys) => keys.some((key) => q[key] !== undefined)).length
+}
+
+/** A page of Movies or TV Shows; content ratings and streaming services are for the viewer's region. */
+export const discoverBrowsePath = (type: DiscoverMediaType, query: DiscoverBrowseQuery, page: number, region = 'US') => {
+  const search = new URLSearchParams()
+  for (const key of BROWSE_KEYS) {
+    const value = query[key]
+    if (value === undefined) continue
+    search.set(key, Array.isArray(value) ? value.join(',') : String(value))
+  }
+  if (query.rating || query.rating_min || query.rating_max || query.providers) search.set('region', region)
+  search.set('page', String(page))
+  return `/api/discover/browse/${type}?${search}`
+}
+
+export type DiscoverChoice = { id: number; name: string }
+export type DiscoverLanguage = { code: string; name: string }
+export type DiscoverRating = { code: string; order: number }
+export type DiscoverStreamingService = { id: number; name: string; logo_url: string | null }
+
+const choices = (v: unknown): DiscoverChoice[] => {
+  if (!Array.isArray(v) || v.length > 300 || !v.every((c) => c && id(c.id) && text(c.name, 120) && c.name !== '')) throw Error('Invalid choices')
+  return v.map((c) => ({ id: c.id, name: c.name }))
+}
+
+/** The filter panel's lookups, each strict about its shape. */
+export async function fetchDiscoverChoices(path: string): Promise<DiscoverChoice[]> {
+  const { data } = await requestJson<{ data: Record<string, unknown> }>(path)
+  return choices(data?.genres ?? data?.companies ?? data?.keywords)
+}
+export async function fetchDiscoverLanguages(path: string): Promise<DiscoverLanguage[]> {
+  const { data } = await requestJson<{ data: { languages?: unknown } }>(path)
+  const v = data?.languages
+  if (!Array.isArray(v) || v.length > 300 || !v.every((l) => l && typeof l.code === 'string' && /^[a-z]{2}$/.test(l.code) && text(l.name, 60) && l.name !== '')) throw Error('Invalid languages')
+  return v.map((l) => ({ code: l.code, name: l.name }))
+}
+export async function fetchDiscoverRatings(path: string): Promise<DiscoverRating[]> {
+  const { data } = await requestJson<{ data: { certifications?: unknown } }>(path)
+  const v = data?.certifications
+  if (!Array.isArray(v) || v.length > 30 || !v.every((c) => c && browseRating(c.code) && Number.isInteger(c.order))) throw Error('Invalid content ratings')
+  return v.map((c) => ({ code: c.code, order: c.order }))
+}
+export async function fetchDiscoverStreamingServices(path: string): Promise<DiscoverStreamingService[]> {
+  const { data } = await requestJson<{ data: { providers?: unknown } }>(path)
+  const v = data?.providers
+  if (!Array.isArray(v) || v.length > 200 || !v.every((p) => p && id(p.id) && text(p.name, 80) && p.name !== '' && image(p.logo_url))) throw Error('Invalid streaming services')
+  return v.map((p) => ({ id: p.id, name: p.name, logo_url: p.logo_url }))
+}

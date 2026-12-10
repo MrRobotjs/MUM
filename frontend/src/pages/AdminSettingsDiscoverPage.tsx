@@ -105,7 +105,7 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
             <div className="space-y-2">
               <div className="flex items-center gap-3">
                 <Switch id="requests-tv" checked={form.tv} disabled={saving || (!form.tv && !saved.sonarrReady)} onCheckedChange={(tv) => setForm((prev) => ({ ...prev, tv }))} />
-                <Label htmlFor="requests-tv" className="font-normal cursor-pointer">Shows</Label>
+                <Label htmlFor="requests-tv" className="font-normal cursor-pointer">TV Shows</Label>
               </div>
               <Readiness ready={saved.sonarrReady}>{saved.sonarrReady ? 'Sonarr is connected.' : <>Connect Sonarr on {integrationsLink} first.{form.tv ? ' Until then, shows can’t be requested.' : ''}</>}</Readiness>
             </div>

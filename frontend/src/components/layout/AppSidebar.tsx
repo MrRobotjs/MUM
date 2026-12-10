@@ -7,7 +7,6 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 import {
   faChartLine,
   faHouse,
-  faCompass,
   faUsers,
   faTicket,
   faInbox,
@@ -44,6 +43,7 @@ import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
 import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
+import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, isOwner, hasAdminAccess } = useAuth()
@@ -165,9 +165,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     // For Servers page, also match server pages, including their library and media pages
     if (url === '/admin/servers' && location.pathname.startsWith('/admin/servers/')) return true
 
-    // Discover stays selected on its title, collection and cast/crew pages
-    if (url === appPaths.discover && location.pathname.startsWith(`${appPaths.discover}/`)) return true
-
     return false
   }
 
@@ -181,7 +178,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // the full navigation, not the Settings and Account sidebars.
   const homeItems = [
     { title: 'Home', url: HOME_PATH, icon: faHouse, isActive: isNavItemActive(HOME_PATH) },
-    ...(isFocusedRoute || !discover ? [] : [{ title: 'Discover', url: appPaths.discover, icon: faCompass, isActive: isNavItemActive(appPaths.discover) }]),
   ]
 
   // All nav items are visible to administrators (owner or users with admin roles)
@@ -277,7 +273,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        {homeItems.length > 0 && <NavMain items={homeItems} />}
+        {homeItems.length > 0 && <NavMain items={homeItems}>{isFocusedRoute || !discover ? null : <NavDiscover />}</NavMain>}
         {hasAdminAccess && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}

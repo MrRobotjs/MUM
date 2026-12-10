@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {loadFrontend} from './frontendLoader.mjs';
+
+test('Discover browse adapters', async t => {
+  const a = await loadFrontend("export * from './src/lib/discover';");
+
+  await t.test('the sort in the address is kept only when known', () => {
+    assert.deepEqual(a.browseSearch({sort: 'rating-asc', junk: 1}), {sort: 'rating-asc'});
+    assert.deepEqual(a.browseSearch({sort: 'bogus'}), {});
+    assert.deepEqual(a.browseSearch({}), {});
+  });
+
+  await t.test('pages are asked for by number', () => {
+    assert.equal(a.discoverBrowsePath('tv', {sort: 'release-desc'}, 3), '/api/discover/browse/tv?sort=release-desc&page=3');
+    assert.equal(a.discoverBrowsePath('movie', {}, 1), '/api/discover/browse/movie?page=1');
+    assert.equal(a.discoverListPath('trending', 2), '/api/discover/lists/trending?page=2');
+    assert.equal(a.discoverListPath('trending'), '/api/discover/lists/trending?page=1');
+  });
+
+  await t.test('sorts are labelled for the kind', () => {
+    const movie = a.browseSorts('movie').map((s) => s.label);
+    const tv = a.browseSorts('tv').map((s) => s.label);
+    assert.equal(movie[0], 'Popularity Descending');
+    assert.ok(movie.includes('Release Date Descending') && tv.includes('First Air Date Descending'));
+    assert.ok(tv.includes('Title (A-Z) Ascending') && tv.includes('Title (Z-A) Descending') && tv.includes('TMDB Rating Descending'));
+    assert.equal(movie.length, 8);
+  });
+
+  await t.test('the sidebar marks the Discover page being viewed', () => {
+    const none = {inDiscover: false, home: false, movies: false, tv: false};
+    assert.deepEqual(a.discoverNav('/discover'), {inDiscover: true, home: true, movies: false, tv: false});
+    assert.deepEqual(a.discoverNav('/discover/movies'), {inDiscover: true, home: false, movies: true, tv: false});
+    assert.deepEqual(a.discoverNav('/discover/tv'), {inDiscover: true, home: false, movies: false, tv: true});
+    assert.deepEqual(a.discoverNav('/discover/tv/1399'), {inDiscover: true, home: true, movies: false, tv: false});
+    assert.deepEqual(a.discoverNav('/discover/list/trending'), {inDiscover: true, home: true, movies: false, tv: false});
+    assert.deepEqual(a.discoverNav('/discoverable'), none);
+    assert.deepEqual(a.discoverNav('/admin/users'), none);
+  });
+
+  await t.test('filters in the address are kept only when valid', () => {
+    assert.deepEqual(a.browseSearch({genres: '28,12', status: [0, 3], runtime_min: 60, runtime_max: '180', score_min: 6.5, language: 'en', rating: 'PG-13', studio: 420, from: '2020-01-01', providers: '8', junk: 'x'}),
+      {genres: [28, 12], status: [0, 3], runtime_min: 60, runtime_max: 180, score_min: 6.5, language: 'en', rating: 'PG-13', studio: 420, from: '2020-01-01', providers: [8]});
+    assert.deepEqual(a.browseSearch({genres: '28,x', runtime_max: 401, score_min: 11, language: 'eng', rating: '<b>', from: '2020-13-01', status: [9], studio: 0, votes_min: -1}), {});
+  });
+
+  await t.test('a page drops filters its type does not have, and a typed rating number', () => {
+    assert.deepEqual(a.browseSearch({studio: 420, status: [0]}, 'tv'), {status: [0]});
+    assert.deepEqual(a.browseSearch({studio: 420, status: [0]}, 'movie'), {studio: 420});
+    assert.deepEqual(a.browseSearch({rating: 12}), {rating: '12'});
+  });
+
+  await t.test('the content rating mode follows the address', () => {
+    assert.equal(a.contentRatingMode({rating: 'PG'}, 'range'), 'exact');
+    assert.equal(a.contentRatingMode({rating_max: 'R'}, 'exact'), 'range');
+    assert.equal(a.contentRatingMode({}, 'range'), 'range');
+    assert.equal(a.contentRatingMode({}, 'exact'), 'exact');
+  });
+
+  await t.test('a To date before From drops only To', () => {
+    assert.deepEqual(a.browseSearch({from: '2020-01-01', to: '0002-12-31'}), {from: '2020-01-01'});
+  });
+
+  await t.test('filters are sent in a stable order, with the region when needed', () => {
+    assert.equal(a.discoverBrowsePath('movie', {providers: [8, 9], genres: [28], sort: 'rating-desc'}, 2, 'GB'),
+      '/api/discover/browse/movie?sort=rating-desc&genres=28&providers=8%2C9&region=GB&page=2');
+    assert.equal(a.discoverBrowsePath('tv', {runtime_max: 60, from: '2010-01-01'}, 1, 'GB'), '/api/discover/browse/tv?from=2010-01-01&runtime_max=60&page=1');
+  });
+
+  await t.test('each filter counts once; a range counts once', () => {
+    assert.equal(a.countActiveFilters({runtime_min: 60, runtime_max: 120, genres: [28, 12], sort: 'rating-asc'}), 2);
+    assert.equal(a.countActiveFilters({from: '2020-01-01', to: '2021-01-01', rating_min: 'G', rating_max: 'R', providers: [8, 9], keywords: [1], exclude_keywords: [2]}), 5);
+    assert.equal(a.countActiveFilters({}), 0);
+  });
+
+  await t.test('shows are called TV shows', () => {
+    assert.ok(a.DISCOVER_LISTS.some((l) => l.title === 'Popular TV shows'));
+    assert.equal(a.discoverListTitle('upcoming'), 'Upcoming movies');
+    assert.equal(a.discoverListTitle('everything'), null);
+  });
+});

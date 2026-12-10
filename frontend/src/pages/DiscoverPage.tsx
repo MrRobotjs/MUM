@@ -1,29 +1,28 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCalendarDays, faChevronLeft, faChevronRight, faCircleExclamation, faFire, faStar, faTv } from '@fortawesome/free-solid-svg-icons'
+import { faChevronLeft, faChevronRight, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
 import { DISCOVER_GRID, DiscoverPoster, DiscoverRowItem } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
+import { DISCOVER_LIST_ICONS } from '../components/discover/DiscoverPagedGrid'
 import { MyRequests } from '../components/discover/MyRequests'
 import { useDiscoverList, useDiscoverSearch } from '../hooks/useDiscover'
 import { DISCOVER_LISTS, searchText, type DiscoverListId } from '../lib/discover'
 import { PosterCarousel } from '../components/library/LibraryOverview'
-import { appPaths } from '../router/appLinks'
+import { appLinks, appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
 
-const LIST_ICONS = { 'trending': faFire, 'popular-movies': faStar, 'popular-tv': faTv, 'upcoming': faCalendarDays } as const
-
 /** One row of posters from a TMDB list; hidden when the list can't be loaded. */
 const DiscoverRow = ({ list }: { list: typeof DISCOVER_LISTS[number] }) => {
   const { titles, error } = useDiscoverList(list.id as DiscoverListId)
   if (error || (titles && titles.length === 0)) return null
   return (
-    <PosterCarousel icon={LIST_ICONS[list.id]} title={list.title} label={list.title.toLowerCase()}
+    <PosterCarousel icon={DISCOVER_LIST_ICONS[list.id]} title={list.title} label={list.title.toLowerCase()} to={appLinks.discoverList(list.id)}
       empty={!titles ? <p className="text-sm text-muted-foreground">Loading…</p> : undefined}>
       {titles?.map((title) => <DiscoverRowItem key={`${title.media_type}-${title.tmdb_id}`} title={title} />)}
     </PosterCarousel>

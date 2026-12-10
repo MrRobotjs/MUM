@@ -20,6 +20,10 @@ import DiscoverTitlePage from '../pages/DiscoverTitlePage';
 import DiscoverCollectionPage from '../pages/DiscoverCollectionPage';
 import DiscoverKeywordPage from '../pages/DiscoverKeywordPage';
 import DiscoverPersonPage from '../pages/DiscoverPersonPage';
+import DiscoverListPage from '../pages/DiscoverListPage';
+import DiscoverMoviesPage from '../pages/DiscoverMoviesPage';
+import DiscoverTvShowsPage from '../pages/DiscoverTvShowsPage';
+import { browseSearch } from '../lib/discover';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
@@ -135,6 +139,9 @@ const discoverKeyword = createRoute({
   validateSearch: (search): { type: 'movie' | 'tv' } => ({ type: search.type === 'tv' ? 'tv' : 'movie' }),
 })
 const discoverPerson = createRoute({ getParentRoute: () => discoverRoute, path: 'person/$personId', component: DiscoverPersonPage })
+const discoverMovies = createRoute({ getParentRoute: () => discoverRoute, path: 'movies', component: DiscoverMoviesPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'movie') })
+const discoverTvShows = createRoute({ getParentRoute: () => discoverRoute, path: 'tv', component: DiscoverTvShowsPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'tv') })
+const discoverList = createRoute({ getParentRoute: () => discoverRoute, path: 'list/$listId', component: DiscoverListPage })
 const discoverTitle = createRoute({
   getParentRoute: () => discoverRoute,
   path: '$mediaType/$tmdbId',
@@ -322,7 +329,7 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
   homeRoute.addChildren([homeIndex]),
-  discoverRoute.addChildren([discoverIndex, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
+  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,

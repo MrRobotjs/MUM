@@ -1,4 +1,5 @@
 import { isAdminPath } from '@/router/routePaths';
+import { discoverListTitle } from '@/lib/discover';
 
 export const generateBreadcrumbs = (pathname: string) => {
   // Remove /admin prefix and split by /
@@ -20,6 +21,15 @@ export const generateBreadcrumbs = (pathname: string) => {
     // A Discover title's address has no page at ".../discover/movie"; the
     // title itself is labelled by its type, a collection as Collection, and
     // its full cast or crew page follows it.
+    // Discover's own pages: TV Shows, and each row's full list.
+    if (paths[0] === 'discover' && paths.length === 2 && segment === 'tv') {
+      breadcrumbs.push({ label: 'TV Shows', href: currentPath });
+      return;
+    }
+    if (paths[0] === 'discover' && paths[1] === 'list' && paths.length === 3 && index >= 1) {
+      if (index === 2) breadcrumbs.push({ label: discoverListTitle(segment) ?? label, href: currentPath });
+      return;
+    }
     if (paths[0] === 'discover' && (paths.length === 3 || paths.length === 4) && index >= 1) {
       if (index === 2) breadcrumbs.push({ label: ({ tv: 'Show', collection: 'Collection', keyword: 'Tag', person: 'Person' } as Record<string, string>)[paths[1]] ?? 'Movie', href: currentPath });
       if (index === 3) breadcrumbs.push({ label: segment === 'cast' ? 'Full Cast' : 'Full Crew', href: currentPath });

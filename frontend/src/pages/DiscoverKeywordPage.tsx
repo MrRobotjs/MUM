@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCircleExclamation, faTag } from '@fortawesome/free-solid-svg-icons'
-import { DISCOVER_GRID, DiscoverPoster } from '../components/discover/DiscoverPosters'
+import { DiscoverPagedGrid } from '../components/discover/DiscoverPagedGrid'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { useDiscoverKeyword } from '../hooks/useDiscover'
 import type { DiscoverMediaType } from '../lib/discover'
@@ -9,10 +9,9 @@ import { appLinks, appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
-const TYPE_LABELS: Record<DiscoverMediaType, string> = { movie: 'Movies', tv: 'Shows' }
+const TYPE_LABELS: Record<DiscoverMediaType, string> = { movie: 'Movies', tv: 'TV Shows' }
 
 /** Every movie or show TMDB tags with one keyword, most popular first. */
 export const DiscoverKeywordPage = () => {
@@ -21,13 +20,13 @@ export const DiscoverKeywordPage = () => {
   const navigate = useNavigate()
   const id = Number(keywordId)
   const valid = Number.isSafeInteger(id) && id > 0 && id <= 2147483648
-  const { keyword, titles, error, loading, loadingMore, hasMore, loadMore } = useDiscoverKeyword(valid ? id : null, type)
+  const { keyword, titles, error, loading, loadingMore, hasMore, loadMore, retry } = useDiscoverKeyword(valid ? id : null, type)
   const name = keyword ? keyword.name.charAt(0).toUpperCase() + keyword.name.slice(1) : null
 
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
-      {!valid || error ? (
+      {!valid || (error && !titles?.length) ? (
         <div className="space-y-4">
           <Button variant="ghost" size="sm" asChild><Link to={appPaths.discover}><FontAwesomeIcon icon={faArrowLeft} />Discover</Link></Button>
           <Alert variant="destructive">
@@ -47,24 +46,12 @@ export const DiscoverKeywordPage = () => {
             <Tabs value={type} onValueChange={(next) => navigate({ ...appLinks.discoverKeyword(id, next as DiscoverMediaType), replace: true })}>
               <TabsList>
                 <TabsTrigger value="movie">Movies</TabsTrigger>
-                <TabsTrigger value="tv">Shows</TabsTrigger>
+                <TabsTrigger value="tv">TV Shows</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
-          {loading || !titles ? (
-            <div className={DISCOVER_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 w-full rounded-lg" />)}</div>
-          ) : titles.length ? (
-            <>
-              <div className={DISCOVER_GRID}>
-                {titles.map((t) => <DiscoverPoster key={`${t.media_type}-${t.tmdb_id}`} title={t} />)}
-              </div>
-              {hasMore ? (
-                <div className="flex justify-center">
-                  <Button variant="outline" onClick={loadMore} disabled={loadingMore}>{loadingMore ? <Spinner className="size-4" /> : null}Load more</Button>
-                </div>
-              ) : null}
-            </>
-          ) : <p className="text-sm text-muted-foreground">No {TYPE_LABELS[type].toLowerCase()} have this tag.</p>}
+          <DiscoverPagedGrid titles={titles} loading={loading} loadingMore={loadingMore} hasMore={hasMore} loadMore={loadMore} error={error} retry={retry}
+            empty={`No ${type === 'tv' ? 'TV shows' : 'movies'} have this tag.`} />
           <p className="border-t pt-4 text-xs text-muted-foreground">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
         </>
       )}

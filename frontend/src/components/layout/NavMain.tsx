@@ -27,7 +27,10 @@ import { cn } from "@/lib/utils"
 export function NavMain({
   items,
   label,
+  children,
 }: {
+  /** More entries after the items, such as the Discover group. */
+  children?: ReactNode
   /** An optional category label above the items, like "Media Servers". */
   label?: string
   items: {
@@ -132,6 +135,7 @@ export function NavMain({
               </SidebarMenuItem>
             )
           })}
+          {children}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>

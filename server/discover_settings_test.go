@@ -136,7 +136,9 @@ func TestDiscoverOffHidesEverything(t *testing.T) {
 	setDiscover(t, s, false, true, true)
 	for _, token := range []string{owner, member} {
 		for _, call := range [][2]string{
-			{"GET", "/api/discover/search?query=matrix"}, {"GET", "/api/discover/movie/603"}, {"GET", "/api/discover/lists/trending"},
+			{"GET", "/api/discover/search?query=matrix"}, {"GET", "/api/discover/movie/603"}, {"GET", "/api/discover/lists/trending"}, {"GET", "/api/discover/browse/movie"},
+			{"GET", "/api/discover/genres/movie"}, {"GET", "/api/discover/languages"}, {"GET", "/api/discover/certifications/movie"}, {"GET", "/api/discover/providers/movie"},
+			{"GET", "/api/discover/companies?query=pixar"}, {"GET", "/api/discover/keywords?query=space"},
 			{"GET", "/api/requests"}, {"POST", "/api/requests"}, {"GET", "/api/admin-requests"}, {"GET", "/api/admin-requests/summary"},
 			{"GET", "/api/account/request-notifications"},
 		} {

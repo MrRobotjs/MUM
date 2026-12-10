@@ -464,10 +464,16 @@ func (a *App) discoverList(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "LIST_NOT_FOUND", "No such list")
 		return
 	}
-	body, err := a.tmdb.get(r.Context(), list.path, url.Values{"page": {"1"}, "language": {tmdbLanguage}}, discoverListTTL)
+	page, ok := tmdbPage(r.URL.Query().Get("page"))
+	if !ok {
+		fail(w, 400, "INVALID_LIST_PAGE", "Invalid page")
+		return
+	}
+	body, err := a.tmdb.get(r.Context(), list.path, url.Values{"page": {strconv.Itoa(page)}, "language": {tmdbLanguage}}, discoverListTTL)
 	var titles []*discoverTitle
+	pages := 1
 	if err == nil {
-		titles, _, err = tmdbTitles(body, list.kind)
+		titles, pages, err = tmdbTitles(body, list.kind)
 	}
 	switch {
 	case errors.Is(err, errTMDBOff):
@@ -484,7 +490,7 @@ func (a *App) discoverList(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"source": "tmdb", "page": 1, "total_pages": 1, "results": titles})
+	respond(w, 200, map[string]any{"source": "tmdb", "page": page, "total_pages": pages, "results": titles})
 }
 
 type arrLookupRecord struct {

@@ -105,7 +105,7 @@ export const DiscoverPersonPage = () => {
                 <TabsList>
                   <TabsTrigger value="all">All</TabsTrigger>
                   <TabsTrigger value="movie">Movies</TabsTrigger>
-                  <TabsTrigger value="tv">Shows</TabsTrigger>
+                  <TabsTrigger value="tv">TV Shows</TabsTrigger>
                 </TabsList>
               </Tabs>
             </div>
@@ -129,7 +129,7 @@ export const DiscoverPersonPage = () => {
       </div>
       {person.known_for_department === 'Acting' ? [appearances, crew] : [crew, appearances]}
       {[...person.cast, ...person.crew].some((c) => filter === 'all' || c.media_type === filter) ? null
-        : <p className="text-sm text-muted-foreground">TMDB lists no {filter === 'movie' ? 'movies' : filter === 'tv' ? 'shows' : 'movies or shows'} for this person.</p>}
+        : <p className="text-sm text-muted-foreground">TMDB lists no {filter === 'movie' ? 'movies' : filter === 'tv' ? 'TV shows' : 'movies or TV shows'} for this person.</p>}
       <p className="border-t pt-4 text-xs text-muted-foreground">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
     </div>
   )

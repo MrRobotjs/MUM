@@ -47,6 +47,7 @@ import { AdminSettingsMediaServerEditPage } from '../pages/AdminSettingsMediaSer
 import AdminSettingsDiscordPage from '../pages/AdminSettingsDiscordPage';
 import AdminSettingsArrServersPage from '../pages/AdminSettingsArrServersPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
+import AdminSettingsNotificationsPage from '../pages/AdminSettingsNotificationsPage';
 import AdminSettingsAdvancedPage from '../pages/AdminSettingsAdvancedPage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
@@ -264,6 +265,7 @@ const adminMediaService = createRoute({ getParentRoute: () => adminRoute, path: 
 const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/add', component: AdminSettingsMediaServerAddPage })
 const adminServerEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/$serverId/edit', component: AdminSettingsMediaServerEditPage })
 const adminIntegrations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations', component: AdminSettingsIntegrationsPage })
+const adminNotificationSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/notifications', component: AdminSettingsNotificationsPage })
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
 // Radarr and Sonarr; the page answers any other value with a notice.
 const adminArrServers = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/$kind', component: AdminSettingsArrServersPage })
@@ -356,6 +358,7 @@ const routeTree = rootRoute.addChildren([
     adminServerAdd,
     adminServerEdit,
     adminIntegrations,
+    adminNotificationSettings,
     adminDiscord,
     adminArrServers,
     adminAdvanced,

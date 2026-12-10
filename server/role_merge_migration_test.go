@@ -11,6 +11,13 @@ import (
 // the test fill it, then opens it so the merge runs.
 func roleMergeStore(t *testing.T, fill string) *Store {
 	t.Helper()
+	return storeBefore(t, "023", fill)
+}
+
+// storeBefore builds a database with every migration before version, lets the
+// test fill it, then opens it so the remaining migrations run.
+func storeBefore(t *testing.T, version, fill string) *Store {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "app.sqlite")
 	db, err := sql.Open("sqlite", sqliteDSN(path, false))
 	if err != nil {
@@ -25,7 +32,7 @@ func roleMergeStore(t *testing.T, fill string) *Store {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if name >= "023" {
+		if name >= version {
 			break
 		}
 		body, err := migrationFiles.ReadFile("go_migrations/" + name)

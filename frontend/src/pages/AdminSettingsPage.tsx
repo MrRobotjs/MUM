@@ -11,6 +11,7 @@ import {
   faChevronRight,
   faCircleInfo,
   faPlug,
+  faBell,
 } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
@@ -106,6 +107,14 @@ export const AdminSettingsPage = () => {
           description="Connect services such as Discord for sign-in and invitations"
           icon={<FontAwesomeIcon icon={faPlug} className="size-6" />}
           href="/admin/settings/integrations"
+        />
+
+        {/* Notifications */}
+        <SettingsCategory
+          title="Notifications"
+          description="Post request notices outside MUM, such as to a Discord channel"
+          icon={<FontAwesomeIcon icon={faBell} className="size-6" />}
+          href="/admin/settings/notifications"
         />
 
         {/* Advanced Settings */}

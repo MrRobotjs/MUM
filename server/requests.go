@@ -382,6 +382,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+			if err := notifyAdministrators(r.Context(), tx, created, noticeRequestPending); err != nil {
+				return err
+			}
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "request.create", map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "followed": joined, "seasons": fresh})
 	})

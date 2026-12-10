@@ -24,6 +24,21 @@ type reviewRequestView struct {
 	RequestedBy requestPerson  `json:"requested_by"`
 	DecidedBy   *requestPerson `json:"decided_by"`
 	DecidedAt   *string        `json:"decided_at"`
+	// Failure says why a hand-off to Radarr or Sonarr failed, in fixed words.
+	Failure *string `json:"failure"`
+	// Searching is how Keep searching has looked for a request that was
+	// sent and hasn't reached a library yet.
+	Searching *requestSearchingView `json:"searching"`
+}
+
+type requestSearchingView struct {
+	SentAt         string  `json:"sent_at"`
+	Searches       int     `json:"searches"`
+	LastSearchedAt *string `json:"last_searched_at"`
+	// KeepSearching is whether Keep searching is on for the server it went to.
+	KeepSearching bool `json:"keep_searching"`
+	// StillSearching flags a request that hasn't arrived 14 days after it was sent.
+	StillSearching bool `json:"still_searching"`
 }
 
 var reviewStatuses = map[string]string{
@@ -109,10 +124,14 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	for i, v := range views {
 		out[i].mediaRequestView = v
 		var requester, requesterName string
-		var decider, deciderName, decidedAt sql.NullString
-		err := tx.QueryRowContext(r.Context(), `SELECT r.requested_by,coalesce(`+humanNameSQL("u")+`,''),r.decided_by,`+humanNameSQL("d")+`,r.decided_at
-		 FROM media_requests r JOIN user_accounts u ON u.uuid=r.requested_by LEFT JOIN user_accounts d ON d.uuid=r.decided_by WHERE r.id=?`, v.ID).
-			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt)
+		var decider, deciderName, decidedAt, failure, sentAt, lastSearched sql.NullString
+		var searches int
+		var keepSearching bool
+		err := tx.QueryRowContext(r.Context(), `SELECT r.requested_by,coalesce(`+humanNameSQL("u")+`,''),r.decided_by,`+humanNameSQL("d")+`,r.decided_at,r.failure_code,
+		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM arr_search_settings k WHERE k.server_id=h.server_id AND k.enabled=1)
+		 FROM media_requests r JOIN user_accounts u ON u.uuid=r.requested_by LEFT JOIN user_accounts d ON d.uuid=r.decided_by
+		 LEFT JOIN request_handoffs h ON h.request_id=r.id AND h.stage='done' WHERE r.id=?`, v.ID).
+			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &sentAt, &searches, &lastSearched, &keepSearching)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -131,6 +150,19 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		}
 		if decidedAt.Valid {
 			out[i].DecidedAt = &decidedAt.String
+		}
+		if failure.Valid && v.Status == "failed" {
+			text := handoffFailureMessage(failure.String)
+			out[i].Failure = &text
+		}
+		if sentAt.Valid && v.Status == "processing" {
+			s := &requestSearchingView{SentAt: sentAt.String, Searches: searches, KeepSearching: keepSearching}
+			if lastSearched.Valid {
+				s.LastSearchedAt = &lastSearched.String
+			}
+			sent, err := time.Parse(time.RFC3339Nano, sentAt.String)
+			s.StillSearching = err == nil && now.Sub(sent) >= requestStillAfter
+			out[i].Searching = s
 		}
 	}
 	respond(w, 200, map[string]any{"requests": out, "next_before": next})
@@ -201,12 +233,31 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			if revision != input.Revision {
 				return errRequestChanged
 			}
-			if status != "pending" {
+			// A failed hand-off can be declined instead of retried.
+			if status != "pending" && !(status == "failed" && decision == "declined") {
 				return ErrConflict
 			}
-			now := utcTimestamp(time.Now())
-			if _, err := tx.ExecContext(r.Context(), `UPDATE media_requests SET status=?,decided_by=?,decided_at=?,decline_reason=?,revision=revision+1,updated_at=? WHERE id=?`,
+			at := time.Now()
+			now := utcTimestamp(at)
+			if _, err := tx.ExecContext(r.Context(), `UPDATE media_requests SET status=?,decided_by=?,decided_at=?,decline_reason=?,failure_code=NULL,revision=revision+1,updated_at=? WHERE id=?`,
 				decision, actor.UUID, now, reason, now, id); err != nil {
+				return err
+			}
+			if decision == "approved" {
+				if err := queueHandoff(r.Context(), tx, id, at); err != nil {
+					return err
+				}
+			} else if _, err := tx.ExecContext(r.Context(), "DELETE FROM request_handoffs WHERE request_id=?", id); err != nil {
+				return err
+			}
+			if err := resolveRequestNotices(r.Context(), tx, id, noticeRequestPending, noticeRequestFailed); err != nil {
+				return err
+			}
+			notice := noticeRequestApproved
+			if decision == "declined" {
+				notice = noticeRequestDeclined
+			}
+			if err := notifyRequesters(r.Context(), tx, id, notice); err != nil {
 				return err
 			}
 			details := map[string]any{"request_id": id}
@@ -221,10 +272,13 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 		case errors.Is(err, errRequestChanged):
 			fail(w, 409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again")
 		case errors.Is(err, ErrConflict):
-			fail(w, 409, "REQUEST_NOT_PENDING", "Only a pending request can be approved or declined")
+			fail(w, 409, "REQUEST_NOT_PENDING", "Only a pending request can be approved, or a pending or failed one declined")
 		case err != nil:
 			domainError(w, err)
 		default:
+			if decision == "approved" {
+				a.wakeHandoffs()
+			}
 			respond(w, 200, map[string]any{"id": id, "status": decision})
 		}
 	}

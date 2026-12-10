@@ -101,7 +101,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a := &App{logger: slog.Default(), store: store, queue: queue, dummyHash: dummy, passwordSlots: make(chan struct{}, 4), attempts: make(map[string]attemptWindow)}
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
-	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), arrSearchDone: make(chan struct{}), runner: newUUID()}
+	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), arrSearchDone: make(chan struct{}), handoffDone: make(chan struct{}), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
 	a.healthNow = make(chan int64, 32)
 	a.providerSockets = &providerSocketRuntime{workers: map[int64]*providerSocketWorker{}, done: make(chan struct{}), dialSlots: make(chan struct{}, 8)}
@@ -186,6 +186,11 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/account/preferences", a.accountPreferences)
 	handle("PUT /api/account/preferences", a.saveAccountPreferences)
 	handle("GET /api/account/display", a.accountDisplay)
+	handle("GET /api/account/request-notifications", a.requestNotificationSetting)
+	handle("PUT /api/account/request-notifications", a.requestNotificationSetting)
+	handle("GET /api/settings/notifications", a.notificationAgents)
+	handle("PUT /api/settings/notifications/discord", a.saveDiscordAgent)
+	handle("POST /api/settings/notifications/discord/test", a.testDiscordAgent)
 	handle("GET /api/account/sessions", a.accountSessions)
 	handle("DELETE /api/account/sessions/{session}", a.endAccountSessions)
 	handle("POST /api/account/sessions/sign-out-others", a.endAccountSessions)
@@ -204,6 +209,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/admin-requests/summary", a.requestReviewSummary)
 	handle("POST /api/admin-requests/{request}/approve", a.decideRequest("approved"))
 	handle("POST /api/admin-requests/{request}/decline", a.decideRequest("declined"))
+	handle("POST /api/admin-requests/{request}/retry", a.retryRequest)
 	handle("GET /api/admin-roles", a.adminRolesRead)
 	handle("GET /api/admin-roles/{role}", a.adminRolesRead)
 	handle("GET /api/admin-roles/everyone", a.everyonePermissionsRead)

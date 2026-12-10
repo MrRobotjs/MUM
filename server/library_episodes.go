@@ -339,6 +339,9 @@ func (a *App) syncChildrenForRefresh(ctx context.Context, c childCatalogue, acto
 		_, err = tx.ExecContext(ctx, "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,?,?,?)", actor, "library."+c.Noun+".sync", string(details), result.SyncedAt)
 		return err
 	})
+	if err == nil && result.Added+result.Updated > 0 {
+		a.wakeRequestCheck()
+	}
 	return result, err
 }
 

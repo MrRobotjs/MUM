@@ -15,17 +15,17 @@ func TestNotificationSignalsCommitRollbackAndRecipientIsolation(t *testing.T) {
 	a, s, owner, delegate, user := roleReadFixture(t)
 	principal, _ := s.Authenticate(t.Context(), owner)
 	server := seedServer(t, s)
-	before, err := s.notificationSignal(t.Context(), principal.UUID)
+	before, err := s.notificationSignal(t.Context(), principal.UUID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherBefore, err := s.notificationSignal(t.Context(), user)
+	otherBefore, err := s.notificationSignal(t.Context(), user, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	private := noticeFixture(t, s, server, user)
-	after, _ := s.notificationSignal(t.Context(), principal.UUID)
-	otherAfter, _ := s.notificationSignal(t.Context(), user)
+	after, _ := s.notificationSignal(t.Context(), principal.UUID, true)
+	otherAfter, _ := s.notificationSignal(t.Context(), user, true)
 	if after != before || otherAfter.private <= otherBefore.private {
 		t.Fatal("private change crossed recipient boundary")
 	}
@@ -34,7 +34,7 @@ func TestNotificationSignalsCommitRollbackAndRecipientIsolation(t *testing.T) {
 		if _, err := tx.Exec("UPDATE admin_notifications SET resolved=1 WHERE id=?", private); err != nil {
 			return err
 		}
-		seen, err := s.notificationSignal(t.Context(), user)
+		seen, err := s.notificationSignal(t.Context(), user, true)
 		if err != nil {
 			return err
 		}
@@ -46,40 +46,40 @@ func TestNotificationSignalsCommitRollbackAndRecipientIsolation(t *testing.T) {
 	if !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	rolled, _ := s.notificationSignal(t.Context(), user)
+	rolled, _ := s.notificationSignal(t.Context(), user, true)
 	if rolled != otherAfter {
 		t.Fatal("rolled-back signal survived")
 	}
 	broadcast := noticeFixture(t, s, server, "")
 	for _, actor := range []string{principal.UUID, user} {
-		sig, _ := s.notificationSignal(t.Context(), actor)
+		sig, _ := s.notificationSignal(t.Context(), actor, true)
 		if sig.broadcast <= before.broadcast {
 			t.Fatal("missing broadcast signal")
 		}
 	}
-	preOwner, _ := s.notificationSignal(t.Context(), principal.UUID)
-	preOther, _ := s.notificationSignal(t.Context(), user)
+	preOwner, _ := s.notificationSignal(t.Context(), principal.UUID, true)
+	preOther, _ := s.notificationSignal(t.Context(), user, true)
 	frozen := inboxSnapshot(t, a, delegate)
 	if w := apiRequest(a, "POST", "/api/notifications/state", delegate, inboxBody(frozen, "read", broadcast), nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	postOwner, _ := s.notificationSignal(t.Context(), principal.UUID)
-	postOther, _ := s.notificationSignal(t.Context(), user)
+	postOwner, _ := s.notificationSignal(t.Context(), principal.UUID, true)
+	postOther, _ := s.notificationSignal(t.Context(), user, true)
 	if postOwner != preOwner || postOther.inbox <= preOther.inbox {
 		t.Fatal("receipt invalidation crossed inbox boundary")
 	}
 	if _, err = s.writer.Exec("UPDATE admin_notifications SET recipient_uuid=? WHERE id=?", principal.UUID, private); err != nil {
 		t.Fatal(err)
 	}
-	newOwner, _ := s.notificationSignal(t.Context(), principal.UUID)
-	oldRecipient, _ := s.notificationSignal(t.Context(), user)
+	newOwner, _ := s.notificationSignal(t.Context(), principal.UUID, true)
+	oldRecipient, _ := s.notificationSignal(t.Context(), user, true)
 	if newOwner.private <= postOwner.private || oldRecipient.private <= postOther.private {
 		t.Fatal("recipient move failed to invalidate both sides")
 	}
 	if _, err = s.writer.Exec("DELETE FROM admin_notifications WHERE id=?", private); err != nil {
 		t.Fatal(err)
 	}
-	deleted, _ := s.notificationSignal(t.Context(), principal.UUID)
+	deleted, _ := s.notificationSignal(t.Context(), principal.UUID, true)
 	if deleted.private <= newOwner.private {
 		t.Fatal("delete not signaled")
 	}

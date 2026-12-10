@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,6 +20,8 @@ type adminNotification struct {
 	Message   string `json:"message"`
 	Read      bool   `json:"read"`
 	Resolved  bool   `json:"resolved"`
+	// Link is the page a notice opens, for request notices.
+	Link *string `json:"link,omitempty"`
 }
 type notificationSnapshot struct {
 	Actor   string `json:"actor_uuid"`
@@ -37,13 +41,13 @@ type notificationChangeResult struct {
 	IDs       []int64 `json:"notification_ids"`
 }
 
-const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=? WHERE (n.audience='administrators' OR n.recipient_uuid=?) AND coalesce(r.dismissed,0)=0`
-
 func notificationRevisions(ctx context.Context, tx *sql.Tx, actor string) (notificationSnapshot, error) {
 	s := notificationSnapshot{Actor: actor}
 	err := tx.QueryRowContext(ctx, `SELECT revision,coalesce((SELECT revision FROM admin_notification_inboxes WHERE user_uuid=?),1) FROM admin_notification_content WHERE singleton=1`, actor).Scan(&s.Content, &s.Inbox)
 	return s, err
 }
+
+// notificationAuthority rechecks the session and administrator access.
 func notificationAuthority(ctx context.Context, tx *sql.Tx, actor, access string) error {
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return err
@@ -51,7 +55,7 @@ func notificationAuthority(ctx context.Context, tx *sql.Tx, actor, access string
 	return requirePermission(ctx, tx, actor, "administrator")
 }
 func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.principal(w, r, false)
 	if !ok {
 		return
 	}
@@ -68,25 +72,33 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
+	viewer, err := loadNotificationViewer(r.Context(), tx, actor.UUID, bearer(r))
+	if err != nil {
+		domainError(w, err)
+		return
+	}
 	snapshot, err := notificationRevisions(r.Context(), tx, actor.UUID)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	var total, unread int
-	err = tx.QueryRowContext(r.Context(), `SELECT count(*),coalesce(sum(CASE WHEN n.resolved=0 AND coalesce(r.is_read,0)=0 THEN 1 ELSE 0 END),0)`+notificationFrom, actor.UUID, actor.UUID).Scan(&total, &unread)
+	err = tx.QueryRowContext(r.Context(), `SELECT count(*),coalesce(sum(CASE WHEN n.resolved=0 AND coalesce(r.is_read,0)=0 THEN 1 ELSE 0 END),0)`+notificationFrom, viewer.args()...).Scan(&total, &unread)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.occurred_at,n.notification_type,n.resolved,(n.resolved=1 OR coalesce(r.is_read,0)=1),coalesce((SELECT local_username FROM user_accounts WHERE uuid=n.subject_uuid),(SELECT external_username FROM service_accounts WHERE uuid=n.subject_uuid),'Account'),
- coalesce((SELECT group_concat(r.name,', ') FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id JOIN admin_role_permissions rp ON rp.role_id=r.id AND rp.permission_id='admin' WHERE g.user_uuid=n.subject_uuid),'')`+notificationFrom+` AND n.id<? ORDER BY n.id DESC LIMIT 101`, actor.UUID, actor.UUID, after)
+ coalesce((SELECT group_concat(r.name,', ') FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id JOIN admin_role_permissions rp ON rp.role_id=r.id AND rp.permission_id='admin' WHERE g.user_uuid=n.subject_uuid),''),
+ n.notification_type LIKE 'REQUEST_%',coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.title,''),t.year,coalesce(`+humanNameSQL("asker")+`,'Someone'),coalesce(q.decline_reason,'')`+
+		strings.Replace(notificationFrom, " WHERE ", ` LEFT JOIN media_requests q ON q.id=n.request_id LEFT JOIN request_titles t ON t.id=q.title_id LEFT JOIN user_accounts asker ON asker.uuid=q.requested_by WHERE `, 1)+
+		` AND n.id<? ORDER BY n.id DESC LIMIT 101`, viewer.args(after)...)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -95,8 +107,22 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var item adminNotification
 		var subject, roles string
-		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles); err != nil {
+		var request bool
+		var mediaType, title, asker, reason string
+		var tmdb int64
+		var year *int64
+		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &title, &year, &asker, &reason); err != nil {
 			break
+		}
+		if request {
+			item.Title, item.Message = requestNoticeText(item.Kind, title, year, asker, reason)
+			link := "/admin/requests"
+			if item.Kind != noticeRequestPending && item.Kind != noticeRequestFailed {
+				link = "/discover/" + mediaType + "/" + strconv.FormatInt(tmdb, 10)
+			}
+			item.Link = &link
+			items = append(items, item)
+			continue
 		}
 		item.Title = "Server synchronization"
 		item.Message = "A server was added. Complete an initial users or libraries synchronization."
@@ -179,7 +205,8 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 	if !validNotificationChange(p) {
 		return result, ErrConflict
 	}
-	if err := notificationAuthority(ctx, tx, p.Actor, access); err != nil {
+	viewer, err := loadNotificationViewer(ctx, tx, p.Actor, access)
+	if err != nil {
 		return result, err
 	}
 	before, err := notificationRevisions(ctx, tx, p.Actor)
@@ -191,7 +218,7 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 	}
 	ids := append([]int64{}, p.IDs...)
 	if p.Operation == "read_all" {
-		rows, err := tx.QueryContext(ctx, `SELECT n.id`+notificationFrom+` AND n.resolved=0 AND coalesce(r.is_read,0)=0 ORDER BY n.id LIMIT 10001`, p.Actor, p.Actor)
+		rows, err := tx.QueryContext(ctx, `SELECT n.id`+notificationFrom+` AND n.resolved=0 AND coalesce(r.is_read,0)=0 ORDER BY n.id LIMIT 10001`, viewer.args()...)
 		if err != nil {
 			return result, err
 		}
@@ -215,7 +242,12 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 	}
 	for _, id := range ids {
 		var read bool
-		if err := tx.QueryRowContext(ctx, `SELECT (n.resolved=1 OR coalesce(r.is_read,0)=1)`+notificationFrom+` AND n.id=?`, p.Actor, p.Actor, id).Scan(&read); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT (n.resolved=1 OR coalesce(r.is_read,0)=1)`+notificationFrom+` AND n.id=?`, viewer.args(id)...).Scan(&read); err != nil {
+			// Someone who isn't an administrator is refused rather than told
+			// whether another notice exists.
+			if errors.Is(err, sql.ErrNoRows) && !viewer.Admin {
+				return result, ErrForbidden
+			}
 			return result, err
 		}
 		if p.Operation != "dismiss" && read {
@@ -249,7 +281,7 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 	return result, err
 }
 func (a *App) notificationState(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.principal(w, r, false)
 	if !ok {
 		return
 	}

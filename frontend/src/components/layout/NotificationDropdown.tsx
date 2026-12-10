@@ -10,7 +10,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
-import { useNotifications } from '../../hooks/useNotifications';
+import { useNotifications, type Notification } from '../../hooks/useNotifications';
+import { useAuth } from '../../contexts/AuthContext';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faBell,
@@ -18,7 +19,9 @@ import {
   faCircleCheck,
   faCircleExclamation,
   faCircleInfo,
+  faCircleXmark,
   faEllipsisVertical,
+  faFilm,
   faTriangleExclamation
 } from '@fortawesome/free-solid-svg-icons';
 
@@ -26,6 +29,13 @@ export const NotificationDropdown = () => {
   const { formatRelative: formatTimestamp } = useAccountDisplay();
   const navigate = useNavigate();
   const { notifications, unreadCount, loading, pending, error, refresh, markAsRead, markAllAsRead } = useNotifications({ limit: 5 });
+  const { hasAdminAccess } = useAuth();
+
+  // Reading a notice marks it read; a request notice also opens its page.
+  const openNotification = (notification: Notification) => {
+    if (!notification.read) void markAsRead(notification.id);
+    if (notification.link) navigate({ to: notification.link });
+  };
 
   const handleOpenNotifications = () => {
     navigate({ to: '/admin/notifications' });
@@ -38,7 +48,15 @@ export const NotificationDropdown = () => {
       case 'USER_LIMIT_WARNING':
         return { icon: faTriangleExclamation, className: 'text-yellow-500' };
       case 'USER_ACCEPTED_INVITE':
+      case 'REQUEST_APPROVED':
+      case 'REQUEST_AVAILABLE':
         return { icon: faCircleCheck, className: 'text-green-500' };
+      case 'REQUEST_FAILED':
+        return { icon: faCircleExclamation, className: 'text-destructive' };
+      case 'REQUEST_DECLINED':
+        return { icon: faCircleXmark, className: 'text-destructive' };
+      case 'REQUEST_PENDING':
+        return { icon: faFilm, className: 'text-primary' };
       case 'SERVER_NOT_SYNCED':
       default:
         return { icon: faCircleInfo, className: 'text-blue-500' };
@@ -65,17 +83,19 @@ export const NotificationDropdown = () => {
       <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuLabel className="flex items-center justify-between">
           <span>Notifications</span>
-          <DropdownMenu>
+          {(hasAdminAccess || unreadCount > 0) && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="h-6 w-6">
                 <FontAwesomeIcon icon={faEllipsisVertical} className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={handleOpenNotifications}>
-                <FontAwesomeIcon icon={faBell} className="mr-2" />
-                Open Notifications
-              </DropdownMenuItem>
+              {hasAdminAccess && (
+                <DropdownMenuItem onClick={handleOpenNotifications}>
+                  <FontAwesomeIcon icon={faBell} className="mr-2" />
+                  Open Notifications
+                </DropdownMenuItem>
+              )}
               {unreadCount > 0 && (
                 <DropdownMenuItem disabled={pending||Boolean(error)||loading} onClick={markAllAsRead}>
                   <FontAwesomeIcon icon={faCheckDouble} className="mr-2" />
@@ -83,7 +103,7 @@ export const NotificationDropdown = () => {
                 </DropdownMenuItem>
               )}
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {error || loading ? <div className="p-4 text-center text-sm text-muted-foreground"><p>{loading?'Loading notifications…':'Notifications unavailable. Refresh and inspect.'}</p><Button variant="outline" onClick={() => void refresh().catch(()=>{})} disabled={loading}>Refresh</Button></div> : notifications.length === 0 ? (
@@ -97,7 +117,7 @@ export const NotificationDropdown = () => {
                 key={notification.id}
                 disabled={pending||Boolean(error)}
                 className="flex cursor-pointer flex-col items-start gap-1 p-3"
-                onClick={() => !notification.read && markAsRead(notification.id)}
+                onClick={() => openNotification(notification)}
               >
                 <div className="flex w-full items-start gap-2">
                   <FontAwesomeIcon

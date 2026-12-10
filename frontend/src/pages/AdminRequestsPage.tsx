@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faRotateRight, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
 import { ConfirmAction } from '../components/users/AccountSettings'
 import { RequestCard } from '../components/discover/RequestCard'
@@ -8,7 +8,7 @@ import { useAlerts } from '../contexts/AlertContext'
 import { useRefreshRequests } from '../hooks/useRequests'
 import { useReviewRequests } from '../hooks/useRequestReview'
 import { REQUEST_STATUS_LABELS } from '../lib/requests'
-import { DECLINE_REASON_LIMIT, REVIEW_FILTERS, approveRequest, declineReason, declineRequest, type ReviewFilter, type ReviewRequest } from '../lib/requestReview'
+import { DECLINE_REASON_LIMIT, REVIEW_FILTERS, approveRequest, declineReason, declineRequest, retryRequest, type ReviewFilter, type ReviewRequest } from '../lib/requestReview'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -24,11 +24,11 @@ const ReviewItem = ({ request, onDecline }: { request: ReviewRequest; onDecline:
   const refresh = useRefreshRequests()
   const [busy, setBusy] = useState(false)
 
-  const approve = async () => {
+  const act = async (send: typeof approveRequest, done: string) => {
     setBusy(true)
     try {
-      await approveRequest(request)
-      success(`${request.title} approved.`)
+      await send(request)
+      success(`${request.title} ${done}.`)
       await refresh()
     } catch (e) {
       error((e as Error).message)
@@ -39,10 +39,12 @@ const ReviewItem = ({ request, onDecline }: { request: ReviewRequest; onDecline:
 
   return (
     <RequestCard request={request} requestedBy={request.requested_by}
-      decided={request.decided_by && request.decided_at ? { by: request.decided_by, at: request.decided_at } : null}
-      actions={request.status === 'pending' ? (
+      decided={request.decided_by && request.decided_at ? { by: request.decided_by, at: request.decided_at } : null} failure={request.failure} searching={request.searching}
+      actions={request.status === 'pending' || request.status === 'failed' ? (
         <>
-          <Button className="bg-green-600 text-white hover:bg-green-700" onClick={approve} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
+          {request.status === 'pending'
+            ? <Button className="bg-green-600 text-white hover:bg-green-700" onClick={() => void act(approveRequest, 'approved')} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
+            : <Button onClick={() => void act(retryRequest, 'will be sent again')} disabled={busy}><FontAwesomeIcon icon={faRotateRight} />Retry</Button>}
           <Button variant="destructive" onClick={() => onDecline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
         </>
       ) : undefined} />
@@ -96,8 +98,10 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
 
 /**
  * Requests (admin): the pending queue to approve or decline, and every
- * request with its status. Approved requests wait here until they are sent
- * to Radarr or Sonarr.
+ * request with its status. Approved requests are sent to the default Radarr
+ * or Sonarr server; a failed one says why and can be retried or declined. A
+ * sent request shows how Keep searching has looked for it, and is flagged
+ * when it still hasn't arrived after 14 days.
  */
 export const AdminRequestsPage = () => {
   const [tab, setTab] = useState<'pending' | 'all'>('pending')

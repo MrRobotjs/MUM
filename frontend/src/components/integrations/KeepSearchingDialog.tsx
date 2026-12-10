@@ -143,7 +143,7 @@ export const KeepSearchingDialog = ({ kind, server, search, open, onOpenChange, 
         <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
           <p className="text-xs uppercase tracking-wide text-muted-foreground">Each run</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            {number('missing_per_run', kind === 'radarr' ? 'Missing movies' : 'Missing items', 'Searched per run, 0 to 50.')}
+            {number('missing_per_run', kind === 'radarr' ? 'Missing movies' : 'Missing items', 'Searched per run, 0 to 50. Requests that haven’t arrived yet are searched first.')}
             {number('upgrades_per_run', 'Upgrades', 'Titles below their quality cutoff, 0 to 50.')}
             {number('interval_minutes', 'Every (minutes)', '5 minutes to 1 day.')}
             {number('hourly_cap', 'Hourly limit', 'Searches per hour at most, 1 to 200.')}

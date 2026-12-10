@@ -4,7 +4,7 @@ import { AvatarName } from '../users/AccountAvatar'
 import { Poster } from '../library/LibraryOverview'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import type { MediaRequest, RequestStatus } from '../../lib/requests'
-import type { RequestPerson } from '../../lib/requestReview'
+import type { RequestPerson, RequestSearching } from '../../lib/requestReview'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 
@@ -30,11 +30,15 @@ const Label = ({ children }: { children: ReactNode }) => <span className="font-s
  * One request as a card: poster, year, title and the seasons asked for; its
  * status, who asked and when; and the actions the page offers on the right.
  */
-export const RequestCard = ({ request, requestedBy, decided, actions }: {
+export const RequestCard = ({ request, requestedBy, decided, failure, searching, actions }: {
   request: MediaRequest
   /** Who asked; left out on your own requests. */
   requestedBy?: RequestPerson
   decided?: { by: RequestPerson; at: string } | null
+  /** Why sending it to Radarr or Sonarr failed; administrators only. */
+  failure?: string | null
+  /** When it was sent and how Keep searching has looked for it since; administrators only. */
+  searching?: RequestSearching | null
   actions?: ReactNode
 }) => {
   const { formatRelative } = useAccountDisplay()
@@ -76,6 +80,23 @@ export const RequestCard = ({ request, requestedBy, decided, actions }: {
         ) : null}
         {request.followers ? <div className="text-muted-foreground">{request.followers === 1 ? '1 more person wants it' : `${request.followers} more people want it`}</div> : null}
         {request.decline_reason ? <div className="text-muted-foreground">“{request.decline_reason}”</div> : null}
+        {failure ? <div className="text-destructive">{failure}</div> : null}
+        {searching ? (
+          <>
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <Label>Sent</Label>
+              <span>{formatRelative(searching.sent_at)}</span>
+              {searching.last_searched_at
+                ? <span className="text-muted-foreground">· searched {searching.searches === 1 ? 'once' : `${searching.searches} times`}, last {formatRelative(searching.last_searched_at)}</span>
+                : null}
+            </div>
+            {searching.still_searching ? (
+              <div className="text-status-warning">
+                Still searching after 14 days{searching.keep_searching ? '' : '; Keep searching is off for this server'}
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </div>
       {actions ? <div className="grid gap-2 sm:grid-cols-2 lg:w-64">{actions}</div> : null}
     </li>

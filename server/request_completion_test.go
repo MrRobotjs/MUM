@@ -1,0 +1,218 @@
+package main
+
+import (
+	"slices"
+	"testing"
+	"time"
+)
+
+func checkRequests(t *testing.T, a *App) int {
+	t.Helper()
+	n, err := a.checkRequests(t.Context(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRequestsCompleteWhenTheMovieReachesALibrary(t *testing.T) {
+	a, s, _, _, id := handoffSetup(t, "radarr")
+	runHandoff(t, a)
+	if n := checkRequests(t, a); n != 0 {
+		t.Fatal("completed before the movie arrived", n)
+	}
+
+	// A movie in a library that is switched off doesn't count.
+	catalogueTitle(t, s, "movie", 603, nil)
+	activityExec(t, s, "UPDATE media_libraries SET is_available=0")
+	if n := checkRequests(t, a); n != 0 {
+		t.Fatal("completed from an unavailable library", n)
+	}
+	// A pending request is left for an administrator even when its movie is there.
+	activityExec(t, s, "INSERT INTO request_titles(media_type,tmdb_id,title,created_at,updated_at) VALUES('movie',604,'Reloaded','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+	activityExec(t, s, "INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at) SELECT id,'movie',(SELECT requested_by FROM media_requests LIMIT 1),'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z' FROM request_titles WHERE tmdb_id=604")
+	catalogueTitle(t, s, "movie", 604, nil)
+
+	activityExec(t, s, "UPDATE media_libraries SET is_available=1")
+	var revision int64
+	s.reader.QueryRow("SELECT revision FROM media_requests WHERE id=?", int64(id)).Scan(&revision)
+	if n := checkRequests(t, a); n != 1 {
+		t.Fatal("completed", n)
+	}
+	if status, _ := requestStatus(t, s, id); status != "completed" {
+		t.Fatal(status)
+	}
+	var completedAt string
+	var after int64
+	s.reader.QueryRow("SELECT coalesce(completed_at,''),revision FROM media_requests WHERE id=?", int64(id)).Scan(&completedAt, &after)
+	if completedAt == "" || after != revision+1 {
+		t.Fatal("completion not recorded", completedAt, after, revision)
+	}
+	if countRows(t, s, "SELECT count(*) FROM media_requests WHERE status='pending'") != 1 {
+		t.Fatal("a pending request was completed")
+	}
+	if n := checkRequests(t, a); n != 0 {
+		t.Fatal("completed twice", n)
+	}
+}
+
+func TestFailedRequestsCompleteWhenTheTitleArrivesAnyway(t *testing.T) {
+	a, s, _, _, id := handoffSetup(t, "radarr")
+	activityExec(t, s, "UPDATE media_requests SET status='failed',failure_code=? WHERE id=?", handoffUnreachable, int64(id))
+	catalogueTitle(t, s, "movie", 603, nil)
+	checkRequests(t, a)
+	if status, code := requestStatus(t, s, id); status != "completed" || code != "" {
+		t.Fatal(status, code)
+	}
+}
+
+func TestShowRequestsCompleteOnceEverySeasonIsThere(t *testing.T) {
+	a, s, _, _, id := handoffSetup(t, "sonarr")
+	runHandoff(t, a)
+	show := catalogueTitle(t, s, "show", nil, 121361)
+	episodes := func(from, to int) {
+		for n := from; n <= to; n++ {
+			activityExec(t, s, `INSERT INTO media_items(library_id,server_id,external_id,parent_id,title,item_type,season_number,episode_number)
+			 SELECT library_id,server_id,?,external_id,'Episode','episode',1,? FROM media_items WHERE id=?`, "ep-1-"+itoa(int64(n)), n, show)
+		}
+	}
+	// TMDB lists 10 episodes in season 1.
+	episodes(1, 5)
+	if n := checkRequests(t, a); n != 0 {
+		t.Fatal("completed with half a season", n)
+	}
+	episodes(6, 10)
+	if n := checkRequests(t, a); n != 1 {
+		t.Fatal("not completed with the whole season", n)
+	}
+	if status, _ := requestStatus(t, s, id); status != "completed" {
+		t.Fatal(status)
+	}
+}
+
+// searchRequestSetup sends a request to Radarr or Sonarr and turns Keep
+// searching on for that server. It returns the server and remote IDs.
+func searchRequestSetup(t *testing.T, kind string) (*App, *Store, string, *arrLibraryFixture, float64, int64, int64) {
+	t.Helper()
+	a, s, owner, f, id := handoffSetup(t, kind)
+	runHandoff(t, a)
+	var server, remote int64
+	if err := s.reader.QueryRow("SELECT server_id,remote_id FROM request_handoffs WHERE request_id=?", int64(id)).Scan(&server, &remote); err != nil {
+		t.Fatal(err)
+	}
+	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(server)+"/keep-searching", owner, searchSettings(0, map[string]any{"skip_tags": []int64{}}), nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	return a, s, owner, f, id, server, remote
+}
+
+// searchRun runs Keep searching now and returns the commands it sent.
+func searchRun(t *testing.T, a *App, s *Store, f *arrLibraryFixture, server int64) []map[string]any {
+	t.Helper()
+	activityExec(t, s, "UPDATE arr_search_settings SET next_run_at=? WHERE server_id=?", utcTimestamp(time.Now()), server)
+	before, _ := f.sent()
+	if ran, err := a.runDueArrSearch(t.Context()); err != nil || !ran {
+		t.Fatal("run", ran, err)
+	}
+	writes, bodies := f.sent()
+	commands := []map[string]any{}
+	for i := len(before); i < len(writes); i++ {
+		if writes[i] == "POST /api/v3/command" {
+			commands = append(commands, bodies[i])
+		}
+	}
+	return commands
+}
+
+func TestKeepSearchingSearchesRequestsFirst(t *testing.T) {
+	a, s, owner, f, id, server, remote := searchRequestSetup(t, "radarr")
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["isAvailable"] = true })
+
+	// Just sent: the first search waits an hour.
+	if commands := searchRun(t, a, s, f, server); len(commands) != 0 {
+		t.Fatal("searched a request that was just sent", commands)
+	}
+	activityExec(t, s, "UPDATE request_handoffs SET sent_at=? WHERE request_id=?", utcTimestamp(time.Now().Add(-2*time.Hour)), int64(id))
+	commands := searchRun(t, a, s, f, server)
+	if len(commands) != 1 || commands[0]["name"] != "MoviesSearch" || commands[0]["movieIds"].([]any)[0] != float64(remote) {
+		t.Fatal("request not searched", commands)
+	}
+	var searches int
+	var last string
+	s.reader.QueryRow("SELECT searches,coalesce(last_searched_at,'') FROM request_handoffs WHERE request_id=?", int64(id)).Scan(&searches, &last)
+	if searches != 1 || last == "" {
+		t.Fatal("search not recorded", searches, last)
+	}
+	if runs := keepSearchingView(t, a, owner, server)["runs"].([]any); !slices.Contains(runs[0].(map[string]any)["titles"].([]any), any("The Matrix (request)")) {
+		t.Fatal("run log", runs[0])
+	}
+	// The next search waits six hours.
+	if commands := searchRun(t, a, s, f, server); len(commands) != 0 {
+		t.Fatal("searched again too soon", commands)
+	}
+	activityExec(t, s, "UPDATE request_handoffs SET last_searched_at=? WHERE request_id=?", utcTimestamp(time.Now().Add(-7*time.Hour)), int64(id))
+	// A movie Radarr already has a file for isn't searched.
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["hasFile"] = true })
+	if commands := searchRun(t, a, s, f, server); len(commands) != 0 {
+		t.Fatal("searched a movie with a file", commands)
+	}
+	// Nor one an administrator stopped monitoring.
+	f.set(func(f *arrLibraryFixture) { f.titles[remote]["hasFile"], f.titles[remote]["monitored"] = false, false })
+	if commands := searchRun(t, a, s, f, server); len(commands) != 0 {
+		t.Fatal("searched an unmonitored movie", commands)
+	}
+	// Nor one removed from Radarr.
+	f.set(func(f *arrLibraryFixture) { delete(f.titles, remote) })
+	if commands := searchRun(t, a, s, f, server); len(commands) != 0 {
+		t.Fatal("searched a removed movie", commands)
+	}
+	if view := keepSearchingView(t, a, owner, server)["runs"].([]any)[0].(map[string]any); view["code"] == "failed" {
+		t.Fatal("a removed movie failed the run", view)
+	}
+}
+
+func TestKeepSearchingSearchesRequestedSeasonsStillMissing(t *testing.T) {
+	a, s, _, f, id, server, remote := searchRequestSetup(t, "sonarr")
+	activityExec(t, s, "UPDATE request_handoffs SET sent_at=? WHERE request_id=?", utcTimestamp(time.Now().Add(-2*time.Hour)), int64(id))
+	season := func(n, episodes, files int) map[string]any {
+		return map[string]any{"seasonNumber": n, "monitored": true, "statistics": map[string]any{"episodeCount": episodes, "episodeFileCount": files}}
+	}
+	f.set(func(f *arrLibraryFixture) {
+		// Season 1 was requested and is missing episodes; season 2 wasn't requested.
+		f.titles[remote]["seasons"] = []any{season(1, 10, 4), season(2, 10, 0)}
+	})
+	commands := searchRun(t, a, s, f, server)
+	if len(commands) != 1 || commands[0]["name"] != "SeasonSearch" || commands[0]["seasonNumber"] != float64(1) || commands[0]["seriesId"] != float64(remote) {
+		t.Fatal(commands)
+	}
+	// A requested season with every episode on disk isn't searched, nor one
+	// that hasn't aired yet.
+	for name, s1 := range map[string]map[string]any{"complete": season(1, 10, 10), "unaired": season(1, 0, 0)} {
+		activityExec(t, s, "UPDATE request_handoffs SET last_searched_at=? WHERE request_id=?", utcTimestamp(time.Now().Add(-7*time.Hour)), int64(id))
+		f.set(func(f *arrLibraryFixture) { f.titles[remote]["seasons"] = []any{s1} })
+		if commands := searchRun(t, a, s, f, server); len(commands) != 0 {
+			t.Fatal("searched a season that is", name, commands)
+		}
+	}
+}
+
+func TestRequestsStillSearchingAfterTwoWeeksAreFlagged(t *testing.T) {
+	a, s, owner, _, id, _, _ := searchRequestSetup(t, "radarr")
+	view := reviewList(t, a, owner, "processing")[0].(map[string]any)
+	searching, ok := view["searching"].(map[string]any)
+	if !ok || searching["keep_searching"] != true || searching["still_searching"] != false || searching["searches"] != float64(0) || searching["last_searched_at"] != nil {
+		t.Fatal(view["searching"])
+	}
+	activityExec(t, s, "UPDATE request_handoffs SET sent_at=? WHERE request_id=?", utcTimestamp(time.Now().Add(-15*24*time.Hour)), int64(id))
+	activityExec(t, s, "UPDATE arr_search_settings SET enabled=0")
+	searching = reviewList(t, a, owner, "processing")[0].(map[string]any)["searching"].(map[string]any)
+	if searching["still_searching"] != true || searching["keep_searching"] != false {
+		t.Fatal(searching)
+	}
+	// Once it arrives the flag goes with the processing state.
+	catalogueTitle(t, s, "movie", 603, nil)
+	checkRequests(t, a)
+	if view := reviewList(t, a, owner, "completed")[0].(map[string]any); view["searching"] != nil {
+		t.Fatal(view["searching"])
+	}
+}

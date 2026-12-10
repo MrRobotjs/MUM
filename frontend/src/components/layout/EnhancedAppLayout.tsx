@@ -173,7 +173,7 @@ export const EnhancedAppLayout = ({
             </Breadcrumb>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {hasAdminAccess && <ActivityDropdown />}
-              {hasAdminAccess && <NotificationDropdown />}
+              <NotificationDropdown />
               <NavUser user={{ name: user?.display_name || user?.username || 'User', avatar: '' }} />
             </div>
           </div>

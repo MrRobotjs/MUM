@@ -58,7 +58,8 @@ test('Create Role is a page with Display and Permissions tabs', () => {
 
 test('the owner is told when someone\'s admin access starts', async () => {
   const lib = source('lib/notifications.ts');
-  assert.match(lib, /'ADMIN_ACCESS_STARTED'\]\.includes\(n\.notification_type\)/);
+  assert.match(lib, /NOTIFICATION_TYPES=\[[^\]]*'ADMIN_ACCESS_STARTED'/);
+  assert.match(lib, /!NOTIFICATION_TYPES\.includes\(n\.notification_type\)/);
 });
 
 test('@everyone is the last row and saves only its Request permissions', () => {

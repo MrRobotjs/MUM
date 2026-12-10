@@ -275,7 +275,7 @@ func (h *realtimeHub) canSubscribe(ctx context.Context, p Principal, channel str
 		return p.Admin
 	}
 	if channel == "notifications."+p.UUID {
-		return p.Admin
+		return true // everyone has their own inbox; it holds only what they may see
 	}
 	if channel == "chat.global" {
 		return true

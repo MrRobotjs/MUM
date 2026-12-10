@@ -6,7 +6,8 @@ import {watchNotificationInbox} from '../lib/notificationRealtime';
 import {fetchNotifications,changeNotifications,NOTIFICATIONS_EVENT} from '../lib/notifications';
 export type {Notification} from '../lib/notifications';
 export const useNotifications=(filters?:{limit?:number;unreadOnly?:boolean;type?:string})=>{
- const{user,isAdministrator}=useAuth(),actor=isAdministrator?user?.uuid:undefined;
+ // Every account has an inbox; members' holds only their request notices.
+ const{user}=useAuth(),actor=user?.uuid;
  const token=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot).accessToken;
  const state=useSWR(actor?['/api/notifications',actor]:null,([,owner]:[string,string])=>fetchNotifications(owner),{keepPreviousData:false});
  const [pending,setPending]=useState(false),[actionError,setActionError]=useState<string|null>(null),active=useRef(true),current=useRef(actor);current.current=actor;
@@ -22,5 +23,5 @@ export const useNotifications=(filters?:{limit?:number;unreadOnly?:boolean;type?
   catch{if(active.current&&current.current===owner&&token===getAccessToken())setActionError('Change could not be confirmed. Refresh and inspect before another attempt.');}
   finally{if(active.current&&current.current===owner)setPending(false);}
  };
- return{notifications:(snapshot?.notifications??[]).filter(n=>(!filters?.unreadOnly||!n.read)&&(!filters?.type||n.notification_type===filters.type)).slice(0,filters?.limit??100),unreadCount:snapshot?.unread_count??0,total:snapshot?.total??0,loading:state.isLoading,pending,error:state.error||actionError||(!actor?'Administrator access is required.':null),refresh:async()=>{setActionError(null);await state.mutate();},markAsRead:async(id:number)=>run('read',[id]),markAllAsRead:async()=>run('read_all'),dismissNotification:async(id:number)=>run('dismiss',[id])};
+ return{notifications:(snapshot?.notifications??[]).filter(n=>(!filters?.unreadOnly||!n.read)&&(!filters?.type||n.notification_type===filters.type)).slice(0,filters?.limit??100),unreadCount:snapshot?.unread_count??0,total:snapshot?.total??0,loading:state.isLoading,pending,error:state.error||actionError||(!actor?'Sign in to see notifications.':null),refresh:async()=>{setActionError(null);await state.mutate();},markAsRead:async(id:number)=>run('read',[id]),markAllAsRead:async()=>run('read_all'),dismissNotification:async(id:number)=>run('dismiss',[id])};
 };

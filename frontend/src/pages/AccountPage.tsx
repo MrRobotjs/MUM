@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { fetchPersonalProfile } from '../lib/plexConnection';
 import { useAlerts } from '../contexts/AlertContext';
 import { AccountDisplayCard } from '../components/users/AccountDisplayCard';
+import { RequestNotificationsCard } from '../components/users/RequestNotificationsCard';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
 import './AccountPage.css';
@@ -338,9 +339,10 @@ const AccountPage = () => {
         </section>}
 
         {activeTab === "preferences" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-          <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you" />
+          <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you, and what MUM tells you about" />
           <div className="account-settings-panels">
             <AccountDisplayCard />
+            <RequestNotificationsCard />
           </div>
         </section>}
       </div>

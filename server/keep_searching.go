@@ -317,11 +317,20 @@ func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
 }
 
 // arrSearchCandidate is one search to send: the key it is remembered by, a
-// title for the run log and the command.
+// title for the run log, the command and, for a request, its ID.
 type arrSearchCandidate struct {
 	Key     string
 	Title   string
 	Command map[string]any
+	Request int64
+}
+
+// arrLogTitle shortens a title for the run log.
+func arrLogTitle(title string) string {
+	if runes := []rune(title); len(runes) > 120 {
+		return string(runes[:120])
+	}
+	return title
 }
 
 func arrParseTime(value *string) (time.Time, bool) {
@@ -374,9 +383,7 @@ func arrCandidates(kind string, s arrSearchSettings, records []arrWantedRecord, 
 		default:
 			c = arrSearchCandidate{Key: fmt.Sprintf("s%d:%d", r.SeriesID, r.SeasonNumber), Title: fmt.Sprintf("%s S%02d", r.Series.Title, r.SeasonNumber), Command: map[string]any{"name": "SeasonSearch", "seriesId": r.SeriesID, "seasonNumber": r.SeasonNumber}}
 		}
-		if runes := []rune(c.Title); len(runes) > 120 {
-			c.Title = string(runes[:120])
-		}
+		c.Title = arrLogTitle(c.Title)
 		if !seen[c.Key] {
 			seen[c.Key] = true
 			result = append(result, c)
@@ -393,6 +400,7 @@ type arrSearchJob struct {
 	URL, Key  string
 	Settings  arrSearchSettings
 	Searched  map[string]bool // "list:key" searched within the forget period
+	Requests  []requestSearch // sent requests due for a search
 	Budget    int
 	StartedAt time.Time
 }
@@ -446,6 +454,9 @@ func (a *App) claimArrSearch(ctx context.Context, now time.Time) (*arrSearchJob,
 			j.Searched[list+":"+key] = true
 		}
 		if err := rows.Err(); err != nil {
+			return err
+		}
+		if j.Requests, err = loadRequestSearches(ctx, tx, j.ServerID, now); err != nil {
 			return err
 		}
 		j.StartedAt = now
@@ -507,9 +518,23 @@ func (a *App) executeArrSearch(ctx context.Context, job *arrSearchJob) arrSearch
 			return arrSearchOutcome{Code: "queue_full", Message: fmt.Sprintf("%d downloads queued; the limit is %d", size, *job.Settings.QueueLimit)}
 		}
 	}
+	// Requests come first and use the run's missing searches.
+	requested, err := requestCandidates(ctx, client, job, min(job.Settings.MissingPerRun, job.Budget))
+	if err != nil {
+		return a.arrSearchFailure(ctx, job.Kind, err, out)
+	}
 	sent := 0
+	for _, c := range requested {
+		if err := client.post(ctx, "/api/v3/command", c.Command); err != nil {
+			return a.arrSearchFailure(ctx, job.Kind, err, out)
+		}
+		sent++
+		job.Searched["missing:"+c.Key] = true
+		out.Missing = append(out.Missing, c)
+		out.Code = "searched"
+	}
 	for _, list := range []string{"missing", "upgrade"} {
-		want := job.Settings.MissingPerRun
+		want := job.Settings.MissingPerRun - len(out.Missing)
 		if list == "upgrade" {
 			want = job.Settings.UpgradesPerRun
 		}
@@ -565,8 +590,19 @@ func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSea
 				}
 			}
 		}
+		requests := map[int64]bool{}
 		for _, c := range out.Missing {
-			titles = append(titles, c.Title)
+			if c.Request == 0 {
+				titles = append(titles, c.Title)
+				continue
+			}
+			titles = append(titles, c.Title+" (request)")
+			if !requests[c.Request] {
+				requests[c.Request] = true
+				if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET searches=searches+1,last_searched_at=? WHERE request_id=? AND server_id=?", stamp, c.Request, job.ServerID); err != nil {
+					return err
+				}
+			}
 		}
 		for _, c := range out.Upgrades {
 			titles = append(titles, c.Title+" (upgrade)")

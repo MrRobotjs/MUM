@@ -199,6 +199,9 @@ func (a *App) refreshOneCatalogue(ctx context.Context, library catalogueLibrary,
 	if err != nil {
 		return err
 	}
+	if added+updated > 0 {
+		a.wakeRequestCheck()
+	}
 	log.addItems(refreshLogSuccess, library.Name+": "+plural(len(items), "item", "items")+" saved", fmt.Sprintf("%d added, %d updated, %d removed", added, updated, removed), changes, added+updated+removed)
 	include := claim.IncludeEpisodesAndTracks
 	if claim.Children != nil {

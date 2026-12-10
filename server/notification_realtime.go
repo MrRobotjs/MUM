@@ -7,12 +7,14 @@ import (
 
 type notificationSignal struct{ broadcast, private, inbox int64 }
 
-func (s *Store) notificationSignal(ctx context.Context, actor string) (notificationSignal, error) {
+// notificationSignal reads the counters that change when the actor's inbox
+// can change. Shared notices only concern administrators.
+func (s *Store) notificationSignal(ctx context.Context, actor string, admin bool) (notificationSignal, error) {
 	var signal notificationSignal
 	err := s.reader.QueryRowContext(ctx, `SELECT
- coalesce((SELECT revision FROM admin_notification_signals WHERE scope='administrators'),0),
+ CASE WHEN ? THEN coalesce((SELECT revision FROM admin_notification_signals WHERE scope='administrators'),0) ELSE 0 END,
  coalesce((SELECT revision FROM admin_notification_signals WHERE scope=?),0),
- coalesce((SELECT revision FROM admin_notification_inboxes WHERE user_uuid=?),1)`, actor, actor).Scan(&signal.broadcast, &signal.private, &signal.inbox)
+ coalesce((SELECT revision FROM admin_notification_inboxes WHERE user_uuid=?),1)`, admin, actor, actor).Scan(&signal.broadcast, &signal.private, &signal.inbox)
 	return signal, err
 }
 
@@ -33,7 +35,7 @@ func (h *realtimeHub) notificationUpdate(ctx context.Context, c *liveClient, las
 	if !h.canSubscribe(ctx, p, channel) {
 		return false
 	}
-	signal, err := h.store.notificationSignal(ctx, c.owner)
+	signal, err := h.store.notificationSignal(ctx, c.owner, p.Admin)
 	if err != nil {
 		return false
 	} // Close/reconnect rather than silently lose invalidations.

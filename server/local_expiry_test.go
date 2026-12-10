@@ -99,7 +99,7 @@ func TestLocalExpiryAuditFailureRollsBackCleanupAndSignals(t *testing.T) {
 	a, s, owner, _, user := roleReadFixture(t)
 	activityExec(t, s, "UPDATE user_accounts SET access_expires_at='2000-01-01T00:00:00Z' WHERE uuid=?", user)
 	p, _ := s.Authenticate(t.Context(), owner)
-	before, _ := s.notificationSignal(t.Context(), p.UUID)
+	before, _ := s.notificationSignal(t.Context(), p.UUID, true)
 	activityExec(t, s, "CREATE TRIGGER deny_local_expiry BEFORE INSERT ON audit_events WHEN NEW.action='account.expiry.reconcile' BEGIN SELECT RAISE(ABORT,'fixture'); END")
 	if err := a.reconcileLocalExpiry(t.Context()); err == nil {
 		t.Fatal("expiry audit failure ignored")
@@ -107,7 +107,7 @@ func TestLocalExpiryAuditFailureRollsBackCleanupAndSignals(t *testing.T) {
 	var sessions, notices int
 	s.reader.QueryRow("SELECT count(*) FROM app_sessions WHERE user_uuid=?", user).Scan(&sessions)
 	s.reader.QueryRow("SELECT count(*) FROM admin_notifications").Scan(&notices)
-	after, _ := s.notificationSignal(t.Context(), p.UUID)
+	after, _ := s.notificationSignal(t.Context(), p.UUID, true)
 	if sessions != 1 || notices != 0 || before != after {
 		t.Fatal("partial cleanup/notification committed")
 	}

@@ -346,6 +346,9 @@ func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	message := "No changes detected"
+	if added+updated > 0 {
+		a.wakeRequestCheck()
+	}
 	if added+updated+removed > 0 {
 		message = fmt.Sprintf("%d added, %d updated, %d removed", added, updated, removed)
 	}

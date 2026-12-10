@@ -1,0 +1,166 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+)
+
+// Request notices are written in the same transaction as the change they
+// report. Administrators get one shared notice when a request is made and when
+// sending it fails; the person who asked and everyone following it get their
+// own notice when it is approved, declined or available. Accounts that turned
+// request notices off get none.
+
+const (
+	noticeRequestPending   = "REQUEST_PENDING"
+	noticeRequestFailed    = "REQUEST_FAILED"
+	noticeRequestApproved  = "REQUEST_APPROVED"
+	noticeRequestDeclined  = "REQUEST_DECLINED"
+	noticeRequestAvailable = "REQUEST_AVAILABLE"
+)
+
+// notifyAdministrators adds a fresh shared notice. An earlier one of the same
+// kind for the request is replaced, so a request that fails again is unread
+// again.
+func notifyAdministrators(ctx context.Context, tx *sql.Tx, request int64, kind string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM admin_notifications WHERE request_id=? AND notification_type=? AND audience='administrators'", request, kind); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO admin_notifications(notification_type,audience,request_id) VALUES(?,'administrators',?)", kind, request); err != nil {
+		return err
+	}
+	return queueChannelNotice(ctx, tx, request, kind)
+}
+
+// notifyRequesters tells the person who asked and every follower. The
+// channel message goes out whatever their own settings.
+func notifyRequesters(ctx context.Context, tx *sql.Tx, request int64, kind string) error {
+	if err := queueChannelNotice(ctx, tx, request, kind); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO admin_notifications(notification_type,audience,recipient_uuid,request_id)
+	 SELECT ?,'recipient',u.uuid,? FROM user_accounts u WHERE u.request_notifications=1 AND u.deleted_at IS NULL AND u.uuid IN (
+	  SELECT requested_by FROM media_requests WHERE id=? UNION SELECT user_uuid FROM media_request_followers WHERE request_id=?)
+	 ON CONFLICT DO NOTHING`, kind, request, request, request)
+	return err
+}
+
+// resolveRequestNotices marks a request's shared notices handled, for example
+// the pending notice once someone decides.
+func resolveRequestNotices(ctx context.Context, tx *sql.Tx, request int64, kinds ...string) error {
+	for _, kind := range kinds {
+		if _, err := tx.ExecContext(ctx, "UPDATE admin_notifications SET resolved=1 WHERE request_id=? AND notification_type=? AND audience='administrators' AND resolved=0", request, kind); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// notificationViewer is who reads the inbox: administrators see the shared
+// notices and their own; everyone else sees only their own request notices.
+type notificationViewer struct {
+	UUID     string
+	Admin    bool
+	Requests bool // request notices are on
+}
+
+// notificationFrom limits notices to the viewer's; use it with viewer.args().
+const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
+ WHERE (n.audience='administrators' AND ? OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL) AND (n.request_id IS NULL OR ?) AND coalesce(r.dismissed,0)=0`
+
+func (v notificationViewer) args(extra ...any) []any {
+	return append([]any{v.UUID, v.Admin, v.UUID, v.Admin, v.Requests}, extra...)
+}
+
+// loadNotificationViewer checks the session and reads what the account may see.
+func loadNotificationViewer(ctx context.Context, tx *sql.Tx, actor, access string) (notificationViewer, error) {
+	v := notificationViewer{UUID: actor}
+	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
+		return v, err
+	}
+	switch err := requirePermission(ctx, tx, actor, "administrator"); {
+	case err == nil:
+		v.Admin = true
+	case !errors.Is(err, ErrForbidden):
+		return v, err
+	}
+	err := tx.QueryRowContext(ctx, "SELECT request_notifications FROM user_accounts WHERE uuid=?", actor).Scan(&v.Requests)
+	return v, err
+}
+
+// requestNoticeText words a request notice. who is the requester's name, shown
+// only on administrators' notices.
+func requestNoticeText(kind, title string, year *int64, who, reason string) (string, string) {
+	name := fmt.Sprintf("%q", title)
+	if year != nil {
+		name = fmt.Sprintf("%q (%d)", title, *year)
+	}
+	switch kind {
+	case noticeRequestPending:
+		return "New request", fmt.Sprintf("%s asked for %s.", who, name)
+	case noticeRequestFailed:
+		return "Request not sent", fmt.Sprintf("%s couldn't be sent to Radarr or Sonarr. Retry or decline it on Requests.", name)
+	case noticeRequestApproved:
+		return "Request approved", fmt.Sprintf("%s was approved and is on its way.", name)
+	case noticeRequestDeclined:
+		if reason != "" {
+			return "Request declined", fmt.Sprintf("%s was declined: %s", name, reason)
+		}
+		return "Request declined", fmt.Sprintf("%s was declined.", name)
+	}
+	return "Now available", fmt.Sprintf("%s is ready to watch.", name)
+}
+
+// requestNotificationSetting serves GET and PUT /api/account/request-notifications:
+// whether the signed-in account gets request notices. A change applies at once.
+func (a *App) requestNotificationSetting(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.principal(w, r, false)
+	if !ok {
+		return
+	}
+	var input struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if r.Method == http.MethodPut {
+		if !decodeStrictBody(w, r, &input) {
+			return
+		}
+		if input.Enabled == nil {
+			fail(w, 400, "INVALID_SETTING", "Say whether request notifications are on")
+			return
+		}
+	}
+	var enabled bool
+	read := func(tx *sql.Tx) error {
+		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+			return err
+		}
+		if input.Enabled != nil {
+			if _, err := tx.ExecContext(r.Context(), "UPDATE user_accounts SET request_notifications=? WHERE uuid=?", *input.Enabled, actor.UUID); err != nil {
+				return err
+			}
+			if err := auditDetails(r.Context(), tx, actor.UUID, "account.request_notifications", map[string]any{"enabled": *input.Enabled}); err != nil {
+				return err
+			}
+		}
+		return tx.QueryRowContext(r.Context(), "SELECT request_notifications FROM user_accounts WHERE uuid=?", actor.UUID).Scan(&enabled)
+	}
+	var err error
+	if input.Enabled != nil {
+		err = a.store.write(r.Context(), read)
+	} else {
+		var tx *sql.Tx
+		if tx, err = a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true}); err == nil {
+			err = read(tx)
+			tx.Rollback()
+		}
+	}
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"enabled": enabled})
+}

@@ -222,14 +222,20 @@ func (c *arrClient) inspect(ctx context.Context) (arrInspection, error) {
 	return result, nil
 }
 
-// post sends a command. Only search commands are sent; the reply is read
-// (bounded) and discarded.
+// post sends a command; the reply is discarded.
 func (c *arrClient) post(ctx context.Context, path string, body any) error {
+	return c.send(ctx, http.MethodPost, path, body, nil)
+}
+
+// send writes a JSON body with POST or PUT. The reply is read (bounded) and,
+// when out is not nil, decoded into it. A failed write is reported without
+// the reply's text.
+func (c *arrClient) send(ctx context.Context, method, path string, body, out any) error {
 	encoded, err := json.Marshal(body)
-	if err != nil {
+	if err != nil || method != http.MethodPost && method != http.MethodPut {
 		return errArrInput
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(encoded))
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(encoded))
 	if err != nil {
 		return errArrInput
 	}
@@ -241,9 +247,16 @@ func (c *arrClient) post(ctx context.Context, path string, body any) error {
 		return errArrUnreachable
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
+	const limit = 4 << 20
+	reply, readErr := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return &providerHTTPError{StatusCode: response.StatusCode}
+	}
+	if out == nil {
+		return nil
+	}
+	if readErr != nil || len(reply) > limit || json.Unmarshal(reply, out) != nil {
+		return errArrMalformed
 	}
 	return nil
 }

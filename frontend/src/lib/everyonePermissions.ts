@@ -3,7 +3,7 @@ import { requestJson } from '../util/apiClient'
 /** What @everyone can do: the Request permissions every account holds before its roles add more. */
 export type EveryonePermissions = { permission_ids: string[]; snapshot_revision: number }
 
-const EVERYONE_PERMISSIONS = ['request_movies', 'request_series']
+const EVERYONE_PERMISSIONS = ['request_4k_movies', 'request_4k_series', 'request_movies', 'request_series']
 
 export function parseEveryonePermissions(value: unknown): EveryonePermissions {
   const v = value as EveryonePermissions

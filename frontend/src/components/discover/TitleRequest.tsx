@@ -49,7 +49,7 @@ const AvailabilityBadges = ({ availability, slugFor }: { availability: DiscoverA
             <TintBadge color={tint} icon={<ServiceIcon serviceType={service} />} maxLabelWidth="140px" hover={false}>{server}</TintBadge>
             {entries.map((a) => {
               const slug = a.link ? slugFor?.(a.link.server_id) : undefined
-              const badge = <TintBadge color={tint} icon={<FontAwesomeIcon icon={faFolder} />} maxLabelWidth="140px">{a.library}</TintBadge>
+              const badge = <TintBadge color={tint} icon={<FontAwesomeIcon icon={faFolder} />} maxLabelWidth="140px">{a.is_4k ? `${a.library} · 4K` : a.library}</TintBadge>
               return a.link && slug
                 ? <Link key={a.library} {...appLinks.media(slug, a.link.library_id, a.link.media_id)} className="inline-flex" title={`Open in ${a.library}`}>{badge}</Link>
                 : <span key={a.library} className="inline-flex">{badge}</span>
@@ -61,15 +61,15 @@ const AvailabilityBadges = ({ availability, slugFor }: { availability: DiscoverA
   )
 }
 
-/** Where the title's request stands, without saying who else asked. */
-export const RequestState = ({ title }: { title: DiscoverTitle }) => {
-  const state = title.request
+/** Where the title's request stands, without saying who else asked; the 4K request has its own line. */
+export const RequestState = ({ title, fourK = false }: { title: DiscoverTitle; fourK?: boolean }) => {
+  const state = fourK ? title.request_4k : title.request
   if (!state) return null
   const seasons = title.media_type === 'tv' ? describeRequestedSeasons(state.seasons) : null
   return (
     <p className="text-sm">
-      <Badge variant="secondary" className="mr-2">{REQUEST_STATUS_LABELS[state.status]}</Badge>
-      {state.mine ? 'You requested this' : 'Someone has requested this'}{seasons ? ` · ${seasons}` : ''}.
+      <Badge variant="secondary" className="mr-2">{fourK ? `4K · ${REQUEST_STATUS_LABELS[state.status]}` : REQUEST_STATUS_LABELS[state.status]}</Badge>
+      {state.mine ? 'You requested this' : 'Someone has requested this'}{fourK ? ' in 4K' : ''}{seasons ? ` · ${seasons}` : ''}.
     </p>
   )
 }
@@ -91,14 +91,14 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
   open: boolean
   onOpenChange: (open: boolean) => void
 }) => {
-  const choices = seasonChoices(details)
+  const choices = seasonChoices(details, request.fourK)
   const openSeasons = choices.filter((c) => c.state === 'open').map((c) => c.season_number)
   const all = openSeasons.length > 0 && openSeasons.every((n) => request.selected.includes(n))
   const count = request.selected.length
   const toggle = (n: number, on: boolean) => request.setSelected(on ? [...request.selected, n].sort((a, b) => a - b) : request.selected.filter((s) => s !== n))
   const submit = async () => { if (await request.send()) onOpenChange(false) }
   return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange} size="md" title="Request show" description={details.title}
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} size="md" title={request.fourK ? 'Request show in 4K' : 'Request show'} description={details.title}
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={request.sending}>Cancel</Button>
@@ -150,9 +150,10 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
 /**
  * What this account can request for a title, and sending it. A movie on a
  * media server, or one already requested, has nothing left to ask for; a show
- * can still miss seasons.
+ * can still miss seasons. With fourK the request is for the 4K server: only a
+ * 4K copy or an open 4K request leaves nothing to ask for.
  */
-export function useTitleRequest(title: DiscoverTitle | undefined, details: DiscoverDetails | undefined) {
+export function useTitleRequest(title: DiscoverTitle | undefined, details: DiscoverDetails | undefined, fourK = false) {
   const { hasPermission } = useAuth()
   const { allows } = useDiscoverFeature()
   const { success, error: showError } = useAlerts()
@@ -160,13 +161,16 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
   const [selected, setSelected] = useState<number[]>([])
   const [sending, setSending] = useState(false)
 
-  const allowed = Boolean(title) && allows(title!.media_type) && hasPermission(requestPermission(title!.media_type))
-  const openSeasons = details?.media_type === 'tv' ? seasonChoices(details).filter((c) => c.state === 'open').map((c) => c.season_number) : []
-  const canRequest = Boolean(title) && allowed && (title!.media_type === 'movie' ? title!.availability.length === 0 && !title!.request : openSeasons.length > 0)
+  const allowed = Boolean(title) && allows(title!.media_type, fourK) && hasPermission(requestPermission(title!.media_type)) &&
+    (!fourK || hasPermission(requestPermission(title!.media_type, true)))
+  const openSeasons = details?.media_type === 'tv' ? seasonChoices(details, fourK).filter((c) => c.state === 'open').map((c) => c.season_number) : []
+  const movieOpen = fourK ? !title?.available_4k && !title?.request_4k : title?.availability.length === 0 && !title?.request
+  const canRequest = Boolean(title) && allowed && (title!.media_type === 'movie' ? Boolean(movieOpen) : openSeasons.length > 0)
   const tvdb = title?.tvdb_id ? { tvdb_id: title.tvdb_id } : {}
-  const input: RequestInput | null = !canRequest || !title ? null : title.media_type === 'movie' ? { media_type: 'movie', tmdb_id: title.tmdb_id }
-    : selected.length === 0 ? null : selected.length === openSeasons.length ? { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, all_seasons: true }
-    : { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, seasons: selected }
+  const quality = fourK ? { is_4k: true as const } : {}
+  const input: RequestInput | null = !canRequest || !title ? null : title.media_type === 'movie' ? { media_type: 'movie', tmdb_id: title.tmdb_id, ...quality }
+    : selected.length === 0 ? null : selected.length === openSeasons.length ? { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, all_seasons: true, ...quality }
+    : { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, seasons: selected, ...quality }
 
   /** Sends the request; true once it's made, so a dialog can close. */
   const send = async () => {
@@ -174,7 +178,8 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
     setSending(true)
     try {
       const { created } = await createRequest(input)
-      success(created ? `${title.title} requested.` : `Someone already asked for ${title.title}; you’ll follow their request.`)
+      const name = fourK ? `${title.title} in 4K` : title.title
+      success(created ? `${name} requested.` : `Someone already asked for ${name}; you’ll follow their request.`)
       setSelected([])
       await refresh()
       return true
@@ -186,5 +191,5 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
     }
   }
 
-  return { allowed, canRequest, input, send, sending, selected, setSelected }
+  return { allowed, canRequest, input, send, sending, selected, setSelected, fourK }
 }

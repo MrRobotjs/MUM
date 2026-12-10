@@ -6,7 +6,7 @@ export type DiscoverMediaType = 'movie' | 'tv'
 export type DiscoverLink = { server_id: number; library_id: number; media_id: number }
 
 /** A server and library that have the title; color is the server's own badge colour, empty for its service's. */
-export type DiscoverAvailability = { server: string; service_type: string; color: string; library: string; link: DiscoverLink | null }
+export type DiscoverAvailability = { server: string; service_type: string; color: string; library: string; link: DiscoverLink | null; is_4k: boolean }
 
 /** An open request for the title: its furthest status, the seasons asked for and whether you asked. Requesters' names are never shown. */
 export type DiscoverRequestState = { status: Extract<RequestStatus, 'pending' | 'approved' | 'processing'>; seasons: number[]; mine: boolean }
@@ -21,10 +21,14 @@ export type DiscoverTitle = {
   poster_url: string | null
   availability: DiscoverAvailability[]
   request: DiscoverRequestState | null
+  /** The open 4K request; 4K requests are separate from standard ones. */
+  request_4k: DiscoverRequestState | null
+  /** A media server has the movie in 4K. */
+  available_4k: boolean
 }
 
-/** Available is true when a media server has every episode of the season. */
-export type DiscoverSeason = { season_number: number; name: string; episode_count: number; air_date: string | null; available: boolean }
+/** Available is true when a media server has every episode of the season; available_4k when it has them in 4K. */
+export type DiscoverSeason = { season_number: number; name: string; episode_count: number; air_date: string | null; available: boolean; available_4k: boolean }
 
 export type DiscoverDetails = DiscoverTitle & {
   /** Who described the title: TMDB, or Radarr or Sonarr when TMDB isn't available. */
@@ -88,9 +92,10 @@ function parseAvailability(value: unknown): DiscoverAvailability {
   const v = value as DiscoverAvailability
   if (!v || !text(v.server, 1000) || !text(v.library, 1000) || !(typeof v.service_type === 'string' && /^[a-z]{1,40}$/.test(v.service_type)) ||
     !(v.color === '' || (typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color))) ||
-    (v.link !== null && (!v.link || !id(v.link.server_id, Number.MAX_SAFE_INTEGER) || !id(v.link.library_id, Number.MAX_SAFE_INTEGER) || !id(v.link.media_id, Number.MAX_SAFE_INTEGER))))
+    (v.link !== null && (!v.link || !id(v.link.server_id, Number.MAX_SAFE_INTEGER) || !id(v.link.library_id, Number.MAX_SAFE_INTEGER) || !id(v.link.media_id, Number.MAX_SAFE_INTEGER))) ||
+    typeof v.is_4k !== 'boolean')
     throw Error('Invalid availability')
-  return { server: v.server, service_type: v.service_type, color: v.color, library: v.library, link: v.link ? { server_id: v.link.server_id, library_id: v.link.library_id, media_id: v.link.media_id } : null }
+  return { server: v.server, service_type: v.service_type, color: v.color, library: v.library, link: v.link ? { server_id: v.link.server_id, library_id: v.link.library_id, media_id: v.link.media_id } : null, is_4k: v.is_4k }
 }
 
 function parseRequestState(value: unknown): DiscoverRequestState | null {
@@ -105,10 +110,10 @@ function parseRequestState(value: unknown): DiscoverRequestState | null {
 export function parseDiscoverTitle(value: unknown): DiscoverTitle {
   const v = value as DiscoverTitle
   if (!v || (v.media_type !== 'movie' && v.media_type !== 'tv') || !id(v.tmdb_id) || (v.tvdb_id !== null && !id(v.tvdb_id)) || !text(v.title, 300) || v.title === '' ||
-    !year(v.year) || !text(v.overview, 2000) || !image(v.poster_url) || !Array.isArray(v.availability) || v.availability.length > 100)
+    !year(v.year) || !text(v.overview, 2000) || !image(v.poster_url) || !Array.isArray(v.availability) || v.availability.length > 100 || typeof v.available_4k !== 'boolean')
     throw Error('Invalid title')
   return { media_type: v.media_type, tmdb_id: v.tmdb_id, tvdb_id: v.tvdb_id, title: v.title, year: v.year, overview: v.overview, poster_url: v.poster_url,
-    availability: v.availability.map(parseAvailability), request: parseRequestState(v.request) }
+    availability: v.availability.map(parseAvailability), request: parseRequestState(v.request), request_4k: parseRequestState(v.request_4k), available_4k: v.available_4k }
 }
 
 export function parseDiscoverSearch(value: unknown): DiscoverSearch {
@@ -138,10 +143,10 @@ export function parseDiscoverDetails(value: unknown): DiscoverDetails {
     (v.imdb_id !== null && !(typeof v.imdb_id === 'string' && /^tt\d{6,10}$/.test(v.imdb_id))) ||
     !Array.isArray(v.seasons) || v.seasons.length > 100 ||
     !v.seasons.every((s) => s && Number.isSafeInteger(s.season_number) && s.season_number >= 0 && s.season_number <= 1000 && text(s.name, 120) &&
-      Number.isSafeInteger(s.episode_count) && s.episode_count >= 0 && typeof s.available === 'boolean' && (s.air_date === null || (typeof s.air_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.air_date)))))
+      Number.isSafeInteger(s.episode_count) && s.episode_count >= 0 && typeof s.available === 'boolean' && typeof s.available_4k === 'boolean' && (s.air_date === null || (typeof s.air_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.air_date)))))
     throw Error('Invalid title details')
   return { ...base, source: v.source, backdrop_url: v.backdrop_url, runtime: v.runtime, rating: v.rating, status: v.status, genres: [...v.genres], cast: v.cast.map((c) => ({ id: c.id, name: c.name, character: c.character, profile_url: c.profile_url })),
-    trailer_url: v.trailer_url, imdb_id: v.imdb_id, seasons: v.seasons.map((s) => ({ season_number: s.season_number, name: s.name, episode_count: s.episode_count, air_date: s.air_date, available: s.available })),
+    trailer_url: v.trailer_url, imdb_id: v.imdb_id, seasons: v.seasons.map((s) => ({ season_number: s.season_number, name: s.name, episode_count: s.episode_count, air_date: s.air_date, available: s.available, available_4k: s.available_4k })),
     tagline: v.tagline, release_date: v.release_date, crew: v.crew.map((c) => ({ id: c.id, job: c.job, department: c.department, name: c.name, profile_url: c.profile_url })), studios: [...v.studios], budget: v.budget, revenue: v.revenue,
     recommendations: v.recommendations.map(parseDiscoverTitle), keywords: v.keywords.map((k) => ({ id: k.id, name: k.name })), original_language: v.original_language, countries: [...v.countries],
     collection: v.collection ? { id: v.collection.id, name: v.collection.name, backdrop_url: v.collection.backdrop_url } : null,
@@ -280,14 +285,20 @@ export function externalLinks(details: Pick<DiscoverDetails, 'media_type' | 'tmd
 }
 
 /** The status pills on a title page: whether media servers have all of it or
- * only some seasons, and where an open request stands. */
-export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'availability' | 'request' | 'seasons'>) {
+ * only some seasons, and where an open request stands; 4K has its own. */
+export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'availability' | 'request' | 'seasons' | 'request_4k' | 'available_4k'>) {
   const statuses: { status: 'available' | 'partial' | 'pending' | 'approved'; label: string }[] = []
+  const regular = details.seasons.filter((s) => s.season_number > 0 && s.episode_count > 0)
   if (details.availability.length) {
-    const missing = details.media_type === 'tv' && details.seasons.some((s) => s.season_number > 0 && s.episode_count > 0 && !s.available)
+    const missing = details.media_type === 'tv' && regular.some((s) => !s.available)
     statuses.push(missing ? { status: 'partial', label: 'Partially available' } : { status: 'available', label: 'Available' })
   }
-  if (details.request) statuses.push(details.request.status === 'pending' ? { status: 'pending', label: 'Pending' } : { status: 'approved', label: details.request.status === 'processing' ? 'Processing' : 'Approved' })
+  const requested = (state: DiscoverRequestState, prefix: string) => state.status === 'pending' ? { status: 'pending' as const, label: `${prefix}Pending` }
+    : { status: 'approved' as const, label: `${prefix}${state.status === 'processing' ? 'Processing' : 'Approved'}` }
+  if (details.request) statuses.push(requested(details.request, ''))
+  const fourK = details.media_type === 'movie' ? details.available_4k : regular.some((s) => s.available_4k)
+  if (fourK) statuses.push(details.media_type === 'tv' && regular.some((s) => !s.available_4k) ? { status: 'partial', label: '4K partially available' } : { status: 'available', label: '4K available' })
+  if (details.request_4k) statuses.push(requested(details.request_4k, '4K '))
   return statuses
 }
 

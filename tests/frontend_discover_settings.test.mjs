@@ -49,9 +49,13 @@ test('Discover settings', async t => {
   });
 
   await t.test('the session flags say what can be browsed and requested', () => {
-    assert.deepEqual(a.discoverFeatureFrom(undefined), {discover: false, movies: false, tv: false, requests: false});
-    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: false, request_tv: false}), {discover: true, movies: false, tv: false, requests: false});
-    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: true, request_tv: false}), {discover: true, movies: true, tv: false, requests: true});
+    const none = {movies4K: false, tv4K: false};
+    assert.deepEqual(a.discoverFeatureFrom(undefined), {discover: false, movies: false, tv: false, requests: false, ...none});
+    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: false, request_tv: false}), {discover: true, movies: false, tv: false, requests: false, ...none});
+    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: true, request_tv: false}), {discover: true, movies: true, tv: false, requests: true, ...none});
+    // 4K needs its kind's requests on as well as a 4K server.
+    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: true, request_tv: false, request_movies_4k: true, request_tv_4k: true}),
+      {discover: true, movies: true, tv: false, requests: true, movies4K: true, tv4K: false});
   });
 });
 
@@ -68,7 +72,7 @@ test('Discover follows its switches across the app', async () => {
   assert.match(settings, /href="\/admin\/settings\/discover"/);
   assert.match(sidebar, /useDiscoverFeature\(\)/);
   assert.match(sidebar, /requests \|\| pendingRequests/);
-  assert.match(titleRequest, /allows\(title!\.media_type\)/);
+  assert.match(titleRequest, /allows\(title!\.media_type, fourK\)/);
   assert.match(discover, /\{feature\.discover \? \(\s*<TabsList>/);
   assert.match(account, /requests \? <RequestNotificationsCard/);
   assert.match(discord, /Turn on requests in Settings → Discover to get these/);

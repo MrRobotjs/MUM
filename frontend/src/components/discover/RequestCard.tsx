@@ -68,7 +68,10 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
         </div>
       </div>
       <div className="min-w-0 space-y-1.5 text-sm lg:w-96">
-        <div className="flex items-center gap-2"><Label>Status</Label><RequestStatusPill status={request.status} /></div>
+        <div className="flex items-center gap-2">
+          <Label>Status</Label><RequestStatusPill status={request.status} />
+          {request.is_4k ? <span className="inline-flex items-center rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">4K</span> : null}
+        </div>
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <Label>{request.following ? 'Following since' : 'Requested'}</Label>
           <span>{formatRelative(request.created_at)}</span>

@@ -32,8 +32,8 @@ type Props = {
   onOpenChange: (open: boolean) => void
   /** The server being edited; left out when adding one. */
   server?: ArrServer
-  /** Whether this would be the first server of its kind (it becomes the default). */
-  first: boolean
+  /** The other servers of this kind, to tell whether this one must be a default. */
+  others: ArrServer[]
   onSaved: () => void
 }
 
@@ -53,7 +53,8 @@ const SwitchRow = ({ id, label, hint, checked, onChange, disabled }: { id: strin
  * and the app's own options). Test reads what the server offers; Save checks
  * the connection again before storing anything.
  */
-export const ArrServerDialog = ({ kind, open, onOpenChange, server, first, onSaved }: Props) => {
+export const ArrServerDialog = ({ kind, open, onOpenChange, server, others, onSaved }: Props) => {
+  const first = others.length === 0
   const app = ARR_APPS[kind]
   const { success, error: showError } = useAlerts()
   const [values, setValues] = useState<ArrServerValues>(() => (server ? arrValuesFromServer(server) : emptyArrValues(first)))
@@ -62,6 +63,9 @@ export const ArrServerDialog = ({ kind, open, onOpenChange, server, first, onSav
   const [testError, setTestError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const run = useRef(0)
+
+  // The only server of its quality (standard or 4K) is that quality's default.
+  const firstOfQuality = !others.some((s) => s.is_4k === values.is_4k)
 
   const set = <K extends keyof ArrServerValues>(key: K, value: ArrServerValues[K]) => setValues((current) => ({ ...current, [key]: value }))
 
@@ -125,7 +129,7 @@ export const ArrServerDialog = ({ kind, open, onOpenChange, server, first, onSav
     if (!ready || saving) return
     setSaving(true)
     try {
-      const saved = await saveArrServer(kind, values, server)
+      const saved = await saveArrServer(kind, { ...values, is_default: values.is_default || firstOfQuality }, server)
       success(`${saved.name} ${server ? 'saved' : 'added'}.`)
       onOpenChange(false)
       onSaved()
@@ -147,6 +151,10 @@ export const ArrServerDialog = ({ kind, open, onOpenChange, server, first, onSav
       title={server ? `Edit ${server.name}` : `Add ${app.name} server`}
       description={`MUM sends approved ${app.item} requests to this server and keeps it searching.`}
       footer={[
+        <Button key="test" type="button" variant="outline" className="sm:mr-auto" onClick={() => void test(values)} disabled={testing || saving || keyNeeded || values.url.trim() === ''}>
+          {testing ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faFlask} />}
+          Test connection
+        </Button>,
         <Button key="cancel" variant="outline" onClick={() => close(false)} disabled={saving}>
           Cancel
         </Button>,
@@ -172,83 +180,87 @@ export const ArrServerDialog = ({ kind, open, onOpenChange, server, first, onSav
               placeholder={server && !keyNeeded ? 'Saved; enter a new key to replace it' : `From ${app.name} → Settings → General`} required={keyNeeded} />
             {server && keyNeeded ? <p className="text-xs text-muted-foreground">Enter the API key again for a new address.</p> : null}
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="outline" size="sm" onClick={() => void test(values)} disabled={testing || keyNeeded || values.url.trim() === ''}>
-              {testing ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faFlask} />}
-              Test connection
-            </Button>
-            {inspection ? <span className="text-sm text-muted-foreground">Connected · {app.name} {inspection.version}</span> : null}
-          </div>
+          {inspection ? <p className="text-sm text-muted-foreground">Connected · {app.name} {inspection.version}</p> : null}
           {testError ? <p className="text-sm text-destructive">{testError}</p> : null}
         </div>
 
-        {inspection ? (
-          <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
-            <p className="text-xs uppercase tracking-wide text-muted-foreground">When MUM adds a title</p>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label>Quality profile</Label>
-                <Select value={values.quality_profile_id ? String(values.quality_profile_id) : undefined} onValueChange={(v) => set('quality_profile_id', Number(v))}>
-                  <SelectTrigger className="w-full" aria-label="Quality profile"><SelectValue placeholder="Choose a profile" /></SelectTrigger>
-                  <SelectContent>
-                    {inspection.quality_profiles.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Root folder</Label>
-                <Select value={values.root_folder || undefined} onValueChange={(v) => set('root_folder', v)}>
-                  <SelectTrigger className="w-full" aria-label="Root folder"><SelectValue placeholder="Choose a folder" /></SelectTrigger>
-                  <SelectContent>
-                    {inspection.root_folders.map((f) => <SelectItem key={f.path} value={f.path}>{f.path} ({formatBytes(f.free_space)} free)</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              {kind === 'radarr' ? (
-                <div className="space-y-2">
-                  <Label>Minimum availability</Label>
-                  <Select value={values.minimum_availability} onValueChange={(v) => set('minimum_availability', v)}>
-                    <SelectTrigger className="w-full" aria-label="Minimum availability"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {MINIMUM_AVAILABILITY.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  <Label>Series type</Label>
-                  <Select value={values.series_type} onValueChange={(v) => set('series_type', v)}>
-                    <SelectTrigger className="w-full" aria-label="Series type"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {SERIES_TYPES.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
+        <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
+          <p className="text-xs uppercase tracking-wide text-muted-foreground">When MUM adds a title</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Quality profile</Label>
+              <Select value={inspection && values.quality_profile_id ? String(values.quality_profile_id) : undefined} onValueChange={(v) => set('quality_profile_id', Number(v))} disabled={!inspection}>
+                <SelectTrigger className="w-full" aria-label="Quality profile"><SelectValue placeholder={inspection ? 'Choose a profile' : 'Test the connection first'} /></SelectTrigger>
+                <SelectContent>
+                  {inspection?.quality_profiles.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
-            {inspection.root_folders.length === 0 ? <p className="text-xs text-destructive">{app.name} has no reachable root folder. Add one in {app.name} first.</p> : null}
-            {inspection.tags.length > 0 ? (
+            <div className="space-y-2">
+              <Label>Root folder</Label>
+              <Select value={inspection && values.root_folder ? values.root_folder : undefined} onValueChange={(v) => set('root_folder', v)} disabled={!inspection}>
+                <SelectTrigger className="w-full" aria-label="Root folder"><SelectValue placeholder={inspection ? 'Choose a folder' : 'Test the connection first'} /></SelectTrigger>
+                <SelectContent>
+                  {inspection?.root_folders.map((f) => <SelectItem key={f.path} value={f.path}>{f.path} ({formatBytes(f.free_space)} free)</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            {kind === 'radarr' ? (
               <div className="space-y-2">
-                <Label>Tags (optional)</Label>
-                <div className="flex flex-wrap gap-x-4 gap-y-2">
-                  {inspection.tags.map((t) => (
-                    <Label key={t.id} className="flex cursor-pointer items-center gap-2 font-normal">
-                      <Checkbox checked={values.tags.includes(t.id)} onCheckedChange={() => toggleTag(t.id)} disabled={!values.tags.includes(t.id) && values.tags.length >= 20} />
-                      {t.label}
-                    </Label>
-                  ))}
-                </div>
+                <Label>Minimum availability</Label>
+                <Select value={values.minimum_availability} onValueChange={(v) => set('minimum_availability', v)}>
+                  <SelectTrigger className="w-full" aria-label="Minimum availability"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {MINIMUM_AVAILABILITY.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
-            ) : null}
-            {kind === 'sonarr' ? (
-              <SwitchRow id={`${formId}-season-folders`} label="Season folders" hint="Put each season in its own folder." checked={values.season_folders} onChange={(on) => set('season_folders', on)} />
-            ) : null}
-            <SwitchRow id={`${formId}-search`} label="Search when added" hint={`Ask ${app.name} to search as soon as a title is added.`} checked={values.search_on_add} onChange={(on) => set('search_on_add', on)} />
+            ) : (
+              <div className="space-y-2">
+                <Label>Series type</Label>
+                <Select value={values.series_type} onValueChange={(v) => set('series_type', v)}>
+                  <SelectTrigger className="w-full" aria-label="Series type"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {SERIES_TYPES.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
-        ) : null}
+          {inspection && inspection.root_folders.length === 0 ? <p className="text-xs text-destructive">{app.name} has no reachable root folder. Add one in {app.name} first.</p> : null}
+          <div className="space-y-2">
+            <Label>Tags (optional)</Label>
+            {!inspection ? (
+              <p className="text-sm text-muted-foreground">Test the connection first to load {app.name}’s tags.</p>
+            ) : inspection.tags.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{app.name} has no tags.</p>
+            ) : (
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {inspection.tags.map((t) => (
+                  <Label key={t.id} className="flex cursor-pointer items-center gap-2 font-normal">
+                    <Checkbox checked={values.tags.includes(t.id)} onCheckedChange={() => toggleTag(t.id)} disabled={!values.tags.includes(t.id) && values.tags.length >= 20} />
+                    {t.label}
+                  </Label>
+                ))}
+              </div>
+            )}
+          </div>
+          {kind === 'sonarr' ? (
+            <SwitchRow id={`${formId}-season-folders`} label="Season folders" hint="Put each season in its own folder." checked={values.season_folders} onChange={(on) => set('season_folders', on)} />
+          ) : null}
+          <SwitchRow id={`${formId}-search`} label="Search when added" hint={`Ask ${app.name} to search as soon as a title is added.`} checked={values.search_on_add} onChange={(on) => set('search_on_add', on)} />
+          <SwitchRow id={`${formId}-tag-requests`} label="Tag requests" hint="Add a tag with the requester’s name to each title MUM adds." checked={values.tag_requests} onChange={(on) => set('tag_requests', on)} />
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor={`${formId}-link`}>Link address (optional)</Label>
+          <Input id={`${formId}-link`} type="url" maxLength={512} value={values.link_url} onChange={(e) => set('link_url', e.target.value)} placeholder={`https://${kind}.example.com`} />
+          <p className="text-xs text-muted-foreground">Where links to {app.name} go, if people reach it at a different address than MUM does.</p>
+        </div>
 
         <div className="space-y-4">
-          <SwitchRow id={`${formId}-default`} label="Default server" hint={`New ${app.item} requests go here unless an admin picks another.`} checked={values.is_default || first} onChange={(on) => set('is_default', on)} disabled={first || server?.is_default} />
+          <SwitchRow id={`${formId}-4k`} label="4K server" hint={values.is_4k ? `4K ${app.item} requests go here. Standard requests use your other ${app.name} servers.` : `Standard ${app.item} requests can go here.`} checked={values.is_4k} onChange={(on) => set('is_4k', on)} />
+          <SwitchRow id={`${formId}-default`} label={values.is_4k ? 'Default 4K server' : 'Default server'} hint={`New ${values.is_4k ? '4K ' : ''}${app.item} requests go here.`} checked={values.is_default || firstOfQuality} onChange={(on) => set('is_default', on)} disabled={firstOfQuality || (server?.is_default && server.is_4k === values.is_4k)} />
           <SwitchRow id={`${formId}-enabled`} label="On" hint="MUM uses this server only while it’s on." checked={values.enabled} onChange={(on) => set('enabled', on)} />
         </div>
       </form>

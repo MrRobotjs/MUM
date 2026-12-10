@@ -4,11 +4,11 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/discover';");
 const poster = '/api/discover/images?p=tmdb%2Fw342%2Fposter.jpg&s=x&e=1&g=y';
-const title = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, tvdb_id: null, title: 'The Matrix', year: 1999, overview: 'A hacker.', poster_url: poster, availability: [{server: 'Plex Home', service_type: 'plex', color: '', library: 'Movies', link: null}], request: null, ...extra});
+const title = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, tvdb_id: null, title: 'The Matrix', year: 1999, overview: 'A hacker.', poster_url: poster, availability: [{server: 'Plex Home', service_type: 'plex', color: '', library: 'Movies', link: null, is_4k: false}], request: null, request_4k: null, available_4k: false, ...extra});
 const details = (extra = {}) => ({...title(), source: 'tmdb', backdrop_url: null, runtime: 136, rating: 8.2, status: 'Released', genres: ['Action'], cast: [{id: 6384, name: 'Keanu Reeves', character: 'Neo', profile_url: null}], trailer_url: 'https://www.youtube.com/watch?v=m8e-FF8MsqU', imdb_id: 'tt0133093', seasons: [],
   tagline: 'Welcome to the real world.', release_date: '1999-03-31', crew: [{id: 9340, job: 'Director', department: 'Directing', name: 'Lana Wachowski', profile_url: null}], studios: ['Village Roadshow'], budget: 63000000, revenue: null, recommendations: [],
   keywords: [{id: 1, name: 'hacker'}], original_language: 'en', countries: ['United States of America'], collection: null, streaming: [], ...extra});
-const place = (extra = {}) => ({server: 'x', service_type: 'plex', color: '', library: 'y', link: null, ...extra});
+const place = (extra = {}) => ({server: 'x', service_type: 'plex', color: '', library: 'y', link: null, is_4k: false, ...extra});
 
 test('Discover adapters', async t => {
   const a = await load();
@@ -17,7 +17,7 @@ test('Discover adapters', async t => {
     assert.deepEqual(a.parseDiscoverSearch({source: 'tmdb', page: 1, total_pages: 3, results: [{...title(), secret: 1}], extra: 2}), {source: 'tmdb', page: 1, total_pages: 3, results: [title()]});
     for (const bad of [title({media_type: 'person'}), title({tmdb_id: 0}), title({title: ''}), title({year: 1500}), title({poster_url: 'https://image.tmdb.org/t/p/w342/x.jpg'}),
       title({availability: [place({link: {server_id: 1, library_id: 0, media_id: 2}})]}), title({availability: [place({service_type: '../x'})]}),
-      title({availability: [place({color: 'red'})]}), title({availability: [{server: 'x', library: 'y', link: null}]})])
+      title({availability: [place({color: 'red'})]}), title({availability: [{server: 'x', library: 'y', link: null}]}), title({availability: [place({is_4k: 'yes'})]}), title({available_4k: undefined})])
       assert.throws(() => a.parseDiscoverTitle(bad));
     assert.throws(() => a.parseDiscoverSearch({source: 'web', page: 1, total_pages: 1, results: []}));
     assert.equal(a.parseDiscoverTitle(title({availability: [place({link: {server_id: 1, library_id: 2, media_id: 3}})]})).availability[0].link.media_id, 3);
@@ -29,9 +29,10 @@ test('Discover adapters', async t => {
     for (const bad of [details({trailer_url: 'https://evil.example/watch?v=abcdefg'}), details({trailer_url: 'javascript:alert(1)'}), details({imdb_id: 'nm123'}),
       details({rating: 11}), details({seasons: [{season_number: 1, name: 'S1', episode_count: -1, air_date: null}]}), details({backdrop_url: '//evil.example/x.jpg'})])
       assert.throws(() => a.parseDiscoverDetails(bad));
-    const season = {season_number: 1, name: 'Season 1', episode_count: 10, air_date: '2011-04-17', available: true};
+    const season = {season_number: 1, name: 'Season 1', episode_count: 10, air_date: '2011-04-17', available: true, available_4k: false};
     assert.deepEqual(a.parseDiscoverDetails(details({seasons: [season]})).seasons, [season]);
     assert.throws(() => a.parseDiscoverDetails(details({seasons: [{...season, available: 'yes'}]})));
+    assert.throws(() => a.parseDiscoverDetails(details({seasons: [{...season, available_4k: undefined}]})));
   });
 
   await t.test('title page facts', () => {
@@ -86,11 +87,16 @@ test('Discover adapters', async t => {
     assert.equal(a.posterStatus(title({availability: [], request: {status: 'pending', seasons: [], mine: true}})), 'pending');
     assert.equal(a.posterStatus(title({availability: [], request: {status: 'processing', seasons: [], mine: false}})), 'approved');
     assert.equal(a.posterStatus(title({availability: []})), null);
-    const season = (n, available) => ({season_number: n, name: `S${n}`, episode_count: 10, air_date: null, available});
+    const season = (n, available, available_4k = false) => ({season_number: n, name: `S${n}`, episode_count: 10, air_date: null, available, available_4k});
     assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(0, false), season(1, true)]})), [{status: 'available', label: 'Available'}]);
     assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(1, true), season(2, false)], request: {status: 'pending', seasons: [2], mine: false}})),
       [{status: 'partial', label: 'Partially available'}, {status: 'pending', label: 'Pending'}]);
     assert.deepEqual(a.titleStatuses(details({availability: [], request: {status: 'approved', seasons: [], mine: false}})), [{status: 'approved', label: 'Approved'}]);
+    // 4K has its own pills: on a server in HD while the 4K request waits.
+    assert.deepEqual(a.titleStatuses(details({request_4k: {status: 'pending', seasons: [], mine: true}})), [{status: 'available', label: 'Available'}, {status: 'pending', label: '4K Pending'}]);
+    assert.deepEqual(a.titleStatuses(details({available_4k: true})), [{status: 'available', label: 'Available'}, {status: 'available', label: '4K available'}]);
+    assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(1, true, true), season(2, true)]})),
+      [{status: 'available', label: 'Available'}, {status: 'partial', label: '4K partially available'}]);
   });
 
   await t.test('request state never names who asked', () => {

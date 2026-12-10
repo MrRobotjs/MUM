@@ -52,11 +52,12 @@ export async function saveDiscoverSettings(form: DiscoverSettingsForm, revision:
   })
 }
 
-/** What can be browsed and requested now; requests is movies or shows. */
-export type DiscoverFeature = { discover: boolean; movies: boolean; tv: boolean; requests: boolean }
+/** What can be browsed and requested now; requests is movies or shows. movies4K and tv4K need a default 4K server. */
+export type DiscoverFeature = { discover: boolean; movies: boolean; tv: boolean; requests: boolean; movies4K: boolean; tv4K: boolean }
 
 export function discoverFeatureFrom(flags: Record<string, boolean> | undefined): DiscoverFeature {
   const movies = flags?.request_movies === true
   const tv = flags?.request_tv === true
-  return { discover: flags?.discover === true, movies, tv, requests: movies || tv }
+  return { discover: flags?.discover === true, movies, tv, requests: movies || tv,
+    movies4K: movies && flags?.request_movies_4k === true, tv4K: tv && flags?.request_tv_4k === true }
 }

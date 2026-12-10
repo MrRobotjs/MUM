@@ -34,6 +34,8 @@ type discoverAvailability struct {
 	Library string `json:"library"`
 	// Link opens the item's media page; only administrators get it.
 	Link *discoverLink `json:"link"`
+	// Is4K is true when a copy there is 4K.
+	Is4K bool `json:"is_4k"`
 }
 
 type discoverLink struct {
@@ -55,7 +57,12 @@ type discoverTitle struct {
 	// seasons asked for, and whether the viewer made or follows one. It never
 	// says who asked.
 	Request *discoverRequestState `json:"request"`
-	poster  string
+	// Request4K is the title's open 4K request; 4K requests are separate
+	// from standard ones.
+	Request4K *discoverRequestState `json:"request_4k"`
+	// Available4K is true when a media server has the movie in 4K.
+	Available4K bool `json:"available_4k"`
+	poster      string
 }
 
 type discoverRequestState struct {
@@ -99,8 +106,10 @@ type discoverSeason struct {
 	Name     string  `json:"name"`
 	Episodes int     `json:"episode_count"`
 	AirDate  *string `json:"air_date"`
-	// Available is true when a media server has every episode of the season.
-	Available bool `json:"available"`
+	// Available is true when a media server has every episode of the season;
+	// Available4K when it has every episode in 4K.
+	Available   bool `json:"available"`
+	Available4K bool `json:"available_4k"`
 }
 
 type discoverDetails struct {
@@ -290,7 +299,7 @@ func (a *App) fillAvailability(ctx context.Context, actor Principal, session str
 		return strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
 	}
 	args := append(append(append([]any{}, movies...), shows...), tvdb...)
-	rows, err := a.store.reader.QueryContext(ctx, `SELECT i.id,s.id,l.id,i.item_type,coalesce(i.tmdb_id,0),coalesce(i.tvdb_id,0),s.server_nickname,s.service_type,coalesce(s.color,''),l.name
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT i.id,s.id,l.id,i.item_type,coalesce(i.tmdb_id,0),coalesce(i.tvdb_id,0),s.server_nickname,s.service_type,coalesce(s.color,''),l.name,`+is4KSQL("i")+`
 	 FROM media_items i JOIN media_libraries l ON l.id=i.library_id JOIN media_servers s ON s.id=l.server_id JOIN provider_settings p ON p.provider_id=s.service_type
 	 WHERE i.parent_id IS NULL AND l.is_available=1 AND s.is_active=1 AND p.enabled=1 AND (
 	  (i.item_type='movie' AND i.tmdb_id IN (`+in(movies)+`)) OR
@@ -303,7 +312,8 @@ func (a *App) fillAvailability(ctx context.Context, actor Principal, session str
 	for rows.Next() {
 		var item, serverID, libraryID, tmdb, tvdbID int64
 		var kind, server, service, color, library string
-		if err := rows.Scan(&item, &serverID, &libraryID, &kind, &tmdb, &tvdbID, &server, &service, &color, &library); err != nil {
+		var fourK bool
+		if err := rows.Scan(&item, &serverID, &libraryID, &kind, &tmdb, &tvdbID, &server, &service, &color, &library, &fourK); err != nil {
 			return err
 		}
 		if !serverColor.MatchString(color) {
@@ -312,10 +322,15 @@ func (a *App) fillAvailability(ctx context.Context, actor Principal, session str
 		for _, t := range titles {
 			match := t.MediaType == "movie" && kind == "movie" && t.TMDBID == tmdb ||
 				t.MediaType == "tv" && kind != "movie" && (t.TMDBID == tmdb || t.TVDBID != nil && *t.TVDBID == tvdbID)
-			if !match || slices.ContainsFunc(t.Availability, func(v discoverAvailability) bool { return v.Server == server && v.Library == library }) {
+			if !match {
 				continue
 			}
-			entry := discoverAvailability{Server: server, ServiceType: service, Color: color, Library: library}
+			t.Available4K = t.Available4K || fourK && kind == "movie"
+			if i := slices.IndexFunc(t.Availability, func(v discoverAvailability) bool { return v.Server == server && v.Library == library }); i >= 0 {
+				t.Availability[i].Is4K = t.Availability[i].Is4K || fourK
+				continue
+			}
+			entry := discoverAvailability{Server: server, ServiceType: service, Color: color, Library: library, Is4K: fourK}
 			if actor.Admin {
 				entry.Link = &discoverLink{ServerID: serverID, LibraryID: libraryID, MediaID: item}
 			}
@@ -339,7 +354,7 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 		pairs = append(pairs, "(t.media_type=? AND t.tmdb_id=?)")
 		args = append(args, t.MediaType, t.TMDBID)
 	}
-	rows, err := a.store.reader.QueryContext(ctx, `SELECT t.media_type,t.tmdb_id,r.status,
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT t.media_type,t.tmdb_id,r.status,r.is_4k,
 	 r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
 	 FROM request_titles t JOIN media_requests r ON r.title_id=t.id LEFT JOIN media_request_seasons s ON s.request_id=r.id
 	 WHERE r.status IN `+openRequestStatuses+` AND (`+strings.Join(pairs, " OR ")+`) LIMIT 5000`, args...)
@@ -351,25 +366,30 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 	for rows.Next() {
 		var kind, status string
 		var tmdb int64
-		var mine bool
+		var mine, fourK bool
 		var season int
-		if err := rows.Scan(&kind, &tmdb, &status, &mine, &season); err != nil {
+		if err := rows.Scan(&kind, &tmdb, &status, &fourK, &mine, &season); err != nil {
 			return err
 		}
 		for _, t := range titles {
 			if t.MediaType != kind || t.TMDBID != tmdb {
 				continue
 			}
-			if t.Request == nil {
-				t.Request = &discoverRequestState{Status: status, Seasons: []int{}}
+			state := &t.Request
+			if fourK {
+				state = &t.Request4K
 			}
-			if rank[status] > rank[t.Request.Status] {
-				t.Request.Status = status
+			if *state == nil {
+				*state = &discoverRequestState{Status: status, Seasons: []int{}}
 			}
-			t.Request.Mine = t.Request.Mine || mine
-			if season >= 0 && !slices.Contains(t.Request.Seasons, season) {
-				t.Request.Seasons = append(t.Request.Seasons, season)
-				slices.Sort(t.Request.Seasons)
+			request := *state
+			if rank[status] > rank[request.Status] {
+				request.Status = status
+			}
+			request.Mine = request.Mine || mine
+			if season >= 0 && !slices.Contains(request.Seasons, season) {
+				request.Seasons = append(request.Seasons, season)
+				slices.Sort(request.Seasons)
 			}
 		}
 	}
@@ -510,7 +530,7 @@ var errSearchUnavailable = errors.New("no search source")
 // searchArr searches the default Radarr and Sonarr servers. Results without
 // a TMDB ID are left out because requests are keyed by it.
 func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, error) {
-	rows, err := a.store.reader.QueryContext(ctx, "SELECT kind,url,api_key FROM arr_servers WHERE enabled=1 AND is_default=1 ORDER BY kind")
+	rows, err := a.store.reader.QueryContext(ctx, "SELECT kind,url,api_key FROM arr_servers WHERE enabled=1 AND is_default=1 AND is_4k=0 ORDER BY kind")
 	if err != nil {
 		return nil, err
 	}
@@ -960,7 +980,12 @@ func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
 			return
 		}
 		if kind == "tv" && len(v.Seasons) > 0 {
-			have, err := a.catalogueSeasons(r.Context(), v.TMDBID, v.TVDBID)
+			have, err := a.catalogueSeasons(r.Context(), v.TMDBID, v.TVDBID, false)
+			if err != nil {
+				domainError(w, err)
+				return
+			}
+			have4K, err := a.catalogueSeasons(r.Context(), v.TMDBID, v.TVDBID, true)
 			if err != nil {
 				domainError(w, err)
 				return
@@ -969,6 +994,7 @@ func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
 			v.Seasons = slices.Clone(v.Seasons)
 			for i := range v.Seasons {
 				v.Seasons[i].Available = seasonAvailable(have, v.Seasons[i])
+				v.Seasons[i].Available4K = seasonAvailable(have4K, v.Seasons[i])
 			}
 		}
 		now := time.Now()

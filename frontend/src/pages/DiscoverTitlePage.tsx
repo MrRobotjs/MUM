@@ -130,7 +130,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const valid = (mediaType === 'movie' || mediaType === 'tv') && Number.isSafeInteger(id) && id > 0 && id <= 2147483648
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
-  const [picking, setPicking] = useState(false)
+  const request4K = useTitleRequest(details, details, true)
+  const [picking, setPicking] = useState<'standard' | '4k' | null>(null)
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
   if (loading && !details) return <PageSkeleton />
@@ -153,12 +154,14 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const credits = (part: 'crew' | 'cast') => appLinks.discoverCredits(details, part)
   const isShow = details.media_type === 'tv'
   // A show's seasons are picked in the request dialog; a movie is requested straight away.
-  const heroRequest = () => (isShow ? setPicking(true) : void request.send())
+  const heroRequest = (fourK: boolean) => (isShow ? setPicking(fourK ? '4k' : 'standard') : void (fourK ? request4K : request).send())
+  const sending = request.sending || request4K.sending
 
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
-      {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking} onOpenChange={setPicking} /> : null}
+      {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
+      {isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
         <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
@@ -167,7 +170,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
             <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
               <MediaTypeBadge kind={details.media_type} className="px-3 py-1 text-sm" />
-              {titleStatuses(details).map((s) => <StatusPill key={s.status} status={s.status} label={s.label} />)}
+              {titleStatuses(details).map((s) => <StatusPill key={s.label} status={s.status} label={s.label} />)}
             </div>
             <h1 className="text-3xl font-bold wrap-break-word sm:text-4xl">
               {details.title}{details.year ? <span className="ml-2 text-2xl font-normal text-muted-foreground">({details.year})</span> : null}
@@ -181,8 +184,13 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               </Button>
             ) : null}
             {request.canRequest ? (
-              <Button onClick={heroRequest} disabled={request.sending}>
+              <Button onClick={() => heroRequest(false)} disabled={sending}>
                 {request.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
+              </Button>
+            ) : null}
+            {request4K.canRequest ? (
+              <Button variant={request.canRequest ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={sending}>
+                {request4K.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request in 4K
               </Button>
             ) : null}
           </div>
@@ -227,6 +235,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             </ul>
           ) : null}
           {details.request ? <RequestState title={details} /> : null}
+          {details.request_4k ? <RequestState title={details} fourK /> : null}
           {isShow ? (
             <Card>
               <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>

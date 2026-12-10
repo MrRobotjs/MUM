@@ -25,11 +25,12 @@ type arrLibraryFixture struct {
 	// answers 500 without adding; "rejected" answers 400.
 	addReply string
 	nextID   int64
+	tags     []map[string]any
 }
 
 func newArrLibraryFixture(t *testing.T, app string) *arrLibraryFixture {
 	t.Helper()
-	f := &arrLibraryFixture{app: app, titles: map[int64]map[string]any{}, nextID: 100}
+	f := &arrLibraryFixture{app: app, titles: map[int64]map[string]any{}, nextID: 100, tags: []map[string]any{{"id": float64(2), "label": "mum"}}}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Api-Key") != arrFixtureKey {
 			w.WriteHeader(401)
@@ -69,8 +70,13 @@ func newArrLibraryFixture(t *testing.T, app string) *arrLibraryFixture {
 			w.Write([]byte(`[{"id":4,"name":"HD"}]`))
 		case path == "/api/v3/rootfolder":
 			w.Write([]byte(`[{"path":"/media","accessible":true,"freeSpace":1}]`))
-		case path == "/api/v3/tag":
-			w.Write([]byte(`[{"id":2,"label":"mum"}]`))
+		case path == "/api/v3/tag" && r.Method == "GET":
+			json.NewEncoder(w).Encode(f.tags)
+		case path == "/api/v3/tag" && r.Method == "POST":
+			tag := map[string]any{"id": float64(len(f.tags) + 10), "label": body["label"]}
+			f.tags = append(f.tags, tag)
+			w.WriteHeader(201)
+			json.NewEncoder(w).Encode(tag)
 		case path == "/api/v3/"+kind && r.Method == "GET":
 			want, _ := strconv.ParseFloat(r.URL.Query().Get(idField), 64)
 			list(func(t map[string]any) bool { return t[idField] == want })

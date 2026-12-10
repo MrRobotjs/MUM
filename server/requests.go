@@ -20,12 +20,16 @@ const requestAccountLimit = 30 // new requests per account per hour
 
 var requestPermissionFor = map[string]string{"movie": "request_movies", "tv": "request_series"}
 
+// request4KPermissionFor is the extra permission a 4K request needs.
+var request4KPermissionFor = map[string]string{"movie": "request_4k_movies", "tv": "request_4k_series"}
+
 // openRequestStatuses are the states that still block a duplicate.
 const openRequestStatuses = `('pending','approved','processing')`
 
 var (
 	errAlreadyAvailable = errors.New("title already available")
 	errUnknownSeason    = errors.New("season not listed by TMDB")
+	errNo4KServer       = errors.New("no default 4K server")
 )
 
 // requestPermissions lists the request permissions an account holds through
@@ -33,7 +37,7 @@ var (
 func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]string, error) {
 	var names string
 	err := db.QueryRowContext(ctx, `SELECT coalesce(group_concat(name),'') FROM (SELECT DISTINCT p.name FROM admin_permissions p
-	 WHERE p.name IN ('request_movies','request_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
+	 WHERE p.name IN ('request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
 	  OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=? AND rp.permission_id=p.id))
 	 ORDER BY p.name)`, uuid).Scan(&names)
 	if err != nil || names == "" {
@@ -45,7 +49,9 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 	}
 	held := []string{}
 	for name := range strings.SplitSeq(names, ",") {
-		if name == "request_movies" && feature.allows("movie") || name == "request_series" && feature.allows("tv") {
+		switch {
+		case name == "request_movies" && feature.allows("movie"), name == "request_series" && feature.allows("tv"),
+			name == "request_4k_movies" && feature.allows4K("movie"), name == "request_4k_series" && feature.allows4K("tv"):
 			held = append(held, name)
 		}
 	}
@@ -55,8 +61,9 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 // requireRequestPermission checks, from current grants (its roles' and
 // @everyone's), that an active account may request this kind of title. Media
 // server sign-ins without a MUM password count; Administrator counts only with
-// a password, as everywhere else.
-func requireRequestPermission(ctx context.Context, db queryRower, user, kind string) error {
+// a password, as everywhere else. A 4K request also needs the kind's 4K
+// permission and a default 4K server (errNo4KServer).
+func requireRequestPermission(ctx context.Context, db queryRower, user, kind string, fourK bool) error {
 	feature, err := readDiscoverSettings(ctx, db)
 	if err != nil {
 		return err
@@ -64,12 +71,23 @@ func requireRequestPermission(ctx context.Context, db queryRower, user, kind str
 	if !feature.allows(kind) {
 		return ErrForbidden
 	}
+	if fourK && !feature.allows4K(kind) {
+		return errNo4KServer
+	}
+	if err := requirePermissionName(ctx, db, user, requestPermissionFor[kind]); err != nil || !fourK {
+		return err
+	}
+	return requirePermissionName(ctx, db, user, request4KPermissionFor[kind])
+}
+
+// requirePermissionName checks one request permission for an active account.
+func requirePermissionName(ctx context.Context, db queryRower, user, permission string) error {
 	var allowed bool
-	err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
 	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))
 	 AND (u.kind='owner' OR `+administratorAccountSQL("u.uuid")+` OR EXISTS(SELECT 1 FROM admin_permissions p WHERE p.name=?
 	  AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
-	   OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=u.uuid AND rp.permission_id=p.id)))))`, user, requestPermissionFor[kind]).Scan(&allowed)
+	   OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=u.uuid AND rp.permission_id=p.id)))))`, user, permission).Scan(&allowed)
 	if err != nil {
 		return err
 	}
@@ -81,8 +99,8 @@ func requireRequestPermission(ctx context.Context, db queryRower, user, kind str
 
 // catalogueSeasons counts the episodes each season of a show has across the
 // catalogue, matched by TMDB or TVDB ID. An episode's parent_id is its show's
-// external ID in the same library.
-func (a *App) catalogueSeasons(ctx context.Context, tmdb int64, tvdb *int64) (map[int]int, error) {
+// external ID in the same library. With fourK only 4K episodes count.
+func (a *App) catalogueSeasons(ctx context.Context, tmdb int64, tvdb *int64, fourK bool) (map[int]int, error) {
 	var tvdbID any
 	if tvdb != nil {
 		tvdbID = *tvdb
@@ -91,8 +109,8 @@ func (a *App) catalogueSeasons(ctx context.Context, tmdb int64, tvdb *int64) (ma
 	 JOIN media_items show ON show.library_id=e.library_id AND show.external_id=e.parent_id AND show.parent_id IS NULL JOIN media_libraries l ON l.id=e.library_id JOIN media_servers s ON s.id=l.server_id
 	 JOIN provider_settings p ON p.provider_id=s.service_type
 	 WHERE e.item_type='episode' AND e.season_number IS NOT NULL AND show.item_type IN ('show','series') AND (show.tmdb_id=? OR show.tvdb_id=?)
-	  AND l.is_available=1 AND s.is_active=1 AND p.enabled=1
-	 GROUP BY e.season_number`, tmdb, tvdbID)
+	  AND l.is_available=1 AND s.is_active=1 AND p.enabled=1 AND (?=0 OR `+is4KSQL("e")+`)
+	 GROUP BY e.season_number`, tmdb, tvdbID, fourK)
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +139,7 @@ type mediaRequestView struct {
 	Year          *int    `json:"year"`
 	PosterURL     *string `json:"poster_url"`
 	Seasons       []int   `json:"seasons"`
+	Is4K          bool    `json:"is_4k"`
 	Status        string  `json:"status"`
 	DeclineReason *string `json:"decline_reason"`
 	// Mine is true for the account that made the request; Following for
@@ -141,7 +160,7 @@ func (a *App) readRequests(ctx context.Context, q interface {
 	 EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),
 	 (SELECT count(*) FROM media_request_followers f WHERE f.request_id=r.id),
 	 coalesce((SELECT group_concat(season_number) FROM (SELECT season_number FROM media_request_seasons s WHERE s.request_id=r.id ORDER BY season_number)),''),
-	 r.revision,r.created_at,r.updated_at
+	 r.revision,r.created_at,r.updated_at,r.is_4k
 	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id WHERE `+where+` ORDER BY r.id DESC LIMIT ?`, append(append([]any{viewer, viewer}, args...), limit)...)
 	if err != nil {
 		return nil, err
@@ -154,7 +173,7 @@ func (a *App) readRequests(ctx context.Context, q interface {
 		var year sql.NullInt64
 		var poster, seasons string
 		var reason sql.NullString
-		if err := rows.Scan(&v.ID, &v.MediaType, &v.TMDBID, &v.Title, &year, &poster, &v.Status, &reason, &v.Mine, &v.Following, &v.Followers, &seasons, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.MediaType, &v.TMDBID, &v.Title, &year, &poster, &v.Status, &reason, &v.Mine, &v.Following, &v.Followers, &seasons, &v.Revision, &v.CreatedAt, &v.UpdatedAt, &v.Is4K); err != nil {
 			return nil, err
 		}
 		if year.Valid {
@@ -185,6 +204,8 @@ type requestInput struct {
 	AllSeasons bool   `json:"all_seasons"`
 	// TVDBID lets Sonarr describe a show when TMDB can't.
 	TVDBID *int64 `json:"tvdb_id"`
+	// Is4K asks for the title in 4K, from the default 4K server.
+	Is4K bool `json:"is_4k"`
 }
 
 func (in requestInput) valid() bool {
@@ -259,8 +280,15 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Refuse early, before TMDB or Radarr/Sonarr is asked; the write checks again.
-	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, in.MediaType); err != nil {
-		fail(w, 403, "REQUEST_NOT_ALLOWED", map[string]string{"movie": "You can't request movies", "tv": "You can't request shows"}[in.MediaType])
+	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, in.MediaType, in.Is4K); err != nil {
+		switch {
+		case errors.Is(err, errNo4KServer):
+			fail(w, 409, "NO_4K_SERVER", map[string]string{"movie": "4K movies can't be requested; there's no default 4K Radarr server", "tv": "4K shows can't be requested; there's no default 4K Sonarr server"}[in.MediaType])
+		case in.Is4K:
+			fail(w, 403, "REQUEST_NOT_ALLOWED", map[string]string{"movie": "You can't request movies in 4K", "tv": "You can't request shows in 4K"}[in.MediaType])
+		default:
+			fail(w, 403, "REQUEST_NOT_ALLOWED", map[string]string{"movie": "You can't request movies", "tv": "You can't request shows"}[in.MediaType])
+		}
 		return
 	}
 	if !a.requestLimits.allow(actor.UUID, time.Now()) {
@@ -285,14 +313,15 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var seasons []int
+	// A 4K request is refused only by a 4K copy; any copy refuses a standard one.
 	if in.MediaType == "movie" {
-		if len(details.Availability) > 0 {
-			place := details.Availability[0]
+		if i := slices.IndexFunc(details.Availability, func(v discoverAvailability) bool { return !in.Is4K || v.Is4K }); i >= 0 {
+			place := details.Availability[i]
 			fail(w, 409, "ALREADY_AVAILABLE", "Already in "+place.Library+" on "+place.Server)
 			return
 		}
 	} else {
-		have, err := a.catalogueSeasons(r.Context(), details.TMDBID, details.TVDBID)
+		have, err := a.catalogueSeasons(r.Context(), details.TMDBID, details.TVDBID, in.Is4K)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -313,7 +342,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
-		if err := requireRequestPermission(r.Context(), tx, actor.UUID, in.MediaType); err != nil {
+		if err := requireRequestPermission(r.Context(), tx, actor.UUID, in.MediaType, in.Is4K); err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
@@ -336,9 +365,10 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		 RETURNING id`, in.MediaType, in.TMDBID, tvdb, imdb, details.Title, year, poster, now, now).Scan(&titleID); err != nil {
 			return err
 		}
-		// Open requests for this title, and the seasons each one covers.
+		// Open requests of the same quality for this title, and the seasons
+		// each one covers.
 		rows, err := tx.QueryContext(r.Context(), `SELECT r.id,r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
-		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.status IN `+openRequestStatuses+` ORDER BY r.id`, actor.UUID, actor.UUID, titleID)
+		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses+` ORDER BY r.id`, actor.UUID, actor.UUID, titleID, in.Is4K)
 		if err != nil {
 			return err
 		}
@@ -389,7 +419,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		slices.Sort(joined)
 		if len(fresh) > 0 {
-			if err := tx.QueryRowContext(r.Context(), "INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at) VALUES(?,?,?,?,?) RETURNING id", titleID, in.MediaType, actor.UUID, now, now).Scan(&created); err != nil {
+			if err := tx.QueryRowContext(r.Context(), "INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k) VALUES(?,?,?,?,?,?) RETURNING id", titleID, in.MediaType, actor.UUID, now, now, in.Is4K).Scan(&created); err != nil {
 				return err
 			}
 			if in.MediaType == "tv" {
@@ -403,7 +433,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "request.create", map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "followed": joined, "seasons": fresh})
+		return auditDetails(r.Context(), tx, actor.UUID, "request.create", map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "followed": joined, "seasons": fresh, "is_4k": in.Is4K})
 	})
 	switch {
 	case errors.Is(err, ErrConflict):
@@ -411,6 +441,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, ErrForbidden):
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't make this request")
+		return
+	case errors.Is(err, errNo4KServer):
+		fail(w, 409, "NO_4K_SERVER", "4K requests need a default 4K server")
 		return
 	case err != nil:
 		domainError(w, err)

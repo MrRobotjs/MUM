@@ -28,7 +28,7 @@ type arrTitleRecord struct {
 // defaultArr returns the default enabled Radarr or Sonarr server.
 func (a *App) defaultArr(ctx context.Context, kind string) (*arrClient, error) {
 	var address, key string
-	err := a.store.reader.QueryRowContext(ctx, "SELECT url,api_key FROM arr_servers WHERE kind=? AND enabled=1 AND is_default=1", kind).Scan(&address, &key)
+	err := a.store.reader.QueryRowContext(ctx, "SELECT url,api_key FROM arr_servers WHERE kind=? AND enabled=1 AND is_default=1 AND is_4k=0", kind).Scan(&address, &key)
 	if err != nil {
 		return nil, errSearchUnavailable
 	}

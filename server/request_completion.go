@@ -13,7 +13,8 @@ import (
 // Check requests marks requests completed once a synced library holds what
 // they asked for: a movie with the same TMDB ID, or every requested season of
 // a show with as many episodes as TMDB lists. It runs every few minutes and
-// soon after a library or episode sync is saved. Completion only reads the
+// soon after a library or episode sync is saved. A 4K request completes only
+// from a 4K copy. Completion only reads the
 // catalogue; Radarr and Sonarr having a file is not enough, because the
 // member watches on a media server.
 
@@ -53,7 +54,7 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 		 WHERE media_type='movie' AND status IN `+completableStatuses+` AND title_id IN (
 		  SELECT t.id FROM request_titles t JOIN media_items i ON i.item_type='movie' AND i.parent_id IS NULL AND i.tmdb_id=t.tmdb_id
 		  JOIN media_libraries l ON l.id=i.library_id JOIN media_servers s ON s.id=l.server_id JOIN provider_settings p ON p.provider_id=s.service_type
-		  WHERE t.media_type='movie' AND l.is_available=1 AND s.is_active=1 AND p.enabled=1) RETURNING id`, stamp, stamp)
+		  WHERE t.media_type='movie' AND l.is_available=1 AND s.is_active=1 AND p.enabled=1 AND (media_requests.is_4k=0 OR `+is4KSQL("i")+`)) RETURNING id`, stamp, stamp)
 		if err != nil {
 			return err
 		}
@@ -124,13 +125,14 @@ func requestCompleted(ctx context.Context, tx *sql.Tx, id int64) error {
 type showRequest struct {
 	ID      int64
 	Seasons []int
+	FourK   bool
 }
 
 // completeShowRequests returns the show requests whose seasons are all
 // complete in the catalogue. TMDB is asked for episode counts only about
 // shows that have at least one requested season in a library.
 func (a *App) completeShowRequests(ctx context.Context) ([]int64, error) {
-	rows, err := a.store.reader.QueryContext(ctx, `SELECT r.id,t.tmdb_id,t.tvdb_id,coalesce((SELECT group_concat(season_number) FROM media_request_seasons s WHERE s.request_id=r.id),'')
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT r.id,r.is_4k,t.tmdb_id,t.tvdb_id,coalesce((SELECT group_concat(season_number) FROM media_request_seasons s WHERE s.request_id=r.id),'')
 	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id WHERE r.media_type='tv' AND r.status IN `+completableStatuses+` ORDER BY r.id LIMIT 500`)
 	if err != nil {
 		return nil, err
@@ -145,11 +147,12 @@ func (a *App) completeShowRequests(ctx context.Context) ([]int64, error) {
 		var id, tmdb int64
 		var tvdb sql.NullInt64
 		var seasons string
-		if err := rows.Scan(&id, &tmdb, &tvdb, &seasons); err != nil {
+		var fourK bool
+		if err := rows.Scan(&id, &fourK, &tmdb, &tvdb, &seasons); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		req := showRequest{ID: id}
+		req := showRequest{ID: id, FourK: fourK}
 		for part := range strings.SplitSeq(seasons, ",") {
 			if n, err := strconv.Atoi(part); err == nil {
 				req.Seasons = append(req.Seasons, n)
@@ -181,12 +184,19 @@ func (a *App) completeShowRequests(ctx context.Context) ([]int64, error) {
 			return ready, ctx.Err()
 		}
 		s := shows[tmdb]
-		have, err := a.catalogueSeasons(ctx, tmdb, s.tvdb)
-		if err != nil {
-			return nil, err
+		// have[false] counts every episode, have[true] only 4K ones.
+		have := map[bool]map[int]int{}
+		for _, r := range s.requests {
+			if have[r.FourK] == nil {
+				counts, err := a.catalogueSeasons(ctx, tmdb, s.tvdb, r.FourK)
+				if err != nil {
+					return nil, err
+				}
+				have[r.FourK] = counts
+			}
 		}
 		started := slices.ContainsFunc(s.requests, func(r showRequest) bool {
-			return slices.ContainsFunc(r.Seasons, func(n int) bool { return have[n] > 0 })
+			return slices.ContainsFunc(r.Seasons, func(n int) bool { return have[r.FourK][n] > 0 })
 		})
 		if !started || asked == requestCheckShows {
 			continue
@@ -196,12 +206,13 @@ func (a *App) completeShowRequests(ctx context.Context) ([]int64, error) {
 		if err != nil {
 			continue // TMDB is unavailable or no longer lists it; the next check tries again
 		}
-		complete := map[int]bool{}
+		seasons := map[int]discoverSeason{}
 		for _, season := range details.Seasons {
-			complete[season.Number] = seasonAvailable(have, season)
+			seasons[season.Number] = season
 		}
 		for _, r := range s.requests {
-			if !slices.ContainsFunc(r.Seasons, func(n int) bool { return !complete[n] }) {
+			complete := func(n int) bool { season, ok := seasons[n]; return ok && seasonAvailable(have[r.FourK], season) }
+			if !slices.ContainsFunc(r.Seasons, func(n int) bool { return !complete(n) }) {
 				ready = append(ready, r.ID)
 			}
 		}

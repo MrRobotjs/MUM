@@ -333,3 +333,70 @@ func (c *arrClient) queueSize(ctx context.Context) (int, error) {
 	}
 	return *result.TotalRecords, nil
 }
+
+// requesterTag returns the ID of the tag with this label, creating it when
+// the server has none. A create whose reply is lost is found by looking
+// again, so the tag is never made twice.
+func (c *arrClient) requesterTag(ctx context.Context, label string) (int64, error) {
+	find := func() (int64, error) {
+		var tags []arrTag
+		if err := c.get(ctx, "/api/v3/tag", &tags); err != nil {
+			return 0, err
+		}
+		for _, t := range tags {
+			if t.ID > 0 && strings.EqualFold(t.Label, label) {
+				return t.ID, nil
+			}
+		}
+		return 0, nil
+	}
+	if id, err := find(); err != nil || id > 0 {
+		return id, err
+	}
+	var created arrTag
+	sendErr := c.send(ctx, http.MethodPost, "/api/v3/tag", map[string]string{"label": label}, &created)
+	if sendErr == nil && created.ID > 0 {
+		return created.ID, nil
+	}
+	id, err := find()
+	switch {
+	case err != nil:
+		return 0, err
+	case id > 0:
+		return id, nil
+	case sendErr != nil:
+		return 0, sendErr
+	}
+	return 0, errArrMalformed
+}
+
+// requesterTagLabel names a requester in the characters Radarr and Sonarr
+// accept in a tag (lower-case letters, digits and dashes), with the start of
+// their account ID so two people with the same name get different tags.
+func requesterTagLabel(name, account string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+		if b.Len() >= 40 {
+			break
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		slug = "user"
+	}
+	short := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'f' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(account))
+	return slug + "-" + short[:min(6, len(short))]
+}

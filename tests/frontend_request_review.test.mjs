@@ -4,7 +4,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/requestReview';");
 const person = (extra = {}) => ({uuid: '0123abcd-0123-4abc-8abc-0123456789ab', name: 'member', avatar_url: null, ...extra});
-const item = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], status: 'pending', decline_reason: null,
+const item = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], is_4k: false, status: 'pending', decline_reason: null,
   mine: false, following: false, followers: 1, revision: 2, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z',
   requested_by: person(), decided_by: null, decided_at: null, failure: null, searching: null, arr: null, ...extra});
 
@@ -48,5 +48,30 @@ test('Request review adapters', async t => {
     assert.equal(a.REVIEW_FILTERS[0], 'all');
     assert.equal(a.declineReason('   '), null);
     assert.equal(a.declineReason('  Not yet. '), 'Not yet.');
+  });
+
+  await t.test('approve with options lists only servers of the request kind and quality', () => {
+    const server = (extra) => ({id: 1, kind: 'radarr', name: 'Main', enabled: true, is_default: false, is_4k: false, quality_profile_id: 4, root_folder: '/movies', tags: [2, 9], ...extra});
+    const servers = [server({id: 1}), server({id: 2, is_4k: true}), server({id: 3, is_4k: true, is_default: true}), server({id: 4, is_4k: true, enabled: false}), server({id: 5, kind: 'sonarr', is_4k: true})];
+    assert.deepEqual(a.approvalServers(servers, item({is_4k: true})).map(s => s.id), [3, 2]);
+    assert.deepEqual(a.approvalServers(servers, item()).map(s => s.id), [1]);
+    assert.deepEqual(a.approvalServers(servers, item({media_type: 'tv', is_4k: true})).map(s => s.id), [5]);
+    // The server's own settings start the choices; what it no longer offers falls back.
+    const inspection = {version: '5', quality_profiles: [{id: 4, name: 'HD'}, {id: 7, name: 'UHD'}], root_folders: [{path: '/movies', free_space: 1}], tags: [{id: 2, label: 'mum'}]};
+    assert.deepEqual(a.approvalStart(server(), inspection), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.deepEqual(a.approvalStart(server({quality_profile_id: 99, root_folder: '/gone'}), inspection), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+  });
+
+  await t.test('approving sends the options only when chosen', async () => {
+    const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
+    t.after(() => { globalThis.fetch = oldFetch; globalThis.window = oldWindow; });
+    globalThis.window = {location: {origin: 'http://mum.test'}};
+    const sent = [];
+    globalThis.fetch = async r => { sent.push([new URL(r.url).pathname, await r.json()]); return Response.json({data: {status: 'approved'}}); };
+    await a.approveRequest(item());
+    await a.approveRequest(item(), {server_id: 3, quality_profile_id: 7, root_folder: '/uhd', tags: []});
+    assert.deepEqual(sent, [['/api/admin-requests/3/approve', {revision: 2}], ['/api/admin-requests/3/approve', {revision: 2, options: {server_id: 3, quality_profile_id: 7, root_folder: '/uhd', tags: []}}]]);
+    await assert.rejects(a.approveRequest(item(), {server_id: 3, quality_profile_id: null, root_folder: '/uhd', tags: []}));
+    assert.equal(sent.length, 2);
   });
 });

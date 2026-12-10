@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -210,10 +212,15 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			return
 		}
 		var input struct {
-			Revision int64   `json:"revision"`
-			Reason   *string `json:"reason"`
+			Revision int64            `json:"revision"`
+			Reason   *string          `json:"reason"`
+			Options  *approvalOptions `json:"options"`
 		}
 		if !decodeStrictBody(w, r, &input) {
+			return
+		}
+		if input.Options != nil && (decision != "approved" || !input.Options.valid()) {
+			fail(w, 400, "INVALID_DECISION", "Only an approval takes options: a server, a quality profile, a root folder and up to 20 tags")
 			return
 		}
 		var reason any
@@ -231,6 +238,11 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			fail(w, 400, "INVALID_DECISION", "Give the request's revision")
 			return
 		}
+		// Chosen options are checked against the server before the write, which
+		// checks the server again.
+		if input.Options != nil && !a.approvalOffered(w, r, id, *input.Options) {
+			return
+		}
 		var kind string
 		err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 			if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
@@ -238,7 +250,8 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			}
 			var status string
 			var revision int64
-			if err := tx.QueryRowContext(r.Context(), "SELECT status,revision,media_type FROM media_requests WHERE id=?", id).Scan(&status, &revision, &kind); err != nil {
+			var fourK bool
+			if err := tx.QueryRowContext(r.Context(), "SELECT status,revision,media_type,is_4k FROM media_requests WHERE id=?", id).Scan(&status, &revision, &kind, &fourK); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					return ErrNotFound
 				}
@@ -251,9 +264,19 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			if status != "pending" && !(status == "failed" && decision == "declined") {
 				return ErrConflict
 			}
-			// An approval needs a Radarr or Sonarr to send the request to.
-			if decision == "approved" {
-				if err := requireArrReady(r.Context(), tx, kind); err != nil {
+			// An approval needs a Radarr or Sonarr of the request's quality to
+			// send the request to: the chosen one, or the default.
+			if decision == "approved" && input.Options != nil {
+				var fits bool
+				if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)",
+					input.Options.ServerID, arrKindFor(kind), fourK).Scan(&fits); err != nil {
+					return err
+				}
+				if !fits {
+					return errApprovalServer
+				}
+			} else if decision == "approved" {
+				if err := requireArrReady(r.Context(), tx, kind, fourK); err != nil {
 					return err
 				}
 			}
@@ -266,6 +289,16 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			if decision == "approved" {
 				if err := queueHandoff(r.Context(), tx, id, at); err != nil {
 					return err
+				}
+				if o := input.Options; o != nil {
+					tags, err := json.Marshal(o.Tags)
+					if err != nil {
+						return err
+					}
+					if _, err := tx.ExecContext(r.Context(), "UPDATE request_handoffs SET server_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE request_id=?",
+						o.ServerID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
+						return err
+					}
 				}
 			} else if _, err := tx.ExecContext(r.Context(), "DELETE FROM request_handoffs WHERE request_id=?", id); err != nil {
 				return err
@@ -284,6 +317,9 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			if reason != nil {
 				details["reason"] = reason
 			}
+			if input.Options != nil {
+				details["options"] = input.Options
+			}
 			return auditDetails(r.Context(), tx, actor.UUID, "request."+strings.TrimSuffix(decision, "d"), details)
 		})
 		switch {
@@ -293,6 +329,8 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			fail(w, 409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again")
 		case errors.Is(err, errArrNotSetUp):
 			arrNotSetUp(w, kind)
+		case errors.Is(err, errApprovalServer):
+			approvalServerMismatch(w)
 		case errors.Is(err, ErrConflict):
 			fail(w, 409, "REQUEST_NOT_PENDING", "Only a pending request can be approved, or a pending or failed one declined")
 		case err != nil:
@@ -306,4 +344,84 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 	}
 }
 
-var errRequestChanged = errors.New("request changed")
+var (
+	errRequestChanged = errors.New("request changed")
+	errApprovalServer = errors.New("server doesn't fit the request")
+)
+
+// approvalOptions are an administrator's choices when approving: the server
+// and how it adds the title, in place of the default server's settings.
+type approvalOptions struct {
+	ServerID         int64   `json:"server_id"`
+	QualityProfileID int64   `json:"quality_profile_id"`
+	RootFolder       string  `json:"root_folder"`
+	Tags             []int64 `json:"tags"`
+}
+
+func (o approvalOptions) valid() bool {
+	if o.ServerID < 1 || o.QualityProfileID < 1 || o.RootFolder == "" || len(o.RootFolder) > 1024 || len(o.Tags) > 20 {
+		return false
+	}
+	for i, tag := range o.Tags {
+		if tag < 1 || slices.Contains(o.Tags[:i], tag) {
+			return false
+		}
+	}
+	return true
+}
+
+// arrKindFor names the application that takes requests of a media type.
+func arrKindFor(mediaType string) string {
+	if mediaType == "tv" {
+		return "sonarr"
+	}
+	return "radarr"
+}
+
+func approvalServerMismatch(w http.ResponseWriter) {
+	fail(w, 400, "INVALID_SERVER", "Choose an enabled server of the request's kind and quality: a 4K server for a 4K request, a standard one otherwise")
+}
+
+// approvalOffered checks that the chosen server fits the request and offers
+// the chosen profile, folder and tags. It writes the failure and returns
+// false when they don't.
+func (a *App) approvalOffered(w http.ResponseWriter, r *http.Request, request int64, o approvalOptions) bool {
+	var mediaType, kind, address, key string
+	var fourK, serverFourK, enabled bool
+	err := a.store.reader.QueryRowContext(r.Context(), "SELECT media_type,is_4k FROM media_requests WHERE id=?", request).Scan(&mediaType, &fourK)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, 404, "NOT_FOUND", "No such request")
+		return false
+	}
+	if err != nil {
+		domainError(w, err)
+		return false
+	}
+	err = a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled FROM arr_servers WHERE id=?", o.ServerID).Scan(&kind, &address, &key, &serverFourK, &enabled)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (kind != arrKindFor(mediaType) || serverFourK != fourK || !enabled) {
+		approvalServerMismatch(w)
+		return false
+	}
+	if err != nil {
+		domainError(w, err)
+		return false
+	}
+	client, err := newArrClient(kind, address, key, a.ProviderHTTP)
+	if err != nil {
+		arrFailure(w, kind, err)
+		return false
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	inspection, err := client.inspect(ctx)
+	if err != nil {
+		arrFailure(w, kind, err)
+		return false
+	}
+	chosen := arrServerInput{QualityProfileID: o.QualityProfileID, RootFolder: o.RootFolder, Tags: o.Tags}
+	if !chosen.offeredBy(inspection) {
+		fail(w, 409, "OPTION_NOT_OFFERED", "The server no longer offers that quality profile, root folder or tag; test it again and choose")
+		return false
+	}
+	return true
+}

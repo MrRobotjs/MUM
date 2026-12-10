@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faRotateRight, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faRotateRight, faSliders, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
 import { ConfirmAction } from '../components/users/AccountSettings'
+import { ApproveRequestDialog } from '../components/discover/ApproveRequestDialog'
 import { RequestCard } from '../components/discover/RequestCard'
 import { useAlerts } from '../contexts/AlertContext'
 import { useRefreshRequests } from '../hooks/useRequests'
@@ -18,13 +19,13 @@ import { Textarea } from '@/components/ui/textarea'
 
 const FILTER_LABELS: Record<ReviewFilter, string> = { all: 'All statuses', ...REQUEST_STATUS_LABELS }
 
-/** One request: what was asked for, by whom and when, with Approve and Decline while it's pending. */
-const ReviewItem = ({ request, onDecline }: { request: ReviewRequest; onDecline: (request: ReviewRequest) => void }) => {
+/** One request: what was asked for, by whom and when, with Approve, Approve with options and Decline while it's pending. */
+const ReviewItem = ({ request, onDecline, onApproveWithOptions }: { request: ReviewRequest; onDecline: (request: ReviewRequest) => void; onApproveWithOptions: (request: ReviewRequest) => void }) => {
   const { success, error } = useAlerts()
   const refresh = useRefreshRequests()
   const [busy, setBusy] = useState(false)
 
-  const act = async (send: typeof approveRequest, done: string) => {
+  const act = async (send: (request: ReviewRequest) => Promise<void>, done: string) => {
     setBusy(true)
     try {
       await send(request)
@@ -43,9 +44,12 @@ const ReviewItem = ({ request, onDecline }: { request: ReviewRequest; onDecline:
       actions={request.status === 'pending' || request.status === 'failed' ? (
         <>
           {request.status === 'pending'
-            ? <Button className="bg-green-600 text-white hover:bg-green-700" onClick={() => void act(approveRequest, 'approved')} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
+            ? <Button className="bg-green-600 text-white hover:bg-green-700" onClick={() => void act((r) => approveRequest(r), 'approved')} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
             : <Button onClick={() => void act(retryRequest, 'will be sent again')} disabled={busy}><FontAwesomeIcon icon={faRotateRight} />Retry</Button>}
           <Button variant="destructive" onClick={() => onDecline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
+          {request.status === 'pending'
+            ? <Button variant="outline" className="sm:col-span-2" onClick={() => onApproveWithOptions(request)} disabled={busy}><FontAwesomeIcon icon={faSliders} />Approve with options</Button>
+            : null}
         </>
       ) : undefined} />
   )
@@ -57,6 +61,7 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
   const [declining, setDeclining] = useState<ReviewRequest | null>(null)
+  const [approving, setApproving] = useState<ReviewRequest | null>(null)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -82,9 +87,10 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
       {requests.length === 0 ? (
         <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{empty}</div>
       ) : (
-        <ul className="space-y-3">{requests.map((r) => <ReviewItem key={r.id} request={r} onDecline={(next) => { setReason(''); setDeclining(next) }} />)}</ul>
+        <ul className="space-y-3">{requests.map((r) => <ReviewItem key={r.id} request={r} onDecline={(next) => { setReason(''); setDeclining(next) }} onApproveWithOptions={setApproving} />)}</ul>
       )}
       {hasMore ? <div className="flex justify-center"><Button variant="outline" size="sm" onClick={loadMore}>Show more</Button></div> : null}
+      <ApproveRequestDialog request={approving} onOpenChange={(open) => { if (!open) setApproving(null) }} />
       <ConfirmAction open={declining !== null} onOpenChange={(open) => { if (!open) setDeclining(null) }} title={declining ? `Decline ${declining.title}?` : 'Decline'}
         confirmLabel="Decline" destructive busy={busy} onConfirm={() => void decline()} confirmDisabled={reason.trim().length > DECLINE_REASON_LIMIT}>
         <div className="space-y-2">
@@ -99,7 +105,9 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
 /**
  * Requests (admin): the pending queue to approve or decline, and every
  * request with its status. Approved requests are sent to the default Radarr
- * or Sonarr server; a failed one says why and can be retried or declined. A
+ * or Sonarr server of their quality (standard or 4K), or to the server,
+ * profile, folder and tags chosen with Approve with options; a failed one
+ * says why and can be retried or declined. A
  * sent request shows how Keep searching has looked for it, and is flagged
  * when it still hasn't arrived after 14 days.
  */

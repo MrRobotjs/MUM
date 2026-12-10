@@ -39,6 +39,12 @@ export type ArrServer = {
   series_type: string | null
   season_folders: boolean | null
   search_on_add: boolean
+  /** Serves 4K requests; each app has one default of each kind. */
+  is_4k: boolean
+  /** Adds a tag naming the requester to each title MUM adds. */
+  tag_requests: boolean
+  /** Where links to the server point, when people reach it at another address; '' when unset. */
+  link_url: string
   version: string
   revision: number
 }
@@ -65,6 +71,9 @@ export type ArrServerValues = {
   series_type: string
   season_folders: boolean
   search_on_add: boolean
+  is_4k: boolean
+  tag_requests: boolean
+  link_url: string
 }
 
 const positive = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
@@ -75,14 +84,15 @@ export function parseArrServer(value: unknown): ArrServer {
   const radarr = s?.kind === 'radarr'
   if (!s || !positive(s.id) || !isArrKind(s.kind) || !text(s.name, 100) || !text(s.url, 512) || s.key_set !== true ||
     typeof s.is_default !== 'boolean' || typeof s.enabled !== 'boolean' || !positive(s.quality_profile_id) || !text(s.root_folder, 1024) ||
-    !Array.isArray(s.tags) || s.tags.length > 20 || !s.tags.every(positive) || typeof s.search_on_add !== 'boolean' || !text(s.version, 64) || !positive(s.revision) ||
+    !Array.isArray(s.tags) || s.tags.length > 20 || !s.tags.every(positive) || typeof s.search_on_add !== 'boolean' || typeof s.is_4k !== 'boolean' || typeof s.tag_requests !== 'boolean' ||
+    typeof s.link_url !== 'string' || s.link_url.length > 512 || !text(s.version, 64) || !positive(s.revision) ||
     (radarr
       ? !MINIMUM_AVAILABILITY.some((o) => o.value === s.minimum_availability) || s.series_type !== null || s.season_folders !== null
       : s.minimum_availability !== null || !SERIES_TYPES.some((o) => o.value === s.series_type) || typeof s.season_folders !== 'boolean'))
     throw Error('Invalid Radarr/Sonarr server')
   return { id: s.id, kind: s.kind, name: s.name, url: s.url, key_set: true, is_default: s.is_default, enabled: s.enabled, quality_profile_id: s.quality_profile_id,
     root_folder: s.root_folder, tags: [...s.tags], minimum_availability: s.minimum_availability, series_type: s.series_type, season_folders: s.season_folders,
-    search_on_add: s.search_on_add, version: s.version, revision: s.revision }
+    search_on_add: s.search_on_add, is_4k: s.is_4k, tag_requests: s.tag_requests, link_url: s.link_url, version: s.version, revision: s.revision }
 }
 
 export function parseArrServers(value: unknown): ArrServer[] {
@@ -110,13 +120,14 @@ export function parseArrInspection(value: unknown): ArrInspection {
 
 export const emptyArrValues = (first: boolean): ArrServerValues => ({
   name: '', url: '', api_key: '', is_default: first, enabled: true, quality_profile_id: null, root_folder: '', tags: [],
-  minimum_availability: 'released', series_type: 'standard', season_folders: true, search_on_add: true,
+  minimum_availability: 'released', series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, link_url: '',
 })
 
 export const arrValuesFromServer = (server: ArrServer): ArrServerValues => ({
   name: server.name, url: server.url, api_key: '', is_default: server.is_default, enabled: server.enabled, quality_profile_id: server.quality_profile_id,
   root_folder: server.root_folder, tags: [...server.tags], minimum_availability: server.minimum_availability ?? 'released',
   series_type: server.series_type ?? 'standard', season_folders: server.season_folders ?? true, search_on_add: server.search_on_add,
+  is_4k: server.is_4k, tag_requests: server.tag_requests, link_url: server.link_url,
 })
 
 /** Address without trailing slashes, as the server stores it. */
@@ -144,6 +155,9 @@ export function arrServerPayload(kind: ArrKind, values: ArrServerValues, server?
     series_type: kind === 'sonarr' ? values.series_type : null,
     season_folders: kind === 'sonarr' ? values.season_folders : null,
     search_on_add: values.search_on_add,
+    is_4k: values.is_4k,
+    tag_requests: values.tag_requests,
+    link_url: normalArrURL(values.link_url),
   }
 }
 
@@ -156,6 +170,9 @@ export async function testArrConnection(kind: ArrKind, values: ArrServerValues, 
   })
   return parseArrInspection(data)
 }
+
+/** Reads what a saved server offers, with its stored key. */
+export const inspectArrServer = (server: ArrServer) => testArrConnection(server.kind, arrValuesFromServer(server), server)
 
 export async function saveArrServer(kind: ArrKind, values: ArrServerValues, server?: ArrServer): Promise<ArrServer> {
   const { data } = await requestJson<{ data: { server: unknown } }>(server ? `/api/arr-servers/${server.id}` : '/api/arr-servers', {
@@ -171,3 +188,6 @@ export async function saveArrServer(kind: ArrKind, values: ArrServerValues, serv
 export async function deleteArrServer(server: ArrServer): Promise<void> {
   await requestJson(`/api/arr-servers/${server.id}`, { method: 'DELETE', retryAuthentication: false, body: JSON.stringify({ revision: server.revision }) })
 }
+
+/** The address people open the server at: its link address, or the one MUM uses. */
+export const arrOpenURL = (server: ArrServer) => server.link_url || server.url

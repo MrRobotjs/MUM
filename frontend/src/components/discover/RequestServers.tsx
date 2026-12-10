@@ -5,6 +5,7 @@ import { ARR_APPS, type ArrKind, type ArrServer } from '../../lib/arrServers'
 import { appLinks } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Badge } from '@/components/ui/badge'
 import { SettingIcon } from '../users/AccountSettings'
 import { cn } from '@/lib/utils'
 
@@ -44,6 +45,7 @@ export const RequestServers = ({ kind, servers, loading, error }: Props) => {
               <li key={s.id} className={cn('flex items-center gap-2', !s.enabled && 'text-muted-foreground')}>
                 <FontAwesomeIcon icon={s.enabled ? faCircleCheck : faCircleMinus} className={s.enabled ? 'h-3 w-3 text-primary' : 'h-3 w-3 opacity-50'} />
                 <span className="truncate">{s.name}</span>
+                {s.is_4k ? <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">4K</Badge> : null}
                 {s.is_default ? <span className="text-xs text-muted-foreground">Default</span> : null}
                 <span className="sr-only">{s.enabled ? '(on)' : '(off)'}</span>
               </li>

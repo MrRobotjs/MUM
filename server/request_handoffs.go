@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// Approved requests are handed to the default Radarr (movies) or Sonarr
-// (shows) server by a background worker. Each step that changes the remote
+// Approved requests are handed to the default standard Radarr (movies) or
+// Sonarr (shows) server by a background worker. Each step that changes the remote
 // server is recorded first, so a reply lost to a timeout or a restart is
 // settled by looking the title up again rather than by sending the add twice.
 
@@ -57,6 +57,9 @@ type handoffJob struct {
 	Tags                            []int64
 	MinimumAvailability, SeriesType string
 	SeasonFolders, SearchOnAdd      bool
+	// RequesterTag is the tag label naming who asked, when the server tags
+	// requests; empty otherwise.
+	RequesterTag string
 }
 
 // handoffOutcome is what an attempt ended with: done, retry (the server
@@ -140,12 +143,17 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		var j handoffJob
 		var server sql.NullInt64
 		var tvdb sql.NullInt64
+		var asker, askerName string
+		var fourK bool
+		var profile sql.NullInt64
+		var folder, chosenTags sql.NullString
 		stamp := utcTimestamp(now)
-		err := tx.QueryRowContext(ctx, `SELECT h.request_id,h.kind,h.server_id,h.stage,coalesce(h.remote_id,0),h.attempts,t.tmdb_id,t.tvdb_id
-		 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id
+		err := tx.QueryRowContext(ctx, `SELECT h.request_id,h.kind,h.server_id,h.stage,coalesce(h.remote_id,0),h.attempts,t.tmdb_id,t.tvdb_id,r.requested_by,coalesce(`+humanNameSQL("u")+`,''),
+		 r.is_4k,h.quality_profile_id,h.root_folder,h.tags
+		 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id LEFT JOIN user_accounts u ON u.uuid=r.requested_by
 		 WHERE r.status='approved' AND h.stage<>'done' AND (h.runner_id IS NULL AND h.next_attempt_at<=? OR h.runner_id IS NOT NULL AND h.lease_until<?)
 		 ORDER BY h.next_attempt_at,h.request_id LIMIT 1`, stamp, stamp).
-			Scan(&j.RequestID, &j.Kind, &server, &j.Stage, &j.RemoteID, &j.Attempts, &j.TMDBID, &tvdb)
+			Scan(&j.RequestID, &j.Kind, &server, &j.Stage, &j.RemoteID, &j.Attempts, &j.TMDBID, &tvdb, &asker, &askerName, &fourK, &profile, &folder, &chosenTags)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -154,18 +162,20 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		}
 		ran = true
 		j.TVDBID = tvdb.Int64
-		// The server is chosen once: the kind's default when the hand-off starts.
-		query := "SELECT id,url,api_key,quality_profile_id,root_folder,tags,coalesce(minimum_availability,''),coalesce(series_type,''),coalesce(season_folders,0),search_on_add FROM arr_servers WHERE enabled=1 AND "
+		// The server is chosen once: the one picked at approval, or the kind's
+		// default of the request's quality when the hand-off starts.
+		query := "SELECT id,url,api_key,quality_profile_id,root_folder,tags,coalesce(minimum_availability,''),coalesce(series_type,''),coalesce(season_folders,0),search_on_add,tag_requests FROM arr_servers WHERE enabled=1 AND "
 		args := []any{}
 		if server.Valid {
 			query += "id=?"
 			args = append(args, server.Int64)
 		} else {
-			query += "kind=? AND is_default=1"
-			args = append(args, j.Kind)
+			query += "kind=? AND is_default=1 AND is_4k=?"
+			args = append(args, j.Kind, fourK)
 		}
 		var tags string
-		err = tx.QueryRowContext(ctx, query, args...).Scan(&j.ServerID, &j.URL, &j.Key, &j.Profile, &j.RootFolder, &tags, &j.MinimumAvailability, &j.SeriesType, &j.SeasonFolders, &j.SearchOnAdd)
+		var tagRequests bool
+		err = tx.QueryRowContext(ctx, query, args...).Scan(&j.ServerID, &j.URL, &j.Key, &j.Profile, &j.RootFolder, &tags, &j.MinimumAvailability, &j.SeriesType, &j.SeasonFolders, &j.SearchOnAdd, &tagRequests)
 		if errors.Is(err, sql.ErrNoRows) && !server.Valid {
 			// No default server yet: the request waits until one is connected.
 			_, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET next_attempt_at=? WHERE request_id=?", utcTimestamp(now.Add(handoffServerWait)), j.RequestID)
@@ -178,8 +188,21 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		if err != nil {
 			return err
 		}
+		// Choices made at approval replace the server's own.
+		if chosenTags.Valid {
+			tags = chosenTags.String
+		}
 		if json.Unmarshal([]byte(tags), &j.Tags) != nil {
 			j.Tags = []int64{}
+		}
+		if profile.Valid {
+			j.Profile = profile.Int64
+		}
+		if folder.Valid {
+			j.RootFolder = folder.String
+		}
+		if tagRequests {
+			j.RequesterTag = requesterTagLabel(askerName, asker)
 		}
 		rows, err := tx.QueryContext(ctx, "SELECT season_number FROM media_request_seasons WHERE request_id=? ORDER BY season_number", j.RequestID)
 		if err != nil {
@@ -395,8 +418,19 @@ func (a *App) addTitle(ctx context.Context, client *arrClient, job *handoffJob, 
 	if body == nil {
 		return handoffFailed("queued", handoffNotFound)
 	}
+	tags := slices.Clone(job.Tags)
+	if job.RequesterTag != "" {
+		// Looking the tag up before creating it makes a repeat harmless.
+		tag, err := client.requesterTag(ctx, job.RequesterTag)
+		if err != nil {
+			return handoffError("queued", err)
+		}
+		if !slices.Contains(tags, tag) {
+			tags = append(tags, tag)
+		}
+	}
 	delete(body, "id")
-	body["qualityProfileId"], body["rootFolderPath"], body["monitored"], body["tags"] = job.Profile, job.RootFolder, true, job.Tags
+	body["qualityProfileId"], body["rootFolderPath"], body["monitored"], body["tags"] = job.Profile, job.RootFolder, true, tags
 	path := "/api/v3/movie"
 	if job.Kind == "radarr" {
 		body["minimumAvailability"] = job.MinimumAvailability

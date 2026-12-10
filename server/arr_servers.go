@@ -30,17 +30,20 @@ type arrServer struct {
 	SeriesType          *string `json:"series_type"`
 	SeasonFolders       *bool   `json:"season_folders"`
 	SearchOnAdd         bool    `json:"search_on_add"`
+	Is4K                bool    `json:"is_4k"`
+	TagRequests         bool    `json:"tag_requests"`
+	LinkURL             string  `json:"link_url"`
 	Version             string  `json:"version"`
 	Revision            int64   `json:"revision"`
 }
 
-const arrServerColumns = `id,kind,name,url,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,version,revision`
+const arrServerColumns = `id,kind,name,url,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,revision`
 
 func scanArrServer(row interface{ Scan(...any) error }) (arrServer, error) {
 	var s arrServer
 	var tags string
 	var seasonFolders sql.NullBool
-	if err := row.Scan(&s.ID, &s.Kind, &s.Name, &s.URL, &s.Default, &s.Enabled, &s.QualityProfileID, &s.RootFolder, &tags, &s.MinimumAvailability, &s.SeriesType, &seasonFolders, &s.SearchOnAdd, &s.Version, &s.Revision); err != nil {
+	if err := row.Scan(&s.ID, &s.Kind, &s.Name, &s.URL, &s.Default, &s.Enabled, &s.QualityProfileID, &s.RootFolder, &tags, &s.MinimumAvailability, &s.SeriesType, &seasonFolders, &s.SearchOnAdd, &s.Is4K, &s.TagRequests, &s.LinkURL, &s.Version, &s.Revision); err != nil {
 		return s, err
 	}
 	if err := json.Unmarshal([]byte(tags), &s.Tags); err != nil || s.Tags == nil {
@@ -119,7 +122,7 @@ func (a *App) arrConnection(ctx context.Context, serverID int64, kind, rawURL, k
 	row := a.store.reader.QueryRowContext(ctx, "SELECT "+arrServerColumns+",api_key FROM arr_servers WHERE id=?", serverID)
 	var tags string
 	var seasonFolders sql.NullBool
-	err := row.Scan(&stored.ID, &stored.Kind, &stored.Name, &stored.URL, &stored.Default, &stored.Enabled, &stored.QualityProfileID, &stored.RootFolder, &tags, &stored.MinimumAvailability, &stored.SeriesType, &seasonFolders, &stored.SearchOnAdd, &stored.Version, &stored.Revision, &storedKey)
+	err := row.Scan(&stored.ID, &stored.Kind, &stored.Name, &stored.URL, &stored.Default, &stored.Enabled, &stored.QualityProfileID, &stored.RootFolder, &tags, &stored.MinimumAvailability, &stored.SeriesType, &seasonFolders, &stored.SearchOnAdd, &stored.Is4K, &stored.TagRequests, &stored.LinkURL, &stored.Version, &stored.Revision, &storedKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil, ErrNotFound
 	}
@@ -210,6 +213,9 @@ type arrServerInput struct {
 	SeriesType          *string `json:"series_type"`
 	SeasonFolders       *bool   `json:"season_folders"`
 	SearchOnAdd         *bool   `json:"search_on_add"`
+	Is4K                bool    `json:"is_4k"`
+	TagRequests         bool    `json:"tag_requests"`
+	LinkURL             string  `json:"link_url"`
 }
 
 // valid checks the shape of a create or update before anything is contacted.
@@ -218,6 +224,11 @@ func (in *arrServerInput) valid() bool {
 	if _, known := arrAppName[in.Kind]; !known || in.Name == "" || len(in.Name) > 100 || strings.ContainsFunc(in.Name, unicode.IsControl) ||
 		in.Default == nil || in.Enabled == nil || in.SearchOnAdd == nil || in.QualityProfileID < 1 ||
 		in.RootFolder == "" || len(in.RootFolder) > 1024 || in.Tags == nil || len(in.Tags) > 20 || len(in.APIKey) > 256 {
+		return false
+	}
+	// The link address is optional; when given it must be a plain HTTP(S)
+	// address, as people open it in their browser.
+	if in.LinkURL = normalArrURL(in.LinkURL); in.LinkURL != "" && !validArrURL(in.LinkURL) {
 		return false
 	}
 	for i, tag := range in.Tags {
@@ -321,13 +332,13 @@ func (a *App) saveArrServer(w http.ResponseWriter, r *http.Request, id int64) {
 			return errArrNameTaken
 		}
 		if *input.Default {
-			if _, err := tx.ExecContext(r.Context(), "UPDATE arr_servers SET is_default=0,revision=revision+1,updated_at=? WHERE kind=? AND is_default=1 AND id<>?", now, input.Kind, id); err != nil {
+			if _, err := tx.ExecContext(r.Context(), "UPDATE arr_servers SET is_default=0,revision=revision+1,updated_at=? WHERE kind=? AND is_4k=? AND is_default=1 AND id<>?", now, input.Kind, input.Is4K, id); err != nil {
 				return err
 			}
 		}
 		if id == 0 {
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-				input.Kind, input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, inspection.Version, now, now)
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				input.Kind, input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.LinkURL, inspection.Version, now, now)
 			if err != nil {
 				return err
 			}
@@ -337,8 +348,8 @@ func (a *App) saveArrServer(w http.ResponseWriter, r *http.Request, id int64) {
 		} else {
 			// The key and address were checked at this revision; any change since
 			// then (including the key) makes this save a conflict.
-			result, err := tx.ExecContext(r.Context(), `UPDATE arr_servers SET name=?,url=?,api_key=?,is_default=?,enabled=?,quality_profile_id=?,root_folder=?,tags=?,minimum_availability=?,series_type=?,season_folders=?,search_on_add=?,version=?,revision=revision+1,updated_at=? WHERE id=? AND kind=? AND revision=?`,
-				input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, inspection.Version, now, id, input.Kind, input.Revision)
+			result, err := tx.ExecContext(r.Context(), `UPDATE arr_servers SET name=?,url=?,api_key=?,is_default=?,enabled=?,quality_profile_id=?,root_folder=?,tags=?,minimum_availability=?,series_type=?,season_folders=?,search_on_add=?,is_4k=?,tag_requests=?,link_url=?,version=?,revision=revision+1,updated_at=? WHERE id=? AND kind=? AND revision=?`,
+				input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.LinkURL, inspection.Version, now, id, input.Kind, input.Revision)
 			if err != nil {
 				return err
 			}
@@ -356,7 +367,7 @@ func (a *App) saveArrServer(w http.ResponseWriter, r *http.Request, id int64) {
 		if input.Revision == 0 {
 			action = "arr.server.create"
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, action, map[string]any{"server_id": id, "kind": input.Kind, "name": input.Name, "url": address, "key_changed": input.APIKey != "" && stored != nil})
+		return auditDetails(r.Context(), tx, actor.UUID, action, map[string]any{"server_id": id, "kind": input.Kind, "name": input.Name, "url": address, "is_4k": input.Is4K, "key_changed": input.APIKey != "" && stored != nil})
 	})
 	if errors.Is(err, errArrNameTaken) {
 		fail(w, 409, "NAME_TAKEN", "Another "+arrAppName[input.Kind]+" server already has this name")
@@ -375,11 +386,17 @@ func (a *App) saveArrServer(w http.ResponseWriter, r *http.Request, id int64) {
 
 var errArrNameTaken = errors.New("name taken")
 
-// ensureArrDefault keeps exactly one default per kind while servers of that
-// kind exist: the oldest takes over when none is marked.
+// ensureArrDefault keeps exactly one standard and one 4K default per kind
+// while servers of that kind and quality exist: the oldest takes over when
+// none is marked.
 func ensureArrDefault(ctx context.Context, tx *sql.Tx, kind, now string) error {
-	_, err := tx.ExecContext(ctx, `UPDATE arr_servers SET is_default=1,revision=revision+1,updated_at=? WHERE id=(SELECT min(id) FROM arr_servers WHERE kind=?) AND NOT EXISTS(SELECT 1 FROM arr_servers WHERE kind=? AND is_default=1)`, now, kind, kind)
-	return err
+	for _, fourK := range []bool{false, true} {
+		if _, err := tx.ExecContext(ctx, `UPDATE arr_servers SET is_default=1,revision=revision+1,updated_at=? WHERE id=(SELECT min(id) FROM arr_servers WHERE kind=? AND is_4k=?)
+		 AND NOT EXISTS(SELECT 1 FROM arr_servers WHERE kind=? AND is_4k=? AND is_default=1)`, now, kind, fourK, kind, fourK); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *App) deleteArrServer(w http.ResponseWriter, r *http.Request) {

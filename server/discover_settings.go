@@ -20,19 +20,25 @@ type discoverSettings struct {
 	TV          bool
 	RadarrReady bool
 	SonarrReady bool
-	Revision    int64
+	// Radarr4KReady and Sonarr4KReady: a default 4K server takes 4K requests.
+	Radarr4KReady bool
+	Sonarr4KReady bool
+	Revision      int64
 }
 
 // errArrNotSetUp means no enabled default Radarr or Sonarr takes this kind of
 // request.
 var errArrNotSetUp = errors.New("radarr or sonarr not set up")
 
-const arrReadySQL = "EXISTS(SELECT 1 FROM arr_servers WHERE kind=? AND enabled=1 AND is_default=1)"
+// arrReadySQL is true while the kind has an enabled default server of the
+// quality (is_4k 0 or 1).
+const arrReadySQL = "EXISTS(SELECT 1 FROM arr_servers WHERE kind=? AND enabled=1 AND is_default=1 AND is_4k=?)"
 
 func readDiscoverSettings(ctx context.Context, q queryRower) (discoverSettings, error) {
 	var d discoverSettings
-	err := q.QueryRowContext(ctx, "SELECT enabled,request_movies,request_tv,revision,"+arrReadySQL+","+arrReadySQL+" FROM discover_settings WHERE singleton=1", "radarr", "sonarr").
-		Scan(&d.Enabled, &d.Movies, &d.TV, &d.Revision, &d.RadarrReady, &d.SonarrReady)
+	err := q.QueryRowContext(ctx, "SELECT enabled,request_movies,request_tv,revision,"+arrReadySQL+","+arrReadySQL+","+arrReadySQL+","+arrReadySQL+" FROM discover_settings WHERE singleton=1",
+		"radarr", false, "sonarr", false, "radarr", true, "sonarr", true).
+		Scan(&d.Enabled, &d.Movies, &d.TV, &d.Revision, &d.RadarrReady, &d.SonarrReady, &d.Radarr4KReady, &d.Sonarr4KReady)
 	return d, err
 }
 
@@ -42,19 +48,26 @@ func (d discoverSettings) allows(kind string) bool {
 	return d.Enabled && (kind == "movie" && d.Movies && d.RadarrReady || kind == "tv" && d.TV && d.SonarrReady)
 }
 
-func (d discoverSettings) flags() map[string]bool {
-	return map[string]bool{"discover": d.Enabled, "request_movies": d.allows("movie"), "request_tv": d.allows("tv")}
+// allows4K reports whether a title of this kind can be requested in 4K now:
+// its requests are on and a default 4K server takes them.
+func (d discoverSettings) allows4K(kind string) bool {
+	return d.allows(kind) && (kind == "movie" && d.Radarr4KReady || kind == "tv" && d.Sonarr4KReady)
 }
 
-// requireArrReady checks that a Radarr (movies) or Sonarr (shows) can take a
-// request of this kind.
-func requireArrReady(ctx context.Context, q queryRower, kind string) error {
+func (d discoverSettings) flags() map[string]bool {
+	return map[string]bool{"discover": d.Enabled, "request_movies": d.allows("movie"), "request_tv": d.allows("tv"),
+		"request_movies_4k": d.allows4K("movie"), "request_tv_4k": d.allows4K("tv")}
+}
+
+// requireArrReady checks that a Radarr (movies) or Sonarr (shows) of the
+// request's quality can take a request of this kind.
+func requireArrReady(ctx context.Context, q queryRower, kind string, fourK bool) error {
 	arr := "radarr"
 	if kind == "tv" {
 		arr = "sonarr"
 	}
 	var ready bool
-	if err := q.QueryRowContext(ctx, "SELECT "+arrReadySQL, arr).Scan(&ready); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT "+arrReadySQL, arr, fourK).Scan(&ready); err != nil {
 		return err
 	}
 	if !ready {
@@ -68,12 +81,13 @@ func requireArrReady(ctx context.Context, q queryRower, kind string) error {
 // hasn't chosen one.
 func requireHandoffServer(ctx context.Context, q queryRower, request int64, kind string) error {
 	var server sql.NullInt64
-	err := q.QueryRowContext(ctx, "SELECT server_id FROM request_handoffs WHERE request_id=?", request).Scan(&server)
+	var fourK bool
+	err := q.QueryRowContext(ctx, "SELECT h.server_id,r.is_4k FROM media_requests r LEFT JOIN request_handoffs h ON h.request_id=r.id WHERE r.id=?", request).Scan(&server, &fourK)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
 	if !server.Valid {
-		return requireArrReady(ctx, q, kind)
+		return requireArrReady(ctx, q, kind, fourK)
 	}
 	var enabled bool
 	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=? AND enabled=1)", server.Int64).Scan(&enabled); err != nil {

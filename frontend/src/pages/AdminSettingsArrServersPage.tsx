@@ -6,7 +6,7 @@ import { useArrServers } from '../hooks/useArrServers'
 import { useKeepSearching } from '../hooks/useKeepSearching'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useAlerts } from '../contexts'
-import { ARR_APPS, MINIMUM_AVAILABILITY, SERIES_TYPES, deleteArrServer, isArrKind, type ArrKind, type ArrServer } from '../lib/arrServers'
+import { ARR_APPS, MINIMUM_AVAILABILITY, SERIES_TYPES, arrOpenURL, deleteArrServer, isArrKind, type ArrKind, type ArrServer } from '../lib/arrServers'
 import { KEEP_SEARCHING_STATES, RUN_OUTCOMES, describeKeepSearching, searchNow, type KeepSearching } from '../lib/keepSearching'
 import { appPaths } from '../router/appLinks'
 import { ARR_LOOK } from '../components/discover/RequestServers'
@@ -127,18 +127,19 @@ export const AdminSettingsArrServersPage = () => {
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                       <h3 className="truncate font-semibold">{server.name}</h3>
-                      <p className="truncate text-sm text-muted-foreground">{server.is_default ? 'Default server' : 'Not the default'}</p>
+                      <p className="truncate text-sm text-muted-foreground">{server.is_4k ? (server.is_default ? 'Default 4K server' : '4K server') : (server.is_default ? 'Default server' : 'Not the default')}</p>
                     </div>
                     <span className={server.enabled ? 'shrink-0 text-sm' : 'shrink-0 text-sm text-muted-foreground'}>{server.enabled ? 'On' : 'Off'}</span>
                   </div>
                   <div className="space-y-2 text-sm">
-                    <Row label="Address"><a className="text-primary underline-offset-4 hover:underline wrap-break-word" href={server.url} target="_blank" rel="noopener noreferrer">{server.url}</a></Row>
+                    <Row label="Address"><a className="text-primary underline-offset-4 hover:underline wrap-break-word" href={arrOpenURL(server)} target="_blank" rel="noopener noreferrer">{arrOpenURL(server)}</a></Row>
                     <Row label="Version">{server.version}</Row>
                     <Row label="Root folder">{server.root_folder}</Row>
                     {kind === 'radarr'
                       ? <Row label="Minimum availability">{label(MINIMUM_AVAILABILITY, server.minimum_availability)}</Row>
                       : <Row label="Series type">{label(SERIES_TYPES, server.series_type)}{server.season_folders ? ' · season folders' : ''}</Row>}
                     <Row label="Search when added">{server.search_on_add ? 'Yes' : 'No'}</Row>
+                    <Row label="Tag requests">{server.tag_requests ? 'Yes' : 'No'}</Row>
                   </div>
                   <KeepSearchingSummary kind={kind} search={searchOf(server)} failed={searchError !== undefined} formatRelative={formatRelative} formatTimestamp={formatTimestamp} />
                   <div className="flex flex-wrap gap-2">
@@ -158,7 +159,7 @@ export const AdminSettingsArrServersPage = () => {
       </Card>
 
       <ArrServerDialog kind={kind} open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null) }}
-        server={editing && editing !== 'new' ? editing : undefined} first={own.length === 0} onSaved={() => void refresh()} />
+        server={editing && editing !== 'new' ? editing : undefined} others={own.filter((s) => editing === 'new' || s.id !== editing?.id)} onSaved={() => void refresh()} />
 
       {tuning ? (
         <KeepSearchingDialog kind={kind} server={tuning} search={searchOf(tuning)} open onOpenChange={(open) => { if (!open) setTuning(null) }} onSaved={() => void refreshSearches()} />

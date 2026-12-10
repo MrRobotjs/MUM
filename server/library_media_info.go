@@ -24,6 +24,16 @@ const mediaInfoLastPlayed = `max(coalesce((SELECT max(julianday(h.first_seen_at)
 
 func mediaInfoField(name string) string { return "json_extract(i.media_info,'$." + name + "')" }
 
+// videoHeightSQL reads an item's video resolution as its height in lines:
+// SD is 480, 4K is 2160, and "1080p" is 1080. It is NULL when unknown.
+func videoHeightSQL(item string) string {
+	resolution := "json_extract(" + item + ".media_info,'$.video_resolution')"
+	return "CASE upper(" + resolution + ") WHEN 'SD' THEN 480 WHEN '4K' THEN 2160 ELSE CAST(rtrim(" + resolution + ",'p') AS INTEGER) END"
+}
+
+// is4KSQL is true for an item whose video is 4K (2160 lines or more).
+func is4KSQL(item string) string { return "coalesce(" + videoHeightSQL(item) + ",0)>=2160" }
+
 // mediaInfoSorts are the sortable columns; text sorts ignore case, the
 // resolution sorts by its height and the frame rate by its number.
 var mediaInfoSorts = map[string]string{
@@ -32,7 +42,7 @@ var mediaInfoSorts = map[string]string{
 	"container":        mediaInfoField("container") + " COLLATE NOCASE",
 	"bitrate":          mediaInfoField("bitrate_kbps"),
 	"video_codec":      mediaInfoField("video_codec") + " COLLATE NOCASE",
-	"video_resolution": "CASE " + mediaInfoField("video_resolution") + " WHEN 'SD' THEN 480 WHEN '4K' THEN 2160 ELSE CAST(rtrim(" + mediaInfoField("video_resolution") + ",'p') AS INTEGER) END",
+	"video_resolution": videoHeightSQL("i"),
 	"video_frame_rate": "CAST(rtrim(" + mediaInfoField("video_frame_rate") + ",'p') AS INTEGER)",
 	"audio_codec":      mediaInfoField("audio_codec") + " COLLATE NOCASE",
 	"audio_channels":   mediaInfoField("audio_channels"),

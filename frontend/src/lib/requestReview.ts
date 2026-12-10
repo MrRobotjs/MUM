@@ -1,4 +1,5 @@
 import { requestJson } from '../util/apiClient'
+import type { ArrInspection, ArrServer } from './arrServers'
 import { parseMediaRequest, type MediaRequest } from './requests'
 
 /** An account on the admin Requests page. */
@@ -94,8 +95,29 @@ export function declineReason(text: string): string | null {
 
 export const DECLINE_REASON_LIMIT = 500
 
-export async function approveRequest(request: Pick<ReviewRequest, 'id' | 'revision'>) {
-  await requestJson(`/api/admin-requests/${request.id}/approve`, { method: 'POST', retryAuthentication: false, body: JSON.stringify({ revision: request.revision }) })
+/** What an administrator can change when approving: the server and how it adds the title. */
+export type ApprovalOptions = { server_id: number; quality_profile_id: number | null; root_folder: string; tags: number[] }
+
+/** The servers a request can go to: enabled, of its kind and of its quality, the default first. */
+export const approvalServers = (servers: ArrServer[], request: Pick<MediaRequest, 'media_type' | 'is_4k'>) =>
+  servers.filter((s) => s.enabled && s.kind === (request.media_type === 'movie' ? 'radarr' : 'sonarr') && s.is_4k === request.is_4k)
+    .sort((a, b) => Number(b.is_default) - Number(a.is_default))
+
+/** A server's own settings as the starting choices; what it no longer offers falls back to its first profile or folder. */
+export function approvalStart(server: ArrServer, inspection: ArrInspection): ApprovalOptions {
+  return {
+    server_id: server.id,
+    quality_profile_id: inspection.quality_profiles.some((p) => p.id === server.quality_profile_id) ? server.quality_profile_id : inspection.quality_profiles[0]?.id ?? null,
+    root_folder: inspection.root_folders.some((f) => f.path === server.root_folder) ? server.root_folder : inspection.root_folders[0]?.path ?? '',
+    tags: server.tags.filter((tag) => inspection.tags.some((t) => t.id === tag)),
+  }
+}
+
+/** Approves with the default server's settings, or with the options chosen. */
+export async function approveRequest(request: Pick<ReviewRequest, 'id' | 'revision'>, options?: ApprovalOptions) {
+  if (options && (options.quality_profile_id === null || options.root_folder === '')) throw Error('Choose a quality profile and a root folder.')
+  await requestJson(`/api/admin-requests/${request.id}/approve`, { method: 'POST', retryAuthentication: false,
+    body: JSON.stringify(options ? { revision: request.revision, options } : { revision: request.revision }) })
 }
 
 export async function retryRequest(request: Pick<ReviewRequest, 'id' | 'revision'>) {

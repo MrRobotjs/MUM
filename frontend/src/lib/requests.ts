@@ -21,6 +21,8 @@ export type MediaRequest = {
   year: number | null
   poster_url: string | null
   seasons: number[]
+  /** A 4K request goes to the default 4K server and is separate from the standard one. */
+  is_4k: boolean
   status: RequestStatus
   decline_reason: string | null
   mine: boolean
@@ -43,11 +45,11 @@ export function parseMediaRequest(value: unknown): MediaRequest {
   if (!v || !id(v.id) || (v.media_type !== 'movie' && v.media_type !== 'tv') || !id(v.tmdb_id, 2147483648) || !text(v.title, 300) || v.title === '' ||
     (v.year !== null && !(Number.isSafeInteger(v.year) && v.year >= 1870 && v.year <= 2200)) ||
     (v.poster_url !== null && !(text(v.poster_url, 1024) && v.poster_url.startsWith('/api/discover/images?'))) ||
-    !seasonList(v.seasons) || !STATUSES.includes(v.status) || (v.decline_reason !== null && !text(v.decline_reason, 500)) ||
+    !seasonList(v.seasons) || typeof v.is_4k !== 'boolean' || !STATUSES.includes(v.status) || (v.decline_reason !== null && !text(v.decline_reason, 500)) ||
     typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' || !Number.isSafeInteger(v.followers) || v.followers < 0 || !id(v.revision) ||
     !text(v.created_at, 64) || !text(v.updated_at, 64))
     throw Error('Invalid request')
-  return { id: v.id, media_type: v.media_type, tmdb_id: v.tmdb_id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], status: v.status,
+  return { id: v.id, media_type: v.media_type, tmdb_id: v.tmdb_id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], is_4k: v.is_4k, status: v.status,
     decline_reason: v.decline_reason, mine: v.mine, following: v.following, followers: v.followers, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
 }
 
@@ -65,10 +67,10 @@ export async function fetchRequestPage(path: string): Promise<RequestPage> {
   return parseRequestPage(data)
 }
 
-/** A show's TVDB ID lets Sonarr describe it when TMDB can't. */
-export type RequestInput = { media_type: 'movie'; tmdb_id: number }
+/** A show's TVDB ID lets Sonarr describe it when TMDB can't; is_4k asks for the 4K server. */
+export type RequestInput = ({ media_type: 'movie'; tmdb_id: number }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; seasons: number[] }
-  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }
+  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true }
 
 /** Requests a title. Created is false when the request joined one someone else made. */
 export async function createRequest(input: RequestInput): Promise<{ requests: MediaRequest[]; created: boolean }> {
@@ -107,11 +109,11 @@ export function describeRequestedSeasons(seasons: number[]) {
 
 export type SeasonChoice = { season_number: number; name: string; episode_count: number; state: 'available' | 'requested' | 'open' }
 
-/** Every season with whether it's on a media server, already requested or still open to request. */
-export function seasonChoices(details: Pick<DiscoverDetails, 'seasons' | 'request'>): SeasonChoice[] {
-  const requested = new Set(details.request?.seasons ?? [])
+/** Every season with whether it's on a media server, already requested or still open to request, in standard quality or in 4K. */
+export function seasonChoices(details: Pick<DiscoverDetails, 'seasons' | 'request' | 'request_4k'>, fourK = false): SeasonChoice[] {
+  const requested = new Set((fourK ? details.request_4k : details.request)?.seasons ?? [])
   return details.seasons.map((s) => ({ season_number: s.season_number, name: s.name, episode_count: s.episode_count,
-    state: s.available ? 'available' : requested.has(s.season_number) ? 'requested' : 'open' }))
+    state: (fourK ? s.available_4k : s.available) ? 'available' : requested.has(s.season_number) ? 'requested' : 'open' }))
 }
 
 /** The poster badge for a title someone has requested; null when nobody has. */
@@ -121,5 +123,6 @@ export function requestBadge(title: Pick<DiscoverTitle, 'request'>) {
   return state.status === 'pending' ? 'Requested' : REQUEST_STATUS_LABELS[state.status]
 }
 
-/** Whether this account may request this kind of title. */
-export const requestPermission = (kind: DiscoverMediaType) => (kind === 'movie' ? 'request_movies' : 'request_series')
+/** The permission this account needs to request this kind of title; 4K needs its own as well. */
+export const requestPermission = (kind: DiscoverMediaType, fourK = false) =>
+  fourK ? (kind === 'movie' ? 'request_4k_movies' : 'request_4k_series') : (kind === 'movie' ? 'request_movies' : 'request_series')

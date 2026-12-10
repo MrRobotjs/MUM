@@ -9,7 +9,7 @@ import (
 )
 
 // everyonePermissionIDs are the permissions @everyone can hold.
-var everyonePermissionIDs = []string{"request_movies", "request_series"}
+var everyonePermissionIDs = []string{"request_4k_movies", "request_4k_series", "request_movies", "request_series"}
 
 type everyonePermissionsView struct {
 	Permissions []string `json:"permission_ids"`

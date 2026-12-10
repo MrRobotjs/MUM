@@ -71,7 +71,7 @@ test('Discover follows its switches across the app', async () => {
   assert.match(nav, /title: 'Discover',\s+url: '\/admin\/settings\/discover'/);
   assert.match(settings, /href="\/admin\/settings\/discover"/);
   assert.match(sidebar, /useDiscoverFeature\(\)/);
-  assert.match(sidebar, /requests \|\| pendingRequests/);
+  assert.match(sidebar, /requests \|\| waitingRequests/);
   assert.match(titleRequest, /allows\(title!\.media_type, fourK\)/);
   assert.match(discover, /\{feature\.discover \? \(\s*<TabsList>/);
   assert.match(account, /requests \? <RequestNotificationsCard/);

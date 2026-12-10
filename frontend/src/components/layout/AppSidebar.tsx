@@ -38,7 +38,7 @@ import { syncAllUsers, userSyncNotices } from "@/lib/userSync"
 import { useSyncStatus } from "@/hooks/useSyncStatus"
 import { USER_TOTAL_KEY_PREFIX, useUserTotal } from "@/hooks/useUserTotal"
 import { SidebarCount } from "@/components/layout/SidebarCount"
-import { usePendingRequestCount } from "@/hooks/useRequestReview"
+import { useWaitingRequestCount } from "@/hooks/useRequestReview"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -57,7 +57,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
-  const pendingRequests = usePendingRequestCount(isAdministrator && discover)
+  const waitingRequests = useWaitingRequestCount(isAdministrator && discover)
   // A finished user sync refreshes every sidebar user count.
   const { mutate } = useSWRConfig()
   const refreshUserTotals = React.useCallback(() => {
@@ -223,12 +223,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 isActive: isNavItemActive('/admin/invites'),
               },
               // Requests shows while a type can be requested or requests still wait.
-              ...(discover && (requests || pendingRequests) ? [{
+              ...(discover && (requests || waitingRequests) ? [{
                 title: 'Requests',
                 url: appPaths.requests,
                 icon: faInbox,
                 isActive: isNavItemActive(appPaths.requests),
-                count: pendingRequests ? <SidebarCount value={pendingRequests} singular="pending request" plural="pending requests" /> : null,
+                count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request or open issue" plural="pending requests and open issues" /> : null,
               }] : []),
               {
                 title: 'Streaming',

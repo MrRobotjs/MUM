@@ -6,6 +6,8 @@ import { useAlerts } from '../../contexts/AlertContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
 import { useRefreshRequests } from '../../hooks/useRequests'
+import { useRequestAllowance } from '../../hooks/useRequestAllowance'
+import { allowanceFor } from '../../lib/requestLimits'
 import type { DiscoverAvailability, DiscoverDetails, DiscoverTitle } from '../../lib/discover'
 import { REQUEST_STATUS_LABELS, createRequest, describeRequestedSeasons, requestPermission, seasonChoices, type RequestInput } from '../../lib/requests'
 import { useServerRoutes } from '../../lib/serverRoutes'
@@ -104,7 +106,7 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={request.sending}>Cancel</Button>
           <Button onClick={() => void submit()} disabled={!request.input || request.sending}>
             {request.sending ? <Spinner className="size-4" /> : null}
-            {count === 0 ? 'Select seasons' : `Request ${count} ${count === 1 ? 'season' : 'seasons'}`}
+            {count === 0 ? 'Select seasons' : request.limit && count > request.limit.left ? `Only ${request.limit.left} left` : `Request ${count} ${count === 1 ? 'season' : 'seasons'}`}
           </Button>
         </>
       }>
@@ -113,6 +115,7 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
           <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
           <AlertDescription>An administrator reviews requests before they’re sent.</AlertDescription>
         </Alert>
+        {request.limit ? <p className={cn('text-sm', count > request.limit.left ? 'text-destructive' : 'text-muted-foreground')}>{request.limit.text}</p> : null}
         <div className="overflow-hidden rounded-lg border">
           <Table>
             <TableHeader>
@@ -166,9 +169,12 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
   const openSeasons = details?.media_type === 'tv' ? seasonChoices(details, fourK).filter((c) => c.state === 'open').map((c) => c.season_number) : []
   const movieOpen = fourK ? !title?.available_4k && !title?.request_4k : title?.availability.length === 0 && !title?.request
   const canRequest = Boolean(title) && allowed && (title!.media_type === 'movie' ? Boolean(movieOpen) : openSeasons.length > 0)
+  // Request limits: what's left of this type, null when no limit applies.
+  const limit = allowanceFor(useRequestAllowance(canRequest), title?.media_type === 'movie' ? 'movie' : 'season')
+  const overLimit = limit !== null && (title?.media_type === 'movie' ? limit.left === 0 : selected.length > limit.left)
   const tvdb = title?.tvdb_id ? { tvdb_id: title.tvdb_id } : {}
   const quality = fourK ? { is_4k: true as const } : {}
-  const input: RequestInput | null = !canRequest || !title ? null : title.media_type === 'movie' ? { media_type: 'movie', tmdb_id: title.tmdb_id, ...quality }
+  const input: RequestInput | null = !canRequest || !title || overLimit ? null : title.media_type === 'movie' ? { media_type: 'movie', tmdb_id: title.tmdb_id, ...quality }
     : selected.length === 0 ? null : selected.length === openSeasons.length ? { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, all_seasons: true, ...quality }
     : { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, seasons: selected, ...quality }
 
@@ -191,5 +197,5 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
     }
   }
 
-  return { allowed, canRequest, input, send, sending, selected, setSelected, fourK }
+  return { allowed, canRequest, input, send, sending, selected, setSelected, fourK, limit }
 }

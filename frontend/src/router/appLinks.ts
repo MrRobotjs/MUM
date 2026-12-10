@@ -23,6 +23,7 @@ export const appPaths = {
   arrServers: '/admin/settings/discover/$kind',
   discover: '/discover',
   discoverTitle: '/discover/$mediaType/$tmdbId',
+  issue: '/discover/issues/$issueId',
   discoverCollection: '/discover/collection/$collectionId',
   discoverKeyword: '/discover/keyword/$keywordId',
   discoverMovies: '/discover/movies',
@@ -59,6 +60,7 @@ export const appLinks = {
   discoverKeyword: (id: number, type: 'movie' | 'tv') => ({to: appPaths.discoverKeyword, params: {keywordId: String(id)}, search: {type}}),
   discoverList: (list: string) => ({to: appPaths.discoverList, params: {listId: list}}),
   discoverPerson: (id: number) => ({to: appPaths.discoverPerson, params: {personId: String(id)}}),
+  issue: (id: number) => ({to: appPaths.issue, params: {issueId: String(id)}}),
   discoverTitle: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.discoverTitle, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id)}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
 };
 

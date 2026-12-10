@@ -92,6 +92,7 @@ type App struct {
 	tmdb           *tmdbClient
 	discoverLimits *accountLimiter
 	requestLimits  *accountLimiter
+	issueLimits    *accountLimiter
 }
 
 func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
@@ -129,6 +130,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.tmdb = newTMDBClient(tmdbBuildKey)
 	a.discoverLimits = &accountLimiter{limit: discoverAccountLimit, window: time.Minute}
 	a.requestLimits = &accountLimiter{limit: requestAccountLimit, window: time.Hour}
+	a.issueLimits = &accountLimiter{limit: issueAccountMax, window: time.Hour}
 	if err := a.loadTMDBKey(context.Background()); err != nil {
 		return nil, err
 	}
@@ -325,6 +327,11 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PUT /api/users/{user}/request-limits", a.saveUserLimits)
 	handle("POST /api/requests", a.createRequest)
 	handle("DELETE /api/requests/{request}", a.cancelRequest)
+	handle("GET /api/issues", a.listIssues)
+	handle("POST /api/issues", a.createIssue)
+	handle("GET /api/issues/{issue}", a.issueThread)
+	handle("POST /api/issues/{issue}/posts", a.replyToIssue)
+	handle("PUT /api/issues/{issue}/status", a.setIssueStatus)
 	handle("GET /api/settings/scheduled-tasks", a.scheduledTasks)
 	handle("GET /api/servers/{server}/refresh-settings", a.serverRefreshSettings)
 	handle("GET /api/servers/{server}/refresh-runs", a.serverRefreshRuns)

@@ -189,12 +189,12 @@ func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.principal(w, r, true); !ok || !a.discoverAvailable(w, r) {
 		return
 	}
-	var pending int
-	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT count(*) FROM media_requests WHERE status='pending'").Scan(&pending); err != nil {
+	var pending, issues int
+	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT (SELECT count(*) FROM media_requests WHERE status='pending'),(SELECT count(*) FROM media_issues WHERE status='open')").Scan(&pending, &issues); err != nil {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"pending": pending})
+	respond(w, 200, map[string]any{"pending": pending, "open_issues": issues})
 }
 
 // decideRequest serves POST /api/admin-requests/{request}/approve and

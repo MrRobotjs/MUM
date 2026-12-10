@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { IssueList } from '../components/discover/IssueList'
 
 const FILTER_LABELS: Record<ReviewFilter, string> = { all: 'All statuses', ...REQUEST_STATUS_LABELS }
 
@@ -111,10 +112,12 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
  * says why and can be retried or declined. A
  * sent request shows how Keep searching has looked for it, and is flagged
  * when it still hasn't arrived after 14 days. Stuck downloads lists what
- * Radarr and Sonarr are stuck on and what was removed lately.
+ * Radarr and Sonarr are stuck on and what was removed lately. Issues lists
+ * the problems people reported, open ones first.
  */
 export const AdminRequestsPage = () => {
-  const [tab, setTab] = useState<'pending' | 'all' | 'stuck'>('pending')
+  const [tab, setTab] = useState<'pending' | 'all' | 'stuck' | 'issues'>('pending')
+  const [issues, setIssues] = useState<'open' | 'closed'>('open')
   const [filter, setFilter] = useState<ReviewFilter>('all')
   return (
     <div className="space-y-6">
@@ -124,6 +127,7 @@ export const AdminRequestsPage = () => {
           <TabsTrigger value="pending">Pending</TabsTrigger>
           <TabsTrigger value="all">All requests</TabsTrigger>
           <TabsTrigger value="stuck">Stuck downloads</TabsTrigger>
+          <TabsTrigger value="issues">Issues</TabsTrigger>
         </TabsList>
         <TabsContent value="pending" className="space-y-4">
           {tab === 'pending' ? <ReviewList status="pending" empty="Nothing is waiting for approval." /> : null}
@@ -137,6 +141,13 @@ export const AdminRequestsPage = () => {
         </TabsContent>
         <TabsContent value="stuck" className="space-y-4">
           {tab === 'stuck' ? <StuckDownloadsList /> : null}
+        </TabsContent>
+        <TabsContent value="issues" className="space-y-4">
+          <Select value={issues} onValueChange={(next) => setIssues(next as typeof issues)}>
+            <SelectTrigger className="w-auto" aria-label="Issue status"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="open">Open</SelectItem><SelectItem value="closed">Fixed and won’t fix</SelectItem></SelectContent>
+          </Select>
+          {tab === 'issues' ? <IssueList key={issues} filter={{ scope: 'all', status: issues }} showReporter empty={issues === 'open' ? 'No open issues.' : 'No closed issues yet.'} /> : null}
         </TabsContent>
       </Tabs>
     </div>

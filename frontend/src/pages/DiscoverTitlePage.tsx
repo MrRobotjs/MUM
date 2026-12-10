@@ -1,17 +1,21 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestSeasonsDialog, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestForSomeoneDialog } from '../components/discover/RequestForSomeoneDialog'
+import { ReportIssueDialog } from '../components/discover/ReportIssueDialog'
+import { IssueList } from '../components/discover/IssueList'
 import { useAuth } from '../contexts/AuthContext'
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
 import { behalfSeasons } from '../lib/requests'
 import { SeasonList } from '../components/discover/SeasonList'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
+import { useIssueList } from '../hooks/useIssues'
+import type { IssueFilter } from '../lib/issues'
 import { describeMoney, describeRuntime, featuredCast, featuredCrew, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
 import { formatCalendarDate } from '../util/calendarDates'
 import { appLinks, appPaths } from '../router/appLinks'
@@ -27,6 +31,19 @@ const BackToDiscover = () => (
     <Link to={appPaths.discover}><FontAwesomeIcon icon={faArrowLeft} />Discover</Link>
   </Button>
 )
+
+/** Issues reported for this title: all open ones for administrators, your own for everyone else. Hidden when there are none. */
+const TitleIssues = ({ details, all }: { details: DiscoverDetails; all: boolean }) => {
+  const filter: IssueFilter = { media_type: details.media_type, tmdb_id: details.tmdb_id, ...(all ? { scope: 'all', status: 'open' } : {}) }
+  const { issues } = useIssueList(filter)
+  if (!issues?.length) return null
+  return (
+    <Card>
+      <CardHeader><CardTitle>{all ? 'Open issues' : 'Your issues'}</CardTitle></CardHeader>
+      <CardContent><IssueList filter={filter} showReporter={all} empty="" /></CardContent>
+    </Card>
+  )
+}
 
 /** The movie series this title belongs to, opening its page. */
 const CollectionCard = ({ collection }: { collection: DiscoverCollectionRef }) => (
@@ -135,7 +152,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
   const request4K = useTitleRequest(details, details, true)
-  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | null>(null)
+  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | 'issue' | null>(null)
   const { isAdministrator } = useAuth()
   const { allows } = useDiscoverFeature()
 
@@ -162,14 +179,20 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   // A show's seasons are picked in the request dialog; a movie is requested straight away.
   const heroRequest = (fourK: boolean) => (isShow ? setPicking(fourK ? '4k' : 'standard') : void (fourK ? request4K : request).send())
   const sending = request.sending || request4K.sending
+  // Both buttons share one allowance; with none left there's nothing to open.
+  const limit = request.canRequest ? request.limit : request4K.canRequest ? request4K.limit : null
+  const noneLeft = limit?.left === 0
   // Administrators can ask for someone else while any of it is missing.
   const forSomeone = isAdministrator && allows(details.media_type) && (isShow ? behalfSeasons(details).length > 0 : details.availability.length === 0)
+  // Problems can be reported for what's on a media server, by anyone who may request it.
+  const canReport = request.allowed && details.availability.length > 0
 
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
       {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
       {isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
+      {canReport ? <ReportIssueDialog details={details} open={picking === 'issue'} onOpenChange={(open) => setPicking(open ? 'issue' : null)} /> : null}
       {forSomeone ? <RequestForSomeoneDialog details={details} open={picking === 'someone'} onOpenChange={(open) => setPicking(open ? 'someone' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
@@ -185,6 +208,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               {details.title}{details.year ? <span className="ml-2 text-2xl font-normal text-muted-foreground">({details.year})</span> : null}
             </h1>
             <p className="text-sm text-muted-foreground">{[runtime, details.genres.join(', ')].filter(Boolean).join(' · ')}</p>
+            {limit ? <p className={noneLeft ? 'text-sm text-status-warning' : 'text-sm text-muted-foreground'}>{limit.text}</p> : null}
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             {details.trailer_url ? (
@@ -193,18 +217,23 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               </Button>
             ) : null}
             {request.canRequest ? (
-              <Button onClick={() => heroRequest(false)} disabled={sending}>
+              <Button onClick={() => heroRequest(false)} disabled={sending || noneLeft}>
                 {request.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
               </Button>
             ) : null}
             {request4K.canRequest ? (
-              <Button variant={request.canRequest ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={sending}>
+              <Button variant={request.canRequest ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={sending || noneLeft}>
                 {request4K.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request in 4K
               </Button>
             ) : null}
             {forSomeone ? (
               <Button variant={request.canRequest || request4K.canRequest ? 'outline' : 'default'} onClick={() => setPicking('someone')} disabled={sending}>
                 <FontAwesomeIcon icon={faUserPlus} />Request for someone
+              </Button>
+            ) : null}
+            {canReport ? (
+              <Button variant="outline" onClick={() => setPicking('issue')} disabled={sending}>
+                <FontAwesomeIcon icon={faTriangleExclamation} />Report a problem
               </Button>
             ) : null}
           </div>
@@ -250,6 +279,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           ) : null}
           {details.request ? <RequestState title={details} /> : null}
           {details.request_4k ? <RequestState title={details} fourK /> : null}
+          {canReport ? <TitleIssues details={details} all={isAdministrator} /> : null}
           {isShow ? (
             <Card>
               <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>

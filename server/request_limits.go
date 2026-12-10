@@ -70,8 +70,9 @@ func effectiveLimits(ctx context.Context, q queryRower, user string) (requestLim
 	return l, err
 }
 
-// limitExempt is true for the owner and administrators.
-func limitExempt(ctx context.Context, q queryRower, user string) (bool, error) {
+// staffAccount is true for the owner and administrators: they have no request
+// limits and look after issue reports.
+func staffAccount(ctx context.Context, q queryRower, user string) (bool, error) {
 	var exempt bool
 	err := q.QueryRowContext(ctx, "SELECT u.kind='owner' OR "+administratorAccountSQL("u.uuid")+" FROM user_accounts u WHERE u.uuid=?", user).Scan(&exempt)
 	return exempt, err
@@ -145,7 +146,7 @@ func (a *App) requestAllowance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	exempt, err := limitExempt(r.Context(), tx, actor.UUID)
+	exempt, err := staffAccount(r.Context(), tx, actor.UUID)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -300,7 +301,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 	if custom {
 		effective = own
 	}
-	exempt, err := limitExempt(r.Context(), tx, user)
+	exempt, err := staffAccount(r.Context(), tx, user)
 	if err != nil {
 		domainError(w, err)
 		return

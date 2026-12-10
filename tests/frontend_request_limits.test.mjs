@@ -34,4 +34,13 @@ test('Request limit adapters', async t => {
     assert.deepEqual(a.describeAllowance({exempt: false, movies: null, seasons: {limit: 1, days: 1, used: 0}}), ['1 of 1 season request left today']);
     assert.deepEqual(a.describeAllowance({exempt: true, movies: null, seasons: null}), []);
   });
+
+  await t.test('one type of request has a line and what is left', () => {
+    const allowance = {exempt: false, movies: {limit: 5, days: 7, used: 7}, seasons: {limit: 10, days: 30, used: 4}};
+    assert.deepEqual(a.allowanceFor(allowance, 'movie'), {text: 'No movie requests left; 5 every 7 days', left: 0});
+    assert.deepEqual(a.allowanceFor(allowance, 'season'), {text: '6 of 10 season requests left in 30 days', left: 6});
+    assert.equal(a.allowanceFor({...allowance, movies: null}, 'movie'), null);
+    assert.equal(a.allowanceFor({...allowance, exempt: true}, 'season'), null);
+    assert.equal(a.allowanceFor(undefined, 'season'), null);
+  });
 });

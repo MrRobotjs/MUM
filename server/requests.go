@@ -381,23 +381,8 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		now := utcTimestamp(time.Now())
-		var year, tvdb, imdb, poster any
-		if details.Year != nil {
-			year = *details.Year
-		}
-		if details.TVDBID != nil {
-			tvdb = *details.TVDBID
-		}
-		if details.IMDBID != nil {
-			imdb = *details.IMDBID
-		}
-		if details.poster != "" {
-			poster = details.poster
-		}
-		var titleID int64
-		if err := tx.QueryRowContext(r.Context(), `INSERT INTO request_titles(media_type,tmdb_id,tvdb_id,imdb_id,title,year,poster,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
-		 ON CONFLICT(media_type,tmdb_id) DO UPDATE SET tvdb_id=excluded.tvdb_id,imdb_id=excluded.imdb_id,title=excluded.title,year=excluded.year,poster=excluded.poster,updated_at=excluded.updated_at
-		 RETURNING id`, in.MediaType, in.TMDBID, tvdb, imdb, details.Title, year, poster, now, now).Scan(&titleID); err != nil {
+		titleID, err := saveRequestTitle(r.Context(), tx, in.MediaType, details, now)
+		if err != nil {
 			return err
 		}
 		// Open requests of the same quality for this title, and the seasons
@@ -455,7 +440,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		slices.Sort(joined)
 		// Limits apply to people asking for themselves; administrators have none.
 		if len(fresh) > 0 && requester == actor.UUID {
-			exempt, err := limitExempt(r.Context(), tx, requester)
+			exempt, err := staffAccount(r.Context(), tx, requester)
 			if err != nil {
 				return err
 			}
@@ -534,6 +519,29 @@ var errNoRequestAccount = errors.New("no such active account")
 
 // requireActiveAccount checks that a request can be made for this account:
 // it exists and is active.
+// saveRequestTitle records a title with what TMDB says about it now, for
+// requests and issue reports, and returns its row.
+func saveRequestTitle(ctx context.Context, tx *sql.Tx, mediaType string, details discoverDetails, now string) (int64, error) {
+	var year, tvdb, imdb, poster any
+	if details.Year != nil {
+		year = *details.Year
+	}
+	if details.TVDBID != nil {
+		tvdb = *details.TVDBID
+	}
+	if details.IMDBID != nil {
+		imdb = *details.IMDBID
+	}
+	if details.poster != "" {
+		poster = details.poster
+	}
+	var id int64
+	err := tx.QueryRowContext(ctx, `INSERT INTO request_titles(media_type,tmdb_id,tvdb_id,imdb_id,title,year,poster,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
+	 ON CONFLICT(media_type,tmdb_id) DO UPDATE SET tvdb_id=excluded.tvdb_id,imdb_id=excluded.imdb_id,title=excluded.title,year=excluded.year,poster=excluded.poster,updated_at=excluded.updated_at
+	 RETURNING id`, mediaType, details.TMDBID, tvdb, imdb, details.Title, year, poster, now, now).Scan(&id)
+	return id, err
+}
+
 func requireActiveAccount(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, user string) error {

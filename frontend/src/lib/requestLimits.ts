@@ -91,15 +91,17 @@ export function describeLimits(l: RequestLimits) {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/** What the signed-in person may still request of one type, or null when no limit applies. */
+export function allowanceFor(a: RequestAllowance | undefined, kind: 'movie' | 'season'): { text: string; left: number } | null {
+  const x = a && !a.exempt ? (kind === 'movie' ? a.movies : a.seasons) : null
+  if (!x) return null
+  const left = Math.max(x.limit - x.used, 0)
+  return { left, text: left === 0 ? `No ${kind} requests left; ${x.limit} ${every(x.days)}` : `${left} of ${x.limit} ${kind} request${x.limit === 1 ? '' : 's'} left ${period(x.days)}` }
+}
+
 /** Lines saying what the signed-in person may still request. */
 export function describeAllowance(a: RequestAllowance): string[] {
-  if (a.exempt) return []
-  const line = (x: Allowance | null, word: string) => {
-    if (!x) return []
-    const left = Math.max(x.limit - x.used, 0)
-    return [left === 0 ? `No ${word} requests left; ${x.limit} ${every(x.days)}` : `${left} of ${x.limit} ${word} request${x.limit === 1 ? '' : 's'} left ${period(x.days)}`]
-  }
-  return [...line(a.movies, 'movie'), ...line(a.seasons, 'season')]
+  return (['movie', 'season'] as const).flatMap((kind) => allowanceFor(a, kind)?.text ?? [])
 }
 
 export const DEFAULT_LIMITS_PATH = '/api/settings/request-limits'

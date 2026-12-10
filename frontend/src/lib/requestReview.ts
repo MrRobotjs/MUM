@@ -80,11 +80,13 @@ export async function fetchReviewPage(path: string): Promise<ReviewPage> {
 
 export const REVIEW_SUMMARY_PATH = '/api/admin-requests/summary'
 
-export async function fetchPendingCount(path: string): Promise<number> {
-  const { data } = await requestJson<{ data?: { pending?: unknown } }>(path)
-  const pending = data?.pending
-  if (!Number.isSafeInteger(pending) || (pending as number) < 0) throw Error('Invalid summary')
-  return pending as number
+const tally = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+
+/** What waits for an administrator on Requests: pending requests and open issues. */
+export async function fetchWaitingCount(path: string): Promise<number> {
+  const { data } = await requestJson<{ data?: { pending?: unknown; open_issues?: unknown } }>(path)
+  if (!tally(data?.pending) || !tally(data?.open_issues)) throw Error('Invalid summary')
+  return data.pending + data.open_issues
 }
 
 /** The decline reason as the server takes it: trimmed, at most 500 characters, null when empty. */

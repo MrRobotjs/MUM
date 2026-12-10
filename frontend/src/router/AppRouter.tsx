@@ -25,6 +25,7 @@ import DiscoverMoviesPage from '../pages/DiscoverMoviesPage';
 import DiscoverTvShowsPage from '../pages/DiscoverTvShowsPage';
 import { browseSearch } from '../lib/discover';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
+import IssuePage from '../pages/IssuePage';
 import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
@@ -142,6 +143,7 @@ const discoverPerson = createRoute({ getParentRoute: () => discoverRoute, path: 
 const discoverMovies = createRoute({ getParentRoute: () => discoverRoute, path: 'movies', component: DiscoverMoviesPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'movie') })
 const discoverTvShows = createRoute({ getParentRoute: () => discoverRoute, path: 'tv', component: DiscoverTvShowsPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'tv') })
 const discoverList = createRoute({ getParentRoute: () => discoverRoute, path: 'list/$listId', component: DiscoverListPage })
+const discoverIssue = createRoute({ getParentRoute: () => discoverRoute, path: 'issues/$issueId', component: IssuePage })
 const discoverTitle = createRoute({
   getParentRoute: () => discoverRoute,
   path: '$mediaType/$tmdbId',
@@ -329,7 +331,7 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
   homeRoute.addChildren([homeIndex]),
-  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
+  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverIssue, discoverTitle, discoverCredits]),
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,

@@ -12,6 +12,7 @@ import { serverColorStyle } from '../lib/serverColor';
 import { useRoles } from '../hooks/useRoles';
 import { useBadgeCatalog, serviceLabel } from '../hooks/useBadgeCatalog';
 import { badgeFilterGroups, badgeFilterValue, parseBadgeFilter } from '../lib/serviceBadges';
+import { countUserFilters, userFiltersLabel } from '../lib/usersListFilters';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { useAuth } from '../contexts/AuthContext';
 import { useAlerts } from '../contexts/AlertContext';
@@ -22,7 +23,6 @@ import { Label } from '../components/ui/label';
 import { Badge } from '../components/ui/badge';
 import { syncAllUsers, syncServerUsers, userSyncChanges, userSyncNotices } from '../lib/userSync';
 import { cn } from '@/lib/utils';
-import { useMediaQuery } from '../store/mediaQueryStore';
 import {
   Select,
   SelectContent,
@@ -56,7 +56,6 @@ import {
 } from '../components/ui/dropdown-menu';
 import { Card, CardContent } from '../components/ui/card';
 import { Progress } from '../components/ui/progress';
-import { Separator } from '../components/ui/separator';
 import { Spinner } from '@/components/ui/spinner'
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -64,7 +63,6 @@ import {
   faCog,
   faList,
   faTableCellsLarge,
-  faMagnifyingGlass,
   faFilter,
   faSort,
   faListOl,
@@ -111,7 +109,6 @@ export const UsersListPage = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [singleEditUserId, setSingleEditUserId] = useState<string | null>(null);
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
-  const desktop = useMediaQuery('(min-width: 1024px)');
   const [syncingServerId, setSyncingServerId] = useState<number | null>(null);
   const [selectionAnchorUserId, setSelectionAnchorUserId] = useState<string | null>(null);
   const { syncStatus } = useSyncStatus();
@@ -524,49 +521,8 @@ export const UsersListPage = () => {
     </>
   );
 
-  // The sort and filter options, shown in the side panel on smaller screens
-  // and in a card under the search bar on desktop.
-  const optionFields = (triggerClass?: string) => ({
-    sort: (
-      <>
-        <Label htmlFor="sort">
-          <FontAwesomeIcon icon={faSort} className="mr-2" />
-          Sort by
-        </Label>
-        <Select value={sort} onValueChange={setSort}>
-          <SelectTrigger id="sort" className={triggerClass}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="username_asc">Username (A-Z)</SelectItem>
-            <SelectItem value="username_desc">Username (Z-A)</SelectItem>
-            <SelectItem value="created_desc">Date Added (Newest)</SelectItem>
-            <SelectItem value="created_asc">Date Added (Oldest)</SelectItem>
-            <SelectItem value="last_streamed_desc">Last Streamed (Recent)</SelectItem>
-            <SelectItem value="last_streamed_asc">Last Streamed (Oldest)</SelectItem>
-          </SelectContent>
-        </Select>
-      </>
-    ),
-    perPage: (
-      <>
-        <Label htmlFor="perPage">
-          <FontAwesomeIcon icon={faListOl} className="mr-2" />
-          Per Page
-        </Label>
-        <Select value={String(pageSize)} onValueChange={(val) => setPageSize(Number(val))}>
-          <SelectTrigger id="perPage" className={triggerClass}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="10">10 users</SelectItem>
-            <SelectItem value="20">20 users</SelectItem>
-            <SelectItem value="50">50 users</SelectItem>
-            <SelectItem value="100">100 users</SelectItem>
-          </SelectContent>
-        </Select>
-      </>
-    ),
+  // The filters in the side panel; sort and page size sit next to the search box.
+  const filterFields = {
     server: (
       <>
         <Label htmlFor="serverId">
@@ -574,7 +530,7 @@ export const UsersListPage = () => {
           Server
         </Label>
         <Select value={serverId} onValueChange={setServerId}>
-          <SelectTrigger id="serverId" className={triggerClass}>
+          <SelectTrigger id="serverId" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -598,7 +554,7 @@ export const UsersListPage = () => {
           User Type
         </Label>
         <Select value={userType} onValueChange={setUserType}>
-          <SelectTrigger id="userType" className={triggerClass}>
+          <SelectTrigger id="userType" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -617,7 +573,7 @@ export const UsersListPage = () => {
           Filter by
         </Label>
         <Select value={filterType} onValueChange={setFilterType}>
-          <SelectTrigger id="filterType" className={triggerClass}>
+          <SelectTrigger id="filterType" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -635,7 +591,7 @@ export const UsersListPage = () => {
           Filter by Role
         </Label>
         <Select value={role || 'all'} onValueChange={(val) => setRole(val === 'all' ? '' : val)}>
-          <SelectTrigger id="role" className={triggerClass}>
+          <SelectTrigger id="role" className="w-full">
             <SelectValue placeholder="All roles" />
           </SelectTrigger>
           <SelectContent>
@@ -656,7 +612,7 @@ export const UsersListPage = () => {
           Filter by Badge
         </Label>
         <Select value={badge || 'all'} onValueChange={(val) => setBadge(val === 'all' ? '' : val)}>
-          <SelectTrigger id="badge" className={triggerClass}>
+          <SelectTrigger id="badge" className="w-full">
             <SelectValue placeholder="All badges" />
           </SelectTrigger>
           <SelectContent>
@@ -675,22 +631,17 @@ export const UsersListPage = () => {
         </Select>
       </>
     )
-  });
+  };
 
-  const clearOptions = () => {
-    setSearch('');
+  const clearFilters = () => {
     setUserType('all');
     setRole('');
     setBadge('');
     setServerId('all');
     setFilterType('none');
-    setSort('username_asc');
-    setPageSize(50);
   };
-  const optionsChanged = userType !== 'all' || role !== '' || badge !== '' || serverId !== 'all' || filterType !== 'none' || sort !== 'username_asc' || pageSize !== 50;
-
-  const panelFields = optionFields();
-  const cardFields = optionFields('w-full');
+  const activeFilters = countUserFilters({ userType, role, badge, serverId, filterType });
+  const filtersLabel = userFiltersLabel(activeFilters);
 
   return (
     <div className="space-y-6">
@@ -738,100 +689,84 @@ export const UsersListPage = () => {
         </Card>
       )}
 
-      {/* Search Bar */}
+      {/* Search, sort, page size and the filter panel */}
       <Card className="mb-6">
-        <CardContent className="flex gap-2">
+        <CardContent className="flex flex-col gap-2 sm:flex-row">
           <Input
             type="text"
+            aria-label="Search users"
             placeholder="Search by name, email or notes..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                mutate();
-              }
-            }}
             className="flex-1"
           />
-          <Button onClick={() => mutate()}>
-            <FontAwesomeIcon icon={faMagnifyingGlass} />
-          </Button>
-          {!desktop && <Sheet open={showFilterDrawer} onOpenChange={setShowFilterDrawer}>
-            <SheetTrigger asChild>
-              <Button variant="secondary">
-                <FontAwesomeIcon icon={faFilter} className="mr-0 sm:mr-2" />
-                <span className="hidden sm:inline">Sort & Filter</span>
-              </Button>
-            </SheetTrigger>
-            <SheetContent className="w-[92vw] sm:max-w-md p-6">
-              <SheetHeader>
-                <SheetTitle>
-                  <FontAwesomeIcon icon={faFilter} className="mr-2" />
-                  Sort & Filter Options
-                </SheetTitle>
-                <SheetDescription>
-                  Configure filters and sorting options for the user list
-                </SheetDescription>
-              </SheetHeader>
+          <div className="flex gap-2">
+            <Select value={sort} onValueChange={setSort}>
+              <SelectTrigger aria-label="Sort by" className="min-w-0 flex-1 justify-start sm:w-52 sm:flex-none [&>svg:last-child]:ml-auto">
+                <span className="hidden text-muted-foreground sm:inline-flex"><FontAwesomeIcon icon={faSort} /></span>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="username_asc">Username (A-Z)</SelectItem>
+                <SelectItem value="username_desc">Username (Z-A)</SelectItem>
+                <SelectItem value="created_desc">Date Added (Newest)</SelectItem>
+                <SelectItem value="created_asc">Date Added (Oldest)</SelectItem>
+                <SelectItem value="last_streamed_desc">Last Streamed (Recent)</SelectItem>
+                <SelectItem value="last_streamed_asc">Last Streamed (Oldest)</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={String(pageSize)} onValueChange={(val) => setPageSize(Number(val))}>
+              <SelectTrigger aria-label="Users per page" className="shrink-0">
+                <span className="hidden text-muted-foreground sm:inline-flex"><FontAwesomeIcon icon={faListOl} /></span>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="10">10 users</SelectItem>
+                <SelectItem value="20">20 users</SelectItem>
+                <SelectItem value="50">50 users</SelectItem>
+                <SelectItem value="100">100 users</SelectItem>
+              </SelectContent>
+            </Select>
+            <Sheet open={showFilterDrawer} onOpenChange={setShowFilterDrawer}>
+              <SheetTrigger asChild>
+                <Button variant="secondary" aria-label={filtersLabel} className="shrink-0">
+                  <FontAwesomeIcon icon={faFilter} />
+                  <span className="hidden sm:inline">{filtersLabel}</span>
+                </Button>
+              </SheetTrigger>
+              <SheetContent className="w-[92vw] sm:max-w-md p-6">
+                <SheetHeader>
+                  <SheetTitle>
+                    <FontAwesomeIcon icon={faFilter} className="mr-2" />
+                    Filter Options
+                  </SheetTitle>
+                  <SheetDescription>
+                    {activeFilters === 0 ? 'Filter the user list' : activeFilters === 1 ? '1 Active Filter' : `${activeFilters} Active Filters`}
+                  </SheetDescription>
+                </SheetHeader>
 
-              <div className="space-y-5 overflow-y-auto pr-1">
-                {/* Basic */}
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basic</h4>
-                <Separator className="my-2" />
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.sort}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.perPage}</div>
+                <div className="space-y-5 overflow-y-auto pr-1">
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.server}</div>
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.userType}</div>
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.filterType}</div>
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.role}</div>
+                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.badge}</div>
 
-                {/* Filter */}
-                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Filter</h4>
-                <Separator className="my-2" />
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.server}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.userType}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.filterType}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.role}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{panelFields.badge}</div>
-
-                {/* Action Buttons */}
-                <div className="flex gap-2 pt-4">
-                  <Button
-                    variant="ghost"
-                    className="flex-1"
-                    onClick={clearOptions}
-                  >
-                    Clear All
-                  </Button>
-                  <SheetClose asChild>
-                    <Button className="flex-1" onClick={() => mutate()}>
-                      Apply Filters
+                  {/* Filters apply as they are picked; Done only closes the panel. */}
+                  <div className="flex gap-2 pt-4">
+                    <Button variant="ghost" className="flex-1" onClick={clearFilters} disabled={activeFilters === 0}>
+                      Clear All
                     </Button>
-                  </SheetClose>
+                    <SheetClose asChild>
+                      <Button className="flex-1">Done</Button>
+                    </SheetClose>
+                  </div>
                 </div>
-              </div>
-            </SheetContent>
-          </Sheet>}
+              </SheetContent>
+            </Sheet>
+          </div>
         </CardContent>
       </Card>
-
-      {/* Sort & Filter: desktop */}
-      {desktop && (
-        <Card className="bg-muted/30">
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-3 gap-4 xl:grid-cols-6">
-              <div className="space-y-2">{cardFields.sort}</div>
-              <div className="space-y-2">{cardFields.perPage}</div>
-              <div className="space-y-2">{cardFields.server}</div>
-              <div className="space-y-2">{cardFields.userType}</div>
-              <div className="space-y-2">{cardFields.filterType}</div>
-              <div className="space-y-2">{cardFields.role}</div>
-              <div className="space-y-2">{cardFields.badge}</div>
-            </div>
-            {optionsChanged && (
-              <div className="flex justify-end">
-                <Button variant="ghost" size="sm" onClick={clearOptions}>Clear All</Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
 
       {/* Edit bar - Shows below search, not fixed at bottom */}
       {selectedUserIds.size > 0 && (

@@ -204,6 +204,8 @@ export type DiscoverCredit = DiscoverTitle & { role: string }
 export type DiscoverPerson = {
   id: number; name: string; biography: string; birthday: string | null; deathday: string | null; place_of_birth: string; known_for_department: string
   also_known_as: string[]; profile_url: string | null; imdb_id: string | null; cast: DiscoverCredit[]; crew: DiscoverCredit[]
+  /** Backdrops of the titles shown first, for the page header. */
+  backdrops: string[]
 }
 
 const credits = (v: unknown): v is DiscoverCredit[] => Array.isArray(v) && v.length <= 200 && v.every((c) => c && text(c.role, 300))
@@ -212,11 +214,12 @@ export function parseDiscoverPerson(value: unknown): DiscoverPerson {
   const v = value as DiscoverPerson
   if (!v || !id(v.id) || !text(v.name, 120) || v.name === '' || !text(v.biography, 10000) || !date(v.birthday) || !date(v.deathday) || !text(v.place_of_birth, 200) ||
     !text(v.known_for_department, 60) || !Array.isArray(v.also_known_as) || v.also_known_as.length > 10 || !v.also_known_as.every((n) => text(n, 120)) ||
-    !image(v.profile_url) || !(v.imdb_id === null || (typeof v.imdb_id === 'string' && /^nm\d{6,10}$/.test(v.imdb_id))) || !credits(v.cast) || !credits(v.crew))
+    !image(v.profile_url) || !(v.imdb_id === null || (typeof v.imdb_id === 'string' && /^nm\d{6,10}$/.test(v.imdb_id))) || !credits(v.cast) || !credits(v.crew) ||
+    !Array.isArray(v.backdrops) || v.backdrops.length > 6 || !v.backdrops.every((b) => b !== null && image(b)))
     throw Error('Invalid person')
   const credit = (c: DiscoverCredit): DiscoverCredit => ({ ...parseDiscoverTitle(c), role: c.role })
   return { id: v.id, name: v.name, biography: v.biography, birthday: v.birthday, deathday: v.deathday, place_of_birth: v.place_of_birth, known_for_department: v.known_for_department,
-    also_known_as: [...v.also_known_as], profile_url: v.profile_url, imdb_id: v.imdb_id, cast: v.cast.map(credit), crew: v.crew.map(credit) }
+    also_known_as: [...v.also_known_as], profile_url: v.profile_url, imdb_id: v.imdb_id, cast: v.cast.map(credit), crew: v.crew.map(credit), backdrops: [...v.backdrops] }
 }
 
 export async function fetchDiscoverKeywordPage(path: string): Promise<DiscoverKeywordPage> {

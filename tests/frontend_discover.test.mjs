@@ -136,11 +136,12 @@ test('tag and person pages', async () => {
     assert.throws(() => a.parseDiscoverKeywordPage(bad));
 
   const person = (extra = {}) => ({id: 6384, name: 'Keanu Reeves', biography: 'An actor.', birthday: '1964-09-02', deathday: null, place_of_birth: 'Beirut, Lebanon', known_for_department: 'Acting',
-    also_known_as: ['Keanu'], profile_url: null, imdb_id: 'nm0000206', cast: [{...title(), role: 'Neo'}], crew: [], ...extra});
+    also_known_as: ['Keanu'], profile_url: null, imdb_id: 'nm0000206', cast: [{...title(), role: 'Neo'}], crew: [], backdrops: ['/api/discover/images?ref=b'], ...extra});
   const page = a.parseDiscoverPerson({...person(), extra: 1});
   assert.deepEqual(page, person());
   for (const bad of [person({name: ''}), person({birthday: '1964'}), person({imdb_id: 'tt0133093'}), person({profile_url: 'https://image.tmdb.org/x.jpg'}),
-    person({cast: [{...title(), role: 'x'.repeat(301)}]}), person({crew: Array(201).fill({...title(), role: ''})}), person({also_known_as: Array(11).fill('x')}), person({cast: [{...title(), role: 'Neo', tmdb_id: 0}]})])
+    person({cast: [{...title(), role: 'x'.repeat(301)}]}), person({crew: Array(201).fill({...title(), role: ''})}), person({also_known_as: Array(11).fill('x')}), person({cast: [{...title(), role: 'Neo', tmdb_id: 0}]}),
+    person({backdrops: ['https://image.tmdb.org/b.jpg']}), person({backdrops: Array(7).fill('/api/discover/images?ref=b')}), person({backdrops: undefined})])
     assert.throws(() => a.parseDiscoverPerson(bad));
   assert.equal(a.describeLifespan({birthday: '1964-09-02', deathday: null}, 'en-US'), 'Born September 2, 1964');
   assert.equal(a.describeLifespan({birthday: '1964-09-02', deathday: '2020-01-31'}, 'en-US'), 'September 2, 1964 – January 31, 2020');

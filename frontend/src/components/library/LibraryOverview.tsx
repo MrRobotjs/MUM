@@ -77,7 +77,8 @@ export function PosterCarousel({ icon, title, description, label, children, empt
     return () => window.removeEventListener('resize', measure);
   }, [measure, children]);
   const scroll = (direction: number) => row.current?.scrollBy({ left: direction * row.current.clientWidth * 0.8 });
-  return <Card>
+  // The posters sit close under the heading; the row keeps its own room for the hover lift.
+  return <Card className="gap-3">
     <CardHeader>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <TabHeading icon={icon} title={title} description={description} />

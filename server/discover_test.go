@@ -119,9 +119,9 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			json.NewEncoder(w).Encode(map[string]any{"id": 6384, "name": "Keanu Reeves", "biography": "An actor.", "birthday": "1964-09-02", "deathday": nil, "place_of_birth": "Beirut, Lebanon",
 				"known_for_department": "Acting", "also_known_as": []string{"Keanu", "Keanu", ""}, "profile_path": "/keanu.jpg", "imdb_id": "nm0000206",
 				"combined_credits": map[string]any{
-					"cast": []map[string]any{{"media_type": "movie", "id": 603, "title": "The Matrix", "character": "Neo", "vote_count": 100}, {"media_type": "movie", "id": 603, "title": "The Matrix", "character": "Thomas Anderson", "vote_count": 100},
-						{"media_type": "tv", "id": 1399, "name": "Thrones", "character": "Self", "vote_count": 500}, {"media_type": "movie", "id": 9, "title": "Adult", "adult": true}},
-					"crew": []map[string]any{{"media_type": "movie", "id": 604, "title": "The Matrix Reloaded", "job": "Producer"}}}})
+					"cast": []map[string]any{{"media_type": "movie", "id": 603, "title": "The Matrix", "character": "Neo", "vote_count": 100, "backdrop_path": "/matrix-back.jpg"}, {"media_type": "movie", "id": 603, "title": "The Matrix", "character": "Thomas Anderson", "vote_count": 100, "backdrop_path": "/matrix-back.jpg"},
+						{"media_type": "tv", "id": 1399, "name": "Thrones", "character": "Self", "vote_count": 500, "backdrop_path": "/thrones-back.jpg"}, {"media_type": "movie", "id": 9, "title": "Adult", "adult": true}},
+					"crew": []map[string]any{{"media_type": "movie", "id": 604, "title": "The Matrix Reloaded", "job": "Producer", "backdrop_path": "bad path"}}}})
 		case "/person/7":
 			w.Write([]byte(`{"id":7,"name":"Someone","adult":true}`))
 		case "/collection/2344":
@@ -420,6 +420,10 @@ func TestDiscoverKeywordsAndPeople(t *testing.T) {
 	if len(cast) != 2 || cast[0].(map[string]any)["media_type"] != "tv" || cast[1].(map[string]any)["role"] != "Neo, Thomas Anderson" ||
 		len(cast[1].(map[string]any)["availability"].([]any)) != 1 || len(crew) != 1 || crew[0].(map[string]any)["role"] != "Producer" {
 		t.Fatal("each title once with every role, most voted first, adult titles left out", cast, crew)
+	}
+	// The page header fades through backdrops of the titles shown first, each once.
+	if backdrops, _ := person["backdrops"].([]any); len(backdrops) != 2 || backdrops[0] == backdrops[1] {
+		t.Fatal("backdrops of the best-known titles, each once, bad ones left out", person["backdrops"])
 	}
 	for path, code := range map[string]int{"/api/discover/person/7": 404, "/api/discover/person/8": 404, "/api/discover/person/x": 400} {
 		if w := apiRequest(a, "GET", path, member, nil, nil); w.Code != code {

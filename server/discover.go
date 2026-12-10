@@ -1340,20 +1340,28 @@ type discoverPerson struct {
 	// person's characters or jobs on it.
 	Cast []discoverCredit `json:"cast"`
 	Crew []discoverCredit `json:"crew"`
+	// Backdrops of the titles the page shows first, for its header.
+	Backdrops []string `json:"backdrops"`
 }
 
 type discoverCredit struct {
 	*discoverTitle
-	Role  string `json:"role"`
-	votes int
+	Role     string `json:"role"`
+	votes    int
+	backdrop string
 }
 
 type tmdbPersonCredit struct {
 	tmdbSearchResult
-	Character string `json:"character"`
-	Job       string `json:"job"`
-	VoteCount int    `json:"vote_count"`
+	Character    string `json:"character"`
+	Job          string `json:"job"`
+	VoteCount    int    `json:"vote_count"`
+	BackdropPath string `json:"backdrop_path"`
 }
+
+// discoverPersonBackdrops is how many backdrops a person's page header fades
+// through.
+const discoverPersonBackdrops = 6
 
 const discoverPersonCreditLimit = 200
 
@@ -1381,7 +1389,7 @@ func personCredits(credits []tmdbPersonCredit, role func(tmdbPersonCredit) strin
 			continue
 		}
 		seen[key] = len(list)
-		list = append(list, discoverCredit{discoverTitle: t, Role: name, votes: c.VoteCount})
+		list = append(list, discoverCredit{discoverTitle: t, Role: name, votes: c.VoteCount, backdrop: tmdbImage(c.BackdropPath, "w1280")})
 	}
 	slices.SortStableFunc(list, func(x, y discoverCredit) int { return cmp.Compare(y.votes, x.votes) })
 	return list
@@ -1463,6 +1471,23 @@ func (a *App) discoverPersonHandler(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	person.ProfileURL = a.discoverImageURL(session, tmdbImage(p.ProfilePath, "w342"), time.Now())
+	now := time.Now()
+	person.ProfileURL = a.discoverImageURL(session, tmdbImage(p.ProfilePath, "w342"), now)
+	// The header shows the titles in the page's order: an actor's roles first.
+	shown := append(slices.Clone(person.Cast), person.Crew...)
+	if person.KnownFor != "Acting" {
+		shown = append(slices.Clone(person.Crew), person.Cast...)
+	}
+	person.Backdrops = []string{}
+	seenBackdrops := map[string]bool{}
+	for _, c := range shown {
+		if c.backdrop == "" || seenBackdrops[c.backdrop] || len(person.Backdrops) >= discoverPersonBackdrops {
+			continue
+		}
+		seenBackdrops[c.backdrop] = true
+		if link := a.discoverImageURL(session, c.backdrop, now); link != nil {
+			person.Backdrops = append(person.Backdrops, *link)
+		}
+	}
 	respond(w, 200, map[string]any{"person": person})
 }

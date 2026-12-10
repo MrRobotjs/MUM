@@ -58,7 +58,7 @@ test('Discover settings', async t => {
 test('Discover follows its switches across the app', async () => {
   const [router, shell, nav, settings, sidebar, titleRequest, discover, account, discord, page, card] = await Promise.all([
     'router/AppRouter.tsx', 'router/AppShell.tsx', 'components/layout/NavSettings.tsx', 'pages/AdminSettingsPage.tsx', 'components/layout/AppSidebar.tsx',
-    'components/discover/TitleRequest.tsx', 'pages/DiscoverPage.tsx', 'pages/AccountPage.tsx', 'components/notifications/DiscordAgentCard.tsx',
+    'components/discover/TitleRequest.tsx', 'pages/DiscoverPage.tsx', 'pages/AccountPage.tsx', 'components/notifications/NotificationAgentEditor.tsx',
     'pages/AdminSettingsDiscoverPage.tsx', 'components/discover/RequestCard.tsx'].map(source));
   assert.match(router, /path: 'settings\/discover', component: AdminSettingsDiscoverPage/);
   assert.match(router, /<AppShell discoverOnly \/>/);
@@ -71,7 +71,7 @@ test('Discover follows its switches across the app', async () => {
   assert.match(titleRequest, /allows\(title!\.media_type\)/);
   assert.match(discover, /\{feature\.discover \? \(\s*<TabsList>/);
   assert.match(account, /requests \? <RequestNotificationsCard/);
-  assert.match(discord, /Turn on requests in Settings → Discover to use these/);
+  assert.match(discord, /Turn on requests in Settings → Discover to get these/);
   assert.match(page, /disabled=\{saving \|\| \(!form\.movies && !saved\.radarrReady\)\}/);
   assert.match(card, /Downloaded in \{arrName\}/);
   assert.match(card, /Waiting for download in \{arrName\}/);

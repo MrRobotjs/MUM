@@ -167,6 +167,9 @@ func (a *App) checkServerHealth(ctx context.Context, id int64) (written, changed
 		}
 		written = true
 		changed = !previous.Valid || previous.Bool != online
+		if previous.Valid && previous.Bool != online {
+			return queueServerNotice(ctx, tx, s.ID, online)
+		}
 		return nil
 	})
 	return written, changed, err
@@ -197,6 +200,9 @@ func (a *App) markServerReachable(ctx context.Context, id int64) (bool, error) {
 			return err
 		}
 		changed = !previous.Valid || !previous.Bool
+		if previous.Valid && !previous.Bool {
+			return queueServerNotice(ctx, tx, id, true)
+		}
 		return nil
 	})
 	if err == nil && changed {

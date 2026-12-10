@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -65,7 +67,8 @@ func (f *webhookFixture) answer(status int, retry string) {
 	f.status, f.retry = status, retry
 }
 
-func agentSettings(t *testing.T, a *App, token string) map[string]any {
+// agentList reads the settings page's agents, checking no token is returned.
+func agentList(t *testing.T, a *App, token string) []any {
 	t.Helper()
 	w := apiRequest(a, "GET", "/api/settings/notifications", token, nil, nil)
 	if w.Code != 200 {
@@ -74,11 +77,24 @@ func agentSettings(t *testing.T, a *App, token string) map[string]any {
 	if strings.Contains(w.Body.String(), webhookToken) {
 		t.Fatal("the webhook token was returned", w.Body.String())
 	}
-	return responseData(t, w)["discord"].(map[string]any)
+	return responseData(t, w)["agents"].([]any)
 }
 
-func saveAgent(a *App, token string, body map[string]any) *httptest.ResponseRecorder {
-	return apiRequest(a, "PUT", "/api/settings/notifications/discord", token, body, nil)
+// agentBody is a valid new agent; changes override its fields.
+func agentBody(changes map[string]any) map[string]any {
+	body := map[string]any{"type": "discord", "name": "Requests", "enabled": true, "match_all": true, "webhook_url": webhookURL, "username": "", "avatar_url": "",
+		"colour": 0x3b82f6, "triggers": []map[string]any{{"trigger": noticeRequestPending}}, "conditions": []map[string]any{}}
+	maps.Copy(body, changes)
+	return body
+}
+
+func createAgent(t *testing.T, a *App, token string, changes map[string]any) int64 {
+	t.Helper()
+	w := apiRequest(a, "POST", "/api/settings/notifications/agents", token, agentBody(changes), nil)
+	if w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	return int64(responseData(t, w)["id"].(float64))
 }
 
 func runDelivery(t *testing.T, a *App) bool {
@@ -90,68 +106,114 @@ func runDelivery(t *testing.T, a *App) bool {
 	return ran
 }
 
-func lastDelivery(t *testing.T, s *Store) string {
+func lastDelivery(t *testing.T, s *Store, agent int64) string {
 	t.Helper()
 	var code string
-	if err := s.reader.QueryRow("SELECT coalesce(last_delivery_code,'') FROM discord_notifications").Scan(&code); err != nil {
+	if err := s.reader.QueryRow("SELECT coalesce(last_delivery_code,'') FROM notification_agents WHERE id=?", agent).Scan(&code); err != nil {
 		t.Fatal(err)
 	}
 	return code
 }
 
-func TestDiscordChannelPostsChosenRequestNotices(t *testing.T) {
+func TestNotificationAgentSettings(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
+	if len(agentList(t, a, owner)) != 0 {
+		t.Fatal("a new install has no agents")
+	}
+	if w := apiRequest(a, "GET", "/api/settings/notifications", member, nil, nil); w.Code != 403 {
+		t.Fatal("a member read the notification settings", w.Code)
+	}
+	if w := apiRequest(a, "POST", "/api/settings/notifications/agents", member, agentBody(nil), nil); w.Code != 403 {
+		t.Fatal("a member added an agent", w.Code)
+	}
+	for name, changes := range map[string]map[string]any{
+		"no webhook":        {"webhook_url": ""},
+		"other host":        {"webhook_url": "https://example.com/api/webhooks/" + webhookID + "/" + webhookToken},
+		"plain http":        {"webhook_url": "http://discord.com/api/webhooks/" + webhookID + "/" + webhookToken},
+		"unknown trigger":   {"triggers": []map[string]any{{"trigger": "ACCOUNT_DELETED"}}},
+		"repeated trigger":  {"triggers": []map[string]any{{"trigger": noticeRequestPending}, {"trigger": noticeRequestPending}}},
+		"reserved name":     {"username": "Discord bot"},
+		"no name":           {"name": " "},
+		"unknown type":      {"type": "email"},
+		"bad placeholder":   {"triggers": []map[string]any{{"trigger": triggerServerDown, "title": "{server} down for {user}"}}},
+		"bad condition":     {"conditions": []map[string]any{{"field": "server", "operator": "contains", "value": "1"}}},
+		"bad colour":        {"colour": 0x1000000},
+		"plain http avatar": {"avatar_url": "http://example.com/a.png"},
+	} {
+		if w := apiRequest(a, "POST", "/api/settings/notifications/agents", owner, agentBody(changes), nil); w.Code != 400 {
+			t.Fatal(name, "accepted", w.Code, w.Body.String())
+		}
+	}
+	if w := apiRequest(a, "POST", "/api/settings/notifications/agents", owner, agentBody(map[string]any{"triggers": []map[string]any{{"trigger": triggerServerDown, "message": "{usr}"}}}), nil); !strings.Contains(w.Body.String(), "Server Down") || !strings.Contains(w.Body.String(), "{usr}") {
+		t.Fatal("the message names the trigger and placeholder", w.Body.String())
+	}
+
+	id := createAgent(t, a, owner, map[string]any{"name": " Now playing ", "username": "MUM", "avatar_url": "https://example.com/a.png",
+		"triggers":   []map[string]any{{"trigger": triggerServerUp}, {"trigger": triggerPlaybackStart, "title": "{user} is watching", "message": nil}},
+		"conditions": []map[string]any{{"field": "media_type", "operator": "is", "value": "movie"}}, "match_all": false})
+	agents := agentList(t, a, owner)
+	agent := agents[0].(map[string]any)
+	if len(agents) != 1 || agent["name"] != "Now playing" || agent["has_webhook"] != true || agent["revision"] != float64(1) || agent["match_all"] != false || agent["avatar_url"] != "https://example.com/a.png" {
+		t.Fatal(agent)
+	}
+	triggers := agent["triggers"].([]any)
+	if len(triggers) != 2 || triggers[0].(map[string]any)["trigger"] != triggerPlaybackStart || triggers[0].(map[string]any)["title"] != "{user} is watching" || triggers[0].(map[string]any)["message"] != nil || triggers[1].(map[string]any)["trigger"] != triggerServerUp {
+		t.Fatal("triggers in the settings order, unchanged text kept as the default", triggers)
+	}
+	if len(agent["conditions"].([]any)) != 1 {
+		t.Fatal(agent["conditions"])
+	}
+
+	path := "/api/settings/notifications/agents/" + strconv.FormatInt(id, 10)
+	update := agentBody(map[string]any{"revision": 1, "webhook_url": "", "name": "Renamed"})
+	if w := apiRequest(a, "PUT", path, owner, update, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	agent = agentList(t, a, owner)[0].(map[string]any)
+	if agent["name"] != "Renamed" || agent["has_webhook"] != true || agent["revision"] != float64(2) || len(agent["conditions"].([]any)) != 0 {
+		t.Fatal("a blank webhook keeps the saved one; the rest is replaced", agent)
+	}
+	if w := apiRequest(a, "PUT", path, owner, update, nil); w.Code != 409 {
+		t.Fatal("a stale save was accepted", w.Code)
+	}
+	if w := apiRequest(a, "PUT", path+"/enabled", owner, map[string]any{"revision": 2, "enabled": false}, nil); w.Code != 200 || agentList(t, a, owner)[0].(map[string]any)["enabled"] != false {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if n := countRows(t, s, "SELECT count(*) FROM audit_events WHERE action LIKE 'settings.notifications.%' AND details NOT LIKE ?", "%"+webhookToken+"%"); n != 3 {
+		t.Fatal("changes are audited without the token", n)
+	}
+	if w := apiRequest(a, "PUT", "/api/settings/notifications/agents/999", owner, update, nil); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+
+	s.writer.Exec("INSERT INTO notification_deliveries(agent_id,trigger,body,next_attempt_at,created_at) VALUES(?,'SERVER_UP','{}','2999-01-01T00:00:00Z','2000-01-01T00:00:00Z')", id)
+	if w := apiRequest(a, "DELETE", path+"?revision=1", owner, nil, nil); w.Code != 409 {
+		t.Fatal("a stale delete was accepted", w.Code)
+	}
+	if w := apiRequest(a, "DELETE", path+"?revision=3", owner, nil, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if len(agentList(t, a, owner)) != 0 || countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 0 {
+		t.Fatal("deleting an agent drops it and its waiting messages")
+	}
+}
+
+func TestRequestNoticesReachMatchingAgents(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	newTMDBFixture(t, a)
 	f := newWebhookFixture(t, a)
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
+	movies := createAgent(t, a, owner, map[string]any{"username": "MUM Requests", "avatar_url": "https://example.com/a.png", "colour": 0x22c55e,
+		"triggers": []map[string]any{{"trigger": noticeRequestPending}, {"trigger": noticeRequestDeclined}}})
+	shows := createAgent(t, a, owner, map[string]any{"name": "Shows", "conditions": []map[string]any{{"field": "media_type", "operator": "is", "value": "tv"}}})
+	approvals := createAgent(t, a, owner, map[string]any{"name": "Approvals", "triggers": []map[string]any{{"trigger": noticeRequestApproved}}})
 
-	agent := agentSettings(t, a, owner)
-	if agent["enabled"] != false || agent["has_webhook"] != false || agent["revision"] != float64(1) {
-		t.Fatal(agent)
-	}
-	for _, token := range []string{member} {
-		if w := apiRequest(a, "GET", "/api/settings/notifications", token, nil, nil); w.Code != 403 {
-			t.Fatal("a member read the notification settings", w.Code)
-		}
-		if w := saveAgent(a, token, map[string]any{"revision": 1, "enabled": true, "webhook_url": webhookURL, "username": "", "events": []string{}}); w.Code != 403 {
-			t.Fatal("a member changed the notification settings", w.Code)
-		}
-	}
-	for name, body := range map[string]map[string]any{
-		"no webhook":       {"revision": 1, "enabled": true, "webhook_url": "", "username": "", "events": []string{}},
-		"other host":       {"revision": 1, "enabled": true, "webhook_url": "https://example.com/api/webhooks/" + webhookID + "/" + webhookToken, "username": "", "events": []string{}},
-		"plain http":       {"revision": 1, "enabled": true, "webhook_url": "http://discord.com/api/webhooks/" + webhookID + "/" + webhookToken, "username": "", "events": []string{}},
-		"unknown event":    {"revision": 1, "enabled": true, "webhook_url": webhookURL, "username": "", "events": []string{"ACCOUNT_DELETED"}},
-		"reserved name":    {"revision": 1, "enabled": true, "webhook_url": webhookURL, "username": "Discord bot", "events": []string{}},
-		"missing revision": {"enabled": true, "webhook_url": webhookURL, "username": "", "events": []string{}},
-	} {
-		if w := saveAgent(a, owner, body); w.Code != 400 {
-			t.Fatal(name, "accepted", w.Code, w.Body.String())
-		}
-	}
-	if w := saveAgent(a, owner, map[string]any{"revision": 1, "enabled": true, "webhook_url": webhookURL, "username": "MUM Requests",
-		"events": []string{noticeRequestDeclined, noticeRequestPending, noticeRequestPending}}); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	agent = agentSettings(t, a, owner)
-	if agent["enabled"] != true || agent["has_webhook"] != true || agent["username"] != "MUM Requests" || agent["revision"] != float64(2) {
-		t.Fatal(agent)
-	}
-	if events := agent["events"].([]any); len(events) != 2 || events[0] != noticeRequestPending || events[1] != noticeRequestDeclined {
-		t.Fatal("events not kept in order without repeats", events)
-	}
-	if w := saveAgent(a, owner, map[string]any{"revision": 1, "enabled": false, "webhook_url": "", "username": "", "events": []string{}}); w.Code != 409 {
-		t.Fatal("a stale save was accepted", w.Code)
-	}
-	if n := countRows(t, s, "SELECT count(*) FROM audit_events WHERE action='settings.notifications.discord' AND details NOT LIKE ?", "%"+webhookToken+"%"); n != 1 {
-		t.Fatal("the save is not audited without the token", n)
-	}
-
-	// A new request reaches the channel, worded like the inbox notice.
 	request(a, member, movieRequest)
-	if countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 1 || len(f.received()) != 0 {
-		t.Fatal("the message is not queued for the worker")
+	if countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 1 || countRows(t, s, "SELECT count(*) FROM notification_deliveries WHERE agent_id=?", movies) != 1 || len(f.received()) != 0 {
+		t.Fatal("only the agent with the trigger whose conditions pass gets the message, queued for the worker")
 	}
 	if !runDelivery(t, a) || runDelivery(t, a) {
 		t.Fatal("expected exactly one delivery")
@@ -161,37 +223,36 @@ func TestDiscordChannelPostsChosenRequestNotices(t *testing.T) {
 		t.Fatal(messages, f.paths)
 	}
 	embed := messages[0]["embeds"].([]any)[0].(map[string]any)
-	if messages[0]["username"] != "MUM Requests" || !strings.Contains(embed["description"].(string), `member asked for "The Matrix" (1999)`) {
+	if messages[0]["username"] != "MUM Requests" || messages[0]["avatar_url"] != "https://example.com/a.png" || embed["color"] != float64(0x22c55e) ||
+		embed["title"] != "New request" || embed["description"] != "member asked for The Matrix (1999)." {
 		t.Fatal(messages[0])
 	}
 	if mentions := messages[0]["allowed_mentions"].(map[string]any)["parse"].([]any); len(mentions) != 0 {
 		t.Fatal("mentions are not switched off", mentions)
 	}
-	if lastDelivery(t, s) != deliverySent || countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 0 {
-		t.Fatal("the delivery wasn't recorded")
+	if lastDelivery(t, s, movies) != deliverySent || lastDelivery(t, s, shows) != "" || countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 0 {
+		t.Fatal("the delivery wasn't recorded on its agent")
 	}
 
-	// Approval isn't chosen; a decline is, with its reason.
+	// The decline's reason is shown as typed.
 	view := reviewList(t, a, owner, "pending")[0].(map[string]any)
-	decide(a, owner, view["id"], "decline", map[string]any{"revision": view["revision"], "reason": "Not this month @everyone"})
+	decide(a, owner, view["id"], "decline", map[string]any{"revision": view["revision"], "reason": "Not **this** month @everyone"})
 	runDelivery(t, a)
 	messages = f.received()
-	if len(messages) != 2 || !strings.Contains(messages[1]["embeds"].([]any)[0].(map[string]any)["description"].(string), "Not this month @everyone") {
-		t.Fatal(messages)
+	if len(messages) != 2 || messages[1]["embeds"].([]any)[0].(map[string]any)["description"] != `The Matrix (1999) was declined. Not \*\*this\*\* month @everyone` {
+		t.Fatal(messages[len(messages)-1])
 	}
+	_ = approvals
 
 	// Turned off, nothing is queued and what's waiting is dropped unsent.
-	s.writer.Exec("INSERT INTO notification_deliveries(agent,event,payload,next_attempt_at,created_at) VALUES('discord','REQUEST_PENDING','{}','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')")
-	if w := saveAgent(a, owner, map[string]any{"revision": 2, "enabled": false, "webhook_url": "", "username": "MUM Requests", "events": []string{noticeRequestPending}}); w.Code != 200 {
+	s.writer.Exec("INSERT INTO notification_deliveries(agent_id,trigger,body,next_attempt_at,created_at) VALUES(?,'REQUEST_PENDING','{}','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')", movies)
+	if w := apiRequest(a, "PUT", "/api/settings/notifications/agents/"+strconv.FormatInt(movies, 10)+"/enabled", owner, map[string]any{"revision": 1, "enabled": false}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	request(a, member, movieRequest)
 	runDelivery(t, a)
 	if len(f.received()) != 2 || countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 0 {
-		t.Fatal("a message was sent or kept while Discord notifications were off")
-	}
-	if agentSettings(t, a, owner)["has_webhook"] != true {
-		t.Fatal("saving with a blank webhook field dropped the saved webhook")
+		t.Fatal("a message was sent or kept while the agent was off")
 	}
 }
 
@@ -199,14 +260,12 @@ func TestDiscordDeliveryRetriesOnlyWhatCanBeRetried(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	f := newWebhookFixture(t, a)
-	if w := saveAgent(a, owner, map[string]any{"revision": 1, "enabled": true, "webhook_url": webhookURL, "username": "", "events": []string{noticeRequestPending}}); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
+	agent := createAgent(t, a, owner, nil)
 	queue := func(attempts int) {
 		t.Helper()
 		s.writer.Exec("DELETE FROM notification_deliveries")
-		if _, err := s.writer.Exec(`INSERT INTO notification_deliveries(agent,event,payload,attempts,next_attempt_at,created_at) VALUES('discord','REQUEST_PENDING',?,?,'2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`,
-			`{"event":"REQUEST_PENDING","media_type":"movie","tmdb_id":603,"title":"The Matrix","year":1999,"poster":"","requester":"member","reason":"","seasons":null}`, attempts); err != nil {
+		if _, err := s.writer.Exec(`INSERT INTO notification_deliveries(agent_id,trigger,body,attempts,next_attempt_at,created_at) VALUES(?,'REQUEST_PENDING',?,?,'2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`,
+			agent, `{"embeds":[{"title":"New request"}],"allowed_mentions":{"parse":[]}}`, attempts); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -225,15 +284,15 @@ func TestDiscordDeliveryRetriesOnlyWhatCanBeRetried(t *testing.T) {
 	f.answer(500, "")
 	queue(0)
 	runDelivery(t, a)
-	if attempts, wait := waiting(); attempts != 1 || wait < 20*time.Second || wait > time.Minute || lastDelivery(t, s) != deliveryServerError {
-		t.Fatal(attempts, wait, lastDelivery(t, s))
+	if attempts, wait := waiting(); attempts != 1 || wait < 20*time.Second || wait > time.Minute || lastDelivery(t, s, agent) != deliveryServerError {
+		t.Fatal(attempts, wait, lastDelivery(t, s, agent))
 	}
 	// Slowed down, the wait is Discord's.
 	f.answer(429, "120")
 	queue(1)
 	runDelivery(t, a)
-	if attempts, wait := waiting(); attempts != 2 || wait < 110*time.Second || wait > 130*time.Second || lastDelivery(t, s) != deliveryRateLimited {
-		t.Fatal(attempts, wait, lastDelivery(t, s))
+	if attempts, wait := waiting(); attempts != 2 || wait < 110*time.Second || wait > 130*time.Second || lastDelivery(t, s, agent) != deliveryRateLimited {
+		t.Fatal(attempts, wait, lastDelivery(t, s, agent))
 	}
 	// Give up after the last attempt.
 	f.answer(500, "")
@@ -251,15 +310,15 @@ func TestDiscordDeliveryRetriesOnlyWhatCanBeRetried(t *testing.T) {
 			t.Fatal(status, "was retried")
 		}
 	}
-	if lastDelivery(t, s) != deliveryRejected {
-		t.Fatal(lastDelivery(t, s))
+	if lastDelivery(t, s, agent) != deliveryRejected {
+		t.Fatal(lastDelivery(t, s, agent))
 	}
 	// A message left mid-send by a stopped worker may have arrived: it is
 	// dropped, not sent twice.
 	sent := len(f.received())
 	queue(1)
 	s.writer.Exec("UPDATE notification_deliveries SET runner_id='gone',lease_until='2000-01-01T00:00:00Z'")
-	if !runDelivery(t, a) || len(f.received()) != sent || countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 0 || lastDelivery(t, s) != deliveryUnconfirmed {
+	if !runDelivery(t, a) || len(f.received()) != sent || countRows(t, s, "SELECT count(*) FROM notification_deliveries") != 0 || lastDelivery(t, s, agent) != deliveryUnconfirmed {
 		t.Fatal("an unconfirmed message was sent again")
 	}
 	// One held by a running worker is left alone.
@@ -272,7 +331,7 @@ func TestDiscordDeliveryRetriesOnlyWhatCanBeRetried(t *testing.T) {
 	// A full queue skips new messages and says so.
 	s.writer.Exec("DELETE FROM notification_deliveries")
 	if _, err := s.writer.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?)
-	 INSERT INTO notification_deliveries(agent,event,payload,next_attempt_at,created_at) SELECT 'discord','REQUEST_PENDING','{}','2999-01-01T00:00:00Z','2000-01-01T00:00:00Z' FROM n`, deliveryQueueLimit); err != nil {
+	 INSERT INTO notification_deliveries(agent_id,trigger,body,next_attempt_at,created_at) SELECT ?,'REQUEST_PENDING','{}','2999-01-01T00:00:00Z','2000-01-01T00:00:00Z' FROM n`, deliveryQueueLimit, agent); err != nil {
 		t.Fatal(err)
 	}
 	newTMDBFixture(t, a)
@@ -280,7 +339,7 @@ func TestDiscordDeliveryRetriesOnlyWhatCanBeRetried(t *testing.T) {
 	if w := request(a, member, movieRequest); w.Code != 201 {
 		t.Fatal("a full queue blocked the request", w.Code)
 	}
-	if countRows(t, s, "SELECT count(*) FROM notification_deliveries") != deliveryQueueLimit || lastDelivery(t, s) != deliveryQueueFull {
+	if countRows(t, s, "SELECT count(*) FROM notification_deliveries") != deliveryQueueLimit || lastDelivery(t, s, agent) != deliveryQueueFull {
 		t.Fatal("the queue grew past its limit")
 	}
 }
@@ -291,31 +350,52 @@ func TestDiscordTestMessage(t *testing.T) {
 	f := newWebhookFixture(t, a)
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
 	test := func(token string, body map[string]any) *httptest.ResponseRecorder {
-		return apiRequest(a, "POST", "/api/settings/notifications/discord/test", token, body, nil)
+		return apiRequest(a, "POST", "/api/settings/notifications/agents/test", token, body, nil)
+	}
+	sample := func(changes map[string]any) map[string]any {
+		body := map[string]any{"webhook_url": webhookURL, "username": "", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": ""}
+		maps.Copy(body, changes)
+		return body
 	}
 
-	if w := test(owner, map[string]any{"webhook_url": "", "username": ""}); w.Code != 400 {
+	if w := test(owner, sample(map[string]any{"webhook_url": ""})); w.Code != 400 {
 		t.Fatal("tested with no webhook", w.Code)
 	}
-	if w := test(member, map[string]any{"webhook_url": webhookURL, "username": ""}); w.Code != 403 || len(f.received()) != 0 {
+	if w := test(member, sample(nil)); w.Code != 403 || len(f.received()) != 0 {
 		t.Fatal("a member sent a test", w.Code)
 	}
-	// A webhook typed in but not saved can be tried first.
-	if w := test(owner, map[string]any{"webhook_url": webhookURL, "username": "MUM"}); w.Code != 200 || len(f.received()) != 1 || f.received()[0]["username"] != "MUM" {
+	if w := test(owner, sample(map[string]any{"title": "{usr}"})); w.Code != 400 {
+		t.Fatal("tested text with an unknown placeholder", w.Code)
+	}
+	// A webhook typed in but not saved can be tried first, with sample values
+	// in the text and the trigger's default where the text is blank.
+	if w := test(owner, sample(map[string]any{"username": "MUM"})); w.Code != 200 || len(f.received()) != 1 || f.received()[0]["username"] != "MUM" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := test(owner, map[string]any{"webhook_url": webhookURL, "username": ""}); w.Code != 429 {
+	embed := f.received()[0]["embeds"].([]any)[0].(map[string]any)
+	if !strings.HasSuffix(embed["title"].(string), " is watching") || strings.Contains(embed["title"].(string), "{") || embed["description"] == "" {
+		t.Fatal(embed)
+	}
+	if w := test(owner, sample(nil)); w.Code != 429 {
 		t.Fatal("tests are not rate limited", w.Code)
 	}
-	if countRows(t, s, "SELECT count(*) FROM discord_notifications WHERE webhook_id IS NULL") != 1 {
-		t.Fatal("a test saved the webhook")
+	if countRows(t, s, "SELECT count(*) FROM notification_agents") != 0 {
+		t.Fatal("a test saved an agent")
+	}
+	// A saved agent's webhook is used when none is typed.
+	id := createAgent(t, a, owner, nil)
+	testGate.Lock()
+	testGate.last = time.Time{}
+	testGate.Unlock()
+	if w := test(owner, sample(map[string]any{"webhook_url": "", "agent_id": id})); w.Code != 200 || len(f.received()) != 2 {
+		t.Fatal(w.Code, w.Body.String())
 	}
 	// Discord's answer comes back as a fixed message, never Discord's text.
 	testGate.Lock()
 	testGate.last = time.Time{}
 	testGate.Unlock()
 	f.answer(404, "")
-	if w := test(owner, map[string]any{"webhook_url": webhookURL, "username": ""}); w.Code != 502 || !strings.Contains(w.Body.String(), "DISCORD_WEBHOOK_INVALID") {
+	if w := test(owner, sample(nil)); w.Code != 502 || !strings.Contains(w.Body.String(), "DISCORD_WEBHOOK_INVALID") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

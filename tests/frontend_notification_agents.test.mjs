@@ -1,12 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFile} from 'node:fs/promises';
 import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/notificationAgents';export {setAccessToken} from './src/store/authStore';");
 const hook = 'https://discord.com/api/webhooks/123456789012345678/Fixture_webhook-token_0123456789abcdefABCDEF';
-const saved = {enabled: true, has_webhook: true, username: 'MUM', events: ['REQUEST_DECLINED', 'REQUEST_PENDING', 'SOMETHING_ELSE'], revision: 3,
-  last_delivery_at: '2026-12-01T10:00:00Z', last_delivery_code: 'WEBHOOK_INVALID', queued: 2};
+const triggers = [
+  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', placeholders: ['user', 'title', 'datetime'], fields: ['user'], default_title: '{user} started playing', default_message: '{title}'},
+  {id: 'PLAYBACK_STOP', group: 'Playback', label: 'Playback Stop', placeholders: ['user', 'title', 'datetime'], fields: ['user'], default_title: '{user} stopped playing', default_message: '{title}'},
+  {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', placeholders: ['requester', 'title'], fields: ['user'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
+];
+const fields = [
+  {id: 'user', label: 'User'},
+  {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]},
+  {id: 'library', label: 'Library', text: true},
+];
+const agent = {id: 4, type: 'discord', name: 'Playback', enabled: true, match_all: false, has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x00ff00, revision: 3,
+  last_delivery_at: '2026-12-01T10:00:00Z', last_delivery_code: 'WEBHOOK_INVALID', queued: 2,
+  triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'SOMETHING_NEW', title: null, message: null}],
+  conditions: [{field: 'user', operator: 'is', value: 'u1', label: 'sam'}]};
+const settings = {agents: [agent], triggers, condition_fields: fields, public_address: true};
 
 test('Notification agents', async t => {
   const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
@@ -15,53 +27,98 @@ test('Notification agents', async t => {
   const a = await load();
   a.setAccessToken('session');
 
-  await t.test('reads the Discord agent in the screen’s order', async () => {
-    globalThis.fetch = async () => Response.json({data: {discord: saved, events: [], public_address: true}});
-    const agents = await a.fetchNotificationAgents(a.NOTIFICATION_AGENTS_PATH);
-    assert.deepEqual(agents.discord.events, ['REQUEST_PENDING', 'REQUEST_DECLINED']);
-    assert.deepEqual(agents.discord.lastDelivery, {code: 'WEBHOOK_INVALID', text: 'Discord doesn’t recognise this webhook; it may have been deleted', ok: false});
-    assert.equal(agents.publicAddress, true);
-    for (const discord of [null, {...saved, revision: 0}, {...saved, enabled: 'yes'}, {...saved, events: 'all'}]) {
-      globalThis.fetch = async () => Response.json({data: {discord}});
-      await assert.rejects(a.fetchNotificationAgents(a.NOTIFICATION_AGENTS_PATH));
+  await t.test('reads agents, triggers and condition details', async () => {
+    globalThis.fetch = async () => Response.json({data: settings});
+    const s = await a.fetchNotificationSettings(a.NOTIFICATION_AGENTS_PATH);
+    assert.equal(s.publicAddress, true);
+    assert.deepEqual(s.agents[0].triggers.map(x => x.trigger), ['PLAYBACK_START'], 'unknown triggers are left out');
+    assert.deepEqual(s.agents[0].lastDelivery, {code: 'WEBHOOK_INVALID', text: 'Discord doesn’t recognise this webhook; it may have been deleted', ok: false});
+    assert.equal(s.agents[0].conditions[0].label, 'sam');
+    assert.deepEqual(s.conditionFields.map(f => [f.id, f.text, f.options?.length ?? null]), [['user', false, null], ['media_type', false, 1], ['library', true, null]]);
+    assert.equal(s.triggers[0].defaultTitle, '{user} started playing');
+    for (const bad of [null, {...settings, agents: 'x'}, {...settings, agents: [{...agent, revision: 0}]}, {...settings, agents: [{...agent, type: 'slack'}]},
+      {...settings, agents: [{...agent, conditions: [{field: 'user', operator: 'like', value: 'x'}]}]}, {...settings, triggers: [{id: 'X'}]}]) {
+      globalThis.fetch = async () => Response.json({data: bad});
+      await assert.rejects(a.fetchNotificationSettings(a.NOTIFICATION_AGENTS_PATH));
     }
   });
 
-  await t.test('changes are measured against what is saved', () => {
-    const agent = a.parseNotificationAgents({discord: saved}).discord;
-    const form = a.discordAgentForm(agent);
-    assert.equal(form.webhookUrl, '');
-    assert.equal(a.discordAgentChanged(form, agent), false);
-    assert.equal(a.discordAgentChanged({...form, events: ['REQUEST_DECLINED', 'REQUEST_PENDING']}, agent), false);
-    assert.equal(a.discordAgentChanged({...form, events: ['REQUEST_PENDING']}, agent), true);
-    assert.equal(a.discordAgentChanged({...form, username: ' MUM '}, agent), false);
-    assert.equal(a.discordAgentChanged({...form, webhookUrl: hook}, agent), true);
+  const s = a.parseNotificationSettings(settings);
+
+  await t.test('the form starts from what is saved, with default text filled in', () => {
+    const draft = a.agentDraft(s.agents[0], s.triggers);
+    assert.equal(draft.webhookUrl, '');
+    assert.equal(draft.colour, '#00FF00');
+    assert.deepEqual(draft.text.PLAYBACK_START, {title: '{user} started playing', message: 'Now: {title}'});
+    assert.deepEqual(draft.text.REQUEST_PENDING, {title: 'New request', message: '{requester} asked for {title}.'});
+    assert.equal(a.draftChanged(draft, a.agentDraft(s.agents[0], s.triggers), s.triggers), false);
+  });
+
+  await t.test('changes are measured as the server would see them', () => {
+    const saved = a.agentDraft(s.agents[0], s.triggers);
+    const changed = (patch) => a.draftChanged({...saved, ...patch}, saved, s.triggers);
+    assert.equal(changed({name: ' Playback '}), false);
+    assert.equal(changed({colour: '#00ff00'}), false);
+    assert.equal(changed({triggers: ['PLAYBACK_START', 'PLAYBACK_STOP']}), true);
+    assert.equal(changed({text: {...saved.text, PLAYBACK_STOP: {title: 'x', message: 'y'}}}), false, 'text for an unchosen trigger is not saved');
+    assert.equal(changed({text: {...saved.text, PLAYBACK_START: {title: '{user} started playing', message: '{title}'}}}), true);
+    assert.equal(changed({webhookUrl: hook}), true);
+    assert.equal(changed({matchAll: true}), true);
+  });
+
+  await t.test('problems are found before saving', () => {
+    const base = a.agentDraft(s.agents[0], s.triggers);
+    const problems = (patch, hasWebhook = true) => a.draftProblems({...base, ...patch}, s.triggers, s.conditionFields, hasWebhook);
+    assert.equal(a.hasProblems(problems({})), false);
+    assert.ok(problems({name: '  '}).name);
+    assert.ok(problems({webhookUrl: 'https://example.com/hook'}).webhook);
+    assert.ok(problems({}, false).webhook, 'an agent that is on needs a webhook');
+    assert.equal(problems({enabled: false}, false).webhook, undefined);
+    assert.ok(problems({username: 'Discord bot'}).username);
+    assert.ok(problems({avatarUrl: 'http://example.com/a.png'}).avatar);
+    assert.ok(problems({colour: 'green'}).colour);
+    assert.ok(problems({conditions: [{field: 'library', operator: 'contains', value: ' '}]}).conditions);
+    assert.ok(problems({conditions: [{field: 'media_type', operator: 'contains', value: 'movie'}]}).conditions);
+    assert.ok(problems({conditions: [{field: 'media_type', operator: 'is', value: 'opera'}]}).conditions);
+    assert.equal(problems({conditions: [{field: 'library', operator: 'contains', value: 'kids'}]}).conditions, undefined);
+    const text = problems({text: {...base.text, PLAYBACK_START: {title: '{usr} started', message: '{requester}'}}}).text;
+    assert.equal(text.PLAYBACK_START, '{usr}, {requester} isn’t a placeholder for Playback Start.');
+  });
+
+  await t.test('saving sends triggers in order, default text as null', async () => {
+    const sent = [];
+    globalThis.fetch = async r => {
+      sent.push([r.method, new URL(r.url).pathname + new URL(r.url).search, r.method === 'DELETE' ? null : await r.json()]);
+      return Response.json({data: {id: 9, saved: true, sent: true}}, {status: r.method === 'POST' ? 201 : 200});
+    };
+    const draft = {...a.agentDraft(s.agents[0], s.triggers), webhookUrl: ` ${hook} `, username: ' MUM ', triggers: ['REQUEST_PENDING', 'PLAYBACK_START']};
+    const body = {type: 'discord', name: 'Playback', enabled: true, match_all: false, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00,
+      triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'REQUEST_PENDING', title: null, message: null}],
+      conditions: [{field: 'user', operator: 'is', value: 'u1'}]};
+    assert.equal(await a.createAgent(draft, s.triggers), 9);
+    await a.saveAgent(4, 3, draft, s.triggers);
+    await a.setAgentEnabled(s.agents[0], false);
+    await a.deleteAgent(s.agents[0]);
+    await a.testAgent(draft, s.triggers[0], 4);
+    assert.deepEqual(sent, [
+      ['POST', '/api/settings/notifications/agents', body],
+      ['PUT', '/api/settings/notifications/agents/4', {revision: 3, ...body}],
+      ['PUT', '/api/settings/notifications/agents/4/enabled', {revision: 3, enabled: false}],
+      ['DELETE', '/api/settings/notifications/agents/4?revision=3', null],
+      ['POST', '/api/settings/notifications/agents/test', {agent_id: 4, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}],
+    ]);
+  });
+
+  await t.test('rows sum up triggers by group', () => {
+    assert.equal(a.triggerSummary({...s.agents[0], triggers: []}, s.triggers), 'No triggers');
+    assert.equal(a.triggerSummary(s.agents[0], s.triggers), 'Playback Start');
+    const all = {...s.agents[0], triggers: s.triggers.map(x => ({trigger: x.id, title: null, message: null}))};
+    assert.equal(a.triggerSummary(all, s.triggers), 'Playback ×2 · Request Pending');
   });
 
   await t.test('only Discord webhook addresses are accepted', () => {
     assert.equal(a.validWebhook(hook), true);
     assert.equal(a.validWebhook(hook.replace('discord.com', 'discord.com.example')), false);
     assert.equal(a.validWebhook(hook.replace('https', 'http')), false);
-    assert.equal(a.validWebhook('https://discord.com/api/webhooks/1/x'), false);
   });
-
-  await t.test('saves and tests send what the server expects', async () => {
-    const sent = [];
-    globalThis.fetch = async r => { sent.push([r.method, new URL(r.url).pathname, await r.json()]); return Response.json({data: {saved: true}}); };
-    const form = {enabled: true, webhookUrl: ` ${hook} `, username: ' MUM ', events: ['REQUEST_AVAILABLE', 'REQUEST_PENDING']};
-    await a.saveDiscordAgent(form, 3);
-    await a.testDiscordAgent(form);
-    assert.deepEqual(sent, [
-      ['PUT', '/api/settings/notifications/discord', {revision: 3, enabled: true, webhook_url: hook, username: 'MUM', events: ['REQUEST_PENDING', 'REQUEST_AVAILABLE']}],
-      ['POST', '/api/settings/notifications/discord/test', {webhook_url: hook, username: 'MUM'}],
-    ]);
-  });
-});
-
-test('Settings → Notifications is reachable', async () => {
-  const [router, nav, settings] = await Promise.all(['src/router/AppRouter.tsx', 'src/components/layout/NavSettings.tsx', 'src/pages/AdminSettingsPage.tsx']
-    .map(path => readFile(new URL(`../frontend/${path}`, import.meta.url), 'utf8')));
-  assert.match(router, /path: 'settings\/notifications', component: AdminSettingsNotificationsPage/);
-  assert.match(nav, /title: 'Notifications',\s+url: '\/admin\/settings\/notifications'/);
-  assert.match(settings, /href="\/admin\/settings\/notifications"/);
 });

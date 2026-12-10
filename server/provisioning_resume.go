@@ -213,6 +213,9 @@ func (a *App) completeResumedJob(ctx context.Context, actor string, job redempti
 		if _, err := tx.ExecContext(ctx, "UPDATE invites SET current_uses=current_uses+1,updated_at=? WHERE id=?", now, job.InviteID); err != nil {
 			return err
 		}
+		if err := queueInvitationNotice(ctx, tx, job.ID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM app_sessions WHERE user_uuid=?", job.UserUUID); err != nil {
 			return err
 		}

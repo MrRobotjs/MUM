@@ -1135,6 +1135,9 @@ func (a *App) completeRedemption(ctx context.Context, jobID, userUUID string, in
 		if _, err := tx.ExecContext(ctx, "UPDATE invites SET current_uses=current_uses+1,updated_at=? WHERE id=?", now, inviteID); err != nil {
 			return err
 		}
+		if err := queueInvitationNotice(ctx, tx, jobID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE user_accounts SET is_active=1,updated_at=? WHERE uuid=?", now, userUUID); err != nil {
 			return err
 		}

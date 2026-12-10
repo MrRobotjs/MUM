@@ -1,0 +1,77 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"strconv"
+)
+
+// playbackNotice is a playback moment found while saving a server's
+// activity, sent once the play's record is complete.
+type playbackNotice struct {
+	Trigger string
+	History int64
+}
+
+var mediaTypeLabels = map[string]string{
+	"movie": "Movie", "episode": "Episode", "track": "Track", "audiobook": "Audiobook", "podcast": "Podcast",
+	"book": "Book", "comic": "Comic", "manga": "Manga", "video": "Video", "tv": "TV show",
+}
+
+var playMethodLabels = map[string]string{"direct_play": "Direct play", "direct_stream": "Direct stream", "transcode": "Transcode"}
+
+// queuePlaybackNotice queues a playback moment from the play's saved record.
+// The person is their MUM account's name, else their server account's.
+func queuePlaybackNotice(ctx context.Context, tx *sql.Tx, n playbackNotice) error {
+	var server int64
+	var person, account, user, serverName, kind, title, show, library, player, platform, method, quality string
+	err := tx.QueryRowContext(ctx, `SELECT h.server_id,coalesce(h.owner_uuid,''),h.service_uuid,coalesce(`+humanNameSQL("u")+`,nullif(sa.external_username,''),'Someone'),
+	 coalesce(nullif(s.server_nickname,''),s.server_name,''),h.media_type,h.title,coalesce(h.parent_title,''),coalesce(h.library_name,''),coalesce(h.device_name,h.client,''),
+	 coalesce(h.platform,''),coalesce(h.play_method,''),coalesce(h.stream_resolution,h.source_resolution,'')
+	 FROM media_activity_history h JOIN media_servers s ON s.id=h.server_id LEFT JOIN service_accounts sa ON sa.uuid=h.service_uuid LEFT JOIN user_accounts u ON u.uuid=h.owner_uuid WHERE h.id=?`, n.History).
+		Scan(&server, &person, &account, &user, &serverName, &kind, &title, &show, &library, &player, &platform, &method, &quality)
+	if err != nil {
+		return err
+	}
+	full := title
+	if show != "" && kind == "episode" {
+		full = show + " – " + title
+	}
+	return queueNotification(ctx, tx, notificationEvent{
+		Trigger: n.Trigger, Person: person, Account: account, Server: strconv.FormatInt(server, 10), MediaType: kind, Library: library, PlayMethod: method,
+		Values: map[string]string{
+			"user": user, "server": serverName, "full_title": full, "title": title, "show": show, "media_type": mediaTypeLabels[kind],
+			"library": library, "player": player, "platform": platform, "play_method": playMethodLabels[method], "quality": quality,
+		},
+	})
+}
+
+// queueServerNotice queues a server going down or coming back. A server's
+// first verdict is not a change and isn't sent.
+func queueServerNotice(ctx context.Context, tx *sql.Tx, server int64, online bool) error {
+	var name string
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(nullif(server_nickname,''),server_name,'') FROM media_servers WHERE id=?", server).Scan(&name); err != nil {
+		return err
+	}
+	trigger := triggerServerDown
+	if online {
+		trigger = triggerServerUp
+	}
+	return queueNotification(ctx, tx, notificationEvent{Trigger: trigger, Server: strconv.FormatInt(server, 10), Values: map[string]string{"server": name}})
+}
+
+// queueInvitationNotice queues someone finishing joining through an
+// invitation: their name, the invitation and the servers they can now use.
+// Invitation codes are only stored as digests, so an invitation without a
+// custom path is shown by its number.
+func queueInvitationNotice(ctx context.Context, tx *sql.Tx, job string) error {
+	var person, user, invitation, servers string
+	err := tx.QueryRowContext(ctx, `SELECT coalesce(j.user_uuid,''),coalesce(`+humanNameSQL("u")+`,j.requested_username,'Someone'),coalesce(nullif(i.custom_path,''),'#'||i.id),
+	 coalesce((SELECT group_concat(name,', ') FROM (SELECT coalesce(nullif(s.server_nickname,''),s.server_name,'') AS name FROM provisioning_steps p JOIN media_servers s ON s.id=p.server_id WHERE p.job_id=j.id ORDER BY s.id)),'')
+	 FROM provisioning_jobs j JOIN invites i ON i.id=j.invite_id LEFT JOIN user_accounts u ON u.uuid=j.user_uuid WHERE j.id=?`, job).Scan(&person, &user, &invitation, &servers)
+	if err != nil {
+		return err
+	}
+	return queueNotification(ctx, tx, notificationEvent{Trigger: triggerInvitationUsed, Person: person,
+		Values: map[string]string{"user": user, "invitation": invitation, "servers": servers}})
+}

@@ -29,6 +29,7 @@ type activeActivity struct {
 	Item, Kind   string
 	LastSeen     time.Time
 	PausedSince  *time.Time // a running pause, from paused_since (or paused)
+	Paused       bool
 }
 type activityApplyResult struct {
 	Started, Updated, Ended int
@@ -195,7 +196,7 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 		}
 		resolved = append(resolved, row)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT c.external_session_id,h.id,h.service_uuid,h.owner_uuid,h.item_id,h.media_type,h.last_seen_at,CASE WHEN h.paused_since IS NOT NULL THEN h.paused_since WHEN h.paused=1 THEN h.last_seen_at END,coalesce(sa.external_user_id,'') FROM media_activity_current c JOIN media_activity_history h ON h.id=c.history_id LEFT JOIN service_accounts sa ON sa.uuid=h.service_uuid WHERE c.server_id=? ORDER BY c.external_session_id LIMIT 1001`, c.Server)
+	rows, err := tx.QueryContext(ctx, `SELECT c.external_session_id,h.id,h.service_uuid,h.owner_uuid,h.item_id,h.media_type,h.last_seen_at,CASE WHEN h.paused_since IS NOT NULL THEN h.paused_since WHEN h.paused=1 THEN h.last_seen_at END,coalesce(sa.external_user_id,''),h.paused FROM media_activity_current c JOIN media_activity_history h ON h.id=c.history_id LEFT JOIN service_accounts sa ON sa.uuid=h.service_uuid WHERE c.server_id=? ORDER BY c.external_session_id LIMIT 1001`, c.Server)
 	if err != nil {
 		return result, err
 	}
@@ -204,7 +205,7 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 		var key, lastSeen string
 		var pausedSince *string
 		var row activeActivity
-		if err = rows.Scan(&key, &row.History, &row.Service, &row.Owner, &row.Item, &row.Kind, &lastSeen, &pausedSince, &row.ExternalUser); err != nil {
+		if err = rows.Scan(&key, &row.History, &row.Service, &row.Owner, &row.Item, &row.Kind, &lastSeen, &pausedSince, &row.ExternalUser, &row.Paused); err != nil {
 			break
 		}
 		if row.LastSeen, err = time.Parse(time.RFC3339Nano, lastSeen); err != nil {
@@ -236,6 +237,9 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 	if previous != nil {
 		newSince, _ = time.Parse(time.RFC3339Nano, *previous)
 	}
+	// Playback moments go to notification agents once every play's record
+	// is complete: plays that ended first, then the rest.
+	var stopped, notices []playbackNotice
 	for _, row := range resolved {
 		session := row.Session
 		old, exists := current[session.Session]
@@ -260,6 +264,9 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 				result.Ended++
 				exists = false
 				ownerChanged = reason != "item_changed"
+				if !ownerChanged {
+					stopped = append(stopped, playbackNotice{triggerPlaybackStop, old.History})
+				}
 			}
 		}
 		historyID := old.History
@@ -286,6 +293,13 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 				return result, err
 			}
 			result.Updated++
+			if old.Paused != session.Paused {
+				trigger := triggerPlaybackResume
+				if session.Paused {
+					trigger = triggerPlaybackPause
+				}
+				notices = append(notices, playbackNotice{trigger, old.History})
+			}
 		} else {
 			// It starts at its first notification since the previous read,
 			// unless it only changed owner (the play itself went on).
@@ -307,6 +321,9 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 				return result, err
 			}
 			result.Started++
+			if !ownerChanged {
+				notices = append(notices, playbackNotice{triggerPlaybackStart, id})
+			}
 		}
 		delete(current, session.Session)
 		display := []byte("{}")
@@ -356,6 +373,12 @@ func commitActivitySnapshot(ctx context.Context, tx *sql.Tx, c activityReadClaim
 			return result, err
 		}
 		result.Ended++
+		stopped = append(stopped, playbackNotice{triggerPlaybackStop, old.History})
+	}
+	for _, n := range append(stopped, notices...) {
+		if err := queuePlaybackNotice(ctx, tx, n); err != nil {
+			return result, err
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE media_activity_state SET pending_token=NULL,pending_at=NULL,pending_until=NULL,observed_at=?,observed_config_revision=?,observed_mapping_revision=?,observed_source=?,last_result='fresh',revision=revision+1 WHERE server_id=?`, observed, c.ConfigRevision, c.MappingRevision, activityObservationSource(c.Source), c.Server); err != nil {
 		return result, err

@@ -1,19 +1,29 @@
+import { useState } from 'react'
 import useSWR from 'swr'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
-import { DiscordAgentCard } from '../components/notifications/DiscordAgentCard'
-import { NOTIFICATION_AGENTS_PATH, fetchNotificationAgents } from '../lib/notificationAgents'
+import { AddAgentButton, NotificationAgentList } from '../components/notifications/NotificationAgentList'
+import { NotificationAgentEditor } from '../components/notifications/NotificationAgentEditor'
+import { NOTIFICATION_AGENTS_PATH, fetchNotificationSettings, type NotificationAgent } from '../lib/notificationAgents'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 
-/** Settings → Notifications: the places MUM posts request notices besides its own inbox. */
+/** Settings → Notifications: the agents that post MUM's events outside the app. */
 export const AdminSettingsNotificationsPage = () => {
-  const { data, error, isLoading, mutate } = useSWR(NOTIFICATION_AGENTS_PATH, fetchNotificationAgents)
+  const { data, error, isLoading, mutate } = useSWR(NOTIFICATION_AGENTS_PATH, fetchNotificationSettings)
+  // The editor shows a new agent (null) or a saved one; undefined is closed.
+  const [editing, setEditing] = useState<NotificationAgent | null | undefined>(undefined)
+  const [opened, setOpened] = useState(0)
+  const open = (agent: NotificationAgent | null) => { setEditing(agent); setOpened((n) => n + 1) }
   return (
     <div className="space-y-6">
-      <PageHeader title="Notifications" description="Post request notices outside MUM, such as to a Discord channel." />
+      <PageHeader
+        title="Notifications"
+        description="Post playback, server, request and invitation events outside MUM, such as to a Discord channel."
+        actions={data && data.agents.length > 0 ? <AddAgentButton onAdd={() => open(null)} /> : undefined}
+      />
       {error ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
@@ -23,23 +33,33 @@ export const AdminSettingsNotificationsPage = () => {
             <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>Refresh</Button>
           </AlertDescription>
         </Alert>
-      ) : (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {isLoading || !data ? (
-            <div className="space-y-4 rounded-xl border bg-surface p-6 shadow-sm">
-              <div className="flex items-center gap-3">
-                <Skeleton className="size-10 rounded-full" />
-                <div className="space-y-2">
-                  <Skeleton className="h-5 w-32" />
-                  <Skeleton className="h-4 w-40" />
-                </div>
+      ) : isLoading || !data ? (
+        <div className="divide-y rounded-lg border bg-surface">
+          {[0, 1].map((row) => (
+            <div key={row} className="flex items-center gap-4 p-4">
+              <Skeleton className="size-10 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-5 w-40" />
+                <Skeleton className="h-4 w-56" />
               </div>
-              <Skeleton className="h-48 w-full rounded-lg" />
+              <Skeleton className="h-5 w-9 rounded-full" />
             </div>
-          ) : (
-            <DiscordAgentCard key={data.discord.revision} agent={data.discord} publicAddress={data.publicAddress} onSaved={() => mutate()} />
-          )}
+          ))}
         </div>
+      ) : (
+        <>
+          <NotificationAgentList settings={data} onOpen={open} onAdd={() => open(null)} onChanged={() => mutate()} />
+          {editing !== undefined ? (
+            <NotificationAgentEditor
+              key={`${opened}-${editing?.revision ?? 'new'}`}
+              open
+              agent={editing}
+              settings={data}
+              onClose={() => setEditing(undefined)}
+              onSaved={() => mutate()}
+            />
+          ) : null}
+        </>
       )}
     </div>
   )

@@ -1,17 +1,49 @@
 import { requestJson } from '../util/apiClient'
 
-/** Settings → Notifications: where MUM posts request notices outside the app. */
+/** Settings → Notifications: the agents that post MUM's events outside the app. */
 export const NOTIFICATION_AGENTS_PATH = '/api/settings/notifications'
+const AGENTS_PATH = `${NOTIFICATION_AGENTS_PATH}/agents`
 
-export const CHANNEL_EVENTS = ['REQUEST_PENDING', 'REQUEST_APPROVED', 'REQUEST_DECLINED', 'REQUEST_AVAILABLE', 'REQUEST_FAILED'] as const
-export type ChannelEvent = (typeof CHANNEL_EVENTS)[number]
+export type NotificationTrigger = {
+  id: string
+  group: string
+  label: string
+  note: string
+  placeholders: string[]
+  fields: string[]
+  defaultTitle: string
+  defaultMessage: string
+}
 
-export const CHANNEL_EVENT_LABELS: Record<ChannelEvent, { label: string; hint: string }> = {
-  REQUEST_PENDING: { label: 'New requests', hint: 'Someone asks for a movie or show.' },
-  REQUEST_APPROVED: { label: 'Approved', hint: 'A request is approved and sent to Radarr or Sonarr.' },
-  REQUEST_DECLINED: { label: 'Declined', hint: 'A request is declined, with the reason given.' },
-  REQUEST_AVAILABLE: { label: 'Ready to watch', hint: 'A requested title arrives in a library.' },
-  REQUEST_FAILED: { label: 'Sending failed', hint: 'MUM couldn’t hand a request to Radarr or Sonarr.' },
+export type ConditionOption = { value: string; label: string }
+export type ConditionField = { id: string; label: string; text: boolean; options: ConditionOption[] | null }
+export type ConditionOperator = 'is' | 'is_not' | 'contains'
+export type AgentCondition = { field: string; operator: ConditionOperator; value: string; label: string | null }
+export type AgentTrigger = { trigger: string; title: string | null; message: string | null }
+
+export type NotificationAgent = {
+  id: number
+  type: 'discord'
+  name: string
+  enabled: boolean
+  matchAll: boolean
+  hasWebhook: boolean
+  username: string
+  avatarUrl: string
+  colour: number
+  revision: number
+  lastDeliveryAt: string | null
+  lastDelivery: { code: string; text: string; ok: boolean } | null
+  queued: number
+  triggers: AgentTrigger[]
+  conditions: AgentCondition[]
+}
+
+export type NotificationSettings = {
+  agents: NotificationAgent[]
+  triggers: NotificationTrigger[]
+  conditionFields: ConditionField[]
+  publicAddress: boolean
 }
 
 const DELIVERY_TEXT: Record<string, string> = {
@@ -25,47 +57,77 @@ const DELIVERY_TEXT: Record<string, string> = {
   QUEUE_FULL: 'Too many messages were waiting, so new ones were skipped',
 }
 
-export type DiscordAgent = {
-  enabled: boolean
-  hasWebhook: boolean
-  username: string
-  events: ChannelEvent[]
-  revision: number
-  lastDeliveryAt: string | null
-  lastDelivery: { code: string; text: string; ok: boolean } | null
-  queued: number
+const OPERATORS: ConditionOperator[] = ['is', 'is_not', 'contains']
+export const OPERATOR_LABELS: Record<ConditionOperator, string> = { is: 'is', is_not: 'is not', contains: 'contains' }
+
+type Json = Record<string, unknown>
+const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isText = (value: unknown): value is string => typeof value === 'string'
+const textList = (value: unknown): string[] | null => (Array.isArray(value) && value.every(isText) ? value : null)
+const invalid = (): never => { throw Error('Invalid notification settings') }
+
+function parseTrigger(value: unknown): NotificationTrigger {
+  if (!isObject(value) || !isText(value.id) || !isText(value.group) || !isText(value.label) || !isText(value.default_title) || !isText(value.default_message)) return invalid()
+  const placeholders = textList(value.placeholders), fields = textList(value.fields)
+  if (!placeholders || !fields) return invalid()
+  return { id: value.id, group: value.group, label: value.label, note: isText(value.note) ? value.note : '', placeholders, fields, defaultTitle: value.default_title, defaultMessage: value.default_message }
 }
 
-export type NotificationAgents = { discord: DiscordAgent; publicAddress: boolean }
-
-const isEvent = (value: unknown): value is ChannelEvent => CHANNEL_EVENTS.includes(value as ChannelEvent)
-
-export function parseNotificationAgents(value: unknown): NotificationAgents {
-  const body = value as { discord?: Record<string, unknown>; public_address?: unknown } | null
-  const d = body?.discord
-  if (!d || typeof d.enabled !== 'boolean' || typeof d.has_webhook !== 'boolean' || !Array.isArray(d.events)
-    || typeof d.revision !== 'number' || !Number.isSafeInteger(d.revision) || d.revision < 1 || typeof d.queued !== 'number') {
-    throw Error('Invalid notification settings')
+function parseField(value: unknown): ConditionField {
+  if (!isObject(value) || !isText(value.id) || !isText(value.label)) return invalid()
+  let options: ConditionOption[] | null = null
+  if (value.options !== undefined) {
+    if (!Array.isArray(value.options)) return invalid()
+    options = value.options.map((o) => (isObject(o) && isText(o.value) && isText(o.label) ? { value: o.value, label: o.label } : invalid()))
   }
-  const code = typeof d.last_delivery_code === 'string' ? d.last_delivery_code : null
+  return { id: value.id, label: value.label, text: value.text === true, options }
+}
+
+function parseAgent(value: unknown, known: Set<string>): NotificationAgent {
+  const a = value as Json
+  if (!isObject(a) || a.type !== 'discord' || !Number.isSafeInteger(a.id) || !isText(a.name) || typeof a.enabled !== 'boolean' || typeof a.match_all !== 'boolean'
+    || typeof a.has_webhook !== 'boolean' || !Number.isSafeInteger(a.colour) || !Number.isSafeInteger(a.revision) || (a.revision as number) < 1
+    || typeof a.queued !== 'number' || !Array.isArray(a.triggers) || !Array.isArray(a.conditions)) return invalid()
+  const code = isText(a.last_delivery_code) ? a.last_delivery_code : null
+  const triggers = a.triggers.map((t) => (isObject(t) && isText(t.trigger) && (t.title === null || isText(t.title)) && (t.message === null || isText(t.message))
+    ? { trigger: t.trigger, title: t.title as string | null, message: t.message as string | null } : invalid()))
+  const conditions = a.conditions.map((c) => (isObject(c) && isText(c.field) && OPERATORS.includes(c.operator as ConditionOperator) && isText(c.value)
+    ? { field: c.field, operator: c.operator as ConditionOperator, value: c.value, label: isText(c.label) ? c.label : null } : invalid()))
   return {
-    discord: {
-      enabled: d.enabled,
-      hasWebhook: d.has_webhook,
-      username: typeof d.username === 'string' ? d.username : '',
-      events: CHANNEL_EVENTS.filter((event) => (d.events as unknown[]).some((e) => isEvent(e) && e === event)),
-      revision: d.revision,
-      lastDeliveryAt: typeof d.last_delivery_at === 'string' ? d.last_delivery_at : null,
-      lastDelivery: code ? { code, text: DELIVERY_TEXT[code] ?? 'Unknown result', ok: code === 'SENT' } : null,
-      queued: Math.max(0, Math.trunc(d.queued)),
-    },
-    publicAddress: body?.public_address === true,
+    id: a.id as number,
+    type: 'discord',
+    name: a.name,
+    enabled: a.enabled,
+    matchAll: a.match_all,
+    hasWebhook: a.has_webhook,
+    username: isText(a.username) ? a.username : '',
+    avatarUrl: isText(a.avatar_url) ? a.avatar_url : '',
+    colour: a.colour as number,
+    revision: a.revision as number,
+    lastDeliveryAt: isText(a.last_delivery_at) ? a.last_delivery_at : null,
+    lastDelivery: code ? { code, text: DELIVERY_TEXT[code] ?? 'Unknown result', ok: code === 'SENT' } : null,
+    queued: Math.max(0, Math.trunc(a.queued)),
+    // Triggers this version doesn't know are left out.
+    triggers: triggers.filter((t) => known.has(t.trigger)),
+    conditions,
   }
 }
 
-export async function fetchNotificationAgents(path: string): Promise<NotificationAgents> {
+export function parseNotificationSettings(value: unknown): NotificationSettings {
+  if (!isObject(value) || !Array.isArray(value.agents) || !Array.isArray(value.triggers) || !Array.isArray(value.condition_fields)) return invalid()
+  const triggers = value.triggers.map(parseTrigger)
+  const known = new Set(triggers.map((t) => t.id))
+  return {
+    agents: value.agents.map((agent) => parseAgent(agent, known)),
+    triggers,
+    conditionFields: value.condition_fields.map(parseField),
+    publicAddress: value.public_address === true,
+  }
+}
+
+export async function fetchNotificationSettings(path: string): Promise<NotificationSettings> {
   const { data } = await requestJson<{ data: unknown }>(path)
-  return parseNotificationAgents(data)
+  return parseNotificationSettings(data)
 }
 
 // A Discord channel webhook address, as Discord shows it under the channel's
@@ -74,35 +136,164 @@ const WEBHOOK = /^https:\/\/((canary|ptb)\.)?discord(app)?\.com\/api(\/v[0-9]{1,
 
 export const validWebhook = (url: string) => WEBHOOK.test(url.trim())
 
-export type DiscordAgentForm = { enabled: boolean; webhookUrl: string; username: string; events: ChannelEvent[] }
+export const colourText = (colour: number) => `#${colour.toString(16).padStart(6, '0').toUpperCase()}`
+const COLOUR = /^#[0-9A-Fa-f]{6}$/
+export const DEFAULT_COLOUR = 0x3b82f6
 
-/** The form as saved, with an empty webhook field (the saved webhook stays). */
-export const discordAgentForm = (agent: DiscordAgent): DiscordAgentForm => ({ enabled: agent.enabled, webhookUrl: '', username: agent.username, events: [...agent.events] })
+/** The editor's form. Every trigger has text, prefilled with its default. */
+export type AgentDraft = {
+  name: string
+  enabled: boolean
+  matchAll: boolean
+  webhookUrl: string // empty keeps the saved webhook
+  username: string
+  avatarUrl: string
+  colour: string // #RRGGBB
+  triggers: string[]
+  text: Record<string, { title: string; message: string }>
+  conditions: AgentCondition[]
+}
 
-export const discordAgentChanged = (form: DiscordAgentForm, agent: DiscordAgent) =>
-  form.enabled !== agent.enabled || form.webhookUrl.trim() !== '' || form.username.trim() !== agent.username
-  || form.events.length !== agent.events.length || form.events.some((event) => !agent.events.includes(event))
+function defaultText(triggers: NotificationTrigger[]) {
+  return Object.fromEntries(triggers.map((t) => [t.id, { title: t.defaultTitle, message: t.defaultMessage }]))
+}
 
-/** Saves the Discord agent. A blank webhook field keeps the saved webhook. */
-export async function saveDiscordAgent(form: DiscordAgentForm, revision: number): Promise<void> {
-  await requestJson(`${NOTIFICATION_AGENTS_PATH}/discord`, {
-    method: 'PUT',
+export const newAgentDraft = (triggers: NotificationTrigger[]): AgentDraft => ({
+  name: 'Discord', enabled: true, matchAll: true, webhookUrl: '', username: '', avatarUrl: '', colour: colourText(DEFAULT_COLOUR),
+  triggers: [], text: defaultText(triggers), conditions: [],
+})
+
+/** The form as saved, with an empty webhook field. */
+export function agentDraft(agent: NotificationAgent, triggers: NotificationTrigger[]): AgentDraft {
+  const text = defaultText(triggers)
+  for (const t of agent.triggers) {
+    if (!text[t.trigger]) continue
+    text[t.trigger] = { title: t.title ?? text[t.trigger].title, message: t.message ?? text[t.trigger].message }
+  }
+  return {
+    name: agent.name, enabled: agent.enabled, matchAll: agent.matchAll, webhookUrl: '', username: agent.username, avatarUrl: agent.avatarUrl,
+    colour: colourText(agent.colour), triggers: agent.triggers.map((t) => t.trigger), text, conditions: agent.conditions.map((c) => ({ ...c })),
+  }
+}
+
+/** What would be saved: trimmed, triggers in settings order, default text as null. */
+export function agentPayload(draft: AgentDraft, triggers: NotificationTrigger[]) {
+  return {
+    type: 'discord' as const,
+    name: draft.name.trim(),
+    enabled: draft.enabled,
+    match_all: draft.matchAll,
+    webhook_url: draft.webhookUrl.trim(),
+    username: draft.username.trim(),
+    avatar_url: draft.avatarUrl.trim(),
+    colour: COLOUR.test(draft.colour.trim()) ? Number.parseInt(draft.colour.trim().slice(1), 16) : -1,
+    triggers: triggers.filter((t) => draft.triggers.includes(t.id)).map((t) => {
+      const text = draft.text[t.id] ?? { title: t.defaultTitle, message: t.defaultMessage }
+      return { trigger: t.id, title: text.title === t.defaultTitle ? null : text.title, message: text.message === t.defaultMessage ? null : text.message }
+    }),
+    conditions: draft.conditions.map(({ field, operator, value }) => ({ field, operator, value: value.trim() })),
+  }
+}
+
+/** Whether the form differs from what was saved, as the server would see it. */
+export const draftChanged = (draft: AgentDraft, saved: AgentDraft, triggers: NotificationTrigger[]) =>
+  JSON.stringify(agentPayload(draft, triggers)) !== JSON.stringify(agentPayload(saved, triggers))
+
+const PLACEHOLDER = /\{([a-z_]+)\}/g
+
+/** The {placeholders} in text that the trigger doesn't have. */
+export function unknownPlaceholders(text: string, trigger: NotificationTrigger): string[] {
+  const out: string[] = []
+  for (const [, name] of text.matchAll(PLACEHOLDER)) {
+    if (!trigger.placeholders.includes(name) && !out.includes(name)) out.push(name)
+  }
+  return out
+}
+
+export type DraftProblems = {
+  name?: string
+  webhook?: string
+  username?: string
+  avatar?: string
+  colour?: string
+  triggers?: string
+  conditions?: string
+  text: Record<string, string>
+}
+
+/** What stops the form being saved, by section. */
+export function draftProblems(draft: AgentDraft, triggers: NotificationTrigger[], fields: ConditionField[], hasWebhook: boolean): DraftProblems {
+  const problems: DraftProblems = { text: {} }
+  const name = draft.name.trim(), webhook = draft.webhookUrl.trim(), username = draft.username.trim(), avatar = draft.avatarUrl.trim()
+  if (!name || name.length > 80) problems.name = 'Give the agent a name of at most 80 characters.'
+  if (webhook && !validWebhook(webhook)) problems.webhook = 'This isn’t a Discord webhook URL.'
+  else if (draft.enabled && !webhook && !hasWebhook) problems.webhook = 'Add a webhook URL to turn this agent on.'
+  if (username.length > 80 || /discord|clyde/i.test(username) || /[@#:`]/.test(username)) problems.username = 'Use at most 80 characters, without “discord”, “clyde”, @, #, : or `.'
+  if (avatar && (!/^https:\/\/[^\s/@]+/.test(avatar) || avatar.length > 2048)) problems.avatar = 'Use an https:// address.'
+  if (!COLOUR.test(draft.colour.trim())) problems.colour = 'Use a colour such as #3B82F6.'
+  if (draft.conditions.length > 20 || draft.conditions.some((c) => {
+    const field = fields.find((f) => f.id === c.field)
+    const value = c.value.trim()
+    return !field || !value || value.length > 256 || (c.operator === 'contains' && !field.text) || (field.options && !field.options.some((o) => o.value === value))
+  })) problems.conditions = 'Finish or remove the incomplete conditions.'
+  for (const id of draft.triggers) {
+    const trigger = triggers.find((t) => t.id === id)
+    const text = draft.text[id]
+    if (!trigger || !text) continue
+    const bad = [...unknownPlaceholders(text.title, trigger), ...unknownPlaceholders(text.message, trigger)]
+    if (bad.length) problems.text[id] = `${bad.map((name) => `{${name}}`).join(', ')} isn’t a placeholder for ${trigger.label}.`
+    else if (text.title.length > 256) problems.text[id] = 'The title is longer than 256 characters.'
+    else if (text.message.length > 4096) problems.text[id] = 'The message is longer than 4,096 characters.'
+  }
+  return problems
+}
+
+export const hasProblems = (p: DraftProblems) =>
+  Boolean(p.name || p.webhook || p.username || p.avatar || p.colour || p.triggers || p.conditions || Object.keys(p.text).length)
+
+/** Adds an agent and returns its ID. */
+export async function createAgent(draft: AgentDraft, triggers: NotificationTrigger[]): Promise<number> {
+  const { data } = await requestJson<{ data: { id: number } }>(AGENTS_PATH, { method: 'POST', retryAuthentication: false, body: JSON.stringify(agentPayload(draft, triggers)) })
+  return data.id
+}
+
+/** Replaces a saved agent. A blank webhook field keeps the saved webhook. */
+export async function saveAgent(id: number, revision: number, draft: AgentDraft, triggers: NotificationTrigger[]): Promise<void> {
+  await requestJson(`${AGENTS_PATH}/${id}`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ revision, ...agentPayload(draft, triggers) }) })
+}
+
+export async function setAgentEnabled(agent: NotificationAgent, enabled: boolean): Promise<void> {
+  await requestJson(`${AGENTS_PATH}/${agent.id}/enabled`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ revision: agent.revision, enabled }) })
+}
+
+export async function deleteAgent(agent: NotificationAgent): Promise<void> {
+  await requestJson(`${AGENTS_PATH}/${agent.id}?revision=${agent.revision}`, { method: 'DELETE', retryAuthentication: false })
+}
+
+/**
+ * Sends one sample message for a trigger with the form's look and text, to
+ * the webhook in the form or, when that's blank, the saved agent's.
+ */
+export async function testAgent(draft: AgentDraft, trigger: NotificationTrigger, agentId: number | null): Promise<void> {
+  const payload = agentPayload(draft, [trigger])
+  const text = draft.text[trigger.id] ?? { title: '', message: '' }
+  await requestJson(`${AGENTS_PATH}/test`, {
+    method: 'POST',
     retryAuthentication: false,
     body: JSON.stringify({
-      revision,
-      enabled: form.enabled,
-      webhook_url: form.webhookUrl.trim(),
-      username: form.username.trim(),
-      events: CHANNEL_EVENTS.filter((event) => form.events.includes(event)),
+      ...(agentId ? { agent_id: agentId } : {}),
+      webhook_url: payload.webhook_url, username: payload.username, avatar_url: payload.avatar_url, colour: payload.colour,
+      trigger: trigger.id, title: text.title === trigger.defaultTitle ? '' : text.title, message: text.message === trigger.defaultMessage ? '' : text.message,
     }),
   })
 }
 
-/** Posts a test message to the webhook in the field, or to the saved one. */
-export async function testDiscordAgent(form: DiscordAgentForm): Promise<void> {
-  await requestJson(`${NOTIFICATION_AGENTS_PATH}/discord/test`, {
-    method: 'POST',
-    retryAuthentication: false,
-    body: JSON.stringify({ webhook_url: form.webhookUrl.trim(), username: form.username.trim() }),
-  })
+/** A short list of an agent's triggers for its row, e.g. "Playback ×4 · Requests ×5". */
+export function triggerSummary(agent: NotificationAgent, triggers: NotificationTrigger[]): string {
+  const groups = new Map<string, number>()
+  for (const t of triggers) {
+    if (agent.triggers.some((a) => a.trigger === t.id)) groups.set(t.group, (groups.get(t.group) ?? 0) + 1)
+  }
+  if (groups.size === 0) return 'No triggers'
+  return [...groups].map(([group, count]) => (count === 1 ? triggers.find((t) => t.group === group && agent.triggers.some((a) => a.trigger === t.id))!.label : `${group} ×${count}`)).join(' · ')
 }

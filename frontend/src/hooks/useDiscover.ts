@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
-import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices } from '../lib/discover'
+import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries } from '../lib/discover'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
 // focus after 10 minutes refreshes stale URLs when returning to an idle tab.
@@ -69,9 +69,12 @@ export const useDiscoverLanguages = () => useSWR('/api/discover/languages', fetc
 /** Content ratings in the viewer's region, mildest first. */
 export const useDiscoverRatings = (type: DiscoverMediaType) => useSWR(`/api/discover/certifications/${type}?region=${viewerRegion()}`, fetchDiscoverRatings, LOOKUP_OPTIONS).data
 
-/** Streaming services in the viewer's region, the most shown first. Their logos are signed links, so they refresh like posters. */
-export const useDiscoverStreamingServices = (type: DiscoverMediaType) =>
-  useSWR(`/api/discover/providers/${type}?region=${viewerRegion()}`, fetchDiscoverStreamingServices, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
+/** The countries streaming services can be picked for, by name. */
+export const useDiscoverCountries = () => useSWR('/api/discover/regions', fetchDiscoverCountries, LOOKUP_OPTIONS).data
+
+/** Streaming services in a country, the most shown first. Their logos are signed links, so they refresh like posters. */
+export const useDiscoverStreamingServices = (type: DiscoverMediaType, region: string) =>
+  useSWR(`/api/discover/providers/${type}?region=${region}`, fetchDiscoverStreamingServices, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
 
 const FIND_PAUSE_MS = 300
 

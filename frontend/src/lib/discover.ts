@@ -390,16 +390,18 @@ export type DiscoverBrowseQuery = {
   from?: string; to?: string
   studio?: number
   genres?: number[]; status?: number[]; keywords?: number[]; exclude_keywords?: number[]
-  language?: string
-  rating?: string; rating_min?: string; rating_max?: string
+  language?: string[]
+  rating?: string[]
   runtime_min?: number; runtime_max?: number
   score_min?: number; score_max?: number
   votes_min?: number; votes_max?: number
   providers?: number[]
+  /** The country the streaming services are for, when it isn't the viewer's. */
+  watch_region?: string
 }
 
 /** The query's keys in the order they are sent. */
-const BROWSE_KEYS = ['sort', 'from', 'to', 'studio', 'genres', 'status', 'keywords', 'exclude_keywords', 'language', 'rating', 'rating_min', 'rating_max',
+const BROWSE_KEYS = ['sort', 'from', 'to', 'studio', 'genres', 'status', 'keywords', 'exclude_keywords', 'language', 'rating',
   'runtime_min', 'runtime_max', 'score_min', 'score_max', 'votes_min', 'votes_max', 'providers'] as const
 
 const browseDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
@@ -417,10 +419,14 @@ const tmdbID = (n: number) => n > 0 && n <= 2147483648
 const browseRating = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9+-]{1,8}$/.test(v)
 // A typed link may carry a rating like 12 as a number.
 const ratingText = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? String(v) : v)
-
-/** Exact or Range content rating: whichever the address uses, else the one last picked. */
-export const contentRatingMode = (q: DiscoverBrowseQuery, picked: 'exact' | 'range'): 'exact' | 'range' =>
-  q.rating ? 'exact' : q.rating_min || q.rating_max ? 'range' : picked
+/** A list of codes from the address, kept only when every one is valid. */
+const browseCodes = (v: unknown, limit: number, valid: (code: unknown) => code is string): string[] | undefined => {
+  const parts = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : typeof v === 'number' ? [v] : null
+  if (!parts || parts.length === 0 || parts.length > limit) return undefined
+  const codes = parts.map(ratingText)
+  return codes.every(valid) ? [...new Set(codes)] : undefined
+}
+const languageCode = (v: unknown): v is string => typeof v === 'string' && /^[a-z]{2}$/.test(v)
 
 /**
  * Reads the address's query, keeping only valid values. A number range that
@@ -440,12 +446,11 @@ export const browseSearch = (search: Record<string, unknown>, type?: DiscoverMed
   }
   const status = browseList(search.status, 6, (n) => n >= 0 && n <= 5)
   if (status && type !== 'movie') q.status = status
-  if (typeof search.language === 'string' && /^[a-z]{2}$/.test(search.language)) q.language = search.language
-  for (const key of ['rating', 'rating_min', 'rating_max'] as const) {
-    const value = ratingText(search[key])
-    if (browseRating(value)) q[key] = value
-  }
-  if (q.rating) { delete q.rating_min; delete q.rating_max }
+  const language = browseCodes(search.language, 20, languageCode)
+  if (language) q.language = language
+  const rating = browseCodes(search.rating, 30, browseRating)
+  if (rating) q.rating = rating
+  if (typeof search.watch_region === 'string' && /^[A-Z]{2}$/.test(search.watch_region)) q.watch_region = search.watch_region
   const ranges = [['runtime', (n: number) => Number.isInteger(n) && n >= 0 && n <= 400], ['votes', (n: number) => Number.isInteger(n) && n >= 0 && n <= 1000000],
     ['score', (n: number) => n >= 0 && n <= 10 && Math.round(n * 10) === n * 10]] as const
   for (const [name, valid] of ranges) {
@@ -461,12 +466,12 @@ export const browseSearch = (search: Record<string, unknown>, type?: DiscoverMed
 
 /** How many filters are on: each range, and the streaming services, count once; the sort isn't a filter. */
 export const countActiveFilters = (q: DiscoverBrowseQuery) => {
-  const groups = [['from', 'to'], ['studio'], ['genres'], ['status'], ['keywords'], ['exclude_keywords'], ['language'], ['rating', 'rating_min', 'rating_max'],
+  const groups = [['from', 'to'], ['studio'], ['genres'], ['status'], ['keywords'], ['exclude_keywords'], ['language'], ['rating'],
     ['runtime_min', 'runtime_max'], ['score_min', 'score_max'], ['votes_min', 'votes_max'], ['providers']] as const
   return groups.filter((keys) => keys.some((key) => q[key] !== undefined)).length
 }
 
-/** A page of Movies or TV Shows; content ratings and streaming services are for the viewer's region. */
+/** A page of Movies or TV Shows; content ratings are for the viewer's region, streaming services for the picked country. */
 export const discoverBrowsePath = (type: DiscoverMediaType, query: DiscoverBrowseQuery, page: number, region = 'US') => {
   const search = new URLSearchParams()
   for (const key of BROWSE_KEYS) {
@@ -474,7 +479,8 @@ export const discoverBrowsePath = (type: DiscoverMediaType, query: DiscoverBrows
     if (value === undefined) continue
     search.set(key, Array.isArray(value) ? value.join(',') : String(value))
   }
-  if (query.rating || query.rating_min || query.rating_max || query.providers) search.set('region', region)
+  if (query.providers && query.watch_region) search.set('watch_region', query.watch_region)
+  if (query.rating || query.providers) search.set('region', region)
   search.set('page', String(page))
   return `/api/discover/browse/${type}?${search}`
 }
@@ -483,6 +489,7 @@ export type DiscoverChoice = { id: number; name: string }
 export type DiscoverLanguage = { code: string; name: string }
 export type DiscoverRating = { code: string; order: number }
 export type DiscoverStreamingService = { id: number; name: string; logo_url: string | null }
+export type DiscoverCountry = { code: string; name: string }
 
 const choices = (v: unknown): DiscoverChoice[] => {
   if (!Array.isArray(v) || v.length > 300 || !v.every((c) => c && id(c.id) && text(c.name, 120) && c.name !== '')) throw Error('Invalid choices')
@@ -499,6 +506,12 @@ export async function fetchDiscoverLanguages(path: string): Promise<DiscoverLang
   const v = data?.languages
   if (!Array.isArray(v) || v.length > 300 || !v.every((l) => l && typeof l.code === 'string' && /^[a-z]{2}$/.test(l.code) && text(l.name, 60) && l.name !== '')) throw Error('Invalid languages')
   return v.map((l) => ({ code: l.code, name: l.name }))
+}
+export async function fetchDiscoverCountries(path: string): Promise<DiscoverCountry[]> {
+  const { data } = await requestJson<{ data: { regions?: unknown } }>(path)
+  const v = data?.regions
+  if (!Array.isArray(v) || v.length > 300 || !v.every((c) => c && typeof c.code === 'string' && /^[A-Z]{2}$/.test(c.code) && text(c.name, 80) && c.name !== '')) throw Error('Invalid countries')
+  return v.map((c) => ({ code: c.code, name: c.name }))
 }
 export async function fetchDiscoverRatings(path: string): Promise<DiscoverRating[]> {
   const { data } = await requestJson<{ data: { certifications?: unknown } }>(path)

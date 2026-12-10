@@ -52,7 +52,7 @@ export const render=(type)=>renderToString(React.createElement(DiscoverBrowse,{t
       : `const ask=(name)=>(...args)=>{(globalThis.lookups??=[]).push(name);return undefined};
 export const useDiscoverBrowse=()=>({titles:[],error:undefined,loading:false,loadingMore:false,hasMore:false,loadMore(){},retry(){}});
 export const useDiscoverGenres=ask('genres');export const useDiscoverLanguages=ask('languages');export const useDiscoverRatings=ask('ratings');
-export const useDiscoverStreamingServices=ask('services');export const useDiscoverFind=(...a)=>{ask('find')(...a);return {found:undefined,searching:false}};`,
+export const useDiscoverStreamingServices=ask('services');export const useDiscoverCountries=ask('countries');export const useDiscoverFind=(...a)=>{ask('find')(...a);return {found:undefined,searching:false}};`,
   }});
 
   await t.test('a closed panel asks TMDB for nothing', () => {

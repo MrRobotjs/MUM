@@ -122,6 +122,8 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			w.Write([]byte(`{"certifications":{"US":[{"certification":"R","order":4},{"certification":"PG","order":2},{"certification":"bad cert","order":1}],"GB":[{"certification":"15","order":4}]}}`))
 		case "/watch/providers/movie":
 			w.Write([]byte(`{"results":[{"provider_id":9,"provider_name":"Prime Video","logo_path":"/prime.png","display_priorities":{"US":2}},{"provider_id":8,"provider_name":"Netflix","logo_path":"/nf.png","display_priorities":{"US":1}},{"provider_id":0,"provider_name":"Bad"}]}`))
+		case "/watch/providers/regions":
+			w.Write([]byte(`{"results":[{"iso_3166_1":"GB","english_name":"United Kingdom"},{"iso_3166_1":"US","english_name":"United States of America"},{"iso_3166_1":"usa","english_name":"Bad"},{"iso_3166_1":"DE","english_name":"Germany"}]}`))
 		case "/search/company":
 			w.Write([]byte(`{"page":1,"results":[{"id":420,"name":"Marvel Studios"},{"id":0,"name":"Bad"}]}`))
 		case "/search/keyword":

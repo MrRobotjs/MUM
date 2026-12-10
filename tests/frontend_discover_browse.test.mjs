@@ -39,22 +39,23 @@ test('Discover browse adapters', async t => {
   });
 
   await t.test('filters in the address are kept only when valid', () => {
-    assert.deepEqual(a.browseSearch({genres: '28,12', status: [0, 3], runtime_min: 60, runtime_max: '180', score_min: 6.5, language: 'en', rating: 'PG-13', studio: 420, from: '2020-01-01', providers: '8', junk: 'x'}),
-      {genres: [28, 12], status: [0, 3], runtime_min: 60, runtime_max: 180, score_min: 6.5, language: 'en', rating: 'PG-13', studio: 420, from: '2020-01-01', providers: [8]});
-    assert.deepEqual(a.browseSearch({genres: '28,x', runtime_max: 401, score_min: 11, language: 'eng', rating: '<b>', from: '2020-13-01', status: [9], studio: 0, votes_min: -1}), {});
+    assert.deepEqual(a.browseSearch({genres: '28,12', status: [0, 3], runtime_min: 60, runtime_max: '180', score_min: 6.5, language: 'en', rating: 'PG-13', studio: 420, from: '2020-01-01', providers: '8', watch_region: 'GB', junk: 'x'}),
+      {genres: [28, 12], status: [0, 3], runtime_min: 60, runtime_max: 180, score_min: 6.5, language: ['en'], rating: ['PG-13'], studio: 420, from: '2020-01-01', providers: [8], watch_region: 'GB'});
+    assert.deepEqual(a.browseSearch({genres: '28,x', runtime_max: 401, score_min: 11, language: 'eng', rating: '<b>', from: '2020-13-01', status: [9], studio: 0, votes_min: -1, watch_region: 'gb'}), {});
+  });
+
+  await t.test('several languages and content ratings can be picked', () => {
+    assert.deepEqual(a.browseSearch({language: ['en', 'es'], rating: 'PG,PG-13'}), {language: ['en', 'es'], rating: ['PG', 'PG-13']});
+    assert.deepEqual(a.browseSearch({language: ['en', 'eng'], rating: ['PG', '<b>']}), {});
+    assert.equal(a.discoverBrowsePath('movie', {language: ['en', 'es'], rating: ['PG', 'R']}, 1, 'US'),
+      '/api/discover/browse/movie?language=en%2Ces&rating=PG%2CR&region=US&page=1');
   });
 
   await t.test('a page drops filters its type does not have, and a typed rating number', () => {
     assert.deepEqual(a.browseSearch({studio: 420, status: [0]}, 'tv'), {status: [0]});
     assert.deepEqual(a.browseSearch({studio: 420, status: [0]}, 'movie'), {studio: 420});
-    assert.deepEqual(a.browseSearch({rating: 12}), {rating: '12'});
-  });
-
-  await t.test('the content rating mode follows the address', () => {
-    assert.equal(a.contentRatingMode({rating: 'PG'}, 'range'), 'exact');
-    assert.equal(a.contentRatingMode({rating_max: 'R'}, 'exact'), 'range');
-    assert.equal(a.contentRatingMode({}, 'range'), 'range');
-    assert.equal(a.contentRatingMode({}, 'exact'), 'exact');
+    assert.deepEqual(a.browseSearch({rating: 12}), {rating: ['12']});
+    assert.deepEqual(a.browseSearch({rating: [12, 'PG']}), {rating: ['12', 'PG']});
   });
 
   await t.test('a To date before From drops only To', () => {
@@ -64,12 +65,16 @@ test('Discover browse adapters', async t => {
   await t.test('filters are sent in a stable order, with the region when needed', () => {
     assert.equal(a.discoverBrowsePath('movie', {providers: [8, 9], genres: [28], sort: 'rating-desc'}, 2, 'GB'),
       '/api/discover/browse/movie?sort=rating-desc&genres=28&providers=8%2C9&region=GB&page=2');
+    assert.equal(a.discoverBrowsePath('movie', {providers: [8], watch_region: 'CA'}, 1, 'GB'),
+      '/api/discover/browse/movie?providers=8&watch_region=CA&region=GB&page=1');
+    assert.equal(a.discoverBrowsePath('movie', {watch_region: 'CA'}, 1, 'GB'), '/api/discover/browse/movie?page=1');
     assert.equal(a.discoverBrowsePath('tv', {runtime_max: 60, from: '2010-01-01'}, 1, 'GB'), '/api/discover/browse/tv?from=2010-01-01&runtime_max=60&page=1');
   });
 
   await t.test('each filter counts once; a range counts once', () => {
     assert.equal(a.countActiveFilters({runtime_min: 60, runtime_max: 120, genres: [28, 12], sort: 'rating-asc'}), 2);
-    assert.equal(a.countActiveFilters({from: '2020-01-01', to: '2021-01-01', rating_min: 'G', rating_max: 'R', providers: [8, 9], keywords: [1], exclude_keywords: [2]}), 5);
+    assert.equal(a.countActiveFilters({from: '2020-01-01', to: '2021-01-01', rating: ['G', 'R'], language: ['en', 'es'], providers: [8, 9], watch_region: 'CA', keywords: [1], exclude_keywords: [2]}), 6);
+    assert.equal(a.countActiveFilters({watch_region: 'CA'}), 0);
     assert.equal(a.countActiveFilters({}), 0);
   });
 

@@ -306,6 +306,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/discover/browse/{kind}", a.discoverBrowse)
 	handle("GET /api/discover/genres/{kind}", a.discoverGenres)
 	handle("GET /api/discover/languages", a.discoverLanguages)
+	handle("GET /api/discover/regions", a.discoverRegions)
 	handle("GET /api/discover/certifications/{kind}", a.discoverCertifications)
 	handle("GET /api/discover/providers/{kind}", a.discoverProviders)
 	handle("GET /api/discover/companies", a.discoverFind("/search/company", "companies"))

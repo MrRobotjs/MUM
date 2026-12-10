@@ -72,6 +72,7 @@ var (
 	browseScore       = regexp.MustCompile(`^(10(\.0)?|[0-9](\.[0-9])?)$`)
 	browseMaxIDs      = 20
 	browseMaxStatuses = 6
+	browseMaxRatings  = 30
 )
 
 // browseFilters adds the page's filters to a TMDB discover query. Ranges
@@ -122,29 +123,26 @@ func browseFilters(kind string, q url.Values, out url.Values) error {
 		out.Set("with_status", strings.Join(parts, "|"))
 	}
 	if raw := q.Get("language"); raw != "" {
-		if !browseLanguage.MatchString(raw) {
+		codes, ok := browseCodes(raw, browseLanguage, browseMaxIDs)
+		if !ok {
 			return errInvalidBrowse
 		}
-		out.Set("with_original_language", raw)
+		out.Set("with_original_language", strings.Join(codes, "|"))
 	}
-	region := q.Get("region")
-	if region == "" {
-		region = "US"
-	} else if !browseRegion.MatchString(region) {
+	region, ok := browseRegionParam(q, "region", "US")
+	if !ok {
 		return errInvalidBrowse
 	}
-	exact, low, high := q.Get("rating"), q.Get("rating_min"), q.Get("rating_max")
-	if exact != "" && (low != "" || high != "") {
+	watchRegion, ok := browseRegionParam(q, "watch_region", region)
+	if !ok {
 		return errInvalidBrowse
 	}
-	for key, value := range map[string]string{"certification": exact, "certification.gte": low, "certification.lte": high} {
-		if value == "" {
-			continue
-		}
-		if !browseRating.MatchString(value) {
+	if raw := q.Get("rating"); raw != "" {
+		codes, ok := browseCodes(raw, browseRating, browseMaxRatings)
+		if !ok {
 			return errInvalidBrowse
 		}
-		out.Set(key, value)
+		out.Set("certification", strings.Join(codes, "|"))
 		out.Set("certification_country", region)
 	}
 	for _, r := range []struct {
@@ -174,9 +172,32 @@ func browseFilters(kind string, q url.Values, out url.Values) error {
 			return errInvalidBrowse
 		}
 		out.Set("with_watch_providers", strings.Join(ids, "|"))
-		out.Set("watch_region", region)
+		out.Set("watch_region", watchRegion)
 	}
 	return nil
+}
+
+// browseCodes reads up to limit comma-separated codes, each matching pattern.
+func browseCodes(raw string, pattern *regexp.Regexp, limit int) ([]string, bool) {
+	codes := strings.Split(raw, ",")
+	if len(codes) > limit {
+		return nil, false
+	}
+	for _, code := range codes {
+		if !pattern.MatchString(code) {
+			return nil, false
+		}
+	}
+	return codes, true
+}
+
+// browseRegionParam reads a country code, fallback when it is missing.
+func browseRegionParam(q url.Values, name, fallback string) (string, bool) {
+	region := q.Get(name)
+	if region == "" {
+		return fallback, true
+	}
+	return region, browseRegion.MatchString(region)
 }
 
 // browseIDs reads up to limit comma-separated TMDB IDs.
@@ -373,6 +394,38 @@ func (a *App) discoverLanguages(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		slices.SortFunc(list, func(x, y language) int { return strings.Compare(x.Name, y.Name) })
+		return list, nil
+	})
+}
+
+// discoverRegions serves GET /api/discover/regions: the countries TMDB
+// knows streaming services for, by name.
+func (a *App) discoverRegions(w http.ResponseWriter, r *http.Request) {
+	_, session, ok := a.discoverPrincipal(w, r)
+	if !ok {
+		return
+	}
+	a.browseLookup(w, r, session, "/watch/providers/regions", url.Values{"language": {tmdbLanguage}}, browseLookupTTL, "regions", func(body []byte, _ string) (any, error) {
+		var response struct {
+			Results []struct {
+				Code string `json:"iso_3166_1"`
+				Name string `json:"english_name"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(body, &response); err != nil {
+			return nil, errTMDBUnavailable
+		}
+		type region struct {
+			Code string `json:"code"`
+			Name string `json:"name"`
+		}
+		list := []region{}
+		for _, c := range response.Results {
+			if name := clip(c.Name, 80); browseRegion.MatchString(c.Code) && name != "" && len(list) < 300 {
+				list = append(list, region{Code: c.Code, Name: name})
+			}
+		}
+		slices.SortFunc(list, func(x, y region) int { return strings.Compare(x.Name, y.Name) })
 		return list, nil
 	})
 }

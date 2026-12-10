@@ -47,16 +47,29 @@ const RangeFilter = ({ min, max, step, low, high, open, unit, labels, describe, 
   )
 }
 
-/** A date typed or picked is applied once the field is left or Enter is pressed, so a half-typed year never reaches the address. */
+/**
+ * A date typed or picked is applied once the field is left or Enter is
+ * pressed, so a half-typed year never reaches the address.
+ */
 const DateFilter = ({ id, label, value, min, max, onChange }: { id: string; label: string; value?: string; min?: string; max?: string; onChange: (date?: string) => void }) => {
+  const [draft, setDraft] = useState(value ?? '')
+  // A new date from the address (Clear, Back) replaces what was typed.
+  const [shown, setShown] = useState(value)
+  if (shown !== value) {
+    setShown(value)
+    setDraft(value ?? '')
+  }
   const commit = (input: HTMLInputElement) => {
     // A half-typed date reads as empty; it is left alone until it is whole.
-    if (!input.validity.badInput && input.value !== (value ?? '')) onChange(input.value || undefined)
+    if (input.validity.badInput || draft === (value ?? '')) return
+    // A To date before From (or From after To) is not kept: the field goes back.
+    if (input.validity.rangeUnderflow || input.validity.rangeOverflow) setDraft(value ?? '')
+    else onChange(draft || undefined)
   }
   return (
     <div className="space-y-1">
       <Label htmlFor={id} className="text-xs text-muted-foreground">{label}</Label>
-      <Input key={value ?? ''} id={id} type="date" defaultValue={value ?? ''} min={min} max={max}
+      <Input id={id} type="date" value={draft} min={min} max={max} onChange={(e) => setDraft(e.target.value)}
         onBlur={(e) => commit(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget) }} />
     </div>
   )

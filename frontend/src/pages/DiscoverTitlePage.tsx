@@ -1,10 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestSeasonsDialog, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
+import { RequestForSomeoneDialog } from '../components/discover/RequestForSomeoneDialog'
+import { useAuth } from '../contexts/AuthContext'
+import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
+import { behalfSeasons } from '../lib/requests'
 import { SeasonList } from '../components/discover/SeasonList'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
@@ -131,7 +135,9 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
   const request4K = useTitleRequest(details, details, true)
-  const [picking, setPicking] = useState<'standard' | '4k' | null>(null)
+  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | null>(null)
+  const { isAdministrator } = useAuth()
+  const { allows } = useDiscoverFeature()
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
   if (loading && !details) return <PageSkeleton />
@@ -156,12 +162,15 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   // A show's seasons are picked in the request dialog; a movie is requested straight away.
   const heroRequest = (fourK: boolean) => (isShow ? setPicking(fourK ? '4k' : 'standard') : void (fourK ? request4K : request).send())
   const sending = request.sending || request4K.sending
+  // Administrators can ask for someone else while any of it is missing.
+  const forSomeone = isAdministrator && allows(details.media_type) && (isShow ? behalfSeasons(details).length > 0 : details.availability.length === 0)
 
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
       {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
       {isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
+      {forSomeone ? <RequestForSomeoneDialog details={details} open={picking === 'someone'} onOpenChange={(open) => setPicking(open ? 'someone' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
         <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
@@ -191,6 +200,11 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             {request4K.canRequest ? (
               <Button variant={request.canRequest ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={sending}>
                 {request4K.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request in 4K
+              </Button>
+            ) : null}
+            {forSomeone ? (
+              <Button variant={request.canRequest || request4K.canRequest ? 'outline' : 'default'} onClick={() => setPicking('someone')} disabled={sending}>
+                <FontAwesomeIcon icon={faUserPlus} />Request for someone
               </Button>
             ) : null}
           </div>

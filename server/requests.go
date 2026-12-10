@@ -215,9 +215,15 @@ type requestInput struct {
 	TVDBID *int64 `json:"tvdb_id"`
 	// Is4K asks for the title in 4K, from the default 4K server.
 	Is4K bool `json:"is_4k"`
+	// OnBehalfOf lets an administrator request for someone else: the request
+	// is that person's, and the audit says who made it.
+	OnBehalfOf *string `json:"on_behalf_of"`
 }
 
 func (in requestInput) valid() bool {
+	if in.OnBehalfOf != nil && !uuidPattern.MatchString(*in.OnBehalfOf) {
+		return false
+	}
 	if in.TMDBID < 1 || in.TMDBID > 2147483648 || in.TVDBID != nil && (in.MediaType != "tv" || *in.TVDBID < 1 || *in.TVDBID > 2147483648) {
 		return false
 	}
@@ -289,6 +295,18 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Refuse early, before TMDB or Radarr/Sonarr is asked; the write checks again.
+	requester := actor.UUID
+	if in.OnBehalfOf != nil {
+		if !actor.Admin {
+			fail(w, 403, "REQUEST_NOT_ALLOWED", "Only administrators can request for someone else")
+			return
+		}
+		if err := requireActiveAccount(r.Context(), a.store.reader, *in.OnBehalfOf); err != nil {
+			requestAccountError(w, err)
+			return
+		}
+		requester = *in.OnBehalfOf
+	}
 	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, in.MediaType, in.Is4K); err != nil {
 		switch {
 		case errors.Is(err, errNo4KServer):
@@ -354,6 +372,14 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if err := requireRequestPermission(r.Context(), tx, actor.UUID, in.MediaType, in.Is4K); err != nil {
 			return err
 		}
+		if requester != actor.UUID {
+			if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+				return err
+			}
+			if err := requireActiveAccount(r.Context(), tx, requester); err != nil {
+				return err
+			}
+		}
 		now := utcTimestamp(time.Now())
 		var year, tvdb, imdb, poster any
 		if details.Year != nil {
@@ -377,7 +403,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		// Open requests of the same quality for this title, and the seasons
 		// each one covers.
 		rows, err := tx.QueryContext(r.Context(), `SELECT r.id,r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
-		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses+` ORDER BY r.id`, actor.UUID, actor.UUID, titleID, in.Is4K)
+		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses+` ORDER BY r.id`, requester, requester, titleID, in.Is4K)
 		if err != nil {
 			return err
 		}
@@ -421,14 +447,30 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			return ErrConflict
 		}
 		for id := range follow {
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_request_followers(request_id,user_uuid,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING", id, actor.UUID, now); err != nil {
+			if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_request_followers(request_id,user_uuid,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING", id, requester, now); err != nil {
 				return err
 			}
 			joined = append(joined, id)
 		}
 		slices.Sort(joined)
+		// Limits apply to people asking for themselves; administrators have none.
+		if len(fresh) > 0 && requester == actor.UUID {
+			exempt, err := limitExempt(r.Context(), tx, requester)
+			if err != nil {
+				return err
+			}
+			count := len(fresh)
+			if in.MediaType == "movie" {
+				count = 1
+			}
+			if !exempt {
+				if err := checkRequestLimit(r.Context(), tx, requester, in.MediaType, count, time.Now()); err != nil {
+					return err
+				}
+			}
+		}
 		if len(fresh) > 0 {
-			if err := tx.QueryRowContext(r.Context(), "INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k) VALUES(?,?,?,?,?,?) RETURNING id", titleID, in.MediaType, actor.UUID, now, now, in.Is4K).Scan(&created); err != nil {
+			if err := tx.QueryRowContext(r.Context(), "INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k) VALUES(?,?,?,?,?,?) RETURNING id", titleID, in.MediaType, requester, now, now, in.Is4K).Scan(&created); err != nil {
 				return err
 			}
 			if in.MediaType == "tv" {
@@ -442,11 +484,24 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "request.create", map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "followed": joined, "seasons": fresh, "is_4k": in.Is4K})
+		audit := map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "followed": joined, "seasons": fresh, "is_4k": in.Is4K}
+		if requester != actor.UUID {
+			audit["on_behalf_of"] = requester
+		}
+		return auditDetails(r.Context(), tx, actor.UUID, "request.create", audit)
 	})
 	switch {
+	case errors.Is(err, ErrConflict) && requester != actor.UUID:
+		fail(w, 409, "ALREADY_REQUESTED", "They've already requested this")
+		return
 	case errors.Is(err, ErrConflict):
 		fail(w, 409, "ALREADY_REQUESTED", "You've already requested this")
+		return
+	case errors.Is(err, errNoRequestAccount):
+		requestAccountError(w, err)
+		return
+	case errors.As(err, new(errRequestLimit)):
+		fail(w, 429, "REQUEST_LIMIT", err.Error())
 		return
 	case errors.Is(err, ErrForbidden):
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't make this request")
@@ -473,6 +528,32 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 201, map[string]any{"requests": views, "created": created > 0})
+}
+
+var errNoRequestAccount = errors.New("no such active account")
+
+// requireActiveAccount checks that a request can be made for this account:
+// it exists and is active.
+func requireActiveAccount(ctx context.Context, q interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, user string) error {
+	var active bool
+	err := q.QueryRowContext(ctx, "SELECT is_active FROM user_accounts WHERE uuid=?", user).Scan(&active)
+	switch {
+	case errors.Is(err, sql.ErrNoRows) || err == nil && !active:
+		return errNoRequestAccount
+	case err != nil:
+		return err
+	}
+	return nil
+}
+
+func requestAccountError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoRequestAccount) {
+		fail(w, 404, "USER_NOT_FOUND", "That account doesn't exist or is deactivated")
+		return
+	}
+	domainError(w, err)
 }
 
 // listRequests serves GET /api/requests?scope=mine&before=: the caller's own

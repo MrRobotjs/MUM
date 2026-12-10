@@ -16,6 +16,7 @@ import { appPaths } from '../router/appLinks'
 import { cn } from '@/lib/utils'
 import { useArrServers } from '../hooks/useArrServers'
 import { RequestServers } from '../components/discover/RequestServers'
+import { RequestLimitsCard } from '../components/discover/RequestLimitsCard'
 import {
   DISCOVER_SETTINGS_PATH, discoverSettingsChanged, discoverSettingsForm, discoverSettingsProblem, fetchDiscoverSettings, saveDiscoverSettings,
   type DiscoverSettings, type DiscoverSettingsForm,
@@ -134,7 +135,7 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
 
 /**
  * Settings → Discover: browsing, which media types can be requested, and the
- * Radarr and Sonarr servers requests go to.
+ * Radarr and Sonarr servers requests go to, and how much each person may request.
  */
 export const AdminSettingsDiscoverPage = () => {
   const { data, error, mutate } = useSWR(DISCOVER_SETTINGS_PATH, fetchDiscoverSettings)
@@ -152,6 +153,7 @@ export const AdminSettingsDiscoverPage = () => {
       ) : (
         <DiscoverSettingsFields key={data.revision} saved={data} refresh={() => mutate()} />
       )}
+      <RequestLimitsCard />
     </div>
   )
 }

@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import useSWR from 'swr'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useMyRequests, useRefreshRequests } from '../../hooks/useRequests'
 import { CANCEL_MESSAGES, canWithdraw, cancelRequest, type MediaRequest } from '../../lib/requests'
 import { RequestCard } from './RequestCard'
+import { ALLOWANCE_PATH, describeAllowance, fetchAllowance } from '../../lib/requestLimits'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -31,14 +33,23 @@ const RequestItem = ({ request }: { request: MediaRequest }) => {
   )
 }
 
+/** What you may still request, when request limits apply to you. */
+const Allowance = () => {
+  const { data } = useSWR(ALLOWANCE_PATH, fetchAllowance)
+  const lines = data ? describeAllowance(data) : []
+  if (lines.length === 0) return null
+  return <div className="rounded-lg border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">{lines.map((line) => <p key={line}>{line}</p>)}</div>
+}
+
 /** The requests you made or follow, newest first. */
 export const MyRequests = () => {
   const { requests, error, loading, hasMore, loadMore } = useMyRequests()
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
   if (loading || !requests) return <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}</div>
-  if (requests.length === 0) return <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">You haven’t requested anything yet. Open a title to request it.</div>
+  if (requests.length === 0) return <div className="space-y-3"><Allowance /><div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">You haven’t requested anything yet. Open a title to request it.</div></div>
   return (
     <div className="space-y-3">
+      <Allowance />
       <ul className="space-y-3">{requests.map((r) => <RequestItem key={r.id} request={r} />)}</ul>
       {hasMore ? <div className="flex justify-center"><Button variant="outline" size="sm" onClick={loadMore}>Show more</Button></div> : null}
     </div>

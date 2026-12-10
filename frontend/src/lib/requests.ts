@@ -114,7 +114,47 @@ export async function fetchRequestPage(path: string): Promise<RequestPage> {
 /** A show's TVDB ID lets Sonarr describe it when TMDB can't; is_4k asks for the 4K server. */
 export type RequestInput = ({ media_type: 'movie'; tmdb_id: number }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; seasons: number[] }
-  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true }
+  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string }
+
+/** Someone an administrator can request for. */
+export type RequestUser = { uuid: string; name: string; avatar_url: string | null }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** Active MUM accounts from the users list, with only what the picker shows. */
+export function parseRequestUsers(value: unknown): RequestUser[] {
+  if (!Array.isArray(value) || value.length > 100) throw Error('Invalid users')
+  return value.flatMap((raw) => {
+    const u = raw as { uuid: unknown; username: unknown; display_name: unknown; avatar_url: unknown; is_active: unknown }
+    if (!u || typeof u.uuid !== 'string' || !UUID.test(u.uuid) || !text(u.username, 300) ||
+      (u.display_name !== null && u.display_name !== undefined && !text(u.display_name, 300)) ||
+      (u.avatar_url !== null && !(text(u.avatar_url, 1024) && u.avatar_url.startsWith('/api/'))))
+      throw Error('Invalid user')
+    // Accounts made through a media service may have only a display name.
+    const name = (u.display_name as string | null | undefined) || u.username
+    if (name === '') throw Error('Invalid user')
+    if (u.is_active === false) return []
+    return [{ uuid: u.uuid, name, avatar_url: u.avatar_url as string | null }]
+  })
+}
+
+export const requestUsersPath = (query: string) => `/api/users?user_type=local&page=1&page_size=10&sort=username_asc&search=${encodeURIComponent(query.trim())}`
+
+export async function findRequestUsers(query: string): Promise<RequestUser[]> {
+  const { data } = await requestJson<{ data: unknown }>(requestUsersPath(query))
+  return parseRequestUsers(data)
+}
+
+/** Seasons an administrator can ask for on someone's behalf: any not on a media server yet. Requested ones are joined. */
+export const behalfSeasons = (details: Pick<DiscoverDetails, 'seasons' | 'request' | 'request_4k'>) =>
+  seasonChoices(details).filter((c) => c.state !== 'available').map((c) => c.season_number)
+
+/** The request an administrator sends for someone else; null until a show has seasons picked. */
+export function behalfInput(title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id' | 'tvdb_id'>, seasons: number[], user: string): RequestInput | null {
+  if (title.media_type === 'movie') return { media_type: 'movie', tmdb_id: title.tmdb_id, on_behalf_of: user }
+  if (seasons.length === 0) return null
+  return { media_type: 'tv', tmdb_id: title.tmdb_id, ...(title.tvdb_id ? { tvdb_id: title.tvdb_id } : {}), seasons, on_behalf_of: user }
+}
 
 /** Requests a title. Created is false when the request joined one someone else made. */
 export async function createRequest(input: RequestInput): Promise<{ requests: MediaRequest[]; created: boolean }> {

@@ -36,6 +36,7 @@ import {ServiceExpiryCard} from '../components/users/ServiceExpiryCard';
 import {ServiceRemoteAccessCard} from '../components/users/ServiceRemoteAccessCard';
 import {ProfileRemoteAccessCard} from '../components/users/ProfileRemoteAccessCard';
 import {HumanExpiryCard} from '../components/users/HumanExpiryCard';
+import {UserRequestLimitsCard} from '../components/users/UserRequestLimitsCard';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import { Badge, RoleBadge, ServiceBadge } from '@/components/common/Badge';
@@ -467,7 +468,9 @@ const HistorySourcePicker=({source,services,onChange,label='History source'}:{so
 
 
 // Laid out like the account page: one panel of sections.
-const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise<unknown>}) => (
+const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise<unknown>}) => {
+  const {isAdministrator}=useAuth();
+  return (
   <div className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
   <TabHeading icon={faSliders} title="Settings" description={user.user_type==='service'?'Notes, expiry and access for this service account':'Notes, sign-in, access and roles for this person'} />
   <div className="account-settings-panels">
@@ -480,9 +483,11 @@ const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise
     {user.user_type!=='service'&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<HumanCredentialsCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<AdminPlexConnectionCard target={user.uuid} refreshUser={refreshUser}/>}
+    {user.user_type!=='service'&&isAdministrator&&<UserRequestLimitsCard target={user.uuid}/>}
   </div>
   </div>
-);
+  );
+};
 
 // Who owns which accounts, in the same panel layout as Settings.
 const LinkedAccountsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise<unknown>}) => (

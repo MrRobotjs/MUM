@@ -5,8 +5,8 @@ import {loadFrontend} from './frontendLoader.mjs';
 const load = () => loadFrontend("export * from './src/lib/notificationAgents';export {setAccessToken} from './src/store/authStore';");
 const hook = 'https://discord.com/api/webhooks/123456789012345678/Fixture_webhook-token_0123456789abcdefABCDEF';
 const triggers = [
-  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', placeholders: ['user', 'title', 'datetime'], fields: ['user'], default_title: '{user} started playing', default_message: '{title}'},
-  {id: 'PLAYBACK_STOP', group: 'Playback', label: 'Playback Stop', placeholders: ['user', 'title', 'datetime'], fields: ['user'], default_title: '{user} stopped playing', default_message: '{title}'},
+  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', placeholders: ['user', 'title', 'datetime'], fields: ['user'], servers: 'playback', default_title: '{user} started playing', default_message: '{title}'},
+  {id: 'PLAYBACK_STOP', group: 'Playback', label: 'Playback Stop', placeholders: ['user', 'title', 'datetime'], fields: ['user'], servers: 'playback', default_title: '{user} stopped playing', default_message: '{title}'},
   {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', placeholders: ['requester', 'title'], fields: ['user'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
 ];
 const fields = [
@@ -14,11 +14,12 @@ const fields = [
   {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]},
   {id: 'library', label: 'Library', text: true},
 ];
-const agent = {id: 4, type: 'discord', name: 'Playback', enabled: true, match_all: false, has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x00ff00, revision: 3,
+const agent = {id: 4, type: 'discord', name: 'Playback', enabled: true, match_all: false, all_servers: false, service_types: ['kavita'], servers: [2], has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x00ff00, revision: 3,
   last_delivery_at: '2026-12-01T10:00:00Z', last_delivery_code: 'WEBHOOK_INVALID', queued: 2,
   triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'SOMETHING_NEW', title: null, message: null}],
   conditions: [{field: 'user', operator: 'is', value: 'u1', label: 'sam'}]};
-const settings = {agents: [agent], triggers, condition_fields: fields, public_address: true};
+const servers = [{id: 1, name: 'Home Plex', service_type: 'plex', color: '#FF0000', playback: true}, {id: 2, name: 'Books', service_type: 'kavita', playback: false}];
+const settings = {agents: [agent], triggers, servers, condition_fields: fields, public_address: true};
 
 test('Notification agents', async t => {
   const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
@@ -36,7 +37,10 @@ test('Notification agents', async t => {
     assert.equal(s.agents[0].conditions[0].label, 'sam');
     assert.deepEqual(s.conditionFields.map(f => [f.id, f.text, f.options?.length ?? null]), [['user', false, null], ['media_type', false, 1], ['library', true, null]]);
     assert.equal(s.triggers[0].defaultTitle, '{user} started playing');
-    for (const bad of [null, {...settings, agents: 'x'}, {...settings, agents: [{...agent, revision: 0}]}, {...settings, agents: [{...agent, type: 'slack'}]},
+    assert.deepEqual(s.triggers.map(x => x.servers), ['playback', 'playback', ''], 'a trigger with no servers kind is not tied to a server');
+    assert.deepEqual(s.servers, [{id: 1, name: 'Home Plex', serviceType: 'plex', color: '#FF0000', playback: true}, {id: 2, name: 'Books', serviceType: 'kavita', color: null, playback: false}]);
+    assert.deepEqual([s.agents[0].allServers, s.agents[0].serviceTypes, s.agents[0].servers], [false, ['kavita'], [2]]);
+    for (const bad of [null, {...settings, agents: 'x'}, {...settings, agents: [{...agent, revision: 0}]}, {...settings, agents: [{...agent, type: 'slack'}]}, {...settings, agents: [{...agent, servers: [0]}]}, {...settings, servers: [{id: 'x'}]},
       {...settings, agents: [{...agent, conditions: [{field: 'user', operator: 'like', value: 'x'}]}]}, {...settings, triggers: [{id: 'X'}]}]) {
       globalThis.fetch = async () => Response.json({data: bad});
       await assert.rejects(a.fetchNotificationSettings(a.NOTIFICATION_AGENTS_PATH));
@@ -64,6 +68,11 @@ test('Notification agents', async t => {
     assert.equal(changed({text: {...saved.text, PLAYBACK_START: {title: '{user} started playing', message: '{title}'}}}), true);
     assert.equal(changed({webhookUrl: hook}), true);
     assert.equal(changed({matchAll: true}), true);
+    assert.equal(changed({servers: [2, 2]}), false, 'a server picked twice is sent once');
+    assert.equal(changed({servers: [1, 2]}), true);
+    assert.equal(changed({allServers: true}), true);
+    assert.equal(changed({serviceTypes: ['kavita', 'plex']}), true);
+    assert.equal(changed({serviceTypes: ['kavita', 'kavita']}), false, 'a type chosen twice is sent once');
   });
 
   await t.test('problems are found before saving', () => {
@@ -77,6 +86,9 @@ test('Notification agents', async t => {
     assert.ok(problems({username: 'Discord bot'}).username);
     assert.ok(problems({avatarUrl: 'http://example.com/a.png'}).avatar);
     assert.ok(problems({colour: 'green'}).colour);
+    assert.ok(problems({servers: [], serviceTypes: []}).servers, 'an agent for chosen servers needs one');
+    assert.equal(problems({servers: []}).servers, undefined, 'a whole type is enough');
+    assert.equal(problems({allServers: true, servers: []}).servers, undefined);
     assert.ok(problems({conditions: [{field: 'library', operator: 'contains', value: ' '}]}).conditions);
     assert.ok(problems({conditions: [{field: 'media_type', operator: 'contains', value: 'movie'}]}).conditions);
     assert.ok(problems({conditions: [{field: 'media_type', operator: 'is', value: 'opera'}]}).conditions);
@@ -92,7 +104,7 @@ test('Notification agents', async t => {
       return Response.json({data: {id: 9, saved: true, sent: true}}, {status: r.method === 'POST' ? 201 : 200});
     };
     const draft = {...a.agentDraft(s.agents[0], s.triggers), webhookUrl: ` ${hook} `, username: ' MUM ', triggers: ['REQUEST_PENDING', 'PLAYBACK_START']};
-    const body = {type: 'discord', name: 'Playback', enabled: true, match_all: false, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00,
+    const body = {type: 'discord', name: 'Playback', enabled: true, match_all: false, all_servers: false, service_types: ['kavita'], servers: [2], webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00,
       triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'REQUEST_PENDING', title: null, message: null}],
       conditions: [{field: 'user', operator: 'is', value: 'u1'}]};
     assert.equal(await a.createAgent(draft, s.triggers), 9);
@@ -100,13 +112,25 @@ test('Notification agents', async t => {
     await a.setAgentEnabled(s.agents[0], false);
     await a.deleteAgent(s.agents[0]);
     await a.testAgent(draft, s.triggers[0], 4);
+    const copy = a.duplicateDraft(s.agents[0], s.triggers);
+    assert.equal(await a.createAgent(copy, s.triggers, 4), 9);
+    assert.equal(await a.createAgent(draft, s.triggers, 4), 9);
     assert.deepEqual(sent, [
       ['POST', '/api/settings/notifications/agents', body],
       ['PUT', '/api/settings/notifications/agents/4', {revision: 3, ...body}],
       ['PUT', '/api/settings/notifications/agents/4/enabled', {revision: 3, enabled: false}],
       ['DELETE', '/api/settings/notifications/agents/4?revision=3', null],
       ['POST', '/api/settings/notifications/agents/test', {agent_id: 4, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}],
-    ]);
+      ['POST', '/api/settings/notifications/agents', {...body, name: 'Copy of Playback', webhook_url: '', triggers: [body.triggers[0]], webhook_from: 4}],
+      ['POST', '/api/settings/notifications/agents', body],
+    ], 'a copy with a blank webhook uses the original agent’s; a pasted webhook wins');
+  });
+
+  await t.test('a copy starts from the original, named Copy of', () => {
+    const copy = a.duplicateDraft({...s.agents[0], name: 'x'.repeat(80)}, s.triggers);
+    assert.equal(copy.name.length, 80);
+    assert.equal(copy.webhookUrl, '');
+    assert.deepEqual([copy.serviceTypes, copy.allServers, copy.servers, copy.triggers, copy.text.PLAYBACK_START.message], [['kavita'], false, [2], ['PLAYBACK_START'], 'Now: {title}']);
   });
 
   await t.test('rows sum up triggers by group', () => {

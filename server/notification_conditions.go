@@ -10,16 +10,17 @@ import (
 // notificationEvent is one thing that happened, with what conditions test
 // and what the text shows.
 type notificationEvent struct {
-	Trigger    string
-	Values     map[string]string // placeholder values
-	Person     string            // MUM account UUID, when known
-	Account    string            // server account UUID, when known
-	Server     string            // media server ID
-	MediaType  string
-	Library    string
-	PlayMethod string
-	URL        string // the embed's link, when there is one
-	Thumbnail  string // the embed's picture, when there is one
+	Trigger     string
+	Values      map[string]string // placeholder values
+	Person      string            // MUM account UUID, when known
+	Account     string            // server account UUID, when known
+	ServerID    int64             // media server, for playback and server events
+	ServiceType string            // that server's service type
+	MediaType   string
+	Library     string
+	PlayMethod  string
+	URL         string // the embed's link, when there is one
+	Thumbnail   string // the embed's picture, when there is one
 }
 
 type conditionOption struct {
@@ -38,7 +39,6 @@ type conditionField struct {
 
 var conditionFields = []conditionField{
 	{ID: "user", Label: "User"},
-	{ID: "server", Label: "Server"},
 	{ID: "media_type", Label: "Media type", Options: []conditionOption{
 		{"movie", "Movie"}, {"episode", "Episode"}, {"tv", "TV show (request)"}, {"track", "Track"}, {"audiobook", "Audiobook"},
 		{"podcast", "Podcast"}, {"book", "Book"}, {"comic", "Comic"}, {"manga", "Manga"}, {"video", "Video"},
@@ -52,7 +52,6 @@ const maxConditions = 20
 var (
 	errInvalidConditions = errors.New("invalid conditions")
 	conditionUser        = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
-	conditionServer      = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
 
 // validateConditions checks the rows an administrator saved.
@@ -72,7 +71,7 @@ func validateConditions(conds []agentCondition) error {
 		switch {
 		case field.Options != nil && !slices.ContainsFunc(field.Options, func(o conditionOption) bool { return o.Value == c.Value }):
 			return errInvalidConditions
-		case field.ID == "user" && !conditionUser.MatchString(c.Value), field.ID == "server" && !conditionServer.MatchString(c.Value):
+		case field.ID == "user" && !conditionUser.MatchString(c.Value):
 			return errInvalidConditions
 		}
 	}
@@ -108,8 +107,6 @@ func conditionHolds(c agentCondition, ev notificationEvent) bool {
 	switch c.Field {
 	case "user":
 		is = c.Value == ev.Person || c.Value == ev.Account
-	case "server":
-		is = c.Value == ev.Server
 	case "media_type":
 		is = c.Value == ev.MediaType
 	case "play_method":

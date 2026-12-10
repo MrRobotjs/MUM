@@ -83,7 +83,8 @@ func agentList(t *testing.T, a *App, token string) []any {
 // agentBody is a valid new agent; changes override its fields.
 func agentBody(changes map[string]any) map[string]any {
 	body := map[string]any{"type": "discord", "name": "Requests", "enabled": true, "match_all": true, "webhook_url": webhookURL, "username": "", "avatar_url": "",
-		"colour": 0x3b82f6, "triggers": []map[string]any{{"trigger": noticeRequestPending}}, "conditions": []map[string]any{}}
+		"colour": 0x3b82f6, "triggers": []map[string]any{{"trigger": noticeRequestPending}}, "conditions": []map[string]any{},
+		"all_servers": true, "servers": []int64{}}
 	maps.Copy(body, changes)
 	return body
 }

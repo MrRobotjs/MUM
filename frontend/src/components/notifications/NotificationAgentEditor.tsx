@@ -12,16 +12,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmAction } from '../users/AccountSettings'
+import { AgentServersPicker, ReachTags, choiceReportsPlayback, serviceLabel, triggerReach, typeReach, typeReportsPlayback, type ServerChoice } from './AgentServersPicker'
 import { useAlerts } from '../../contexts'
 import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
-import { useServerOptions } from '../../hooks/useServerOptions'
 import { useUnsavedWarning } from '@/hooks/useUnsavedWarning'
 import { useMediaQuery } from '../../store/mediaQueryStore'
 import { requestJson } from '../../util/apiClient'
 import { cn } from '@/lib/utils'
 import {
-  OPERATOR_LABELS, agentDraft, agentPayload, createAgent, deleteAgent, draftProblems, hasProblems, newAgentDraft, saveAgent, testAgent,
-  type AgentCondition, type AgentDraft, type ConditionField, type ConditionOperator, type NotificationAgent, type NotificationSettings, type NotificationTrigger,
+  OPERATOR_LABELS, agentDraft, agentPayload, createAgent, deleteAgent, draftProblems, duplicateDraft, hasProblems, newAgentDraft, saveAgent, testAgent,
+  type AgentCondition, type AgentDraft, type AgentServer, type ConditionField, type ConditionOperator, type NotificationAgent, type NotificationSettings, type NotificationTrigger,
 } from '../../lib/notificationAgents'
 
 export type AgentSection = 'configuration' | 'triggers' | 'conditions' | 'text' | 'test'
@@ -40,7 +40,7 @@ function changedSections(draft: AgentDraft, saved: AgentDraft, triggers: Notific
   const same = (keys: (keyof typeof now)[]) => keys.every((key) => JSON.stringify(now[key]) === JSON.stringify(was[key]))
   const out: AgentSection[] = []
   if (!same(['name', 'enabled', 'webhook_url', 'username', 'avatar_url', 'colour'])) out.push('configuration')
-  if (JSON.stringify(now.triggers.map((t) => t.trigger)) !== JSON.stringify(was.triggers.map((t) => t.trigger))) out.push('triggers')
+  if (JSON.stringify(now.triggers.map((t) => t.trigger)) !== JSON.stringify(was.triggers.map((t) => t.trigger)) || !same(['all_servers', 'service_types', 'servers'])) out.push('triggers')
   if (!same(['conditions', 'match_all'])) out.push('conditions')
   // Text is compared for the same triggers, so choosing a trigger alone
   // doesn't mark its default text as changed.
@@ -53,16 +53,20 @@ function changedSections(draft: AgentDraft, saved: AgentDraft, triggers: Notific
  * The editor for one notification agent, built like Edit Users: sections in a
  * sidebar on a wide screen and in a dropdown on a phone. All sections save
  * together; closing with unsaved changes is held until they're saved or reset.
+ * With a source agent, it adds a copy of that agent using its saved webhook.
  */
-export function NotificationAgentEditor({ open, agent, settings, onClose, onSaved }: {
+export function NotificationAgentEditor({ open, agent, source = null, settings, onClose, onSaved }: {
   open: boolean
   agent: NotificationAgent | null // null adds a new agent
+  source?: NotificationAgent | null // the agent a new one copies
   settings: NotificationSettings
   onClose: () => void
   onSaved: () => Promise<unknown>
 }) {
   const { triggers, conditionFields } = settings
-  const saved = useMemo(() => (agent ? agentDraft(agent, triggers) : newAgentDraft(triggers)), [agent, triggers])
+  const copyOf = agent ? null : source
+  const saved = useMemo(() => (agent ? agentDraft(agent, triggers) : copyOf ? duplicateDraft(copyOf, triggers) : newAgentDraft(triggers)), [agent, copyOf, triggers])
+  const hasWebhook = (agent ?? copyOf)?.hasWebhook ?? false
   const [draft, setDraft] = useState<AgentDraft>(saved)
   const [section, setSection] = useState<AgentSection>('configuration')
   const [busy, setBusy] = useState<'save' | 'delete' | null>(null)
@@ -72,7 +76,7 @@ export function NotificationAgentEditor({ open, agent, settings, onClose, onSave
 
   const changed = changedSections(draft, saved, triggers)
   const dirty = !agent || changed.length > 0
-  const problems = draftProblems(draft, triggers, conditionFields, agent?.hasWebhook ?? false)
+  const problems = draftProblems(draft, triggers, conditionFields, hasWebhook)
   const anchor = useRef<HTMLDivElement>(null)
   const dialogTarget = useMemo(() => ({ get current() { return anchor.current?.closest<HTMLElement>('[role="dialog"]') ?? null } }), [])
   const { warning: closeWarning, warn: warnClose } = useUnsavedWarning(changed.length > 0, dialogTarget)
@@ -89,7 +93,7 @@ export function NotificationAgentEditor({ open, agent, settings, onClose, onSave
     setBusy('save')
     try {
       if (agent) await saveAgent(agent.id, agent.revision, draft, triggers)
-      else await createAgent(draft, triggers)
+      else await createAgent(draft, triggers, copyOf?.hasWebhook ? copyOf.id : null)
       await onSaved()
       success(`${draft.name.trim()} saved.`)
       onClose()
@@ -118,7 +122,7 @@ export function NotificationAgentEditor({ open, agent, settings, onClose, onSave
 
   const problemIn: Record<AgentSection, boolean> = {
     configuration: Boolean(problems.name || problems.webhook || problems.username || problems.avatar || problems.colour),
-    triggers: Boolean(problems.triggers),
+    triggers: Boolean(problems.triggers || problems.servers),
     conditions: Boolean(problems.conditions),
     text: Object.keys(problems.text).length > 0,
     test: false,
@@ -131,11 +135,11 @@ export function NotificationAgentEditor({ open, agent, settings, onClose, onSave
         <p className="text-sm text-muted-foreground">{current.hint}</p>
       </div>
       <div className="rounded-lg border border-border bg-surface p-4">
-        {section === 'configuration' ? <ConfigurationSection draft={draft} update={update} problems={problems} hasWebhook={agent?.hasWebhook ?? false} publicAddress={settings.publicAddress} />
-          : section === 'triggers' ? <TriggersSection draft={draft} update={update} triggers={triggers} />
+        {section === 'configuration' ? <ConfigurationSection draft={draft} update={update} problems={problems} hasWebhook={hasWebhook} webhookFrom={copyOf?.hasWebhook ? copyOf.name : null} publicAddress={settings.publicAddress} />
+          : section === 'triggers' ? <TriggersSection draft={draft} update={update} triggers={triggers} servers={settings.servers} problem={problems.servers} />
           : section === 'conditions' ? <ConditionsSection draft={draft} update={update} fields={conditionFields} triggers={triggers} problem={problems.conditions} />
           : section === 'text' ? <TextSection draft={draft} update={update} triggers={triggers} problems={problems.text} />
-          : <TestSection draft={draft} triggers={triggers} agent={agent} blocked={problemIn.configuration} />}
+          : <TestSection draft={draft} triggers={triggers} agent={agent ?? (copyOf?.hasWebhook ? copyOf : null)} blocked={problemIn.configuration} />}
       </div>
     </div>
   )
@@ -209,7 +213,7 @@ export function NotificationAgentEditor({ open, agent, settings, onClose, onSave
             <span className="truncate">{agent ? agent.name : 'New Discord agent'}</span>
           </div>
         }
-        description={agent ? `Edit the ${agent.name} agent.` : 'Add a Discord agent.'}
+        description={agent ? `Edit the ${agent.name} agent.` : copyOf ? `Add a copy of ${copyOf.name}.` : 'Add a Discord agent.'}
         footer={footer}
         size="lg"
         contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
@@ -234,7 +238,12 @@ function FieldError({ text }: { text?: string }) {
   return text ? <p className="text-sm text-destructive">{text}</p> : null
 }
 
-export function ConfigurationSection({ draft, update, problems, hasWebhook, publicAddress }: SectionProps & { problems: ReturnType<typeof draftProblems>; hasWebhook: boolean; publicAddress: boolean }) {
+export function ConfigurationSection({ draft, update, problems, hasWebhook, webhookFrom = null, publicAddress }: SectionProps & {
+  problems: ReturnType<typeof draftProblems>
+  hasWebhook: boolean
+  webhookFrom?: string | null // a copy uses this agent's saved webhook
+  publicAddress: boolean
+}) {
   const swatch = /^#[0-9A-Fa-f]{6}$/.test(draft.colour.trim()) ? draft.colour.trim() : '#000000'
   return (
     <div className="space-y-5">
@@ -262,7 +271,9 @@ export function ConfigurationSection({ draft, update, problems, hasWebhook, publ
           onChange={(e) => update({ webhookUrl: e.target.value })}
           aria-invalid={Boolean(problems.webhook)}
         />
-        {problems.webhook ? <FieldError text={problems.webhook} /> : (
+        {problems.webhook ? <FieldError text={problems.webhook} /> : webhookFrom && !draft.webhookUrl.trim() ? (
+          <p className="text-sm text-muted-foreground">Uses the webhook saved on {webhookFrom}. Paste a new URL to post somewhere else.</p>
+        ) : (
           <p className="text-sm text-muted-foreground">In Discord, open the channel’s settings, go to Integrations → Webhooks, create a webhook and copy its URL. MUM never shows it again after it’s saved.</p>
         )}
       </div>
@@ -291,25 +302,58 @@ export function ConfigurationSection({ draft, update, problems, hasWebhook, publ
   )
 }
 
-export function TriggersSection({ draft, update, triggers }: SectionProps & { triggers: NotificationTrigger[] }) {
+export function TriggersSection({ draft, update, triggers, servers, problem }: SectionProps & { triggers: NotificationTrigger[]; servers: AgentServer[]; problem?: string }) {
   const { requests } = useDiscoverFeature()
-  const groups = [...new Set(triggers.map((t) => t.group))]
+  const choice: ServerChoice = { allServers: draft.allServers, serviceTypes: draft.serviceTypes, servers: draft.servers }
+  // The open type narrows the list to what it can send and its tags to its
+  // own servers; ticked triggers still apply to every chosen server.
+  const [viewing, setViewing] = useState('')
+  // When nothing chosen reports playback, there are no playback triggers.
+  const playback = choiceReportsPlayback(servers, choice)
+  const typePlayback = !viewing || typeReportsPlayback(servers, viewing)
+  const offered = triggers.filter((t) => (playback && typePlayback) || t.servers !== 'playback')
+  const groups = [...new Set(offered.map((t) => t.group))]
   const toggle = (id: string, on: boolean) => update({ triggers: on ? [...draft.triggers, id] : draft.triggers.filter((t) => t !== id) })
+  const choose = (next: ServerChoice) => {
+    const keep = choiceReportsPlayback(servers, next)
+    update({ ...next, triggers: keep ? draft.triggers : draft.triggers.filter((id) => triggers.find((t) => t.id === id)?.servers !== 'playback') })
+  }
+  const chosen = triggerReach('any', servers, choice)
+  const note = draft.allServers ? 'Every server, including ones you add later.'
+    : `Only events from ${chosen.sources.map((s) => s.label).join(', ')}. Click a chosen one again to remove it. Requests and invitations aren’t tied to a server.`
   return (
     <div className="space-y-6">
+      <div className="space-y-2 border-b border-border pb-5">
+        <p className="text-sm font-medium">Servers</p>
+        {servers.length === 0 ? <p className="text-sm text-muted-foreground">No media servers yet. Playback and server events come from the servers on Media Servers.</p> : (
+          <AgentServersPicker servers={servers} value={choice} onChange={choose} viewing={viewing} onView={setViewing} />
+        )}
+        {problem ? <FieldError text={problem} /> : <p className="text-sm text-muted-foreground">{note}</p>}
+        {!playback ? <p className="text-sm text-muted-foreground">None of the chosen servers report playback, so there are no playback triggers.</p>
+          : !typePlayback ? <p className="text-sm text-muted-foreground">{serviceLabel(viewing)} doesn’t report playback, so its playback triggers aren’t shown.</p> : null}
+        {viewing ? <p className="text-sm text-muted-foreground">Showing what {serviceLabel(viewing)} can send. Ticked triggers apply to every chosen server; close {serviceLabel(viewing)} to see them all.</p> : null}
+      </div>
       {groups.map((group) => (
         <fieldset key={group} className="space-y-3">
           <legend className="mb-3 text-sm font-medium">{group}</legend>
           {group === 'Requests' && !requests ? <p className="text-sm text-muted-foreground">Turn on requests in Settings → Discover to get these.</p> : null}
-          {triggers.filter((t) => t.group === group).map((t) => (
-            <div key={t.id} className="flex items-start gap-3">
-              <Checkbox id={`trigger-${t.id}`} checked={draft.triggers.includes(t.id)} onCheckedChange={(on) => toggle(t.id, on === true)} className="mt-0.5" />
-              <div className="space-y-0.5">
-                <Label htmlFor={`trigger-${t.id}`}>{t.label}</Label>
-                {t.note ? <p className="text-sm text-muted-foreground">{t.note}</p> : null}
+          {offered.filter((t) => t.group === group).map((t) => {
+            const reach = triggerReach(t.servers, servers, choice)
+            const shown = viewing ? typeReach(t.servers, servers, choice, viewing) : reach
+            const checked = draft.triggers.includes(t.id)
+            return (
+              <div key={t.id} className={cn('flex items-start gap-3', shown.off && 'opacity-60')}>
+                <Checkbox id={`trigger-${t.id}`} checked={checked} disabled={reach.off && !checked} onCheckedChange={(on) => toggle(t.id, on === true)} className="mt-0.5" />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <Label htmlFor={`trigger-${t.id}`}>{t.label}</Label>
+                    <ReachTags reach={shown} kind={t.servers} />
+                  </div>
+                  {t.note ? <p className="text-sm text-muted-foreground">{t.note}</p> : null}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </fieldset>
       ))}
     </div>
@@ -363,19 +407,7 @@ function PersonPicker({ value, label, onPick }: { value: string; label: string |
 }
 
 function ConditionValue({ condition, field, change }: { condition: AgentCondition; field: ConditionField | undefined; change: (patch: Partial<AgentCondition>) => void }) {
-  const { servers } = useServerOptions()
   if (field?.id === 'user') return <PersonPicker value={condition.value} label={condition.label} onPick={(value, label) => change({ value, label })} />
-  if (field?.id === 'server') {
-    return (
-      <Select value={condition.value || undefined} onValueChange={(value) => change({ value, label: servers.find((s) => String(s.id) === value)?.server_nickname ?? null })}>
-        <SelectTrigger aria-label="Server" className="h-9 w-full"><SelectValue placeholder="Choose a server…" /></SelectTrigger>
-        <SelectContent>
-          {condition.value && !servers.some((s) => String(s.id) === condition.value) ? <SelectItem value={condition.value}>{condition.label ?? 'A server that no longer exists'}</SelectItem> : null}
-          {servers.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.server_nickname}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    )
-  }
   if (field?.options) {
     return (
       <Select value={condition.value || undefined} onValueChange={(value) => change({ value })}>

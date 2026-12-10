@@ -14,9 +14,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 export const AdminSettingsNotificationsPage = () => {
   const { data, error, isLoading, mutate } = useSWR(NOTIFICATION_AGENTS_PATH, fetchNotificationSettings)
   // The editor shows a new agent (null) or a saved one; undefined is closed.
+  // A new agent can copy a saved one.
   const [editing, setEditing] = useState<NotificationAgent | null | undefined>(undefined)
+  const [copyOf, setCopyOf] = useState<NotificationAgent | null>(null)
   const [opened, setOpened] = useState(0)
-  const open = (agent: NotificationAgent | null) => { setEditing(agent); setOpened((n) => n + 1) }
+  const open = (agent: NotificationAgent | null, source: NotificationAgent | null = null) => { setEditing(agent); setCopyOf(source); setOpened((n) => n + 1) }
   return (
     <div className="space-y-6">
       <PageHeader
@@ -48,12 +50,13 @@ export const AdminSettingsNotificationsPage = () => {
         </div>
       ) : (
         <>
-          <NotificationAgentList settings={data} onOpen={open} onAdd={() => open(null)} onChanged={() => mutate()} />
+          <NotificationAgentList settings={data} onOpen={(agent) => open(agent)} onDuplicate={(agent) => open(null, agent)} onAdd={() => open(null)} onChanged={() => mutate()} />
           {editing !== undefined ? (
             <NotificationAgentEditor
               key={`${opened}-${editing?.revision ?? 'new'}`}
               open
               agent={editing}
+              source={copyOf}
               settings={data}
               onClose={() => setEditing(undefined)}
               onSaved={() => mutate()}

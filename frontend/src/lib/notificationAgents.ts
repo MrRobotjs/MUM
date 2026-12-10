@@ -11,9 +11,15 @@ export type NotificationTrigger = {
   note: string
   placeholders: string[]
   fields: string[]
+  /** Which servers can send it: those that report playback, any server, or none (not tied to a server). */
+  servers: TriggerServers
   defaultTitle: string
   defaultMessage: string
 }
+
+export type TriggerServers = 'playback' | 'any' | ''
+/** A media server an agent can listen to. */
+export type AgentServer = { id: number; name: string; serviceType: string; color: string | null; playback: boolean }
 
 export type ConditionOption = { value: string; label: string }
 export type ConditionField = { id: string; label: string; text: boolean; options: ConditionOption[] | null }
@@ -27,6 +33,9 @@ export type NotificationAgent = {
   name: string
   enabled: boolean
   matchAll: boolean
+  allServers: boolean
+  serviceTypes: string[] // types whose every server it hears
+  servers: number[]
   hasWebhook: boolean
   username: string
   avatarUrl: string
@@ -42,6 +51,7 @@ export type NotificationAgent = {
 export type NotificationSettings = {
   agents: NotificationAgent[]
   triggers: NotificationTrigger[]
+  servers: AgentServer[]
   conditionFields: ConditionField[]
   publicAddress: boolean
 }
@@ -70,7 +80,8 @@ function parseTrigger(value: unknown): NotificationTrigger {
   if (!isObject(value) || !isText(value.id) || !isText(value.group) || !isText(value.label) || !isText(value.default_title) || !isText(value.default_message)) return invalid()
   const placeholders = textList(value.placeholders), fields = textList(value.fields)
   if (!placeholders || !fields) return invalid()
-  return { id: value.id, group: value.group, label: value.label, note: isText(value.note) ? value.note : '', placeholders, fields, defaultTitle: value.default_title, defaultMessage: value.default_message }
+  const servers: TriggerServers = value.servers === 'playback' || value.servers === 'any' ? value.servers : ''
+  return { id: value.id, group: value.group, label: value.label, note: isText(value.note) ? value.note : '', placeholders, fields, servers, defaultTitle: value.default_title, defaultMessage: value.default_message }
 }
 
 function parseField(value: unknown): ConditionField {
@@ -82,6 +93,14 @@ function parseField(value: unknown): ConditionField {
   }
   return { id: value.id, label: value.label, text: value.text === true, options }
 }
+
+function parseServer(value: unknown): AgentServer {
+  if (!isObject(value) || !Number.isSafeInteger(value.id) || !isText(value.name) || !isText(value.service_type)) return invalid()
+  return { id: value.id as number, name: value.name, serviceType: value.service_type, color: isText(value.color) && value.color ? value.color : null, playback: value.playback === true }
+}
+
+const serverIds = (value: unknown): number[] =>
+  (Array.isArray(value) && value.every((id) => Number.isSafeInteger(id) && id > 0) ? value as number[] : invalid())
 
 function parseAgent(value: unknown, known: Set<string>): NotificationAgent {
   const a = value as Json
@@ -99,6 +118,9 @@ function parseAgent(value: unknown, known: Set<string>): NotificationAgent {
     name: a.name,
     enabled: a.enabled,
     matchAll: a.match_all,
+    allServers: a.all_servers !== false,
+    serviceTypes: Array.isArray(a.service_types) ? (a.service_types.every(isText) ? a.service_types as string[] : invalid()) : [],
+    servers: a.servers === undefined || a.servers === null ? [] : serverIds(a.servers),
     hasWebhook: a.has_webhook,
     username: isText(a.username) ? a.username : '',
     avatarUrl: isText(a.avatar_url) ? a.avatar_url : '',
@@ -120,6 +142,7 @@ export function parseNotificationSettings(value: unknown): NotificationSettings 
   return {
     agents: value.agents.map((agent) => parseAgent(agent, known)),
     triggers,
+    servers: Array.isArray(value.servers) ? value.servers.map(parseServer) : [],
     conditionFields: value.condition_fields.map(parseField),
     publicAddress: value.public_address === true,
   }
@@ -145,6 +168,9 @@ export type AgentDraft = {
   name: string
   enabled: boolean
   matchAll: boolean
+  allServers: boolean
+  serviceTypes: string[] // whole types, used when allServers is off
+  servers: number[] // single servers, used when allServers is off
   webhookUrl: string // empty keeps the saved webhook
   username: string
   avatarUrl: string
@@ -159,7 +185,7 @@ function defaultText(triggers: NotificationTrigger[]) {
 }
 
 export const newAgentDraft = (triggers: NotificationTrigger[]): AgentDraft => ({
-  name: 'Discord', enabled: true, matchAll: true, webhookUrl: '', username: '', avatarUrl: '', colour: colourText(DEFAULT_COLOUR),
+  name: 'Discord', enabled: true, matchAll: true, allServers: true, serviceTypes: [], servers: [], webhookUrl: '', username: '', avatarUrl: '', colour: colourText(DEFAULT_COLOUR),
   triggers: [], text: defaultText(triggers), conditions: [],
 })
 
@@ -171,9 +197,14 @@ export function agentDraft(agent: NotificationAgent, triggers: NotificationTrigg
     text[t.trigger] = { title: t.title ?? text[t.trigger].title, message: t.message ?? text[t.trigger].message }
   }
   return {
-    name: agent.name, enabled: agent.enabled, matchAll: agent.matchAll, webhookUrl: '', username: agent.username, avatarUrl: agent.avatarUrl,
+    name: agent.name, enabled: agent.enabled, matchAll: agent.matchAll, allServers: agent.allServers, serviceTypes: [...agent.serviceTypes], servers: [...agent.servers], webhookUrl: '', username: agent.username, avatarUrl: agent.avatarUrl,
     colour: colourText(agent.colour), triggers: agent.triggers.map((t) => t.trigger), text, conditions: agent.conditions.map((c) => ({ ...c })),
   }
+}
+
+/** A new agent's form, prefilled from a saved one and named "Copy of …". */
+export function duplicateDraft(agent: NotificationAgent, triggers: NotificationTrigger[]): AgentDraft {
+  return { ...agentDraft(agent, triggers), name: `Copy of ${agent.name}`.slice(0, 80) }
 }
 
 /** What would be saved: trimmed, triggers in settings order, default text as null. */
@@ -183,6 +214,9 @@ export function agentPayload(draft: AgentDraft, triggers: NotificationTrigger[])
     name: draft.name.trim(),
     enabled: draft.enabled,
     match_all: draft.matchAll,
+    all_servers: draft.allServers,
+    service_types: draft.allServers ? [] : [...new Set(draft.serviceTypes)].sort(),
+    servers: draft.allServers ? [] : [...new Set(draft.servers)].sort((a, b) => a - b),
     webhook_url: draft.webhookUrl.trim(),
     username: draft.username.trim(),
     avatar_url: draft.avatarUrl.trim(),
@@ -217,6 +251,7 @@ export type DraftProblems = {
   avatar?: string
   colour?: string
   triggers?: string
+  servers?: string
   conditions?: string
   text: Record<string, string>
 }
@@ -230,6 +265,7 @@ export function draftProblems(draft: AgentDraft, triggers: NotificationTrigger[]
   else if (draft.enabled && !webhook && !hasWebhook) problems.webhook = 'Add a webhook URL to turn this agent on.'
   if (username.length > 80 || /discord|clyde/i.test(username) || /[@#:`]/.test(username)) problems.username = 'Use at most 80 characters, without “discord”, “clyde”, @, #, : or `.'
   if (avatar && (!/^https:\/\/[^\s/@]+/.test(avatar) || avatar.length > 2048)) problems.avatar = 'Use an https:// address.'
+  if (!draft.allServers && draft.servers.length === 0 && draft.serviceTypes.length === 0) problems.servers = 'Choose a server type or server, or All servers.'
   if (!COLOUR.test(draft.colour.trim())) problems.colour = 'Use a colour such as #3B82F6.'
   if (draft.conditions.length > 20 || draft.conditions.some((c) => {
     const field = fields.find((f) => f.id === c.field)
@@ -249,11 +285,16 @@ export function draftProblems(draft: AgentDraft, triggers: NotificationTrigger[]
 }
 
 export const hasProblems = (p: DraftProblems) =>
-  Boolean(p.name || p.webhook || p.username || p.avatar || p.colour || p.triggers || p.conditions || Object.keys(p.text).length)
+  Boolean(p.name || p.webhook || p.username || p.avatar || p.colour || p.triggers || p.servers || p.conditions || Object.keys(p.text).length)
 
-/** Adds an agent and returns its ID. */
-export async function createAgent(draft: AgentDraft, triggers: NotificationTrigger[]): Promise<number> {
-  const { data } = await requestJson<{ data: { id: number } }>(AGENTS_PATH, { method: 'POST', retryAuthentication: false, body: JSON.stringify(agentPayload(draft, triggers)) })
+/**
+ * Adds an agent and returns its ID. With a blank webhook field, webhookFrom
+ * names the agent whose saved webhook the new one uses.
+ */
+export async function createAgent(draft: AgentDraft, triggers: NotificationTrigger[], webhookFrom: number | null = null): Promise<number> {
+  const payload = agentPayload(draft, triggers)
+  const body = webhookFrom && !payload.webhook_url ? { ...payload, webhook_from: webhookFrom } : payload
+  const { data } = await requestJson<{ data: { id: number } }>(AGENTS_PATH, { method: 'POST', retryAuthentication: false, body: JSON.stringify(body) })
   return data.id
 }
 

@@ -31,6 +31,9 @@ type notificationAgent struct {
 	Name             string
 	Enabled          bool
 	MatchAll         bool
+	AllServers       bool
+	ServiceTypes     []string // service types it hears every server of, unless AllServers
+	Servers          []int64  // the servers it posts playback and server events from, unless AllServers
 	WebhookID, Token string
 	Username         *string
 	AvatarURL        *string
@@ -50,6 +53,9 @@ type notificationAgentView struct {
 	Name             string           `json:"name"`
 	Enabled          bool             `json:"enabled"`
 	MatchAll         bool             `json:"match_all"`
+	AllServers       bool             `json:"all_servers"`
+	ServiceTypes     []string         `json:"service_types"`
+	Servers          []int64          `json:"servers"`
 	HasWebhook       bool             `json:"has_webhook"`
 	Username         *string          `json:"username"`
 	AvatarURL        *string          `json:"avatar_url"`
@@ -63,7 +69,7 @@ type notificationAgentView struct {
 }
 
 func (n notificationAgent) view() notificationAgentView {
-	return notificationAgentView{ID: n.ID, Type: n.Type, Name: n.Name, Enabled: n.Enabled, MatchAll: n.MatchAll, HasWebhook: n.WebhookID != "",
+	return notificationAgentView{ID: n.ID, Type: n.Type, Name: n.Name, Enabled: n.Enabled, MatchAll: n.MatchAll, AllServers: n.AllServers, ServiceTypes: n.ServiceTypes, Servers: n.Servers, HasWebhook: n.WebhookID != "",
 		Username: n.Username, AvatarURL: n.AvatarURL, Colour: n.Colour, Revision: n.Revision, LastDeliveryAt: n.LastDeliveryAt,
 		LastDeliveryCode: n.LastDeliveryCode, Queued: n.Queued, Triggers: n.Triggers, Conditions: n.Conditions}
 }
@@ -74,13 +80,13 @@ type agentReader interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-const agentColumns = `a.id,a.type,a.name,a.enabled,a.match_all,a.webhook_id,a.webhook_token,a.username,a.avatar_url,a.colour,a.revision,a.last_delivery_at,a.last_delivery_code,
+const agentColumns = `a.id,a.type,a.name,a.enabled,a.match_all,a.all_servers,a.webhook_id,a.webhook_token,a.username,a.avatar_url,a.colour,a.revision,a.last_delivery_at,a.last_delivery_code,
  (SELECT count(*) FROM notification_deliveries d WHERE d.agent_id=a.id)`
 
 func scanAgent(row interface{ Scan(...any) error }) (notificationAgent, error) {
 	var n notificationAgent
 	var id, token sql.NullString
-	err := row.Scan(&n.ID, &n.Type, &n.Name, &n.Enabled, &n.MatchAll, &id, &token, &n.Username, &n.AvatarURL, &n.Colour, &n.Revision, &n.LastDeliveryAt, &n.LastDeliveryCode, &n.Queued)
+	err := row.Scan(&n.ID, &n.Type, &n.Name, &n.Enabled, &n.MatchAll, &n.AllServers, &id, &token, &n.Username, &n.AvatarURL, &n.Colour, &n.Revision, &n.LastDeliveryAt, &n.LastDeliveryCode, &n.Queued)
 	n.WebhookID, n.Token = id.String, token.String
 	return n, err
 }
@@ -142,20 +148,53 @@ func readAgentRules(ctx context.Context, q agentReader, n *notificationAgent) er
 	}
 	slices.SortFunc(n.Triggers, func(x, y agentTrigger) int { return cmp.Compare(triggerOrder(x.Trigger), triggerOrder(y.Trigger)) })
 	rows, err = q.QueryContext(ctx, `SELECT c.field,c.operator,c.value,CASE c.field
-	 WHEN 'user' THEN coalesce((SELECT `+humanNameSQL("u")+` FROM user_accounts u WHERE u.uuid=c.value),(SELECT nullif(external_username,'') FROM service_accounts WHERE uuid=c.value))
-	 WHEN 'server' THEN (SELECT coalesce(nullif(server_nickname,''),server_name) FROM media_servers WHERE id=c.value) END
+	 WHEN 'user' THEN coalesce((SELECT `+humanNameSQL("u")+` FROM user_accounts u WHERE u.uuid=c.value),(SELECT nullif(external_username,'') FROM service_accounts WHERE uuid=c.value)) END
 	 FROM notification_agent_conditions c WHERE c.agent_id=? ORDER BY c.position`, n.ID)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
 	n.Conditions = []agentCondition{}
 	for rows.Next() {
 		var c agentCondition
 		if err := rows.Scan(&c.Field, &c.Operator, &c.Value, &c.Label); err != nil {
+			rows.Close()
 			return err
 		}
 		n.Conditions = append(n.Conditions, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = q.QueryContext(ctx, "SELECT service_type FROM notification_agent_types WHERE agent_id=? ORDER BY service_type", n.ID)
+	if err != nil {
+		return err
+	}
+	n.ServiceTypes = []string{}
+	for rows.Next() {
+		var kind string
+		if err := rows.Scan(&kind); err != nil {
+			rows.Close()
+			return err
+		}
+		n.ServiceTypes = append(n.ServiceTypes, kind)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows, err = q.QueryContext(ctx, "SELECT server_id FROM notification_agent_servers WHERE agent_id=? ORDER BY server_id", n.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	n.Servers = []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		n.Servers = append(n.Servers, id)
 	}
 	return rows.Err()
 }

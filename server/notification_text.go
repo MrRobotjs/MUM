@@ -28,13 +28,16 @@ type notificationTrigger struct {
 	Note         string   `json:"note,omitempty"`
 	Placeholders []string `json:"placeholders"`
 	Fields       []string `json:"fields"`
-	Title        string   `json:"default_title"`
-	Message      string   `json:"default_message"`
+	// Servers says which servers can send it: "playback" (those that report
+	// playback), "any", or "" when it isn't tied to a server.
+	Servers string `json:"servers"`
+	Title   string `json:"default_title"`
+	Message string `json:"default_message"`
 }
 
 var (
 	playbackPlaceholders   = []string{"user", "server", "full_title", "title", "show", "media_type", "library", "player", "platform", "play_method", "quality", "datetime"}
-	playbackFields         = []string{"user", "server", "media_type", "library", "play_method"}
+	playbackFields         = []string{"user", "media_type", "library", "play_method"}
 	requestPlaceholders    = []string{"full_title", "title", "year", "media_type", "requester", "reason", "seasons", "link", "datetime"}
 	serverPlaceholders     = []string{"server", "datetime"}
 	invitationPlaceholders = []string{"user", "invitation", "servers", "datetime"}
@@ -42,17 +45,17 @@ var (
 
 // notificationTriggers in the order the settings show them.
 var notificationTriggers = []notificationTrigger{
-	{ID: triggerPlaybackStart, Group: "Playback", Label: "Playback Start", Placeholders: playbackPlaceholders, Fields: playbackFields,
+	{ID: triggerPlaybackStart, Group: "Playback", Label: "Playback Start", Placeholders: playbackPlaceholders, Fields: playbackFields, Servers: "playback",
 		Title: "{user} started playing", Message: "{full_title} on {server}\n{player} · {play_method}"},
-	{ID: triggerPlaybackStop, Group: "Playback", Label: "Playback Stop", Placeholders: playbackPlaceholders, Fields: playbackFields,
+	{ID: triggerPlaybackStop, Group: "Playback", Label: "Playback Stop", Placeholders: playbackPlaceholders, Fields: playbackFields, Servers: "playback",
 		Title: "{user} stopped playing", Message: "{full_title} on {server}"},
-	{ID: triggerPlaybackPause, Group: "Playback", Label: "Playback Pause", Placeholders: playbackPlaceholders, Fields: playbackFields,
+	{ID: triggerPlaybackPause, Group: "Playback", Label: "Playback Pause", Placeholders: playbackPlaceholders, Fields: playbackFields, Servers: "playback",
 		Note: "Seen when MUM next reads the server's activity.", Title: "{user} paused", Message: "{full_title} on {server}"},
-	{ID: triggerPlaybackResume, Group: "Playback", Label: "Playback Resume", Placeholders: playbackPlaceholders, Fields: playbackFields,
+	{ID: triggerPlaybackResume, Group: "Playback", Label: "Playback Resume", Placeholders: playbackPlaceholders, Fields: playbackFields, Servers: "playback",
 		Note: "Seen when MUM next reads the server's activity.", Title: "{user} resumed", Message: "{full_title} on {server}"},
-	{ID: triggerServerDown, Group: "Media server", Label: "Server Down", Placeholders: serverPlaceholders, Fields: []string{"server"},
+	{ID: triggerServerDown, Group: "Media server", Label: "Server Down", Placeholders: serverPlaceholders, Fields: []string{}, Servers: "any",
 		Title: "{server} is down", Message: "MUM can't reach {server}."},
-	{ID: triggerServerUp, Group: "Media server", Label: "Server Back Up", Placeholders: serverPlaceholders, Fields: []string{"server"},
+	{ID: triggerServerUp, Group: "Media server", Label: "Server Back Up", Placeholders: serverPlaceholders, Fields: []string{}, Servers: "any",
 		Title: "{server} is back up", Message: "MUM can reach {server} again."},
 	{ID: noticeRequestPending, Group: "Requests", Label: "Request Pending", Placeholders: requestPlaceholders, Fields: []string{"user", "media_type"},
 		Title: "New request", Message: "{requester} asked for {full_title}."},

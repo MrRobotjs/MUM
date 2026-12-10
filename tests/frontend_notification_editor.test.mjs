@@ -11,47 +11,51 @@ import * as editor from './src/components/notifications/NotificationAgentEditor'
 import {NotificationAgentList} from './src/components/notifications/NotificationAgentList';
 import {parseNotificationSettings,agentDraft,newAgentDraft,draftProblems} from './src/lib/notificationAgents';
 export {parseNotificationSettings,agentDraft,newAgentDraft,draftProblems};
+export {toggleType,toggleServer,typeReach,typeReportsPlayback} from './src/components/notifications/AgentServersPicker';
+import {AgentServersPicker} from './src/components/notifications/AgentServersPicker';
+export const renderPicker=props=>clean(renderToString(React.createElement(AgentServersPicker,props)));
 const clean=html=>html.replace(/<!-- -->/g,'');
 export const render=(name,props)=>clean(renderToString(React.createElement(editor[name],props)));
 export const renderList=props=>clean(renderToString(React.createElement(NotificationAgentList,props)));
 `, {mock: {
-    filter: s => /contexts$|hooks\/useDiscoverFeature$|hooks\/useServerOptions$|hooks\/useAccountDisplay$/.test(s),
+    filter: s => /contexts$|hooks\/useDiscoverFeature$|hooks\/useAccountDisplay$/.test(s),
     module: s => /contexts$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useDiscoverFeature$/.test(s) ? 'export const useDiscoverFeature=()=>({requests:globalThis.requestsOn!==false});'
-      : /useServerOptions$/.test(s) ? "export const useServerOptions=()=>({servers:[{id:2,server_nickname:'Living Room'}],loading:false});"
       : "export const useAccountDisplay=()=>({formatRelative:v=>'AGO:'+v});",
   }});
 }
 
 const triggers = [
-  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', placeholders: ['user', 'title', 'datetime'], fields: ['user', 'server', 'media_type'], default_title: '{user} started playing', default_message: '{title}'},
-  {id: 'PLAYBACK_PAUSE', group: 'Playback', label: 'Playback Pause', note: 'Seen when MUM next reads the server’s activity.', placeholders: ['user', 'title'], fields: ['user'], default_title: '{user} paused', default_message: '{title}'},
-  {id: 'SERVER_DOWN', group: 'Media server', label: 'Server Down', placeholders: ['server', 'datetime'], fields: ['server'], default_title: '{server} is down', default_message: 'MUM can’t reach {server}.'},
+  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', placeholders: ['user', 'title', 'datetime'], fields: ['user', 'media_type'], servers: 'playback', default_title: '{user} started playing', default_message: '{title}'},
+  {id: 'PLAYBACK_PAUSE', group: 'Playback', label: 'Playback Pause', note: 'Seen when MUM next reads the server’s activity.', placeholders: ['user', 'title'], fields: ['user'], servers: 'playback', default_title: '{user} paused', default_message: '{title}'},
+  {id: 'SERVER_DOWN', group: 'Media server', label: 'Server Down', placeholders: ['server', 'datetime'], fields: [], servers: 'any', default_title: '{server} is down', default_message: 'MUM can’t reach {server}.'},
   {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', placeholders: ['requester', 'title'], fields: ['user', 'media_type'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
 ];
-const fields = [{id: 'user', label: 'User'}, {id: 'server', label: 'Server'}, {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]}, {id: 'library', label: 'Library', text: true}];
+const fields = [{id: 'user', label: 'User'}, {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]}, {id: 'library', label: 'Library', text: true}];
 const agent = {id: 4, type: 'discord', name: 'Now playing', enabled: true, match_all: true, has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x3b82f6, revision: 2,
   last_delivery_at: '2026-12-01T10:00:00Z', last_delivery_code: 'SENT', queued: 1,
   triggers: [{trigger: 'PLAYBACK_START', title: null, message: null}, {trigger: 'PLAYBACK_PAUSE', title: null, message: null}],
-  conditions: [{field: 'user', operator: 'is', value: 'u1', label: 'sam'}, {field: 'server', operator: 'is_not', value: '2', label: 'Living Room'}]};
+  conditions: [{field: 'user', operator: 'is', value: 'u1', label: 'sam'}, {field: 'media_type', operator: 'is_not', value: 'movie', label: null}]};
+const servers = [{id: 1, name: 'Home Plex', service_type: 'plex', color: '#FF0000', playback: true}, {id: 2, name: 'Cabin Plex', service_type: 'plex', playback: true}, {id: 3, name: 'Books', service_type: 'kavita', playback: false}];
 
 test('notification agent editor', async t => {
   const Original = globalThis.MessageChannel, channels = [];
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.requestsOn; });
   const m = await load();
-  const settings = m.parseNotificationSettings({agents: [agent, {...agent, id: 5, name: 'Broken', has_webhook: false, enabled: false, triggers: []}], triggers, condition_fields: fields, public_address: false});
+  const settings = m.parseNotificationSettings({agents: [agent, {...agent, id: 5, name: 'Broken', has_webhook: false, enabled: false, triggers: []}], triggers, servers, condition_fields: fields, public_address: false});
   const draft = m.agentDraft(settings.agents[0], settings.triggers);
   const noop = () => {};
 
   await t.test('the list shows each agent’s triggers, last message and switch', () => {
-    const html = m.renderList({settings, onOpen: noop, onAdd: noop, onChanged: async () => {}});
+    const html = m.renderList({settings, onOpen: noop, onDuplicate: noop, onAdd: noop, onChanged: async () => {}});
     assert.match(html, /Now playing/);
     assert.match(html, /Playback ×2/);
     assert.match(html, /Last message: Sent · AGO:2026-12-01T10:00:00Z · 1 waiting/);
     assert.match(html, /No webhook saved/);
     assert.match(html, /aria-label="Edit Broken"/);
-    const empty = m.renderList({settings: {...settings, agents: []}, onOpen: noop, onAdd: noop, onChanged: async () => {}});
+    assert.match(html, /aria-label="More for Now playing"/, 'each row has a menu to edit, duplicate or delete');
+    const empty = m.renderList({settings: {...settings, agents: []}, onOpen: noop, onDuplicate: noop, onAdd: noop, onChanged: async () => {}});
     assert.match(empty, /No notification agents yet/);
   });
 
@@ -63,11 +67,71 @@ test('notification agent editor', async t => {
     const fresh = m.newAgentDraft(settings.triggers);
     const problems = m.draftProblems(fresh, settings.triggers, settings.conditionFields, false);
     assert.match(m.render('ConfigurationSection', {draft: fresh, update: noop, problems, hasWebhook: false, publicAddress: true}), /Add a webhook URL to turn this agent on/);
+    const copy = m.render('ConfigurationSection', {draft, update: noop, problems: {text: {}}, hasWebhook: true, webhookFrom: 'Now playing', publicAddress: true});
+    assert.match(copy, /Uses the webhook saved on Now playing/);
+    assert.doesNotMatch(m.render('ConfigurationSection', {draft: {...draft, webhookUrl: 'x'}, update: noop, problems: {text: {}}, hasWebhook: true, webhookFrom: 'Now playing', publicAddress: true}), /Uses the webhook saved/);
+  });
+
+  await t.test('server types show their servers; choices in every type are kept', () => {
+    const render = (patch, list = settings.servers) => m.render('TriggersSection', {draft: {...draft, ...patch}, update: noop, triggers: settings.triggers, servers: list});
+    const every = render({allServers: true, serviceTypes: [], servers: []});
+    assert.match(every, /aria-pressed="true"[^>]*>All servers</);
+    assert.match(every, /aria-label="Server type"/);
+    assert.doesNotMatch(every, /aria-label="Servers"/, 'no type is open until one is clicked');
+    assert.match(every, /Every server, including ones you add later/);
+    assert.match(every, /All servers that report playback/);
+    assert.match(every, /Not tied to a server/);
+    const mixed = render({allServers: false, serviceTypes: ['kavita'], servers: [2]});
+    assert.doesNotMatch(mixed, /aria-expanded="true"/, 'the editor opens on the overview, with no type open');
+    assert.match(mixed, /aria-label="Plex, 1 chosen"/);
+    assert.match(mixed, /aria-label="Kavita, all chosen"/);
+    assert.match(mixed, /Only events from All Kavita servers, Cabin Plex\. Click a chosen one again to remove it/);
+    assert.match(mixed, /title="Cabin Plex"/, 'playback comes only from the Plex server');
+    assert.match(mixed, /title="All Kavita servers · Cabin Plex"/, 'server events come from both');
+    const coloured = render({allServers: false, serviceTypes: [], servers: [1]});
+    assert.match(coloured, /--color-plex:#FF0000/, 'a server’s tag takes its own colour');
+    const books = render({allServers: false, serviceTypes: ['kavita'], servers: [], triggers: []});
+    assert.doesNotMatch(books, /Playback Start/, 'nothing chosen reports playback, so no playback triggers');
+    assert.match(books, /there are no playback triggers/);
+    assert.match(books, />Server Down</);
+    const many = Array.from({length: 21}, (_, i) => ({id: i + 1, name: `Server ${i + 1}`, serviceType: 'jellyfin', color: null, playback: true}));
+    const picker = (value, viewing, list = settings.servers) => m.renderPicker({servers: list, value, onChange: noop, viewing, onView: noop});
+    const open = picker({allServers: false, serviceTypes: ['kavita'], servers: [2]}, 'plex');
+    assert.match(open, /aria-pressed="true"[^>]*>.*Cabin Plex</);
+    assert.doesNotMatch(open, />Books</, 'only the open type’s servers are listed');
+    assert.match(picker({allServers: false, serviceTypes: [], servers: [1, 2, 3]}, 'jellyfin', many), /aria-label="Servers"[^>]*>.*3 servers/, 'only a very long list of one type turns into a dropdown');
+    assert.match(render({}, []), /No media servers yet/);
+  });
+
+  await t.test('an open type shows only what it can send, from its own servers', () => {
+    const all = settings.servers;
+    const chosen = {allServers: false, serviceTypes: [], servers: [2]};
+    assert.deepEqual(m.typeReach('playback', all, chosen, 'plex').sources.map(x => x.label), ['Cabin Plex']);
+    assert.deepEqual(m.typeReach('any', all, chosen, 'kavita'), {text: 'No Kavita server chosen', sources: [], off: true}, 'nothing chosen in the open type');
+    assert.deepEqual(m.typeReach('any', all, {allServers: false, serviceTypes: ['kavita'], servers: [2]}, 'kavita').sources.map(x => x.label), ['All Kavita servers']);
+    assert.deepEqual(m.typeReach('any', all, {allServers: true, serviceTypes: [], servers: []}, 'kavita').sources.map(x => x.label), ['All Kavita servers'], 'every server includes the open type');
+    assert.equal(m.typeReach('', all, chosen, 'kavita').text, 'Not tied to a server');
+    assert.equal(m.typeReportsPlayback(all, 'kavita'), false, 'its playback triggers are hidden');
+    assert.equal(m.typeReportsPlayback(all, 'plex'), true);
+  });
+
+  await t.test('choosing and unchoosing keeps the other types', () => {
+    const [home, cabin, books] = settings.servers;
+    const every = {allServers: true, serviceTypes: [], servers: []};
+    const jelly = m.toggleServer(every, books);
+    assert.deepEqual(jelly, {allServers: false, serviceTypes: [], servers: [3]}, 'the first choice replaces every server');
+    const both = m.toggleServer(jelly, cabin);
+    assert.deepEqual(both, {allServers: false, serviceTypes: [], servers: [3, 2]}, 'a server of another type is added, not swapped');
+    const allPlex = m.toggleType(both, 'plex', settings.servers);
+    assert.deepEqual(allPlex, {allServers: false, serviceTypes: ['plex'], servers: [3]}, 'a whole type replaces its single servers');
+    assert.deepEqual(m.toggleServer(allPlex, home), {allServers: false, serviceTypes: [], servers: [3, 1]}, 'picking one server narrows the type');
+    assert.deepEqual(m.toggleType(allPlex, 'plex', settings.servers), jelly);
+    assert.deepEqual(m.toggleServer(jelly, books), every, 'unchoosing the last one goes back to every server');
   });
 
   await t.test('triggers are grouped with their notes', () => {
     globalThis.requestsOn = false;
-    const html = m.render('TriggersSection', {draft, update: noop, triggers: settings.triggers});
+    const html = m.render('TriggersSection', {draft, update: noop, triggers: settings.triggers, servers: settings.servers});
     for (const group of ['Playback', 'Media server', 'Requests']) assert.match(html, new RegExp(`<legend[^>]*>${group}</legend>`));
     assert.match(html, /Seen when MUM next reads the server’s activity/);
     assert.match(html, /Turn on requests in Settings → Discover to get these/);
@@ -80,6 +144,7 @@ test('notification agent editor', async t => {
     assert.match(html, />sam</);
     assert.match(html, /Post when/);
     assert.match(html, /Applies to Playback, Requests/);
+    assert.doesNotMatch(html, />Server</, 'servers are chosen in Triggers, not as a condition');
     const one = m.render('ConditionsSection', {draft: {...draft, conditions: [draft.conditions[0]]}, update: noop, fields: settings.conditionFields, triggers: settings.triggers});
     assert.doesNotMatch(one, /Post when/);
     const gone = m.render('ConditionsSection', {draft: {...draft, conditions: [{...draft.conditions[0], label: null}]}, update: noop, fields: settings.conditionFields, triggers: settings.triggers});

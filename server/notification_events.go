@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"strconv"
 )
 
 // playbackNotice is a playback moment found while saving a server's
@@ -24,12 +23,12 @@ var playMethodLabels = map[string]string{"direct_play": "Direct play", "direct_s
 // The person is their MUM account's name, else their server account's.
 func queuePlaybackNotice(ctx context.Context, tx *sql.Tx, n playbackNotice) error {
 	var server int64
-	var person, account, user, serverName, kind, title, show, library, player, platform, method, quality string
+	var person, account, user, serverName, serviceType, kind, title, show, library, player, platform, method, quality string
 	err := tx.QueryRowContext(ctx, `SELECT h.server_id,coalesce(h.owner_uuid,''),h.service_uuid,coalesce(`+humanNameSQL("u")+`,nullif(sa.external_username,''),'Someone'),
-	 coalesce(nullif(s.server_nickname,''),s.server_name,''),h.media_type,h.title,coalesce(h.parent_title,''),coalesce(h.library_name,''),coalesce(h.device_name,h.client,''),
+	 coalesce(nullif(s.server_nickname,''),s.server_name,''),s.service_type,h.media_type,h.title,coalesce(h.parent_title,''),coalesce(h.library_name,''),coalesce(h.device_name,h.client,''),
 	 coalesce(h.platform,''),coalesce(h.play_method,''),coalesce(h.stream_resolution,h.source_resolution,'')
 	 FROM media_activity_history h JOIN media_servers s ON s.id=h.server_id LEFT JOIN service_accounts sa ON sa.uuid=h.service_uuid LEFT JOIN user_accounts u ON u.uuid=h.owner_uuid WHERE h.id=?`, n.History).
-		Scan(&server, &person, &account, &user, &serverName, &kind, &title, &show, &library, &player, &platform, &method, &quality)
+		Scan(&server, &person, &account, &user, &serverName, &serviceType, &kind, &title, &show, &library, &player, &platform, &method, &quality)
 	if err != nil {
 		return err
 	}
@@ -38,7 +37,7 @@ func queuePlaybackNotice(ctx context.Context, tx *sql.Tx, n playbackNotice) erro
 		full = show + " – " + title
 	}
 	return queueNotification(ctx, tx, notificationEvent{
-		Trigger: n.Trigger, Person: person, Account: account, Server: strconv.FormatInt(server, 10), MediaType: kind, Library: library, PlayMethod: method,
+		Trigger: n.Trigger, Person: person, Account: account, ServerID: server, ServiceType: serviceType, MediaType: kind, Library: library, PlayMethod: method,
 		Values: map[string]string{
 			"user": user, "server": serverName, "full_title": full, "title": title, "show": show, "media_type": mediaTypeLabels[kind],
 			"library": library, "player": player, "platform": platform, "play_method": playMethodLabels[method], "quality": quality,
@@ -49,15 +48,15 @@ func queuePlaybackNotice(ctx context.Context, tx *sql.Tx, n playbackNotice) erro
 // queueServerNotice queues a server going down or coming back. A server's
 // first verdict is not a change and isn't sent.
 func queueServerNotice(ctx context.Context, tx *sql.Tx, server int64, online bool) error {
-	var name string
-	if err := tx.QueryRowContext(ctx, "SELECT coalesce(nullif(server_nickname,''),server_name,'') FROM media_servers WHERE id=?", server).Scan(&name); err != nil {
+	var name, serviceType string
+	if err := tx.QueryRowContext(ctx, "SELECT coalesce(nullif(server_nickname,''),server_name,''),service_type FROM media_servers WHERE id=?", server).Scan(&name, &serviceType); err != nil {
 		return err
 	}
 	trigger := triggerServerDown
 	if online {
 		trigger = triggerServerUp
 	}
-	return queueNotification(ctx, tx, notificationEvent{Trigger: trigger, Server: strconv.FormatInt(server, 10), Values: map[string]string{"server": name}})
+	return queueNotification(ctx, tx, notificationEvent{Trigger: trigger, ServerID: server, ServiceType: serviceType, Values: map[string]string{"server": name}})
 }
 
 // queueInvitationNotice queues someone finishing joining through an

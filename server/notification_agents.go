@@ -96,6 +96,9 @@ func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) er
 		if !agent.Enabled || i < 0 || !conditionsMatch(agent.Conditions, agent.MatchAll, ev) {
 			continue
 		}
+		if trigger.Servers != "" && !agentHears(agent, ev) {
+			continue
+		}
 		if agent.Queued >= deliveryQueueLimit {
 			if _, err := tx.ExecContext(ctx, "UPDATE notification_agents SET last_delivery_code=? WHERE id=?", deliveryQueueFull, agent.ID); err != nil {
 				return err
@@ -353,7 +356,41 @@ func (a *App) notificationAgents(w http.ResponseWriter, r *http.Request) {
 	for i, agent := range agents {
 		views[i] = agent.view()
 	}
-	respond(w, 200, map[string]any{"agents": views, "triggers": notificationTriggers, "condition_fields": conditionFields, "public_address": publicAddressTx(r.Context(), tx) != ""})
+	servers, err := agentServerChoices(r.Context(), tx)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"agents": views, "triggers": notificationTriggers, "condition_fields": conditionFields, "servers": servers,
+		"public_address": publicAddressTx(r.Context(), tx) != ""})
+}
+
+// agentServer is a server an agent can be limited to, and whether it
+// reports playback.
+type agentServer struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	ServiceType string `json:"service_type"`
+	Color       string `json:"color"` // the server's own colour, or empty for its service's
+	Playback    bool   `json:"playback"`
+}
+
+func agentServerChoices(ctx context.Context, q agentReader) ([]agentServer, error) {
+	rows, err := q.QueryContext(ctx, "SELECT id,coalesce(nullif(server_nickname,''),server_name,''),service_type,coalesce(color,'') FROM media_servers ORDER BY id")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	servers := []agentServer{}
+	for rows.Next() {
+		var s agentServer
+		if err := rows.Scan(&s.ID, &s.Name, &s.ServiceType, &s.Color); err != nil {
+			return nil, err
+		}
+		s.Playback = activitySupported(s.ServiceType)
+		servers = append(servers, s)
+	}
+	return servers, rows.Err()
 }
 
 type agentInput struct {
@@ -368,7 +405,18 @@ type agentInput struct {
 	Colour     int              `json:"colour"`
 	Triggers   []agentTrigger   `json:"triggers"`
 	Conditions []agentCondition `json:"conditions"`
+	// AllServers, or only Servers, for playback and server events.
+	AllServers bool    `json:"all_servers"`
+	Servers    []int64 `json:"servers"`
+	// ServiceTypes are types whose every server it hears, as well as Servers.
+	ServiceTypes []string `json:"service_types"`
+	// WebhookFrom, when adding with no webhook URL, copies another agent's
+	// saved webhook (Duplicate).
+	WebhookFrom int64 `json:"webhook_from"`
 }
+
+// maxAgentServers bounds an agent's server list.
+const maxAgentServers = 100
 
 // validUsername follows Discord's rules for webhook names.
 func validUsername(name string) bool {
@@ -405,6 +453,13 @@ func checkAgentInput(in *agentInput) (id, token string, problem *inputProblem) {
 		return "", "", &inputProblem{"INVALID_TRIGGERS", "Choose triggers from the list"}
 	case in.Conditions == nil || validateConditions(in.Conditions) != nil:
 		return "", "", &inputProblem{"INVALID_CONDITIONS", "Check the conditions: each needs a detail, an operator and a value from the list"}
+	case !in.AllServers && len(in.Servers) == 0 && len(in.ServiceTypes) == 0, len(in.Servers) > maxAgentServers, len(in.ServiceTypes) > maxAgentServers,
+		len(in.ServiceTypes) != len(slices.Compact(slices.Sorted(slices.Values(in.ServiceTypes)))), slices.ContainsFunc(in.ServiceTypes, func(kind string) bool { return moduleRules(kind) == nil }), slices.ContainsFunc(in.Servers, func(id int64) bool { return id < 1 }),
+		len(in.Servers) != len(slices.Compact(slices.Sorted(slices.Values(in.Servers)))):
+		return "", "", &inputProblem{"INVALID_SERVERS", "Choose All servers, a server type or at least one server"}
+	}
+	if in.AllServers {
+		in.Servers, in.ServiceTypes = nil, nil
 	}
 	seen := map[string]bool{}
 	for i, t := range in.Triggers {
@@ -436,9 +491,9 @@ func checkAgentInput(in *agentInput) (id, token string, problem *inputProblem) {
 	return id, token, nil
 }
 
-// writeAgentRules replaces an agent's triggers and conditions.
+// writeAgentRules replaces an agent's triggers, conditions and servers.
 func writeAgentRules(ctx context.Context, tx *sql.Tx, agent int64, in agentInput) error {
-	for _, table := range []string{"notification_agent_triggers", "notification_agent_conditions"} {
+	for _, table := range []string{"notification_agent_triggers", "notification_agent_conditions", "notification_agent_servers", "notification_agent_types"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE agent_id=?", agent); err != nil {
 			return err
 		}
@@ -453,15 +508,43 @@ func writeAgentRules(ctx context.Context, tx *sql.Tx, agent int64, in agentInput
 			return err
 		}
 	}
-	return nil
+	for _, server := range in.Servers {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_agent_servers(agent_id,server_id) SELECT ?,id FROM media_servers WHERE id=?", agent, server); err != nil {
+			return err
+		}
+	}
+	var saved int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM notification_agent_servers WHERE agent_id=?", agent).Scan(&saved); err != nil {
+		return err
+	}
+	if saved != len(in.Servers) {
+		return errUnknownServer
+	}
+	for _, kind := range in.ServiceTypes {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_agent_types(agent_id,service_type) VALUES(?,?)", agent, kind); err != nil {
+			return err
+		}
+	}
+	// A server whose whole type is chosen needn't be listed as well.
+	_, err := tx.ExecContext(ctx, `DELETE FROM notification_agent_servers WHERE agent_id=? AND server_id IN
+	 (SELECT s.id FROM media_servers s JOIN notification_agent_types t ON t.service_type=s.service_type WHERE t.agent_id=?)`, agent, agent)
+	return err
 }
+
+// agentHears says whether an agent takes a playback or server event: from
+// every server, every server of its chosen types, or the servers it lists.
+func agentHears(agent notificationAgent, ev notificationEvent) bool {
+	return agent.AllServers || slices.Contains(agent.ServiceTypes, ev.ServiceType) || slices.Contains(agent.Servers, ev.ServerID)
+}
+
+var errUnknownServer = errors.New("unknown server")
 
 func agentAudit(in agentInput, webhookChanged bool) map[string]any {
 	triggers := make([]string, len(in.Triggers))
 	for i, t := range in.Triggers {
 		triggers[i] = t.Trigger
 	}
-	return map[string]any{"name": in.Name, "enabled": in.Enabled, "triggers": triggers, "conditions": len(in.Conditions), "webhook_changed": webhookChanged}
+	return map[string]any{"name": in.Name, "enabled": in.Enabled, "triggers": triggers, "conditions": len(in.Conditions), "all_servers": in.AllServers, "service_types": in.ServiceTypes, "servers": in.Servers, "webhook_changed": webhookChanged}
 }
 
 func nullIfEmpty(s string) any {
@@ -500,19 +583,29 @@ func (a *App) saveNotificationAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	webhookChanged := id != ""
-	missing := false
+	missing, sourceGone := false, false
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
 		if adding {
+			if id == "" && in.WebhookFrom > 0 {
+				source, err := readNotificationAgent(r.Context(), tx, in.WebhookFrom)
+				if errors.Is(err, sql.ErrNoRows) {
+					sourceGone = true
+					return ErrConflict
+				} else if err != nil {
+					return err
+				}
+				id, token = source.WebhookID, source.Token
+			}
 			if in.Enabled && id == "" {
 				missing = true
 				return ErrConflict
 			}
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO notification_agents(type,name,enabled,match_all,webhook_id,webhook_token,username,avatar_url,colour,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-				in.Type, in.Name, in.Enabled, in.MatchAll, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, now)
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO notification_agents(type,name,enabled,match_all,all_servers,webhook_id,webhook_token,username,avatar_url,colour,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+				in.Type, in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, now)
 			if err != nil {
 				return err
 			}
@@ -534,8 +627,8 @@ func (a *App) saveNotificationAgent(w http.ResponseWriter, r *http.Request) {
 				missing = true
 				return ErrConflict
 			}
-			if _, err := tx.ExecContext(r.Context(), `UPDATE notification_agents SET name=?,enabled=?,match_all=?,webhook_id=?,webhook_token=?,username=?,avatar_url=?,colour=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`,
-				in.Name, in.Enabled, in.MatchAll, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, agentID, in.Revision); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `UPDATE notification_agents SET name=?,enabled=?,match_all=?,all_servers=?,webhook_id=?,webhook_token=?,username=?,avatar_url=?,colour=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`,
+				in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, agentID, in.Revision); err != nil {
 				return err
 			}
 		}
@@ -551,6 +644,10 @@ func (a *App) saveNotificationAgent(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case missing:
 		fail(w, 400, "WEBHOOK_REQUIRED", "Add a webhook URL before turning the agent on")
+	case sourceGone:
+		fail(w, 400, "INVALID_WEBHOOK", "The agent this was copied from no longer exists; paste a webhook URL")
+	case errors.Is(err, errUnknownServer):
+		fail(w, 400, "INVALID_SERVERS", "A chosen server no longer exists; choose again")
 	case errors.Is(err, sql.ErrNoRows):
 		fail(w, 404, "AGENT_NOT_FOUND", "That notification agent doesn't exist")
 	case errors.Is(err, ErrConflict):
@@ -668,7 +765,7 @@ func (a *App) testNotificationAgent(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	form := agentInput{Type: "discord", Name: "Test", Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour,
+	form := agentInput{Type: "discord", Name: "Test", AllServers: true, Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour,
 		Triggers: []agentTrigger{{Trigger: in.Trigger}}, Conditions: []agentCondition{}}
 	if in.Title != "" {
 		form.Triggers[0].Title = &in.Title

@@ -5,6 +5,7 @@ import { PageHeader } from '../components'
 import { ConfirmAction } from '../components/users/AccountSettings'
 import { ApproveRequestDialog } from '../components/discover/ApproveRequestDialog'
 import { RequestCard } from '../components/discover/RequestCard'
+import { StuckDownloadsList } from '../components/discover/StuckDownloadsList'
 import { useAlerts } from '../contexts/AlertContext'
 import { useRefreshRequests } from '../hooks/useRequests'
 import { useReviewRequests } from '../hooks/useRequestReview'
@@ -109,10 +110,11 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
  * profile, folder and tags chosen with Approve with options; a failed one
  * says why and can be retried or declined. A
  * sent request shows how Keep searching has looked for it, and is flagged
- * when it still hasn't arrived after 14 days.
+ * when it still hasn't arrived after 14 days. Stuck downloads lists what
+ * Radarr and Sonarr are stuck on and what was removed lately.
  */
 export const AdminRequestsPage = () => {
-  const [tab, setTab] = useState<'pending' | 'all'>('pending')
+  const [tab, setTab] = useState<'pending' | 'all' | 'stuck'>('pending')
   const [filter, setFilter] = useState<ReviewFilter>('all')
   return (
     <div className="space-y-6">
@@ -121,6 +123,7 @@ export const AdminRequestsPage = () => {
         <TabsList>
           <TabsTrigger value="pending">Pending</TabsTrigger>
           <TabsTrigger value="all">All requests</TabsTrigger>
+          <TabsTrigger value="stuck">Stuck downloads</TabsTrigger>
         </TabsList>
         <TabsContent value="pending" className="space-y-4">
           {tab === 'pending' ? <ReviewList status="pending" empty="Nothing is waiting for approval." /> : null}
@@ -131,6 +134,9 @@ export const AdminRequestsPage = () => {
             <SelectContent>{REVIEW_FILTERS.map((f) => <SelectItem key={f} value={f}>{FILTER_LABELS[f]}</SelectItem>)}</SelectContent>
           </Select>
           {tab === 'all' ? <ReviewList key={filter} status={filter} empty="No requests yet." /> : null}
+        </TabsContent>
+        <TabsContent value="stuck" className="space-y-4">
+          {tab === 'stuck' ? <StuckDownloadsList /> : null}
         </TabsContent>
       </Tabs>
     </div>

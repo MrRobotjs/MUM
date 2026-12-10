@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -332,6 +333,73 @@ func (c *arrClient) queueSize(ctx context.Context) (int, error) {
 		return 0, errArrMalformed
 	}
 	return *result.TotalRecords, nil
+}
+
+// arrQueueRecord is one download in the queue. Sizes are bytes; added is when
+// the release was grabbed.
+type arrQueueRecord struct {
+	ID                    int64   `json:"id"`
+	Title                 string  `json:"title"`
+	Size                  float64 `json:"size"`
+	SizeLeft              float64 `json:"sizeleft"`
+	Status                string  `json:"status"`
+	TrackedDownloadStatus string  `json:"trackedDownloadStatus"`
+	TrackedDownloadState  string  `json:"trackedDownloadState"`
+	ErrorMessage          string  `json:"errorMessage"`
+	DownloadID            string  `json:"downloadId"`
+	Protocol              string  `json:"protocol"`
+	Added                 *string `json:"added"`
+}
+
+const (
+	arrQueuePageSize = 200
+	arrQueuePages    = 5
+)
+
+// queue reads the download queue, up to 1,000 downloads. More reports
+// whether the queue holds more than were read.
+func (c *arrClient) queue(ctx context.Context) (records []arrQueueRecord, more bool, err error) {
+	records = []arrQueueRecord{}
+	for page := 1; page <= arrQueuePages; page++ {
+		var result struct {
+			TotalRecords *int             `json:"totalRecords"`
+			Records      []arrQueueRecord `json:"records"`
+		}
+		if err := c.get(ctx, fmt.Sprintf("/api/v3/queue?page=%d&pageSize=%d", page, arrQueuePageSize), &result); err != nil {
+			return nil, false, err
+		}
+		if result.TotalRecords == nil || *result.TotalRecords < 0 || result.Records == nil {
+			return nil, false, errArrMalformed
+		}
+		records = append(records, result.Records...)
+		if len(result.Records) < arrQueuePageSize || len(records) >= *result.TotalRecords {
+			return records, false, nil
+		}
+	}
+	return records, true, nil
+}
+
+// removeDownload removes a download from the queue and the download client
+// and blocklists its release; searchAgain lets Radarr/Sonarr look for another.
+// A download already gone answers 404 (a *providerHTTPError).
+func (c *arrClient) removeDownload(ctx context.Context, id int64, searchAgain bool) error {
+	query := url.Values{"removeFromClient": {"true"}, "blocklist": {"true"}, "skipRedownload": {strconv.FormatBool(!searchAgain)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.base+"/api/v3/queue/"+strconv.FormatInt(id, 10)+"?"+query.Encode(), nil)
+	if err != nil {
+		return errArrInput
+	}
+	req.Header.Set("X-Api-Key", c.key)
+	req.Header.Set("Accept", "application/json")
+	response, err := c.client.Do(req)
+	if err != nil {
+		return errArrUnreachable
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return &providerHTTPError{StatusCode: response.StatusCode}
+	}
+	return nil
 }
 
 // requesterTag returns the ID of the tag with this label, creating it when

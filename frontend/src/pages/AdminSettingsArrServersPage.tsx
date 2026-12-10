@@ -1,17 +1,20 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faCircleExclamation, faMagnifyingGlass, faPen, faPlus, faServer, faSliders, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faCircleExclamation, faClockRotateLeft, faHourglassHalf, faMagnifyingGlass, faPen, faPlus, faServer, faSliders, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { useArrServers } from '../hooks/useArrServers'
 import { useKeepSearching } from '../hooks/useKeepSearching'
+import { useStuckDownloads } from '../hooks/useStuckDownloads'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useAlerts } from '../contexts'
 import { ARR_APPS, MINIMUM_AVAILABILITY, SERIES_TYPES, arrOpenURL, deleteArrServer, isArrKind, type ArrKind, type ArrServer } from '../lib/arrServers'
 import { KEEP_SEARCHING_STATES, RUN_OUTCOMES, describeKeepSearching, searchNow, type KeepSearching } from '../lib/keepSearching'
+import { STUCK_RUN_OUTCOMES, STUCK_STATES, checkStuckNow, describeStuckDownloads, type StuckDownloads } from '../lib/stuckDownloads'
 import { appPaths } from '../router/appLinks'
 import { ARR_LOOK } from '../components/discover/RequestServers'
 import { ArrServerDialog } from '../components/discover/ArrServerDialog'
 import { KeepSearchingDialog } from '../components/discover/KeepSearchingDialog'
+import { StuckDownloadsDialog } from '../components/discover/StuckDownloadsDialog'
 import { ConfirmAction, SettingIcon, TabHeading } from '../components/users/AccountSettings'
 import { Row } from '../components/library/LibraryOverview'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -22,7 +25,8 @@ import { Spinner } from '@/components/ui/spinner'
 /**
  * Settings → Discover → Radarr or Sonarr: its servers, each with its
  * address, version and the defaults MUM uses when adding a title, and Add,
- * Edit and Remove, and its Keep searching schedule with the latest runs.
+ * Edit and Remove, its Keep searching schedule with the latest runs, and its
+ * Stuck downloads check.
  */
 export const AdminSettingsArrServersPage = () => {
   const { kind } = useParams({ strict: false }) as { kind?: string }
@@ -36,6 +40,9 @@ export const AdminSettingsArrServersPage = () => {
   const { formatRelative, formatTimestamp } = useAccountDisplay()
   const [tuning, setTuning] = useState<ArrServer | null>(null)
   const [starting, setStarting] = useState<number | null>(null)
+  const { stuck, error: stuckError, refresh: refreshStuck } = useStuckDownloads()
+  const [checking, setChecking] = useState<ArrServer | null>(null)
+  const [checkingNow, setCheckingNow] = useState<number | null>(null)
 
   if (!isArrKind(kind)) {
     return (
@@ -68,6 +75,7 @@ export const AdminSettingsArrServersPage = () => {
   }
 
   const searchOf = (server: ArrServer) => searches.find((s) => s.server_id === server.id)
+  const stuckOf = (server: ArrServer) => stuck.find((s) => s.server_id === server.id)
 
   const startSearch = async (server: ArrServer, search: KeepSearching) => {
     setStarting(server.id)
@@ -79,6 +87,19 @@ export const AdminSettingsArrServersPage = () => {
     } finally {
       setStarting(null)
       void refreshSearches()
+    }
+  }
+
+  const checkNow = async (server: ArrServer, view: StuckDownloads) => {
+    setCheckingNow(server.id)
+    try {
+      await checkStuckNow(view)
+      success(`${server.name} will check its downloads shortly.`)
+    } catch (err) {
+      showError(`Couldn’t start a check on ${server.name}: ${(err as Error).message}`)
+    } finally {
+      setCheckingNow(null)
+      void refreshStuck()
     }
   }
 
@@ -142,12 +163,18 @@ export const AdminSettingsArrServersPage = () => {
                     <Row label="Tag requests">{server.tag_requests ? 'Yes' : 'No'}</Row>
                   </div>
                   <KeepSearchingSummary kind={kind} search={searchOf(server)} failed={searchError !== undefined} formatRelative={formatRelative} formatTimestamp={formatTimestamp} />
+                  <StuckDownloadsSummary stuck={stuckOf(server)} failed={stuckError !== undefined} formatRelative={formatRelative} formatTimestamp={formatTimestamp} />
                   <div className="flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" onClick={() => setEditing(server)}><FontAwesomeIcon icon={faPen} />Edit</Button>
                     <Button size="sm" variant="outline" onClick={() => setTuning(server)} disabled={!searchOf(server)}><FontAwesomeIcon icon={faSliders} />Keep searching</Button>
                     <Button size="sm" variant="outline" onClick={() => { const search = searchOf(server); if (search) void startSearch(server, search) }}
                       disabled={searchOf(server)?.state !== 'scheduled' || starting === server.id}>
                       {starting === server.id ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faMagnifyingGlass} />}Search now
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setChecking(server)} disabled={!stuckOf(server)}><FontAwesomeIcon icon={faHourglassHalf} />Stuck downloads</Button>
+                    <Button size="sm" variant="outline" onClick={() => { const view = stuckOf(server); if (view) void checkNow(server, view) }}
+                      disabled={stuckOf(server)?.state !== 'scheduled' || checkingNow === server.id}>
+                      {checkingNow === server.id ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faClockRotateLeft} />}Check now
                     </Button>
                     <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(server)} disabled={busy}><FontAwesomeIcon icon={faTrash} />Remove</Button>
                   </div>
@@ -163,6 +190,10 @@ export const AdminSettingsArrServersPage = () => {
 
       {tuning ? (
         <KeepSearchingDialog kind={kind} server={tuning} search={searchOf(tuning)} open onOpenChange={(open) => { if (!open) setTuning(null) }} onSaved={() => void refreshSearches()} />
+      ) : null}
+
+      {checking ? (
+        <StuckDownloadsDialog kind={kind} server={checking} stuck={stuckOf(checking)} open onOpenChange={(open) => { if (!open) setChecking(null) }} onSaved={() => void refreshStuck()} />
       ) : null}
 
       <ConfirmAction open={removing !== null} onOpenChange={(open) => { if (!open) setRemoving(null) }} title={`Remove ${removing?.name ?? 'server'}?`}
@@ -198,6 +229,36 @@ const KeepSearchingSummary = ({ kind, search, failed, formatRelative, formatTime
         </Row>
       ) : null}
       <Row label="Searches, last 24 hours">{search.searches_24h}</Row>
+    </div>
+  )
+}
+
+/** A server's Stuck downloads state, what each check does and the latest check. */
+const StuckDownloadsSummary = ({ stuck, failed, formatRelative, formatTimestamp }: {
+  stuck: StuckDownloads | undefined
+  failed: boolean
+  formatRelative: (value: string) => string
+  formatTimestamp: (value: string) => string
+}) => {
+  if (!stuck) {
+    return <p className="text-sm text-muted-foreground">{failed ? 'Couldn’t load Stuck downloads.' : 'Loading Stuck downloads…'}</p>
+  }
+  const last = stuck.runs[0]
+  const struck = stuck.items.filter((i) => i.strikes > 0).length
+  const failedImports = stuck.items.filter((i) => i.failed_import).length
+  return (
+    <div className="space-y-2 border-t border-border/70 pt-4 text-sm">
+      <Row label="Stuck downloads">{STUCK_STATES[stuck.state]}{stuck.enabled && stuck.dry_run ? ' · dry run' : ''}</Row>
+      {stuck.enabled ? <Row label="Each check">{describeStuckDownloads(stuck)}</Row> : null}
+      {stuck.next_run_at && stuck.state === 'scheduled' ? <Row label="Next check">{formatTimestamp(stuck.next_run_at)}</Row> : null}
+      {last ? (
+        <Row label="Last check">
+          {STUCK_RUN_OUTCOMES[last.code]} · {formatRelative(last.finished_at)}
+          <span className="block text-xs text-muted-foreground">{last.checked} checked · {last.struck} stuck · {last.removed} removed</span>
+          {last.message ? <span className="block text-xs text-muted-foreground">{last.message}</span> : null}
+        </Row>
+      ) : null}
+      {struck || failedImports ? <Row label="Right now">{struck} stuck · {failedImports} failed import{failedImports === 1 ? '' : 's'}</Row> : null}
     </div>
   )
 }

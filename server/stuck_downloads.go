@@ -1,0 +1,746 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Stuck downloads keeps Radarr and Sonarr from waiting forever on a release
+// that never finishes. Each run reads a server's download queue; a download
+// that has run longer than the maximum download time and is stalled, or has
+// not moved since the last run, gets a strike, and one that moves loses its
+// strikes. At the strike limit MUM asks Radarr/Sonarr to remove it from the
+// queue and the download client and blocklist the release, so the next
+// search picks another. Delayed, queued, paused and completed downloads,
+// usenet downloads still waiting at 0% and downloads above the size limit
+// are never struck. Downloads Radarr/Sonarr couldn't import are listed, and
+// removed only when that switch is on. Dry run reports what would be removed
+// and removes nothing. Removals act for the administrator who turned them on
+// and are audited under that account.
+
+const (
+	stuckRemovalsPerRun = 10                 // the most downloads one run removes
+	stuckReturnWindow   = 7 * 24 * time.Hour // a removed release that comes back is removed again at once
+)
+
+type stuckSettings struct {
+	Enabled             bool `json:"enabled"`
+	DryRun              bool `json:"dry_run"`
+	Strikes             int  `json:"strikes"`
+	MaxSizeGB           int  `json:"max_size_gb"`
+	MaxDownloadMinutes  int  `json:"max_download_minutes"`
+	SearchAgain         bool `json:"search_again"`
+	RemoveFailedImports bool `json:"remove_failed_imports"`
+	IntervalMinutes     int  `json:"interval_minutes"`
+}
+
+func defaultStuckSettings() stuckSettings {
+	return stuckSettings{DryRun: true, Strikes: 3, MaxSizeGB: 25, MaxDownloadMinutes: 120, SearchAgain: true, IntervalMinutes: 10}
+}
+
+func (s stuckSettings) valid() bool {
+	return s.Strikes >= 1 && s.Strikes <= 10 && s.MaxSizeGB >= 1 && s.MaxSizeGB <= 1000 && s.MaxDownloadMinutes >= 0 && s.MaxDownloadMinutes <= 10080 &&
+		s.IntervalMinutes >= 5 && s.IntervalMinutes <= 1440
+}
+
+const stuckSettingsColumns = `s.enabled,s.dry_run,s.strikes,s.max_size_gb,s.max_download_minutes,s.search_again,s.remove_failed_imports,s.interval_minutes`
+
+func scanStuckSettings(dest *stuckSettings) []any {
+	return []any{&dest.Enabled, &dest.DryRun, &dest.Strikes, &dest.MaxSizeGB, &dest.MaxDownloadMinutes, &dest.SearchAgain, &dest.RemoveFailedImports, &dest.IntervalMinutes}
+}
+
+// stuckMemory is what the last run saw of one download.
+type stuckMemory struct {
+	SizeLeft  int64
+	Strikes   int
+	FirstSeen time.Time
+	SeenAt    time.Time
+}
+
+// stuckCheckGap is the least time between two looks at a download for the
+// second to count. Radarr and Sonarr refresh download sizes from the client
+// about once a minute, so a quicker check would see no progress where there
+// was some.
+const stuckCheckGap = 5 * time.Minute
+
+// stuckDecision is what a run does with one download.
+type stuckDecision struct {
+	Key, Title   string
+	QueueID      int64
+	SizeLeft     int64
+	Strikes      int       // after this run
+	SeenAt       time.Time // the look the next run compares with
+	FailedImport bool
+	Struck       bool
+	Remove       bool
+	Reason       string // why it is removed: stalled, no_progress, failed_import or returned
+}
+
+func stuckKey(rec arrQueueRecord) string {
+	if id := strings.TrimSpace(rec.DownloadID); id != "" && len(id) <= 200 {
+		return id
+	}
+	return "queue:" + strconv.FormatInt(rec.ID, 10)
+}
+
+func stuckTitle(title string) string {
+	if runes := []rune(title); len(runes) > 300 {
+		return string(runes[:300])
+	}
+	return title
+}
+
+// stuckDecide applies the rules to one download. prev is nil for a download
+// the last run didn't see; returned is true for a release removed within
+// the last 7 days.
+func stuckDecide(rec arrQueueRecord, prev *stuckMemory, returned bool, s stuckSettings, now time.Time) stuckDecision {
+	d := stuckDecision{Key: stuckKey(rec), Title: stuckTitle(rec.Title), QueueID: rec.ID, SizeLeft: int64(max(rec.SizeLeft, 0)), SeenAt: now}
+	if prev != nil {
+		d.Strikes = prev.Strikes
+	}
+	if returned {
+		d.Remove, d.Reason = true, "returned"
+		return d
+	}
+	status, state := strings.ToLower(rec.Status), strings.ToLower(rec.TrackedDownloadState)
+	tracked := strings.ToLower(rec.TrackedDownloadStatus)
+	d.FailedImport = state == "importblocked" || state == "importfailed" || state == "importpending" && (tracked == "warning" || tracked == "error")
+	strike := func(reason string) stuckDecision {
+		d.Strikes++
+		d.Struck = true
+		if d.Strikes >= s.Strikes {
+			d.Remove, d.Reason = true, reason
+		}
+		return d
+	}
+	if d.FailedImport {
+		if !s.RemoveFailedImports {
+			d.Strikes = 0
+			return d
+		}
+		return strike("failed_import")
+	}
+	switch {
+	case status == "completed" || state == "importpending" || state == "importing" || state == "imported":
+		// Finished downloads wait for import; a new download never fixes that.
+		d.Strikes = 0
+		return d
+	case status == "delay" || status == "queued" || status == "paused" || status == "downloadclientunavailable":
+		return d
+	case rec.Size > float64(s.MaxSizeGB)*(1<<30):
+		d.Strikes = 0
+		return d
+	case strings.EqualFold(rec.Protocol, "usenet") && rec.Size > 0 && rec.SizeLeft >= rec.Size:
+		// Waiting its turn in the usenet client's queue.
+		return d
+	}
+	started := now
+	if prev != nil {
+		started = prev.FirstSeen
+	}
+	if added, ok := arrParseTime(rec.Added); ok {
+		started = added
+	}
+	if now.Sub(started) < time.Duration(s.MaxDownloadMinutes)*time.Minute {
+		return d
+	}
+	if prev != nil && now.Sub(prev.SeenAt) < stuckCheckGap {
+		d.SizeLeft, d.SeenAt = prev.SizeLeft, prev.SeenAt
+		return d
+	}
+	message := strings.ToLower(rec.ErrorMessage)
+	switch {
+	case status == "stalled" || strings.Contains(message, "stalled"):
+		return strike("stalled")
+	case prev != nil && d.SizeLeft > 0 && d.SizeLeft >= prev.SizeLeft:
+		return strike("no_progress")
+	}
+	d.Strikes = 0
+	return d
+}
+
+type stuckRunView struct {
+	StartedAt     string `json:"started_at"`
+	FinishedAt    string `json:"finished_at"`
+	Checked       int    `json:"checked"`
+	Struck        int    `json:"struck"`
+	Removed       int    `json:"removed"`
+	FailedImports int    `json:"failed_imports"`
+	Code          string `json:"code"`
+	Message       string `json:"message"`
+}
+
+type stuckItemView struct {
+	Title        string `json:"title"`
+	Strikes      int    `json:"strikes"`
+	FailedImport bool   `json:"failed_import"`
+}
+
+type stuckRemovalView struct {
+	Title      string `json:"title"`
+	Reason     string `json:"reason"`
+	Outcome    string `json:"outcome"`
+	Strikes    int    `json:"strikes"`
+	OccurredAt string `json:"occurred_at"`
+}
+
+// stuckView is one server's Stuck downloads settings and activity. Revision 0
+// means the settings were never saved and show the defaults.
+type stuckView struct {
+	ServerID int64 `json:"server_id"`
+	stuckSettings
+	Revision  int64              `json:"revision"`
+	State     string             `json:"state"`
+	NextRunAt *string            `json:"next_run_at"`
+	LastRunAt *string            `json:"last_finished_at"`
+	Runs      []stuckRunView     `json:"runs"`
+	Items     []stuckItemView    `json:"items"`
+	Removals  []stuckRemovalView `json:"removals"`
+}
+
+func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.principal(w, r, true)
+	if !ok {
+		return
+	}
+	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	views, err := readStuckDownloads(r.Context(), tx)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"servers": views})
+}
+
+func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,s.server_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,
+	 coalesce(s.enabled,0),coalesce(s.dry_run,1),coalesce(s.strikes,3),coalesce(s.max_size_gb,25),coalesce(s.max_download_minutes,120),coalesce(s.search_again,1),coalesce(s.remove_failed_imports,0),coalesce(s.interval_minutes,10)
+	 FROM arr_servers a LEFT JOIN arr_stuck_settings s ON s.server_id=a.id ORDER BY a.id LIMIT 1001`)
+	if err != nil {
+		return nil, err
+	}
+	views := []stuckView{}
+	for rows.Next() {
+		var v stuckView
+		var serverOn, saved bool
+		var runState string
+		if err := rows.Scan(append([]any{&v.ServerID, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt}, scanStuckSettings(&v.stuckSettings)...)...); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		switch {
+		case !v.Enabled:
+			v.State, v.NextRunAt = "off", nil
+		case runState == "running":
+			v.State = "running"
+		case !serverOn:
+			v.State, v.NextRunAt = "paused", nil
+		default:
+			v.State = "scheduled"
+		}
+		views = append(views, v)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if len(views) > 1000 {
+		return nil, ErrConflict
+	}
+	for i := range views {
+		v := &views[i]
+		v.Runs, v.Items, v.Removals = []stuckRunView{}, []stuckItemView{}, []stuckRemovalView{}
+		runs, err := tx.QueryContext(ctx, "SELECT started_at,finished_at,checked,struck,removed,failed_imports,code,message FROM arr_stuck_runs WHERE server_id=? ORDER BY id DESC LIMIT 10", v.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		for runs.Next() {
+			var run stuckRunView
+			if err := runs.Scan(&run.StartedAt, &run.FinishedAt, &run.Checked, &run.Struck, &run.Removed, &run.FailedImports, &run.Code, &run.Message); err != nil {
+				runs.Close()
+				return nil, err
+			}
+			v.Runs = append(v.Runs, run)
+		}
+		if err := errors.Join(runs.Err(), runs.Close()); err != nil {
+			return nil, err
+		}
+		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		for items.Next() {
+			var item stuckItemView
+			if err := items.Scan(&item.Title, &item.Strikes, &item.FailedImport); err != nil {
+				items.Close()
+				return nil, err
+			}
+			v.Items = append(v.Items, item)
+		}
+		if err := errors.Join(items.Err(), items.Close()); err != nil {
+			return nil, err
+		}
+		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 20", v.ServerID)
+		if err != nil {
+			return nil, err
+		}
+		for removals.Next() {
+			var removal stuckRemovalView
+			if err := removals.Scan(&removal.Title, &removal.Reason, &removal.Outcome, &removal.Strikes, &removal.OccurredAt); err != nil {
+				removals.Close()
+				return nil, err
+			}
+			v.Removals = append(v.Removals, removal)
+		}
+		if err := errors.Join(removals.Err(), removals.Close()); err != nil {
+			return nil, err
+		}
+	}
+	return views, nil
+}
+
+// saveStuckDownloads serves PUT /api/arr-servers/{server}/stuck-downloads.
+// Saving with removal on (enabled and not a dry run) makes the saving
+// administrator the account removals act for.
+func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.principal(w, r, true)
+	if !ok {
+		return
+	}
+	id, ok := arrPathServer(w, r)
+	if !ok {
+		return
+	}
+	var input struct {
+		Revision *int64 `json:"revision"`
+		stuckSettings
+	}
+	if !decodeStrictBody(w, r, &input) {
+		return
+	}
+	if input.Revision == nil || *input.Revision < 0 || !input.valid() {
+		fail(w, 400, "INVALID_STUCK_DOWNLOADS", "Use values within the allowed ranges and provide the settings revision")
+		return
+	}
+	s := input.stuckSettings
+	now := utcTimestamp(time.Now())
+	var authorizer any
+	if s.Enabled && !s.DryRun {
+		authorizer = actor.UUID
+	}
+	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
+		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+			return err
+		}
+		var exists bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=?)", id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
+		var result sql.Result
+		var err error
+		if *input.Revision == 0 {
+			var next any
+			if s.Enabled {
+				next = now
+			}
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO arr_stuck_settings(server_id,enabled,dry_run,strikes,max_size_gb,max_download_minutes,search_again,remove_failed_imports,interval_minutes,authorized_by,next_run_at,updated_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(server_id) DO NOTHING`,
+				id, s.Enabled, s.DryRun, s.Strikes, s.MaxSizeGB, s.MaxDownloadMinutes, s.SearchAgain, s.RemoveFailedImports, s.IntervalMinutes, authorizer, next, now)
+		} else {
+			result, err = tx.ExecContext(r.Context(), `UPDATE arr_stuck_settings SET enabled=?,dry_run=?,strikes=?,max_size_gb=?,max_download_minutes=?,search_again=?,remove_failed_imports=?,interval_minutes=?,
+			 authorized_by=coalesce(?,authorized_by),next_run_at=CASE WHEN ?=0 THEN NULL WHEN enabled=0 OR next_run_at IS NULL THEN ? ELSE next_run_at END,revision=revision+1,updated_at=? WHERE server_id=? AND revision=?`,
+				s.Enabled, s.DryRun, s.Strikes, s.MaxSizeGB, s.MaxDownloadMinutes, s.SearchAgain, s.RemoveFailedImports, s.IntervalMinutes, authorizer, s.Enabled, now, now, id, *input.Revision)
+		}
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.Join(err, ErrConflict)
+		}
+		return auditDetails(r.Context(), tx, actor.UUID, "arr.stuck_downloads.update", map[string]any{"server_id": id, "enabled": s.Enabled, "dry_run": s.DryRun, "strikes": s.Strikes,
+			"max_size_gb": s.MaxSizeGB, "max_download_minutes": s.MaxDownloadMinutes, "search_again": s.SearchAgain, "remove_failed_imports": s.RemoveFailedImports, "interval_minutes": s.IntervalMinutes})
+	})
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"saved": true})
+}
+
+// runStuckDownloadsNow moves the next run of an enabled, idle server to now.
+func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.principal(w, r, true)
+	if !ok {
+		return
+	}
+	id, ok := arrPathServer(w, r)
+	if !ok {
+		return
+	}
+	var input struct{}
+	if !decodeStrictBody(w, r, &input) {
+		return
+	}
+	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
+		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(r.Context(), "UPDATE arr_stuck_settings SET next_run_at=? WHERE server_id=? AND enabled=1 AND run_state='idle' AND server_id IN (SELECT id FROM arr_servers WHERE enabled=1)", utcTimestamp(time.Now()), id)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.Join(err, ErrConflict)
+		}
+		return auditDetails(r.Context(), tx, actor.UUID, "arr.stuck_downloads.run", map[string]any{"server_id": id})
+	})
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"queued": true})
+}
+
+// stuckJob is a claimed run: the server's connection, its settings, what the
+// last run saw and the releases removed lately.
+type stuckJob struct {
+	ServerID  int64
+	Kind      string
+	URL, Key  string
+	Settings  stuckSettings
+	Revision  int64
+	Memory    map[string]stuckMemory
+	Returned  map[string]bool
+	StartedAt time.Time
+}
+
+type stuckOutcome struct {
+	Code      string
+	Message   string
+	Checked   bool // the queue was read, so the memory is replaced
+	Decisions []stuckDecision
+	Outcomes  map[string]string // download key → removed, would_remove, gone, failed or unconfirmed
+	Actor     string
+}
+
+func (a *App) claimStuckRun(ctx context.Context, now time.Time) (*stuckJob, error) {
+	var job *stuckJob
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		j := stuckJob{Memory: map[string]stuckMemory{}, Returned: map[string]bool{}, StartedAt: now}
+		err := tx.QueryRowContext(ctx, `SELECT a.id,a.kind,a.url,a.api_key,s.revision,`+stuckSettingsColumns+` FROM arr_stuck_settings s JOIN arr_servers a ON a.id=s.server_id
+		 WHERE s.enabled=1 AND a.enabled=1 AND s.run_state='idle' AND s.next_run_at IS NOT NULL AND s.next_run_at<=? ORDER BY s.next_run_at LIMIT 1`, utcTimestamp(now)).
+			Scan(append([]any{&j.ServerID, &j.Kind, &j.URL, &j.Key, &j.Revision}, scanStuckSettings(&j.Settings)...)...)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE arr_stuck_settings SET run_state='running',runner_id=?,last_started_at=? WHERE server_id=?", a.scheduler.runner, utcTimestamp(now), j.ServerID); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT download_key,size_left,strikes,first_seen_at,seen_at FROM arr_stuck_items WHERE server_id=?", j.ServerID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var key, first, seen string
+			var m stuckMemory
+			if err := rows.Scan(&key, &m.SizeLeft, &m.Strikes, &first, &seen); err != nil {
+				rows.Close()
+				return err
+			}
+			if m.FirstSeen, err = time.Parse(time.RFC3339Nano, first); err != nil {
+				m.FirstSeen = now
+			}
+			if m.SeenAt, err = time.Parse(time.RFC3339Nano, seen); err != nil {
+				m.SeenAt = time.Time{}
+			}
+			j.Memory[key] = m
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		returned, err := tx.QueryContext(ctx, "SELECT DISTINCT download_key FROM arr_stuck_removals WHERE server_id=? AND outcome='removed' AND occurred_at>?", j.ServerID, utcTimestamp(now.Add(-stuckReturnWindow)))
+		if err != nil {
+			return err
+		}
+		for returned.Next() {
+			var key string
+			if err := returned.Scan(&key); err != nil {
+				returned.Close()
+				return err
+			}
+			j.Returned[key] = true
+		}
+		if err := errors.Join(returned.Err(), returned.Close()); err != nil {
+			return err
+		}
+		job = &j
+		return nil
+	})
+	return job, err
+}
+
+// removalAuthorized checks, just before anything is removed, that this runner
+// still holds the run, the settings are the ones the run started with,
+// removal is still on and the administrator it acts for still is one. It
+// returns that account, or a message saying why nothing is removed.
+func (a *App) removalAuthorized(ctx context.Context, job *stuckJob) (string, string, error) {
+	var actor, message string
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		var revision int64
+		var enabled, dryRun bool
+		var by sql.NullString
+		err := tx.QueryRowContext(ctx, "SELECT s.revision,s.enabled AND a.enabled,s.dry_run,s.authorized_by FROM arr_stuck_settings s JOIN arr_servers a ON a.id=s.server_id WHERE s.server_id=? AND s.run_state='running' AND s.runner_id=?",
+			job.ServerID, a.scheduler.runner).Scan(&revision, &enabled, &dryRun, &by)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			message = "The run was taken over; nothing removed"
+			return nil
+		case err != nil:
+			return err
+		case revision != job.Revision || !enabled || dryRun:
+			message = "The settings changed during the run; nothing removed"
+			return nil
+		case !by.Valid:
+			message = "Removal needs an administrator to save the settings again"
+			return nil
+		}
+		p, err := loadPrincipal(ctx, tx, by.String)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && (!p.Admin || !p.Active) {
+			message = "The administrator who turned on removal no longer has access; save the settings again"
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		actor = by.String
+		return nil
+	})
+	return actor, message, err
+}
+
+// executeStuckRun reads the queue, decides each download and removes those at
+// the strike limit, at most ten a run.
+func (a *App) executeStuckRun(ctx context.Context, job *stuckJob) stuckOutcome {
+	out := stuckOutcome{Code: "checked", Outcomes: map[string]string{}}
+	client, err := newArrClient(job.Kind, job.URL, job.Key, a.ProviderHTTP)
+	if err != nil {
+		return stuckOutcome{Code: "failed", Message: arrMessage(job.Kind, err)}
+	}
+	records, more, err := client.queue(ctx)
+	if err != nil {
+		return a.stuckFailure(ctx, job.Kind, err, out)
+	}
+	out.Checked = true
+	if more {
+		out.Message = "Only the first 1,000 downloads were checked"
+	}
+	seen := map[string]bool{}
+	removals := 0
+	for _, rec := range records {
+		key := stuckKey(rec)
+		if seen[key] || rec.ID < 1 {
+			continue
+		}
+		seen[key] = true
+		var prev *stuckMemory
+		if m, ok := job.Memory[key]; ok {
+			prev = &m
+		}
+		d := stuckDecide(rec, prev, job.Returned[key], job.Settings, job.StartedAt)
+		if d.Remove {
+			if removals == stuckRemovalsPerRun {
+				d.Remove = false // the next run takes it
+			} else {
+				removals++
+			}
+		}
+		out.Decisions = append(out.Decisions, d)
+	}
+	if removals == 0 {
+		return out
+	}
+	if job.Settings.DryRun {
+		for _, d := range out.Decisions {
+			if d.Remove {
+				out.Outcomes[d.Key] = "would_remove"
+			}
+		}
+		return out
+	}
+	actor, message, err := a.removalAuthorized(ctx, job)
+	if err != nil {
+		return a.stuckFailure(ctx, job.Kind, err, out)
+	}
+	if actor == "" {
+		out.Message = message
+		for i := range out.Decisions {
+			out.Decisions[i].Remove = false
+		}
+		return out
+	}
+	out.Actor = actor
+	for _, d := range out.Decisions {
+		if !d.Remove {
+			continue
+		}
+		if ctx.Err() != nil {
+			out.Code, out.Message = "stopped", "MUM stopped during the run"
+			break
+		}
+		err := client.removeDownload(ctx, d.QueueID, job.Settings.SearchAgain)
+		var status *providerHTTPError
+		switch {
+		case err == nil:
+			out.Outcomes[d.Key] = "removed"
+			out.Code = "removed"
+		case errors.As(err, &status) && status.StatusCode == http.StatusNotFound:
+			out.Outcomes[d.Key] = "gone"
+		case errors.Is(err, errArrUnreachable):
+			// The request may have arrived; it is not sent again.
+			out.Outcomes[d.Key] = "unconfirmed"
+		default:
+			out.Outcomes[d.Key] = "failed"
+			out.Message = arrMessage(job.Kind, err)
+		}
+	}
+	return out
+}
+
+func (a *App) stuckFailure(ctx context.Context, kind string, err error, out stuckOutcome) stuckOutcome {
+	out.Code, out.Message = "failed", arrMessage(kind, err)
+	if ctx.Err() != nil {
+		out.Code, out.Message = "stopped", "MUM stopped during the run"
+	}
+	return out
+}
+
+// finishStuckRun records what the run saw and did and schedules the next run.
+// It only applies while this runner still holds the run.
+func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcome, now time.Time) error {
+	return a.store.write(ctx, func(tx *sql.Tx) error {
+		var interval int
+		var enabled bool
+		err := tx.QueryRowContext(ctx, "SELECT enabled,interval_minutes FROM arr_stuck_settings WHERE server_id=? AND run_state='running' AND runner_id=?", job.ServerID, a.scheduler.runner).Scan(&enabled, &interval)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		stamp := utcTimestamp(now)
+		struck, removed, failedImports := 0, 0, 0
+		if out.Checked {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM arr_stuck_items WHERE server_id=?", job.ServerID); err != nil {
+				return err
+			}
+		}
+		for _, d := range out.Decisions {
+			if d.Struck {
+				struck++
+			}
+			if d.FailedImport {
+				failedImports++
+			}
+			outcome := out.Outcomes[d.Key]
+			if outcome != "" {
+				if outcome == "removed" {
+					removed++
+				}
+				if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at) VALUES(?,?,?,?,?,?,?)",
+					job.ServerID, d.Key, d.Title, d.Reason, outcome, d.Strikes, stamp); err != nil {
+					return err
+				}
+				if outcome != "would_remove" {
+					if err := auditDetails(ctx, tx, out.Actor, "arr.stuck_downloads.remove", map[string]any{"server_id": job.ServerID, "title": d.Title, "reason": d.Reason, "outcome": outcome, "strikes": d.Strikes}); err != nil {
+						return err
+					}
+				}
+			}
+			if outcome == "removed" || outcome == "gone" {
+				continue // no longer in the queue
+			}
+			strikes := d.Strikes
+			if outcome == "would_remove" {
+				strikes = 0 // a dry run reports it again after another round of strikes
+			}
+			first := now
+			if m, ok := job.Memory[d.Key]; ok {
+				first = m.FirstSeen
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO arr_stuck_items(server_id,download_key,title,size_left,strikes,failed_import,first_seen_at,seen_at) VALUES(?,?,?,?,?,?,?,?)
+			 ON CONFLICT(server_id,download_key) DO UPDATE SET title=excluded.title,size_left=excluded.size_left,strikes=excluded.strikes,failed_import=excluded.failed_import,seen_at=excluded.seen_at`,
+				job.ServerID, d.Key, d.Title, d.SizeLeft, strikes, d.FailedImport, utcTimestamp(first), utcTimestamp(d.SeenAt)); err != nil {
+				return err
+			}
+		}
+		code := out.Code
+		if code == "removed" && removed == 0 {
+			code = "checked"
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_runs(server_id,started_at,finished_at,checked,struck,removed,failed_imports,code,message) VALUES(?,?,?,?,?,?,?,?,?)",
+			job.ServerID, utcTimestamp(job.StartedAt), stamp, len(out.Decisions), struck, removed, failedImports, code, out.Message); err != nil {
+			return err
+		}
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{"DELETE FROM arr_stuck_runs WHERE server_id=? AND id NOT IN (SELECT id FROM arr_stuck_runs WHERE server_id=? ORDER BY id DESC LIMIT 50)", []any{job.ServerID, job.ServerID}},
+			{"DELETE FROM arr_stuck_removals WHERE server_id=? AND occurred_at<? AND id NOT IN (SELECT id FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 50)", []any{job.ServerID, utcTimestamp(now.Add(-30 * 24 * time.Hour)), job.ServerID}},
+		} {
+			if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
+				return err
+			}
+		}
+		var next any
+		if enabled {
+			next = utcTimestamp(now.Add(time.Duration(interval) * time.Minute))
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE arr_stuck_settings SET run_state='idle',runner_id=NULL,next_run_at=?,last_finished_at=? WHERE server_id=?", next, stamp, job.ServerID)
+		return err
+	})
+}
+
+// runDueStuck runs at most one due server. It reports whether one ran.
+func (a *App) runDueStuck(ctx context.Context) (bool, error) {
+	job, err := a.claimStuckRun(ctx, time.Now())
+	if err != nil || job == nil {
+		return false, err
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	out := a.executeStuckRun(runCtx, job)
+	cancel()
+	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer finishCancel()
+	if err := a.finishStuckRun(finishCtx, job, out, time.Now()); err != nil {
+		return true, err
+	}
+	if a.logger != nil && out.Code != "checked" {
+		a.logger.Info("Stuck downloads run finished", "arr_server_id", job.ServerID, "kind", job.Kind, "code", out.Code, "message", out.Message)
+	}
+	return true, nil
+}
+
+// recoverStuckRuns resets runs left running by an earlier process. A removal
+// whose reply was lost is not sent again: the next run reads the queue anew.
+func (a *App) recoverStuckRuns(ctx context.Context) error {
+	return a.store.write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE arr_stuck_settings SET run_state='idle',runner_id=NULL,next_run_at=CASE WHEN enabled=1 THEN ? ELSE NULL END WHERE run_state='running' AND runner_id IS NOT ?", utcTimestamp(time.Now()), a.scheduler.runner)
+		return err
+	})
+}

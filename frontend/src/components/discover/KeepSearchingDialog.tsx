@@ -33,7 +33,7 @@ type Props = {
 
 type NumberKey = keyof typeof KEEP_SEARCHING_LIMITS
 
-const SwitchRow = ({ id, label, hint, checked, onChange }: { id: string; label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) => (
+export const SwitchRow = ({ id, label, hint, checked, onChange }: { id: string; label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) => (
   <div className="flex items-start justify-between gap-4">
     <div>
       <Label htmlFor={id}>{label}</Label>

@@ -668,10 +668,11 @@ func (a *App) recoverArrSearch(ctx context.Context) error {
 	})
 }
 
-// runArrSearchLoop is the scheduler's Keep searching worker.
+// runArrSearchLoop is the scheduler's Radarr/Sonarr worker: Keep searching
+// and Stuck downloads runs.
 func (a *App) runArrSearchLoop(ctx context.Context) {
 	for ctx.Err() == nil {
-		if err := a.recoverArrSearch(ctx); err == nil {
+		if err := errors.Join(a.recoverArrSearch(ctx), a.recoverStuckRuns(ctx)); err == nil {
 			break
 		}
 		select {
@@ -683,15 +684,17 @@ func (a *App) runArrSearchLoop(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
-		for range 10 {
-			ran, err := a.runDueArrSearch(ctx)
-			if err != nil && ctx.Err() == nil {
-				a.scheduler.mu.Lock()
-				a.scheduler.checkpointErr = err
-				a.scheduler.mu.Unlock()
-			}
-			if !ran || ctx.Err() != nil {
-				break
+		for _, run := range []func(context.Context) (bool, error){a.runDueArrSearch, a.runDueStuck} {
+			for range 10 {
+				ran, err := run(ctx)
+				if err != nil && ctx.Err() == nil {
+					a.scheduler.mu.Lock()
+					a.scheduler.checkpointErr = err
+					a.scheduler.mu.Unlock()
+				}
+				if !ran || ctx.Err() != nil {
+					break
+				}
 			}
 		}
 		select {

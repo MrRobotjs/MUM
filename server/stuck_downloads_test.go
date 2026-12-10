@@ -1,0 +1,328 @@
+package main
+
+import (
+	"encoding/json"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// queueFixture is a fake Radarr with a download queue. It records every
+// removal and drops the download from the queue.
+type queueFixture struct {
+	*httptest.Server
+	mu      sync.Mutex
+	queue   []map[string]any
+	removed []string
+}
+
+func newQueueFixture(t *testing.T) *queueFixture {
+	t.Helper()
+	f := &queueFixture{}
+	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") != arrFixtureKey {
+			w.WriteHeader(401)
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/v3/system/status":
+			w.Write([]byte(`{"appName":"Radarr","version":"5.14.0"}`))
+		case r.URL.Path == "/api/v3/qualityprofile":
+			w.Write([]byte(`[{"id":4,"name":"HD"}]`))
+		case r.URL.Path == "/api/v3/rootfolder":
+			w.Write([]byte(`[{"path":"/media","accessible":true,"freeSpace":1}]`))
+		case r.URL.Path == "/api/v3/tag":
+			w.Write([]byte(`[]`))
+		case r.URL.Path == "/api/v3/queue" && r.Method == "GET":
+			json.NewEncoder(w).Encode(map[string]any{"page": 1, "pageSize": 200, "totalRecords": len(f.queue), "records": f.queue})
+		case strings.HasPrefix(r.URL.Path, "/api/v3/queue/") && r.Method == "DELETE":
+			id, _ := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/v3/queue/"), 10, 64)
+			for i, item := range f.queue {
+				if int64(item["id"].(int)) == id {
+					f.queue = append(f.queue[:i], f.queue[i+1:]...)
+					f.removed = append(f.removed, r.URL.Path+"?"+r.URL.RawQuery)
+					w.WriteHeader(200)
+					return
+				}
+			}
+			w.WriteHeader(404)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	t.Cleanup(f.Close)
+	return f
+}
+
+func (f *queueFixture) set(items ...map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queue = items
+}
+
+func (f *queueFixture) removals() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string{}, f.removed...)
+}
+
+// download is a torrent grabbed three hours ago with half of it left.
+func download(id int, hash string, extra map[string]any) map[string]any {
+	d := map[string]any{"id": id, "title": "Release " + hash, "size": 1000, "sizeleft": 500, "status": "downloading", "trackedDownloadStatus": "ok",
+		"trackedDownloadState": "downloading", "errorMessage": "", "downloadId": hash, "protocol": "torrent", "added": time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)}
+	maps.Copy(d, extra)
+	return d
+}
+
+func stuckBody(revision int64, extra map[string]any) map[string]any {
+	s := map[string]any{"revision": revision, "enabled": true, "dry_run": true, "strikes": 1, "max_size_gb": 25, "max_download_minutes": 120,
+		"search_again": true, "remove_failed_imports": false, "interval_minutes": 10}
+	maps.Copy(s, extra)
+	return s
+}
+
+func stuckSetup(t *testing.T) (*App, *Store, string, *queueFixture, int64) {
+	t.Helper()
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	f := newQueueFixture(t)
+	body := radarrBody("Main", f.URL, arrFixtureKey, 0, true)
+	body["root_folder"], body["tags"] = "/media", []int64{}
+	w := apiRequest(a, "POST", "/api/arr-servers", owner, body, nil)
+	if w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	return a, s, owner, f, int64(responseData(t, w)["server"].(map[string]any)["id"].(float64))
+}
+
+func saveStuck(t *testing.T, a *App, token string, id int64, body map[string]any) {
+	t.Helper()
+	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", token, body, nil); w.Code != 200 {
+		t.Fatal("save", w.Code, w.Body.String())
+	}
+}
+
+func stuckServer(t *testing.T, a *App, token string, id int64) map[string]any {
+	t.Helper()
+	for _, item := range responseData(t, apiRequest(a, "GET", "/api/arr-servers/stuck-downloads", token, nil, nil))["servers"].([]any) {
+		if v := item.(map[string]any); int64(v["server_id"].(float64)) == id {
+			return v
+		}
+	}
+	t.Fatal("server missing from stuck downloads", id)
+	return nil
+}
+
+// runStuck runs the server's check now; the run is done when this returns.
+// The last look is moved 10 minutes back first, as if the checks were the
+// usual interval apart.
+func runStuck(t *testing.T, a *App, token string, id int64) {
+	t.Helper()
+	activityExec(t, a.store, "UPDATE arr_stuck_items SET seen_at=?", utcTimestamp(time.Now().Add(-10*time.Minute)))
+	if w := apiRequest(a, "POST", "/api/arr-servers/"+itoa(id)+"/stuck-downloads/run", token, map[string]any{}, nil); w.Code != 200 {
+		t.Fatal("run now", w.Code, w.Body.String())
+	}
+	if ran, err := a.runDueStuck(t.Context()); err != nil || !ran {
+		t.Fatal("run", ran, err)
+	}
+}
+
+func TestStuckDecisionRules(t *testing.T) {
+	now := time.Now()
+	s := defaultStuckSettings()
+	rec := func(extra map[string]any) arrQueueRecord {
+		encoded, _ := json.Marshal(download(7, "abc", extra))
+		var r arrQueueRecord
+		json.Unmarshal(encoded, &r)
+		return r
+	}
+	seen := &stuckMemory{SizeLeft: 500, Strikes: 2, FirstSeen: now.Add(-3 * time.Hour), SeenAt: now.Add(-10 * time.Minute)}
+	stalled := map[string]any{"status": "warning", "errorMessage": "The download is stalled with no connections"}
+	cases := []struct {
+		name    string
+		rec     arrQueueRecord
+		prev    *stuckMemory
+		strikes int
+		remove  bool
+	}{
+		{"a stalled download reaching the limit is removed", rec(stalled), seen, 3, true},
+		{"a download that hasn't moved since the last run is struck", rec(nil), &stuckMemory{SizeLeft: 500, FirstSeen: seen.FirstSeen, SeenAt: seen.SeenAt}, 1, false},
+		{"a download that moved loses its strikes", rec(map[string]any{"sizeleft": 400}), seen, 0, false},
+		{"a new download is never struck for no progress", rec(nil), nil, 0, false},
+		{"a young download is left alone", rec(map[string]any{"status": "warning", "errorMessage": "stalled", "added": now.Add(-time.Hour).UTC().Format(time.RFC3339)}), nil, 0, false},
+		{"delayed downloads keep their strikes untouched", rec(map[string]any{"status": "delay", "errorMessage": "stalled"}), seen, 2, false},
+		{"queued downloads are left alone", rec(map[string]any{"status": "queued", "errorMessage": "stalled"}), seen, 2, false},
+		{"completed downloads waiting for import are never struck", rec(map[string]any{"status": "completed", "trackedDownloadState": "importPending", "sizeleft": 0}), seen, 0, false},
+		{"usenet downloads at 0% are waiting their turn", rec(map[string]any{"protocol": "usenet", "sizeleft": 1000}), seen, 2, false},
+		{"downloads above the size limit are left alone", rec(map[string]any{"size": 30 << 30, "sizeleft": 30 << 30, "errorMessage": "stalled"}), seen, 0, false},
+		{"a failed import is listed but not struck by default", rec(map[string]any{"trackedDownloadState": "importBlocked", "trackedDownloadStatus": "warning"}), seen, 0, false},
+	}
+	for _, c := range cases {
+		d := stuckDecide(c.rec, c.prev, false, s, now)
+		if d.Strikes != c.strikes || d.Remove != c.remove {
+			t.Errorf("%s: strikes %d remove %v", c.name, d.Strikes, d.Remove)
+		}
+	}
+	if d := stuckDecide(rec(map[string]any{"trackedDownloadState": "importBlocked"}), nil, false, s, now); !d.FailedImport {
+		t.Error("an import blocked download is a failed import")
+	}
+	removeFailed := s
+	removeFailed.RemoveFailedImports, removeFailed.Strikes = true, 1
+	if d := stuckDecide(rec(map[string]any{"trackedDownloadState": "importBlocked"}), nil, false, removeFailed, now); !d.Remove || d.Reason != "failed_import" {
+		t.Error("failed imports are removed when that switch is on", d)
+	}
+	if d := stuckDecide(rec(map[string]any{"sizeleft": 0, "status": "downloading"}), nil, true, s, now); !d.Remove || d.Reason != "returned" {
+		t.Error("a release removed lately is removed again at once", d)
+	}
+	// The apps refresh download sizes about once a minute, so a check soon
+	// after the last one says nothing about progress and changes nothing.
+	soon := &stuckMemory{SizeLeft: 600, Strikes: 1, FirstSeen: seen.FirstSeen, SeenAt: now.Add(-time.Minute)}
+	if d := stuckDecide(rec(stalled), soon, false, s, now); d.Struck || d.Strikes != 1 || d.SizeLeft != 600 || !d.SeenAt.Equal(soon.SeenAt) {
+		t.Error("a check soon after the last one keeps what that one saw", d)
+	}
+	if d := stuckDecide(rec(nil), seen, false, s, now); !d.SeenAt.Equal(now) {
+		t.Error("a check records when it looked", d.SeenAt)
+	}
+	if d := stuckDecide(rec(map[string]any{"downloadId": ""}), nil, false, s, now); d.Key != "queue:7" {
+		t.Error("downloads without an ID are known by their queue ID", d.Key)
+	}
+}
+
+func TestStuckDownloadsDryRunRemovesNothing(t *testing.T) {
+	a, _, owner, f, id := stuckSetup(t)
+	f.set(download(1, "aaa", map[string]any{"status": "warning", "errorMessage": "The download is stalled"}), download(2, "bbb", nil))
+	saveStuck(t, a, owner, id, stuckBody(0, nil))
+	runStuck(t, a, owner, id)
+	if got := f.removals(); len(got) != 0 {
+		t.Fatal("a dry run removed", got)
+	}
+	v := stuckServer(t, a, owner, id)
+	removals := v["removals"].([]any)
+	if len(removals) != 1 || removals[0].(map[string]any)["outcome"] != "would_remove" || removals[0].(map[string]any)["reason"] != "stalled" {
+		t.Fatal(removals)
+	}
+	run := v["runs"].([]any)[0].(map[string]any)
+	if run["checked"] != float64(2) || run["struck"] != float64(1) || run["removed"] != float64(0) {
+		t.Fatal(run)
+	}
+}
+
+func TestStuckDownloadsRemoveAndBlocklistAfterTheirStrikes(t *testing.T) {
+	a, s, owner, f, id := stuckSetup(t)
+	f.set(download(1, "aaa", map[string]any{"status": "warning", "errorMessage": "stalled"}), download(2, "bbb", nil))
+	saveStuck(t, a, owner, id, stuckBody(0, map[string]any{"dry_run": false, "strikes": 2}))
+	runStuck(t, a, owner, id)
+	if got := f.removals(); len(got) != 0 {
+		t.Fatal("removed before the strike limit", got)
+	}
+	if items := stuckServer(t, a, owner, id)["items"].([]any); len(items) != 1 || items[0].(map[string]any)["strikes"] != float64(1) {
+		t.Fatal(items)
+	}
+	runStuck(t, a, owner, id)
+	got := f.removals()
+	if len(got) != 1 || got[0] != "/api/v3/queue/1?blocklist=true&removeFromClient=true&skipRedownload=false" {
+		t.Fatal(got)
+	}
+	// The other download hasn't moved for a run either, so it now has a strike.
+	if items := stuckServer(t, a, owner, id)["items"].([]any); len(items) != 1 || items[0].(map[string]any)["title"] != "Release bbb" {
+		t.Fatal(items)
+	}
+	var actor, details string
+	if err := s.reader.QueryRow("SELECT actor_uuid,details FROM audit_events WHERE action='arr.stuck_downloads.remove'").Scan(&actor, &details); err != nil || !strings.Contains(details, "Release aaa") {
+		t.Fatal(err, details)
+	}
+	var ownerID string
+	s.reader.QueryRow("SELECT uuid FROM user_accounts WHERE kind='owner'").Scan(&ownerID)
+	if actor != ownerID {
+		t.Fatal("removals act for the administrator who turned them on", actor)
+	}
+
+	// The same release grabbed again is removed at once.
+	f.set(download(5, "aaa", nil))
+	runStuck(t, a, owner, id)
+	if got := f.removals(); len(got) != 2 || !strings.HasPrefix(got[1], "/api/v3/queue/5?") {
+		t.Fatal(got)
+	}
+}
+
+func TestStuckDownloadsKeepSearchingOffAndTheRunCap(t *testing.T) {
+	a, _, owner, f, id := stuckSetup(t)
+	items := []map[string]any{}
+	for i := 1; i <= 12; i++ {
+		items = append(items, download(i, "h"+itoa(int64(i)), map[string]any{"errorMessage": "stalled"}))
+	}
+	f.set(items...)
+	saveStuck(t, a, owner, id, stuckBody(0, map[string]any{"dry_run": false, "search_again": false}))
+	runStuck(t, a, owner, id)
+	got := f.removals()
+	if len(got) != stuckRemovalsPerRun || !strings.Contains(got[0], "skipRedownload=true") {
+		t.Fatal(len(got), got)
+	}
+	runStuck(t, a, owner, id)
+	if got := f.removals(); len(got) != 12 {
+		t.Fatal("the next run removes the rest", len(got))
+	}
+}
+
+func TestStuckRemovalNeedsItsAdministrator(t *testing.T) {
+	a, s, owner, f, id := stuckSetup(t)
+	f.set(download(1, "aaa", map[string]any{"errorMessage": "stalled"}))
+	saveStuck(t, a, owner, id, stuckBody(0, map[string]any{"dry_run": false}))
+	// The account that turned removal on is no longer an administrator.
+	activityExec(t, s, "UPDATE arr_stuck_settings SET authorized_by=NULL")
+	runStuck(t, a, owner, id)
+	if got := f.removals(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	run := stuckServer(t, a, owner, id)["runs"].([]any)[0].(map[string]any)
+	if !strings.Contains(run["message"].(string), "administrator") {
+		t.Fatal(run)
+	}
+	// Saving again as an administrator puts removal back on.
+	saveStuck(t, a, owner, id, stuckBody(1, map[string]any{"dry_run": false}))
+	runStuck(t, a, owner, id)
+	if got := f.removals(); len(got) != 1 {
+		t.Fatal(got)
+	}
+}
+
+func TestStuckDownloadSettingsAreAdminOnlyAndBounded(t *testing.T) {
+	a, s, owner, _, id := stuckSetup(t)
+	if v := stuckServer(t, a, owner, id); v["revision"] != float64(0) || v["dry_run"] != true || v["strikes"] != float64(3) || v["state"] != "off" {
+		t.Fatal("unsaved settings show the defaults", v)
+	}
+	for _, bad := range []map[string]any{stuckBody(0, map[string]any{"strikes": 0}), stuckBody(0, map[string]any{"interval_minutes": 1}), stuckBody(0, map[string]any{"max_size_gb": 0})} {
+		if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", owner, bad, nil); w.Code != 400 {
+			t.Fatal(w.Code, bad)
+		}
+	}
+	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
+	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", member, stuckBody(0, nil), nil); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	if w := apiRequest(a, "GET", "/api/arr-servers/stuck-downloads", member, nil, nil); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	saveStuck(t, a, owner, id, stuckBody(0, nil))
+	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", owner, stuckBody(0, nil), nil); w.Code != 409 {
+		t.Fatal("a stale revision", w.Code)
+	}
+}
+
+func TestStuckDownloadsMigrate(t *testing.T) {
+	s := storeBefore(t, "043", `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,version,created_at,updated_at)
+	 VALUES('radarr','Main','http://radarr','key',1,1,4,'/movies','[]','released','5.14','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
+	activityExec(t, s, "INSERT INTO arr_stuck_settings(server_id,updated_at) VALUES(1,'2026-01-01T00:00:00Z')")
+	var enabled, dryRun bool
+	if err := s.reader.QueryRow("SELECT enabled,dry_run FROM arr_stuck_settings").Scan(&enabled, &dryRun); err != nil || enabled || !dryRun {
+		t.Fatal("stuck downloads start off and in dry run", err, enabled, dryRun)
+	}
+}

@@ -2,7 +2,7 @@ import React from 'react';
 import { Navigate, Outlet, useLocation } from '@tanstack/react-router';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError } from '../util/apiClient';
-import { adminPageAllowed, guardDecision, LOGIN_PATH, HOME_PATH } from './routePaths';
+import { adminPageAllowed, guardDecision, isAdminPath, LOGIN_PATH, HOME_PATH } from './routePaths';
 import { Spinner } from '@/components/ui/spinner'
 
 type Props = {
@@ -11,7 +11,7 @@ type Props = {
 
 const AdminGuard = ({ children }: Props) => {
   const location = useLocation();
-  const { session, loading, error, hasAdminAccess, canManageRequests } = useAuth();
+  const { session, loading, error, hasAdminAccess, canViewRequests } = useAuth();
   // The guard can render again after navigation has begun, while its route is
   // still matched: redirecting to the login page then would replace the
   // remembered page, and redirecting home again would navigate again on every
@@ -21,7 +21,14 @@ const AdminGuard = ({ children }: Props) => {
     : <Navigate to={LOGIN_PATH} replace state={{ from: location.href }} />;
   const toHome = location.pathname === HOME_PATH ? null : <Navigate to={HOME_PATH} replace />;
 
-  const decision = guardDecision({ loading, unauthorized: (error as ApiError)?.status === 401, failed: Boolean(error), signedIn: Boolean(session?.user), hasAdminAccess: adminPageAllowed({ hasAdminAccess, canManageRequests }, location.pathname) }, 'admin');
+  const decision = guardDecision({ loading, unauthorized: (error as ApiError)?.status === 401, failed: Boolean(error), signedIn: Boolean(session?.user), hasAdminAccess: adminPageAllowed({ hasAdminAccess, canViewRequests }, location.pathname) }, 'admin');
+
+  // A link out of Admin has begun loading its page while this route is still
+  // matched; that page's own guard decides, so show nothing rather than send
+  // someone who may only see Requests home.
+  if (!isAdminPath(location.pathname)) {
+    return null;
+  }
 
   // Show loading while session is being fetched
   if (decision === 'loading') {

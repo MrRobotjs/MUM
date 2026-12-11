@@ -48,7 +48,7 @@ import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission, canManageRequests } = useAuth()
+  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission, canViewRequests } = useAuth()
   const { discover, requests } = useDiscoverFeature()
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
@@ -59,7 +59,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
-  const waitingRequests = useWaitingRequestCount(canManageRequests && discover)
+  const waitingRequests = useWaitingRequestCount(canViewRequests && discover)
   // Issues shows for anyone who may report or read them; administrators see the open count.
   const issues = hasAnyPermission('view_issues', 'report_issues')
   const openIssues = useOpenIssueCount(isAdministrator)
@@ -269,7 +269,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               },
             ]
       )
-    : canManageRequests && !isFocusedRoute ? requestsItems : []
+    : canViewRequests && !isFocusedRoute ? requestsItems : []
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -292,7 +292,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         {homeItems.length > 0 && <NavMain items={homeItems}>{isFocusedRoute || !discover ? null : <NavDiscover />}</NavMain>}
-        {(hasAdminAccess || canManageRequests) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
+        {(hasAdminAccess || canViewRequests) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
         {isAccountRoute ? <NavAccount /> : null}

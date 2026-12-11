@@ -18,13 +18,17 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const FILTER_LABELS: Record<ReviewFilter, string> = { all: 'All statuses', ...REQUEST_STATUS_LABELS }
 
-/** One request: what was asked for, by whom and when, with Approve, Approve with options and Decline while it's pending, or Retry when it failed. */
-const ReviewItem = ({ request, decisions }: { request: ReviewRequest; decisions: RequestDecisions }) => {
-  const busy = decisions.busy(request)
+/**
+ * One request: what was asked for, by whom and when, with Approve, Approve with
+ * options and Decline while it's pending, or Retry when it failed, for people
+ * who manage requests (decisions); View Requests holders only see it.
+ */
+const ReviewItem = ({ request, decisions }: { request: ReviewRequest; decisions: RequestDecisions | null }) => {
+  const busy = decisions?.busy(request) ?? false
   return (
     <RequestCard request={request} requestedBy={request.requested_by}
       decided={request.decided_by && request.decided_at ? { by: request.decided_by, at: request.decided_at } : null} failure={request.failure} searching={request.searching} arr={request.arr}
-      actions={request.status === 'pending' || request.status === 'failed' ? (
+      actions={decisions && (request.status === 'pending' || request.status === 'failed') ? (
         <>
           {request.status === 'pending'
             ? <Button className="bg-green-600 text-white hover:bg-green-700" onClick={() => decisions.approve(request)} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
@@ -42,6 +46,7 @@ const ReviewItem = ({ request, decisions }: { request: ReviewRequest; decisions:
 const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) => {
   const { requests, error, loading, hasMore, loadMore } = useReviewRequests(status)
   const decisions = useRequestDecisions()
+  const { canManageRequests } = useAuth()
 
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
   if (loading || !requests) return <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}</div>
@@ -50,7 +55,7 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
       {requests.length === 0 ? (
         <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{empty}</div>
       ) : (
-        <ul className="space-y-3">{requests.map((r) => <ReviewItem key={r.id} request={r} decisions={decisions} />)}</ul>
+        <ul className="space-y-3">{requests.map((r) => <ReviewItem key={r.id} request={r} decisions={canManageRequests ? decisions : null} />)}</ul>
       )}
       {hasMore ? <div className="flex justify-center"><Button variant="outline" size="sm" onClick={loadMore}>Show more</Button></div> : null}
       {decisions.dialogs}
@@ -71,12 +76,12 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
  */
 export const AdminRequestsPage = () => {
   // Stuck downloads and the Blocklist are administrators' only.
-  const { isAdministrator } = useAuth()
+  const { isAdministrator, canManageRequests } = useAuth()
   const [tab, setTab] = useState<'pending' | 'all' | 'stuck' | 'blocklist'>('pending')
   const [filter, setFilter] = useState<ReviewFilter>('all')
   return (
     <div className="space-y-6">
-      <PageHeader title="Requests" description="Approve or decline what people asked for, and see every request." />
+      <PageHeader title="Requests" description={canManageRequests ? 'Approve or decline what people asked for, and see every request.' : 'Every request people made, and what happened to it.'} />
       <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="space-y-6">
         <TabsList>
           <TabsTrigger value="pending">Pending</TabsTrigger>

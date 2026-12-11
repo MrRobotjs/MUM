@@ -23,13 +23,13 @@ export type RequestDecisions = {
 export const useRequestDecisions = (): RequestDecisions => {
   const { success, error } = useAlerts()
   const refresh = useRefreshRequests()
-  const [sending, setSending] = useState<number | null>(null)
+  const [sending, setSending] = useState<ReadonlySet<number>>(new Set())
   const [declining, setDeclining] = useState<ReviewRequest | null>(null)
   const [approving, setApproving] = useState<ReviewRequest | null>(null)
   const [reason, setReason] = useState('')
 
   const act = async (request: ReviewRequest, send: () => Promise<void>, done: string) => {
-    setSending(request.id)
+    setSending((now) => new Set(now).add(request.id))
     try {
       await send()
       success(`${request.title} ${done}.`)
@@ -39,7 +39,7 @@ export const useRequestDecisions = (): RequestDecisions => {
       error((e as Error).message)
       return false
     } finally {
-      setSending(null)
+      setSending((now) => { const next = new Set(now); next.delete(request.id); return next })
     }
   }
 
@@ -49,7 +49,7 @@ export const useRequestDecisions = (): RequestDecisions => {
   }
 
   return {
-    busy: (request) => sending === request.id,
+    busy: (request) => sending.has(request.id),
     approve: (request) => void act(request, () => approveRequest(request), 'approved'),
     retry: (request) => void act(request, () => retryRequest(request), 'will be sent again'),
     decline: (request) => { setReason(''); setDeclining(request) },
@@ -58,7 +58,7 @@ export const useRequestDecisions = (): RequestDecisions => {
       <>
         <ApproveRequestDialog request={approving} onOpenChange={(open) => { if (!open) setApproving(null) }} />
         <ConfirmAction open={declining !== null} onOpenChange={(open) => { if (!open) setDeclining(null) }} title={declining ? `Decline ${declining.title}?` : 'Decline'}
-          confirmLabel="Decline" destructive busy={declining !== null && sending === declining.id} onConfirm={() => void sendDecline()} confirmDisabled={reason.trim().length > DECLINE_REASON_LIMIT}>
+          confirmLabel="Decline" destructive busy={declining !== null && sending.has(declining.id)} onConfirm={() => void sendDecline()} confirmDisabled={reason.trim().length > DECLINE_REASON_LIMIT}>
           <div className="space-y-2">
             <p>The person who asked sees that it was declined, with your reason if you give one.</p>
             <Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)" aria-label="Reason" maxLength={DECLINE_REASON_LIMIT} rows={3} />

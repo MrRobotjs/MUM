@@ -40,19 +40,19 @@ func serviceSignInOffered(ctx context.Context, db queryRower) bool {
 }
 
 // serviceSignInPermitted applies the switches to an account: the owner never
-// signs in through a server login, an administrator only with the
-// administrators' switch, anyone else only with the users' switch.
+// signs in through a server login, an administrator or request manager only
+// with the administrators' switch, anyone else only with the users' switch.
 func serviceSignInPermitted(ctx context.Context, db queryRower, p Principal) error {
 	users, admins := serviceSignInSettings(ctx, db)
 	switch {
 	case p.Kind == "owner":
 		return errServiceAdminPassword
-	case p.Admin && !admins:
+	case signsInAsStaff(p) && !admins:
 		if !users {
 			return errServiceLoginDisabled
 		}
 		return errServiceAdminPassword
-	case !p.Admin && !users:
+	case !signsInAsStaff(p) && !users:
 		return errServiceLoginDisabled
 	}
 	return nil

@@ -47,6 +47,6 @@ export const guardDecision = (state: { loading: boolean; unauthorized: boolean; 
 
 
 
-/** Whether an Admin page may open: administrators see them all; Manage Requests holders only Requests. */
-export const adminPageAllowed = (access: { hasAdminAccess: boolean; canManageRequests: boolean }, pathname: string) =>
-  access.hasAdminAccess || (access.canManageRequests && (pathname === appPaths.requests || pathname.startsWith(`${appPaths.requests}/`)));
+/** Whether an Admin page may open: administrators see them all; people who can view requests only Requests. */
+export const adminPageAllowed = (access: { hasAdminAccess: boolean; canViewRequests: boolean }, pathname: string) =>
+  access.hasAdminAccess || (access.canViewRequests && (pathname === appPaths.requests || pathname.startsWith(`${appPaths.requests}/`)));

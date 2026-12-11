@@ -42,7 +42,7 @@ func discordSignInPermitted(ctx context.Context, db queryRower, p Principal) err
 	if !discordReady(s) || !s.SignIn {
 		return errDiscordSignInOff
 	}
-	if p.Kind == "owner" || p.Admin && !s.SignInAdmins {
+	if p.Kind == "owner" || signsInAsStaff(p) && !s.SignInAdmins {
 		return errDiscordPassword
 	}
 	return nil

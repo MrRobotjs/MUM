@@ -104,12 +104,18 @@ test('@everyone is the last row and saves only its Request and Issues permission
   assert.match(source('components/roles/RolePermissionFields.tsx'), /\{showAdministrator && /);
 });
 
-test('Manage Requests leads the Request card and includes its children', async () => {
+test('Manage Requests leads the Request card with its children indented under it', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
-  assert.equal(p.REQUEST_PERMISSIONS[0].id, 'manage_requests');
+  const ids = p.REQUEST_PERMISSIONS.map(x => x.id);
+  assert.deepEqual(ids, ['manage_requests', 'view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series',
+    'request_movies', 'request_series', 'request_4k_movies', 'request_4k_series', 'request_for_others']);
   assert.equal(p.REQUEST_PERMISSIONS[0].label, 'Manage Requests');
-  assert.deepEqual([...p.MANAGE_REQUESTS_INCLUDES], ['request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
-  assert.equal(p.includedByManageRequests(['manage_requests'], 'request_advanced'), true);
+  assert.equal(p.REQUEST_PERMISSIONS[1].label, 'View Requests');
+  // Every child of Manage Requests says so, and only they do.
+  for (const x of p.REQUEST_PERMISSIONS) assert.equal(x.parent === 'manage_requests', p.MANAGE_REQUESTS_INCLUDES.includes(x.id), x.id);
+  assert.deepEqual([...p.MANAGE_REQUESTS_INCLUDES], ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
+  assert.ok(!p.MEMBER_PERMISSION_GROUPS.some(g => g.key === 'autoApprove'), 'Auto-Approve is no longer its own card');
+  assert.equal(p.includedByManageRequests(['manage_requests'], 'view_requests'), true);
   assert.equal(p.includedByManageRequests(['manage_requests'], 'request_movies'), false);
   assert.equal(p.includedByManageRequests([], 'request_advanced'), false);
   const fields = source('components/roles/RolePermissionFields.tsx');
@@ -117,4 +123,23 @@ test('Manage Requests leads the Request card and includes its children', async (
   assert.match(fields, /includedByManageRequests\(memberPermissions, permission\.id\)/);
   assert.match(fields, /Needs a MUM password/);
   assert.match(fields, /every account could approve or decline every request/);
+});
+
+test('a group checkbox switches only what members request, never Manage Requests or its children', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  const request = p.REQUEST_PERMISSIONS.map(x => x.id);
+  const none = p.groupToggle(request, []);
+  assert.deepEqual(none.ids, ['request_movies', 'request_series', 'request_4k_movies', 'request_4k_series', 'request_for_others']);
+  assert.equal(none.all, false);
+  assert.equal(p.groupToggle(request, none.ids).all, true);
+  const issues = p.ISSUE_PERMISSIONS.map(x => x.id);
+  assert.deepEqual(p.groupToggle(issues, []).ids, issues);
+});
+
+test('View Requests holders see Admin → Requests without decision buttons', () => {
+  const page = source('pages/AdminRequestsPage.tsx');
+  assert.match(page, /decisions=\{canManageRequests \? decisions : null\}/);
+  assert.match(page, /actions=\{decisions && /);
+  const auth = source('contexts/AuthContext.tsx');
+  assert.match(auth, /canViewRequests = canManageRequests \|\| permissions\.includes\('view_requests'\)/);
 });

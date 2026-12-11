@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
 import { useRequestOptions } from '../../hooks/useRequestOptions'
@@ -26,11 +26,13 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
   const { data: servers, error: loadError, isLoading } = useRequestOptions(request?.media_type ?? 'movie', request?.is_4k ?? false, request !== null)
-  const [chosen, setChosen] = useState<ApprovalOptions | null>(null)
+  // What was picked, and for which request: each opening starts from the
+  // server chosen with the request, or the default.
+  const [picked, setPicked] = useState<{ request: number; options: ApprovalOptions } | null>(null)
+  const chosen = picked && picked.request === request?.id ? picked.options : null
+  const setChosen = (options: ApprovalOptions) => { if (request) setPicked({ request: request.id, options }) }
   const [busy, setBusy] = useState(false)
 
-  // Each opening starts from the server chosen with the request, or the default.
-  useEffect(() => setChosen(null), [request?.id])
   const first = servers?.find((s) => s.id === request?.options?.server_id) ?? servers?.[0]
   const options = chosen ?? (first ? approvalStart(first, request?.options) : null)
   const server = servers?.find((s) => s.id === options?.server_id)

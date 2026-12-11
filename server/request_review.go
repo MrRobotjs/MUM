@@ -78,9 +78,9 @@ func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 
 // reviewRequests serves GET /api/admin-requests?status=&before= (and
 // optionally media_type=&tmdb_id= for one title) to administrators and
-// Manage Requests holders, newest first, 25 a page.
+// View Requests holders, newest first, 25 a page.
 func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.requestManager(w, r)
+	actor, ok := a.requestViewer(w, r)
 	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}
@@ -220,7 +220,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 // requestReviewSummary serves GET /api/admin-requests/summary: the pending
 // count for the sidebar.
 func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requestManager(w, r); !ok || !a.discoverAvailable(w, r) {
+	if _, ok := a.requestViewer(w, r); !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	var pending int

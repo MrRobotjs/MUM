@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"slices"
 	"testing"
 )
@@ -112,8 +113,9 @@ func TestManagersSeeRequestNoticesOnly(t *testing.T) {
 }
 
 func TestReviewListForOneTitle(t *testing.T) {
-	a, _, _, member, manager, _ := manageSetup(t)
-	if w := request(a, member, map[string]any{"media_type": "tv", "tmdb_id": 1399, "all_seasons": true}); w.Code != 403 && w.Code != 201 {
+	a, s, owner, _, manager, _ := manageSetup(t)
+	viewer, _ := requestMember(t, a, s, owner, "viewer", "request_series")
+	if w := request(a, viewer, map[string]any{"media_type": "tv", "tmdb_id": 1399, "all_seasons": true}); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	w := apiRequest(a, "GET", "/api/admin-requests?status=all&media_type=movie&tmdb_id=603", manager, nil, nil)
@@ -134,5 +136,62 @@ func TestManagersListServersForAnyRequest(t *testing.T) {
 	// The manager can't request movies themselves, but approves movie requests.
 	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=0", manager, nil, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+// Request managers sign in like administrators: with the administrators'
+// switch off they use their MUM password, not a media server login.
+func TestManagersFollowTheAdministratorsSignInSwitch(t *testing.T) {
+	a, s, owner, _, _, manager := manageSetup(t)
+	_, member := requestMember(t, a, s, owner, "plain", "request_movies")
+	activityExec(t, s, `INSERT INTO settings(key,value) VALUES('SERVICE_SIGN_IN','true'),('SERVICE_SIGN_IN_ADMINS','false') ON CONFLICT(key) DO UPDATE SET value=excluded.value`)
+	if err := serviceSignInPermittedFor(t.Context(), a.store.reader, manager); !errors.Is(err, errServiceAdminPassword) {
+		t.Fatal("a request manager used a media server login", err)
+	}
+	if err := serviceSignInPermittedFor(t.Context(), a.store.reader, member); err != nil {
+		t.Fatal("a member was held to the administrators' switch", err)
+	}
+	p, err := loadPrincipal(t.Context(), a.store.reader, manager)
+	if err != nil || !signsInAsStaff(p) {
+		t.Fatal("Discord sign-in would treat a request manager as a member", err)
+	}
+}
+
+// Approving an older 4K request with options still lists the 4K servers when
+// new 4K requests can't be made.
+func TestManagersListFourKServersWithoutADefault(t *testing.T) {
+	a, _, _, _, manager, _ := manageSetup(t)
+	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=1", manager, nil, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+// View Requests holders read every request, without a MUM password, but
+// can't decide or retry them.
+func TestViewersReadRequestsOnly(t *testing.T) {
+	a, s, owner, _, _, _ := manageSetup(t)
+	viewer, _ := requestMember(t, a, s, owner, "viewer", "view_requests")
+	pending := reviewList(t, a, viewer, "pending")
+	if len(pending) != 1 {
+		t.Fatal(pending)
+	}
+	if w := apiRequest(a, "GET", "/api/admin-requests/summary", viewer, nil, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	item := pending[0].(map[string]any)
+	for _, decision := range []string{"approve", "decline", "retry"} {
+		if w := decide(a, viewer, item["id"], decision, map[string]any{"revision": item["revision"]}); w.Code != 403 {
+			t.Fatal("a viewer could", decision, w.Code)
+		}
+	}
+	if w := apiRequest(a, "GET", "/api/admin-requests/blocklist", viewer, nil, nil); w.Code != 403 {
+		t.Fatal("a viewer read the blocklist", w.Code)
+	}
+}
+
+// Manage Requests includes View Requests.
+func TestManageRequestsIncludesViewRequests(t *testing.T) {
+	if !slices.Contains(manageRequestsIncludes, "view_requests") {
+		t.Fatal(manageRequestsIncludes)
 	}
 }

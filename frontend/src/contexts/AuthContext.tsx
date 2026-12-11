@@ -42,6 +42,8 @@ export type AuthContextValue = {
   hasAdminAccess: boolean;
   /** Administrators and Manage Requests holders (the server applies the MUM password rule). */
   canManageRequests: boolean;
+  /** Request managers and View Requests holders: they see every request. */
+  canViewRequests: boolean;
   refresh: () => Promise<void>;
 };
 
@@ -59,6 +61,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const hasAdminAccess = user?.has_admin_access ?? false;
   const isAdministrator = isOwner || permissions.includes('administrator');
   const canManageRequests = isAdministrator || permissions.includes('manage_requests');
+  const canViewRequests = canManageRequests || permissions.includes('view_requests');
   const prefetchedForUserRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -111,6 +114,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     isAdministrator,
     hasAdminAccess,
     canManageRequests,
+    canViewRequests,
     refresh: async () => {
       await refresh();
     },

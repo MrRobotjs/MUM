@@ -14,37 +14,48 @@ export const ROLE_PERMISSIONS = [
   { id: 'request_movies', name: 'request_movies' },
   { id: 'request_series', name: 'request_series' },
   { id: 'view_issues', name: 'view_issues' },
+  { id: 'view_requests', name: 'view_requests' },
 ] as const
 
 /** Whether MUM supports a stored permission: both its ID and name must match. */
 export const permissionImplemented = (id: string, name: string) =>
   ROLE_PERMISSIONS.some((p) => p.id === id && p.name === name)
 
-/** The Request category on the role editor, in the order it lists them. */
+/**
+ * The Request category on the role editor, in the order it lists them. What
+ * Manage Requests includes has it as parent and is shown indented under it.
+ */
 export const REQUEST_PERMISSIONS = [
   { id: 'manage_requests', label: 'Manage Requests', description: 'Can see and decide every request. Their own requests are approved automatically.' },
+  { id: 'view_requests', label: 'View Requests', description: 'Can see every request, without deciding them.', parent: 'manage_requests' },
+  { id: 'request_advanced', label: 'Request Advanced', description: 'Can choose the server, quality profile, root folder and tags for a request.', parent: 'manage_requests' },
+  { id: 'auto_approve_movies', label: 'Auto-Approve Movies', description: 'Movie requests are approved without review.', parent: 'manage_requests' },
+  { id: 'auto_approve_series', label: 'Auto-Approve Series', description: 'Series requests are approved without review.', parent: 'manage_requests' },
+  { id: 'auto_approve_4k_movies', label: 'Auto-Approve 4K Movies', description: '4K movie requests are approved without review.', parent: 'manage_requests' },
+  { id: 'auto_approve_4k_series', label: 'Auto-Approve 4K Series', description: '4K series requests are approved without review.', parent: 'manage_requests' },
   { id: 'request_movies', label: 'Request Movies', description: 'Can request movies.' },
   { id: 'request_series', label: 'Request Series', description: 'Can request series.' },
   { id: 'request_4k_movies', label: 'Request Movies in 4K', description: 'Can request movies from the 4K Radarr server.' },
   { id: 'request_4k_series', label: 'Request Series in 4K', description: 'Can request series from the 4K Sonarr server.' },
   { id: 'request_for_others', label: 'Request for Others', description: 'Can request titles for anyone who could request them.' },
-  { id: 'request_advanced', label: 'Request Advanced', description: 'Can choose the server, quality profile, root folder and tags for a request.' },
 ] as const
 
 /** The permissions Manage Requests holders have too. */
-export const MANAGE_REQUESTS_INCLUDES = ['request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series'] as const
+export const MANAGE_REQUESTS_INCLUDES = ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series'] as const
 
 /** Whether holding these permissions already gives id through Manage Requests. */
 export const includedByManageRequests = (held: readonly string[], id: string) =>
   held.includes('manage_requests') && (MANAGE_REQUESTS_INCLUDES as readonly string[]).includes(id)
 
-/** The Auto-Approve category: requests of that kind skip review. */
-export const AUTO_APPROVE_PERMISSIONS = [
-  { id: 'auto_approve_movies', label: 'Auto-Approve Movies', description: 'Movie requests are approved without review.' },
-  { id: 'auto_approve_series', label: 'Auto-Approve Series', description: 'Series requests are approved without review.' },
-  { id: 'auto_approve_4k_movies', label: 'Auto-Approve 4K Movies', description: '4K movie requests are approved without review.' },
-  { id: 'auto_approve_4k_series', label: 'Auto-Approve 4K Series', description: '4K series requests are approved without review.' },
-] as const
+/**
+ * A permission group's "all" checkbox: the permissions it switches (never
+ * Manage Requests or what it includes, which are given one by one) and
+ * whether all of them are on.
+ */
+export function groupToggle(groupIds: readonly string[], held: readonly string[]) {
+  const ids = groupIds.filter((id) => id !== 'manage_requests' && !(MANAGE_REQUESTS_INCLUDES as readonly string[]).includes(id))
+  return { ids, all: ids.every((id) => held.includes(id)) }
+}
 
 /** The Issues category on the role editor. */
 export const ISSUE_PERMISSIONS = [
@@ -55,7 +66,6 @@ export const ISSUE_PERMISSIONS = [
 /** The permissions below Administrator, by category, in the order the role editor lists them. */
 export const MEMBER_PERMISSION_GROUPS = [
   { key: 'request', title: 'Request', hint: 'What members can ask to have added', permissions: REQUEST_PERMISSIONS },
-  { key: 'autoApprove', title: 'Auto-Approve', hint: 'Requests that skip review', permissions: AUTO_APPROVE_PERMISSIONS },
   { key: 'issues', title: 'Issues', hint: 'What members can do with issues', permissions: ISSUE_PERMISSIONS },
 ] as const
 

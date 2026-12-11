@@ -236,7 +236,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               details.blocked ? (
                 <Button variant="outline" onClick={() => void unblock(details)} disabled={unblocking}>{unblocking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faBan} />}Unblock</Button>
               ) : (
-                <Button variant="outline" onClick={() => setPicking('block')}><FontAwesomeIcon icon={faBan} />Block requests</Button>
+                <Button variant="outline" size="icon" onClick={() => setPicking('block')} aria-label="Block requests" title="Block requests"><FontAwesomeIcon icon={faBan} /></Button>
               )
             ) : null}
           </div>

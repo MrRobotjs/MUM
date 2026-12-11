@@ -147,3 +147,15 @@ test('the login page sends an already signed-in account on',async()=>{
   assert.ok(globalThis.__signed.nav.length<=1);
  }}finally{delete globalThis.__signed;}
 });
+test('leaving Admin through a link renders nothing instead of sending the person home', async () => {
+ const m=await loadFrontend(`export {default as Admin} from './src/router/AdminGuard'; export function render(e){if(e==null)return '';if(typeof e!=='object')return String(e);if(typeof e.type==='function')return render(e.type(e.props));return Object.entries(e.props??{}).map(([k,v])=>k==='children'?[v].flat(Infinity).map(render).join(''):k+'="'+v+'"').join(' ');}`,{mock:{filter:/contexts\/AuthContext|@tanstack\/react-router/,module:s=>s.includes('AuthContext')?`export const useAuth=()=>globalThis.__guardAuth;`:`import React from 'react'; export const useLocation=()=>{const p=globalThis.__guardPath??'/admin/users';return {pathname:p,href:p}};export const Navigate=p=>React.createElement('i',{'data-to':p.to});export const Outlet=()=>null;`}});
+ // Someone who can view requests follows a title link out of Admin → Requests.
+ globalThis.__guardAuth={loading:false,session:{user:{}},hasAdminAccess:false,canViewRequests:true};
+ globalThis.__guardPath='/admin/requests';
+ assert.equal(m.render(m.Admin({children:'yes'})),'yes');
+ globalThis.__guardPath='/discover/movie/603';
+ assert.equal(m.render(m.Admin({children:'yes'})),'');
+ globalThis.__guardPath='/admin/users';
+ assert.match(m.render(m.Admin({children:'yes'})),/data-to="\/home"/);
+ delete globalThis.__guardAuth;delete globalThis.__guardPath;
+});

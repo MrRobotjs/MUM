@@ -21,12 +21,16 @@ test('canonical return paths and guard precedence', async()=>{
 
 
 
-test('request managers reach Admin → Requests and nothing else in Admin', async () => {
+test('people who can view requests reach Admin → Requests and nothing else in Admin', async () => {
   const m = await loadFrontend("export * from './src/router/routePaths'");
-  const manager = {hasAdminAccess: false, canManageRequests: true};
-  assert.equal(m.adminPageAllowed(manager, '/admin/requests'), true);
-  assert.equal(m.adminPageAllowed(manager, '/admin/users'), false);
-  assert.equal(m.adminPageAllowed(manager, '/admin/requestsx'), false);
-  assert.equal(m.adminPageAllowed({hasAdminAccess: false, canManageRequests: false}, '/admin/requests'), false);
-  assert.equal(m.adminPageAllowed({hasAdminAccess: true, canManageRequests: false}, '/admin/users'), true);
+  const viewer = {hasAdminAccess: false, canViewRequests: true};
+  assert.equal(m.adminPageAllowed(viewer, '/admin/requests'), true);
+  assert.equal(m.adminPageAllowed(viewer, '/admin/users'), false);
+  assert.equal(m.adminPageAllowed(viewer, '/admin/requestsx'), false);
+  assert.equal(m.adminPageAllowed({hasAdminAccess: false, canViewRequests: false}, '/admin/requests'), false);
+  assert.equal(m.adminPageAllowed({hasAdminAccess: true, canViewRequests: false}, '/admin/users'), true);
+  assert.equal(m.isAdminPath('/admin'), true);
+  assert.equal(m.isAdminPath('/admin/requests'), true);
+  assert.equal(m.isAdminPath('/administrator'), false);
+  assert.equal(m.isAdminPath('/discover/movie/603'), false);
 });

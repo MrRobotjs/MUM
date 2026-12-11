@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 )
 
 // manageRequestsIncludes are the permissions Manage Requests holders have too.
-var manageRequestsIncludes = []string{"request_advanced", "auto_approve_movies", "auto_approve_series", "auto_approve_4k_movies", "auto_approve_4k_series"}
+var manageRequestsIncludes = []string{"view_requests", "request_advanced", "auto_approve_movies", "auto_approve_series", "auto_approve_4k_movies", "auto_approve_4k_series"}
 
 // requestManagerSQL is true when the account whose uuid column is given may
 // manage requests: the owner, an administrator, or a holder of Manage Requests
@@ -27,6 +28,24 @@ func isRequestManager(ctx context.Context, db queryRower, user string) (bool, er
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
 	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now')) AND `+requestManagerSQL("u.uuid")+`)`, user).Scan(&manager)
 	return manager, err
+}
+
+// requestViewer admits administrators and View Requests holders, which
+// includes Manage Requests holders; reading needs no MUM password.
+func (a *App) requestViewer(w http.ResponseWriter, r *http.Request) (Principal, bool) {
+	p, ok := a.principal(w, r, false)
+	if !ok || p.Admin {
+		return p, ok
+	}
+	switch err := requirePermissionName(r.Context(), a.store.reader, p.UUID, "view_requests"); {
+	case errors.Is(err, ErrForbidden):
+		fail(w, 403, "FORBIDDEN", "View Requests permission required")
+		return p, false
+	case err != nil:
+		domainError(w, err)
+		return p, false
+	}
+	return p, true
 }
 
 // requestManager admits administrators and Manage Requests holders.
@@ -50,4 +69,11 @@ func (a *App) requestManager(w http.ResponseWriter, r *http.Request) (Principal,
 // includedByManageRequests reports whether Manage Requests grants permission.
 func includedByManageRequests(permission string) bool {
 	return slices.Contains(manageRequestsIncludes, permission)
+}
+
+// signsInAsStaff reports whether the administrators' sign-in switches apply
+// to the account: administrators and request managers, who both need their
+// MUM password for their powers.
+func signsInAsStaff(p Principal) bool {
+	return p.Admin || slices.Contains(p.Permissions, "manage_requests")
 }

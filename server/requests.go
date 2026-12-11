@@ -38,7 +38,7 @@ var (
 func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]string, error) {
 	var names string
 	err := db.QueryRowContext(ctx, `SELECT coalesce(group_concat(name),'') FROM (SELECT DISTINCT p.name FROM admin_permissions p
-	 WHERE p.name IN ('request_for_others','request_advanced','auto_approve_movies','auto_approve_series','auto_approve_4k_movies','auto_approve_4k_series','request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
+	 WHERE p.name IN ('view_requests','request_for_others','request_advanced','auto_approve_movies','auto_approve_series','auto_approve_4k_movies','auto_approve_4k_series','request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
 	  OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=? AND rp.permission_id=p.id))
 	 ORDER BY p.name)`, uuid).Scan(&names)
 	if err != nil {
@@ -76,7 +76,7 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 			name == "request_4k_movies" && feature.allows4K("movie"), name == "request_4k_series" && feature.allows4K("tv"),
 			name == "auto_approve_movies" && feature.allows("movie"), name == "auto_approve_series" && feature.allows("tv"),
 			name == "auto_approve_4k_movies" && feature.allows4K("movie"), name == "auto_approve_4k_series" && feature.allows4K("tv"),
-			(name == "request_for_others" || name == "request_advanced" || name == "manage_requests") && (feature.allows("movie") || feature.allows("tv")):
+			(name == "request_for_others" || name == "request_advanced" || name == "manage_requests" || name == "view_requests") && (feature.allows("movie") || feature.allows("tv")):
 			held = append(held, name)
 		}
 	}

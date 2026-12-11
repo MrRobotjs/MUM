@@ -7,7 +7,6 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faBook,
   faCircleInfo,
-  faCircleCheck,
   faFilm,
   faTriangleExclamation,
   faLock,
@@ -19,7 +18,7 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, includedByManageRequests } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, groupToggle, includedByManageRequests } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -128,7 +127,7 @@ const PERMISSION_ICON_MAP: Record<string, IconDefinition> = {
   server: faServer,
 }
 
-const GROUP_ICONS: Record<(typeof MEMBER_PERMISSION_GROUPS)[number]['key'], IconDefinition> = { request: faFilm, autoApprove: faCircleCheck, issues: faTriangleExclamation }
+const GROUP_ICONS: Record<(typeof MEMBER_PERMISSION_GROUPS)[number]['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation }
 
 interface RolePermissionFieldsProps {
   /** Whether the role grants Administrator in this form. */
@@ -155,6 +154,32 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
   const setGroup = (ids: readonly string[], on: boolean) =>
     onMemberPermissionsChange?.(MEMBER_PERMISSION_IDS.filter((p) => (ids.includes(p) ? on : memberPermissions.includes(p))))
   const setPermission = (id: string, on: boolean) => setGroup([id], on)
+  const row = (permission: { id: string; label: string; description: string }) => {
+    // While Manage Requests is on, what it includes shows on and can't be switched.
+    const included = includedByManageRequests(memberPermissions, permission.id)
+    return (
+      <Label
+        key={permission.id}
+        className={memberEditable && !included ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
+      >
+        <Switch
+          checked={included || memberPermissions.includes(permission.id)}
+          onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
+          className="mt-1"
+          disabled={!memberEditable || included}
+        />
+        <div className="flex-1">
+          <span className="block text-sm font-medium">{permission.label}</span>
+          <p className="mt-1 text-xs text-muted-foreground">{included ? 'Included with Manage Requests.' : permission.description}</p>
+          {permission.id === 'manage_requests' ? (
+            showAdministrator
+              ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage requests once they set one.</p>
+              : <p className="mt-1 text-xs text-status-warning">On @everyone, every account could approve or decline every request.</p>
+          ) : null}
+        </div>
+      </Label>
+    )
+  }
   return (
     <div className="space-y-6">
       {/* Permissions Overview Section */}
@@ -208,18 +233,17 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         </Alert>
       </div>}
 
-      {/* Request, Auto-Approve and Issues: what members can do */}
+      {/* Request and Issues: what members can do */}
       {MEMBER_PERMISSION_GROUPS.map((group) => {
         const permissions = group.permissions
-        const ids = permissions.map((p) => p.id as string)
-        const all = ids.every((id) => memberPermissions.includes(id) || includedByManageRequests(memberPermissions, id))
+        const toggle = groupToggle(permissions.map((p) => p.id as string), memberPermissions)
         return (
           <div key={group.key} className="rounded-lg border border-border bg-surface p-6">
             <div className="mb-4 flex items-center gap-3">
               <Label className="flex cursor-pointer items-center gap-3">
                 <Checkbox
-                  checked={all}
-                  onCheckedChange={(checked) => setGroup(ids, checked === true)}
+                  checked={toggle.all}
+                  onCheckedChange={(checked) => setGroup(toggle.ids, checked === true)}
                   disabled={!memberEditable}
                   aria-label={`All ${group.title.toLowerCase()} permissions`}
                 />
@@ -235,30 +259,14 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
               </Label>
             </div>
             <div className="ml-11 space-y-3">
-              {permissions.map((permission) => {
-                // While Manage Requests is on, what it includes shows on and can't be switched.
-                const included = includedByManageRequests(memberPermissions, permission.id)
+              {permissions.filter((permission) => !('parent' in permission)).map((permission) => {
+                const children = permissions.filter((child) => 'parent' in child && child.parent === permission.id)
                 return (
-                  <Label
-                    key={permission.id}
-                    className={memberEditable && !included ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
-                  >
-                    <Switch
-                      checked={included || memberPermissions.includes(permission.id)}
-                      onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
-                      className="mt-1"
-                      disabled={!memberEditable || included}
-                    />
-                    <div className="flex-1">
-                      <span className="block text-sm font-medium">{permission.label}</span>
-                      <p className="mt-1 text-xs text-muted-foreground">{included ? 'Included with Manage Requests.' : permission.description}</p>
-                      {permission.id === 'manage_requests' ? (
-                        showAdministrator
-                          ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage requests once they set one.</p>
-                          : <p className="mt-1 text-xs text-status-warning">On @everyone, every account could approve or decline every request.</p>
-                      ) : null}
-                    </div>
-                  </Label>
+                  <div key={permission.id} className="space-y-3">
+                    {row(permission)}
+                    {/* What a permission includes sits indented under it. */}
+                    {children.length ? <div className="ml-6 space-y-3 border-l-2 border-border pl-4">{children.map(row)}</div> : null}
+                  </div>
                 )
               })}
             </div>

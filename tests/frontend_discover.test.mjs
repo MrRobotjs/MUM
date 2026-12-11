@@ -4,10 +4,10 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/discover';");
 const poster = '/api/discover/images?p=tmdb%2Fw342%2Fposter.jpg&s=x&e=1&g=y';
-const title = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, tvdb_id: null, title: 'The Matrix', year: 1999, overview: 'A hacker.', poster_url: poster, availability: [{server: 'Plex Home', service_type: 'plex', color: '', library: 'Movies', link: null, is_4k: false}], request: null, request_4k: null, available_4k: false, ...extra});
+const title = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, tvdb_id: null, title: 'The Matrix', year: 1999, overview: 'A hacker.', poster_url: poster, availability: [{server: 'Plex Home', service_type: 'plex', color: '', library: 'Movies', link: null, is_4k: false}], request: null, request_4k: null, available_4k: false, blocked: false, ...extra});
 const details = (extra = {}) => ({...title(), source: 'tmdb', backdrop_url: null, runtime: 136, rating: 8.2, status: 'Released', genres: ['Action'], cast: [{id: 6384, name: 'Keanu Reeves', character: 'Neo', profile_url: null}], trailer_url: 'https://www.youtube.com/watch?v=m8e-FF8MsqU', imdb_id: 'tt0133093', seasons: [],
   tagline: 'Welcome to the real world.', release_date: '1999-03-31', crew: [{id: 9340, job: 'Director', department: 'Directing', name: 'Lana Wachowski', profile_url: null}], studios: ['Village Roadshow'], budget: 63000000, revenue: null, recommendations: [],
-  keywords: [{id: 1, name: 'hacker'}], original_language: 'en', countries: ['United States of America'], collection: null, streaming: [], ...extra});
+  keywords: [{id: 1, name: 'hacker'}], original_language: 'en', countries: ['United States of America'], collection: null, streaming: [], blocked_reason: null, ...extra});
 const place = (extra = {}) => ({server: 'x', service_type: 'plex', color: '', library: 'y', link: null, is_4k: false, ...extra});
 
 test('Discover adapters', async t => {
@@ -17,7 +17,7 @@ test('Discover adapters', async t => {
     assert.deepEqual(a.parseDiscoverSearch({source: 'tmdb', page: 1, total_pages: 3, results: [{...title(), secret: 1}], extra: 2}), {source: 'tmdb', page: 1, total_pages: 3, results: [title()]});
     for (const bad of [title({media_type: 'person'}), title({tmdb_id: 0}), title({title: ''}), title({year: 1500}), title({poster_url: 'https://image.tmdb.org/t/p/w342/x.jpg'}),
       title({availability: [place({link: {server_id: 1, library_id: 0, media_id: 2}})]}), title({availability: [place({service_type: '../x'})]}),
-      title({availability: [place({color: 'red'})]}), title({availability: [{server: 'x', library: 'y', link: null}]}), title({availability: [place({is_4k: 'yes'})]}), title({available_4k: undefined})])
+      title({availability: [place({color: 'red'})]}), title({availability: [{server: 'x', library: 'y', link: null}]}), title({availability: [place({is_4k: 'yes'})]}), title({available_4k: undefined}), title({blocked: 'yes'})])
       assert.throws(() => a.parseDiscoverTitle(bad));
     assert.throws(() => a.parseDiscoverSearch({source: 'web', page: 1, total_pages: 1, results: []}));
     assert.equal(a.parseDiscoverTitle(title({availability: [place({link: {server_id: 1, library_id: 2, media_id: 3}})]})).availability[0].link.media_id, 3);
@@ -26,6 +26,10 @@ test('Discover adapters', async t => {
 
   await t.test('details accept only safe links', () => {
     assert.deepEqual(a.parseDiscoverDetails(details()), details());
+    // Administrators see why a title is blocked.
+    assert.equal(a.parseDiscoverDetails(details({blocked: true, blocked_reason: 'Not here'})).blocked_reason, 'Not here');
+    assert.throws(() => a.parseDiscoverDetails(details({blocked: false, blocked_reason: 'Not here'})));
+    assert.throws(() => a.parseDiscoverDetails(details({blocked: true, blocked_reason: 'x'.repeat(201)})));
     for (const bad of [details({trailer_url: 'https://evil.example/watch?v=abcdefg'}), details({trailer_url: 'javascript:alert(1)'}), details({imdb_id: 'nm123'}),
       details({rating: 11}), details({seasons: [{season_number: 1, name: 'S1', episode_count: -1, air_date: null}]}), details({backdrop_url: '//evil.example/x.jpg'})])
       assert.throws(() => a.parseDiscoverDetails(bad));
@@ -82,11 +86,22 @@ test('Discover adapters', async t => {
     assert.equal(a.discoverCollectionPath(2344), '/api/discover/collection/2344');
   });
 
+  await t.test('posters offer Request only for titles nobody has asked for', () => {
+    assert.equal(a.posterRequestable(title({availability: []})), true);
+    assert.equal(a.posterRequestable(title()), false);
+    assert.equal(a.posterRequestable(title({availability: [], request: {status: 'pending', seasons: [], mine: false}})), false);
+    assert.equal(a.posterRequestable(title({availability: [], blocked: true})), false);
+  });
+
   await t.test('poster and title page statuses', () => {
     assert.equal(a.posterStatus(title()), 'available');
     assert.equal(a.posterStatus(title({availability: [], request: {status: 'pending', seasons: [], mine: true}})), 'pending');
     assert.equal(a.posterStatus(title({availability: [], request: {status: 'processing', seasons: [], mine: false}})), 'approved');
     assert.equal(a.posterStatus(title({availability: []})), null);
+    // Administrators see blocked titles marked; one on a server still shows it's there.
+    assert.equal(a.posterStatus(title({availability: [], blocked: true, request: {status: 'pending', seasons: [], mine: false}})), 'blocked');
+    assert.equal(a.posterStatus(title({blocked: true})), 'available');
+    assert.deepEqual(a.titleStatuses(details({availability: [], blocked: true})), [{status: 'blocked', label: 'Blocked'}]);
     const season = (n, available, available_4k = false) => ({season_number: n, name: `S${n}`, episode_count: 10, air_date: null, available, available_4k});
     assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(0, false), season(1, true)]})), [{status: 'available', label: 'Available'}]);
     assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(1, true), season(2, false)], request: {status: 'pending', seasons: [2], mine: false}})),

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDown, faCheck, faClock, faFilm, faMinus, faUser } from '@fortawesome/free-solid-svg-icons'
+import { faArrowDown, faBan, faCheck, faClock, faFilm, faMinus, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
 import { requestBadge } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
+import { useAuth } from '../../contexts/AuthContext'
+import { PosterBlockButton, PosterRequestButton } from './PosterActions'
 import { cn } from '@/lib/utils'
 
 /** Poster widths: 9rem, 11rem from medium screens up, in rows and grids alike. */
@@ -25,12 +27,14 @@ const STATUS_ICONS = {
   partial: { icon: faMinus, className: 'bg-green-500 ring-green-300' },
   pending: { icon: faClock, className: 'bg-yellow-500 ring-yellow-300' },
   approved: { icon: faArrowDown, className: 'bg-indigo-500 ring-indigo-300' },
+  blocked: { icon: faBan, className: 'bg-red-500 ring-red-300' },
 } as const
 
 export type TitleStatus = keyof typeof STATUS_ICONS
 
 /** A round status mark: a tick when a media server has it, a minus for some
- * seasons, a yellow clock while a request waits and an arrow once approved. */
+ * seasons, a yellow clock while a request waits, an arrow once approved and a
+ * red ban, which only administrators see, when it's blocked from requests. */
 export const StatusIcon = ({ status, label, className }: { status: TitleStatus; label: string; className?: string }) => {
   const { icon, className: colors } = STATUS_ICONS[status]
   return (
@@ -100,13 +104,21 @@ const DiscoverImage = ({ src, className, fallback }: { src: string; className?: 
   )
 }
 
+// Hover controls: hidden, and out of reach of clicks and Tab, until the poster is hovered or focused.
+const ON_HOVER = 'invisible opacity-0 transition-[opacity,visibility] duration-200 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100'
+
 /**
  * A movie or show poster that opens its page. Hovering shows the year, title
- * and overview over the picture; the corners show its type and status.
+ * and overview over the picture with a Request button when it can be asked
+ * for; administrators also get a corner button to block or unblock it. The
+ * corners show its type and status.
  */
 export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; className?: string }) => {
+  const { isAdministrator } = useAuth()
+  // The buttons' hooks start with the first hover or focus, not for every poster on the page.
+  const [active, setActive] = useState(false)
   const status = posterStatus(title)
-  const statusLabel = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : requestBadge(title) ?? ''
+  const statusLabel = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : status === 'blocked' ? 'Blocked from requests' : requestBadge(title) ?? ''
   // TMDB has no poster for some little-known titles; one that fails to load says so instead.
   const fallback = (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
@@ -115,21 +127,26 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
     </div>
   )
   return (
-    <Link {...appLinks.discoverTitle(title)} aria-label={title.year ? `${title.title} (${title.year})` : title.title}
-      className={cn('group block cursor-pointer rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}>
+    <div className={cn('group text-left', className)} onPointerEnter={() => setActive(true)} onFocus={() => setActive(true)}>
       <div className="relative aspect-2/3 overflow-hidden rounded-lg bg-accent shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30">
-        {title.poster_url ? (
-          <DiscoverImage key={title.poster_url} src={title.poster_url} className="h-full w-full object-cover" fallback={fallback} />
-        ) : fallback}
-        <div className="absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/95 via-black/75 to-black/40 p-2.5 text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-visible:opacity-100">
+        <Link {...appLinks.discoverTitle(title)} aria-label={title.year ? `${title.title} (${title.year})` : title.title}
+          className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          {title.poster_url ? (
+            <DiscoverImage key={title.poster_url} src={title.poster_url} className="h-full w-full object-cover" fallback={fallback} />
+          ) : fallback}
+        </Link>
+        {/* Clicks pass through the overlay to the poster's link, except on its buttons. */}
+        <div className={cn('pointer-events-none absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/95 via-black/75 to-black/40 p-2.5 text-white', ON_HOVER)}>
           {title.year ? <span className="text-xs font-medium text-white/80">{title.year}</span> : null}
           <span className="line-clamp-3 text-sm font-bold leading-tight">{title.title}</span>
           {title.overview ? <span className="mt-1 line-clamp-5 text-xs leading-snug text-white/80">{title.overview}</span> : null}
+          {active ? <PosterRequestButton title={title} /> : null}
         </div>
-        <MediaTypeBadge kind={title.media_type} className="absolute left-2 top-2" />
-        {status ? <StatusIcon status={status} label={statusLabel} className="absolute right-2 top-2" /> : null}
+        <MediaTypeBadge kind={title.media_type} className="pointer-events-none absolute left-2 top-2" />
+        {status ? <StatusIcon status={status} label={statusLabel} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
+        {isAdministrator && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
       </div>
-    </Link>
+    </div>
   )
 }
 

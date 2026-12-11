@@ -339,6 +339,10 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	if details.Blocked {
+		fail(w, 409, "TITLE_BLOCKED", "This title can't be requested")
+		return
+	}
 	var seasons []int
 	// A 4K request is refused only by a 4K copy; any copy refuses a standard one.
 	if in.MediaType == "movie" {

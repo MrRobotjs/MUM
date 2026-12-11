@@ -11,8 +11,9 @@ test('Discover paged grid', async t => {
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverPagedGrid} from './src/components/discover/DiscoverPagedGrid';
 export const render=(props)=>renderToString(React.createElement(DiscoverPagedGrid,{loading:false,loadingMore:false,hasMore:true,loadMore(){},retry(){},empty:'Nothing here.',...props}));
 `, {mock: {
-    filter: s => s === '@tanstack/react-router',
-    module: () => "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label']},p.children);",
+    filter: s => s === '@tanstack/react-router' || /contexts\/AuthContext$/.test(s),
+    module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label']},p.children);"
+      : 'export const useAuth=()=>({isAdministrator:false,hasPermission:()=>false});',
   }});
   const titles = [{media_type: 'movie', tmdb_id: 1, title: 'First', year: 2020, availability: []}, {media_type: 'tv', tmdb_id: 2, title: 'Second', year: 2021, availability: []}];
 
@@ -50,6 +51,7 @@ export const render=(type)=>renderToString(React.createElement(DiscoverBrowse,{t
     module: s => s === '@tanstack/react-router' ? 'export const useSearch=()=>({genres:[18]});export const useNavigate=()=>()=>{};export const Link=()=>null;'
       : /DiscoverSearch$/.test(s) ? 'export const DiscoverSearchBar=()=>null;'
       : `const ask=(name)=>(...args)=>{(globalThis.lookups??=[]).push(name);return undefined};
+export const useDiscoverDetails=()=>({});
 export const useDiscoverBrowse=()=>({titles:[],error:undefined,loading:false,loadingMore:false,hasMore:false,loadMore(){},retry(){}});
 export const useDiscoverGenres=ask('genres');export const useDiscoverLanguages=ask('languages');export const useDiscoverRatings=ask('ratings');
 export const useDiscoverStreamingServices=ask('services');export const useDiscoverCountries=ask('countries');export const useDiscoverFind=(...a)=>{ask('find')(...a);return {found:undefined,searching:false}};`,

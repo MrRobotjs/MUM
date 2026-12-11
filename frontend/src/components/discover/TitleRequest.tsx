@@ -168,7 +168,8 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
     (!fourK || hasPermission(requestPermission(title!.media_type, true)))
   const openSeasons = details?.media_type === 'tv' ? seasonChoices(details, fourK).filter((c) => c.state === 'open').map((c) => c.season_number) : []
   const movieOpen = fourK ? !title?.available_4k && !title?.request_4k : title?.availability.length === 0 && !title?.request
-  const canRequest = Boolean(title) && allowed && (title!.media_type === 'movie' ? Boolean(movieOpen) : openSeasons.length > 0)
+  // Nobody can request a blocked title.
+  const canRequest = Boolean(title) && allowed && !title!.blocked && (title!.media_type === 'movie' ? Boolean(movieOpen) : openSeasons.length > 0)
   // Request limits: what's left of this type, null when no limit applies.
   const limit = allowanceFor(useRequestAllowance(canRequest), title?.media_type === 'movie' ? 'movie' : 'season')
   const overLimit = limit !== null && (title?.media_type === 'movie' ? limit.left === 0 : selected.length > limit.left)

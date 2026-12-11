@@ -278,6 +278,7 @@ func (a *App) discoverBrowse(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	titles = visibleTitles(actor, titles)
 	page, _ := strconv.Atoi(query.Get("page"))
 	respond(w, 200, map[string]any{"source": "tmdb", "page": page, "total_pages": pages, "results": titles})
 }

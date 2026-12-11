@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faBan, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestSeasonsDialog, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestForSomeoneDialog } from '../components/discover/RequestForSomeoneDialog'
+import { BlockTitleDialog, useUnblockTitle } from '../components/discover/BlockTitleDialog'
 import { IssueList } from '../components/issues/IssueList'
 import { useAuth } from '../contexts/AuthContext'
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
@@ -151,7 +152,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
   const request4K = useTitleRequest(details, details, true)
-  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | null>(null)
+  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | 'block' | null>(null)
+  const { unblock, unblocking } = useUnblockTitle()
   const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
   const { allows } = useDiscoverFeature()
 
@@ -182,7 +184,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const limit = request.canRequest ? request.limit : request4K.canRequest ? request4K.limit : null
   const noneLeft = limit?.left === 0
   // Administrators can ask for someone else while any of it is missing.
-  const forSomeone = isAdministrator && allows(details.media_type) && (isShow ? behalfSeasons(details).length > 0 : details.availability.length === 0)
+  const forSomeone = isAdministrator && !details.blocked && allows(details.media_type) && (isShow ? behalfSeasons(details).length > 0 : details.availability.length === 0)
   // Problems can be reported for what's on a media server, by anyone who may request it.
   const onServer = details.availability.length > 0
   const canReport = onServer && hasPermission('report_issues')
@@ -193,6 +195,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
       {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
       {isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
       {forSomeone ? <RequestForSomeoneDialog details={details} open={picking === 'someone'} onOpenChange={(open) => setPicking(open ? 'someone' : null)} /> : null}
+      {isAdministrator && !details.blocked ? <BlockTitleDialog title={details} open={picking === 'block'} onOpenChange={(open) => setPicking(open ? 'block' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
         <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
@@ -208,6 +211,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             </h1>
             <p className="text-sm text-muted-foreground">{[runtime, details.genres.join(', ')].filter(Boolean).join(' · ')}</p>
             {limit ? <p className={noneLeft ? 'text-sm text-status-warning' : 'text-sm text-muted-foreground'}>{limit.text}</p> : null}
+            {details.blocked ? <p className="text-sm text-muted-foreground">Blocked from requests{details.blocked_reason ? `: ${details.blocked_reason}` : ''}. Members don’t see it.</p> : null}
           </div>
           <div className="flex flex-wrap justify-center gap-2">
             {details.trailer_url ? (
@@ -234,6 +238,13 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               <Button variant="outline" asChild>
                 <Link {...appLinks.newIssue(details)}><FontAwesomeIcon icon={faTriangleExclamation} />Report a problem</Link>
               </Button>
+            ) : null}
+            {isAdministrator ? (
+              details.blocked ? (
+                <Button variant="outline" onClick={() => void unblock(details)} disabled={unblocking}>{unblocking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faBan} />}Unblock</Button>
+              ) : (
+                <Button variant="outline" onClick={() => setPicking('block')}><FontAwesomeIcon icon={faBan} />Block requests</Button>
+              )
             ) : null}
           </div>
         </div>

@@ -62,7 +62,11 @@ type discoverTitle struct {
 	Request4K *discoverRequestState `json:"request_4k"`
 	// Available4K is true when a media server has the movie in 4K.
 	Available4K bool `json:"available_4k"`
-	poster      string
+	// Blocked is true when the title is on the request blocklist; only
+	// administrators see blocked titles.
+	Blocked       bool `json:"blocked"`
+	blockedReason *string
+	poster        string
 }
 
 type discoverRequestState struct {
@@ -132,6 +136,8 @@ type discoverDetails struct {
 	Budget          *int64           `json:"budget"`
 	Revenue         *int64           `json:"revenue"`
 	Recommendations []*discoverTitle `json:"recommendations"`
+	// BlockedReason is why an administrator blocked the title, if they said.
+	BlockedReason *string `json:"blocked_reason"`
 	// Keywords are TMDB's tags for the title.
 	Keywords []discoverKeyword `json:"keywords"`
 	// OriginalLanguage is an ISO 639-1 code such as "en".
@@ -340,6 +346,9 @@ func (a *App) fillAvailability(ctx context.Context, actor Principal, session str
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if err := a.fillBlocked(ctx, titles); err != nil {
+		return err
+	}
 	return a.fillRequestState(ctx, actor, titles)
 }
 
@@ -510,6 +519,7 @@ func (a *App) discoverList(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	titles = visibleTitles(actor, titles)
 	respond(w, 200, map[string]any{"source": "tmdb", "page": page, "total_pages": pages, "results": titles})
 }
 
@@ -659,6 +669,7 @@ func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	titles = visibleTitles(actor, titles)
 	respond(w, 200, map[string]any{"source": source, "page": page, "total_pages": pages, "results": titles})
 }
 
@@ -979,6 +990,12 @@ func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
 			domainError(w, err)
 			return
 		}
+		if v.Blocked && !actor.Admin {
+			fail(w, 404, "TITLE_NOT_FOUND", "No such title")
+			return
+		}
+		v.BlockedReason = v.blockedReason
+		v.Recommendations = visibleTitles(actor, slices.Clone(v.Recommendations))
 		if kind == "tv" && len(v.Seasons) > 0 {
 			have, err := a.catalogueSeasons(r.Context(), v.TMDBID, v.TVDBID, false)
 			if err != nil {
@@ -1091,6 +1108,7 @@ func (a *App) discoverCollectionHandler(w http.ResponseWriter, r *http.Request) 
 		domainError(w, err)
 		return
 	}
+	parts = visibleTitles(actor, parts)
 	now := time.Now()
 	respond(w, 200, map[string]any{"collection": discoverCollection{ID: c.ID, Name: clip(c.Name, 200), Overview: clip(c.Overview, 2000),
 		PosterURL: a.discoverImageURL(session, tmdbImage(c.PosterPath, "w342"), now), BackdropURL: a.discoverImageURL(session, tmdbImage(c.BackdropPath, "w1280"), now), Parts: parts}})
@@ -1352,6 +1370,7 @@ func (a *App) discoverKeywordHandler(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	titles = visibleTitles(actor, titles)
 	respond(w, 200, map[string]any{"keyword": discoverKeyword{ID: id, Name: clip(keyword.Name, 60)}, "page": page, "total_pages": pages, "results": titles})
 }
 
@@ -1502,6 +1521,10 @@ func (a *App) discoverPersonHandler(w http.ResponseWriter, r *http.Request) {
 	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
 		domainError(w, err)
 		return
+	}
+	if !actor.Admin {
+		blocked := func(c discoverCredit) bool { return c.Blocked }
+		person.Cast, person.Crew = slices.DeleteFunc(person.Cast, blocked), slices.DeleteFunc(person.Crew, blocked)
 	}
 	now := time.Now()
 	person.ProfileURL = a.discoverImageURL(session, tmdbImage(p.ProfilePath, "w342"), now)

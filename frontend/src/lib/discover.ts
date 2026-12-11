@@ -25,6 +25,8 @@ export type DiscoverTitle = {
   request_4k: DiscoverRequestState | null
   /** A media server has the movie in 4K. */
   available_4k: boolean
+  /** On the request blocklist; only administrators see blocked titles. */
+  blocked: boolean
 }
 
 /** Available is true when a media server has every episode of the season; available_4k when it has them in 4K. */
@@ -57,6 +59,8 @@ export type DiscoverDetails = DiscoverTitle & {
   original_language: string
   countries: string[]
   collection: DiscoverCollectionRef | null
+  /** Why an administrator blocked it, if they said. */
+  blocked_reason: string | null
   /** Subscription services carrying it in the viewer's region. */
   streaming: DiscoverProvider[]
 }
@@ -110,10 +114,11 @@ function parseRequestState(value: unknown): DiscoverRequestState | null {
 export function parseDiscoverTitle(value: unknown): DiscoverTitle {
   const v = value as DiscoverTitle
   if (!v || (v.media_type !== 'movie' && v.media_type !== 'tv') || !id(v.tmdb_id) || (v.tvdb_id !== null && !id(v.tvdb_id)) || !text(v.title, 300) || v.title === '' ||
-    !year(v.year) || !text(v.overview, 2000) || !image(v.poster_url) || !Array.isArray(v.availability) || v.availability.length > 100 || typeof v.available_4k !== 'boolean')
+    !year(v.year) || !text(v.overview, 2000) || !image(v.poster_url) || !Array.isArray(v.availability) || v.availability.length > 100 || typeof v.available_4k !== 'boolean' ||
+    typeof v.blocked !== 'boolean')
     throw Error('Invalid title')
   return { media_type: v.media_type, tmdb_id: v.tmdb_id, tvdb_id: v.tvdb_id, title: v.title, year: v.year, overview: v.overview, poster_url: v.poster_url,
-    availability: v.availability.map(parseAvailability), request: parseRequestState(v.request), request_4k: parseRequestState(v.request_4k), available_4k: v.available_4k }
+    availability: v.availability.map(parseAvailability), request: parseRequestState(v.request), request_4k: parseRequestState(v.request_4k), available_4k: v.available_4k, blocked: v.blocked }
 }
 
 export function parseDiscoverSearch(value: unknown): DiscoverSearch {
@@ -141,6 +146,7 @@ export function parseDiscoverDetails(value: unknown): DiscoverDetails {
     !Array.isArray(v.streaming) || v.streaming.length > 20 || !v.streaming.every((p) => p && text(p.name, 80) && p.name !== '' && image(p.logo_url)) ||
     (v.trailer_url !== null && !(typeof v.trailer_url === 'string' && /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{6,20}$/.test(v.trailer_url))) ||
     (v.imdb_id !== null && !(typeof v.imdb_id === 'string' && /^tt\d{6,10}$/.test(v.imdb_id))) ||
+    (v.blocked_reason !== null && (!v.blocked || !text(v.blocked_reason, 200) || v.blocked_reason === '')) ||
     !Array.isArray(v.seasons) || v.seasons.length > 100 ||
     !v.seasons.every((s) => s && Number.isSafeInteger(s.season_number) && s.season_number >= 0 && s.season_number <= 1000 && text(s.name, 120) &&
       Number.isSafeInteger(s.episode_count) && s.episode_count >= 0 && typeof s.available === 'boolean' && typeof s.available_4k === 'boolean' && (s.air_date === null || (typeof s.air_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.air_date)))))
@@ -150,7 +156,7 @@ export function parseDiscoverDetails(value: unknown): DiscoverDetails {
     tagline: v.tagline, release_date: v.release_date, crew: v.crew.map((c) => ({ id: c.id, job: c.job, department: c.department, name: c.name, profile_url: c.profile_url })), studios: [...v.studios], budget: v.budget, revenue: v.revenue,
     recommendations: v.recommendations.map(parseDiscoverTitle), keywords: v.keywords.map((k) => ({ id: k.id, name: k.name })), original_language: v.original_language, countries: [...v.countries],
     collection: v.collection ? { id: v.collection.id, name: v.collection.name, backdrop_url: v.collection.backdrop_url } : null,
-    streaming: v.streaming.map((p) => ({ name: p.name, logo_url: p.logo_url })) }
+    streaming: v.streaming.map((p) => ({ name: p.name, logo_url: p.logo_url })), blocked_reason: v.blocked_reason }
 }
 
 export function parseDiscoverCollection(value: unknown): DiscoverCollection {
@@ -286,8 +292,9 @@ export function externalLinks(details: Pick<DiscoverDetails, 'media_type' | 'tmd
 
 /** The status pills on a title page: whether media servers have all of it or
  * only some seasons, and where an open request stands; 4K has its own. */
-export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'availability' | 'request' | 'seasons' | 'request_4k' | 'available_4k'>) {
-  const statuses: { status: 'available' | 'partial' | 'pending' | 'approved'; label: string }[] = []
+export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'availability' | 'request' | 'seasons' | 'request_4k' | 'available_4k' | 'blocked'>) {
+  const statuses: { status: 'available' | 'partial' | 'pending' | 'approved' | 'blocked'; label: string }[] = []
+  if (details.blocked) statuses.push({ status: 'blocked', label: 'Blocked' })
   const regular = details.seasons.filter((s) => s.season_number > 0 && s.episode_count > 0)
   if (details.availability.length) {
     const missing = details.media_type === 'tv' && regular.some((s) => !s.available)
@@ -302,12 +309,19 @@ export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'ava
   return statuses
 }
 
-/** The status a poster shows in its corner: on a media server, or requested and waiting or on its way. */
-export function posterStatus(title: Pick<DiscoverTitle, 'availability' | 'request'>): 'available' | 'pending' | 'approved' | null {
+/** The status a poster shows in its corner: on a media server, blocked from requests, or requested and waiting or on its way. */
+export function posterStatus(title: Pick<DiscoverTitle, 'availability' | 'request' | 'blocked'>): 'available' | 'blocked' | 'pending' | 'approved' | null {
   if (title.availability.length) return 'available'
+  if (title.blocked) return 'blocked'
   if (title.request?.status === 'pending') return 'pending'
   return title.request ? 'approved' : null
 }
+
+/** Whether a poster offers Request: nobody has asked for the title, no media
+ * server has it and it isn't blocked. A show with some seasons is requested
+ * from its page. */
+export const posterRequestable = (title: Pick<DiscoverTitle, 'availability' | 'request' | 'blocked'>) =>
+  title.availability.length === 0 && !title.request && !title.blocked
 
 /** "$63,000,000" for a movie's budget or revenue. */
 export const describeMoney = (amount: number | null) => (amount ? amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) : null)

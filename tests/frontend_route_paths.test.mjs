@@ -23,14 +23,27 @@ test('canonical return paths and guard precedence', async()=>{
 
 test('people who can view requests reach Admin → Requests and nothing else in Admin', async () => {
   const m = await loadFrontend("export * from './src/router/routePaths'");
-  const viewer = {hasAdminAccess: false, canViewRequests: true};
+  const viewer = {hasAdminAccess: false, permissions: ['view_requests']};
   assert.equal(m.adminPageAllowed(viewer, '/admin/requests'), true);
+  assert.equal(m.adminPageAllowed(viewer, '/admin/requests/anything'), true);
   assert.equal(m.adminPageAllowed(viewer, '/admin/users'), false);
   assert.equal(m.adminPageAllowed(viewer, '/admin/requestsx'), false);
-  assert.equal(m.adminPageAllowed({hasAdminAccess: false, canViewRequests: false}, '/admin/requests'), false);
-  assert.equal(m.adminPageAllowed({hasAdminAccess: true, canViewRequests: false}, '/admin/users'), true);
+  assert.equal(m.adminPageAllowed({hasAdminAccess: false, permissions: ['request_movies']}, '/admin/requests'), false);
+  assert.equal(m.adminPageAllowed({hasAdminAccess: true, permissions: []}, '/admin/users'), true);
   assert.equal(m.isAdminPath('/admin'), true);
   assert.equal(m.isAdminPath('/admin/requests'), true);
   assert.equal(m.isAdminPath('/administrator'), false);
   assert.equal(m.isAdminPath('/discover/movie/603'), false);
+});
+
+test('every delegated Admin page is an Admin path opened by a real role permission', async () => {
+  const m = await loadFrontend("export * from './src/router/routePaths'");
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  assert.ok(m.DELEGATED_ADMIN_PAGES.length > 0);
+  for (const page of m.DELEGATED_ADMIN_PAGES) {
+    assert.ok(m.isAdminPath(page.path), page.path);
+    assert.ok(p.ROLE_PERMISSIONS.some(x => x.id === page.permission && x.id !== 'admin'), page.permission);
+  }
+  assert.deepEqual(m.delegatedAdminPages(['view_requests']).map(x => x.path), ['/admin/requests']);
+  assert.deepEqual(m.delegatedAdminPages([]), []);
 });

@@ -1,4 +1,4 @@
-import { HOME_PATH } from '@/router/routePaths'
+import { HOME_PATH, adminPageAllowed } from '@/router/routePaths'
 import { appPaths } from '@/router/appLinks'
 "use client"
 
@@ -48,7 +48,7 @@ import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission, canViewRequests } = useAuth()
+  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission, canViewRequests, permissions } = useAuth()
   const { discover, requests } = useDiscoverFeature()
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
@@ -204,72 +204,64 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request" plural="pending requests" /> : null,
   }] : []
 
-  // All nav items are visible to administrators (owner or users with admin
-  // roles); Manage Requests holders see Requests only.
+  const dashboardItem = {
+    title: 'Dashboard',
+    url: '/admin/dashboard',
+    icon: faChartLine,
+    isActive: isNavItemActive('/admin/dashboard'),
+  }
+  // Every Admin page in the sidebar, in order.
+  const adminItems = [
+    dashboardItem,
+    {
+      title: 'Users',
+      url: '/admin/users',
+      icon: faUsers,
+      isActive: isNavItemActive('/admin/users'),
+      actions: [
+        {
+          label: 'Sync Users',
+          icon: faRotate,
+          iconClassName: syncInProgress ? 'animate-spin text-primary' : undefined,
+          onClick: handleSyncUsers,
+          disabled: syncInProgress,
+        }
+      ],
+      count: userTotal !== null ? <SidebarCount value={userTotal} singular="user" plural="users" /> : null,
+      statusIndicator: syncStatusIndicator,
+    },
+    {
+      title: 'Invites',
+      url: '/admin/invites',
+      icon: faTicket,
+      isActive: isNavItemActive('/admin/invites'),
+    },
+    ...requestsItems,
+    {
+      title: 'Streaming',
+      url: '/admin/streaming',
+      icon: faTowerBroadcast,
+      isActive: isNavItemActive('/admin/streaming'),
+      statusIndicator: streamBadgeIndicator,
+    },
+    {
+      title: 'History',
+      url: '/admin/history',
+      icon: faClockRotateLeft,
+      isActive: isNavItemActive('/admin/history'),
+    },
+    {
+      title: 'Graphs',
+      url: '/admin/graphs',
+      icon: faChartPie,
+      isActive: isNavItemActive('/admin/graphs'),
+    },
+  ]
+  // Administrators (owner or users with admin roles) see every page; anyone
+  // else the pages their permissions open (DELEGATED_ADMIN_PAGES).
   const navMainItems = isAdministrator
-    ? (
-        isFocusedRoute
-          ? [
-              {
-                title: 'Dashboard',
-                url: '/admin/dashboard',
-                icon: faChartLine,
-                isActive: isNavItemActive('/admin/dashboard'),
-              },
-            ]
-          : [
-              {
-                title: 'Dashboard',
-                url: '/admin/dashboard',
-                icon: faChartLine,
-                isActive: isNavItemActive('/admin/dashboard'),
-              },
-              {
-                title: 'Users',
-                url: '/admin/users',
-                icon: faUsers,
-                isActive: isNavItemActive('/admin/users'),
-                actions: [
-                  {
-                    label: 'Sync Users',
-                    icon: faRotate,
-                    iconClassName: syncInProgress ? 'animate-spin text-primary' : undefined,
-                    onClick: handleSyncUsers,
-                    disabled: syncInProgress,
-                  }
-                ],
-                count: userTotal !== null ? <SidebarCount value={userTotal} singular="user" plural="users" /> : null,
-                statusIndicator: syncStatusIndicator,
-              },
-              {
-                title: 'Invites',
-                url: '/admin/invites',
-                icon: faTicket,
-                isActive: isNavItemActive('/admin/invites'),
-              },
-              ...requestsItems,
-              {
-                title: 'Streaming',
-                url: '/admin/streaming',
-                icon: faTowerBroadcast,
-                isActive: isNavItemActive('/admin/streaming'),
-                statusIndicator: streamBadgeIndicator,
-              },
-              {
-                title: 'History',
-                url: '/admin/history',
-                icon: faClockRotateLeft,
-                isActive: isNavItemActive('/admin/history'),
-              },
-              {
-                title: 'Graphs',
-                url: '/admin/graphs',
-                icon: faChartPie,
-                isActive: isNavItemActive('/admin/graphs'),
-              },
-            ]
-      )
-    : canViewRequests && !isFocusedRoute ? requestsItems : []
+    ? (isFocusedRoute ? [dashboardItem] : adminItems)
+    : isFocusedRoute ? [] : adminItems.filter((item) => adminPageAllowed({ hasAdminAccess: false, permissions }, item.url))
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -292,7 +284,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         {homeItems.length > 0 && <NavMain items={homeItems}>{isFocusedRoute || !discover ? null : <NavDiscover />}</NavMain>}
-        {(hasAdminAccess || canViewRequests) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
+        {(hasAdminAccess || navMainItems.length > 0) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
         {isAccountRoute ? <NavAccount /> : null}

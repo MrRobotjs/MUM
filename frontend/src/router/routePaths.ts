@@ -47,6 +47,19 @@ export const guardDecision = (state: { loading: boolean; unauthorized: boolean; 
 
 
 
-/** Whether an Admin page may open: administrators see them all; people who can view requests only Requests. */
-export const adminPageAllowed = (access: { hasAdminAccess: boolean; canViewRequests: boolean }, pathname: string) =>
-  access.hasAdminAccess || (access.canViewRequests && (pathname === appPaths.requests || pathname.startsWith(`${appPaths.requests}/`)));
+/**
+ * The Admin pages someone who isn't an administrator may open, each with the
+ * role permission that opens it and the pages under it. The server checks the
+ * same permission on every request those pages make.
+ */
+export const DELEGATED_ADMIN_PAGES: readonly { path: string; permission: string }[] = [
+  { path: appPaths.requests, permission: 'view_requests' },
+];
+
+/** The delegated Admin pages these permissions open. */
+export const delegatedAdminPages = (permissions: readonly string[]) =>
+  DELEGATED_ADMIN_PAGES.filter((page) => permissions.includes(page.permission));
+
+/** Whether an Admin page may open: administrators see them all; others the pages their permissions open. */
+export const adminPageAllowed = (access: { hasAdminAccess: boolean; permissions: readonly string[] }, pathname: string) =>
+  access.hasAdminAccess || delegatedAdminPages(access.permissions).some((page) => pathname === page.path || pathname.startsWith(`${page.path}/`));

@@ -1,16 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faBan, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faBan, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestSeasonsDialog, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
-import { RequestForSomeoneDialog } from '../components/discover/RequestForSomeoneDialog'
+import { RequestDialog } from '../components/discover/RequestDialog'
 import { BlockTitleDialog, useUnblockTitle } from '../components/discover/BlockTitleDialog'
 import { IssueList } from '../components/issues/IssueList'
 import { useAuth } from '../contexts/AuthContext'
-import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
-import { behalfSeasons } from '../lib/requests'
 import { SeasonList } from '../components/discover/SeasonList'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
@@ -152,10 +150,9 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
   const request4K = useTitleRequest(details, details, true)
-  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | 'block' | null>(null)
+  const [picking, setPicking] = useState<'standard' | '4k' | 'block' | null>(null)
   const { unblock, unblocking } = useUnblockTitle()
   const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
-  const { allows } = useDiscoverFeature()
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
   if (loading && !details) return <PageSkeleton />
@@ -178,13 +175,13 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const credits = (part: 'crew' | 'cast') => appLinks.discoverCredits(details, part)
   const isShow = details.media_type === 'tv'
   // A show's seasons are picked in the request dialog; a movie is requested straight away.
-  const heroRequest = (fourK: boolean) => (isShow ? setPicking(fourK ? '4k' : 'standard') : void (fourK ? request4K : request).send())
+  // People who may request for others always get the request window, to pick who it's for.
+  const heroRequest = (fourK: boolean) => (isShow || (fourK ? request4K : request).forOthers ? setPicking(fourK ? '4k' : 'standard') : void (fourK ? request4K : request).send())
   const sending = request.sending || request4K.sending
   // Both buttons share one allowance; with none left there's nothing to open.
   const limit = request.canRequest ? request.limit : request4K.canRequest ? request4K.limit : null
-  const noneLeft = limit?.left === 0
-  // Administrators can ask for someone else while any of it is missing.
-  const forSomeone = isAdministrator && !details.blocked && allows(details.media_type) && (isShow ? behalfSeasons(details).length > 0 : details.availability.length === 0)
+  // Someone who may request for others can still pick a person with requests left.
+  const noneLeft = limit?.left === 0 && !request.forOthers
   // Problems can be reported for what's on a media server, by anyone who may request it.
   const onServer = details.availability.length > 0
   const canReport = onServer && hasPermission('report_issues')
@@ -192,9 +189,10 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
-      {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
-      {isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
-      {forSomeone ? <RequestForSomeoneDialog details={details} open={picking === 'someone'} onOpenChange={(open) => setPicking(open ? 'someone' : null)} /> : null}
+      {request.forOthers && request.offered ? <RequestDialog title={details} details={details} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} />
+        : isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
+      {request4K.forOthers && request4K.offered ? <RequestDialog title={details} details={details} fourK open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} />
+        : isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
       {isAdministrator && !details.blocked ? <BlockTitleDialog title={details} open={picking === 'block'} onOpenChange={(open) => setPicking(open ? 'block' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
@@ -219,19 +217,14 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
                 <a href={details.trailer_url} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faFilm} />Watch trailer</a>
               </Button>
             ) : null}
-            {request.canRequest ? (
+            {request.offered ? (
               <Button onClick={() => heroRequest(false)} disabled={sending || noneLeft}>
                 {request.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
               </Button>
             ) : null}
-            {request4K.canRequest ? (
-              <Button variant={request.canRequest ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={sending || noneLeft}>
+            {request4K.offered ? (
+              <Button variant={request.offered ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={sending || noneLeft}>
                 {request4K.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request in 4K
-              </Button>
-            ) : null}
-            {forSomeone ? (
-              <Button variant={request.canRequest || request4K.canRequest ? 'outline' : 'default'} onClick={() => setPicking('someone')} disabled={sending}>
-                <FontAwesomeIcon icon={faUserPlus} />Request for someone
               </Button>
             ) : null}
             {canReport ? (

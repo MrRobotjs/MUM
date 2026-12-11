@@ -36,22 +36,32 @@ test('Request adapters', async t => {
     assert.equal(a.describeDownload(download({state: 'import_failed', percent: 100}), now), 'Downloaded, but the import failed');
   });
 
-  await t.test('people an administrator can request for', () => {
+  await t.test('people you can request for', () => {
     const uuid = '0123abcd-0123-4abc-8abc-0123456789ab';
-    const user = (extra = {}) => ({uuid, username: 'sam', display_name: 'Sam', avatar_url: '/api/avatars/1?s=x', email: 'secret', is_active: true, ...extra});
-    assert.deepEqual(a.parseRequestUsers([user(), user({uuid: uuid.replace('0123abcd', '0123abce'), display_name: null, avatar_url: null})]), [
-      {uuid, name: 'Sam', avatar_url: '/api/avatars/1?s=x'}, {uuid: uuid.replace('0123abcd', '0123abce'), name: 'sam', avatar_url: null}]);
-    assert.deepEqual(a.parseRequestUsers([user({is_active: false})]), [], 'deactivated accounts are left out');
-    assert.deepEqual(a.parseRequestUsers([user({username: ''})]), [{uuid, name: 'Sam', avatar_url: '/api/avatars/1?s=x'}], 'accounts made through a media service may have only a display name');
-    for (const bad of [[user({uuid: 'x'})], [user({username: '', display_name: null})], [user({avatar_url: 'https://evil.example/a.png'})], {}])
-      assert.throws(() => a.parseRequestUsers(bad));
-    assert.equal(a.requestUsersPath('sam smith'), '/api/users?user_type=local&page=1&page_size=10&sort=username_asc&search=sam%20smith');
+    const allowance = {exempt: false, movies: {limit: 3, days: 7, used: 1}, seasons: null};
+    const person = (extra = {}) => ({uuid, name: 'Sam', avatar_url: '/api/user-avatars/1?s=x', allowance, email: 'secret', ...extra});
+    assert.deepEqual(a.parseRequesters({people: [person(), person({avatar_url: null})]}), [
+      {uuid, name: 'Sam', avatar_url: '/api/user-avatars/1?s=x', allowance}, {uuid, name: 'Sam', avatar_url: null, allowance}]);
+    for (const bad of [{people: [person({uuid: 'x'})]}, {people: [person({name: ''})]}, {people: [person({avatar_url: 'https://evil.example/a.png'})]},
+      {people: [person({allowance: {}})]}, {people: Array(21).fill(person())}, {}])
+      assert.throws(() => a.parseRequesters(bad));
+    assert.equal(a.requestersPath('movie', false, ' sam smith '), '/api/requests/requesters?media_type=movie&is_4k=0&search=sam+smith');
+    assert.equal(a.requestersPath('tv', true, ''), '/api/requests/requesters?media_type=tv&is_4k=1&search=');
   });
 
   await t.test('requests for someone else', () => {
     const details = {seasons: [{season_number: 1, name: 'Season 1', episode_count: 10, available: true, available_4k: false}, {season_number: 2, name: 'Season 2', episode_count: 8, available: false, available_4k: false}],
       request: {status: 'pending', mine: false, seasons: [2]}, request_4k: null};
     assert.deepEqual(a.behalfSeasons(details), [2], 'requested seasons can be joined; available ones cannot');
+    assert.deepEqual(a.behalfSeasons(details, true), [1, 2], 'in 4K only 4K copies count');
+    // Joining an open request costs nothing against the person's limit.
+    assert.equal(a.behalfCost({media_type: 'tv', ...details}, [1, 2]), 1);
+    assert.equal(a.behalfCost({media_type: 'tv', ...details}, [2]), 0);
+    assert.equal(a.behalfCost({media_type: 'movie', request: null, request_4k: null}, []), 1);
+    assert.equal(a.behalfCost({media_type: 'movie', request: {status: 'pending', mine: false, seasons: []}, request_4k: null}, []), 0);
+    assert.equal(a.behalfCost({media_type: 'movie', request: {status: 'pending', mine: false, seasons: []}, request_4k: null}, [], true), 1);
+    assert.deepEqual(a.behalfInput({media_type: 'movie', tmdb_id: 603, tvdb_id: null}, [], 'u', {fourK: true, ignoreLimit: true}),
+      {media_type: 'movie', tmdb_id: 603, on_behalf_of: 'u', is_4k: true, ignore_limit: true});
     assert.deepEqual(a.behalfInput({media_type: 'movie', tmdb_id: 603, tvdb_id: null}, [], 'u'), {media_type: 'movie', tmdb_id: 603, on_behalf_of: 'u'});
     assert.deepEqual(a.behalfInput({media_type: 'tv', tmdb_id: 1399, tvdb_id: 121361}, [2, 3], 'u'), {media_type: 'tv', tmdb_id: 1399, tvdb_id: 121361, seasons: [2, 3], on_behalf_of: 'u'});
     assert.equal(a.behalfInput({media_type: 'tv', tmdb_id: 1399, tvdb_id: null}, [], 'u'), null);

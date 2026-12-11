@@ -13,8 +13,8 @@ import (
 // number of days. Settings → Discover holds the default; a person's own
 // limits replace it. Administrators have no limit. Requests that were
 // declined don't count, and following someone else's request costs nothing.
-// A request an administrator makes for someone isn't refused, but counts
-// toward that person's allowance.
+// A request made for someone counts against that person's limit; only an
+// administrator can let it past.
 
 type requestLimits struct {
 	MovieLimit  *int `json:"movie_limit"`
@@ -146,31 +146,10 @@ func (a *App) requestAllowance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	exempt, err := staffAccount(r.Context(), tx, actor.UUID)
+	out, err := readAllowance(r.Context(), tx, actor.UUID)
 	if err != nil {
 		domainError(w, err)
 		return
-	}
-	out := map[string]any{"exempt": exempt, "movies": nil, "seasons": nil}
-	if exempt {
-		respond(w, 200, out)
-		return
-	}
-	l, err := effectiveLimits(r.Context(), tx, actor.UUID)
-	if err != nil {
-		domainError(w, err)
-		return
-	}
-	movies, seasons, err := requestUsage(r.Context(), tx, actor.UUID, l, time.Now())
-	if err != nil {
-		domainError(w, err)
-		return
-	}
-	if l.MovieLimit != nil {
-		out["movies"] = allowanceView{*l.MovieLimit, l.MovieDays, movies}
-	}
-	if l.SeasonLimit != nil {
-		out["seasons"] = allowanceView{*l.SeasonLimit, l.SeasonDays, seasons}
 	}
 	respond(w, 200, out)
 }

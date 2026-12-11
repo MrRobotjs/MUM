@@ -1,5 +1,6 @@
 import { requestJson } from '../util/apiClient'
 import type { DiscoverDetails, DiscoverMediaType, DiscoverTitle } from './discover'
+import { parseAllowance, type RequestAllowance } from './requestLimits'
 
 export type RequestStatus = 'pending' | 'approved' | 'declined' | 'processing' | 'failed' | 'completed'
 
@@ -114,46 +115,53 @@ export async function fetchRequestPage(path: string): Promise<RequestPage> {
 /** A show's TVDB ID lets Sonarr describe it when TMDB can't; is_4k asks for the 4K server. */
 export type RequestInput = ({ media_type: 'movie'; tmdb_id: number }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; seasons: number[] }
-  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string }
+  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string; ignore_limit?: true }
 
-/** Someone an administrator can request for. */
-export type RequestUser = { uuid: string; name: string; avatar_url: string | null }
+/** Someone you can request for: they could request the title themselves. */
+export type Requester = { uuid: string; name: string; avatar_url: string | null; allowance: RequestAllowance }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const MAX_REQUESTERS = 20
 
-/** Active MUM accounts from the users list, with only what the picker shows. */
-export function parseRequestUsers(value: unknown): RequestUser[] {
-  if (!Array.isArray(value) || value.length > 100) throw Error('Invalid users')
-  return value.flatMap((raw) => {
-    const u = raw as { uuid: unknown; username: unknown; display_name: unknown; avatar_url: unknown; is_active: unknown }
-    if (!u || typeof u.uuid !== 'string' || !UUID.test(u.uuid) || !text(u.username, 300) ||
-      (u.display_name !== null && u.display_name !== undefined && !text(u.display_name, 300)) ||
-      (u.avatar_url !== null && !(text(u.avatar_url, 1024) && u.avatar_url.startsWith('/api/'))))
-      throw Error('Invalid user')
-    // Accounts made through a media service may have only a display name.
-    const name = (u.display_name as string | null | undefined) || u.username
-    if (name === '') throw Error('Invalid user')
-    if (u.is_active === false) return []
-    return [{ uuid: u.uuid, name, avatar_url: u.avatar_url as string | null }]
+export function parseRequesters(value: unknown): Requester[] {
+  const people = (value as { people: unknown } | null)?.people
+  if (!Array.isArray(people) || people.length > MAX_REQUESTERS) throw Error('Invalid people')
+  return people.map((raw) => {
+    const p = raw as Requester
+    if (!p || typeof p.uuid !== 'string' || !UUID.test(p.uuid) || !text(p.name, 300) || p.name === '' ||
+      (p.avatar_url !== null && !(text(p.avatar_url, 1024) && p.avatar_url.startsWith('/api/'))))
+      throw Error('Invalid person')
+    return { uuid: p.uuid, name: p.name, avatar_url: p.avatar_url, allowance: parseAllowance(p.allowance) }
   })
 }
 
-export const requestUsersPath = (query: string) => `/api/users?user_type=local&page=1&page_size=10&sort=username_asc&search=${encodeURIComponent(query.trim())}`
+/** People whose name matches search who could request this kind of title, in 4K or not. */
+export const requestersPath = (kind: DiscoverMediaType, fourK: boolean, search: string) =>
+  `/api/requests/requesters?${new URLSearchParams({ media_type: kind, is_4k: fourK ? '1' : '0', search: search.trim() })}`
 
-export async function findRequestUsers(query: string): Promise<RequestUser[]> {
-  const { data } = await requestJson<{ data: unknown }>(requestUsersPath(query))
-  return parseRequestUsers(data)
+export async function fetchRequesters(path: string): Promise<Requester[]> {
+  const { data } = await requestJson<{ data: unknown }>(path)
+  return parseRequesters(data)
 }
 
-/** Seasons an administrator can ask for on someone's behalf: any not on a media server yet. Requested ones are joined. */
-export const behalfSeasons = (details: Pick<DiscoverDetails, 'seasons' | 'request' | 'request_4k'>) =>
-  seasonChoices(details).filter((c) => c.state !== 'available').map((c) => c.season_number)
+/** Seasons you can ask for on someone's behalf: any not on a media server yet (in 4K, not in 4K). Requested ones are joined. */
+export const behalfSeasons = (details: Pick<DiscoverDetails, 'seasons' | 'request' | 'request_4k'>, fourK = false) =>
+  seasonChoices(details, fourK).filter((c) => c.state !== 'available').map((c) => c.season_number)
 
-/** The request an administrator sends for someone else; null until a show has seasons picked. */
-export function behalfInput(title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id' | 'tvdb_id'>, seasons: number[], user: string): RequestInput | null {
-  if (title.media_type === 'movie') return { media_type: 'movie', tmdb_id: title.tmdb_id, on_behalf_of: user }
+/** What a request for someone takes from their limit: following an open request costs nothing. */
+export function behalfCost(title: Pick<DiscoverTitle, 'media_type' | 'request' | 'request_4k'>, seasons: number[], fourK = false): number {
+  const open = fourK ? title.request_4k : title.request
+  if (title.media_type === 'movie') return open ? 0 : 1
+  return seasons.filter((n) => !open?.seasons.includes(n)).length
+}
+
+/** The request you send for someone else; null until a show has seasons picked. ignoreLimit is for administrators. */
+export function behalfInput(title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id' | 'tvdb_id'>, seasons: number[], user: string,
+  { fourK = false, ignoreLimit = false }: { fourK?: boolean; ignoreLimit?: boolean } = {}): RequestInput | null {
+  const extra = { on_behalf_of: user, ...(fourK ? { is_4k: true as const } : {}), ...(ignoreLimit ? { ignore_limit: true as const } : {}) }
+  if (title.media_type === 'movie') return { media_type: 'movie', tmdb_id: title.tmdb_id, ...extra }
   if (seasons.length === 0) return null
-  return { media_type: 'tv', tmdb_id: title.tmdb_id, ...(title.tvdb_id ? { tvdb_id: title.tvdb_id } : {}), seasons, on_behalf_of: user }
+  return { media_type: 'tv', tmdb_id: title.tmdb_id, ...(title.tvdb_id ? { tvdb_id: title.tvdb_id } : {}), seasons, ...extra }
 }
 
 /** Requests a title. Created is false when the request joined one someone else made. */

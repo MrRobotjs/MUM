@@ -65,6 +65,14 @@ test('the owner is told when someone\'s admin access starts', async () => {
   assert.match(lib, /!NOTIFICATION_TYPES\.includes\(n\.notification_type\)/);
 });
 
+test('Request for Others is a role permission @everyone never offers', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  assert.ok(p.permissionImplemented('request_for_others', 'request_for_others'));
+  assert.ok(p.REQUEST_PERMISSIONS.some((x) => x.id === 'request_for_others' && x.label === 'Request for Others'));
+  assert.deepEqual(p.ROLE_ONLY_PERMISSIONS, ['request_for_others']);
+  assert.match(source('components/roles/RolePermissionFields.tsx'), /showAdministrator \|\| !ROLE_ONLY_PERMISSIONS\.includes\(p\.id\)/);
+});
+
 test('@everyone is the last row and saves only its Request and Issues permissions', () => {
   const roles = source('pages/RolesPage.tsx');
   // Highest first, so @everyone at the bottom sits below every role.

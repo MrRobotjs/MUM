@@ -9,7 +9,7 @@ import { useRefreshRequests } from '../../hooks/useRequests'
 import { useRequestAllowance } from '../../hooks/useRequestAllowance'
 import { allowanceFor } from '../../lib/requestLimits'
 import type { DiscoverAvailability, DiscoverDetails, DiscoverTitle } from '../../lib/discover'
-import { REQUEST_STATUS_LABELS, createRequest, describeRequestedSeasons, requestPermission, seasonChoices, type RequestInput } from '../../lib/requests'
+import { REQUEST_STATUS_LABELS, behalfSeasons, createRequest, describeRequestedSeasons, requestPermission, seasonChoices, type RequestInput } from '../../lib/requests'
 import { useServerRoutes } from '../../lib/serverRoutes'
 import { serverColorStyle } from '../../lib/serverColor'
 import { appLinks } from '../../router/appLinks'
@@ -83,6 +83,53 @@ const SEASON_STATES = {
 } as const
 
 /**
+ * A show's seasons with their episodes and state. Seasons for which pickable
+ * is true have a switch; the header switch picks every pickable one. Others
+ * show on as already covered.
+ */
+export const SeasonTable = ({ choices, selected, setSelected, pickable }: {
+  choices: ReturnType<typeof seasonChoices>
+  selected: number[]
+  setSelected: (seasons: number[]) => void
+  pickable: (choice: ReturnType<typeof seasonChoices>[number]) => boolean
+}) => {
+  const open = choices.filter(pickable).map((c) => c.season_number)
+  const all = open.length > 0 && open.every((n) => selected.includes(n))
+  const toggle = (n: number, on: boolean) => setSelected(on ? [...selected, n].sort((a, b) => a - b) : selected.filter((s) => s !== n))
+  return (
+    <div className="overflow-hidden rounded-lg border">
+      <Table>
+        <TableHeader>
+          <TableRow className="bg-muted/40 hover:bg-muted/40">
+            <TableHead className="w-14">
+              <Switch checked={all} onCheckedChange={(on) => setSelected(on ? open : [])} disabled={open.length === 0} aria-label="Every season" />
+            </TableHead>
+            <TableHead className="text-xs uppercase tracking-wide">Season</TableHead>
+            <TableHead className="text-xs uppercase tracking-wide"># of episodes</TableHead>
+            <TableHead className="text-xs uppercase tracking-wide">Status</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {choices.map((c) => (
+            <TableRow key={c.season_number}>
+              <TableCell>
+                <Switch checked={pickable(c) ? selected.includes(c.season_number) : true} disabled={!pickable(c)}
+                  onCheckedChange={(on) => toggle(c.season_number, on)} aria-label={c.name} />
+              </TableCell>
+              <TableCell className="font-medium">{c.name}</TableCell>
+              <TableCell>{c.episode_count || '—'}</TableCell>
+              <TableCell>
+                <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', SEASON_STATES[c.state].className)}>{SEASON_STATES[c.state].label}</span>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+/**
  * Requesting a show: every season with its episodes and whether it's open,
  * already requested or on a media server. Open seasons are switched on to
  * request them; the switch in the header picks every open season.
@@ -93,11 +140,7 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
   open: boolean
   onOpenChange: (open: boolean) => void
 }) => {
-  const choices = seasonChoices(details, request.fourK)
-  const openSeasons = choices.filter((c) => c.state === 'open').map((c) => c.season_number)
-  const all = openSeasons.length > 0 && openSeasons.every((n) => request.selected.includes(n))
   const count = request.selected.length
-  const toggle = (n: number, on: boolean) => request.setSelected(on ? [...request.selected, n].sort((a, b) => a - b) : request.selected.filter((s) => s !== n))
   const submit = async () => { if (await request.send()) onOpenChange(false) }
   return (
     <ResponsiveDialog open={open} onOpenChange={onOpenChange} size="md" title={request.fourK ? 'Request show in 4K' : 'Request show'} description={details.title}
@@ -116,35 +159,7 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
           <AlertDescription>An administrator reviews requests before they’re sent.</AlertDescription>
         </Alert>
         {request.limit ? <p className={cn('text-sm', count > request.limit.left ? 'text-destructive' : 'text-muted-foreground')}>{request.limit.text}</p> : null}
-        <div className="overflow-hidden rounded-lg border">
-          <Table>
-            <TableHeader>
-              <TableRow className="bg-muted/40 hover:bg-muted/40">
-                <TableHead className="w-14">
-                  <Switch checked={all} onCheckedChange={(on) => request.setSelected(on ? openSeasons : [])} disabled={openSeasons.length === 0} aria-label="Every season" />
-                </TableHead>
-                <TableHead className="text-xs uppercase tracking-wide">Season</TableHead>
-                <TableHead className="text-xs uppercase tracking-wide"># of episodes</TableHead>
-                <TableHead className="text-xs uppercase tracking-wide">Status</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {choices.map((c) => (
-                <TableRow key={c.season_number}>
-                  <TableCell>
-                    <Switch checked={c.state !== 'open' || request.selected.includes(c.season_number)} disabled={c.state !== 'open'}
-                      onCheckedChange={(on) => toggle(c.season_number, on)} aria-label={c.name} />
-                  </TableCell>
-                  <TableCell className="font-medium">{c.name}</TableCell>
-                  <TableCell>{c.episode_count || '—'}</TableCell>
-                  <TableCell>
-                    <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', SEASON_STATES[c.state].className)}>{SEASON_STATES[c.state].label}</span>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+        <SeasonTable choices={seasonChoices(details, request.fourK)} selected={request.selected} setSelected={request.setSelected} pickable={(c) => c.state === 'open'} />
       </div>
     </ResponsiveDialog>
   )
@@ -154,7 +169,9 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
  * What this account can request for a title, and sending it. A movie on a
  * media server, or one already requested, has nothing left to ask for; a show
  * can still miss seasons. With fourK the request is for the 4K server: only a
- * 4K copy or an open 4K request leaves nothing to ask for.
+ * 4K copy or an open 4K request leaves nothing to ask for. forOthers is true
+ * for people who may request for someone else; offered says whether Request
+ * opens anything, for them or for you.
  */
 export function useTitleRequest(title: DiscoverTitle | undefined, details: DiscoverDetails | undefined, fourK = false) {
   const { hasPermission } = useAuth()
@@ -170,6 +187,11 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
   const movieOpen = fourK ? !title?.available_4k && !title?.request_4k : title?.availability.length === 0 && !title?.request
   // Nobody can request a blocked title.
   const canRequest = Boolean(title) && allowed && !title!.blocked && (title!.media_type === 'movie' ? Boolean(movieOpen) : openSeasons.length > 0)
+  // Someone else can still ask for what's missing, or follow an open request.
+  const forOthers = Boolean(title) && !title!.blocked && allows(title!.media_type, fourK) && hasPermission('request_for_others')
+  const missing = title?.media_type === 'movie' ? (fourK ? !title.available_4k : title.availability.length === 0)
+    : details?.media_type === 'tv' && behalfSeasons(details, fourK).length > 0
+  const offered = canRequest || (forOthers && Boolean(missing))
   // Request limits: what's left of this type, null when no limit applies.
   const limit = allowanceFor(useRequestAllowance(canRequest), title?.media_type === 'movie' ? 'movie' : 'season')
   const overLimit = limit !== null && (title?.media_type === 'movie' ? limit.left === 0 : selected.length > limit.left)
@@ -198,5 +220,5 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
     }
   }
 
-  return { allowed, canRequest, input, send, sending, selected, setSelected, fourK, limit }
+  return { allowed, canRequest, forOthers, offered, input, send, sending, selected, setSelected, fourK, limit }
 }

@@ -37,7 +37,7 @@ var (
 func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]string, error) {
 	var names string
 	err := db.QueryRowContext(ctx, `SELECT coalesce(group_concat(name),'') FROM (SELECT DISTINCT p.name FROM admin_permissions p
-	 WHERE p.name IN ('request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
+	 WHERE p.name IN ('request_for_others','request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
 	  OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=? AND rp.permission_id=p.id))
 	 ORDER BY p.name)`, uuid).Scan(&names)
 	if err != nil || names == "" {
@@ -51,7 +51,8 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 	for name := range strings.SplitSeq(names, ",") {
 		switch {
 		case name == "request_movies" && feature.allows("movie"), name == "request_series" && feature.allows("tv"),
-			name == "request_4k_movies" && feature.allows4K("movie"), name == "request_4k_series" && feature.allows4K("tv"):
+			name == "request_4k_movies" && feature.allows4K("movie"), name == "request_4k_series" && feature.allows4K("tv"),
+			name == "request_for_others" && (feature.allows("movie") || feature.allows("tv")):
 			held = append(held, name)
 		}
 	}
@@ -215,9 +216,12 @@ type requestInput struct {
 	TVDBID *int64 `json:"tvdb_id"`
 	// Is4K asks for the title in 4K, from the default 4K server.
 	Is4K bool `json:"is_4k"`
-	// OnBehalfOf lets an administrator request for someone else: the request
-	// is that person's, and the audit says who made it.
+	// OnBehalfOf requests for someone else, with the request_for_others
+	// permission, for a person who could request the title themselves: the
+	// request is that person's, and the audit says who made it.
 	OnBehalfOf *string `json:"on_behalf_of"`
+	// IgnoreLimit lets an administrator go past the person's request limit.
+	IgnoreLimit bool `json:"ignore_limit"`
 }
 
 func (in requestInput) valid() bool {
@@ -296,9 +300,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	// Refuse early, before TMDB or Radarr/Sonarr is asked; the write checks again.
 	requester := actor.UUID
-	if in.OnBehalfOf != nil {
-		if !actor.Admin {
-			fail(w, 403, "REQUEST_NOT_ALLOWED", "Only administrators can request for someone else")
+	if in.OnBehalfOf != nil && *in.OnBehalfOf != actor.UUID {
+		if err := requirePermissionName(r.Context(), a.store.reader, actor.UUID, "request_for_others"); err != nil {
+			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request for someone else")
 			return
 		}
 		if err := requireActiveAccount(r.Context(), a.store.reader, *in.OnBehalfOf); err != nil {
@@ -307,14 +311,23 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		requester = *in.OnBehalfOf
 	}
-	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, in.MediaType, in.Is4K); err != nil {
+	if in.IgnoreLimit && !actor.Admin {
+		fail(w, 403, "REQUEST_NOT_ALLOWED", "Only administrators can go past a request limit")
+		return
+	}
+	// The person the request is for must be able to ask for it themselves.
+	if err := requireRequestPermission(r.Context(), a.store.reader, requester, in.MediaType, in.Is4K); err != nil {
+		who := "You"
+		if requester != actor.UUID {
+			who = "They"
+		}
 		switch {
 		case errors.Is(err, errNo4KServer):
 			fail(w, 409, "NO_4K_SERVER", map[string]string{"movie": "4K movies can't be requested; there's no default 4K Radarr server", "tv": "4K shows can't be requested; there's no default 4K Sonarr server"}[in.MediaType])
 		case in.Is4K:
-			fail(w, 403, "REQUEST_NOT_ALLOWED", map[string]string{"movie": "You can't request movies in 4K", "tv": "You can't request shows in 4K"}[in.MediaType])
+			fail(w, 403, "REQUEST_NOT_ALLOWED", who+map[string]string{"movie": " can't request movies in 4K", "tv": " can't request shows in 4K"}[in.MediaType])
 		default:
-			fail(w, 403, "REQUEST_NOT_ALLOWED", map[string]string{"movie": "You can't request movies", "tv": "You can't request shows"}[in.MediaType])
+			fail(w, 403, "REQUEST_NOT_ALLOWED", who+map[string]string{"movie": " can't request movies", "tv": " can't request shows"}[in.MediaType])
 		}
 		return
 	}
@@ -373,14 +386,19 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
-		if err := requireRequestPermission(r.Context(), tx, actor.UUID, in.MediaType, in.Is4K); err != nil {
+		if err := requireRequestPermission(r.Context(), tx, requester, in.MediaType, in.Is4K); err != nil {
 			return err
 		}
 		if requester != actor.UUID {
-			if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+			if err := requirePermissionName(r.Context(), tx, actor.UUID, "request_for_others"); err != nil {
 				return err
 			}
 			if err := requireActiveAccount(r.Context(), tx, requester); err != nil {
+				return err
+			}
+		}
+		if in.IgnoreLimit {
+			if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 				return err
 			}
 		}
@@ -442,8 +460,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			joined = append(joined, id)
 		}
 		slices.Sort(joined)
-		// Limits apply to people asking for themselves; administrators have none.
-		if len(fresh) > 0 && requester == actor.UUID {
+		// The limit is the person's the request is for, whoever makes it;
+		// administrators have none and may let a request past someone's.
+		if len(fresh) > 0 && !in.IgnoreLimit {
 			exempt, err := staffAccount(r.Context(), tx, requester)
 			if err != nil {
 				return err

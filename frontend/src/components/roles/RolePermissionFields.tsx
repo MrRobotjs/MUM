@@ -18,7 +18,7 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, ROLE_ONLY_PERMISSIONS } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -137,7 +137,7 @@ interface RolePermissionFieldsProps {
   available: boolean
   /** Only the owner gives Administrator; others may only turn it off. */
   canGrant: boolean
-  /** @everyone never holds Administrator, so it leaves that card out. */
+  /** @everyone never holds Administrator, so it leaves that card out, and the role-only permissions too. */
   showAdministrator?: boolean
   /** The Request and Issues permission IDs this role holds in the form. */
   memberPermissions: readonly string[]
@@ -209,7 +209,8 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
 
       {/* Request and Issues: what members can do */}
       {MEMBER_PERMISSION_GROUPS.map((group) => {
-        const ids = group.permissions.map((p) => p.id as string)
+        const permissions = group.permissions.filter((p) => showAdministrator || !ROLE_ONLY_PERMISSIONS.includes(p.id))
+        const ids = permissions.map((p) => p.id as string)
         const all = ids.every((id) => memberPermissions.includes(id))
         return (
           <div key={group.key} className="rounded-lg border border-border bg-surface p-6">
@@ -233,7 +234,7 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
               </Label>
             </div>
             <div className="ml-11 space-y-3">
-              {group.permissions.map((permission) => (
+              {permissions.map((permission) => (
                 <Label
                   key={permission.id}
                   className={memberEditable ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}

@@ -16,9 +16,7 @@ func TestAdministratorsRequestOnBehalfOfSomeone(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	newTMDBFixture(t, a)
-	// The person has no request permission of their own; the administrator's
-	// authority is what counts.
-	member, memberID := requestMember(t, a, s, owner, "member")
+	member, memberID := requestMember(t, a, s, owner, "member", "request_movies")
 	w := request(a, owner, onBehalf(movieRequest, memberID))
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
@@ -45,7 +43,7 @@ func TestAdministratorsRequestOnBehalfOfSomeone(t *testing.T) {
 	if w := request(a, owner, onBehalf(movieRequest, memberID)); w.Code != 409 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	other, otherID := requestMember(t, a, s, owner, "other")
+	other, otherID := requestMember(t, a, s, owner, "other", "request_movies")
 	if w := request(a, owner, onBehalf(movieRequest, otherID)); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -54,25 +52,11 @@ func TestAdministratorsRequestOnBehalfOfSomeone(t *testing.T) {
 	}
 }
 
-func TestOnlyAdministratorsRequestForOthers(t *testing.T) {
-	a, s := testApp(t)
-	owner, _ := bootstrapOwner(t, a)
-	tmdb := newTMDBFixture(t, a)
-	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
-	_, otherID := requestMember(t, a, s, owner, "other")
-	if w := request(a, member, onBehalf(movieRequest, otherID)); w.Code != 403 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	if tmdb.hits("/movie/603") != 0 || countRows(t, s, "SELECT count(*) FROM media_requests") != 0 {
-		t.Fatal("a refused request for someone else went ahead")
-	}
-}
-
 func TestOnBehalfNeedsACurrentAccount(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	newTMDBFixture(t, a)
-	_, memberID := requestMember(t, a, s, owner, "member")
+	_, memberID := requestMember(t, a, s, owner, "member", "request_movies")
 	for bad, code := range map[any]int{"not-a-uuid": 400, "": 400, 7: 400, "0123abcd-0123-4abc-8abc-0123456789ab": 404} {
 		body := maps.Clone(movieRequest)
 		body["on_behalf_of"] = bad

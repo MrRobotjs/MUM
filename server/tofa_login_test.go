@@ -51,7 +51,7 @@ func TestTofaLinkWithoutSignIn(t *testing.T) {
 	token, member := passwordMember(t, f, "tofa-link-member")
 	setSignInSwitches(t, f.s, false, false)
 	listing := apiRequest(f.a, "GET", "/api/account/service-links", token, nil, nil)
-	if listing.Code != 200 || responseData(t, listing)["tofa_available"] != true {
+	if listing.Code != 200 || !strings.Contains(listing.Body.String(), `"type":"tofa"`) {
 		t.Fatal("Tofa linking was not offered", listing.Code, listing.Body.String())
 	}
 	if w := apiRequest(f.a, "POST", "/api/auth/tofa", "", map[string]any{"link": true}, nil); w.Code != 401 {

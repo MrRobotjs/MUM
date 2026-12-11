@@ -17,6 +17,7 @@ import { AvatarName } from './AccountAvatar';
 import { serverColorStyle } from '@/lib/serverColor';
 import { startPlexAccountLink, pollPlexAccountLink, confirmPlexAccountLink } from '../../lib/plexConnection';
 import { startTofaSignIn, checkTofaLink, cancelTofaSignIn } from '../../lib/tofaSignIn';
+import { getServiceIcon } from '../../config/mediaServiceMetadata';
 
 const message = (err: unknown) => {
   if (err instanceof ApiError) {
@@ -87,12 +88,12 @@ export const ServiceLinksCard = () => {
 
   const link = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!server) return;
+    if (!server || server.type === 'plex' || server.type === 'tofa') return;
     setBusy(true);
     setError(null);
     try {
       await linkServiceAccount(server.id, form.username, form.password);
-      setForm({ server: form.server, username: '', password: '' });
+      setForm({ server: '', username: '', password: '' });
       setOpen(false);
       success(`${server.name} account linked`);
       await refresh();
@@ -139,7 +140,7 @@ export const ServiceLinksCard = () => {
       confirming = true;
       await confirmPlexAccountLink(attempt);
       if (run !== plexRun.current) return;
-      success('Plex account linked'); setOpen(false); await refresh();
+      success('Plex account linked'); setForm({ server: '', username: '', password: '' }); setOpen(false); await refresh();
     } catch (err) {
       if (run === plexRun.current) {
         if (confirming && !(err instanceof ApiError && err.status >= 400 && err.status < 500)) {
@@ -177,7 +178,7 @@ export const ServiceLinksCard = () => {
         catch (err) { if (err instanceof ApiError && err.status === 429) { interval = Math.min(interval + 5000, 300000); continue; } throw err; }
         if (result === 'linked') {
           if (run !== tofaRun.current) return;
-          tofaAttempt.current = null; setTofaCode(null); setOpen(false); success('Tofa account linked'); await refresh(); return;
+          tofaAttempt.current = null; setTofaCode(null); setForm({ server: '', username: '', password: '' }); setOpen(false); success('Tofa account linked'); await refresh(); return;
         }
       }
       throw new Error('Tofa authorization expired. Try again.');
@@ -188,7 +189,7 @@ export const ServiceLinksCard = () => {
     }
   };
 
-  const canLink = Boolean(state && (state.servers.length > 0 || state.plexAvailable || state.tofaAvailable));
+  const canLink = Boolean(state && state.servers.length > 0);
   return (
     <Card>
       <SettingHeader title="Media servers" icon={<SettingIcon className="bg-muted text-muted-foreground"><FontAwesomeIcon icon={faServer} /></SettingIcon>}
@@ -196,7 +197,7 @@ export const ServiceLinksCard = () => {
           <p>Linked accounts can sign you in when media server sign-in is enabled. Linking or unlinking does not change your access on the media server.</p>
           <p>Your server's admins manage these links. You can link more of your own accounts here; ask an admin to unlink one.</p>
         </>}
-        action={canLink && <Button type="button" variant="outline" size="sm" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>{open ? 'Cancel' : 'Link account'}</Button>} />
+        action={canLink && <Button type="button" variant="outline" size="sm" aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open); setForm({ server: '', username: '', password: '' }); }}>{open ? 'Cancel' : 'Link account'}</Button>} />
       <CardContent className="space-y-4">
         {state && !state.serviceSignIn && <p className="text-sm text-muted-foreground">Media server sign-in is disabled for your MUM account. You can still link accounts.</p>}
         {error && (
@@ -211,24 +212,21 @@ export const ServiceLinksCard = () => {
             <ServiceLinksList links={state.links} busy={busy} onUnlink={setUnlinking} />
             {canLink && open && (
               <div className="space-y-4">
-              {state.plexAvailable && <Button type="button" variant="outline" disabled={busy} onClick={() => void linkPlex()}>Link Plex account</Button>}
-              {state.tofaAvailable && !tofaCode && <Button type="button" variant="outline" disabled={busy} onClick={() => void linkTofa()}>Link Tofa account</Button>}
-              {tofaCode && <div className="space-y-2 text-sm"><p>Enter this code on the Tofa approval page:</p><p className="font-mono text-xl">{tofaCode.code}</p><a href={tofaCode.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-primary hover:underline">Open Tofa approval page</a><div><Button type="button" variant="outline" size="sm" onClick={() => void cancelTofa()}>Cancel</Button></div></div>}
-              {state.servers.length > 0 && (
               <form className="space-y-4" onSubmit={link}>
                 <div className="space-y-2">
                   <Label htmlFor="link-server">Server</Label>
-                  <Select value={form.server} onValueChange={(value) => setForm((prev) => ({ ...prev, server: value }))}>
+                  <Select value={form.server} disabled={busy} onValueChange={(value) => setForm({ server: value, username: '', password: '' })}>
                     <SelectTrigger id="link-server" className="w-full">
                       <SelectValue placeholder="Choose a server" />
                     </SelectTrigger>
                     <SelectContent>
                       {state.servers.map((s) => (
-                        <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
+                        <SelectItem key={s.id} value={String(s.id)}><span className="inline-flex items-center gap-2"><span style={serverColorStyle(s.type, s.color)}>{getServiceIcon(s.type, 'size-4')}</span><span>{s.name}</span></span></SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
+                {server && server.type !== 'plex' && server.type !== 'tofa' && <>
                 <div className="space-y-2">
                   <Label htmlFor="link-username">{server?.type === 'komga' ? 'Email' : 'Username'}</Label>
                   <Input id="link-username" autoComplete="off" value={form.username} required maxLength={255} onChange={(event) => setForm((prev) => ({ ...prev, username: event.target.value }))} />
@@ -238,8 +236,12 @@ export const ServiceLinksCard = () => {
                   <Input id="link-password" type="password" autoComplete="off" value={form.password} required maxLength={1024} onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))} />
                 </div>
                 <Button type="submit" disabled={busy || !server}>{busy ? 'Checking…' : 'Link account'}</Button>
+                </>}
+                {server && (server.type === 'plex' || server.type === 'tofa') && <p className="text-sm text-muted-foreground">This may link your account on other configured {server.type === 'plex' ? 'Plex' : 'Tofa'} servers too.</p>}
+                {server?.type === 'plex' && <Button type="button" variant="outline" disabled={busy} onClick={() => void linkPlex()}>Link Plex account</Button>}
+                {server?.type === 'tofa' && !tofaCode && <Button type="button" variant="outline" disabled={busy} onClick={() => void linkTofa()}>Link Tofa account</Button>}
+                {server?.type === 'tofa' && tofaCode && <div className="space-y-2 text-sm"><p>Enter this code on the Tofa approval page:</p><p className="font-mono text-xl">{tofaCode.code}</p><a href={tofaCode.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-primary hover:underline">Open Tofa approval page</a><div><Button type="button" variant="outline" size="sm" onClick={() => void cancelTofa()}>Cancel</Button></div></div>}
               </form>
-              )}
               </div>
             )}
           </>

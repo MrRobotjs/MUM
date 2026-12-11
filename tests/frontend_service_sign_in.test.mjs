@@ -26,8 +26,8 @@ test('sign-in answers are checked before use', async () => {
   for (const type of ['komga', 'romm']) assert.equal(parseSignInMethods({ service_sign_in: true, plex: false, tofa: false, servers: [server({ type })] }).servers[0].type, type);
   const link = { service_uuid: '0b0b0b0b-0000-4000-8000-000000000001', server_id: 7, server_name: 'Living Room', server_type: 'jellyfin', username: 'alice', can_unlink: false };
   assert.equal(parseServiceLinks({ links: [link], servers: [], service_sign_in: true }).links[0].canUnlink, false);
-  assert.equal(parseServiceLinks({ links: [], servers: [], service_sign_in: true, plex_available: true }).plexAvailable, true);
-  assert.equal(parseServiceLinks({ links: [], servers: [], service_sign_in: false, tofa_available: true }).tofaAvailable, true);
+  const linkServers = [{id: 8, name:'Plex++', type:'plex', color:'#123456'}, {id:9, name:'Tofa++', type:'tofa', color:'#2dd4bf'}];
+  assert.deepEqual(parseServiceLinks({ links: [], servers: linkServers, service_sign_in: false }).servers, linkServers);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, can_unlink: 'no' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, service_uuid: '../x' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.deepEqual(parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: 3, passwordless_admins: 0 }), { serviceSignIn: true, serviceSignInAdmins: false, passwordlessAccounts: 3, passwordlessAdmins: 0 });

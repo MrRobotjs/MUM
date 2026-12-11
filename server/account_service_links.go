@@ -136,19 +136,9 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 	// Linking an account is independent of whether it may be used to sign in.
 	enabled := serviceSignInPermittedFor(ctx, a.store.reader, p.UUID) == nil
 	servers := []map[string]any{}
-	plexAvailable := false
-	tofaAvailable := false
 	{
-		if err := a.store.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='plex' AND s.is_active=1 AND p.enabled=1)`).Scan(&plexAvailable); err != nil {
-			domainError(w, err)
-			return
-		}
-		if err := a.store.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1)`).Scan(&tofaAvailable); err != nil {
-			domainError(w, err)
-			return
-		}
 		list, err := a.store.reader.QueryContext(ctx, `SELECT s.id,s.server_nickname,s.service_type,s.color FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
-		 WHERE s.is_active=1 AND p.enabled=1 AND s.service_type IN `+serviceCredentialTypesSQL+` ORDER BY s.server_nickname COLLATE NOCASE,s.id`)
+		 WHERE s.is_active=1 AND p.enabled=1 AND s.service_type IN `+serviceSignInTypesSQL+` ORDER BY s.server_nickname COLLATE NOCASE,s.id`)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -172,7 +162,7 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	respond(w, 200, map[string]any{"links": out, "servers": servers, "service_sign_in": enabled, "plex_available": plexAvailable, "tofa_available": tofaAvailable})
+	respond(w, 200, map[string]any{"links": out, "servers": servers, "service_sign_in": enabled})
 }
 
 // linkAccountService links the server account the caller just signed in to.

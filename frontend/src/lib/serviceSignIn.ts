@@ -10,7 +10,7 @@ export type SignInServer = { id: number; name: string; type: string; color?: str
 export type SignInMethods = { serviceSignIn: boolean; plex: boolean; servers: SignInServer[]; discord?: boolean; tofa?: boolean };
 // avatarUrl: a signed link to the account's picture, or null (accountAvatar.ts).
 export type ServiceLink = { serviceUuid: string; serverId: number; serverName: string; serverType: string; serverColor?: string; username: string; canUnlink: boolean; avatarUrl: string | null };
-export type ServiceLinks = { links: ServiceLink[]; servers: SignInServer[]; serviceSignIn: boolean; plexAvailable: boolean; tofaAvailable: boolean };
+export type ServiceLinks = { links: ServiceLink[]; servers: SignInServer[]; serviceSignIn: boolean };
 export type SignInSettings = { serviceSignIn: boolean; serviceSignInAdmins: boolean; passwordlessAccounts: number; passwordlessAdmins: number };
 
 const credentialTypes = ['jellyfin', 'emby', 'audiobookshelf', 'kavita', 'komga', 'romm'];
@@ -18,12 +18,12 @@ const credentialTypes = ['jellyfin', 'emby', 'audiobookshelf', 'kavita', 'komga'
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
 const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-function servers(value: unknown): SignInServer[] {
+function servers(value: unknown, allowCloud = false): SignInServer[] {
   if (!Array.isArray(value)) throw new Error('Unexpected sign-in server list');
   const seen = new Set<number>();
   return value.map((raw) => {
     const s = record(raw);
-    if (!s || !Number.isSafeInteger(s.id) || (s.id as number) < 1 || seen.has(s.id as number) || typeof s.name !== 'string' || !credentialTypes.includes(s.type as string) || (s.color !== undefined && (typeof s.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.color)))) {
+    if (!s || !Number.isSafeInteger(s.id) || (s.id as number) < 1 || seen.has(s.id as number) || typeof s.name !== 'string' || !(credentialTypes.includes(s.type as string) || allowCloud && ['plex', 'tofa'].includes(s.type as string)) || (s.color !== undefined && (typeof s.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(s.color)))) {
       throw new Error('Unexpected sign-in server');
     }
     seen.add(s.id as number);
@@ -55,9 +55,7 @@ export function parseServiceLinks(value: unknown): ServiceLinks {
       typeof l.server_type !== 'string' || typeof l.username !== 'string' || typeof l.can_unlink !== 'boolean' || (l.server_color !== undefined && (typeof l.server_color !== 'string' || !/^#[0-9a-f]{6}$/i.test(l.server_color)))) throw new Error('Unexpected linked account');
     return { serviceUuid: l.service_uuid, serverId: l.server_id as number, serverName: l.server_name, serverType: l.server_type, ...(typeof l.server_color === 'string' ? {serverColor:l.server_color} : {}), username: l.username, canUnlink: l.can_unlink, avatarUrl: avatarLink(l.avatar_url, 'service') };
   });
-  if (v.plex_available !== undefined && typeof v.plex_available !== 'boolean') throw new Error('Unexpected linked accounts');
-  if (v.tofa_available !== undefined && typeof v.tofa_available !== 'boolean') throw new Error('Unexpected linked accounts');
-  return { links, servers: servers(v.servers), serviceSignIn: v.service_sign_in, plexAvailable: v.plex_available === true, tofaAvailable: v.tofa_available === true };
+  return { links, servers: servers(v.servers, true), serviceSignIn: v.service_sign_in };
 }
 
 export function parseSignInSettings(value: unknown): SignInSettings {

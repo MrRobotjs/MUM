@@ -111,6 +111,30 @@ func TestSelfLinkDoesNotRequireSignInSwitch(t *testing.T) {
 	}
 }
 
+func TestAccountLinkServerChoicesIncludeCloudServers(t *testing.T) {
+	f := newServiceLoginFixture(t)
+	token, _ := passwordMember(t, f, "server-picker")
+	activityExec(t, f.s, "UPDATE provider_settings SET enabled=1 WHERE provider_id IN ('plex','tofa')")
+	activityExec(t, f.s, "INSERT INTO media_servers(server_nickname,service_type,url,api_key,color) VALUES('Plex One','plex','http://plex.invalid','key','#123456'),('Tofa One','tofa','http://tofa.invalid','key','#2dd4bf'),('Plex Off','plex','http://off.invalid','key','#ffffff')")
+	activityExec(t, f.s, "UPDATE media_servers SET is_active=0 WHERE server_nickname='Plex Off'")
+	setSignInSwitches(t, f.s, false, false)
+	w := apiRequest(f.a, "GET", "/api/account/service-links", token, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	choices := responseData(t, w)["servers"].([]any)
+	got := map[string]string{}
+	for _, raw := range choices {
+		item := raw.(map[string]any)
+		if color, ok := item["color"].(string); ok {
+			got[item["name"].(string)] = color
+		}
+	}
+	if got["Plex One"] != "#123456" || got["Tofa One"] != "#2dd4bf" || len(choices) != 3 {
+		t.Fatalf("unexpected choices: %v", choices)
+	}
+}
+
 func TestSelfLinkFindsUnsyncedServerAccount(t *testing.T) {
 	f := newServiceLoginFixture(t)
 	token, member := passwordMember(t, f, "discovery-member")

@@ -15,7 +15,7 @@ import { refreshRoleViews } from '@/lib/adminRoleChanges'
 import { EVERYONE_PERMISSIONS_PATH, everyoneChanged, fetchEveryonePermissions, saveEveryonePermissions } from '@/lib/everyonePermissions'
 
 // @everyone has no look and no member list; only what everyone can do. The
-// Request permissions are saved; the other permissions can't be given yet.
+// Request and Issues permissions are saved; the other permissions can't be given yet.
 export const RoleEveryonePage = () => {
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -80,7 +80,7 @@ export const RoleEveryonePage = () => {
         <div className="mt-6 min-h-100">
           <TabsContent value="permissions" className="mt-0">
             <RolePermissionFields administrator={false} onAdministratorChange={() => {}} available={false} canGrant={false} showAdministrator={false}
-              requestPermissions={current} onRequestPermissionsChange={saved ? setForm : undefined} requestAvailable />
+              memberPermissions={current} onMemberPermissionsChange={saved ? setForm : undefined} memberAvailable />
           </TabsContent>
         </div>
       </Tabs>

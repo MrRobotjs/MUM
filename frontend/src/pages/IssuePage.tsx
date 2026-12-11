@@ -6,20 +6,26 @@ import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
-import { ISSUE_MESSAGE_MAX, postLine, replyToIssue, setIssueStatus, statusActions, type Issue, type IssuePost, type IssueStatus } from '../lib/issues'
-import { IssueStatusPill, IssueSubject } from '../components/discover/IssueCard'
+import {
+  ISSUE_MESSAGE_MAX, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
+  statusActions, type Issue, type IssuePost, type IssueStatus,
+} from '../lib/issues'
+import { IssueAbout, IssuePicture, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
 import { CardActions } from '../components/common/CardActions'
-import { Poster } from '../components/library/LibraryOverview'
 import { appLinks } from '../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 
-const ACTION_LABELS: Record<IssueStatus, string> = { open: 'Reopen', fixed: 'Mark fixed', wont_fix: 'Won’t fix' }
+const ACTION_LABELS: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Reopen', fixed: 'Mark fixed', wont_fix: 'Won’t fix' }
+const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Marked fixed.', wont_fix: 'Marked won’t fix.' }
 
 const Back = () => {
   const router = useRouter()
@@ -46,23 +52,77 @@ const Post = ({ post }: { post: IssuePost }) => {
 
 const IssueHeader = ({ issue }: { issue: Issue }) => {
   const { formatRelative } = useAccountDisplay()
-  const link = appLinks.discoverTitle(issue)
+  const { isAdministrator } = useAuth()
+  const picture = <IssuePicture issue={issue} className="aspect-2/3 w-16 shadow-sm sm:w-20" />
+  const link = issue.media_type && issue.tmdb_id ? appLinks.discoverTitle({ media_type: issue.media_type, tmdb_id: issue.tmdb_id }) : null
   return (
     <div className="flex items-center gap-4 rounded-xl border bg-surface p-4 shadow-sm">
-      <Link {...link} className="shrink-0"><Poster url={issue.poster_url} title={issue.title} className="aspect-2/3 w-16 shadow-sm sm:w-20" /></Link>
+      {link ? <Link {...link} className="shrink-0">{picture}</Link> : <div className="shrink-0">{picture}</div>}
       <div className="min-w-0 space-y-1.5">
-        <Link {...link} className="block truncate text-xl font-bold underline-offset-4 hover:underline" title={issue.title}>{issue.title}{issue.year ? <span className="ml-2 font-normal text-muted-foreground">({issue.year})</span> : null}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></Link>
-        <div className="text-sm text-muted-foreground"><IssueSubject issue={issue} /></div>
+        <h1 className="truncate text-xl font-bold" title={issue.subject}>{issue.subject}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></h1>
+        {link && issue.title ? <Link {...link} className="block truncate text-sm font-medium underline-offset-4 hover:underline">{issue.title}{issue.year ? ` (${issue.year})` : ''}</Link> : null}
+        <div className="text-sm text-muted-foreground"><IssueAbout issue={issue} /></div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <IssueStatusPill status={issue.status} />
-          <span className="text-muted-foreground">Reported {formatRelative(issue.created_at)}{issue.mine ? '' : ` by ${issue.reporter}`}</span>
+          {issue.visibility === 'private' ? <PrivateMark /> : null}
+          <span className="text-muted-foreground">Reported {formatRelative(issue.created_at)}{issue.mine ? '' : ` by ${issue.reporter}`}{issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
         </div>
+        {issue.status === 'duplicate' && issue.duplicate_of ? (
+          <Link {...appLinks.issue(issue.duplicate_of)} className="block text-sm font-medium underline-offset-4 hover:underline">Duplicate of #{issue.duplicate_of}</Link>
+        ) : null}
+        {meTooLine(issue.followers) || issue.can_follow || issue.following ? (
+          <div className="flex flex-wrap items-center gap-3 pt-1 text-sm text-muted-foreground">
+            {meTooLine(issue.followers) ? <span>{meTooLine(issue.followers)}</span> : null}
+            <MeTooButton issue={issue} size="sm" />
+          </div>
+        ) : null}
       </div>
     </div>
   )
 }
 
-/** One issue report and its thread: replies from the reporter and administrators, and status changes. */
+/** Closes an issue as a duplicate of another; its reporter and followers then follow that one. */
+const DuplicateDialog = ({ issue, open, onOpenChange, onDone }: { issue: Issue; open: boolean; onOpenChange: (open: boolean) => void; onDone: () => Promise<unknown> }) => {
+  const { success, error: showError } = useAlerts()
+  const [value, setValue] = useState('')
+  const [busy, setBusy] = useState(false)
+  const original = issueNumber(value)
+  const problem = value.trim() === '' ? null : original === null ? 'Enter an issue number, like #12.' : original === issue.id ? 'Choose another issue.' : null
+  const close = async () => {
+    if (original === null || problem) return
+    setBusy(true)
+    try {
+      await closeAsDuplicate(issue, original)
+      success(`Closed as a duplicate of #${original}. Its reporter and followers now follow that issue.`)
+      setValue('')
+      onOpenChange(false)
+    } catch (e) {
+      showError((e as Error).message)
+    } finally {
+      await onDone()
+      setBusy(false)
+    }
+  }
+  return (
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={`Close #${issue.id} as a duplicate`} bodyClassName="-m-1 p-1"
+      description="The reporter and everyone who has this too will follow the other issue instead."
+      footer={
+        <>
+          <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button disabled={busy || original === null || problem !== null} onClick={() => void close()}>{busy ? <Spinner className="size-4" /> : null}Close as duplicate</Button>
+        </>
+      }>
+      <div className="space-y-2">
+        <Label htmlFor="duplicate-of">Duplicate of issue</Label>
+        <Input id="duplicate-of" value={value} disabled={busy} inputMode="numeric" placeholder="#12" onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') void close() }} />
+        {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
+      </div>
+    </ResponsiveDialog>
+  )
+}
+
+/** One issue and its thread: replies from the reporter, followers and administrators, and status changes. */
 export const IssuePage = () => {
   const { issueId } = useParams({ strict: false }) as { issueId?: string }
   const id = Number(issueId)
@@ -73,6 +133,7 @@ export const IssuePage = () => {
   const refresh = useRefreshIssues()
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [duplicating, setDuplicating] = useState(false)
 
   if (!valid) return <div className="space-y-4"><Back /><p className="text-sm text-muted-foreground">There is no such issue.</p></div>
   if (isLoading && !data) return <div className="space-y-4"><Back /><Skeleton className="h-28 w-full rounded-xl" /><Skeleton className="h-40 w-full rounded-xl" /></div>
@@ -91,7 +152,7 @@ export const IssuePage = () => {
 
   const { issue, posts } = data
   const actions = statusActions(issue, isAdministrator)
-  const reopens = !isAdministrator && issue.status !== 'open'
+  const reopens = !isAdministrator && issue.mine && issue.status !== 'open'
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true)
@@ -107,26 +168,33 @@ export const IssuePage = () => {
     }
   }
   const send = () => run(async () => { await replyToIssue(issue.id, message); setMessage('') }, 'Reply sent.')
-  const change = (status: IssueStatus) => run(() => setIssueStatus(issue, status), status === 'open' ? 'Issue reopened.' : status === 'fixed' ? 'Marked fixed.' : 'Marked won’t fix.')
+  const change = (status: Exclude<IssueStatus, 'duplicate'>) => run(() => setIssueStatus(issue, status), ACTION_DONE[status])
+  const flip = issue.visibility === 'public' ? 'private' : 'public'
+  const changeVisibility = () => run(() => setIssueVisibility(issue, flip), flip === 'private' ? 'Only you and administrators can see it now.' : 'Anyone who can view issues can read it now.')
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Back />
       <IssueHeader issue={issue} />
       <ul className="space-y-3">{posts.map((p) => <Post key={p.id} post={p} />)}</ul>
-      <Card>
+      {issue.can_post ? <Card>
         <CardContent className="space-y-3">
           <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}
-            placeholder={isAdministrator ? 'Reply to the reporter' : 'Add more detail or reply to an administrator'} />
+            placeholder={isAdministrator ? 'Reply to the reporter' : issue.mine ? 'Add more detail or reply to an administrator' : 'Say what you see, or reply to an administrator'} />
           {reopens ? <p className="text-xs text-muted-foreground">Replying reopens this issue.</p> : null}
           <CardActions>
+            {canChangeVisibility(issue) ? <Button variant="outline" disabled={busy} onClick={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</Button> : null}
             {actions.map((status) => (
               <Button key={status} variant="outline" disabled={busy} onClick={() => void change(status)}>{ACTION_LABELS[status]}</Button>
             ))}
+            {canCloseAsDuplicate(issue, isAdministrator) ? <Button variant="outline" disabled={busy} onClick={() => setDuplicating(true)}>Duplicate…</Button> : null}
             <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button>
           </CardActions>
         </CardContent>
-      </Card>
+      </Card> : <p className="text-center text-sm text-muted-foreground">
+        Only the reporter, people who have this too and administrators can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
+      </p>}
+      <DuplicateDialog issue={issue} open={duplicating} onOpenChange={setDuplicating} onDone={refresh} />
     </div>
   )
 }

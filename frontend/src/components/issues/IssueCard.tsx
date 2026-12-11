@@ -1,0 +1,116 @@
+import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCheck, faCircleExclamation, faHand, faLock, faServer } from '@fortawesome/free-solid-svg-icons'
+import { Poster } from '../library/LibraryOverview'
+import { useAlerts } from '../../contexts/AlertContext'
+import { useAccountDisplay } from '../../hooks/useAccountDisplay'
+import { useRefreshIssues } from '../../hooks/useIssues'
+import { ISSUE_KINDS, ISSUE_STATUS, followIssue, issueWhere, meTooLine, unfollowIssue, type Issue, type IssueStatus } from '../../lib/issues'
+import { appLinks } from '../../router/appLinks'
+import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
+
+/** An issue's status, coloured like the request status marks. */
+const STATUS_PILLS: Record<IssueStatus, string> = {
+  open: 'bg-yellow-500 ring-yellow-300',
+  fixed: 'bg-green-500 ring-green-300',
+  wont_fix: 'bg-red-500 ring-red-300',
+  duplicate: 'bg-slate-500 ring-slate-300',
+}
+
+export const IssueStatusPill = ({ status }: { status: IssueStatus }) => (
+  <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm ring-1', STATUS_PILLS[status])}>
+    {ISSUE_STATUS[status]}
+  </span>
+)
+
+/** Marks a private issue: only its reporter and administrators see it. */
+export const PrivateMark = () => (
+  <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Only the reporter and administrators can see this issue">
+    <FontAwesomeIcon icon={faLock} className="size-3" />Private
+  </span>
+)
+
+/** What the issue is about: its kind, which season and episode of a show, and the server it names. */
+export const IssueAbout = ({ issue }: { issue: Issue }) => {
+  const where = issueWhere(issue)
+  return <span>{[ISSUE_KINDS[issue.kind], where, issue.server].filter(Boolean).join(' · ')}</span>
+}
+
+/**
+ * "Me too": someone with the same problem follows the issue, may reply in it
+ * and hears when an administrator replies or changes it. Pressed again, they
+ * stop following. Shows nothing to people who can't follow the issue.
+ */
+export const MeTooButton = ({ issue, size }: { issue: Issue; size?: 'sm' }) => {
+  const { success, error: showError } = useAlerts()
+  const refresh = useRefreshIssues()
+  const [busy, setBusy] = useState(false)
+  if (!issue.can_follow && !issue.following) return null
+  const toggle = async () => {
+    setBusy(true)
+    try {
+      if (issue.following) {
+        await unfollowIssue(issue.id)
+        success('You won’t hear about this issue any more.')
+      } else {
+        await followIssue(issue.id)
+        success('You’ll hear when an administrator replies or changes it, and you can reply in its thread.')
+      }
+    } catch (e) {
+      showError((e as Error).message)
+    } finally {
+      await refresh()
+      setBusy(false)
+    }
+  }
+  return (
+    <Button type="button" size={size} variant={issue.following ? 'outline' : 'default'} disabled={busy} onClick={() => void toggle()}
+      title={issue.following ? 'Stop following this issue' : 'I have this problem too'}>
+      {busy ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={issue.following ? faCheck : faHand} />}
+      {issue.following ? 'You have this too' : 'Me too'}
+    </Button>
+  )
+}
+
+/** The title's poster, or an icon for an issue without a title. */
+export const IssuePicture = ({ issue, className }: { issue: Issue; className: string }) =>
+  issue.title ? <Poster url={issue.poster_url} title={issue.title} className={className} />
+    : (
+      <div className={cn('flex items-center justify-center rounded-md bg-muted text-muted-foreground', className)} aria-hidden>
+        <FontAwesomeIcon icon={issue.server ? faServer : faCircleExclamation} className="size-5" />
+      </div>
+    )
+
+/** One issue in a list; the whole card opens its thread. */
+export const IssueCard = ({ issue }: { issue: Issue }) => {
+  const { formatRelative } = useAccountDisplay()
+  const replies = issue.posts - 1
+  return (
+    <li>
+      <Link {...appLinks.issue(issue.id)} className="flex flex-col gap-4 rounded-xl border bg-surface p-4 shadow-sm transition-colors hover:bg-muted/40 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <IssuePicture issue={issue} className="aspect-2/3 w-12 shrink-0 shadow-sm sm:w-16" />
+          <div className="min-w-0 space-y-1">
+            {issue.title ? <div className="truncate text-xs font-medium text-muted-foreground">{issue.title}{issue.year ? ` (${issue.year})` : ''}</div> : null}
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate text-lg font-bold" title={issue.subject}>{issue.subject}</span>
+              <span className="shrink-0 text-sm text-muted-foreground">#{issue.id}</span>
+            </div>
+            <div className="text-sm text-muted-foreground"><IssueAbout issue={issue} /></div>
+          </div>
+        </div>
+        <div className="min-w-0 space-y-1.5 text-sm sm:w-72">
+          <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-muted-foreground">Status</span><IssueStatusPill status={issue.status} />{issue.visibility === 'private' ? <PrivateMark /> : null}</div>
+          <div className="text-muted-foreground">
+            Reported {formatRelative(issue.created_at)}{issue.mine ? '' : ` by ${issue.reporter}`}
+          </div>
+          <div className="text-muted-foreground">{replies === 0 ? 'No replies yet' : `${replies} ${replies === 1 ? 'reply' : 'replies'} · last ${formatRelative(issue.last_post_at)}`}</div>
+          {meTooLine(issue.followers) ? <div className="text-muted-foreground">{meTooLine(issue.followers)}</div> : null}
+        </div>
+      </Link>
+    </li>
+  )
+}

@@ -26,6 +26,8 @@ import DiscoverTvShowsPage from '../pages/DiscoverTvShowsPage';
 import { browseSearch } from '../lib/discover';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import IssuePage from '../pages/IssuePage';
+import IssuesPage from '../pages/IssuesPage';
+import NewIssuePage from '../pages/NewIssuePage';
 import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
@@ -119,6 +121,21 @@ const adminDashboard = createRoute({ getParentRoute: () => adminRoute, path: 'da
 const adminGraphs = createRoute({ getParentRoute: () => adminRoute, path: 'graphs', component: GraphsPage })
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'home', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
 const homeIndex = createRoute({ getParentRoute: () => homeRoute, path: '/', component: HomePage })
+// Issues don't need Discover: they can be about a server or anything else.
+const issuesRoute = createRoute({ getParentRoute: () => rootRoute, path: 'issues', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
+const issuesIndex = createRoute({ getParentRoute: () => issuesRoute, path: '/', component: IssuesPage })
+const newIssue = createRoute({
+  getParentRoute: () => issuesRoute,
+  path: 'new',
+  component: NewIssuePage,
+  // A title's page opens the form with its title chosen.
+  validateSearch: (search: Record<string, unknown>): { media_type?: 'movie' | 'tv'; tmdb_id?: number; tvdb?: number } => {
+    const tmdb = Number(search.tmdb_id)
+    if ((search.media_type !== 'movie' && search.media_type !== 'tv') || !Number.isSafeInteger(tmdb) || tmdb < 1 || tmdb > 2147483648) return {}
+    return { media_type: search.media_type, tmdb_id: tmdb, ...(search.media_type === 'tv' ? tvdbSearch(search) : {}) }
+  },
+})
+const issueThread = createRoute({ getParentRoute: () => issuesRoute, path: '$issueId', component: IssuePage })
 const discoverRoute = createRoute({ getParentRoute: () => rootRoute, path: 'discover', component: () => <SignedInGuard><AppShell discoverOnly /></SignedInGuard> })
 const discoverIndex = createRoute({
   getParentRoute: () => discoverRoute,
@@ -143,7 +160,6 @@ const discoverPerson = createRoute({ getParentRoute: () => discoverRoute, path: 
 const discoverMovies = createRoute({ getParentRoute: () => discoverRoute, path: 'movies', component: DiscoverMoviesPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'movie') })
 const discoverTvShows = createRoute({ getParentRoute: () => discoverRoute, path: 'tv', component: DiscoverTvShowsPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'tv') })
 const discoverList = createRoute({ getParentRoute: () => discoverRoute, path: 'list/$listId', component: DiscoverListPage })
-const discoverIssue = createRoute({ getParentRoute: () => discoverRoute, path: 'issues/$issueId', component: IssuePage })
 const discoverTitle = createRoute({
   getParentRoute: () => discoverRoute,
   path: '$mediaType/$tmdbId',
@@ -331,7 +347,8 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
   homeRoute.addChildren([homeIndex]),
-  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverIssue, discoverTitle, discoverCredits]),
+  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
+  issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,

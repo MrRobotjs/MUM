@@ -1,10 +1,12 @@
 /** The permissions a role can hold, as the server stores them (ID and name). */
 export const ROLE_PERMISSIONS = [
   { id: 'admin', name: 'administrator' },
+  { id: 'report_issues', name: 'report_issues' },
   { id: 'request_4k_movies', name: 'request_4k_movies' },
   { id: 'request_4k_series', name: 'request_4k_series' },
   { id: 'request_movies', name: 'request_movies' },
   { id: 'request_series', name: 'request_series' },
+  { id: 'view_issues', name: 'view_issues' },
 ] as const
 
 /** Whether MUM supports a stored permission: both its ID and name must match. */
@@ -19,4 +21,16 @@ export const REQUEST_PERMISSIONS = [
   { id: 'request_4k_series', label: 'Request Series in 4K', description: 'Can request series from the 4K Sonarr server.' },
 ] as const
 
-export const REQUEST_PERMISSION_IDS: readonly string[] = REQUEST_PERMISSIONS.map((p) => p.id)
+/** The Issues category on the role editor. */
+export const ISSUE_PERMISSIONS = [
+  { id: 'report_issues', label: 'Report Issues', description: 'Can report issues and reply to their own.' },
+  { id: 'view_issues', label: 'View Issues', description: 'Can read other people’s public issues.' },
+] as const
+
+/** The permissions below Administrator, by category, in the order the role editor lists them. */
+export const MEMBER_PERMISSION_GROUPS = [
+  { key: 'request', title: 'Request', hint: 'What members can ask to have added', permissions: REQUEST_PERMISSIONS },
+  { key: 'issues', title: 'Issues', hint: 'What members can do with issues', permissions: ISSUE_PERMISSIONS },
+] as const
+
+export const MEMBER_PERMISSION_IDS: readonly string[] = MEMBER_PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.id))

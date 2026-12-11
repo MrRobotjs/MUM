@@ -9,7 +9,7 @@ import (
 )
 
 // everyonePermissionIDs are the permissions @everyone can hold.
-var everyonePermissionIDs = []string{"request_4k_movies", "request_4k_series", "request_movies", "request_series"}
+var everyonePermissionIDs = []string{"report_issues", "request_4k_movies", "request_4k_series", "request_movies", "request_series", "view_issues"}
 
 type everyonePermissionsView struct {
 	Permissions []string `json:"permission_ids"`
@@ -90,7 +90,7 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if !valid {
-		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and only Request Movies or Request Series")
+		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and only the Request and Issues permissions")
 		return
 	}
 	slices.Sort(wanted)

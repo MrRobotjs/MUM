@@ -65,7 +65,7 @@ test('the owner is told when someone\'s admin access starts', async () => {
   assert.match(lib, /!NOTIFICATION_TYPES\.includes\(n\.notification_type\)/);
 });
 
-test('@everyone is the last row and saves only its Request permissions', () => {
+test('@everyone is the last row and saves only its Request and Issues permissions', () => {
   const roles = source('pages/RolesPage.tsx');
   // Highest first, so @everyone at the bottom sits below every role.
   assert.match(roles, /sort\(\(a, b\) => b\.position - a\.position\)/);
@@ -74,9 +74,9 @@ test('@everyone is the last row and saves only its Request permissions', () => {
   assert.match(source('router/AppRouter.tsx'), /path: 'settings\/roles\/everyone', component: RoleEveryonePage/);
   const page = source('pages/RoleEveryonePage.tsx');
   assert.match(page, /showAdministrator=\{false\}/);
-  // No look or member tabs; Request saves through the page's save bar, Administrator never shows.
+  // No look or member tabs; Request and Issues save through the page's save bar, Administrator never shows.
   assert.doesNotMatch(page, /value="display"|value="members"/);
   assert.match(page, /<UnsavedChangesBar /);
-  assert.match(page, /onRequestPermissionsChange=\{saved \? setForm : undefined\}/);
+  assert.match(page, /onMemberPermissionsChange=\{saved \? setForm : undefined\}/);
   assert.match(source('components/roles/RolePermissionFields.tsx'), /\{showAdministrator && /);
 });

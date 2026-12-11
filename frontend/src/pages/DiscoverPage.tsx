@@ -7,7 +7,6 @@ import { DISCOVER_GRID, DiscoverPoster, DiscoverRowItem } from '../components/di
 import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
 import { DISCOVER_LIST_ICONS } from '../components/discover/DiscoverPagedGrid'
 import { MyRequests } from '../components/discover/MyRequests'
-import { IssueList } from '../components/discover/IssueList'
 import { useDiscoverList, useDiscoverSearch } from '../hooks/useDiscover'
 import { DISCOVER_LISTS, searchText, type DiscoverListId } from '../lib/discover'
 import { PosterCarousel } from '../components/library/LibraryOverview'
@@ -50,7 +49,7 @@ export const DiscoverPage = () => {
   const [paged, setPaged] = useState({ query, page: 1 })
   const page = paged.query === query ? paged.page : 1
   const setPage = (next: (current: number) => number) => setPaged({ query, page: next(page) })
-  const [tab, setTab] = useState<'discover' | 'requests' | 'issues'>('discover')
+  const [tab, setTab] = useState<'discover' | 'requests'>('discover')
   // Everyone may have requests to look at, including ones of a media type
   // that has since been turned off.
   const feature = useDiscoverFeature()
@@ -81,7 +80,6 @@ export const DiscoverPage = () => {
           <TabsList>
             <TabsTrigger value="discover">Discover</TabsTrigger>
             <TabsTrigger value="requests">My requests</TabsTrigger>
-            <TabsTrigger value="issues">My issues</TabsTrigger>
           </TabsList>
         ) : null}
         <TabsContent value="discover" className="space-y-6">
@@ -129,7 +127,6 @@ export const DiscoverPage = () => {
           ) : null}
         </TabsContent>
         <TabsContent value="requests">{tab === 'requests' ? <MyRequests /> : null}</TabsContent>
-        <TabsContent value="issues">{tab === 'issues' ? <IssueList filter={{ scope: 'mine' }} empty="You haven’t reported any problems. Open a title on a media server to report one." /> : null}</TabsContent>
       </Tabs>
     </div>
   )

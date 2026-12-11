@@ -18,7 +18,7 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
-import { REQUEST_PERMISSIONS } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -127,6 +127,8 @@ const PERMISSION_ICON_MAP: Record<string, IconDefinition> = {
   server: faServer,
 }
 
+const GROUP_ICONS: Record<(typeof MEMBER_PERMISSION_GROUPS)[number]['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation }
+
 interface RolePermissionFieldsProps {
   /** Whether the role grants Administrator in this form. */
   administrator: boolean
@@ -137,21 +139,21 @@ interface RolePermissionFieldsProps {
   canGrant: boolean
   /** @everyone never holds Administrator, so it leaves that card out. */
   showAdministrator?: boolean
-  /** The Request permission IDs this role holds in the form. */
-  requestPermissions: readonly string[]
-  /** Left out where Request can't be changed. */
-  onRequestPermissionsChange?: (ids: string[]) => void
-  /** Whether the server offers the Request permissions. */
-  requestAvailable: boolean
+  /** The Request and Issues permission IDs this role holds in the form. */
+  memberPermissions: readonly string[]
+  /** Left out where they can't be changed. */
+  onMemberPermissionsChange?: (ids: string[]) => void
+  /** Whether the server offers the Request and Issues permissions. */
+  memberAvailable: boolean
 }
 
 // What a role can do, shared by the Create Role page and the Permissions tab.
-export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant, showAdministrator = true, requestPermissions, onRequestPermissionsChange, requestAvailable }: RolePermissionFieldsProps) => {
-  const requestEditable = requestAvailable && onRequestPermissionsChange !== undefined
-  const allRequests = REQUEST_PERMISSIONS.every((p) => requestPermissions.includes(p.id))
+export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant, showAdministrator = true, memberPermissions, onMemberPermissionsChange, memberAvailable }: RolePermissionFieldsProps) => {
+  const memberEditable = memberAvailable && onMemberPermissionsChange !== undefined
   // Keep the editor's order whatever order the role was saved in.
-  const setRequest = (id: string, on: boolean) =>
-    onRequestPermissionsChange?.(REQUEST_PERMISSIONS.map((p) => p.id).filter((p) => (p === id ? on : requestPermissions.includes(p))))
+  const setGroup = (ids: readonly string[], on: boolean) =>
+    onMemberPermissionsChange?.(MEMBER_PERMISSION_IDS.filter((p) => (ids.includes(p) ? on : memberPermissions.includes(p))))
+  const setPermission = (id: string, on: boolean) => setGroup([id], on)
   return (
     <div className="space-y-6">
       {/* Permissions Overview Section */}
@@ -205,50 +207,56 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         </Alert>
       </div>}
 
-      {/* Request: what members can ask for */}
-      <div className="rounded-lg border border-border bg-surface p-6">
-        <div className="mb-4 flex items-center gap-3">
-          <Label className="flex cursor-pointer items-center gap-3">
-            <Checkbox
-              checked={allRequests}
-              onCheckedChange={(checked) => onRequestPermissionsChange?.(checked === true ? REQUEST_PERMISSIONS.map((p) => p.id) : [])}
-              disabled={!requestEditable}
-              aria-label="All request permissions"
-            />
-            <div className="flex items-center gap-3">
-              <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
-                <FontAwesomeIcon icon={faFilm} className="text-sm text-primary" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold">Request</h3>
-                <p className="text-xs text-muted-foreground">What members can ask to have added</p>
-              </div>
+      {/* Request and Issues: what members can do */}
+      {MEMBER_PERMISSION_GROUPS.map((group) => {
+        const ids = group.permissions.map((p) => p.id as string)
+        const all = ids.every((id) => memberPermissions.includes(id))
+        return (
+          <div key={group.key} className="rounded-lg border border-border bg-surface p-6">
+            <div className="mb-4 flex items-center gap-3">
+              <Label className="flex cursor-pointer items-center gap-3">
+                <Checkbox
+                  checked={all}
+                  onCheckedChange={(checked) => setGroup(ids, checked === true)}
+                  disabled={!memberEditable}
+                  aria-label={`All ${group.title.toLowerCase()} permissions`}
+                />
+                <div className="flex items-center gap-3">
+                  <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
+                    <FontAwesomeIcon icon={GROUP_ICONS[group.key]} className="text-sm text-primary" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-semibold">{group.title}</h3>
+                    <p className="text-xs text-muted-foreground">{group.hint}</p>
+                  </div>
+                </div>
+              </Label>
             </div>
-          </Label>
-        </div>
-        <div className="ml-11 space-y-3">
-          {REQUEST_PERMISSIONS.map((permission) => (
-            <Label
-              key={permission.id}
-              className={requestEditable ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
-            >
-              <Switch
-                checked={requestPermissions.includes(permission.id)}
-                onCheckedChange={(checked) => setRequest(permission.id, checked === true)}
-                className="mt-1"
-                disabled={!requestEditable}
-              />
-              <div className="flex-1">
-                <span className="block text-sm font-medium">{permission.label}</span>
-                <p className="mt-1 text-xs text-muted-foreground">{permission.description}</p>
-              </div>
-            </Label>
-          ))}
-        </div>
-        {!requestAvailable && (
-          <p className="text-xs text-muted-foreground">Request permissions are not available on this server.</p>
-        )}
-      </div>
+            <div className="ml-11 space-y-3">
+              {group.permissions.map((permission) => (
+                <Label
+                  key={permission.id}
+                  className={memberEditable ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
+                >
+                  <Switch
+                    checked={memberPermissions.includes(permission.id)}
+                    onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
+                    className="mt-1"
+                    disabled={!memberEditable}
+                  />
+                  <div className="flex-1">
+                    <span className="block text-sm font-medium">{permission.label}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">{permission.description}</p>
+                  </div>
+                </Label>
+              ))}
+            </div>
+            {!memberAvailable && (
+              <p className="text-xs text-muted-foreground">{group.title} permissions are not available on this server.</p>
+            )}
+          </div>
+        )
+      })}
 
       {/* Permission Categories */}
       <div className="space-y-4">

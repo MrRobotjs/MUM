@@ -8,7 +8,7 @@ import (
 
 func TestIssueNoticesFollowTheThread(t *testing.T) {
 	a, s, owner, member, id := issueSetup(t)
-	thread := "/discover/issues/" + strconv.FormatInt(id, 10)
+	thread := "/issues/" + strconv.FormatInt(id, 10)
 
 	opened := notices(t, a, owner, noticeIssueOpened)
 	if len(opened) != 1 || opened[0]["link"] != thread || opened[0]["read"] != false ||
@@ -80,8 +80,24 @@ func TestIssueReportsReachChannels(t *testing.T) {
 	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE agent_id=? AND trigger=?", agent, noticeIssueOpened).Scan(&body); err != nil {
 		t.Fatal("the report wasn't queued for the channel", err)
 	}
-	if !strings.Contains(body, "member") || !strings.Contains(body, "The Matrix") || !strings.Contains(body, "Audio") {
+	if !strings.Contains(body, "member") || !strings.Contains(body, "The Matrix") || !strings.Contains(body, "Audio") || !strings.Contains(body, "No sound") {
 		t.Fatal(body)
+	}
+
+	// Channels may be seen by members, so an anonymous reporter stays unnamed;
+	// an issue without a title is named by its subject.
+	anonymous := map[string]any{"subject": "Buffering every evening", "kind": "playback", "message": "Stops every few minutes", "anonymous": true}
+	id := newIssue(t, a, member, anonymous)
+	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE agent_id=? AND trigger=? ORDER BY id DESC LIMIT 1", agent, noticeIssueOpened).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(body, "member") || !strings.Contains(body, "Anonymous") || !strings.Contains(body, "Buffering every evening") || !strings.Contains(body, "Playback") {
+		t.Fatal(body)
+	}
+	// Administrators still see who it is in their inbox.
+	opened := notices(t, a, owner, noticeIssueOpened)
+	if opened[0]["link"] != "/issues/"+strconv.FormatInt(id, 10) || opened[0]["message"] != `member reported "Buffering every evening": Playback.` {
+		t.Fatal(opened)
 	}
 }
 

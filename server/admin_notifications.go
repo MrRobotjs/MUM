@@ -97,7 +97,9 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.occurred_at,n.notification_type,n.resolved,(n.resolved=1 OR coalesce(r.is_read,0)=1),coalesce((SELECT local_username FROM user_accounts WHERE uuid=n.subject_uuid),(SELECT external_username FROM service_accounts WHERE uuid=n.subject_uuid),'Account'),
  coalesce((SELECT group_concat(r.name,', ') FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id JOIN admin_role_permissions rp ON rp.role_id=r.id AND rp.permission_id='admin' WHERE g.user_uuid=n.subject_uuid),''),
  n.notification_type LIKE 'REQUEST_%',coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.title,''),t.year,coalesce(`+humanNameSQL("asker")+`,'Someone'),coalesce(q.decline_reason,''),
- coalesce(n.issue_id,0),coalesce(iss.kind,''),coalesce(iss.status,'')`+
+ coalesce(n.issue_id,0),coalesce(iss.kind,''),coalesce(iss.status,''),coalesce(iss.subject,''),iss.duplicate_of,coalesce(iss.reported_by=n.recipient_uuid,0),
+ coalesce((SELECT `+humanNameSQL("pu")+` FROM media_issue_posts p JOIN user_accounts pu ON pu.uuid=p.author_uuid WHERE p.issue_id=iss.id AND p.kind='message'
+  AND (p.author_uuid=iss.reported_by OR EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=iss.id AND f.user_uuid=p.author_uuid)) ORDER BY p.id DESC LIMIT 1),'')`+
 		strings.Replace(notificationFrom, " WHERE ", ` LEFT JOIN media_requests q ON q.id=n.request_id LEFT JOIN media_issues iss ON iss.id=n.issue_id
  LEFT JOIN request_titles t ON t.id=coalesce(q.title_id,iss.title_id) LEFT JOIN user_accounts asker ON asker.uuid=coalesce(q.requested_by,iss.reported_by) WHERE `, 1)+
 		` AND n.id<? ORDER BY n.id DESC LIMIT 101`, viewer.args(after)...)
@@ -113,14 +115,20 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		var mediaType, title, asker, reason string
 		var tmdb, issue int64
 		var year *int64
-		var problem, issueStatus string
+		var problem, issueStatus, issueSubject, replier string
+		var duplicateOf *int64
+		var yours bool
 		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &title, &year, &asker, &reason,
-			&issue, &problem, &issueStatus); err != nil {
+			&issue, &problem, &issueStatus, &issueSubject, &duplicateOf, &yours, &replier); err != nil {
 			break
 		}
 		if issue != 0 {
-			item.Title, item.Message = issueNoticeText(item.Kind, issue, title, year, asker, problem, issueStatus)
-			link := "/discover/issues/" + strconv.FormatInt(issue, 10)
+			notice := issueNotice{Kind: item.Kind, Issue: issue, Title: title, Year: year, Subject: issueSubject, Who: asker, Problem: problem, Status: issueStatus, DuplicateOf: duplicateOf, Yours: yours}
+			if item.Kind == noticeIssueReply && replier != "" {
+				notice.Who = replier
+			}
+			item.Title, item.Message = notice.text()
+			link := "/issues/" + strconv.FormatInt(issue, 10)
 			item.Link = &link
 			items = append(items, item)
 			continue

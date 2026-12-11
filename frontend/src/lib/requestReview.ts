@@ -82,11 +82,11 @@ export const REVIEW_SUMMARY_PATH = '/api/admin-requests/summary'
 
 const tally = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
 
-/** What waits for an administrator on Requests: pending requests and open issues. */
+/** What waits for an administrator on Requests: pending requests. */
 export async function fetchWaitingCount(path: string): Promise<number> {
-  const { data } = await requestJson<{ data?: { pending?: unknown; open_issues?: unknown } }>(path)
-  if (!tally(data?.pending) || !tally(data?.open_issues)) throw Error('Invalid summary')
-  return data.pending + data.open_issues
+  const { data } = await requestJson<{ data?: { pending?: unknown } }>(path)
+  if (!tally(data?.pending)) throw Error('Invalid summary')
+  return data.pending
 }
 
 /** The decline reason as the server takes it: trimmed, at most 500 characters, null when empty. */

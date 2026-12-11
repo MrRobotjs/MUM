@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -155,7 +156,7 @@ func TestDiscoverOffHidesEverything(t *testing.T) {
 		}
 	}
 	w := apiRequest(a, "GET", "/api/auth/session", member, nil, nil)
-	if perms := responseData(t, w)["permissions"].([]any); len(perms) != 0 {
+	if perms := responseData(t, w)["permissions"].([]any); slices.ContainsFunc(perms, func(p any) bool { return strings.HasPrefix(p.(string), "request_") }) {
 		t.Fatal("request rights shown while Discover is off", perms)
 	}
 }
@@ -194,7 +195,7 @@ func TestTypeOffStillShowsTitlesButRefusesRequests(t *testing.T) {
 		}
 	}
 	w := apiRequest(a, "GET", "/api/auth/session", member, nil, nil)
-	if perms := responseData(t, w)["permissions"].([]any); len(perms) != 1 || perms[0] != "request_series" {
+	if perms := responseData(t, w)["permissions"].([]any); len(perms) != 3 || perms[0] != "request_series" || perms[1] != "report_issues" || perms[2] != "view_issues" {
 		t.Fatal(perms)
 	}
 	if w := request(a, member, map[string]any{"media_type": "tv", "tmdb_id": 1399, "all_seasons": true}); w.Code != 201 {

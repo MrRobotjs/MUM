@@ -16,6 +16,7 @@ import {
   faDesktop,
   faRotate,
   faCheck,
+  faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons"
 import { useLocation } from "@tanstack/react-router"
 
@@ -39,6 +40,7 @@ import { useSyncStatus } from "@/hooks/useSyncStatus"
 import { USER_TOTAL_KEY_PREFIX, useUserTotal } from "@/hooks/useUserTotal"
 import { SidebarCount } from "@/components/layout/SidebarCount"
 import { useWaitingRequestCount } from "@/hooks/useRequestReview"
+import { useOpenIssueCount } from "@/hooks/useIssues"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -46,7 +48,7 @@ import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, isOwner, hasAdminAccess } = useAuth()
+  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission } = useAuth()
   const { discover, requests } = useDiscoverFeature()
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
@@ -58,6 +60,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
   const waitingRequests = useWaitingRequestCount(isAdministrator && discover)
+  // Issues shows for anyone who may report or read them; administrators see the open count.
+  const issues = hasAnyPermission('view_issues', 'report_issues')
+  const openIssues = useOpenIssueCount(isAdministrator)
   // A finished user sync refreshes every sidebar user count.
   const { mutate } = useSWRConfig()
   const refreshUserTotals = React.useCallback(() => {
@@ -162,6 +167,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     // For Users page, also match user detail pages
     if (url === '/admin/users' && location.pathname.startsWith('/admin/users/')) return true
 
+    // For Issues, also match an issue and the new-issue page
+    if (url === appPaths.issues && location.pathname.startsWith(`${appPaths.issues}/`)) return true
+
     // For Servers page, also match server pages, including their library and media pages
     if (url === '/admin/servers' && location.pathname.startsWith('/admin/servers/')) return true
 
@@ -178,6 +186,13 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // the full navigation, not the Settings and Account sidebars.
   const homeItems = [
     { title: 'Home', url: HOME_PATH, icon: faHouse, isActive: isNavItemActive(HOME_PATH) },
+    ...(issues && !isFocusedRoute ? [{
+      title: 'Issues',
+      url: appPaths.issues,
+      icon: faTriangleExclamation,
+      isActive: isNavItemActive(appPaths.issues),
+      count: openIssues ? <SidebarCount value={openIssues} singular="open issue" plural="open issues" /> : null,
+    }] : []),
   ]
 
   // All nav items are visible to administrators (owner or users with admin roles)
@@ -228,7 +243,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 url: appPaths.requests,
                 icon: faInbox,
                 isActive: isNavItemActive(appPaths.requests),
-                count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request or open issue" plural="pending requests and open issues" /> : null,
+                count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request" plural="pending requests" /> : null,
               }] : []),
               {
                 title: 'Streaming',

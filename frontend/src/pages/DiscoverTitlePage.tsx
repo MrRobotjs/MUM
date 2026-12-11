@@ -6,8 +6,7 @@ import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusP
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestSeasonsDialog, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestForSomeoneDialog } from '../components/discover/RequestForSomeoneDialog'
-import { ReportIssueDialog } from '../components/discover/ReportIssueDialog'
-import { IssueList } from '../components/discover/IssueList'
+import { IssueList } from '../components/issues/IssueList'
 import { useAuth } from '../contexts/AuthContext'
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
 import { behalfSeasons } from '../lib/requests'
@@ -32,15 +31,15 @@ const BackToDiscover = () => (
   </Button>
 )
 
-/** Issues reported for this title: all open ones for administrators, your own for everyone else. Hidden when there are none. */
-const TitleIssues = ({ details, all }: { details: DiscoverDetails; all: boolean }) => {
-  const filter: IssueFilter = { media_type: details.media_type, tmdb_id: details.tmdb_id, ...(all ? { scope: 'all', status: 'open' } : {}) }
+/** Open issues about this title that you may read. Hidden when there are none. */
+const TitleIssues = ({ details }: { details: DiscoverDetails }) => {
+  const filter: IssueFilter = { media_type: details.media_type, tmdb_id: details.tmdb_id, status: 'open' }
   const { issues } = useIssueList(filter)
   if (!issues?.length) return null
   return (
     <Card>
-      <CardHeader><CardTitle>{all ? 'Open issues' : 'Your issues'}</CardTitle></CardHeader>
-      <CardContent><IssueList filter={filter} showReporter={all} empty="" /></CardContent>
+      <CardHeader><CardTitle>Open issues</CardTitle></CardHeader>
+      <CardContent><IssueList filter={filter} empty="" /></CardContent>
     </Card>
   )
 }
@@ -152,8 +151,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
   const request4K = useTitleRequest(details, details, true)
-  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | 'issue' | null>(null)
-  const { isAdministrator } = useAuth()
+  const [picking, setPicking] = useState<'standard' | '4k' | 'someone' | null>(null)
+  const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
   const { allows } = useDiscoverFeature()
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
@@ -185,14 +184,14 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   // Administrators can ask for someone else while any of it is missing.
   const forSomeone = isAdministrator && allows(details.media_type) && (isShow ? behalfSeasons(details).length > 0 : details.availability.length === 0)
   // Problems can be reported for what's on a media server, by anyone who may request it.
-  const canReport = request.allowed && details.availability.length > 0
+  const onServer = details.availability.length > 0
+  const canReport = onServer && hasPermission('report_issues')
 
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
       {isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
       {isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
-      {canReport ? <ReportIssueDialog details={details} open={picking === 'issue'} onOpenChange={(open) => setPicking(open ? 'issue' : null)} /> : null}
       {forSomeone ? <RequestForSomeoneDialog details={details} open={picking === 'someone'} onOpenChange={(open) => setPicking(open ? 'someone' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
@@ -232,8 +231,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               </Button>
             ) : null}
             {canReport ? (
-              <Button variant="outline" onClick={() => setPicking('issue')} disabled={sending}>
-                <FontAwesomeIcon icon={faTriangleExclamation} />Report a problem
+              <Button variant="outline" asChild>
+                <Link {...appLinks.newIssue(details)}><FontAwesomeIcon icon={faTriangleExclamation} />Report a problem</Link>
               </Button>
             ) : null}
           </div>
@@ -279,7 +278,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           ) : null}
           {details.request ? <RequestState title={details} /> : null}
           {details.request_4k ? <RequestState title={details} fourK /> : null}
-          {canReport ? <TitleIssues details={details} all={isAdministrator} /> : null}
+          {onServer && hasAnyPermission('view_issues', 'report_issues') ? <TitleIssues details={details} /> : null}
           {isShow ? (
             <Card>
               <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>

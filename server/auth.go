@@ -164,11 +164,13 @@ func loadPrincipal(ctx context.Context, db queryRower, uuid string) (Principal, 
 		p.Permissions = []string{"administrator"}
 		return p, nil
 	}
-	// Request permissions come from roles even without a MUM password.
+	// Request and issue permissions come from roles even without a MUM password.
 	if p.Permissions, err = requestPermissions(ctx, db, uuid); err != nil {
 		return p, err
 	}
-	return p, nil
+	issues, err := issuePermissions(ctx, db, uuid)
+	p.Permissions = append(p.Permissions, issues...)
+	return p, err
 }
 
 func (s *Store) Authenticate(ctx context.Context, token string) (Principal, error) {

@@ -38,7 +38,7 @@ func TestAdminRoleReadsFreshCatalogAndSupportedPermission(t *testing.T) {
 	token, _ := bootstrapOwner(t, a)
 	w := apiRequest(a, "GET", "/api/admin-roles", token, nil, nil)
 	data := responseData(t, w)
-	if w.Code != 200 || len(data["roles"].([]any)) != 0 || data["mutations_available"] != true || data["snapshot_revision"] != float64(5) {
+	if w.Code != 200 || len(data["roles"].([]any)) != 0 || data["mutations_available"] != true || data["snapshot_revision"] != float64(9) {
 		t.Fatal(w.Code, data)
 	}
 	w = apiRequest(a, "GET", "/api/admin-permissions", token, nil, nil)
@@ -52,7 +52,7 @@ func TestAdminRoleReadsFreshCatalogAndSupportedPermission(t *testing.T) {
 		}
 		names = append(names, p["name"].(string))
 	}
-	if strings.Join(names, ",") != "administrator,request_4k_movies,request_4k_series,request_movies,request_series" {
+	if strings.Join(names, ",") != "administrator,report_issues,request_4k_movies,request_4k_series,request_movies,request_series,view_issues" {
 		t.Fatal(data)
 	}
 	if w.Header().Get("Cache-Control") != "no-store" {

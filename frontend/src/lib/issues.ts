@@ -1,28 +1,62 @@
 import { requestJson } from '../util/apiClient'
 
-export type IssueKind = 'video' | 'audio' | 'subtitles' | 'other'
-export type IssueStatus = 'open' | 'fixed' | 'wont_fix'
+export type TitleIssueKind = 'video' | 'audio' | 'subtitles' | 'other'
+export type GeneralIssueKind = 'playback' | 'connection' | 'account' | 'requests' | 'other'
+export type IssueKind = TitleIssueKind | GeneralIssueKind
+export type IssueStatus = 'open' | 'fixed' | 'wont_fix' | 'duplicate'
+export type IssueVisibility = 'public' | 'private'
 
-export const ISSUE_KINDS: Record<IssueKind, string> = { video: 'Video', audio: 'Audio', subtitles: 'Subtitles', other: 'Other' }
-export const ISSUE_STATUS: Record<IssueStatus, string> = { open: 'Open', fixed: 'Fixed', wont_fix: 'Won’t fix' }
+export const ISSUE_KINDS: Record<IssueKind, string> = {
+  video: 'Video', audio: 'Audio', subtitles: 'Subtitles', playback: 'Playback', connection: 'Can’t connect',
+  account: 'Account or sign-in', requests: 'Requests', other: 'Other',
+}
+const TITLE_KINDS: TitleIssueKind[] = ['video', 'audio', 'subtitles', 'other']
+const GENERAL_KINDS: GeneralIssueKind[] = ['playback', 'connection', 'account', 'requests', 'other']
+
+/** The kinds of problem an issue can be: a title's, or a general one's. */
+export const issueKinds = (aboutTitle: boolean): IssueKind[] => (aboutTitle ? TITLE_KINDS : GENERAL_KINDS)
+
+export const ISSUE_STATUS: Record<IssueStatus, string> = { open: 'Open', fixed: 'Fixed', wont_fix: 'Won’t fix', duplicate: 'Duplicate' }
+export const ISSUE_VISIBILITY: Record<IssueVisibility, string> = { public: 'Public', private: 'Private' }
 export const ISSUE_MESSAGE_MAX = 2000
+export const ISSUE_SUBJECT_MAX = 120
 
-/** A reported problem with a title on a media server. */
+/** A reported problem: with a title on a media server, a server, or anything else. */
 export type Issue = {
   id: number
-  media_type: 'movie' | 'tv'
-  tmdb_id: number
-  title: string
+  subject: string
+  kind: IssueKind
+  /** Public issues can be read by anyone who may view issues. */
+  visibility: IssueVisibility
+  /** The reporter's name is hidden from other members. */
+  anonymous: boolean
+  /** The title, when the issue is about one; all null otherwise. */
+  media_type: 'movie' | 'tv' | null
+  tmdb_id: number | null
+  title: string | null
   year: number | null
   poster_url: string | null
-  kind: IssueKind
   season: number | null
   episode: number | null
+  /** The server it names, if any. */
+  server_id: number | null
+  server: string | null
+  service_type: string | null
   status: IssueStatus
-  /** Who reported it. */
+  /** The issue this one was closed as a duplicate of, while that exists. */
+  duplicate_of: number | null
+  /** Who reported it, or "Anonymous". */
   reporter: string
   /** The signed-in person reported it. */
   mine: boolean
+  /** The signed-in person may reply: its reporter, an administrator, or a follower of a public issue. */
+  can_post: boolean
+  /** People who said they have the problem too. */
+  followers: number
+  /** The signed-in person is one of them. */
+  following: boolean
+  /** The signed-in person may say they have it too. */
+  can_follow: boolean
   posts: number
   last_post_at: string
   revision: number
@@ -30,13 +64,15 @@ export type Issue = {
   updated_at: string
 }
 
-export type IssuePostKind = 'message' | 'fixed' | 'wont_fix' | 'reopened'
+export type IssuePostKind = 'message' | 'fixed' | 'wont_fix' | 'reopened' | 'duplicate'
 
 /** One post in an issue's thread: a message, or a status change. */
 export type IssuePost = {
   id: number
   kind: IssuePostKind
   body: string | null
+  /** The issue a duplicate post names, while that exists. */
+  duplicate_of: number | null
   /** Null once the author's account is gone. */
   author: string | null
   /** Written by an administrator. */
@@ -47,25 +83,42 @@ export type IssuePost = {
 
 export type IssueThread = { issue: Issue; posts: IssuePost[] }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
+export type IssueServer = { id: number; name: string; service_type: string }
 
 const id = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0
 const count = (v: unknown, min: number, max: number): v is number => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
-const stamp = (v: unknown): v is string => text(v, 40) && v !== ''
+const filled = (v: unknown, max: number): v is string => text(v, max) && v !== ''
+const stamp = (v: unknown): v is string => filled(v, 40)
 const has = (map: object, v: unknown): boolean => typeof v === 'string' && Object.keys(map).includes(v)
+const bool = (v: unknown): v is boolean => typeof v === 'boolean'
+
+/** Whether the title fields are a valid title, or all empty for an issue without one. */
+function validTitle(v: Issue): boolean {
+  if (v.media_type === null) {
+    return v.tmdb_id === null && v.title === null && v.year === null && v.poster_url === null && v.season === null && v.episode === null &&
+      (GENERAL_KINDS as string[]).includes(v.kind)
+  }
+  return (v.media_type === 'movie' || v.media_type === 'tv') && id(v.tmdb_id) && filled(v.title, 300) && (TITLE_KINDS as string[]).includes(v.kind) &&
+    (v.year === null || count(v.year, 1870, 2200)) && (v.poster_url === null || (text(v.poster_url, 1024) && v.poster_url.startsWith('/api/discover/images?'))) &&
+    (v.media_type === 'movie' ? v.season === null && v.episode === null
+      : (v.season === null || count(v.season, 0, 1000)) && (v.episode === null || (v.season !== null && count(v.episode, 1, 10000))))
+}
 
 export function parseIssue(value: unknown): Issue {
   const v = value as Issue
-  if (!v || !id(v.id) || (v.media_type !== 'movie' && v.media_type !== 'tv') || !id(v.tmdb_id) || !text(v.title, 300) || v.title === '' ||
-    (v.year !== null && !count(v.year, 1870, 2200)) || (v.poster_url !== null && !(text(v.poster_url, 1024) && v.poster_url.startsWith('/api/discover/images?'))) ||
-    !has(ISSUE_KINDS, v.kind) || !has(ISSUE_STATUS, v.status) || !text(v.reporter, 300) || v.reporter === '' || typeof v.mine !== 'boolean' ||
-    !count(v.posts, 0, 1_000_000) || !stamp(v.last_post_at) || !id(v.revision) || !stamp(v.created_at) || !stamp(v.updated_at) ||
-    (v.media_type === 'movie' ? v.season !== null || v.episode !== null
-      : (v.season !== null && !count(v.season, 0, 1000)) || (v.episode !== null && (v.season === null || !count(v.episode, 1, 10000)))))
+  if (!v || !id(v.id) || !filled(v.subject, ISSUE_SUBJECT_MAX) || !has(ISSUE_KINDS, v.kind) || !has(ISSUE_VISIBILITY, v.visibility) ||
+    (v.kind === 'account' && v.visibility !== 'private') || !bool(v.anonymous) || !validTitle(v) ||
+    (v.server_id === null ? v.server !== null || v.service_type !== null : !id(v.server_id) || !filled(v.server, 300) || !filled(v.service_type, 40)) ||
+    !has(ISSUE_STATUS, v.status) || (v.duplicate_of !== null && (v.status !== 'duplicate' || !id(v.duplicate_of) || v.duplicate_of === v.id)) ||
+    !filled(v.reporter, 300) || !bool(v.mine) || !bool(v.can_post) || !count(v.followers, 0, 1_000_000) || !bool(v.following) || !bool(v.can_follow) ||
+    !count(v.posts, 0, 1_000_000) || !stamp(v.last_post_at) || !id(v.revision) || !stamp(v.created_at) || !stamp(v.updated_at))
     throw Error('Invalid issue')
-  return { id: v.id, media_type: v.media_type, tmdb_id: v.tmdb_id, title: v.title, year: v.year, poster_url: v.poster_url, kind: v.kind,
-    season: v.season, episode: v.episode, status: v.status, reporter: v.reporter, mine: v.mine, posts: v.posts, last_post_at: v.last_post_at,
-    revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
+  return { id: v.id, subject: v.subject, kind: v.kind, visibility: v.visibility, anonymous: v.anonymous, media_type: v.media_type, tmdb_id: v.tmdb_id,
+    title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, server_id: v.server_id, server: v.server,
+    service_type: v.service_type, status: v.status, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post,
+    followers: v.followers, following: v.following, can_follow: v.can_follow, posts: v.posts,
+    last_post_at: v.last_post_at, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
 }
 
 export function parseIssuePage(value: unknown): IssuePage {
@@ -74,15 +127,15 @@ export function parseIssuePage(value: unknown): IssuePage {
   return { issues: v.issues.map(parseIssue), next_before: v.next_before }
 }
 
-const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, wont_fix: true, reopened: true }
+const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, wont_fix: true, reopened: true, duplicate: true }
 
 function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
-  if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && (!text(p.body, ISSUE_MESSAGE_MAX) || p.body === '')) ||
-    (p.kind === 'message' && p.body === null) || (p.author !== null && !text(p.author, 300)) || typeof p.staff !== 'boolean' ||
-    typeof p.mine !== 'boolean' || !stamp(p.created_at))
+  if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
+    (p.kind === 'message' && p.body === null) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
+    !bool(p.mine) || !stamp(p.created_at))
     throw Error('Invalid issue post')
-  return { id: p.id, kind: p.kind, body: p.body, author: p.author, staff: p.staff, mine: p.mine, created_at: p.created_at }
+  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, mine: p.mine, created_at: p.created_at }
 }
 
 export function parseIssueThread(value: unknown): IssueThread {
@@ -91,35 +144,87 @@ export function parseIssueThread(value: unknown): IssueThread {
   return { issue: parseIssue(v.issue), posts: v.posts.map(parsePost) }
 }
 
-/** Which part of a show the issue is about; null for a movie. */
+export function parseIssueServers(value: unknown): IssueServer[] {
+  const v = value as { servers: IssueServer[] }
+  if (!v || !Array.isArray(v.servers) || v.servers.length > 500) throw Error('Invalid servers')
+  return v.servers.map((s) => {
+    if (!s || !id(s.id) || !filled(s.name, 300) || !filled(s.service_type, 40)) throw Error('Invalid servers')
+    return { id: s.id, name: s.name, service_type: s.service_type }
+  })
+}
+
+/** Which part of a show the issue is about; null for a movie or an issue without a title. */
 export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode'>): string | null {
-  if (issue.media_type === 'movie') return null
+  if (issue.media_type !== 'tv') return null
   if (issue.season === null) return 'Whole show'
   const season = issue.season === 0 ? 'Specials' : `Season ${issue.season}`
   return issue.episode === null ? season : `${season} · Episode ${issue.episode}`
 }
 
-const CHANGES: Record<Exclude<IssuePostKind, 'message'>, string> = { fixed: 'marked this fixed', wont_fix: 'marked this won’t fix', reopened: 'reopened this' }
+const CHANGES: Record<Exclude<IssuePostKind, 'message'>, string> = {
+  fixed: 'marked this fixed', wont_fix: 'marked this won’t fix', reopened: 'reopened this', duplicate: 'closed this as a duplicate',
+}
 
 /** The line a status change shows in the thread. */
-export const postLine = (post: IssuePost) => (post.kind === 'message' ? post.body ?? '' : `${post.mine ? 'You' : post.author ?? 'Someone'} ${CHANGES[post.kind]}`)
+export function postLine(post: IssuePost): string {
+  if (post.kind === 'message') return post.body ?? ''
+  const line = `${post.mine ? 'You' : post.author ?? 'Someone'} ${CHANGES[post.kind]}`
+  return post.duplicate_of === null ? line : `${line} of #${post.duplicate_of}`
+}
+
+/** How many others have the problem too, or null when nobody said so. */
+export const meTooLine = (followers: number) => (followers === 0 ? null : followers === 1 ? '1 person has this too' : `${followers} people have this too`)
+
+/** Whether the person may change the issue: its reporter or an administrator. Followers only reply. */
+const ownsIssue = (issue: Issue) => issue.can_post && !issue.following
 
 /**
  * The statuses someone may move an issue to: administrators close an open
  * issue as fixed or won't fix and reopen a closed one; the reporter may mark
- * their own fixed or reopen it.
+ * their own fixed or reopen it. Other readers change nothing.
  */
-export function statusActions(issue: Issue, staff: boolean): IssueStatus[] {
-  if (!staff && !issue.mine) return []
+export function statusActions(issue: Issue, staff: boolean): Exclude<IssueStatus, 'duplicate'>[] {
+  if (!ownsIssue(issue)) return []
   if (issue.status !== 'open') return ['open']
   return staff ? ['fixed', 'wont_fix'] : ['fixed']
 }
 
-export type IssueInput = { media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number; kind: IssueKind; season?: number; episode?: number; message: string }
+/** Whether the person may make the issue public or private; account issues stay private. */
+export const canChangeVisibility = (issue: Issue) => ownsIssue(issue) && issue.kind !== 'account'
+
+/** Administrators may close an open issue as a duplicate of another. */
+export const canCloseAsDuplicate = (issue: Issue, staff: boolean) => staff && issue.status === 'open'
+
+/** The issue number someone typed, with or without "#"; null if it isn't one. */
+export function issueNumber(value: string): number | null {
+  const digits = value.trim().replace(/^#/, '')
+  if (!/^[1-9][0-9]{0,15}$/.test(digits)) return null
+  const n = Number(digits)
+  return Number.isSafeInteger(n) ? n : null
+}
+
+export type IssueInput = {
+  subject: string
+  kind: IssueKind
+  message: string
+  visibility: IssueVisibility
+  anonymous: boolean
+  server_id?: number
+  media_type?: 'movie' | 'tv'
+  tmdb_id?: number
+  tvdb_id?: number
+  season?: number
+  episode?: number
+}
 
 /** Whether a report can be sent; returns the problem, or null. */
 export function issueInputProblem(input: IssueInput): string | null {
+  const subject = input.subject.trim()
   const message = input.message.trim()
+  if (subject === '') return 'Give it a subject.'
+  if ([...subject].length > ISSUE_SUBJECT_MAX) return 'Keep the subject to 120 characters.'
+  if (input.media_type === undefined && !(GENERAL_KINDS as string[]).includes(input.kind)) return 'Choose what the issue is about.'
+  if (input.media_type !== undefined && !(TITLE_KINDS as string[]).includes(input.kind)) return 'Choose what’s wrong with the title.'
   if (message === '') return 'Describe the problem.'
   if ([...message].length > ISSUE_MESSAGE_MAX) return 'Keep it to 2,000 characters.'
   if (input.episode !== undefined && input.season === undefined) return 'Choose the season of that episode.'
@@ -138,14 +243,27 @@ export const issuesPath = (filter: IssueFilter = {}) => {
   return query ? `/api/issues?${query}` : '/api/issues'
 }
 
-/** The reporter's own open issue for the same problem, from a refused report. */
-export function existingIssue(error: unknown): number | null {
-  const e = error as { status?: unknown; payload?: { error?: { code?: unknown; details?: { issue_id?: unknown } } } } | null
-  const issue = e?.status === 409 && e.payload?.error?.code === 'ISSUE_ALREADY_OPEN' ? e.payload.error.details?.issue_id : null
-  return id(issue) ? issue : null
+export const issuePath = (issue: number) => `/api/issues/${issue}`
+
+/** Where to find issues like the one being reported; null when there's nothing to match yet. */
+export function similarIssuesPath(subject: string, title: { media_type: 'movie' | 'tv'; tmdb_id: number } | null): string | null {
+  const text = subject.trim()
+  if (text === '' && !title) return null
+  const params = new URLSearchParams({ subject: text })
+  if (title) {
+    params.set('media_type', title.media_type)
+    params.set('tmdb_id', String(title.tmdb_id))
+  }
+  return `/api/issues/similar?${params.toString()}`
 }
 
-export const issuePath = (issue: number) => `/api/issues/${issue}`
+export function parseSimilarIssues(value: unknown): Issue[] {
+  const v = value as { issues: unknown[] }
+  if (!v || !Array.isArray(v.issues) || v.issues.length > 5) throw Error('Invalid issues')
+  return v.issues.map(parseIssue)
+}
+export const ISSUE_SERVERS_PATH = '/api/issues/servers'
+export const ISSUE_SUMMARY_PATH = '/api/issues/summary'
 
 export async function fetchIssuePage(path: string): Promise<IssuePage> {
   const { data } = await requestJson<{ data: unknown }>(path)
@@ -157,11 +275,29 @@ export async function fetchIssueThread(path: string): Promise<IssueThread> {
   return parseIssueThread(data)
 }
 
-/** Reports a problem; returns the new issue's ID. */
+export async function fetchIssueServers(path: string): Promise<IssueServer[]> {
+  const { data } = await requestJson<{ data: unknown }>(path)
+  return parseIssueServers(data)
+}
+
+export async function fetchSimilarIssues(path: string): Promise<Issue[]> {
+  const { data } = await requestJson<{ data: unknown }>(path)
+  return parseSimilarIssues(data)
+}
+
+/** The number of open issues, for administrators' sidebar badge. */
+export async function fetchOpenIssueCount(path: string): Promise<number> {
+  const { data } = await requestJson<{ data?: { open?: unknown } }>(path)
+  if (!count(data?.open, 0, Number.MAX_SAFE_INTEGER)) throw Error('Invalid summary')
+  return data.open
+}
+
+/** Reports an issue; returns the new issue's ID. */
 export async function reportIssue(input: IssueInput): Promise<number> {
   const problem = issueInputProblem(input)
   if (problem) throw Error(problem)
-  const { data } = await requestJson<{ data: { id: unknown } }>('/api/issues', { method: 'POST', retryAuthentication: false, body: JSON.stringify({ ...input, message: input.message.trim() }) })
+  const { data } = await requestJson<{ data: { id: unknown } }>('/api/issues', { method: 'POST', retryAuthentication: false,
+    body: JSON.stringify({ ...input, subject: input.subject.trim(), message: input.message.trim() }) })
   if (!id(data?.id)) throw Error('Invalid issue')
   return data.id
 }
@@ -174,4 +310,22 @@ export async function replyToIssue(issue: number, message: string): Promise<void
 
 export async function setIssueStatus(issue: Issue, status: IssueStatus): Promise<void> {
   await requestJson(`${issuePath(issue.id)}/status`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ status, revision: issue.revision }) })
+}
+
+export async function closeAsDuplicate(issue: Issue, original: number): Promise<void> {
+  await requestJson(`${issuePath(issue.id)}/status`, { method: 'PUT', retryAuthentication: false,
+    body: JSON.stringify({ status: 'duplicate', duplicate_of: original, revision: issue.revision }) })
+}
+
+/** Says "me too": the person follows the issue, may reply, and hears about it. */
+export async function followIssue(issue: number): Promise<void> {
+  await requestJson(`${issuePath(issue)}/follow`, { method: 'POST', retryAuthentication: false })
+}
+
+export async function unfollowIssue(issue: number): Promise<void> {
+  await requestJson(`${issuePath(issue)}/follow`, { method: 'DELETE', retryAuthentication: false })
+}
+
+export async function setIssueVisibility(issue: Issue, visibility: IssueVisibility): Promise<void> {
+  await requestJson(`${issuePath(issue.id)}/visibility`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ visibility, revision: issue.revision }) })
 }

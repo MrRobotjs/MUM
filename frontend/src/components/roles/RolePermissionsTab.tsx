@@ -14,7 +14,7 @@ interface RolePermissionsTabProps {
   onUpdate: () => Promise<void>
 }
 
-// The Request and Issues permissions a role holds, in the editor's order.
+// The permissions below Administrator a role holds, in the editor's order.
 const savedMembers = (role: AdminRole) => MEMBER_PERMISSION_IDS.filter((id) => role.permissions.some((p) => p.id === id))
 
 export const RolePermissionsTab = ({ role, permissions, onUpdate }: RolePermissionsTabProps) => {
@@ -52,7 +52,7 @@ export const RolePermissionsTab = ({ role, permissions, onUpdate }: RolePermissi
     setSubmitting(true)
 
     try {
-      // Administrator when switched on, then the chosen Request and Issues permissions.
+      // Administrator when switched on, then the chosen permissions below it.
       const permissionIds = [...(isAdministrator && adminPermission ? [adminPermission.id] : []), ...memberPermissions]
 
       if (!user) throw new Error('Sign in as the owner before saving.')

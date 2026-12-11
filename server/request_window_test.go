@@ -2,8 +2,11 @@ package main
 
 import (
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 )
 
 // windowSetup has one Radarr the tests can reach, called Main.
@@ -230,5 +233,66 @@ func TestRequestOptionsList(t *testing.T) {
 	}
 	if _, leaked := main["url"]; leaked {
 		t.Fatal("the server's address was shown", main)
+	}
+}
+
+func TestRequestOptionsNeedTheRequestPermission(t *testing.T) {
+	a, s, owner, _, _ := windowSetup(t)
+	standIn4K(t, s, "radarr")
+	noMovies, _ := requestMember(t, a, s, owner, "nomovies", "request_series", "request_advanced")
+	no4K, _ := requestMember(t, a, s, owner, "no4k", "request_movies", "request_advanced")
+	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=0", noMovies, nil, nil); w.Code != 403 {
+		t.Fatal("someone who can't request movies listed movie servers", w.Code)
+	}
+	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=1", no4K, nil, nil); w.Code != 403 {
+		t.Fatal("someone who can't request 4K movies listed 4K servers", w.Code)
+	}
+}
+
+func TestRequestOptionsAskServersTogether(t *testing.T) {
+	a, s, owner, _, server := windowSetup(t)
+	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
+	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	t.Cleanup(hung.Close)
+	for _, name := range []string{"Hung A", "Hung B", "Hung C"} {
+		activityExec(t, s, `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
+		 VALUES('radarr',?,?,'k',0,1,1,'/media','released','5.0.0','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`, name, hung.URL)
+	}
+	previous := requestOptionsWait
+	requestOptionsWait = 300 * time.Millisecond
+	t.Cleanup(func() { requestOptionsWait = previous })
+	started := time.Now()
+	w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=0", advanced, nil, nil)
+	if elapsed := time.Since(started); elapsed > 800*time.Millisecond {
+		t.Fatal("servers were asked one after another", elapsed)
+	}
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	servers := responseData(t, w)["servers"].([]any)
+	if len(servers) != 1 || servers[0].(map[string]any)["id"] != float64(server) {
+		t.Fatal("unreachable servers weren't left out", servers)
+	}
+}
+
+func TestApprovalOptionsAreSavedOnTheRequest(t *testing.T) {
+	a, s, owner, _, server := windowSetup(t)
+	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
+	if w := request(a, member, movieRequest); w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	pending := reviewList(t, a, owner, "pending")[0].(map[string]any)
+	if pending["options"] != nil {
+		t.Fatal("a request without options shows some", pending)
+	}
+	options := map[string]any{"server_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}
+	if w := decide(a, owner, pending["id"], "approve", map[string]any{"revision": pending["revision"], "options": options}); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	// The list shows what was sent, not what was asked for.
+	approved := reviewList(t, a, owner, "all")[0].(map[string]any)
+	sent, ok := approved["options"].(map[string]any)
+	if !ok || sent["server_id"] != float64(server) || sent["quality_profile_id"] != float64(4) || len(sent["tags"].([]any)) != 1 {
+		t.Fatal("the approval's options weren't saved on the request", approved)
 	}
 }

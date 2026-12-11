@@ -185,23 +185,36 @@ export function optionsStart(server: RequestServerChoice): RequestedOptions {
   }
 }
 
+const sameOptions = (a: RequestedOptions, b: RequestedOptions) => a.server_id === b.server_id && a.quality_profile_id === b.quality_profile_id &&
+  a.root_folder === b.root_folder && a.tags.length === b.tags.length && a.tags.every((t) => b.tags.includes(t))
+
 /**
  * What Request Advanced offers: the choice in force (what was chosen, or the
  * default server's own settings; a choice for a server no longer offered
- * starts over), its server, which fields have more than one option (tags:
- * any), and whether there is anything to choose at all.
+ * starts over, and a profile, folder or tag it no longer offers falls back to
+ * its own settings), its server, which fields have more than one option
+ * (tags: any), whether there is anything to choose at all, and whether the
+ * choice differs from what the default server would do anyway.
  */
 export function advancedChoices(servers: RequestServerChoice[], chosen: RequestedOptions | null) {
   const first = servers.find((s) => s.is_default) ?? servers[0]
-  const options = chosen && servers.some((s) => s.id === chosen.server_id) ? chosen : first ? optionsStart(first) : null
-  const server = servers.find((s) => s.id === options?.server_id)
+  const server = servers.find((s) => s.id === chosen?.server_id) ?? first
+  const start = server ? optionsStart(server) : null
+  const options = chosen && start && server && chosen.server_id === server.id ? {
+    server_id: server.id,
+    quality_profile_id: server.quality_profiles.some((p) => p.id === chosen.quality_profile_id) ? chosen.quality_profile_id : start.quality_profile_id,
+    root_folder: server.root_folders.some((f) => f.path === chosen.root_folder) ? chosen.root_folder : start.root_folder,
+    tags: chosen.tags.filter((tag) => server.tags.some((t) => t.id === tag)),
+  } : start
+  const plain = first ? optionsStart(first) : null
+  const changed = options !== null && plain !== null && !sameOptions(options, plain)
   const fields = {
     server: servers.length > 1,
     profile: (server?.quality_profiles.length ?? 0) > 1,
     folder: (server?.root_folders.length ?? 0) > 1,
     tags: (server?.tags.length ?? 0) > 0,
   }
-  return { options, server, fields, shown: Boolean(server) && Object.values(fields).some(Boolean) }
+  return { options, server, fields, shown: Boolean(server) && Object.values(fields).some(Boolean), changed }
 }
 
 /** Whether requests of this kind and quality made by this account are approved straight away. */

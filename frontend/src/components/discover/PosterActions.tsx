@@ -17,14 +17,18 @@ const PosterRequestWindow = ({ title, onClose }: { title: DiscoverTitle; onClose
   const { details, error } = useDiscoverDetails(title)
   const request = useTitleRequest(details, details)
   const { error: showError, info } = useAlerts()
-  const nothingLeft = details !== undefined && !request.offered
+  // Once the window has opened it stays until it closes: a request it sends
+  // makes the refreshed title look already requested.
+  const [opened, setOpened] = useState(false)
+  if (!opened && details && request.offered) setOpened(true)
+  const nothingLeft = details !== undefined && !request.offered && !opened
   useEffect(() => {
     if (error) showError((error as Error).message)
     else if (nothingLeft) info(title.media_type === 'tv' ? `Every season of ${title.title} is already requested or on a media server.` : `${title.title} is already requested or on a media server.`)
     else return
     onClose()
   }, [error, nothingLeft, title.title, title.media_type, showError, info, onClose])
-  if (!details || !request.offered) return null
+  if (!details || !(opened || request.offered)) return null
   return <RequestDialog details={details} open onOpenChange={(open) => { if (!open) onClose() }} />
 }
 

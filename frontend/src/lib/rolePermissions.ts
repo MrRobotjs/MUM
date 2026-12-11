@@ -1,9 +1,14 @@
 /** The permissions a role can hold, as the server stores them (ID and name). */
 export const ROLE_PERMISSIONS = [
   { id: 'admin', name: 'administrator' },
+  { id: 'auto_approve_4k_movies', name: 'auto_approve_4k_movies' },
+  { id: 'auto_approve_4k_series', name: 'auto_approve_4k_series' },
+  { id: 'auto_approve_movies', name: 'auto_approve_movies' },
+  { id: 'auto_approve_series', name: 'auto_approve_series' },
   { id: 'report_issues', name: 'report_issues' },
   { id: 'request_4k_movies', name: 'request_4k_movies' },
   { id: 'request_4k_series', name: 'request_4k_series' },
+  { id: 'request_advanced', name: 'request_advanced' },
   { id: 'request_for_others', name: 'request_for_others' },
   { id: 'request_movies', name: 'request_movies' },
   { id: 'request_series', name: 'request_series' },
@@ -21,6 +26,15 @@ export const REQUEST_PERMISSIONS = [
   { id: 'request_4k_movies', label: 'Request Movies in 4K', description: 'Can request movies from the 4K Radarr server.' },
   { id: 'request_4k_series', label: 'Request Series in 4K', description: 'Can request series from the 4K Sonarr server.' },
   { id: 'request_for_others', label: 'Request for Others', description: 'Can request titles for anyone who could request them.' },
+  { id: 'request_advanced', label: 'Request Advanced', description: 'Can choose the server, quality profile, root folder and tags for a request.' },
+] as const
+
+/** The Auto-Approve category: requests of that kind skip review. */
+export const AUTO_APPROVE_PERMISSIONS = [
+  { id: 'auto_approve_movies', label: 'Auto-Approve Movies', description: 'Movie requests are approved without review.' },
+  { id: 'auto_approve_series', label: 'Auto-Approve Series', description: 'Series requests are approved without review.' },
+  { id: 'auto_approve_4k_movies', label: 'Auto-Approve 4K Movies', description: '4K movie requests are approved without review.' },
+  { id: 'auto_approve_4k_series', label: 'Auto-Approve 4K Series', description: '4K series requests are approved without review.' },
 ] as const
 
 /** The Issues category on the role editor. */
@@ -32,10 +46,8 @@ export const ISSUE_PERMISSIONS = [
 /** The permissions below Administrator, by category, in the order the role editor lists them. */
 export const MEMBER_PERMISSION_GROUPS = [
   { key: 'request', title: 'Request', hint: 'What members can ask to have added', permissions: REQUEST_PERMISSIONS },
+  { key: 'autoApprove', title: 'Auto-Approve', hint: 'Requests that skip review', permissions: AUTO_APPROVE_PERMISSIONS },
   { key: 'issues', title: 'Issues', hint: 'What members can do with issues', permissions: ISSUE_PERMISSIONS },
 ] as const
-
-/** Permissions only a role can hold; @everyone never offers them. */
-export const ROLE_ONLY_PERMISSIONS: readonly string[] = ['request_for_others']
 
 export const MEMBER_PERMISSION_IDS: readonly string[] = MEMBER_PERMISSION_GROUPS.flatMap((g) => g.permissions.map((p) => p.id))

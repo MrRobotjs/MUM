@@ -8,8 +8,17 @@ import (
 	"time"
 )
 
-// everyonePermissionIDs are the permissions @everyone can hold.
-var everyonePermissionIDs = []string{"report_issues", "request_4k_movies", "request_4k_series", "request_movies", "request_series", "view_issues"}
+// everyonePermissionIDs are the permissions @everyone can hold: every role
+// permission except Administrator, which only the owner gives to a role.
+var everyonePermissionIDs = func() []string {
+	ids := make([]string, 0, len(rolePermissions))
+	for _, p := range rolePermissions {
+		if p.ID != "admin" {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids
+}()
 
 type everyonePermissionsView struct {
 	Permissions []string `json:"permission_ids"`
@@ -90,7 +99,7 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if !valid {
-		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and only the Request and Issues permissions")
+		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and only permissions a role can hold, not Administrator")
 		return
 	}
 	slices.Sort(wanted)

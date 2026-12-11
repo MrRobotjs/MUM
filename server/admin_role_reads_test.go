@@ -38,7 +38,7 @@ func TestAdminRoleReadsFreshCatalogAndSupportedPermission(t *testing.T) {
 	token, _ := bootstrapOwner(t, a)
 	w := apiRequest(a, "GET", "/api/admin-roles", token, nil, nil)
 	data := responseData(t, w)
-	if w.Code != 200 || len(data["roles"].([]any)) != 0 || data["mutations_available"] != true || data["snapshot_revision"] != float64(15) {
+	if w.Code != 200 || len(data["roles"].([]any)) != 0 || data["mutations_available"] != true || data["snapshot_revision"] != float64(16) {
 		t.Fatal(w.Code, data)
 	}
 	w = apiRequest(a, "GET", "/api/admin-permissions", token, nil, nil)

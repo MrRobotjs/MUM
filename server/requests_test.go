@@ -377,3 +377,19 @@ func TestRequestsFallBackToRadarrAndSonarr(t *testing.T) {
 		t.Fatal("mismatched pair", w.Code)
 	}
 }
+
+func TestEveryoneCanHoldEveryRolePermission(t *testing.T) {
+	a, s := testApp(t)
+	ownerToken, _ := bootstrapOwner(t, a)
+	user, _ := s.Authenticate(t.Context(), ownerToken)
+	var all []string
+	for _, p := range rolePermissions {
+		if p.ID != "admin" {
+			all = append(all, p.ID)
+		}
+	}
+	w := apiRequest(a, "PUT", "/api/admin-roles/everyone", ownerToken, map[string]any{"expected_actor_uuid": user.UUID, "snapshot_revision": roleRevision(t, s), "permission_ids": all}, nil)
+	if w.Code != 200 || len(responseData(t, w)["permission_ids"].([]any)) != len(all) {
+		t.Fatal("@everyone can't hold what a role can", w.Code, w.Body.String())
+	}
+}

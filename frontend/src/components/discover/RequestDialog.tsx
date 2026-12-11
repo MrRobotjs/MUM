@@ -76,7 +76,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   const myName = user?.display_name || user?.username || 'You'
   const mine = (fourK ? details.request_4k : details.request)?.mine
 
-  const { options, server, fields: pick, shown } = advancedChoices(servers ?? [], chosen)
+  const { options, server, fields: pick, shown, changed } = advancedChoices(servers ?? [], chosen)
   const showAdvanced = advanced && shown
   const setOption = <K extends keyof RequestedOptions>(key: K, value: RequestedOptions[K]) => options && setChosen({ ...options, [key]: value })
   const toggleTag = (id: number) => options && setOption('tags', options.tags.includes(id) ? options.tags.filter((t) => t !== id) : [...options.tags, id])
@@ -97,8 +97,8 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   const over = limit !== null && !ignoreLimit && cost > limit.left
   const auto = autoApproves(hasPermission, details.media_type, fourK)
   const base = person && !over ? behalfInput(details, seasons, person.uuid, { fourK, ignoreLimit }) : forYou ? self.input : null
-  // Options go with the request only when there was something to choose.
-  const input = base && showAdvanced && options ? { ...base, options } : base
+  // Options go with the request only when they differ from what the default server would do.
+  const input = base && showAdvanced && changed && options ? { ...base, options } : base
 
   const submit = async () => {
     if (!input) return

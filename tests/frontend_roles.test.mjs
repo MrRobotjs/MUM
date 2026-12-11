@@ -65,12 +65,27 @@ test('the owner is told when someone\'s admin access starts', async () => {
   assert.match(lib, /!NOTIFICATION_TYPES\.includes\(n\.notification_type\)/);
 });
 
-test('Request for Others is a role permission @everyone never offers', async () => {
+test('@everyone offers every permission a role can get except Administrator', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
-  assert.ok(p.permissionImplemented('request_for_others', 'request_for_others'));
+  const e = await loadFrontend("export * from './src/lib/everyonePermissions'");
   assert.ok(p.REQUEST_PERMISSIONS.some((x) => x.id === 'request_for_others' && x.label === 'Request for Others'));
-  assert.deepEqual(p.ROLE_ONLY_PERMISSIONS, ['request_for_others']);
-  assert.match(source('components/roles/RolePermissionFields.tsx'), /showAdministrator \|\| !ROLE_ONLY_PERMISSIONS\.includes\(p\.id\)/);
+  assert.equal(p.ROLE_ONLY_PERMISSIONS, undefined);
+  const all = [...p.MEMBER_PERMISSION_IDS];
+  assert.deepEqual(e.parseEveryonePermissions({permission_ids: all, snapshot_revision: 3}).permission_ids, [...all].sort());
+  assert.throws(() => e.parseEveryonePermissions({permission_ids: ['admin'], snapshot_revision: 3}));
+  assert.doesNotMatch(source('components/roles/RolePermissionFields.tsx'), /ROLE_ONLY/);
+});
+
+test('the role editor knows every permission the server implements', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  const go = readFileSync(new URL('../server/admin_role_reads.go', import.meta.url), 'utf8');
+  const list = go.slice(go.indexOf('var rolePermissions'), go.indexOf('\n}', go.indexOf('var rolePermissions')));
+  const server = [...list.matchAll(/\{"([a-z0-9_]+)", "([a-z0-9_]+)"\}/g)].map(([, id, name]) => ({id, name}));
+  assert.ok(server.length > 0);
+  // A permission the server calls implemented but the editor doesn't know makes the whole list unreadable.
+  assert.deepEqual([...p.ROLE_PERMISSIONS].map((x) => ({...x})), server);
+  const listed = new Set(p.MEMBER_PERMISSION_IDS);
+  for (const {id} of server) if (id !== 'admin') assert.ok(listed.has(id), `${id} has no switch in the role editor`);
 });
 
 test('@everyone is the last row and saves only its Request and Issues permissions', () => {

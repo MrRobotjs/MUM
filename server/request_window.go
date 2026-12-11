@@ -3,9 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"sync"
 	"time"
 )
+
+// requestOptionsWait bounds how long the list waits for every server together.
+var requestOptionsWait = 10 * time.Second
 
 // requestServerChoice is one Radarr or Sonarr server a Request Advanced holder
 // can send a request to: what it offers and its own settings, which start the
@@ -23,8 +28,9 @@ type requestServerChoice struct {
 }
 
 // requestOptions serves GET /api/requests/options?media_type=&is_4k= to
-// people with request_advanced: the enabled servers of that kind and quality,
-// default first, read from each server. One that can't be reached is left out.
+// people with request_advanced who may request that kind and quality: the
+// enabled servers of that kind and quality, default first, read from every
+// server at once. One that doesn't answer in time is left out.
 func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 	actor, _, ok := a.discoverPrincipal(w, r)
 	if !ok {
@@ -38,6 +44,17 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := requirePermissionName(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
+		return
+	}
+	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, kind, fourK == "1"); err != nil {
+		switch {
+		case errors.Is(err, errNo4KServer):
+			fail(w, 409, "NO_4K_SERVER", "There's no default 4K server for this kind of request")
+		case errors.Is(err, ErrForbidden):
+			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request this")
+		default:
+			domainError(w, err)
+		}
 		return
 	}
 	type stored struct {
@@ -67,28 +84,39 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	// The servers are asked after the read is finished, never inside it.
-	out := []requestServerChoice{}
-	for _, s := range servers {
-		client, err := newArrClient(s.providerKind, s.url, s.key, a.ProviderHTTP)
-		if err != nil {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		inspection, err := client.inspect(ctx)
-		cancel()
-		if err != nil {
-			continue
-		}
-		c := s.choice
-		c.QualityProfiles, c.RootFolders, c.Tags = inspection.QualityProfiles, inspection.RootFolders, inspection.Tags
-		c.DefaultTags = []int64{}
-		if s.tags != "" {
-			if err := json.Unmarshal([]byte(s.tags), &c.DefaultTags); err != nil {
-				c.DefaultTags = []int64{}
+	// The servers are asked together after the read is finished, never inside
+	// it; each answer keeps its place so the default stays first.
+	ctx, cancel := context.WithTimeout(r.Context(), requestOptionsWait)
+	defer cancel()
+	answers := make([]*requestServerChoice, len(servers))
+	var wg sync.WaitGroup
+	for i, s := range servers {
+		wg.Go(func() {
+			client, err := newArrClient(s.providerKind, s.url, s.key, a.ProviderHTTP)
+			if err != nil {
+				return
 			}
+			inspection, err := client.inspect(ctx)
+			if err != nil {
+				return
+			}
+			c := s.choice
+			c.QualityProfiles, c.RootFolders, c.Tags = inspection.QualityProfiles, inspection.RootFolders, inspection.Tags
+			c.DefaultTags = []int64{}
+			if s.tags != "" {
+				if err := json.Unmarshal([]byte(s.tags), &c.DefaultTags); err != nil {
+					c.DefaultTags = []int64{}
+				}
+			}
+			answers[i] = &c
+		})
+	}
+	wg.Wait()
+	out := []requestServerChoice{}
+	for _, c := range answers {
+		if c != nil {
+			out = append(out, *c)
 		}
-		out = append(out, c)
 	}
 	respond(w, 200, map[string]any{"servers": out})
 }

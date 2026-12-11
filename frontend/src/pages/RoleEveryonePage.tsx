@@ -15,7 +15,7 @@ import { refreshRoleViews } from '@/lib/adminRoleChanges'
 import { EVERYONE_PERMISSIONS_PATH, everyoneChanged, fetchEveryonePermissions, saveEveryonePermissions } from '@/lib/everyonePermissions'
 
 // @everyone has no look and no member list; only what everyone can do. The
-// Request and Issues permissions are saved; the other permissions can't be given yet.
+// permissions below Administrator are saved; the unimplemented ones can't be given yet.
 export const RoleEveryonePage = () => {
   const navigate = useNavigate()
   const { user } = useAuth()

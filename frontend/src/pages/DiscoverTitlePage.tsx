@@ -187,8 +187,9 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
-      {request.offered ? <RequestDialog details={details} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
-      {request4K.offered ? <RequestDialog details={details} fourK open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
+      {/* An open window stays until it closes, even once its request makes the title look requested. */}
+      {request.offered || picking === 'standard' ? <RequestDialog details={details} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
+      {request4K.offered || picking === '4k' ? <RequestDialog details={details} fourK open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
       {isAdministrator && !details.blocked ? <BlockTitleDialog title={details} open={picking === 'block'} onOpenChange={(open) => setPicking(open ? 'block' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}

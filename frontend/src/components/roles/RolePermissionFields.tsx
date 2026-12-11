@@ -7,6 +7,7 @@ import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faBook,
   faCircleInfo,
+  faCircleCheck,
   faFilm,
   faTriangleExclamation,
   faLock,
@@ -18,7 +19,7 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, ROLE_ONLY_PERMISSIONS } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -127,7 +128,7 @@ const PERMISSION_ICON_MAP: Record<string, IconDefinition> = {
   server: faServer,
 }
 
-const GROUP_ICONS: Record<(typeof MEMBER_PERMISSION_GROUPS)[number]['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation }
+const GROUP_ICONS: Record<(typeof MEMBER_PERMISSION_GROUPS)[number]['key'], IconDefinition> = { request: faFilm, autoApprove: faCircleCheck, issues: faTriangleExclamation }
 
 interface RolePermissionFieldsProps {
   /** Whether the role grants Administrator in this form. */
@@ -137,13 +138,13 @@ interface RolePermissionFieldsProps {
   available: boolean
   /** Only the owner gives Administrator; others may only turn it off. */
   canGrant: boolean
-  /** @everyone never holds Administrator, so it leaves that card out, and the role-only permissions too. */
+  /** @everyone never holds Administrator, so it leaves that card out. */
   showAdministrator?: boolean
-  /** The Request and Issues permission IDs this role holds in the form. */
+  /** The permission IDs below Administrator this role holds in the form. */
   memberPermissions: readonly string[]
   /** Left out where they can't be changed. */
   onMemberPermissionsChange?: (ids: string[]) => void
-  /** Whether the server offers the Request and Issues permissions. */
+  /** Whether the server offers the permissions below Administrator. */
   memberAvailable: boolean
 }
 
@@ -207,9 +208,9 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         </Alert>
       </div>}
 
-      {/* Request and Issues: what members can do */}
+      {/* Request, Auto-Approve and Issues: what members can do */}
       {MEMBER_PERMISSION_GROUPS.map((group) => {
-        const permissions = group.permissions.filter((p) => showAdministrator || !ROLE_ONLY_PERMISSIONS.includes(p.id))
+        const permissions = group.permissions
         const ids = permissions.map((p) => p.id as string)
         const all = ids.every((id) => memberPermissions.includes(id))
         return (

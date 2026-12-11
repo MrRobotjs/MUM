@@ -314,6 +314,11 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 						o.ServerID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
 						return err
 					}
+					// The request keeps what was sent, so the list shows the approval's choice.
+					if _, err := tx.ExecContext(r.Context(), "UPDATE media_requests SET server_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE id=?",
+						o.ServerID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
+						return err
+					}
 				}
 			} else if _, err := tx.ExecContext(r.Context(), "DELETE FROM request_handoffs WHERE request_id=?", id); err != nil {
 				return err

@@ -374,13 +374,14 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
 			return
 		}
-		if !a.optionsOffered(w, r, in.MediaType, in.Is4K, *in.Options) {
-			return
-		}
 	}
+	// The hourly limit comes before anything asks Radarr, Sonarr or TMDB.
 	if !a.requestLimits.allow(actor.UUID, time.Now()) {
 		w.Header().Set("Retry-After", "3600")
 		fail(w, 429, "REQUEST_RATE_LIMITED", "Too many requests this hour; try again later")
+		return
+	}
+	if in.Options != nil && !a.optionsOffered(w, r, in.MediaType, in.Is4K, *in.Options) {
 		return
 	}
 	details, _, err := a.titleDetails(r.Context(), in.MediaType, in.TMDBID, in.TVDBID)
@@ -584,7 +585,8 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if autoApproved {
 			audit["auto_approved"] = true
 		}
-		if in.Options != nil {
+		// Options only apply to a new request; following one keeps its choices.
+		if in.Options != nil && created != 0 {
 			audit["options"] = in.Options
 		}
 		if requester != actor.UUID {

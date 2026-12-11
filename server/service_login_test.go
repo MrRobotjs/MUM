@@ -45,6 +45,12 @@ func newServiceLoginUpstream(t *testing.T, users map[string]string) *serviceLogi
 			_ = json.NewEncoder(w).Encode(map[string]any{"User": map[string]string{"Id": id, "Name": body["Username"]}, "AccessToken": "user-token"})
 		case "/Sessions/Logout":
 			w.WriteHeader(http.StatusNoContent)
+		case "/Users":
+			rows := []map[string]any{}
+			for name, id := range u.users {
+				rows = append(rows, map[string]any{"Id": id, "Name": name, "Policy": map[string]any{"IsDisabled": false, "EnableAllFolders": true}})
+			}
+			_ = json.NewEncoder(w).Encode(rows)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

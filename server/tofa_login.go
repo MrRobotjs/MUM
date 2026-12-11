@@ -14,6 +14,7 @@ import (
 
 type tofaLoginAttempt struct {
 	browser, code      string
+	owner              string
 	remember, busy     bool
 	expires, pollAfter time.Time
 	interval           time.Duration
@@ -160,6 +161,7 @@ func (a *App) cancelTofaLogin(w http.ResponseWriter, r *http.Request) {
 func (a *App) startTofaLogin(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Remember bool `json:"remember"`
+		Link     bool `json:"link"`
 	}
 	if !decodeStrictBody(w, r, &input) {
 		return
@@ -169,12 +171,33 @@ func (a *App) startTofaLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
+	owner := ""
+	if input.Link {
+		p, ok := a.principal(w, r, false)
+		if !ok {
+			return
+		}
+		owner = p.UUID
+	}
 	var server int64
 	if err := a.store.reader.QueryRowContext(ctx, `SELECT s.id FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1 ORDER BY s.id LIMIT 1`).Scan(&server); err != nil {
 		serviceLoginError(w, errServiceLoginServer)
 		return
 	}
-	if err := a.admitServerSignIn(ctx, r, server, `('tofa')`, "tofa-device\x00"+requestSource(r)); err != nil {
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		if input.Link {
+			if err := plexSessionOwner(ctx, tx, bearer(r), owner); err != nil {
+				return err
+			}
+			if err := serverAccountAvailable(ctx, tx, server, `('tofa')`); err != nil {
+				return err
+			}
+		} else if err := serverSignInAvailable(ctx, tx, server, `('tofa')`); err != nil {
+			return err
+		}
+		return serviceSignInAdmission(ctx, tx, requestSource(r), server, "tofa-device\x00"+requestSource(r))
+	})
+	if err != nil {
 		serviceLoginError(w, err)
 		return
 	}
@@ -185,7 +208,7 @@ func (a *App) startTofaLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	id, browser := newUUID(), randomToken()
-	attempt := tofaLoginAttempt{browser: tokenHash(browser), code: code.DeviceCode, remember: input.Remember, expires: now.Add(time.Duration(code.ExpiresIn) * time.Second), pollAfter: now.Add(time.Duration(code.Interval) * time.Second), interval: time.Duration(code.Interval) * time.Second}
+	attempt := tofaLoginAttempt{browser: tokenHash(browser), code: code.DeviceCode, owner: owner, remember: input.Remember, expires: now.Add(time.Duration(code.ExpiresIn) * time.Second), pollAfter: now.Add(time.Duration(code.Interval) * time.Second), interval: time.Duration(code.Interval) * time.Second}
 	if err := a.tofaLogin.add(id, attempt, now); err != nil {
 		serviceLoginError(w, err)
 		return
@@ -268,7 +291,18 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 		tofaLoginError(w, err)
 		return
 	}
-	if !serviceSignInOffered(ctx, a.store.reader) {
+	if attempt.owner != "" {
+		p, ok := a.principal(w, r, false)
+		if !ok {
+			a.tofaLogin.remove(id)
+			return
+		}
+		if p.UUID != attempt.owner {
+			a.tofaLogin.remove(id)
+			tofaLoginError(w, ErrForbidden)
+			return
+		}
+	} else if !serviceSignInOffered(ctx, a.store.reader) {
 		a.tofaLogin.remove(id)
 		serviceLoginError(w, errServiceLoginDisabled)
 		return
@@ -313,6 +347,8 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var verified []tofaVerifiedAccount
+	verifiedUsers := map[int64]*ProviderUser{}
+	verifiedServers := map[int64]ManagedServer{}
 	for _, server := range snapshots {
 		if !accessible[server.cloudID] {
 			continue
@@ -328,6 +364,19 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		verified = append(verified, tofaVerifiedAccount{server: server.id, id: user.ID, revision: server.revision})
+		if attempt.owner != "" {
+			configured, err := a.loadServer(ctx, server.id)
+			if err != nil || configured.ConfigRevision != server.revision {
+				serviceLoginError(w, ErrConflict)
+				return
+			}
+			found, err := a.findVerifiedServiceUser(ctx, configured, user.ID)
+			if err != nil {
+				serviceLoginError(w, err)
+				return
+			}
+			verifiedUsers[server.id], verifiedServers[server.id] = found, configured
+		}
 	}
 	var tokens sessionTokens
 	var principal Principal
@@ -346,6 +395,20 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 				if err := tx.QueryRowContext(ctx, `SELECT config_revision FROM media_servers WHERE id=? AND service_type='tofa' AND is_active=1`, s.id).Scan(&revision); err != nil || revision != s.revision {
 					return ErrConflict
 				}
+			}
+			if attempt.owner != "" {
+				if !attempt.expires.After(time.Now()) {
+					return ErrForbidden
+				}
+				if err := plexSessionOwner(ctx, tx, bearer(r), attempt.owner); err != nil {
+					return err
+				}
+				for _, account := range verified {
+					if err := saveVerifiedServiceUser(ctx, tx, verifiedServers[account.server], verifiedUsers[account.server]); err != nil {
+						return err
+					}
+				}
+				return claimTofaAccounts(ctx, tx, verified, attempt.owner)
 			}
 			owner, service, err := resolveTofaAccounts(ctx, tx, verified)
 			if err != nil {
@@ -377,6 +440,11 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	completed = true
+	if attempt.owner != "" {
+		a.setTofaLoginCookie(w, r, id, "", -1)
+		respond(w, 200, map[string]any{"id": id, "status": "linked"})
+		return
+	}
 	a.setRefreshCookie(w, r, tokens)
 	respond(w, 200, map[string]any{"id": id, "status": "signed_in", "access_token": tokens.Access, "user": principal})
 }

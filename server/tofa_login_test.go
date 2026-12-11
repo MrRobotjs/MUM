@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"io"
 	"net/http"
 	"strings"
@@ -8,9 +9,97 @@ import (
 	"time"
 )
 
+func TestTofaLinkRejectsConflictingOwners(t *testing.T) {
+	f := newServiceLoginFixture(t)
+	activityExec(t, f.s, "UPDATE provider_settings SET enabled=1 WHERE provider_id='tofa'")
+	row, err := f.s.writer.Exec("INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES('Tofa','tofa','http://tofa.invalid','secret')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, _ := row.LastInsertId()
+	service := seedExternalService(t, f.s, server, "11234567-89ab-4cde-8fab-0123456789ab")
+	_, first := passwordMember(t, f, "tofa-first")
+	_, second := passwordMember(t, f, "tofa-second")
+	activityExec(t, f.s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", first, service, utcTimestamp(time.Now()))
+	var revision int64
+	if err := f.s.reader.QueryRow("SELECT config_revision FROM media_servers WHERE id=?", server).Scan(&revision); err != nil {
+		t.Fatal(err)
+	}
+	err = f.s.write(t.Context(), func(tx *sql.Tx) error {
+		return claimTofaAccounts(t.Context(), tx, []tofaVerifiedAccount{{server: server, id: "11234567-89ab-4cde-8fab-0123456789ab", revision: revision}}, second)
+	})
+	if err != errServiceAccountClaimed {
+		t.Fatalf("expected conflict, got %v", err)
+	}
+	if countRows(t, f.s, "SELECT count(*) FROM service_links WHERE user_uuid=? AND service_uuid=?", first, service) != 1 {
+		t.Fatal("ownership changed")
+	}
+}
+
 type tofaLoginRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f tofaLoginRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestTofaLinkWithoutSignIn(t *testing.T) {
+	f := newServiceLoginFixture(t)
+	activityExec(t, f.s, "UPDATE provider_settings SET enabled=1 WHERE provider_id='tofa'")
+	row, err := f.s.writer.Exec("INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES('Tofa','tofa','http://tofa.invalid','secret')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, _ := row.LastInsertId()
+	token, member := passwordMember(t, f, "tofa-link-member")
+	setSignInSwitches(t, f.s, false, false)
+	listing := apiRequest(f.a, "GET", "/api/account/service-links", token, nil, nil)
+	if listing.Code != 200 || responseData(t, listing)["tofa_available"] != true {
+		t.Fatal("Tofa linking was not offered", listing.Code, listing.Body.String())
+	}
+	if w := apiRequest(f.a, "POST", "/api/auth/tofa", "", map[string]any{"link": true}, nil); w.Code != 401 {
+		t.Fatalf("anonymous account linking: %d", w.Code)
+	}
+	f.a.ProviderHTTP = &http.Client{Transport: tofaLoginRoundTrip(func(r *http.Request) (*http.Response, error) {
+		body := `{}`
+		switch r.URL.Host + r.URL.Path {
+		case "api.tofa.tv/device/code":
+			body = `{"device_code":"private-device-code","user_code":"ABCD-EFGH","verification_uri":"https://app.tofa.tv/link","verification_uri_complete":"https://app.tofa.tv/link?code=ABCDEFGH","expires_in":600,"interval":5}`
+		case "api.tofa.tv/device/token":
+			body = `{"access_token":"cloud-token","refresh_token":"cloud-refresh","token_type":"Bearer","expires_in":900}`
+		case "api.tofa.tv/servers":
+			body = `{"items":[{"id":"01234567-89ab-4cde-8fab-0123456789ab","name":"Server"}],"total":1,"limit":100,"offset":0}`
+		case "api.tofa.tv/servers/01234567-89ab-4cde-8fab-0123456789ab/server-session":
+			body = `{"access_token":"scoped-token","refresh_token":"scoped-refresh","token_type":"Bearer","expires_in":3600}`
+		case "tofa.invalid/api/v1/auth/status":
+			body = `{"claimed":true,"server_id":"01234567-89ab-4cde-8fab-0123456789ab"}`
+		case "tofa.invalid/api/v1/users/me":
+			body = `{"id":"11234567-89ab-4cde-8fab-0123456789ab","username":"reader","disabled":false}`
+		case "tofa.invalid/api/v1/users":
+			body = `[{"id":"11234567-89ab-4cde-8fab-0123456789ab","username":"reader","disabled":false,"is_admin":true,"preferences":{}}]`
+		case "tofa.invalid/api/v1/sharing":
+			body = `{"grants":[],"invites":[],"total":0}`
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})}
+	start := apiRequest(f.a, "POST", "/api/auth/tofa", token, map[string]any{"link": true}, nil)
+	if start.Code != 201 {
+		t.Fatal(start.Code, start.Body.String())
+	}
+	id := responseData(t, start)["id"].(string)
+	cookie := start.Result().Cookies()[0]
+	f.a.tofaLogin.mu.Lock()
+	f.a.tofaLogin.items[id].pollAfter = time.Now().Add(-time.Second)
+	f.a.tofaLogin.mu.Unlock()
+	if w := apiRequest(f.a, "POST", "/api/auth/tofa/"+id+"/poll", token, map[string]any{}, cookie); w.Code != 200 || responseData(t, w)["status"] != "linked" || strings.Contains(w.Body.String(), "access_token") {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if countRows(t, f.s, "SELECT count(*) FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid WHERE l.user_uuid=? AND sa.server_id=? AND sa.external_user_id=?", member, server, "11234567-89ab-4cde-8fab-0123456789ab") != 1 {
+		t.Fatal("Tofa account was not linked")
+	}
+	if w := apiRequest(f.a, "POST", "/api/auth/tofa", "", map[string]any{"remember": false}, nil); w.Code == 201 {
+		t.Fatal("Tofa sign-in was allowed while disabled")
+	}
+}
 
 func TestTofaLoginAccountFirst(t *testing.T) {
 	f := newServiceLoginFixture(t)

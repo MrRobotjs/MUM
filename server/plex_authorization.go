@@ -38,15 +38,19 @@ func (a *App) plexCookie(w http.ResponseWriter, r *http.Request, id, value strin
 func plexSessionOwner(ctx context.Context, tx *sql.Tx, access, owner string) error {
 	now := utcTimestamp(time.Now())
 	var current string
+	var origin sessionOrigin
 	if len(access) != 43 {
 		return ErrForbidden
 	}
-	err := tx.QueryRowContext(ctx, `SELECT s.user_uuid FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id WHERE t.token_hash=? AND t.expires_at>? AND s.refresh_expires_at>?`, tokenHash(access), now, now).Scan(&current)
+	err := tx.QueryRowContext(ctx, `SELECT s.user_uuid,`+sessionOriginColumns+` FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id WHERE t.token_hash=? AND t.expires_at>? AND s.refresh_expires_at>?`, tokenHash(access), now, now).Scan(&current, &origin.Kind, &origin.Service, &origin.Discord)
 	if err != nil || current != owner {
 		return ErrForbidden
 	}
-	_, err = loadPrincipal(ctx, tx, owner)
-	return err
+	p, err := loadPrincipal(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	return sessionOriginAllowed(ctx, tx, p, origin)
 }
 
 func plexProviderEnabled(ctx context.Context, tx *sql.Tx) error {
@@ -395,9 +399,6 @@ func (a *App) confirmPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if err := plexProviderEnabled(r.Context(), tx); err != nil {
-			return err
-		}
-		if err := serviceSignInPermitted(r.Context(), tx, owner); err != nil {
 			return err
 		}
 		confirmed, err := plexMembersCurrent(r.Context(), tx, members)

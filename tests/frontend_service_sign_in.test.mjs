@@ -27,6 +27,7 @@ test('sign-in answers are checked before use', async () => {
   const link = { service_uuid: '0b0b0b0b-0000-4000-8000-000000000001', server_id: 7, server_name: 'Living Room', server_type: 'jellyfin', username: 'alice', can_unlink: false };
   assert.equal(parseServiceLinks({ links: [link], servers: [], service_sign_in: true }).links[0].canUnlink, false);
   assert.equal(parseServiceLinks({ links: [], servers: [], service_sign_in: true, plex_available: true }).plexAvailable, true);
+  assert.equal(parseServiceLinks({ links: [], servers: [], service_sign_in: false, tofa_available: true }).tofaAvailable, true);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, can_unlink: 'no' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, service_uuid: '../x' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.deepEqual(parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: 3, passwordless_admins: 0 }), { serviceSignIn: true, serviceSignInAdmins: false, passwordlessAccounts: 3, passwordlessAdmins: 0 });
@@ -230,7 +231,7 @@ test('the settings explain the administrator choice and warn before locking acco
   const on = html({ serviceSignIn: true, admins: true });
   assert.match(on, /Off \(recommended\)/);
   assert.match(on, /controls that media server/);
-  assert.match(on, /owner always signs in with the MUM password/);
+  assert.match(on, /setting also applies to the owner/);
   assert.match(on, /signs in as a regular user until they set one/);
   assert.doesNotMatch(on, /will not be able to sign in/);
   assert.match(html({ serviceSignIn: false, admins: false }), /3 accounts have no MUM password/);
@@ -280,15 +281,19 @@ test('Tofa sign-in validates its challenge and polls the same attempt', async t 
   let answer = { id, status: 'pending', user_code: 'ABCD-1234', verification_uri: 'https://app.tofa.tv/link', expires_at: '2026-12-01T00:00:00Z', interval: 5 };
   const calls = [];
   globalThis.fetch = async request => { calls.push({ path: new URL(request.url).pathname, body: await request.text() }); return new Response(JSON.stringify({data: answer}), {status: 200}); };
-  const { startTofaSignIn, checkTofaSignIn } = await loadFrontend("export * from './src/lib/tofaSignIn'");
+  const { startTofaSignIn, checkTofaSignIn, checkTofaLink } = await loadFrontend("export * from './src/lib/tofaSignIn'");
   assert.deepEqual(await startTofaSignIn(true), {id, code: 'ABCD-1234', verificationUrl: 'https://app.tofa.tv/link', expiresAt: answer.expires_at, interval: 5});
   assert.deepEqual(calls[0], {path: '/api/auth/tofa', body: '{"remember":true}'});
+  await startTofaSignIn(false, true);
+  assert.deepEqual(calls.at(-1), {path: '/api/auth/tofa', body: '{"link":true}'});
   for (const url of ['https://app.tofa.tv/link?token=x', 'https://app.tofa.tv/link#x', 'https://evil.example/link']) {
     const saved = answer; answer = {...answer, verification_uri: url}; await assert.rejects(startTofaSignIn(false), /unexpected/i); answer = saved;
   }
   answer = {id, status: 'signed_in', access_token: 'T'.repeat(43)};
   assert.deepEqual(await checkTofaSignIn(id), {status: 'signed_in', accessToken: 'T'.repeat(43)});
   assert.deepEqual(calls.at(-1), {path: `/api/auth/tofa/${id}/poll`, body: '{}'});
+  answer = {id, status:'linked'}; assert.equal(await checkTofaLink(id), 'linked');
+  await assert.rejects(checkTofaSignIn(id), /unexpected/i);
   answer = {...answer, id: 'another'}; await assert.rejects(checkTofaSignIn(id), /unexpected/i);
 });
 

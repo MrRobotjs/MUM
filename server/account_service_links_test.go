@@ -91,13 +91,50 @@ func TestSelfLinkOwnedByOther(t *testing.T) {
 	}
 }
 
-func TestSelfLinkRequiresSwitch(t *testing.T) {
+func TestSelfLinkDoesNotRequireSignInSwitch(t *testing.T) {
 	f := newServiceLoginFixture(t)
-	seedExternalService(t, f.s, f.server, "b0b")
-	token, _ := passwordMember(t, f, "member")
+	service := seedExternalService(t, f.s, f.server, "b0b")
+	token, member := passwordMember(t, f, "member")
 	setSignInSwitches(t, f.s, false, false)
-	if w := linkRequest(f, token, "bob", serviceFixturePassword); w.Code != 409 || errorCode(t, w.Body.String()) != "SERVICE_SIGN_IN_DISABLED" || f.up.logins.Load() != 0 {
+	data := responseData(t, apiRequest(f.a, "GET", "/api/account/service-links", token, nil, nil))
+	if data["service_sign_in"] != false || len(data["servers"].([]any)) != 1 {
+		t.Fatalf("server not offered with sign-in disabled: %v", data)
+	}
+	if w := linkRequest(f, token, "bob", serviceFixturePassword); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	if countRows(t, f.s, "SELECT count(*) FROM service_links WHERE user_uuid=? AND service_uuid=?", member, service) != 1 {
+		t.Fatal("account was not linked")
+	}
+	if w := serviceSignIn(f.a, f.server, "bob", serviceFixturePassword); w.Code == 200 {
+		t.Fatal("switch allowed sign-in")
+	}
+}
+
+func TestSelfLinkFindsUnsyncedServerAccount(t *testing.T) {
+	f := newServiceLoginFixture(t)
+	token, member := passwordMember(t, f, "discovery-member")
+	setSignInSwitches(t, f.s, false, false)
+	if w := linkRequest(f, token, "bob", serviceFixturePassword); w.Code != 200 {
+		t.Fatalf("unsynced account: %d %s", w.Code, w.Body.String())
+	}
+	if countRows(t, f.s, `SELECT count(*) FROM service_accounts sa JOIN service_links l ON l.service_uuid=sa.uuid WHERE sa.server_id=? AND sa.external_user_id='b0b' AND l.user_uuid=?`, f.server, member) != 1 {
+		t.Fatal("verified account not discovered and linked")
+	}
+}
+
+func TestSelfLinkRejectsChangedServerConfiguration(t *testing.T) {
+	f := newServiceLoginFixture(t)
+	service := seedExternalService(t, f.s, f.server, "b0b")
+	token, member := passwordMember(t, f, "revision-member")
+	f.up.before = func() {
+		activityExec(t, f.s, "UPDATE media_servers SET config_revision=config_revision+1 WHERE id=?", f.server)
+	}
+	if w := linkRequest(f, token, "bob", serviceFixturePassword); w.Code == 200 {
+		t.Fatal("linked after server configuration changed")
+	}
+	if countRows(t, f.s, "SELECT count(*) FROM service_links WHERE user_uuid=? AND service_uuid=?", member, service) != 0 {
+		t.Fatal("link persisted after server configuration changed")
 	}
 }
 

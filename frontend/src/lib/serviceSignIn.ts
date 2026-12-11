@@ -10,7 +10,7 @@ export type SignInServer = { id: number; name: string; type: string; color?: str
 export type SignInMethods = { serviceSignIn: boolean; plex: boolean; servers: SignInServer[]; discord?: boolean; tofa?: boolean };
 // avatarUrl: a signed link to the account's picture, or null (accountAvatar.ts).
 export type ServiceLink = { serviceUuid: string; serverId: number; serverName: string; serverType: string; serverColor?: string; username: string; canUnlink: boolean; avatarUrl: string | null };
-export type ServiceLinks = { links: ServiceLink[]; servers: SignInServer[]; serviceSignIn: boolean; plexAvailable: boolean };
+export type ServiceLinks = { links: ServiceLink[]; servers: SignInServer[]; serviceSignIn: boolean; plexAvailable: boolean; tofaAvailable: boolean };
 export type SignInSettings = { serviceSignIn: boolean; serviceSignInAdmins: boolean; passwordlessAccounts: number; passwordlessAdmins: number };
 
 const credentialTypes = ['jellyfin', 'emby', 'audiobookshelf', 'kavita', 'komga', 'romm'];
@@ -56,7 +56,8 @@ export function parseServiceLinks(value: unknown): ServiceLinks {
     return { serviceUuid: l.service_uuid, serverId: l.server_id as number, serverName: l.server_name, serverType: l.server_type, ...(typeof l.server_color === 'string' ? {serverColor:l.server_color} : {}), username: l.username, canUnlink: l.can_unlink, avatarUrl: avatarLink(l.avatar_url, 'service') };
   });
   if (v.plex_available !== undefined && typeof v.plex_available !== 'boolean') throw new Error('Unexpected linked accounts');
-  return { links, servers: servers(v.servers), serviceSignIn: v.service_sign_in, plexAvailable: v.plex_available === true };
+  if (v.tofa_available !== undefined && typeof v.tofa_available !== 'boolean') throw new Error('Unexpected linked accounts');
+  return { links, servers: servers(v.servers), serviceSignIn: v.service_sign_in, plexAvailable: v.plex_available === true, tofaAvailable: v.tofa_available === true };
 }
 
 export function parseSignInSettings(value: unknown): SignInSettings {

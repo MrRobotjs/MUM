@@ -114,7 +114,7 @@ export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { val
         <li><strong>Off (recommended):</strong> administrators sign in with their MUM password. A leaked or reused media server password cannot open the admin side of MUM, and administrators can still sign in while a media server is down.</li>
         <li><strong>On:</strong> administrators can use their media server login too, which is simpler. Anyone who obtains that password, or controls that media server, can then sign in to MUM as that administrator.</li>
       </ul>
-      <p className="text-xs text-muted-foreground">The owner always signs in with the MUM password. Administrator access needs a MUM password: someone holding an administrator role without one signs in as a regular user until they set one.</p>
+      <p className="text-xs text-muted-foreground">This setting also applies to the owner. Administrator access needs a MUM password: someone holding an administrator role without one signs in as a regular user until they set one.</p>
     </div>
   </div>
 );

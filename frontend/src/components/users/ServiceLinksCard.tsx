@@ -16,6 +16,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { AvatarName } from './AccountAvatar';
 import { serverColorStyle } from '@/lib/serverColor';
 import { startPlexAccountLink, pollPlexAccountLink, confirmPlexAccountLink } from '../../lib/plexConnection';
+import { startTofaSignIn, checkTofaLink, cancelTofaSignIn } from '../../lib/tofaSignIn';
 
 const message = (err: unknown) => {
   if (err instanceof ApiError) {
@@ -63,6 +64,9 @@ export const ServiceLinksCard = () => {
   const [unlinking, setUnlinking] = useState<ServiceLink | null>(null);
   const load = useRef(0);
   const plexRun = useRef(0);
+  const tofaRun = useRef(0);
+  const tofaAttempt = useRef<string | null>(null);
+  const [tofaCode, setTofaCode] = useState<{ code: string; url: string } | null>(null);
 
   const refresh = useCallback(async () => {
     const run = ++load.current;
@@ -76,7 +80,7 @@ export const ServiceLinksCard = () => {
 
   useEffect(() => {
     void refresh();
-    return () => { load.current++; plexRun.current++; };
+    return () => { load.current++; plexRun.current++; tofaRun.current++; if (tofaAttempt.current) void cancelTofaSignIn(tofaAttempt.current).catch(() => undefined); };
   }, [refresh]);
 
   const server = state?.servers.find((s) => String(s.id) === form.server);
@@ -149,17 +153,52 @@ export const ServiceLinksCard = () => {
     }
   };
 
-  const canLink = Boolean(state?.serviceSignIn && (state.servers.length > 0 || state.plexAvailable));
+  const cancelTofa = async () => {
+    tofaRun.current++;
+    const id = tofaAttempt.current; tofaAttempt.current = null;
+    if (id) await cancelTofaSignIn(id).catch(() => undefined);
+    setTofaCode(null); setBusy(false); await refresh();
+  };
+
+  const linkTofa = async () => {
+    const run = ++tofaRun.current;
+    setBusy(true); setError(null);
+    try {
+      const attempt = await startTofaSignIn(false, true);
+      if (run !== tofaRun.current) { void cancelTofaSignIn(attempt.id).catch(() => undefined); return; }
+      tofaAttempt.current = attempt.id;
+      setTofaCode({ code: attempt.code, url: attempt.verificationUrl });
+      let interval = attempt.interval * 1000;
+      while (Date.now() < Date.parse(attempt.expiresAt)) {
+        await new Promise(resolve => window.setTimeout(resolve, interval));
+        if (run !== tofaRun.current) return;
+        let result: 'pending' | 'linked';
+        try { result = await checkTofaLink(attempt.id); }
+        catch (err) { if (err instanceof ApiError && err.status === 429) { interval = Math.min(interval + 5000, 300000); continue; } throw err; }
+        if (result === 'linked') {
+          if (run !== tofaRun.current) return;
+          tofaAttempt.current = null; setTofaCode(null); setOpen(false); success('Tofa account linked'); await refresh(); return;
+        }
+      }
+      throw new Error('Tofa authorization expired. Try again.');
+    } catch (err) {
+      if (run === tofaRun.current) { await refresh(); setError(message(err)); }
+    } finally {
+      if (run === tofaRun.current) { tofaAttempt.current = null; setTofaCode(null); setBusy(false); }
+    }
+  };
+
+  const canLink = Boolean(state && (state.servers.length > 0 || state.plexAvailable || state.tofaAvailable));
   return (
     <Card>
       <SettingHeader title="Media servers" icon={<SettingIcon className="bg-muted text-muted-foreground"><FontAwesomeIcon icon={faServer} /></SettingIcon>}
         info={<>
-          <p>Any of these logins signs you in to this MUM account. Linking or unlinking does not change your access on the media server.</p>
+          <p>Linked accounts can sign you in when media server sign-in is enabled. Linking or unlinking does not change your access on the media server.</p>
           <p>Your server's admins manage these links. You can link more of your own accounts here; ask an admin to unlink one.</p>
-          {state && !state.serviceSignIn && <p>Linking your own accounts is available when your administrator allows signing in with media server logins.</p>}
         </>}
         action={canLink && <Button type="button" variant="outline" size="sm" aria-expanded={open} disabled={busy} onClick={() => setOpen(!open)}>{open ? 'Cancel' : 'Link account'}</Button>} />
       <CardContent className="space-y-4">
+        {state && !state.serviceSignIn && <p className="text-sm text-muted-foreground">Media server sign-in is disabled for your MUM account. You can still link accounts.</p>}
         {error && (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -173,6 +212,8 @@ export const ServiceLinksCard = () => {
             {canLink && open && (
               <div className="space-y-4">
               {state.plexAvailable && <Button type="button" variant="outline" disabled={busy} onClick={() => void linkPlex()}>Link Plex account</Button>}
+              {state.tofaAvailable && !tofaCode && <Button type="button" variant="outline" disabled={busy} onClick={() => void linkTofa()}>Link Tofa account</Button>}
+              {tofaCode && <div className="space-y-2 text-sm"><p>Enter this code on the Tofa approval page:</p><p className="font-mono text-xl">{tofaCode.code}</p><a href={tofaCode.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-primary hover:underline">Open Tofa approval page</a><div><Button type="button" variant="outline" size="sm" onClick={() => void cancelTofa()}>Cancel</Button></div></div>}
               {state.servers.length > 0 && (
               <form className="space-y-4" onSubmit={link}>
                 <div className="space-y-2">

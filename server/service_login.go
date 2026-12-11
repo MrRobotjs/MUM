@@ -180,6 +180,10 @@ func serverSignInAvailable(ctx context.Context, db queryRower, serverID int64, t
 	if !serviceSignInOffered(ctx, db) {
 		return errServiceLoginDisabled
 	}
+	return serverAccountAvailable(ctx, db, serverID, types)
+}
+
+func serverAccountAvailable(ctx context.Context, db queryRower, serverID int64, types string) error {
 	var available bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
 	 WHERE s.id=? AND s.is_active=1 AND p.enabled=1 AND s.service_type IN `+types+`)`, serverID).Scan(&available); err != nil {
@@ -218,7 +222,21 @@ func (a *App) signInModule(ctx context.Context, serverID int64) (any, error) {
 // verifyServiceLogin admits the attempt, then checks the login with the
 // server outside any transaction. It returns the verified server account.
 func (a *App) verifyServiceLogin(ctx context.Context, r *http.Request, serverID int64, username, password string) (provider.VerifiedLogin, error) {
-	if err := a.admitServerSignIn(ctx, r, serverID, serviceCredentialTypesSQL, username); err != nil {
+	return a.verifyServiceCredentials(ctx, r, serverID, username, password, true)
+}
+
+func (a *App) verifyServiceCredentials(ctx context.Context, r *http.Request, serverID int64, username, password string, signIn bool) (provider.VerifiedLogin, error) {
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		if signIn {
+			if err := serverSignInAvailable(ctx, tx, serverID, serviceCredentialTypesSQL); err != nil {
+				return err
+			}
+		} else if err := serverAccountAvailable(ctx, tx, serverID, serviceCredentialTypesSQL); err != nil {
+			return err
+		}
+		return serviceSignInAdmission(ctx, tx, requestSource(r), serverID, username)
+	})
+	if err != nil {
 		return provider.VerifiedLogin{}, err
 	}
 	module, err := a.signInModule(ctx, serverID)

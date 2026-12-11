@@ -133,12 +133,17 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, item)
 	}
-	// Servers to link are offered only when this account may sign in with them.
+	// Linking an account is independent of whether it may be used to sign in.
 	enabled := serviceSignInPermittedFor(ctx, a.store.reader, p.UUID) == nil
 	servers := []map[string]any{}
 	plexAvailable := false
-	if enabled {
+	tofaAvailable := false
+	{
 		if err := a.store.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='plex' AND s.is_active=1 AND p.enabled=1)`).Scan(&plexAvailable); err != nil {
+			domainError(w, err)
+			return
+		}
+		if err := a.store.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1)`).Scan(&tofaAvailable); err != nil {
 			domainError(w, err)
 			return
 		}
@@ -167,7 +172,7 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	respond(w, 200, map[string]any{"links": out, "servers": servers, "service_sign_in": enabled, "plex_available": plexAvailable})
+	respond(w, 200, map[string]any{"links": out, "servers": servers, "service_sign_in": enabled, "plex_available": plexAvailable, "tofa_available": tofaAvailable})
 }
 
 // linkAccountService links the server account the caller just signed in to.
@@ -189,17 +194,33 @@ func (a *App) linkAccountService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	login, err := a.verifyServiceLogin(ctx, r, input.ServerID, input.Username, input.Password)
+	server, err := a.loadServer(ctx, input.ServerID)
+	if err != nil || !server.EffectiveActive {
+		accountLinkError(w, errServiceLoginServer)
+		return
+	}
+	login, err := a.verifyServiceCredentials(ctx, r, input.ServerID, input.Username, input.Password, false)
+	if err != nil {
+		accountLinkError(w, err)
+		return
+	}
+	verifiedUser, err := a.findVerifiedServiceUser(ctx, server, login.ID)
 	if err != nil {
 		accountLinkError(w, err)
 		return
 	}
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
-		principal, err := loadPrincipal(ctx, tx, p.UUID)
-		if err != nil {
+		if err := plexSessionOwner(ctx, tx, bearer(r), p.UUID); err != nil {
 			return err
 		}
-		if err := serviceSignInPermitted(ctx, tx, principal); err != nil {
+		if err := serverAccountAvailable(ctx, tx, input.ServerID, serviceCredentialTypesSQL); err != nil {
+			return err
+		}
+		var revision int64
+		if err := tx.QueryRowContext(ctx, "SELECT config_revision FROM media_servers WHERE id=?", input.ServerID).Scan(&revision); err != nil || revision != server.ConfigRevision {
+			return ErrConflict
+		}
+		if err := saveVerifiedServiceUser(ctx, tx, server, verifiedUser); err != nil {
 			return err
 		}
 		if busy, err := editSourceBusy(ctx, tx, input.ServerID, ""); err != nil {

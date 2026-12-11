@@ -166,23 +166,42 @@ func TestPlexLinkRejectsMixedOwnershipWithoutPartialClaim(t *testing.T) {
 	_, taken := plexShareServer(t, s, "Taken", "2")
 	principal, _ := s.Authenticate(t.Context(), owner)
 	other, err := s.CreateAccount(t.Context(), principal.UUID, "other-link-owner", "fixture-hash", false)
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	activityExec(t, s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", other, taken, utcTimestamp(time.Now()))
 	token, _ := plexMemberToken(t, a, s, owner)
-	if _, code, _ := confirmPlexLink(t, a, token); code != 409 { t.Fatalf("expected ownership conflict, got %d", code) }
-	if countRows(t, s, "SELECT count(*) FROM service_links WHERE service_uuid=?", available) != 0 { t.Fatal("claimed an account despite conflicting ownership") }
+	if _, code, _ := confirmPlexLink(t, a, token); code != 409 {
+		t.Fatalf("expected ownership conflict, got %d", code)
+	}
+	if countRows(t, s, "SELECT count(*) FROM service_links WHERE service_uuid=?", available) != 0 {
+		t.Fatal("claimed an account despite conflicting ownership")
+	}
 }
 
 // Linking follows the media server sign-in switches, as for every other server.
-func TestPlexLinkFollowsTheSwitches(t *testing.T) {
+func TestPlexLinkDoesNotRequireSignInSwitch(t *testing.T) {
 	a, s, owner, _ := plexLoginFixture(t, "")
 	setSignInSwitches(t, s, false, false)
 	_, share := plexShareServer(t, s, "Plex A", "2")
 	token, _ := plexMemberToken(t, a, s, owner)
-	if _, code, body := confirmPlexLink(t, a, token); code != 409 || !strings.Contains(body, "SERVICE_SIGN_IN_DISABLED") {
+	if _, code, body := confirmPlexLink(t, a, token); code != 200 {
 		t.Fatal(code, body)
 	}
-	if countRows(t, s, "SELECT count(*) FROM service_links WHERE service_uuid=?", share) != 0 {
-		t.Fatal("linked with the switch off")
+	if countRows(t, s, "SELECT count(*) FROM service_links WHERE service_uuid=?", share) != 1 {
+		t.Fatal("failed to link with the switch off")
+	}
+}
+
+func TestOwnerCanLinkPlexWhileAdminSignInDisabled(t *testing.T) {
+	a, s, token, _ := plexLoginFixture(t, "")
+	_, share := plexShareServer(t, s, "Owner Plex", plexOwnerAccountID)
+	activityExec(t, s, "UPDATE service_accounts SET external_account_id='2' WHERE uuid=?", share)
+	setSignInSwitches(t, s, true, false)
+	if _, code, body := confirmPlexLink(t, a, token); code != 200 {
+		t.Fatalf("owner link: %d %s", code, body)
+	}
+	if w := plexSignInNow(t, a); w.Code == 200 {
+		t.Fatal("admin sign-in succeeded with the switch off")
 	}
 }

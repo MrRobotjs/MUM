@@ -10,8 +10,7 @@ import (
 )
 
 // Sign in with a media server login: one switch for users and a separate one
-// for accounts with admin access, each on its own. The owner always signs in
-// with a MUM password.
+// for accounts with admin access (the owner included), each on its own.
 
 var (
 	errServiceLoginDisabled = errors.New("media server sign-in is turned off")
@@ -39,20 +38,19 @@ func serviceSignInOffered(ctx context.Context, db queryRower) bool {
 	return users || admins
 }
 
-// serviceSignInPermitted applies the switches to an account: the owner never
-// signs in through a server login, an administrator or request manager only
-// with the administrators' switch, anyone else only with the users' switch.
+// serviceSignInPermitted applies the switches to an account: the owner, an
+// administrator or a request manager only with the administrators' switch,
+// anyone else only with the users' switch.
 func serviceSignInPermitted(ctx context.Context, db queryRower, p Principal) error {
 	users, admins := serviceSignInSettings(ctx, db)
+	staff := p.Kind == "owner" || signsInAsStaff(p)
 	switch {
-	case p.Kind == "owner":
-		return errServiceAdminPassword
-	case signsInAsStaff(p) && !admins:
+	case staff && !admins:
 		if !users {
 			return errServiceLoginDisabled
 		}
 		return errServiceAdminPassword
-	case !signsInAsStaff(p) && !users:
+	case !staff && !users:
 		return errServiceLoginDisabled
 	}
 	return nil
@@ -83,10 +81,9 @@ func administratorAccountSQL(uuid string) string {
 }
 
 // sessionOriginAllowed decides whether a session signed in through origin may
-// be used by p now. Password sessions are governed by loadPrincipal alone. A
-// session from a Plex connection the account linked itself needs that
-// connection and the Plex provider, as before media server sign-in existed;
-// a media server session also needs the switches and the administrator rule.
+// be used by p now. Password sessions are governed by loadPrincipal alone; a
+// media server session (Plex included) needs its server account, the
+// switches and the administrator rule.
 func sessionOriginAllowed(ctx context.Context, db queryRower, p Principal, origin sessionOrigin) error {
 	if origin.Kind == "password" {
 		return nil
@@ -112,10 +109,7 @@ func sessionOriginAllowed(ctx context.Context, db queryRower, p Principal, origi
 		err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM service_accounts sa
 		 JOIN service_links l ON l.service_uuid=sa.uuid AND l.link_kind='owner' AND l.user_uuid=?
 		 JOIN media_servers m ON m.id=sa.server_id JOIN provider_settings ps ON ps.provider_id=m.service_type
-		 WHERE sa.uuid=? AND sa.is_active=1 AND sa.removed_at IS NULL AND m.is_active=1 AND ps.enabled=1 AND m.service_type IN `+serviceSignInTypesSQL+`)`, p.UUID, origin.Service).Scan(&allowed)
-	case "plex_connection":
-		err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM plex_connections WHERE id=? AND owner_uuid=? AND status='active')
-		 AND EXISTS(SELECT 1 FROM provider_settings WHERE provider_id='plex' AND enabled=1)`, origin.PlexConnection, p.UUID).Scan(&allowed)
+		 WHERE sa.uuid=? AND ((sa.is_active=1 AND sa.removed_at IS NULL) OR m.service_type='plex') AND m.is_active=1 AND ps.enabled=1 AND m.service_type IN `+serviceSignInTypesSQL+`)`, p.UUID, origin.Service).Scan(&allowed)
 	}
 	if err != nil || !allowed {
 		return ErrForbidden

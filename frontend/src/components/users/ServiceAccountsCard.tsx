@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import type { ReactNode } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faServer } from '@fortawesome/free-solid-svg-icons'
+import { faArrowRight, faServer } from '@fortawesome/free-solid-svg-icons'
 import { getServiceMeta } from '@/config/mediaServiceMetadata'
 import { serverColorStyle } from '@/lib/serverColor'
 import { ServiceSettingIcon, SettingHeader, SettingIcon } from './AccountSettings'
@@ -29,6 +29,8 @@ type ServiceAccountsCardProps = {
   error?: Error | null
   onUnlink?: (serviceUuid: string) => Promise<void> | void
   onLink?: () => void
+  // Opens the move to another MUM account for one of these accounts.
+  onMove?: (serviceUuid: string) => void
   children?: ReactNode
   // Marks the account being viewed in the list.
   currentUuid?: string
@@ -36,14 +38,14 @@ type ServiceAccountsCardProps = {
   description?: string
 }
 
-export const ServiceAccountsCard = ({ accounts, loading, error, onUnlink, onLink, children, currentUuid, title = 'Linked service accounts', description = "Media server accounts owned by this person. Linking or unlinking changes which MUM profile owns the account; it doesn't change access on the server." }: ServiceAccountsCardProps) => (
+export const ServiceAccountsCard = ({ accounts, loading, error, onUnlink, onLink, onMove, children, currentUuid, title = 'Linked service accounts', description = "Media server accounts owned by this person. Linking or unlinking changes which MUM profile owns the account; it doesn't change access on the server." }: ServiceAccountsCardProps) => (
   <Card>
     <SettingHeader
       title={title}
       icon={<SettingIcon className="bg-muted text-muted-foreground"><FontAwesomeIcon icon={faServer} /></SettingIcon>}
       summary={loading ? <Spinner className="size-4" /> : error ? 'Unavailable' : `${accounts.length} linked`}
       info={<p>{description}</p>}
-      action={onLink ? <Button type="button" variant="outline" size="sm" onClick={onLink}>Link account</Button> : null}
+      action={onLink ? <Button type="button" variant="outline" size="sm" onClick={onLink}>Add a server account</Button> : null}
     />
     {error || accounts.length > 0 || children ? (
       <CardContent className="space-y-3">
@@ -68,7 +70,12 @@ export const ServiceAccountsCard = ({ accounts, loading, error, onUnlink, onLink
                     <p className="truncate text-xs text-muted-foreground">{getServiceMeta(account.service_type).label} • {account.server_name ?? 'Unknown server'}</p>
                   </div>
                 </div>
-                {onUnlink ? <Button type="button" variant="outline" size="sm" onClick={() => onUnlink(account.uuid)}>Unlink</Button> : null}
+                {onMove || onUnlink ? (
+                  <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                    {onMove ? <Button type="button" variant="outline" size="sm" onClick={() => onMove(account.uuid)}>Move to another account<FontAwesomeIcon icon={faArrowRight} /></Button> : null}
+                    {onUnlink ? <Button type="button" variant="outline" size="sm" onClick={() => onUnlink(account.uuid)}>Unlink</Button> : null}
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

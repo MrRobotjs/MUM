@@ -1,4 +1,4 @@
-// Choosing a service account to link: first the
+// Choosing a server account to add: first the
 // server, then a user on it, found by name or email.
 
 export type PickableAccount = { uuid: string; service_type?: string; server_name?: string; external_username?: string; external_email?: string };
@@ -6,7 +6,7 @@ export type PickerServer = { key: string; name: string; serviceType: string; cou
 
 const serverKey = (a: PickableAccount) => `${a.service_type ?? ''}\u0000${a.server_name ?? ''}`;
 
-// pickerServers lists each server that has unlinked accounts, by name.
+// pickerServers lists each server that has accounts to add, by name.
 export function pickerServers(accounts: readonly PickableAccount[]): PickerServer[] {
   const servers = new Map<string, PickerServer>();
   for (const a of accounts) {
@@ -19,7 +19,7 @@ export function pickerServers(accounts: readonly PickableAccount[]): PickerServe
 }
 
 // pickerAccounts is one server's accounts matching the search, by username.
-export function pickerAccounts(accounts: readonly PickableAccount[], server: string, query: string): PickableAccount[] {
+export function pickerAccounts<T extends PickableAccount>(accounts: readonly T[], server: string, query: string): T[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return accounts
     .filter(a => serverKey(a) === server)

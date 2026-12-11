@@ -22,7 +22,7 @@ func plexVerificationAuthority(ctx context.Context, tx *sql.Tx, p *plexShareChec
 	}
 	var jobRevision, credentialRevision int64
 	var eligible bool
-	err := tx.QueryRowContext(ctx, `SELECT j.revision,c.revision,j.status='running' AND j.review_token IS NULL AND c.refresh_token IS NULL AND (SELECT count(*) FROM provisioning_steps WHERE job_id=j.id)=1 AND NOT EXISTS(SELECT 1 FROM plex_connections WHERE status='active' AND (owner_uuid=j.user_uuid OR account_id=c.account_id)) AND NOT EXISTS(SELECT 1 FROM service_accounts WHERE server_id=? AND external_user_id=c.account_id) AND NOT EXISTS(SELECT 1 FROM service_accounts a JOIN media_servers m ON m.id=a.server_id JOIN service_links l ON l.service_uuid=a.uuid WHERE m.service_type='plex' AND a.external_user_id=c.account_id AND l.user_uuid!=j.user_uuid) FROM provisioning_jobs j JOIN plex_invitation_credentials c ON c.job_id=j.id WHERE j.id=?`, p.Server, p.Job).Scan(&jobRevision, &credentialRevision, &eligible)
+	err := tx.QueryRowContext(ctx, `SELECT j.revision,c.revision,j.status='running' AND j.review_token IS NULL AND c.refresh_token IS NULL AND (SELECT count(*) FROM provisioning_steps WHERE job_id=j.id)=1 AND NOT EXISTS(SELECT 1 FROM service_accounts WHERE server_id=? AND external_user_id=c.account_id) AND NOT EXISTS(SELECT 1 FROM service_accounts a JOIN media_servers m ON m.id=a.server_id JOIN service_links l ON l.service_uuid=a.uuid WHERE m.service_type='plex' AND a.external_user_id=c.account_id AND l.user_uuid!=j.user_uuid) FROM provisioning_jobs j JOIN plex_invitation_credentials c ON c.job_id=j.id WHERE j.id=?`, p.Server, p.Job).Scan(&jobRevision, &credentialRevision, &eligible)
 	if err != nil {
 		return 0, 0, err
 	}

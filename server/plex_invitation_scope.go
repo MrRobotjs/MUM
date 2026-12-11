@@ -207,7 +207,7 @@ func consumePlexInvitationProof(ctx context.Context, tx *sql.Tx, p preparedPlexI
 		}
 	}
 	var owned bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM plex_connections WHERE status='active' AND (account_id=? OR owner_uuid=?)) OR EXISTS(SELECT 1 FROM plex_invitation_credentials WHERE status='active' AND account_id=?)", p.row.AccountID, p.user, p.row.AccountID).Scan(&owned); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM service_accounts a JOIN media_servers m ON m.id=a.server_id JOIN service_links l ON l.service_uuid=a.uuid AND l.link_kind='owner' WHERE m.service_type='plex' AND ? IN (a.external_user_id,coalesce(a.external_account_id,'')) AND l.user_uuid!=?) OR EXISTS(SELECT 1 FROM plex_invitation_credentials WHERE status='active' AND account_id=?)", p.row.AccountID, p.user, p.row.AccountID).Scan(&owned); err != nil {
 		return err
 	}
 	if owned {

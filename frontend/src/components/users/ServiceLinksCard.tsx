@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Spinner } from '@/components/ui/spinner';
 import { AvatarName } from './AccountAvatar';
 import { serverColorStyle } from '@/lib/serverColor';
+import { startPlexAccountLink, pollPlexAccountLink, confirmPlexAccountLink } from '../../lib/plexConnection';
 
 const message = (err: unknown) => {
   if (err instanceof ApiError) {
@@ -61,6 +62,7 @@ export const ServiceLinksCard = () => {
   const [open, setOpen] = useState(false);
   const [unlinking, setUnlinking] = useState<ServiceLink | null>(null);
   const load = useRef(0);
+  const plexRun = useRef(0);
 
   const refresh = useCallback(async () => {
     const run = ++load.current;
@@ -74,7 +76,7 @@ export const ServiceLinksCard = () => {
 
   useEffect(() => {
     void refresh();
-    return () => { load.current++; };
+    return () => { load.current++; plexRun.current++; };
   }, [refresh]);
 
   const server = state?.servers.find((s) => String(s.id) === form.server);
@@ -112,7 +114,42 @@ export const ServiceLinksCard = () => {
     }
   };
 
-  const canLink = Boolean(state?.serviceSignIn && state.servers.length > 0);
+  const linkPlex = async () => {
+    const run = ++plexRun.current;
+    const popup = window.open('', 'mum-plex-connect', 'width=600,height=750');
+    setBusy(true); setError(null);
+    let confirming = false;
+    try {
+      let attempt = await startPlexAccountLink();
+      if (run !== plexRun.current) return;
+      if (popup && !popup.closed) { popup.opener = null; popup.location.href = attempt.authorization_url!; }
+      else window.open(attempt.authorization_url!, '_blank', 'noopener');
+      while (attempt.status === 'pending') {
+        await new Promise(resolve => window.setTimeout(resolve, 2100));
+        if (run !== plexRun.current) return;
+        if (Date.parse(attempt.expires_at) <= Date.now()) throw new Error('Plex authorization expired. Try again.');
+        attempt = await pollPlexAccountLink(attempt);
+        if (attempt.status === 'pending' && popup?.closed) throw new Error('The Plex window was closed before approval.');
+      }
+      if (run !== plexRun.current) return;
+      confirming = true;
+      await confirmPlexAccountLink(attempt);
+      if (run !== plexRun.current) return;
+      success('Plex account linked'); setOpen(false); await refresh();
+    } catch (err) {
+      if (run === plexRun.current) {
+        if (confirming && !(err instanceof ApiError && err.status >= 400 && err.status < 500)) {
+          await refresh();
+          setError('The link result could not be confirmed. Check the linked accounts list before trying again.');
+        } else setError(message(err));
+      }
+    } finally {
+      if (popup && !popup.closed) popup.close();
+      if (run === plexRun.current) setBusy(false);
+    }
+  };
+
+  const canLink = Boolean(state?.serviceSignIn && (state.servers.length > 0 || state.plexAvailable));
   return (
     <Card>
       <SettingHeader title="Media servers" icon={<SettingIcon className="bg-muted text-muted-foreground"><FontAwesomeIcon icon={faServer} /></SettingIcon>}
@@ -134,6 +171,9 @@ export const ServiceLinksCard = () => {
           <>
             <ServiceLinksList links={state.links} busy={busy} onUnlink={setUnlinking} />
             {canLink && open && (
+              <div className="space-y-4">
+              {state.plexAvailable && <Button type="button" variant="outline" disabled={busy} onClick={() => void linkPlex()}>Link Plex account</Button>}
+              {state.servers.length > 0 && (
               <form className="space-y-4" onSubmit={link}>
                 <div className="space-y-2">
                   <Label htmlFor="link-server">Server</Label>
@@ -158,6 +198,8 @@ export const ServiceLinksCard = () => {
                 </div>
                 <Button type="submit" disabled={busy || !server}>{busy ? 'Checking…' : 'Link account'}</Button>
               </form>
+              )}
+              </div>
             )}
           </>
         )}

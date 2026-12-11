@@ -237,13 +237,16 @@ func TestInitialCredentialsPlexFreshSession(t *testing.T) {
 		"INSERT INTO identities(uuid,kind) VALUES('" + user + "','local')",
 		"INSERT INTO user_accounts(uuid,kind,created_at,updated_at) VALUES('" + user + "','local','" + now + "','" + now + "')",
 		"UPDATE provider_settings SET enabled=1 WHERE provider_id='plex'",
-		"INSERT INTO plex_connections(id,owner_uuid,account_id,username,secret,status,created_at,verified_at) VALUES('conn','" + user + "','2','plexuser',x'00','active','" + now + "','" + now + "')",
 	} {
 		if _, err := f.s.writer.Exec(statement); err != nil {
 			t.Fatal(statement, err)
 		}
 	}
-	tokens := issueOriginSession(t, f.s, user, sessionOrigin{Kind: "plex_connection", PlexConnection: "conn"})
+	_, share := plexShareServer(t, f.s, "Plex", "2")
+	if _, err := f.s.writer.Exec("INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", user, share, now); err != nil {
+		t.Fatal(err)
+	}
+	tokens := issueOriginSession(t, f.s, user, sessionOrigin{Kind: "service", Service: share})
 	body := map[string]any{"username": "plex-local", "password": "a-strong-local-password"}
 	if _, err := f.s.writer.Exec("UPDATE app_sessions SET created_at=? WHERE user_uuid=?", utcTimestamp(time.Now().Add(-10*time.Minute)), user); err != nil {
 		t.Fatal(err)

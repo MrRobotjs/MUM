@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -159,29 +158,4 @@ func TestAccountDiscordAvatar(t *testing.T) {
 	if _, ok := responseData(t, w)["avatar_url"].(string); ok {
 		t.Fatal("bad hash offered a link")
 	}
-}
-
-// The Plex sign-in link shows the picture of the Plex server account with the
-// same plex.tv ID, even when that account isn't linked to this member.
-func TestPlexConnectionAvatar(t *testing.T) {
-	a, s, _, token, viewerToken, viewer, accounts := avatarSetup(t)
-	owner, _ := s.Authenticate(t.Context(), token)
-	// Unlink the Plex account from the viewer: the plex.tv ID still matches.
-	activityExec(t, s, "DELETE FROM service_links WHERE service_uuid=?", accounts["plex"])
-	activityExec(t, s, `INSERT INTO plex_connections(id,owner_uuid,account_id,username,status,created_at,verified_at) VALUES('pc1',?,'42','AllCinema','active','2026-11-18T00:00:00Z','2026-11-18T00:00:00Z')`, viewer)
-	w := apiRequest(a, "GET", "/api/plex/connection", viewerToken, nil, nil)
-	url, _ := responseData(t, w)["avatar_url"].(string)
-	if !strings.HasPrefix(url, "/api/service-avatars/") {
-		t.Fatal("plex link avatar", w.Body.String())
-	}
-	if got := apiRequest(a, "GET", url, "", nil, nil); got.Code != 200 {
-		t.Fatal("plex link picture", got.Code, got.Body.String())
-	}
-	// Revoked: the picture is no longer theirs.
-	activityExec(t, s, "UPDATE plex_connections SET status='revoked' WHERE id='pc1'")
-	if got := apiRequest(a, "GET", url, "", nil, nil); got.Code != 404 {
-		t.Fatal("revoked link still shows the picture", got.Code)
-	}
-	_ = owner
-	_ = fmt.Sprint
 }

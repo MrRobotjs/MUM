@@ -4,7 +4,7 @@ const directory=fileURLToPath(new URL('../frontend/',import.meta.url));
 async function load(){return loadFrontend("export * from './src/lib/accountLinks';export {setAccessToken,getAccessToken} from './src/store/authStore';")}
 const id=n=>`12345678-1234-1234-1234-${String(n).padStart(12,'0')}`;
 const actor=id(1),user=id(2),service=id(3);
-const dto=()=>({actor_uuid:actor,user_uuid:user,service_uuid:service,role_revision:'1',link_revision:'9007199254740993',profile_revision:'1',can_link:true,can_unlink:false});
+const dto=()=>({actor_uuid:actor,user_uuid:user,service_uuid:service,role_revision:'1',link_revision:'9007199254740993',profile_revision:'1',can_link:true,can_unlink:false,can_move:false});
 test('guarded account link client',async t=>{
  const oldFetch=globalThis.fetch,oldWindow=globalThis.window;t.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow});
  const setup=async()=>{globalThis.window={location:{origin:'http://mum.test'}};const a=await load();a.setAccessToken('session');return a};
@@ -34,4 +34,42 @@ test('unlinking the last way to sign in sends the acknowledgement; other changes
  globalThis.window={location:{origin:'http://mum.test'}};const a=await load();a.setAccessToken('session');
  globalThis.fetch=async()=>Response.json({data:{...dto(),last_sign_in:'yes'}});
  await assert.rejects(a.prepareAccountLink(actor,user,service));
+});
+
+const other=id(4);
+const owned=()=>({...dto(),can_link:false,owner_uuid:other,can_move:true,move_last_sign_in:false});
+test('moving a server account from its current owner', async t => {
+ const oldFetch=globalThis.fetch,oldWindow=globalThis.window;t.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow});
+ const setup=async()=>{globalThis.window={location:{origin:'http://mum.test'}};const a=await load();a.setAccessToken('session');return a};
+ await t.test('one POST to the move route naming the expected owner; the selection is consumed',async()=>{
+  const a=await setup();let writes=0,body;
+  globalThis.fetch=async r=>{if(r.method==='GET')return Response.json({data:owned()});writes++;assert.equal(r.method,'POST');assert.equal(new URL(r.url).pathname,`/api/account-links/${user}/${service}/move`);body=await r.json();return Response.json({data:{...dto(),can_link:false,can_unlink:true,link_revision:'9007199254740994'}})};
+  const s=await a.prepareAccountLink(actor,user,service);
+  assert.equal(s.owner_uuid,other);assert.equal(s.can_move,true);
+  const result=await a.moveAccountLink(s);
+  assert.equal(result.can_unlink,true);assert.equal(body.expected_owner_uuid,other);assert.equal(body.acknowledge_last_sign_in,undefined);
+  await assert.rejects(a.moveAccountLink(s));assert.equal(writes,1);
+ });
+ await t.test('acknowledges only when the move removes the owner’s last sign-in',async()=>{
+  const a=await setup();let body;
+  globalThis.fetch=async r=>{if(r.method==='GET')return Response.json({data:{...owned(),move_last_sign_in:true}});body=await r.json();return Response.json({data:{...dto(),can_link:false,can_unlink:true,link_revision:'9007199254740994'}})};
+  await a.moveAccountLink(await a.prepareAccountLink(actor,user,service));
+  assert.equal(body.acknowledge_last_sign_in,true);
+ });
+ await t.test('no move without can_move; contradictory move capabilities are rejected',async()=>{
+  const a=await setup();let writes=0;
+  globalThis.fetch=async r=>{if(r.method!=='GET')writes++;return Response.json({data:dto()})};
+  await assert.rejects(a.moveAccountLink(await a.prepareAccountLink(actor,user,service)));assert.equal(writes,0);
+  for(const bad of [{...owned(),owner_uuid:undefined},{...owned(),can_link:true},{...owned(),can_move:'yes'},{...owned(),owner_uuid:'nope'},{...owned(),move_blocked:'other'}]){
+   globalThis.fetch=async()=>Response.json({data:bad});await assert.rejects(a.prepareAccountLink(actor,user,service));
+  }
+  globalThis.fetch=async()=>Response.json({data:{...owned(),can_move:false,move_blocked:'plex_connection'}});
+  await assert.rejects(a.prepareAccountLink(actor,user,service));
+ });
+ await t.test('a lost move response is uncertain and never replayed',async()=>{
+  const a=await setup();let writes=0;
+  globalThis.fetch=async r=>{if(r.method==='GET')return Response.json({data:owned()});writes++;throw Error('lost')};
+  const s=await a.prepareAccountLink(actor,user,service);
+  await assert.rejects(a.moveAccountLink(s),e=>e.uncertain===true);await assert.rejects(a.moveAccountLink(s));assert.equal(writes,1);
+ });
 });

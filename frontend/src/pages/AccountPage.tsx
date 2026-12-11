@@ -15,7 +15,6 @@ import { ApiError, requestJson } from '@/util/apiClient';
 import { useAuth } from '../contexts/AuthContext';
 import { AccountEmailCard } from '../components/users/AccountEmailCard';
 import { PasswordChangeCard } from '../components/users/PasswordChangeCard';
-import { PlexConnectionCard } from '../components/users/PlexConnectionCard';
 import { ServiceLinksCard } from '../components/users/ServiceLinksCard';
 import { DiscordLinkCard } from '../components/users/DiscordLinkCard';
 import { getServiceLinks, type SignInServer } from '../lib/serviceSignIn';
@@ -334,7 +333,6 @@ const AccountPage = () => {
         {activeTab === "linked-accounts" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
           <TabHeading icon={faLink} title="Linked accounts" description="Other accounts you can sign in with" />
           <div className="account-settings-panels account-settings-linked">
-            <PlexConnectionCard />
             <DiscordLinkCard />
             <ServiceLinksCard />
           </div>

@@ -63,7 +63,7 @@ func validEditInput(op editOperationInput) bool {
 		return op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries && op.TargetLocalUserUUID == ""
 	case "delete_users", "unlink_local", "clear_expiration", editDisableAccess, editEnableAccess:
 		return op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries && op.TargetLocalUserUUID == ""
-	case "link_local":
+	case "link_local", "move_local":
 		return validAdminMemberCursor(op.TargetLocalUserUUID) && op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries
 	case "extend_access":
 		return op.Days >= 1 && op.Days <= 36500 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries && op.TargetLocalUserUUID == ""
@@ -121,7 +121,7 @@ func editServiceTarget(ctx context.Context, tx *sql.Tx, id string) (editTarget, 
 // stands above administrators. Arguments: the
 // service account, then the actor twice.
 var protectedServiceSQL = `SELECT EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=? AND (u.kind='owner' OR u.uuid=?
- OR (`+holdsAdministratorSQL("u.uuid")+` AND NOT EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner'))))`
+ OR (` + holdsAdministratorSQL("u.uuid") + ` AND NOT EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner'))))`
 
 func editSourceBusy(ctx context.Context, tx *sql.Tx, server int64, except string) (bool, error) {
 	var busy bool
@@ -441,18 +441,11 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	if stored.Action == "delete_users" {
 		stored.Effects = append(stored.Effects, "Retire local MUM accounts and unlink their services. Delete selected service accounts remotely before removing their MUM records and play history. A failed deletion can leave remote access disabled; unknown outcomes require read-only reconciliation before further changes.")
 	}
-	if stored.Action == "unlink_local" {
-		last := 0
-		for i, target := range stored.Targets {
-			if stored.Results[i].Outcome == "pending" && target.Local.LastSignIn {
-				last++
-			}
-		}
-		if last == 1 {
-			stored.Warnings = append(stored.Warnings, "One of these links is the only way its owner signs in to MUM. They will not be able to sign in until they get another way, such as a MUM password.")
-		} else if last > 1 {
-			stored.Warnings = append(stored.Warnings, strconv.Itoa(last)+" of these links are the only way their owners sign in to MUM. They will not be able to sign in until they get another way, such as a MUM password.")
-		}
+	if warning, err := editLastSignInWarning(r.Context(), a.store.reader, stored); err != nil {
+		domainError(w, err)
+		return
+	} else if warning != "" {
+		stored.Warnings = append(stored.Warnings, warning)
 	}
 	if stored.Action == editDisableAccess {
 		stored.Effects = append(stored.Effects, "Disable takes each server account's access away and keeps its login, its MUM account, its links and its history. Plex and Tofa remove this server's share; other servers take away every library (Jellyfin and Emby also Live TV and channels; RomM hides every platform). Re-enable gives the same access back.")
@@ -610,4 +603,50 @@ func resolveEditLibraryIDs(ctx context.Context, tx *sql.Tx, server int64, ids []
 		out = append(out, external)
 	}
 	return out, nil
+}
+
+// editLastSignInWarning warns when an unlink or move group takes away the
+// only ways someone signs in to MUM. Each owner is judged on everything the
+// group takes from them together: one account at a time can look harmless
+// while the group as a whole leaves them no way in.
+func editLastSignInWarning(ctx context.Context, db queryRower, stored editStored) (string, error) {
+	if stored.Action != "unlink_local" && stored.Action != "move_local" {
+		return "", nil
+	}
+	losses := map[string][]string{}
+	var owners []string
+	for i, target := range stored.Targets {
+		if stored.Results[i].Outcome != "pending" {
+			continue
+		}
+		owner := target.Local.Owner
+		if stored.Action == "move_local" {
+			owner = target.Local.From
+		}
+		if owner == "" {
+			continue
+		}
+		if losses[owner] == nil {
+			owners = append(owners, owner)
+		}
+		losses[owner] = append(losses[owner], target.UUID)
+	}
+	stranded := 0
+	for _, owner := range owners {
+		other, err := otherSignInMethod(ctx, db, owner, losses[owner])
+		if err != nil {
+			return "", err
+		}
+		if !other {
+			stranded++
+		}
+	}
+	switch stranded {
+	case 0:
+		return "", nil
+	case 1:
+		return "These changes take away the only way one person signs in to MUM. They will not be able to sign in until they get another way, such as a MUM password.", nil
+	default:
+		return "These changes take away the only way " + strconv.Itoa(stranded) + " people sign in to MUM. They will not be able to sign in until they get another way, such as a MUM password.", nil
+	}
 }

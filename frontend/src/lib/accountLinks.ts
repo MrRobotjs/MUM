@@ -12,6 +12,14 @@ export type AccountLinkSelection = Readonly<{
   can_unlink: boolean;
   /** Unlinking would leave the person no working way to sign in. */
   last_sign_in: boolean;
+  /** The MUM account that owns the server account now, when it isn't user_uuid. */
+  owner_uuid: string | null;
+  /** The server account can move from owner_uuid to user_uuid. */
+  can_move: boolean;
+  /** Why it can't move, when that is worth saying. */
+  move_blocked: null;
+  /** Moving leaves owner_uuid no working way to sign in. */
+  move_last_sign_in: boolean;
 }>;
 
 // A prepared selection is memory-only and tied to the exact authenticated read.
@@ -22,15 +30,21 @@ const uuid = (value: unknown): value is string => typeof value === 'string' && /
 const revision = (value: unknown): value is string => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 
 function parseSelection(value: AccountLinkSelection, actor: string, user: string, service: string): AccountLinkSelection {
+  const owner = value?.owner_uuid ?? null;
+  const blocked = value?.move_blocked ?? null;
   if (!value || value.actor_uuid !== actor || value.user_uuid !== user || value.service_uuid !== service ||
     !revision(value.role_revision) || !revision(value.link_revision) || !revision(value.profile_revision) ||
     typeof value.can_link !== 'boolean' || typeof value.can_unlink !== 'boolean' || value.can_link && value.can_unlink ||
-    value.last_sign_in !== undefined && typeof value.last_sign_in !== 'boolean') {
+    value.last_sign_in !== undefined && typeof value.last_sign_in !== 'boolean' ||
+    typeof value.can_move !== 'boolean' || owner !== null && (!uuid(owner) || owner === user) || value.can_move && (owner === null || value.can_link || value.can_unlink) ||
+    blocked !== null ||
+    value.move_last_sign_in !== undefined && typeof value.move_last_sign_in !== 'boolean') {
     throw Error('Account link selection is unavailable. Refresh.');
   }
   return Object.freeze({actor_uuid: actor, user_uuid: user, service_uuid: service,
     role_revision: value.role_revision, link_revision: value.link_revision, profile_revision: value.profile_revision,
-    can_link: value.can_link, can_unlink: value.can_unlink, last_sign_in: value.last_sign_in === true});
+    can_link: value.can_link, can_unlink: value.can_unlink, last_sign_in: value.last_sign_in === true,
+    owner_uuid: owner, can_move: value.can_move, move_blocked: blocked, move_last_sign_in: value.move_last_sign_in === true});
 }
 
 export class AccountLinkWriteError extends Error {
@@ -73,6 +87,33 @@ export async function changeAccountLink(selection: AccountLinkSelection, action:
     const result = parseSelection(data, selection.actor_uuid, selection.user_uuid, selection.service_uuid);
     if (BigInt(result.link_revision) <= BigInt(selection.link_revision) || result.can_unlink !== (action === 'link') || result.can_link && action === 'link') throw Error('Invalid committed link response.');
     // The response is a result, not a new prepared mutation selection.
+    return result;
+  } catch (error) {
+    throw new AccountLinkWriteError(!(error instanceof ApiError && [400,401,403,404,405,409,422].includes(error.status)));
+  } finally { clearTimeout(timer); }
+}
+
+// Moves the server account from its current owner to selection.user_uuid. Like
+// a link change, a prepared selection is sent at most once.
+export async function moveAccountLink(selection: AccountLinkSelection): Promise<AccountLinkSelection> {
+  const token = tokens.get(selection);
+  if (!token || token !== getAccessToken() || dispatched.has(selection) || !selection.can_move || !selection.owner_uuid) {
+    throw Error('Prepare a current authorized account move.');
+  }
+  dispatched.add(selection);
+  const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 15000);
+  try {
+    const {data} = await requestJson<{data: AccountLinkSelection}>(`/api/account-links/${selection.user_uuid}/${selection.service_uuid}/move`, {
+      method: 'POST', signal: abort.signal, retryAuthentication: false,
+      body: JSON.stringify({expected_actor_uuid: selection.actor_uuid, expected_user_uuid: selection.user_uuid,
+        expected_service_uuid: selection.service_uuid, expected_owner_uuid: selection.owner_uuid,
+        role_revision: selection.role_revision, link_revision: selection.link_revision, profile_revision: selection.profile_revision,
+        // The caller confirmed the old owner loses their only way to sign in.
+        ...(selection.move_last_sign_in ? {acknowledge_last_sign_in: true} : {})}),
+    });
+    if (abort.signal.aborted || token !== getAccessToken()) throw Error('Session changed after dispatch.');
+    const result = parseSelection(data, selection.actor_uuid, selection.user_uuid, selection.service_uuid);
+    if (BigInt(result.link_revision) <= BigInt(selection.link_revision) || !result.can_unlink) throw Error('Invalid committed move response.');
     return result;
   } catch (error) {
     throw new AccountLinkWriteError(!(error instanceof ApiError && [400,401,403,404,405,409,422].includes(error.status)));

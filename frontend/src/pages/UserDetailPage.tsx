@@ -31,7 +31,6 @@ import {ProfileNotesCard} from '../components/users/ProfileNotesCard';
 import { AdminSessionsCard } from '../components/users/AdminSessionsCard';
 import {HumanActivationCard} from '../components/users/HumanActivationCard';
 import {HumanCredentialsCard} from '../components/users/HumanCredentialsCard';
-import {AdminPlexConnectionCard} from '../components/users/AdminPlexConnectionCard';
 import {ServiceExpiryCard} from '../components/users/ServiceExpiryCard';
 import {ServiceRemoteAccessCard} from '../components/users/ServiceRemoteAccessCard';
 import {ProfileRemoteAccessCard} from '../components/users/ProfileRemoteAccessCard';
@@ -482,7 +481,6 @@ const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise
     {user.user_type!=='service'&&<HumanExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<HumanCredentialsCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type!=='service'&&<AdminPlexConnectionCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&isAdministrator&&<UserRequestLimitsCard target={user.uuid}/>}
   </div>
   </div>

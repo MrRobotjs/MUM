@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -26,6 +27,7 @@ const plexMembershipLiveTimeout = 15 * time.Second
 type plexMemberServer struct {
 	ID             int64
 	ConfigRevision int64
+	User           *ProviderUser
 }
 
 // plexMembership returns the enabled Plex servers on which the plex.tv
@@ -62,10 +64,8 @@ func (a *App) plexMembership(ctx context.Context, account string) ([]plexMemberS
 			rows.Close()
 			return nil, err
 		}
-		if plexObservationFresh(observed, observedRevision, server.ConfigRevision, interval, now) {
-			if member {
-				members = append(members, server)
-			}
+		if member && plexObservationFresh(observed, observedRevision, server.ConfigRevision, interval, now) {
+			members = append(members, server)
 			continue
 		}
 		stale = append(stale, server)
@@ -79,12 +79,13 @@ func (a *App) plexMembership(ctx context.Context, account string) ([]plexMemberS
 		live, cancel := context.WithTimeout(ctx, plexMembershipLiveTimeout)
 		defer cancel()
 		for _, server := range stale {
-			member, err := a.plexMemberLive(live, server, account)
+			user, err := a.plexMemberLive(live, server, account)
 			if err != nil {
 				unknown = true
 				continue
 			}
-			if member {
+			if user != nil {
+				server.User = user
 				members = append(members, server)
 			}
 		}
@@ -117,28 +118,73 @@ func plexObservationFresh(observed string, observedRevision, currentRevision, in
 // plexMemberLive reads one Plex server's complete user list as its owner and
 // reports whether the account owns the server or has accepted access to it.
 // A server whose settings changed since it was chosen is not read.
-func (a *App) plexMemberLive(ctx context.Context, server plexMemberServer, account string) (bool, error) {
+func (a *App) plexMemberLive(ctx context.Context, server plexMemberServer, account string) (*ProviderUser, error) {
 	s, err := scanServer(a.store.reader.QueryRowContext(ctx, serverSelect+" WHERE s.id=?", server.ID))
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	if s.Type != "plex" || !s.EffectiveActive || s.ConfigRevision != server.ConfigRevision {
-		return false, ErrConflict
+		return nil, ErrConflict
 	}
 	connection, err := newServerConnection(ProviderConfig{s.Type, s.URL, s.apiKey}, a.ProviderHTTP)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	users, err := connection.Users(ctx)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	for _, u := range users {
 		if u.ID == plexOwnerAccountID && u.AccountID == account || u.ID != plexOwnerAccountID && u.ID == account && u.Active {
-			return true, nil
+			return &u, nil
 		}
 	}
-	return false, nil
+	return nil, nil
+}
+
+// savePlexVerifiedMembers records verified accounts without restoring an
+// administrator-disabled or deleted account.
+func savePlexVerifiedMembers(ctx context.Context, tx *sql.Tx, members []plexMemberServer, current map[int64]bool) error {
+	for _, member := range members {
+		u := member.User
+		if u == nil || !current[member.ID] {
+			continue
+		}
+		var exists, deleted bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM service_accounts WHERE server_id=? AND external_user_id=?), EXISTS(SELECT 1 FROM edit_removed_identities WHERE server_id=? AND external_user_id=?)`, member.ID, u.ID, member.ID, u.ID).Scan(&exists, &deleted); err != nil {
+			return err
+		}
+		if deleted {
+			continue
+		}
+		if busy, err := editSourceBusy(ctx, tx, member.ID, ""); err != nil {
+			return err
+		} else if busy {
+			return errAccountChangeUnderway
+		}
+		if exists {
+			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET is_active=1,removed_at=NULL,updated_at=? WHERE server_id=? AND external_user_id=? AND NOT EXISTS(SELECT 1 FROM service_access_suspensions x WHERE x.service_uuid=service_accounts.uuid) AND (is_active=0 OR removed_at IS NOT NULL)`, utcTimestamp(time.Now()), member.ID, u.ID); err != nil {
+				return err
+			}
+			continue
+		}
+		id, now := newUUID(), utcTimestamp(time.Now())
+		if _, err := tx.ExecContext(ctx, "INSERT INTO identities(uuid,kind) VALUES(?,'service')", id); err != nil {
+			return err
+		}
+		libraries, err := json.Marshal(u.LibraryIDs)
+		if err != nil {
+			return err
+		}
+		settings, err := json.Marshal(map[string]bool{"all_libraries": u.AllLibraries, "library_policy_known": u.Access != nil && u.Access.LibrariesKnown})
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO service_accounts(uuid,server_id,external_user_id,external_account_id,external_username,external_email,allowed_library_ids,service_settings,is_active,created_at,updated_at) VALUES(?,?,?,nullif(?,''),?,?,?,?,?,?,?)`, id, member.ID, u.ID, u.AccountID, u.Name, u.Email, string(libraries), string(settings), u.Active, now, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // plexMembersCurrent returns which of the confirmed servers are still enabled
@@ -160,15 +206,13 @@ func plexMembersCurrent(ctx context.Context, tx *sql.Tx, members []plexMemberSer
 }
 
 // plexSignInNeedsMembership reports whether a Plex sign-in by the plex.tv
-// account would create a MUM account from synced shares: it has no active
-// link, owns no active share on an enabled Plex server, and has an unowned
-// one.
+// account would create a MUM account from synced shares: it owns no active
+// share on an enabled Plex server, and has an unowned one.
 func plexSignInNeedsMembership(ctx context.Context, db queryRower, account string) (bool, error) {
 	var needs bool
 	err := db.QueryRowContext(ctx, `WITH shares AS (SELECT EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner') AS owned
 	 FROM service_accounts sa JOIN media_servers m ON m.id=sa.server_id JOIN provider_settings p ON p.provider_id=m.service_type
-	 WHERE m.service_type='plex' AND m.is_active=1 AND p.enabled=1 AND sa.external_user_id=? AND sa.is_active=1 AND sa.removed_at IS NULL)
-	 SELECT NOT EXISTS(SELECT 1 FROM plex_connections WHERE account_id=? AND status='active')
-	 AND NOT EXISTS(SELECT 1 FROM shares WHERE owned) AND EXISTS(SELECT 1 FROM shares WHERE NOT owned)`, account, account).Scan(&needs)
+	 WHERE m.service_type='plex' AND m.is_active=1 AND p.enabled=1 AND ((sa.external_user_id<>? AND sa.external_user_id=?) OR (sa.external_user_id=? AND sa.external_account_id=?)))
+	 SELECT NOT EXISTS(SELECT 1 FROM shares WHERE owned)`, plexOwnerAccountID, account, plexOwnerAccountID, account).Scan(&needs)
 	return needs, err
 }

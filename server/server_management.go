@@ -934,13 +934,6 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 			if _, err := tx.ExecContext(ctx, "UPDATE media_servers SET member_limit_reached=0 WHERE id=? AND member_limit_reached=1", s.ID); err != nil {
 				return err
 			}
-			// A Plex account someone connected on their account page before it
-			// was on this server is theirs once a sync finds it here.
-			if sharesServer(s.Type) {
-				if err := claimSyncedPlexShares(ctx, tx, s.ID); err != nil {
-					return err
-				}
-			}
 			// When accounts really changed, stream readings taken before the sync
 			// no longer say who is watching; ask for a fresh reading right away
 			// instead of waiting for the next scheduled check.

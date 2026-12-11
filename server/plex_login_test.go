@@ -46,13 +46,13 @@ func plexMemberToken(t *testing.T, a *App, s *Store, owner string) (string, stri
 	return responseData(t, w)["access_token"].(string), member
 }
 
-// linkPlexForTest links Plex account 2 to the signed-in account, as the
-// account page does.
+// linkPlexForTest proves Plex account 2 on the account page, which links the
+// Plex server accounts with that plex.tv login to the signed-in account.
 func linkPlexForTest(t *testing.T, a *App, token string) {
 	t.Helper()
 	id, cookie := startPlexForTest(t, a, token)
 	verifyPlexForTest(t, a, token, id, cookie)
-	if w := apiRequest(a, "POST", "/api/plex/authorizations/"+id+"/confirm", token, map[string]any{"expected_account_id": "2"}, cookie); w.Code != 201 {
+	if w := apiRequest(a, "POST", "/api/plex/authorizations/"+id+"/confirm", token, map[string]any{"expected_account_id": "2"}, cookie); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
@@ -82,10 +82,11 @@ func countRows(t *testing.T, s *Store, query string, args ...any) int {
 	return n
 }
 
-func TestPlexSignInSignsInTheLinkedAccountOnce(t *testing.T) {
+func TestPlexSignInSignsInTheOwnerOfThePlexServerAccountOnce(t *testing.T) {
 	a, s, owner, _ := plexLoginFixture(t, "")
-	token, member := plexMemberToken(t, a, s, owner)
-	linkPlexForTest(t, a, token)
+	_, member := plexMemberToken(t, a, s, owner)
+	_, share := plexShareServer(t, s, "Plex", "2")
+	activityExec(t, s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", member, share, utcTimestamp(time.Now()))
 	sessions := countRows(t, s, "SELECT count(*) FROM app_sessions")
 	id, cookie := startPlexLoginForTest(t, a, true)
 	// Only the browser that started the sign-in can finish it.
@@ -104,9 +105,10 @@ func TestPlexSignInSignsInTheLinkedAccountOnce(t *testing.T) {
 	if data["status"] != "signed_in" || data["user"].(map[string]any)["uuid"] != member || strings.Contains(w.Body.String(), plexFixtureToken) {
 		t.Fatal("unexpected sign-in result", w.Body.String())
 	}
-	var origin, connection string
-	if err := s.reader.QueryRow("SELECT s.sign_in_origin,s.via_plex_connection FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id WHERE t.token_hash=?", tokenHash(data["access_token"].(string))).Scan(&origin, &connection); err != nil || origin != "plex_connection" || connection == "" {
-		t.Fatal("Plex session origin", origin, connection, err)
+	// The session came through the Plex server account, like any media server sign-in.
+	var origin, via string
+	if err := s.reader.QueryRow("SELECT s.sign_in_origin,coalesce(s.via_service_uuid,'') FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id WHERE t.token_hash=?", tokenHash(data["access_token"].(string))).Scan(&origin, &via); err != nil || origin != "service" || via != share {
+		t.Fatal("Plex session origin", origin, via, err)
 	}
 	var refresh *http.Cookie
 	for _, c := range w.Result().Cookies() {
@@ -118,7 +120,6 @@ func TestPlexSignInSignsInTheLinkedAccountOnce(t *testing.T) {
 	if refresh == nil || !refresh.HttpOnly || time.Until(refresh.Expires) < 6*24*time.Hour || time.Until(refresh.Expires) > 8*24*time.Hour {
 		t.Fatal("session cookie missing or not lasting the inactivity timeout", refresh)
 	}
-	// The access token works like a password session's.
 	if w := apiRequest(a, "GET", "/api/auth/session", data["access_token"].(string), nil, nil); w.Code != 200 {
 		t.Fatal("Plex session refused", w.Code, w.Body.String())
 	}
@@ -138,30 +139,33 @@ func TestPlexSignInSignsInTheLinkedAccountOnce(t *testing.T) {
 	if w := apiRequest(a, "POST", "/api/auth/plex/"+id+"/poll", "", map[string]any{}, cookie); w.Code != 409 || countRows(t, s, "SELECT count(*) FROM app_sessions") != sessions+1 {
 		t.Fatal("sign-in replayed", w.Code)
 	}
+	// Unlinking the server account ends the session: the plex.tv login alone
+	// is no way in.
+	activityExec(t, s, "DELETE FROM service_links WHERE service_uuid=?", share)
+	if w := apiRequest(a, "GET", "/api/auth/session", data["access_token"].(string), nil, nil); w.Code == 200 {
+		t.Fatal("a session outlived its Plex server account link")
+	}
 }
 
-func TestPlexSignInRefusesAnUnlinkedOrDisconnectedPlexAccount(t *testing.T) {
-	a, s, owner, _ := plexLoginFixture(t, "")
-	token, _ := plexMemberToken(t, a, s, owner)
+// A plex.tv login with no account on any of MUM's Plex servers is told so and
+// gets no session.
+func TestPlexSignInRefusesAPlexAccountOnNoServer(t *testing.T) {
+	a, s, _, fixture := plexLoginFixture(t, "")
 	sessions := countRows(t, s, "SELECT count(*) FROM app_sessions")
-	id, cookie := startPlexLoginForTest(t, a, false)
-	w := apiRequest(a, "POST", "/api/auth/plex/"+id+"/poll", "", map[string]any{}, cookie)
-	if w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_LINKED") {
+	w := plexSignInNow(t, a)
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_ON_SERVER") || !strings.Contains(w.Body.String(), "isn't on any of this site's Plex servers") {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	// Linked, then disconnected on the account page: no longer a way in.
-	linkPlexForTest(t, a, token)
-	var connection string
-	s.reader.QueryRow("SELECT id FROM plex_connections WHERE status='active'").Scan(&connection)
-	if w := apiRequest(a, "POST", "/api/plex/connections/"+connection+"/revoke", token, map[string]any{}, nil); w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	id, cookie = startPlexLoginForTest(t, a, false)
-	if w := apiRequest(a, "POST", "/api/auth/plex/"+id+"/poll", "", map[string]any{}, cookie); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_LINKED") {
+	// A share that was removed from its server is no longer a way in.
+	_, share := plexShareServer(t, s, "Plex", "2")
+	plexShareGone(fixture)
+	activityExec(t, s, "UPDATE media_servers SET url=?,api_key=? WHERE service_type='plex'", "http://"+plexMemberHost, plexMemberKey)
+	activityExec(t, s, "UPDATE service_accounts SET removed_at=? WHERE uuid=?", utcTimestamp(time.Now()), share)
+	if w := plexSignInNow(t, a); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_ON_SERVER") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if countRows(t, s, "SELECT count(*) FROM app_sessions") != sessions {
-		t.Fatal("an unlinked Plex account received a session")
+		t.Fatal("a Plex account on no server received a session")
 	}
 	if countRows(t, s, "SELECT count(*) FROM plex_login_attempts WHERE status='failed' AND secret IS NULL") != 2 {
 		t.Fatal("refused sign-ins kept their secrets")
@@ -213,23 +217,24 @@ func plexSignInNow(t *testing.T, a *App) *httptest.ResponseRecorder {
 	return apiRequest(a, "POST", "/api/auth/plex/"+id+"/poll", "", map[string]any{}, cookie)
 }
 
-// A linked Plex account signs in with the switch off, as it did before media
-// server sign-in existed; only synced shares need the switch.
-func TestPlexSignInSharesRequireSwitch(t *testing.T) {
+// Plex sign-in follows the media server sign-in switches: with both off, no
+// Plex account signs in, linked or not.
+func TestPlexSignInFollowsTheSwitches(t *testing.T) {
 	a, s, owner, _ := plexLoginFixture(t, "")
+	_, member := plexMemberToken(t, a, s, owner)
+	_, share := plexShareServer(t, s, "Plex", "2")
+	activityExec(t, s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", member, share, utcTimestamp(time.Now()))
+	id, cookie := startPlexLoginForTest(t, a, false)
 	setSignInSwitches(t, s, false, false)
-	plexShareServer(t, s, "Plex", "2")
-	if w := plexSignInNow(t, a); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_LINKED") {
-		t.Fatal("a synced share signed in with the switch off", w.Code, w.Body.String())
+	if w := apiRequest(a, "POST", "/api/auth/plex/"+id+"/poll", "", map[string]any{}, cookie); w.Code != 409 || !strings.Contains(w.Body.String(), "PLEX_SIGN_IN_DISABLED") {
+		t.Fatal("Plex signed in with media server sign-in off", w.Code, w.Body.String())
 	}
-	if countRows(t, s, "SELECT count(*) FROM user_accounts WHERE kind='local'") != 0 {
-		t.Fatal("an account was created with the switch off")
+	if w := apiRequest(a, "POST", "/api/auth/plex", "", map[string]any{}, nil); w.Code != 409 || !strings.Contains(w.Body.String(), "PLEX_SIGN_IN_DISABLED") {
+		t.Fatal("Plex sign-in started with media server sign-in off", w.Code, w.Body.String())
 	}
-	token, member := plexMemberToken(t, a, s, owner)
-	linkPlexForTest(t, a, token)
-	w := plexSignInNow(t, a)
-	if w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != member {
-		t.Fatal("linked Plex refused with the switch off", w.Code, w.Body.String())
+	setSignInSwitches(t, s, true, false)
+	if w := plexSignInNow(t, a); w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != member {
+		t.Fatal("linked Plex server account refused with the switch on", w.Code, w.Body.String())
 	}
 }
 
@@ -249,9 +254,9 @@ func TestPlexSignInMatchesSyncedShare(t *testing.T) {
 	if countRows(t, s, "SELECT count(*) FROM service_links WHERE user_uuid=? AND service_uuid IN (?,?) AND link_kind='owner'", user["uuid"], share, other) != 2 {
 		t.Fatal("shares not linked to the new account")
 	}
-	// Signing in through the share links Plex, and the session is tied to it.
+	// The session is tied to the server account it came through.
 	var origin string
-	if err := s.reader.QueryRow("SELECT sign_in_origin FROM app_sessions WHERE user_uuid=?", user["uuid"]).Scan(&origin); err != nil || origin != "plex_connection" {
+	if err := s.reader.QueryRow("SELECT sign_in_origin FROM app_sessions WHERE user_uuid=?", user["uuid"]).Scan(&origin); err != nil || origin != "service" {
 		t.Fatal("origin", origin, err)
 	}
 	if w := plexSignInNow(t, a); w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != user["uuid"] {
@@ -259,9 +264,12 @@ func TestPlexSignInMatchesSyncedShare(t *testing.T) {
 	}
 }
 
-func TestPlexSignInNeverMatchesServerOwnerID(t *testing.T) {
+// The Plex server owner record never creates an account: unowned, it only
+// says the Plex account must be linked first.
+func TestPlexSignInNeverCreatesAnAccountFromTheServerOwner(t *testing.T) {
 	a, s, _, _ := plexLoginFixture(t, "")
-	plexShareServer(t, s, "Plex", plexOwnerAccountID)
+	_, record := plexShareServer(t, s, "Plex", plexOwnerAccountID)
+	activityExec(t, s, "UPDATE service_accounts SET external_account_id='2' WHERE uuid=?", record)
 	if w := plexSignInNow(t, a); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_LINKED") {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -293,21 +301,29 @@ func TestPlexSignInSharesOwnedByDifferentAccounts(t *testing.T) {
 	}
 }
 
-// The owner's own linked Plex account keeps signing in whatever the switches
-// say, as it did before media server sign-in existed.
-func TestPlexSignInOwnerLinkedPlex(t *testing.T) {
+// The MUM owner signs in with Plex through the Plex server owner record
+// linked to them, under the administrators' switch.
+func TestPlexSignInOwnerThroughTheServerOwnerRecord(t *testing.T) {
 	a, s, owner, _ := plexLoginFixture(t, "")
 	ownerPrincipal, _ := s.Authenticate(t.Context(), owner)
+	_, record := plexShareServer(t, s, "Plex", plexOwnerAccountID)
+	activityExec(t, s, "UPDATE service_accounts SET external_account_id='2' WHERE uuid=?", record)
+	setSignInSwitches(t, s, false, true)
 	linkPlexForTest(t, a, owner)
-	for _, sw := range [][2]bool{{true, false}, {false, false}, {true, true}} {
-		setSignInSwitches(t, s, sw[0], sw[1])
-		w := plexSignInNow(t, a)
-		if w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != ownerPrincipal.UUID {
-			t.Fatal("owner's linked Plex refused", sw, w.Code, w.Body.String())
-		}
-		if _, err := s.Authenticate(t.Context(), responseData(t, w)["access_token"].(string)); err != nil {
-			t.Fatal("owner's Plex session refused", sw, err)
-		}
+	if countRows(t, s, "SELECT count(*) FROM service_links WHERE user_uuid=? AND service_uuid=? AND link_kind='owner'", ownerPrincipal.UUID, record) != 1 {
+		t.Fatal("proving the owner's Plex account did not link the server owner record")
+	}
+	setSignInSwitches(t, s, true, false)
+	if w := plexSignInNow(t, a); w.Code != 403 || !strings.Contains(w.Body.String(), "ADMIN_PASSWORD_REQUIRED") {
+		t.Fatal("owner signed in with Plex while the administrators' switch is off", w.Code, w.Body.String())
+	}
+	setSignInSwitches(t, s, false, true)
+	w := plexSignInNow(t, a)
+	if w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != ownerPrincipal.UUID {
+		t.Fatal("owner's Plex sign-in refused", w.Code, w.Body.String())
+	}
+	if _, err := s.Authenticate(t.Context(), responseData(t, w)["access_token"].(string)); err != nil {
+		t.Fatal("owner's Plex session refused", err)
 	}
 }
 

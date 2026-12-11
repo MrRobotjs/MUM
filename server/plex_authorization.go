@@ -31,9 +31,6 @@ func scanPlexAuthorization(row *sql.Row) (plexAuthorization, error) {
 func plexAuthorizationPurpose(row plexAuthorization) string {
 	return "authorization:" + row.ID + ":" + row.Owner + ":" + row.Browser
 }
-func plexConnectionPurpose(id, owner, account string) string {
-	return "connection:" + id + ":" + owner + ":" + account
-}
 func plexCookieName(id string) string { return "mum_plex_" + id }
 func (a *App) plexCookie(w http.ResponseWriter, r *http.Request, id, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: plexCookieName(id), Value: value, Path: "/api/plex/authorizations/" + id, HttpOnly: true, Secure: a.secureCookie(r), SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
@@ -82,10 +79,14 @@ func plexAuthorizationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errPlexMembershipUnknown):
 		w.Header().Set("Retry-After", "30")
 		fail(w, 503, "PLEX_MEMBERSHIP_UNKNOWN", "MUM couldn't check this Plex account's access with Plex. Try again in a moment.")
+	case errors.Is(err, errPlexLoginNotOnServer):
+		fail(w, 403, "PLEX_ACCOUNT_NOT_ON_SERVER", "This Plex account isn't on any of this site's Plex servers, so it can't be linked.")
+	case errors.Is(err, errServiceAccountClaimed), errors.Is(err, errServiceLoginDisabled), errors.Is(err, errServiceAdminPassword):
+		serviceLoginError(w, err)
 	case errors.Is(err, ErrForbidden), errors.Is(err, ErrConflict):
 		domainError(w, err)
 	default:
-		fail(w, 502, "PLEX_AUTHORIZATION_UNAVAILABLE", "Plex authorization could not be completed; inspect the current connection before retrying")
+		fail(w, 502, "PLEX_AUTHORIZATION_UNAVAILABLE", "Plex authorization could not be completed. Try again.")
 	}
 }
 func (a *App) startPlexAuthorization(w http.ResponseWriter, r *http.Request) {
@@ -378,24 +379,17 @@ func (a *App) confirmPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 		plexAuthorizationError(w, errPlexAuthentication)
 		return
 	}
-	// A new link needs the Plex account on one of MUM's enabled Plex servers,
-	// confirmed before the link is saved and checked again when it is.
-	ctx, done, ok := a.startReviewOperation(w, r)
-	if !ok {
-		return
-	}
-	defer done()
-	members, err := a.plexMembership(ctx, row.AccountID)
+	members, err := a.plexMembership(r.Context(), row.AccountID)
 	if err != nil {
+		if errors.Is(err, errPlexNotMember) {
+			err = errPlexLoginNotOnServer
+		}
 		plexAuthorizationError(w, err)
 		return
 	}
-	connectionID := newUUID()
-	encoded, err := a.store.sealPlexCredential(r.Context(), plexConnectionPurpose(connectionID, owner.UUID, row.AccountID), secret)
-	if err != nil {
-		plexAuthorizationError(w, err)
-		return
-	}
+	// The proven plex.tv account links its accounts on MUM's Plex servers to
+	// the caller, as signing in to another server's account links it.
+	var linked int
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		if err := plexSessionOwner(r.Context(), tx, bearer(r), owner.UUID); err != nil {
 			return err
@@ -403,256 +397,102 @@ func (a *App) confirmPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 		if err := plexProviderEnabled(r.Context(), tx); err != nil {
 			return err
 		}
-		if current, err := plexMembersCurrent(r.Context(), tx, members); err != nil {
-			return err
-		} else if len(current) == 0 {
-			return errPlexMembershipUnknown
-		}
-		var exists bool
-		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM plex_connections WHERE status='active' AND (owner_uuid=? OR account_id=?)) OR EXISTS(SELECT 1 FROM plex_invitation_credentials WHERE status='active' AND account_id=?)", owner.UUID, row.AccountID, row.AccountID).Scan(&exists); err != nil {
+		if err := serviceSignInPermitted(r.Context(), tx, owner); err != nil {
 			return err
 		}
-		if exists {
-			return ErrConflict
+		confirmed, err := plexMembersCurrent(r.Context(), tx, members)
+		if err != nil {
+			return err
+		}
+		if err := savePlexVerifiedMembers(r.Context(), tx, members, confirmed); err != nil {
+			return err
 		}
 		result, err := tx.ExecContext(r.Context(), `UPDATE plex_authorizations SET status='consumed',secret=NULL,revision=revision+1,updated_at=? WHERE id=? AND owner_uuid=? AND browser_hash=? AND revision=? AND status='verified' AND expires_at>? AND operation_token IS NULL`, utcTimestamp(time.Now()), id, owner.UUID, row.Browser, row.Revision, utcTimestamp(time.Now()))
 		if err != nil {
 			return err
 		}
-		count, _ := result.RowsAffected()
-		if count != 1 {
+		if count, _ := result.RowsAffected(); count != 1 {
 			return ErrConflict
 		}
-		if _, err := tx.ExecContext(r.Context(), `INSERT INTO plex_connections(id,owner_uuid,account_id,username,secret,status,created_at,verified_at) VALUES(?,?,?,?,?,'active',?,?)`, connectionID, owner.UUID, row.AccountID, row.Username, encoded, utcTimestamp(time.Now()), utcTimestamp(time.Now())); err != nil {
-			return err
-		}
-		if err := auditAction(r.Context(), tx, owner.UUID, "plex.connection.confirm"); err != nil {
-			return err
-		}
-		return claimPlexShares(r.Context(), tx, owner.UUID, row.AccountID)
+		linked, err = claimPlexShares(r.Context(), tx, owner.UUID, row.AccountID, confirmed)
+		return err
 	})
 	if err != nil {
 		plexAuthorizationError(w, err)
 		return
 	}
 	a.plexCookie(w, r, id, "", -1)
-	onServer, err := plexAccountOnServer(r.Context(), a.store.reader, owner, row.AccountID)
-	if err != nil {
-		plexAuthorizationError(w, err)
-		return
-	}
-	out := map[string]any{"id": connectionID, "account_id": row.AccountID, "username": row.Username, "status": "active", "on_server": onServer, "disconnect_blocked": nil}
-	switch err := selfPlexDisconnectAllowed(r.Context(), a.store.reader, owner, connectionID); {
-	case errors.Is(err, errLinkManagedByAdmins):
-		out["disconnect_blocked"] = "managed"
-	case errors.Is(err, errLastSignInMethod):
-		out["disconnect_blocked"] = "last_sign_in"
-	}
-	respond(w, 201, out)
+	respond(w, 200, map[string]any{"account_id": row.AccountID, "username": row.Username, "linked": linked})
 }
 
-// claimPlexShares links the caller's unowned accounts on Plex servers to
-// their MUM account when they connect that Plex account: the Plex sign-in
-// that made the connection proves the account is theirs, as signing in with
-// Plex does. It follows the media server sign-in switch like every other
-// self-service link. Accounts owned by someone else stay theirs, and servers
-// with an account change underway are left alone.
-func claimPlexShares(ctx context.Context, tx *sql.Tx, user, account string) error {
-	if account == "" {
-		return nil
+// claimPlexShares links the plex.tv account's accounts on MUM's Plex servers
+// (its shares, and the server owner record whose plex.tv ID it is) to user,
+// and returns how many it linked. It refuses when the account is on none of
+// them, or when every one belongs to someone else. Servers with an account
+// change underway are left alone.
+func claimPlexShares(ctx context.Context, tx *sql.Tx, user, account string, confirmed map[int64]bool) (int, error) {
+	if account == "" || account == plexOwnerAccountID {
+		return 0, errPlexLoginNotOnServer
 	}
-	if serviceSignInPermittedFor(ctx, tx, user) != nil {
-		return nil
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT sa.uuid,sa.server_id FROM service_accounts sa JOIN media_servers m ON m.id=sa.server_id
-	 WHERE m.service_type='plex' AND sa.removed_at IS NULL
-	 AND ((sa.external_user_id<>? AND sa.external_user_id=?) OR (sa.external_user_id=? AND sa.external_account_id=?))
-	 AND NOT EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner') ORDER BY sa.server_id,sa.uuid`, plexOwnerAccountID, account, plexOwnerAccountID, account)
+	rows, err := tx.QueryContext(ctx, `SELECT sa.uuid,sa.server_id,coalesce((SELECT l.user_uuid FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner'),'')
+	 FROM service_accounts sa JOIN media_servers m ON m.id=sa.server_id
+	 WHERE m.service_type='plex' AND m.is_active=1 AND sa.is_active=1 AND sa.removed_at IS NULL
+	 AND ((sa.external_user_id<>? AND sa.external_user_id=?) OR (sa.external_user_id=? AND sa.external_account_id=?)) ORDER BY sa.server_id,sa.uuid`, plexOwnerAccountID, account, plexOwnerAccountID, account)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	type share struct {
-		service string
-		server  int64
+		service, owner string
+		server         int64
 	}
 	var shares []share
 	for rows.Next() {
 		var s share
-		if err := rows.Scan(&s.service, &s.server); err != nil {
+		if err := rows.Scan(&s.service, &s.server, &s.owner); err != nil {
 			rows.Close()
-			return err
+			return 0, err
 		}
 		shares = append(shares, s)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return 0, err
 	}
-	linked := false
+	if len(shares) == 0 {
+		return 0, errPlexLoginNotOnServer
+	}
 	for _, s := range shares {
+		if confirmed[s.server] && s.owner != "" && s.owner != user {
+			return 0, errServiceAccountClaimed
+		}
+	}
+	linked, mine := 0, false
+	for _, s := range shares {
+		if !confirmed[s.server] {
+			continue
+		}
+		mine = mine || s.owner == user
+		if s.owner != "" {
+			continue
+		}
 		if busy, err := editSourceBusy(ctx, tx, s.server, ""); err != nil {
-			return err
+			return 0, err
 		} else if busy {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_by,created_at) VALUES(?,?,'owner',?,?)", user, s.service, user, utcTimestamp(time.Now())); err != nil {
-			return err
+			return 0, err
 		}
-		linked = true
+		linked++
 	}
-	if !linked {
-		return nil
-	}
-	return auditAction(ctx, tx, user, "account.link.plex")
-}
-
-// claimSyncedPlexShares links the unowned accounts on Plex server serverID
-// to the MUM accounts whose connected Plex account they are, as connecting
-// would have if the account had been on the server then. The same rules
-// apply: the media server sign-in switch and never an account someone already
-// owns. The owner record matches only its verified cloud account ID, never
-// the server-local ID 1.
-func claimSyncedPlexShares(ctx context.Context, tx *sql.Tx, serverID int64) error {
-	users, admins := serviceSignInSettings(ctx, tx)
-	if !users && !admins {
-		return nil
-	}
-	// Each owner follows their own switch: administrators the administrators'
-	// switch, everyone else the users' switch.
-	rows, err := tx.QueryContext(ctx, `INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_by,created_at)
-	 SELECT c.owner_uuid,sa.uuid,'owner',c.owner_uuid,? FROM service_accounts sa
-	 JOIN plex_connections c ON c.status='active' AND ((sa.external_user_id<>? AND c.account_id=sa.external_user_id) OR (sa.external_user_id=? AND c.account_id=sa.external_account_id))
-	 JOIN user_accounts u ON u.uuid=c.owner_uuid AND u.deleted_at IS NULL
-	 WHERE sa.server_id=? AND sa.removed_at IS NULL
-	 AND NOT EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner')
-	 AND CASE WHEN `+administratorAccountSQL("u.uuid")+` THEN ? ELSE ? END
-	 RETURNING user_uuid`, utcTimestamp(time.Now()), plexOwnerAccountID, plexOwnerAccountID, serverID, admins, users)
-	if err != nil {
-		return err
-	}
-	var owners []string
-	for rows.Next() {
-		var owner string
-		if err := rows.Scan(&owner); err != nil {
-			rows.Close()
-			return err
+	if linked == 0 {
+		if mine {
+			return 0, nil
 		}
-		owners = append(owners, owner)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, owner := range owners {
-		if err := auditAction(ctx, tx, owner, "account.link.plex"); err != nil {
-			return err
+		if len(confirmed) == 0 {
+			return 0, errPlexLoginNotOnServer
 		}
+		return 0, errServiceAccountClaimed
 	}
-	return nil
-}
-
-// plexAccountOnServer reports whether the Plex account has an account on one
-// of this MUM's Plex servers. The server owner's own account is not listed
-// that way, so for the owner it is unknown (nil).
-func plexAccountOnServer(ctx context.Context, db queryRower, p Principal, account string) (any, error) {
-	if p.Kind == "owner" {
-		return nil, nil
-	}
-	var found bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM service_accounts sa JOIN media_servers m ON m.id=sa.server_id
-	 WHERE m.service_type='plex' AND sa.external_user_id=? AND sa.removed_at IS NULL)`, account).Scan(&found)
-	return found, err
-}
-func (a *App) getPlexConnection(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.principal(w, r, false)
-	if !ok {
-		return
-	}
-	var id, account, username, verified string
-	err := a.store.reader.QueryRowContext(r.Context(), "SELECT id,account_id,username,verified_at FROM plex_connections WHERE owner_uuid=? AND status='active'", owner.UUID).Scan(&id, &account, &username, &verified)
-	if err == sql.ErrNoRows {
-		respond(w, 200, nil)
-		return
-	}
-	if err != nil {
-		plexAuthorizationError(w, err)
-		return
-	}
-	onServer, err := plexAccountOnServer(r.Context(), a.store.reader, owner, account)
-	if err != nil {
-		plexAuthorizationError(w, err)
-		return
-	}
-	out := map[string]any{"id": id, "account_id": account, "username": username, "verified_at": verified, "status": "active", "on_server": onServer, "disconnect_blocked": nil}
-	// Why the account page offers no Disconnect: managed by administrators,
-	// or the last way to sign in.
-	switch err := selfPlexDisconnectAllowed(r.Context(), a.store.reader, owner, id); {
-	case errors.Is(err, errLinkManagedByAdmins):
-		out["disconnect_blocked"] = "managed"
-	case errors.Is(err, errLastSignInMethod):
-		out["disconnect_blocked"] = "last_sign_in"
-	case err != nil:
-		plexAuthorizationError(w, err)
-		return
-	}
-	// The picture is the one user sync keeps for the Plex server account with
-	// the same plex.tv ID (account_avatars.go); none when there is no such
-	// account.
-	var identity int64
-	var avatar string
-	err = a.store.reader.QueryRowContext(r.Context(), `SELECT i.id,a.external_avatar_url FROM service_accounts a JOIN identities i ON i.uuid=a.uuid JOIN media_servers s ON s.id=a.server_id
-	 WHERE s.service_type='plex' AND s.is_active=1 AND a.external_avatar_url IS NOT NULL AND (a.external_user_id=? OR a.external_account_id=?) ORDER BY a.is_active DESC,a.uuid LIMIT 1`, account, account).Scan(&identity, &avatar)
-	if err == nil && serviceHasAvatar("plex", "", avatar) {
-		if session, sessionErr := a.requestSession(r.Context(), r); sessionErr == nil {
-			out["avatar_url"] = a.serviceAvatarURL(session, identity, time.Now())
-		}
-	} else if err != nil && err != sql.ErrNoRows {
-		plexAuthorizationError(w, err)
-		return
-	}
-	respond(w, 200, out)
-}
-func (a *App) revokePlexConnection(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.principal(w, r, false)
-	if !ok {
-		return
-	}
-	var input struct{}
-	if !decodeStrictBody(w, r, &input) {
-		return
-	}
-	id := r.PathValue("connection")
-	if !validProvisionedID(id) {
-		domainError(w, ErrForbidden)
-		return
-	}
-	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := plexSessionOwner(r.Context(), tx, bearer(r), owner.UUID); err != nil {
-			return err
-		}
-		if err := selfPlexDisconnectAllowed(r.Context(), tx, owner, id); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(r.Context(), "UPDATE plex_connections SET status='revoked',secret=NULL,revoked_at=? WHERE id=? AND owner_uuid=? AND status='active'", utcTimestamp(time.Now()), id, owner.UUID)
-		if err != nil {
-			return err
-		}
-		count, _ := result.RowsAffected()
-		if count != 1 {
-			return ErrConflict
-		}
-		if _, err := tx.ExecContext(r.Context(), "UPDATE plex_authorizations SET status='failed',secret=NULL,operation_token=NULL,operation_expires_at=NULL,revision=revision+1,updated_at=? WHERE owner_uuid=? AND status IN ('creating','pending','verified')", utcTimestamp(time.Now()), owner.UUID); err != nil {
-			return err
-		}
-		return auditAction(r.Context(), tx, owner.UUID, "plex.connection.revoke")
-	})
-	if errors.Is(err, errLinkManagedByAdmins) || errors.Is(err, errLastSignInMethod) {
-		accountLinkError(w, err)
-		return
-	}
-	if err != nil {
-		plexAuthorizationError(w, err)
-		return
-	}
-	respond(w, 200, map[string]string{"id": id, "status": "revoked", "scope": "local_connection"})
+	return linked, auditAction(ctx, tx, user, "account.link.plex")
 }

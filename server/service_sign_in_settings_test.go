@@ -240,49 +240,21 @@ func TestServiceSessionAdminRule(t *testing.T) {
 	if _, err := f.s.Authenticate(t.Context(), tokens.Access); err != nil {
 		t.Fatal("administrator service session refused while admins are on", err)
 	}
-	// The owner never signs in through a server login.
+	// The owner follows the administrators' switch.
 	ownerService := seedService(t, f.s, f.server)
 	if _, err := f.s.writer.Exec("INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", f.ownerID, ownerService, utcTimestamp(time.Now())); err != nil {
 		t.Fatal(err)
 	}
-	var owner sessionTokens
+	owner := issueOriginSession(t, f.s, f.ownerID, sessionOrigin{Kind: "service", Service: ownerService})
+	setSignInSwitches(t, f.s, true, false)
+	if _, err := f.s.Authenticate(t.Context(), owner.Access); !errors.Is(err, ErrForbidden) {
+		t.Fatal("owner service session allowed while admins are off", err)
+	}
 	if err := f.s.write(t.Context(), func(tx *sql.Tx) error {
-		var err error
-		owner, err = insertSession(t.Context(), tx, f.ownerID, sessionOrigin{Kind: "service", Service: ownerService}, false)
+		_, err := insertSession(t.Context(), tx, f.ownerID, sessionOrigin{Kind: "service", Service: ownerService}, false)
 		return err
 	}); !errors.Is(err, ErrForbidden) {
-		t.Fatal("owner service session issued", err)
-	}
-	owner = issueOriginSession(t, f.s, f.ownerID, sessionOrigin{Kind: "password"})
-	if _, err := f.s.writer.Exec("UPDATE app_sessions SET sign_in_origin='service',via_service_uuid=? WHERE user_uuid=?", ownerService, f.ownerID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.s.Authenticate(t.Context(), owner.Access); !errors.Is(err, ErrForbidden) {
-		t.Fatal("owner service session allowed", err)
-	}
-}
-
-func TestPlexConnectionSessionRule(t *testing.T) {
-	f := newSignInSettingsFixture(t)
-	setSignInSwitches(t, f.s, true, false)
-	if _, err := f.s.writer.Exec("UPDATE provider_settings SET enabled=1 WHERE provider_id='plex'; INSERT INTO plex_connections(id,owner_uuid,account_id,username,secret,status,created_at,verified_at) VALUES('conn',?,'2','plexuser',x'00','active',?,?)", f.user, utcTimestamp(time.Now()), utcTimestamp(time.Now())); err != nil {
-		t.Fatal(err)
-	}
-	tokens := issueOriginSession(t, f.s, f.user, sessionOrigin{Kind: "plex_connection", PlexConnection: "conn"})
-	if _, err := f.s.Authenticate(t.Context(), tokens.Access); err != nil {
-		t.Fatal("Plex session refused while allowed", err)
-	}
-	// A linked Plex account does not depend on the media server switches.
-	grantAdministrator(t, f.s, f.user)
-	setSignInSwitches(t, f.s, false, false)
-	if access, refresh := sessionUsable(t, f.s, tokens); !access || !refresh {
-		t.Fatal("linked Plex session ended by the media server switches")
-	}
-	if _, err := f.s.writer.Exec("UPDATE plex_connections SET status='revoked',revoked_at=? WHERE id='conn'", utcTimestamp(time.Now())); err != nil {
-		t.Fatal(err)
-	}
-	if access, refresh := sessionUsable(t, f.s, tokens); access || refresh {
-		t.Fatal("Plex session survived its connection")
+		t.Fatal("owner service session issued while admins are off", err)
 	}
 }
 

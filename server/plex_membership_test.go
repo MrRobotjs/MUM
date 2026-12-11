@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -27,15 +26,6 @@ func observePlexUsers(t *testing.T, s *Store, server int64, at time.Time) {
 	 ON CONFLICT(server_id) DO UPDATE SET config_revision=excluded.config_revision,observed_at=excluded.observed_at`, utcTimestamp(at), server); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// confirmPlexLink signs in to Plex as account 2 from the account page and
-// asks to link it, returning the confirmation's response.
-func confirmPlexLink(t *testing.T, a *App, token string) *httptest.ResponseRecorder {
-	t.Helper()
-	id, cookie := startPlexForTest(t, a, token)
-	verifyPlexForTest(t, a, token, id, cookie)
-	return apiRequest(a, "POST", "/api/plex/authorizations/"+id+"/confirm", token, map[string]any{"expected_account_id": "2"}, cookie)
 }
 
 func plexMemberReads(f *plexAuthFixture) int {
@@ -78,211 +68,48 @@ func TestPlexMembershipSavedListFreshness(t *testing.T) {
 	}
 }
 
-// A Plex account on a server whose user list MUM saved recently links
-// without asking Plex again.
-func TestPlexLinkUsesARecentSavedList(t *testing.T) {
-	a, s, owner, f := plexLoginFixture(t, "")
-	plexShareServer(t, s, "Plex", "2")
-	token, member := plexMemberToken(t, a, s, owner)
-	if w := confirmPlexLink(t, a, token); w.Code != 201 {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	if plexMemberReads(f) != 0 {
-		t.Fatal("asked Plex although the saved list was recent")
-	}
-	if countRows(t, s, "SELECT count(*) FROM plex_connections WHERE owner_uuid=? AND status='active'", member) != 1 {
-		t.Fatal("not linked")
-	}
-}
-
-// When the saved list is old, missing or from older settings, MUM asks Plex
-// as the server owner and links on its answer.
-func TestPlexLinkAsksPlexWhenTheSavedListIsOld(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		observe func(t *testing.T, s *Store, server int64)
-	}{
-		{"never saved", func(*testing.T, *Store, int64) {}},
-		{"saved too long ago", func(t *testing.T, s *Store, server int64) {
-			observePlexUsers(t, s, server, time.Now().Add(-3*time.Hour))
-		}},
-		{"saved with older settings", func(t *testing.T, s *Store, server int64) {
-			observePlexUsers(t, s, server, time.Now())
-			activityExec(t, s, "UPDATE media_servers SET config_revision=config_revision+1 WHERE id=?", server)
-		}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			a, s, owner, f := plexLoginFixture(t, "")
-			server := plexMemberServerForTest(t, s)
-			// The saved list does not have the account, which only an
-			// old list may get wrong.
-			c.observe(t, s, server)
-			token, _ := plexMemberToken(t, a, s, owner)
-			if w := confirmPlexLink(t, a, token); w.Code != 201 {
-				t.Fatal(w.Code, w.Body.String())
-			}
-			if plexMemberReads(f) == 0 {
-				t.Fatal("linked without asking Plex")
-			}
-		})
-	}
-}
-
-// Without access to any of MUM's Plex servers there is no link: a pending
-// invitation, a Plex account that is not on the server, and a share MUM saw
-// pending in a recent list are all refused, and the sign-in can still be
-// used once access is accepted.
-func TestPlexLinkRefusesAccountsWithoutAccess(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		setup func(t *testing.T, s *Store, f *plexAuthFixture)
-	}{
-		{"pending invitation", func(t *testing.T, s *Store, f *plexAuthFixture) {
-			plexMemberServerForTest(t, s)
-			setPlexMemberResponse(f, "https://plex.tv/api/users/", `<MediaContainer><User id="2" username="reader" allowSync="0"><Server id="800" machineIdentifier="machine-member" pending="1"/></User></MediaContainer>`)
-			setPlexMemberResponse(f, "https://plex.tv/api/servers/machine-member/shared_servers", `<MediaContainer/>`)
-		}},
-		{"not on the server", func(t *testing.T, s *Store, f *plexAuthFixture) {
-			plexMemberServerForTest(t, s)
-			setPlexMemberResponse(f, "https://plex.tv/api/users/", `<MediaContainer/>`)
-			setPlexMemberResponse(f, "https://plex.tv/api/servers/machine-member/shared_servers", `<MediaContainer/>`)
-		}},
-		{"pending in a recent saved list", func(t *testing.T, s *Store, f *plexAuthFixture) {
-			_, service := plexShareServer(t, s, "Plex", "2")
-			activityExec(t, s, "UPDATE service_accounts SET is_active=0 WHERE uuid=?", service)
-		}},
-		{"only on a turned-off server", func(t *testing.T, s *Store, f *plexAuthFixture) {
-			server, _ := plexShareServer(t, s, "Plex", "2")
-			activityExec(t, s, "UPDATE media_servers SET is_active=0 WHERE id=?", server)
-		}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			a, s, owner, f := plexLoginFixture(t, "")
-			c.setup(t, s, f)
-			token, _ := plexMemberToken(t, a, s, owner)
-			id, cookie := startPlexForTest(t, a, token)
-			verifyPlexForTest(t, a, token, id, cookie)
-			path := "/api/plex/authorizations/" + id + "/confirm"
-			w := apiRequest(a, "POST", path, token, map[string]any{"expected_account_id": "2"}, cookie)
-			if w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_NOT_A_MEMBER") {
-				t.Fatal(w.Code, w.Body.String())
-			}
-			if countRows(t, s, "SELECT count(*) FROM plex_connections") != 0 || countRows(t, s, "SELECT count(*) FROM service_links") != 0 {
-				t.Fatal("linked without access")
-			}
-			if countRows(t, s, "SELECT count(*) FROM plex_authorizations WHERE id=? AND status='verified'", id) != 1 {
-				t.Fatal("the Plex sign-in was used up by a refusal")
-			}
-		})
-	}
-}
-
-// The account that owns a Plex server links as its owner, matched by its
-// plex.tv account ID, both from a saved list and from Plex.
-func TestPlexLinkAcceptsTheServerOwner(t *testing.T) {
-	t.Run("saved list", func(t *testing.T) {
-		a, s, owner, f := plexLoginFixture(t, "")
-		_, service := plexShareServer(t, s, "Plex", plexOwnerAccountID)
-		activityExec(t, s, "UPDATE service_accounts SET external_account_id='2' WHERE uuid=?", service)
-		if w := confirmPlexLink(t, a, owner); w.Code != 201 {
-			t.Fatal(w.Code, w.Body.String())
-		}
-		if plexMemberReads(f) != 0 {
-			t.Fatal("asked Plex although the saved list was recent")
-		}
-	})
-	t.Run("live", func(t *testing.T) {
-		a, s, owner, f := plexLoginFixture(t, "")
-		plexMemberServerForTest(t, s)
-		setPlexMemberResponse(f, "https://plex.tv/api/users/", `<MediaContainer/>`)
-		setPlexMemberResponse(f, "https://plex.tv/api/servers/machine-member/shared_servers", `<MediaContainer/>`)
-		setPlexMemberResponse(f, "https://plex.tv/users/account", `<user id="2" username="reader"/>`)
-		if w := confirmPlexLink(t, a, owner); w.Code != 201 {
-			t.Fatal(w.Code, w.Body.String())
-		}
-	})
-}
-
-// The server-local owner ID never matches a Plex account: a saved owner
-// record with another plex.tv account does not link account 2.
-func TestPlexLinkNeverMatchesTheLocalOwnerID(t *testing.T) {
+// Plex sign-in goes through the Plex server accounts, so it ends when the
+// only server they are on is switched off.
+func TestPlexSignInEndsWithServerAccess(t *testing.T) {
 	a, s, owner, _ := plexLoginFixture(t, "")
-	_, service := plexShareServer(t, s, "Plex", plexOwnerAccountID)
-	activityExec(t, s, "UPDATE service_accounts SET external_account_id='9001' WHERE uuid=?", service)
-	if w := confirmPlexLink(t, a, owner); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_NOT_A_MEMBER") {
-		t.Fatal(w.Code, w.Body.String())
+	_, member := plexMemberToken(t, a, s, owner)
+	_, share := plexShareServer(t, s, "Plex", "2")
+	activityExec(t, s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", member, share, utcTimestamp(time.Now()))
+	if w := plexSignInNow(t, a); w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != member {
+		t.Fatal("Plex sign-in refused while on a server", w.Code, w.Body.String())
 	}
-}
-
-// One server confirming the account is enough. With no confirmation, a
-// server that could not be read makes the answer unknown rather than "no":
-// MUM asks to try again and links nothing.
-func TestPlexLinkAcrossServers(t *testing.T) {
-	t.Run("one of two servers confirms", func(t *testing.T) {
-		a, s, owner, _ := plexLoginFixture(t, "")
-		plexShareServer(t, s, "Plex One", "77")
-		plexMemberServerForTest(t, s)
-		token, _ := plexMemberToken(t, a, s, owner)
-		if w := confirmPlexLink(t, a, token); w.Code != 201 {
-			t.Fatal(w.Code, w.Body.String())
-		}
-	})
-	t.Run("a server cannot be read", func(t *testing.T) {
-		a, s, owner, f := plexLoginFixture(t, "")
-		plexShareServer(t, s, "Plex One", "77")
-		plexMemberServerForTest(t, s)
-		setPlexMemberResponse(f, "https://plex.tv/api/users/", "FAIL")
-		token, _ := plexMemberToken(t, a, s, owner)
-		w := confirmPlexLink(t, a, token)
-		if w.Code != 503 || !strings.Contains(w.Body.String(), "PLEX_MEMBERSHIP_UNKNOWN") || strings.Contains(w.Body.String(), "private-upstream-error") {
-			t.Fatal(w.Code, w.Body.String())
-		}
-		if countRows(t, s, "SELECT count(*) FROM plex_connections") != 0 {
-			t.Fatal("linked on an unknown answer")
-		}
-	})
-	t.Run("an incomplete answer", func(t *testing.T) {
-		a, s, owner, f := plexLoginFixture(t, "")
-		plexMemberServerForTest(t, s)
-		// A friend listed as accepted with no matching share is an
-		// incomplete answer, not a member.
-		setPlexMemberResponse(f, "https://plex.tv/api/servers/machine-member/shared_servers", `<MediaContainer/>`)
-		token, _ := plexMemberToken(t, a, s, owner)
-		if w := confirmPlexLink(t, a, token); w.Code != 503 || !strings.Contains(w.Body.String(), "PLEX_MEMBERSHIP_UNKNOWN") {
-			t.Fatal(w.Code, w.Body.String())
-		}
-	})
-}
-
-// The server that confirmed the account is checked again when the link is
-// saved: a server turned off while Plex was being asked confirms nothing.
-func TestPlexLinkRechecksTheServerWhenSaving(t *testing.T) {
-	a, s, owner, f := plexLoginFixture(t, "")
-	server := plexMemberServerForTest(t, s)
-	token, _ := plexMemberToken(t, a, s, owner)
-	id, cookie := startPlexForTest(t, a, token)
-	verifyPlexForTest(t, a, token, id, cookie)
-	f.mu.Lock()
-	f.onMemberRead = func() { activityExec(t, s, "UPDATE media_servers SET is_active=0 WHERE id=?", server) }
-	f.mu.Unlock()
-	w := apiRequest(a, "POST", "/api/plex/authorizations/"+id+"/confirm", token, map[string]any{"expected_account_id": "2"}, cookie)
-	if w.Code < 400 || countRows(t, s, "SELECT count(*) FROM plex_connections") != 0 {
-		t.Fatal("linked through a server turned off meanwhile", w.Code, w.Body.String())
-	}
-}
-
-// Losing access after linking does not undo the link: the linked Plex
-// account keeps signing in to its MUM account.
-func TestPlexSignInSurvivesLosingServerAccess(t *testing.T) {
-	a, s, owner, f := plexLoginFixture(t, "")
-	token, member := plexMemberToken(t, a, s, owner)
-	linkPlexForTest(t, a, token)
-	setPlexMemberResponse(f, "https://plex.tv/api/users/", `<MediaContainer/>`)
-	setPlexMemberResponse(f, "https://plex.tv/api/servers/machine-member/shared_servers", `<MediaContainer/>`)
 	activityExec(t, s, "UPDATE media_servers SET is_active=0 WHERE service_type='plex'")
+	if w := plexSignInNow(t, a); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_ON_SERVER") {
+		t.Fatal("Plex signed in with no server access", w.Code, w.Body.String())
+	}
+}
+
+func TestPlexSignInRetainsLinkedAccountAfterShareRemoved(t *testing.T) {
+	a, s, owner, _ := plexLoginFixture(t, "")
+	_, member := plexMemberToken(t, a, s, owner)
+	_, share := plexShareServer(t, s, "Plex", "2")
+	activityExec(t, s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", member, share, utcTimestamp(time.Now()))
+	activityExec(t, s, "UPDATE service_accounts SET is_active=0,removed_at=? WHERE uuid=?", utcTimestamp(time.Now()), share)
 	w := plexSignInNow(t, a)
-	if w.Code != 200 || responseData(t, w)["user"].(map[string]any)["uuid"] != member {
-		t.Fatal("a linked Plex account lost its sign-in with its server access", w.Code, w.Body.String())
+	if w.Code != 200 {
+		t.Fatalf("linked Plex account could not sign in: %d %s", w.Code, w.Body.String())
+	}
+	token := responseData(t, w)["access_token"].(string)
+	if session := apiRequest(a, "GET", "/api/auth/session", token, nil, nil); session.Code != 200 {
+		t.Fatalf("session refused: %d %s", session.Code, session.Body.String())
+	}
+	activityExec(t, s, "DELETE FROM service_links WHERE service_uuid=? AND user_uuid=?", share, member)
+	if session := apiRequest(a, "GET", "/api/auth/session", token, nil, nil); session.Code == 200 {
+		t.Fatal("session remained valid after the link was removed")
+	}
+}
+
+func TestPlexSignInFindsUnsyncedMember(t *testing.T) {
+	a, s, _, _ := plexLoginFixture(t, "")
+	server := plexMemberServerForTest(t, s)
+	observePlexUsers(t, s, server, time.Now())
+	if w := plexSignInNow(t, a); w.Code != 200 {
+		t.Fatalf("unsynced member refused: %d %s", w.Code, w.Body.String())
 	}
 }
 
@@ -308,7 +135,7 @@ func TestPlexSignInConfirmsUnownedShares(t *testing.T) {
 		seedExternalService(t, s, server, "2")
 		setPlexMemberResponse(f, "https://plex.tv/api/users/", `<MediaContainer/>`)
 		setPlexMemberResponse(f, "https://plex.tv/api/servers/machine-member/shared_servers", `<MediaContainer/>`)
-		if w := plexSignInNow(t, a); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_LINKED") {
+		if w := plexSignInNow(t, a); w.Code != 403 || !strings.Contains(w.Body.String(), "PLEX_ACCOUNT_NOT_ON_SERVER") {
 			t.Fatal(w.Code, w.Body.String())
 		}
 		if countRows(t, s, "SELECT count(*) FROM user_accounts WHERE kind='local'") != 0 || countRows(t, s, "SELECT count(*) FROM service_links") != 0 {

@@ -55,15 +55,14 @@ func editDeleteOne(r *http.Request, tx *sql.Tx, actor, id, now string) (editUser
 		return editDeleteService(r, tx, actor, id)
 	}
 	var accountKind string
-	var deleted, admin, running, plexConnected, ownerActor bool
+	var deleted, admin, running, ownerActor bool
 	// Only a job that is executing right now (seconds) holds up a delete;
 	// failed jobs awaiting review are closed below.
 	err = tx.QueryRowContext(ctx, `SELECT u.kind,u.deleted_at IS NOT NULL,
 	 `+holdsAdministratorSQL("u.uuid")+`,
 	 EXISTS(SELECT 1 FROM provisioning_jobs WHERE user_uuid=u.uuid AND resolution IS NULL AND (status IN ('pending','running') OR review_token IS NOT NULL)),
-	 EXISTS(SELECT 1 FROM plex_connections WHERE owner_uuid=u.uuid AND status='active'),
 	 EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner')
-	 FROM user_accounts u WHERE u.uuid=?`, actor, id).Scan(&accountKind, &deleted, &admin, &running, &plexConnected, &ownerActor)
+	 FROM user_accounts u WHERE u.uuid=?`, actor, id).Scan(&accountKind, &deleted, &admin, &running, &ownerActor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return skip("not_found")
 	}
@@ -85,8 +84,6 @@ func editDeleteOne(r *http.Request, tx *sql.Tx, actor, id, now string) (editUser
 		// An invitation is being processed this moment; its result would be
 		// written to the account. It finishes within seconds.
 		return skip("invite_in_progress")
-	case plexConnected:
-		return skip("plex_connection")
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE user_accounts SET deleted_at=?,deleted_username=local_username,local_username=NULL,email=NULL,password_hash=NULL,
 	 discord_user_id=NULL,discord_access_token=NULL,discord_refresh_token=NULL,is_active=0,profile_revision=profile_revision+1,updated_at=? WHERE uuid=? AND deleted_at IS NULL`, now, now, id); err != nil {

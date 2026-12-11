@@ -302,8 +302,13 @@ func TestServiceSignInAdminRule(t *testing.T) {
 	if _, err := f.s.writer.Exec("INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", f.ownerID, ownerService, utcTimestamp(time.Now())); err != nil {
 		t.Fatal(err)
 	}
+	// The owner follows the administrators' switch.
+	if w := serviceSignIn(f.a, f.server, "bob", serviceFixturePassword); w.Code != 200 {
+		t.Fatal("owner refused while admins are on", w.Code, w.Body.String())
+	}
+	setSignInSwitches(t, f.s, true, false)
 	if w := serviceSignIn(f.a, f.server, "bob", serviceFixturePassword); w.Code != 403 || errorCode(t, w.Body.String()) != "ADMIN_PASSWORD_REQUIRED" {
-		t.Fatal("owner signed in through a server login", w.Code, w.Body.String())
+		t.Fatal("owner signed in while admins are off", w.Code, w.Body.String())
 	}
 }
 

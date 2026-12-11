@@ -250,7 +250,7 @@ func TestPlexAdministratorFinalizationRechecksActorAfterHTTP(t *testing.T) {
 			if err := s.reader.QueryRow("SELECT count(*) FROM plex_job_completions").Scan(&count); err != nil || count != 0 {
 				t.Fatal("unauthorized completion", err)
 			}
-			if err := s.reader.QueryRow("SELECT count(*) FROM plex_connections").Scan(&count); err != nil || count != 0 {
+			if err := s.reader.QueryRow("SELECT count(*) FROM service_links").Scan(&count); err != nil || count != 0 {
 				t.Fatal("unauthorized promotion", err)
 			}
 		})

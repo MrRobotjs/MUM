@@ -11,10 +11,9 @@ import (
 )
 
 type preparedPlexCompletion struct {
-	job, user, account, username, connection, service string
-	server, revision, invite, credentialRevision      int64
-	original, ciphertext                              []byte
-	accountChecked                                    string
+	job, user, account, username, service        string
+	server, revision, invite, credentialRevision int64
+	original                                     []byte
 }
 
 // Key-file I/O, authenticated cloud account reads and credential rewrap are
@@ -23,7 +22,7 @@ func (a *App) preparePlexCompletion(ctx context.Context, job string, server, rev
 	return a.preparePlexCompletionAs(ctx, job, server, revision, nil)
 }
 func (a *App) preparePlexCompletionAs(ctx context.Context, job string, server, revision int64, admin *plexJobAdministrator) (preparedPlexCompletion, error) {
-	p := preparedPlexCompletion{job: job, server: server, revision: revision, connection: newUUID(), service: newUUID()}
+	p := preparedPlexCompletion{job: job, server: server, revision: revision, service: newUUID()}
 	var purpose string
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
 		if err := requirePlexJobAdministrator(ctx, tx, admin, job); err != nil {
@@ -66,11 +65,7 @@ func (a *App) preparePlexCompletionAs(ctx context.Context, job string, server, r
 		return p, err
 	}
 	p.username = result.Account.Username
-	p.accountChecked = utcTimestamp(time.Now())
-	secret.PINID = 0
-	secret.PINCode = ""
-	p.ciphertext, err = a.store.sealPlexCredential(ctx, plexConnectionPurpose(p.connection, p.user, p.account), secret)
-	return p, err
+	return p, nil
 }
 func commitPlexCompletion(ctx context.Context, tx *sql.Tx, p preparedPlexCompletion) error {
 	return commitPlexCompletionAs(ctx, tx, p, nil)
@@ -79,7 +74,7 @@ func commitPlexCompletionAs(ctx context.Context, tx *sql.Tx, p preparedPlexCompl
 	if err := requirePlexJobAdministrator(ctx, tx, admin, p.job); err != nil {
 		return err
 	}
-	if !validProvisionedID(p.user) || !validProvisionedID(p.connection) || !validProvisionedID(p.service) || !plexNumericID(p.account) || p.username == "" || len(p.username) > 255 || len(p.ciphertext) == 0 {
+	if !validProvisionedID(p.user) || !validProvisionedID(p.service) || !plexNumericID(p.account) || p.username == "" || len(p.username) > 255 {
 		return ErrConflict
 	}
 	if err := validatePlexCompletionEvidence(ctx, tx, p.job, p.server, p.revision); err != nil {
@@ -123,9 +118,6 @@ func commitPlexCompletionAs(ctx context.Context, tx *sql.Tx, p preparedPlexCompl
 	if n, _ := result.RowsAffected(); n != 1 {
 		return ErrConflict
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO plex_connections(id,owner_uuid,account_id,username,secret,status,created_at,verified_at) VALUES(?,?,?,?,?,'active',?,?)`, p.connection, p.user, p.account, p.username, p.ciphertext, now, p.accountChecked); err != nil {
-		return err
-	}
 	result, err = tx.ExecContext(ctx, `UPDATE provisioning_steps SET status='completed',stage='completed',remote_id=?,remote_username=?,error_code=NULL WHERE job_id=? AND server_id=? AND status='pending' AND stage='pending' AND coalesce(remote_id,'')=''`, p.account, p.username, p.job, p.server)
 	if err != nil {
 		return err
@@ -154,7 +146,7 @@ func commitPlexCompletionAs(ctx context.Context, tx *sql.Tx, p preparedPlexCompl
 	if n, _ := result.RowsAffected(); n != 1 {
 		return ErrConflict
 	}
-	result, err = tx.ExecContext(ctx, `INSERT INTO plex_job_completions(job_id,server_id,user_uuid,service_uuid,connection_id,job_revision,checkpoint_revision,verification_scope,verified_at,completed_at) SELECT ?,?,?,?,?,?,?,scope,verified_at,? FROM plex_library_verifications WHERE job_id=? AND server_id=? AND julianday(valid_until)>julianday('now')`, p.job, p.server, p.user, p.service, p.connection, jobRevision+1, p.revision, now, p.job, p.server)
+	result, err = tx.ExecContext(ctx, `INSERT INTO plex_job_completions(job_id,server_id,user_uuid,service_uuid,job_revision,checkpoint_revision,verification_scope,verified_at,completed_at) SELECT ?,?,?,?,?,?,scope,verified_at,? FROM plex_library_verifications WHERE job_id=? AND server_id=? AND julianday(valid_until)>julianday('now')`, p.job, p.server, p.user, p.service, jobRevision+1, p.revision, now, p.job, p.server)
 	if err != nil {
 		return err
 	}

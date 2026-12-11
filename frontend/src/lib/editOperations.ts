@@ -1,6 +1,6 @@
 import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
-export type EditAction = 'update_libraries'|'extend_access'|'set_expiration'|'clear_expiration'|'link_local'|'unlink_local'|'delete_users'|'set_4k_transcode'|'set_purge_protection'|'disable_access'|'enable_access';
+export type EditAction = 'update_libraries'|'extend_access'|'set_expiration'|'clear_expiration'|'link_local'|'unlink_local'|'move_local'|'delete_users'|'set_4k_transcode'|'set_purge_protection'|'disable_access'|'enable_access';
 export type EditIntent = {action:EditAction;days?:number;expires_at?:string;library_ids?:string[];has_all_libraries?:boolean;target_local_user_uuid?:string;allow_4k_transcode?:boolean;purge_protected?:boolean;purge?:PurgeRule};
 // The purge dialog's rule, carried by a purge's delete_users edit.
 export type PurgeRule = {inactive_days:number;exclude_sharers:boolean;exclude_whitelisted:boolean;ignore_creation_date:boolean};
@@ -59,7 +59,7 @@ const reasonLabels:Record<string,string>={
  owner_only:'only the owner can change service accounts',pending_work:'another change is still running on that server',invite_in_progress:'an invitation is being processed',
  plex_connection:'a connected personal Plex account',already_deleted:'already deleted',not_found:'no longer exists',unsupported:'not supported by that server',
  unavailable:'not available',server_unavailable:'the server is unavailable',service_only:'service accounts only',service_account_required:'service accounts only',
- not_primary_owner:'not linked to that local account',link_unavailable:'linking is not possible',provider_rejected:'the server refused the change',
+ not_primary_owner:'not linked to that local account',link_unavailable:'linking is not possible',move_unavailable:'moving is not possible',provider_rejected:'the server refused the change',
  provider_inspection_failed:'the server could not be read',provider_not_verified:'the server did not confirm the change',remote_outcome_uncertain:'the server result is uncertain',
  interrupted_before_dispatch:'interrupted before it was sent',plex_dynamic_all_unsupported:'Plex cannot switch this user to all libraries',
  no_expiration:'no expiration date',purge_protected:'protected from purges',shares_back:'shares back',plex_home:'a Plex Home member',recently_active:'played something recently',recently_joined:'joined recently',not_purgeable:'not a Plex account that can be purged',kept_on_another_server:'still active or protected on another of your Plex servers',not_supported:'only Plex, Jellyfin and Emby accounts',plex_impact_too_large:'too many Plex shares are affected',plex_impact_unavailable:'Plex shares could not be read',protected_plex_impact:'it would remove Plex access of the owner or an administrator',

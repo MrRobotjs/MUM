@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -21,6 +22,9 @@ var (
 	errPasswordAlreadySet    = errors.New("this account already has a MUM password")
 	errUsernameUnavailable   = errors.New("username is unavailable")
 	errAccountChangeUnderway = errors.New("an administrator is changing this server")
+	// errLastSignInAcknowledgement asks an administrator to confirm a change
+	// that removes someone's only way to sign in.
+	errLastSignInAcknowledgement = errors.New("the change removes the person's only way to sign in")
 )
 
 func accountLinkError(w http.ResponseWriter, err error) {
@@ -44,25 +48,26 @@ func accountLinkError(w http.ResponseWriter, err error) {
 	}
 }
 
-// otherSignInMethod reports whether user could still sign in without the
-// owner link to exceptService (and, with exceptPlex, without their Plex
-// connection), counting only ways that work for them now: a MUM password,
-// an active Plex connection while the Plex provider is on, another linked
-// account on an enabled server whose logins sign in to MUM while media
-// server sign-in is on for them, or a linked Discord account while Discord
-// sign-in is on for them.
-func otherSignInMethod(ctx context.Context, db queryRower, user, exceptService string, exceptPlex bool) (bool, error) {
+// otherSignInMethod reports whether user could still sign in without their
+// owner links to exceptServices, counting only ways that work for them now: a
+// MUM password, another linked account on an enabled server whose logins sign
+// in to MUM while media server sign-in is on for them (Plex included), or a
+// linked Discord account while Discord sign-in is on for them.
+func otherSignInMethod(ctx context.Context, db queryRower, user string, exceptServices []string) (bool, error) {
 	servers := serviceSignInPermittedFor(ctx, db, user) == nil
+	except, err := json.Marshal(append([]string{}, exceptServices...))
+	if err != nil {
+		return false, err
+	}
 	var found bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts WHERE uuid=? AND password_hash IS NOT NULL)
-	 OR NOT ? AND EXISTS(SELECT 1 FROM plex_connections c JOIN provider_settings p ON p.provider_id='plex' AND p.enabled=1 WHERE c.owner_uuid=? AND c.status='active')
+	err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts WHERE uuid=? AND password_hash IS NOT NULL)
 	 OR ? AND EXISTS(SELECT 1 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers m ON m.id=sa.server_id
 	  JOIN provider_settings p ON p.provider_id=m.service_type
-	  WHERE l.user_uuid=? AND l.link_kind='owner' AND l.service_uuid<>? AND sa.is_active=1 AND sa.removed_at IS NULL
-	  AND m.is_active=1 AND p.enabled=1 AND m.service_type IN `+serviceSignInTypesSQL+` AND (m.service_type<>'plex' OR sa.external_user_id<>'1'))
+	  WHERE l.user_uuid=? AND l.link_kind='owner' AND l.service_uuid NOT IN (SELECT value FROM json_each(?)) AND ((sa.is_active=1 AND sa.removed_at IS NULL) OR m.service_type='plex')
+	  AND m.is_active=1 AND p.enabled=1 AND m.service_type IN `+serviceSignInTypesSQL+`)
 	 OR EXISTS(SELECT 1 FROM user_accounts u JOIN discord_settings d ON d.singleton=1 WHERE u.uuid=? AND u.discord_user_id IS NOT NULL
 	  AND d.oauth_enabled=1 AND d.sign_in_enabled=1 AND (d.sign_in_admins=1 OR u.kind<>'owner' AND NOT `+administratorAccountSQL("u.uuid")+`))`,
-		user, exceptPlex, user, servers, user, exceptService, user).Scan(&found)
+		user, servers, user, string(except), user).Scan(&found)
 	return found, err
 }
 
@@ -83,7 +88,7 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rows, err := a.store.reader.QueryContext(ctx, `SELECT sa.uuid,m.id,m.server_nickname,m.service_type,m.color,coalesce(sa.external_username,''),i.id,coalesce(sa.external_user_id,''),coalesce(sa.external_avatar_url,'')
 	 FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers m ON m.id=sa.server_id JOIN identities i ON i.uuid=sa.uuid
-	 WHERE l.user_uuid=? AND l.link_kind='owner' AND sa.removed_at IS NULL ORDER BY m.server_nickname COLLATE NOCASE,sa.uuid`, p.UUID)
+	 WHERE l.user_uuid=? AND l.link_kind='owner' AND (sa.removed_at IS NULL OR m.service_type='plex') ORDER BY m.server_nickname COLLATE NOCASE,sa.uuid`, p.UUID)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -131,7 +136,12 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 	// Servers to link are offered only when this account may sign in with them.
 	enabled := serviceSignInPermittedFor(ctx, a.store.reader, p.UUID) == nil
 	servers := []map[string]any{}
+	plexAvailable := false
 	if enabled {
+		if err := a.store.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='plex' AND s.is_active=1 AND p.enabled=1)`).Scan(&plexAvailable); err != nil {
+			domainError(w, err)
+			return
+		}
 		list, err := a.store.reader.QueryContext(ctx, `SELECT s.id,s.server_nickname,s.service_type,s.color FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
 		 WHERE s.is_active=1 AND p.enabled=1 AND s.service_type IN `+serviceCredentialTypesSQL+` ORDER BY s.server_nickname COLLATE NOCASE,s.id`)
 		if err != nil {
@@ -157,7 +167,7 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	respond(w, 200, map[string]any{"links": out, "servers": servers, "service_sign_in": enabled})
+	respond(w, 200, map[string]any{"links": out, "servers": servers, "service_sign_in": enabled, "plex_available": plexAvailable})
 }
 
 // linkAccountService links the server account the caller just signed in to.
@@ -246,7 +256,7 @@ func (a *App) unlinkAccountService(w http.ResponseWriter, r *http.Request) {
 		} else if managed {
 			return errLinkManagedByAdmins
 		}
-		if other, err := otherSignInMethod(ctx, tx, p.UUID, service, false); err != nil {
+		if other, err := otherSignInMethod(ctx, tx, p.UUID, []string{service}); err != nil {
 			return err
 		} else if !other {
 			return errLastSignInMethod
@@ -387,7 +397,7 @@ func freshExternalOnlySession(ctx context.Context, tx *sql.Tx, user, access stri
 	var fresh bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id
 	 LEFT JOIN service_accounts sa ON sa.uuid=s.via_service_uuid LEFT JOIN media_servers m ON m.id=sa.server_id
-	 WHERE s.user_uuid=? AND t.token_hash=? AND s.created_at>? AND (s.sign_in_origin='plex_connection' OR (s.sign_in_origin='service' AND m.service_type IN ('plex','tofa'))))`,
+	 WHERE s.user_uuid=? AND t.token_hash=? AND s.created_at>? AND s.sign_in_origin='service' AND m.service_type IN ('plex','tofa'))`,
 		user, tokenHash(access), utcTimestamp(time.Now().Add(-5*time.Minute))).Scan(&fresh)
 	if err != nil {
 		return err

@@ -39,21 +39,13 @@ func TestPlexFinalizationAtomicallyPromotesCredentialAndIdentity(t *testing.T) {
 	}
 	var active, held, released bool
 	var uses int
-	var hash, external, username, link, status, connection, user string
-	var encrypted []byte
+	var hash, external, username, link, status, user string
 	var serverRevision int64
-	if err := s.reader.QueryRow(`SELECT u.is_active,j.reservation_held,i.current_uses,u.password_hash,a.external_user_id,a.external_username,l.link_kind,j.status,c.id,c.owner_uuid,c.secret,k.status='released' AND k.secret IS NULL,m.revision FROM plex_job_completions f JOIN provisioning_jobs j ON j.id=f.job_id JOIN user_accounts u ON u.uuid=j.user_uuid JOIN invites i ON i.id=j.invite_id JOIN service_accounts a ON a.uuid=f.service_uuid JOIN service_links l ON l.service_uuid=a.uuid AND l.user_uuid=u.uuid JOIN plex_connections c ON c.id=f.connection_id JOIN plex_invitation_credentials k ON k.job_id=j.id JOIN media_servers m ON m.id=f.server_id WHERE j.id=?`, job).Scan(&active, &held, &uses, &hash, &external, &username, &link, &status, &connection, &user, &encrypted, &released, &serverRevision); err != nil {
+	if err := s.reader.QueryRow(`SELECT u.is_active,j.reservation_held,i.current_uses,u.password_hash,a.external_user_id,a.external_username,l.link_kind,j.status,j.user_uuid,k.status='released' AND k.secret IS NULL,m.revision FROM plex_job_completions f JOIN provisioning_jobs j ON j.id=f.job_id JOIN user_accounts u ON u.uuid=j.user_uuid JOIN invites i ON i.id=j.invite_id JOIN service_accounts a ON a.uuid=f.service_uuid JOIN service_links l ON l.service_uuid=a.uuid AND l.user_uuid=u.uuid JOIN plex_invitation_credentials k ON k.job_id=j.id JOIN media_servers m ON m.id=f.server_id WHERE j.id=?`, job).Scan(&active, &held, &uses, &hash, &external, &username, &link, &status, &user, &released, &serverRevision); err != nil {
 		t.Fatal(err)
 	}
 	if !active || held || uses != 1 || hash != beforeHash || external != "2" || username != "reader" || link != "owner" || status != "completed" || !released || serverRevision != beforeServer+1 {
 		t.Fatal("incomplete or incorrect atomic finalization")
-	}
-	secret, err := s.openPlexCredential(t.Context(), plexConnectionPurpose(connection, user, "2"), encrypted)
-	if err != nil || secret.AccountID != "2" || secret.Token != plexFixtureToken {
-		t.Fatal("promoted credential unusable", err)
-	}
-	if _, err := s.openPlexCredential(t.Context(), "wrong-purpose", encrypted); err == nil {
-		t.Fatal("credential lost purpose binding")
 	}
 	receipt, err := a.loadRedemption(t.Context(), job)
 	if err != nil {
@@ -63,7 +55,7 @@ func TestPlexFinalizationAtomicallyPromotesCredentialAndIdentity(t *testing.T) {
 		t.Fatal("incorrect completion provenance", receipt.Plex)
 	}
 	encoded, _ := json.Marshal(publicRedemption(receipt))
-	for _, bad := range []string{user, connection, plexFixtureToken, "account_id", "service_uuid", "connection_id"} {
+	for _, bad := range []string{user, plexFixtureToken, "account_id", "service_uuid", "connection_id"} {
 		if strings.Contains(string(encoded), bad) {
 			t.Fatal("completion receipt leaked", bad)
 		}
@@ -71,10 +63,6 @@ func TestPlexFinalizationAtomicallyPromotesCredentialAndIdentity(t *testing.T) {
 	login := apiRequest(a, "POST", "/api/auth/login", "", map[string]any{"username": "finalized-recipient", "password": invitationPassword}, nil)
 	if login.Code != 200 {
 		t.Fatal("original local credentials no longer work", login.Code)
-	}
-	token := responseData(t, login)["access_token"].(string)
-	if w := apiRequest(a, "GET", "/api/plex/connection", token, nil, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "reader") {
-		t.Fatal("recipient lacks personal connection", w.Code, w.Body.String())
 	}
 	if err := a.completeVerifiedPlexJob(t.Context(), job, server, revision); err == nil {
 		t.Fatal("completed job reused")
@@ -97,15 +85,14 @@ func TestPlexFinalizationRollbackRetainsReservationAndCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	var retained bool
-	var records, connections, links int
+	var records, links int
 	if err := s.reader.QueryRow("SELECT j.reservation_held=1 AND u.is_active=0 AND c.status='active' AND c.secret IS NOT NULL FROM provisioning_jobs j JOIN user_accounts u ON u.uuid=j.user_uuid JOIN plex_invitation_credentials c ON c.job_id=j.id WHERE j.id=?", job).Scan(&retained); err != nil || !retained {
 		t.Fatal("rollback lost reservation or secret", err)
 	}
 	s.reader.QueryRow("SELECT count(*) FROM plex_job_completions").Scan(&records)
-	s.reader.QueryRow("SELECT count(*) FROM plex_connections").Scan(&connections)
 	s.reader.QueryRow("SELECT count(*) FROM service_links").Scan(&links)
-	if records != 0 || connections != 0 || links != 0 {
-		t.Fatal("rollback left partial identities/connections")
+	if records != 0 || links != 0 {
+		t.Fatal("rollback left partial identities or links")
 	}
 	if err := s.write(t.Context(), func(tx *sql.Tx) error { return commitPlexCompletion(t.Context(), tx, prepared) }); err != nil {
 		t.Fatal("rolled back finalization could not complete", err)
@@ -233,15 +220,24 @@ func TestPlexFinalizationRecoveryDoesNotReplayOrActivatePreparedWork(t *testing.
 	}
 }
 func TestPlexFinalizationRejectsLateIdentityOwnershipConflicts(t *testing.T) {
-	for _, mode := range []string{"personal-connection", "existing-service"} {
+	for _, mode := range []string{"owned-elsewhere", "existing-service"} {
 		t.Run(mode, func(t *testing.T) {
 			a, s, job, server, revision := verifiedPlexFinalizationFixture(t)
 			p, err := a.preparePlexCompletion(t.Context(), job, server, revision)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if mode == "personal-connection" {
-				_, err = s.writer.Exec(`INSERT INTO plex_connections(id,owner_uuid,account_id,username,status,created_at,verified_at) VALUES(?,?,?,'conflict','active','fixture','fixture')`, newUUID(), p.user, p.account)
+			if mode == "owned-elsewhere" {
+				// Another MUM account already owns this Plex account on another Plex server.
+				other, share := newUUID(), ""
+				_, share = plexShareServer(t, s, "Other Plex", p.account)
+				_, err = s.writer.Exec("INSERT INTO identities(uuid,kind) VALUES(?,'local')", other)
+				if err == nil {
+					_, err = s.writer.Exec("INSERT INTO user_accounts(uuid,kind,created_at,updated_at) VALUES(?,'local','fixture','fixture')", other)
+				}
+				if err == nil {
+					_, err = s.writer.Exec("INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner','fixture')", other, share)
+				}
 			} else {
 				id := newUUID()
 				_, err = s.writer.Exec("INSERT INTO identities(uuid,kind) VALUES(?,'service')", id)

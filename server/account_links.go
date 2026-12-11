@@ -23,6 +23,12 @@ type accountLinkRecord struct {
 	// LastSignIn reports that unlinking would leave the person no working way
 	// to sign in; the unlink must then be acknowledged.
 	LastSignIn bool `json:"last_sign_in"`
+	// Owner is the MUM account that owns the server account now, when it is
+	// not the target. CanMove reports that it can move to the target, and
+	// MoveLastSignIn that the move leaves the owner no way to sign in.
+	Owner          string `json:"owner_uuid,omitempty"`
+	CanMove        bool   `json:"can_move"`
+	MoveLastSignIn bool   `json:"move_last_sign_in"`
 }
 
 func accountLinkTargetAuthority(ctx context.Context, tx *sql.Tx, actor, target string) error {
@@ -98,11 +104,20 @@ func readAccountLink(ctx context.Context, tx *sql.Tx, actor, access, target, ser
 	out.CanLink = eligible && !owner.Valid && !associated
 	out.CanUnlink = owner.Valid && owner.String == target
 	if out.CanUnlink {
-		other, err := otherSignInMethod(ctx, tx, target, service, false)
+		other, err := otherSignInMethod(ctx, tx, target, []string{service})
 		if err != nil {
 			return out, err
 		}
 		out.LastSignIn = !other
+	}
+	if owner.Valid && owner.String != target {
+		out.Owner = owner.String
+		check, err := readMoveCheck(ctx, tx, actor, owner.String, service)
+		if err != nil {
+			return out, err
+		}
+		out.CanMove = eligible && !associated && check.allowed
+		out.MoveLastSignIn = check.lastSignIn
 	}
 	return out, nil
 }

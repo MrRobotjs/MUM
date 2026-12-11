@@ -268,3 +268,71 @@ func TestEditLocalOnlyOwnerDeletesAdministrators(t *testing.T) {
 		t.Fatal("deleted administrator kept administrator roles")
 	}
 }
+
+func TestEditLocalMoveGroup(t *testing.T) {
+	_, s, access, _, _ := roleReadFixture(t)
+	actor, err := s.Authenticate(t.Context(), access)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, err := s.CreateAccount(t.Context(), actor.UUID, "bulk-from", "fixture-hash", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, err := s.CreateAccount(t.Context(), actor.UUID, "bulk-to", "fixture-hash", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := seedServer(t, s)
+	moving, already, unowned, stale := seedService(t, s, server), seedService(t, s, server), seedService(t, s, server), seedService(t, s, server)
+	activityExec(t, s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner','2026'),(?,?,'owner','2026'),(?,?,'owner','2026')", from, moving, to, already, from, stale)
+	activityExec(t, s, `INSERT INTO media_activity_history(server_id,external_session_id,service_uuid,owner_uuid,item_id,media_type,title,first_seen_at,last_seen_at,ended_at,end_reason,paused) VALUES(?,'bulk',?,?,'item','movie','Movie','2026','2026','2026','not_observed',0)`, server, moving, from)
+	op := editOperationInput{Action: "move_local", TargetLocalUserUUID: to}
+	want := map[string]string{moving: "updated", already: "unchanged", unowned: "skipped", stale: "skipped"}
+	err = s.write(t.Context(), func(tx *sql.Tx) error {
+		prepared := map[string]editLocalSelection{}
+		for _, id := range []string{moving, already, unowned, stale} {
+			p, e := prepareEditLocal(t.Context(), tx, actor.UUID, access, id, op)
+			if e != nil {
+				return e
+			}
+			prepared[id] = p
+		}
+		if prepared[unowned].Reason != "link_unavailable" {
+			t.Fatalf("unowned: %+v", prepared[unowned])
+		}
+		// The stale member's owner changes between preparation and execution.
+		if _, e := tx.ExecContext(t.Context(), "UPDATE service_links SET user_uuid=? WHERE service_uuid=?", actor.UUID, stale); e != nil {
+			return e
+		}
+		for _, id := range []string{moving, already, unowned, stale} {
+			result, e := applyEditLocal(t.Context(), tx, actor.UUID, access, id, op, prepared[id])
+			if id == stale {
+				if e == nil && result.Outcome == "updated" {
+					t.Fatalf("stale member moved: %+v", result)
+				}
+				continue
+			}
+			if e != nil {
+				return e
+			}
+			if result.Outcome != want[id] {
+				t.Fatalf("%s: %+v", id, result)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owner, history string
+	if err = s.reader.QueryRow("SELECT user_uuid FROM service_links WHERE service_uuid=? AND link_kind='owner'", moving).Scan(&owner); err != nil || owner != to {
+		t.Fatal(owner, err)
+	}
+	if err = s.reader.QueryRow("SELECT owner_uuid FROM media_activity_history WHERE service_uuid=?", moving).Scan(&history); err != nil || history != to {
+		t.Fatal(history, err)
+	}
+	if err = s.reader.QueryRow("SELECT user_uuid FROM service_links WHERE service_uuid=? AND link_kind='owner'", stale).Scan(&owner); err != nil || owner != actor.UUID {
+		t.Fatal("stale", owner, err)
+	}
+}

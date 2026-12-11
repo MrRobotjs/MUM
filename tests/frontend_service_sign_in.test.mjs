@@ -26,6 +26,7 @@ test('sign-in answers are checked before use', async () => {
   for (const type of ['komga', 'romm']) assert.equal(parseSignInMethods({ service_sign_in: true, plex: false, tofa: false, servers: [server({ type })] }).servers[0].type, type);
   const link = { service_uuid: '0b0b0b0b-0000-4000-8000-000000000001', server_id: 7, server_name: 'Living Room', server_type: 'jellyfin', username: 'alice', can_unlink: false };
   assert.equal(parseServiceLinks({ links: [link], servers: [], service_sign_in: true }).links[0].canUnlink, false);
+  assert.equal(parseServiceLinks({ links: [], servers: [], service_sign_in: true, plex_available: true }).plexAvailable, true);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, can_unlink: 'no' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, service_uuid: '../x' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.deepEqual(parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: 3, passwordless_admins: 0 }), { serviceSignIn: true, serviceSignInAdmins: false, passwordlessAccounts: 3, passwordlessAdmins: 0 });
@@ -244,7 +245,7 @@ test('the settings explain the administrator choice and warn before locking acco
 });
 
 test('linked accounts on their servers are managed by admins and offer no unlink', async () => {
-  const m = await loadFrontend(`export {ServiceLinksList} from './src/components/users/ServiceLinksCard';${renderer}`, { mock: { filter: s => /AccountAvatar|components\/ui|ui\/|contexts|lib\/serviceSignIn|util\/apiClient/.test(s), module: s => /AccountAvatar/.test(s) ? avatarMock : /contexts/.test(s) ? `export const useAlerts=()=>({});` : /serviceSignIn/.test(s) ? `export const getServiceLinks=async()=>({});export const linkServiceAccount=async()=>{};export const unlinkServiceAccount=async()=>{};` : /apiClient/.test(s) ? `export class ApiError extends Error{};` : uiMock } });
+  const m = await loadFrontend(`export {ServiceLinksList} from './src/components/users/ServiceLinksCard';${renderer}`, { mock: { filter: s => /AccountAvatar|components\/ui|ui\/|contexts|lib\/serviceSignIn|util\/apiClient/.test(s), module: s => /AccountAvatar/.test(s) ? avatarMock : /contexts/.test(s) ? `export const useAlerts=()=>({});` : /serviceSignIn/.test(s) ? `export const getServiceLinks=async()=>({});export const linkServiceAccount=async()=>{};export const unlinkServiceAccount=async()=>{};` : /apiClient/.test(s) ? `export class ApiError extends Error{}; export const requestJson=async()=>({});` : uiMock } });
   const link = (canUnlink, name) => ({ serviceUuid: name + '-0000-4000-8000-000000000000', serverId: 7, serverName: name, serverType: 'jellyfin', username: 'alice', canUnlink });
   const only = m.render(m.ServiceLinksList({ links: [link(false, 'Living Room')], busy: false, onUnlink() {} }));
   assert.doesNotMatch(only, /<button>Unlink/);
@@ -257,7 +258,7 @@ test('linked accounts on their servers are managed by admins and offer no unlink
 test("a service account's profile lists every account owned by the same MUM profile, marking the one viewed", async () => {
   const header = `export const SettingHeader=({title,summary,action})=>({type:'section',props:{children:[title,'|',summary,'|',action]}});export const SettingIcon=p=>p.children;export const ServiceSettingIcon=()=>null;`;
   const m = await loadFrontend(`export {ServiceAccountsCard} from './src/components/users/ServiceAccountsCard';${renderer}`, { mock: { filter: s => /AccountAvatar|@tanstack\/react-router|components\/ui|ui\/|@fortawesome|AccountSettings|config\/mediaServiceMetadata/.test(s), module: s => /AccountAvatar/.test(s) ? avatarMock : /react-router/.test(s) ? `export const Link=p=>p.children;` :
-    /AccountSettings/.test(s) ? header : /mediaServiceMetadata/.test(s) ? `export const getServiceMeta=t=>({label:t==='plex'?'Plex':'Jellyfin'});` : /@fortawesome/.test(s) ? `export const FontAwesomeIcon='i';export const faServer={};` : uiMock } });
+    /AccountSettings/.test(s) ? header : /mediaServiceMetadata/.test(s) ? `export const getServiceMeta=t=>({label:t==='plex'?'Plex':'Jellyfin'});` : /@fortawesome/.test(s) ? `export const FontAwesomeIcon='i';export const faServer={};export const faArrowRight={};` : uiMock } });
   const accounts = [
     { uuid: 'jellyfin-1', service_type: 'jellyfin', server_name: 'Living Room', external_username: 'AllBass' },
     { uuid: 'plex-1', service_type: 'plex', server_name: 'Main', external_username: 'AllGas' },

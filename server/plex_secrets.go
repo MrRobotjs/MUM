@@ -29,7 +29,7 @@ func (s *Store) plexAEAD(ctx context.Context, create bool) (cipher.AEAD, error) 
 	key, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) && create && expected == "" {
 		var existing bool
-		if err := s.reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM plex_authorizations) OR EXISTS(SELECT 1 FROM plex_connections) OR EXISTS(SELECT 1 FROM plex_invitation_authorizations) OR EXISTS(SELECT 1 FROM plex_invitation_credentials)").Scan(&existing); err != nil {
+		if err := s.reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM plex_authorizations) OR EXISTS(SELECT 1 FROM plex_invitation_authorizations) OR EXISTS(SELECT 1 FROM plex_invitation_credentials)").Scan(&existing); err != nil {
 			return nil, err
 		}
 		if existing {

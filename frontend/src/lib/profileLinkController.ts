@@ -1,10 +1,10 @@
 import {getAccessToken} from '../store/authStore';
-import {prepareAccountLink,changeAccountLink,AccountLinkWriteError,type AccountLinkSelection} from './accountLinks';
+import {prepareAccountLink,changeAccountLink,moveAccountLink,AccountLinkWriteError,type AccountLinkSelection} from './accountLinks';
 import {fetchProfileAccountLinks} from './serviceAccounts';
 
 export class ProfileLinkController {
   busy = false;
-  uncertain: {service: string; action: 'link'|'unlink'} | null = null;
+  uncertain: {service: string; action: 'link'|'unlink'|'move'} | null = null;
   private token = getAccessToken();
   constructor(readonly actor: string, readonly user: string, private visible: () => boolean) {}
   current() { return this.visible() && !!this.token && this.token === getAccessToken(); }
@@ -23,6 +23,26 @@ export class ProfileLinkController {
       return await changeAccountLink(prepared,action);
     } catch (error) {
       if (error instanceof AccountLinkWriteError && error.uncertain) this.uncertain = {service,action};
+      throw error;
+    } finally { this.busy = false; }
+  }
+
+  // Moves service from owner, the MUM account the preview showed, to this
+  // profile. confirm sees the prepared selection: whether the owner loses
+  // their last way to sign in.
+  async move(service: string, owner: string, confirm: (prepared: AccountLinkSelection) => boolean) {
+    if (!this.current() || this.busy || this.uncertain) throw Error('Read current ownership before another change.');
+    this.busy = true;
+    try {
+      const prepared = await prepareAccountLink(this.actor,this.user,service);
+      if (!this.current()) throw Error('The selected profile changed.');
+      if (prepared.owner_uuid !== owner) throw Error('Ownership changed since the preview. Read current ownership and preview the move again.');
+      if (!prepared.can_move) throw Error('This move is unavailable. Refresh.');
+      if (!confirm(prepared)) return null;
+      if (!this.current()) throw Error('The selected profile changed.');
+      return await moveAccountLink(prepared);
+    } catch (error) {
+      if (error instanceof AccountLinkWriteError && error.uncertain) this.uncertain = {service,action:'move'};
       throw error;
     } finally { this.busy = false; }
   }

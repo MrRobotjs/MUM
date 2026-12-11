@@ -20,6 +20,8 @@ import { requestJson } from '../../util/apiClient';
 import { EditOperationsClient, editLibraryExternalIds, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
 import { savedEditIds, saveEditIds, readEditReceipts, canFinishEditReview } from '../../lib/editOperations';
 import { runReviewedEdits, type ReviewedEdit, type ReviewedEditResult } from '../../lib/reviewedEdits';
+import { fetchMUMAccounts, type MUMAccountOption } from '../../lib/mumAccounts';
+import { linkChanged, linkEditRequests, linkSummary, type LinkChoices, type LinkRow } from '../../lib/linkedAccounts';
 import { useAlerts } from '../../contexts/AlertContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
@@ -36,6 +38,7 @@ import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
 import { ChangedMark } from '@/components/common/ChangedMark';
 import { Spinner } from '@/components/ui/spinner'
 import {
+  faArrowRight,
   faBan,
   faCalendar,
   faCalendarPlus,
@@ -98,27 +101,6 @@ interface LibraryChecks {
   [libraryId: string]: boolean;
 }
 
-interface LocalLinkUserOption {
-  uuid: string;
-  displayName: string;
-  username?: string | null;
-  email?: string | null;
-  avatarUrl?: string | null;
-  userType: 'local' | 'owner';
-}
-
-interface ServiceLinkOption {
-  uuid: string;
-  displayName: string;
-  serviceType?: string | null;
-  serverName?: string | null;
-  email?: string | null;
-  avatarUrl?: string | null;
-  linkedLocalName?: string | null;
-  selectable: boolean;
-  fromSelection: boolean;
-}
-
 interface SelectedServiceLibraryUser {
   uuid: string;
   displayName: string;
@@ -164,7 +146,6 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const [recovering, setRecovering] = useState(false);
   const recoverySequence = useRef(0);
   const libraryBaseline = useRef<Record<string, LibraryServerSelection>>({});
-  const linkBaseline = useRef({mode: 'link', target: '', ids: [] as string[]});
   // Closing with unsaved changes is held: the footer turns red and the dialog
   // shakes until the changes are reviewed or reset.
   const anchor = useRef<HTMLDivElement>(null);
@@ -173,9 +154,6 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const change = (name: string, enabled: boolean) => {
     dirtyRef.current = enabled ? [...new Set([...dirtyRef.current, name])] : dirtyRef.current.filter(item => item !== name);
     setDirty(dirtyRef.current);
-  };
-  const updateLinkDirty = (mode: string, target: string, ids: Set<string>) => {
-    change('manage_local_link', JSON.stringify({mode, target, ids: [...ids].sort()}) !== JSON.stringify(linkBaseline.current));
   };
   const refreshRecovery = async () => {
     const sequence = ++recoverySequence.current;
@@ -244,23 +222,19 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   // Delete runs on its own, so it waits until other changes are applied or reset.
   const otherChanges = dirty.some(item => item !== 'manage_server_access');
 
-  // Local link state
-  const [targetLocalUserUuid, setTargetLocalUserUuid] = useState<string>('');
-  const [localLinkMode, setLocalLinkMode] = useState<'link' | 'unlink'>('link');
-  const [localUsers, setLocalUsers] = useState<LocalLinkUserOption[]>([]);
-  const [serviceLinkOptions, setServiceLinkOptions] = useState<ServiceLinkOption[]>([]);
-  const [selectedServiceUserUuids, setSelectedServiceUserUuids] = useState<Set<string>>(new Set());
-  const [selectionLocalUsers, setSelectionLocalUsers] = useState<LocalLinkUserOption[]>([]);
-  const [selectionServiceUsers, setSelectionServiceUsers] = useState<ServiceLinkOption[]>([]);
-  const [loadingLinkContext, setLoadingLinkContext] = useState(false);
-  const [loadingLocalUsers, setLoadingLocalUsers] = useState(false);
-  const [loadingServiceOptions, setLoadingServiceOptions] = useState(false);
-  const [linkContextError, setLinkContextError] = useState<string | null>(null);
-  const [localUsersError, setLocalUsersError] = useState<string | null>(null);
-  const [serviceOptionsError, setServiceOptionsError] = useState<string | null>(null);
-  const [multipleLocalUsersSelected, setMultipleLocalUsersSelected] = useState(false);
-  const [localUserSearch, setLocalUserSearch] = useState('');
-  const [serviceUserSearch, setServiceUserSearch] = useState('');
+  // Linked accounts state: each selected server account, who owns it now and
+  // the MUM account chosen for it ('' is nobody).
+  const [linkRows, setLinkRows] = useState<LinkRow[] | null>(null);
+  const [linkChoices, setLinkChoices] = useState<LinkChoices>({});
+  const [linkSkipped, setLinkSkipped] = useState(0);
+  const [mumAccounts, setMumAccounts] = useState<MUMAccountOption[]>([]);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const mumName = (uuid: string) => mumAccounts.find(account => account.uuid === uuid)?.displayName ?? linkRows?.find(row => row.owner?.uuid === uuid)?.owner?.name ?? 'MUM account';
+  const chooseOwner = (uuid: string, owner: string) => {
+    const next = {...linkChoices, [uuid]: owner};
+    setLinkChoices(next);
+    change('manage_local_link', linkChanged(linkRows ?? [], next));
+  };
 
   useEffect(() => {
     if (!isOpen || action !== 'manage_expiration' || selectedUserIds.size === 0) return;
@@ -297,7 +271,6 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       setReview(null);
       setResults(null);
       libraryBaseline.current = {};
-      linkBaseline.current = {mode: 'link', target: '', ids: []};
       setLibrarySelectionsByServer({});
       setLibrarySelectionsError(null);
       setUnsupportedLibraryServiceUsers([]);
@@ -311,17 +284,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       setDeleteScope('everything');
       setReviewSearch('');
       setOpenReviewGroups(new Set());
-      setTargetLocalUserUuid('');
-      setLocalLinkMode('link');
-      setSelectedServiceUserUuids(new Set());
-      setSelectionLocalUsers([]);
-      setSelectionServiceUsers([]);
-      setServiceLinkOptions([]);
-      setMultipleLocalUsersSelected(false);
-      setLocalUserSearch('');
-      setServiceUserSearch('');
-      setLinkContextError(null);
-      setServiceOptionsError(null);
+      setLinkRows(null);
+      setLinkChoices({});
+      setLinkError(null);
     }
   }, [isOpen, selectionKey, draftEpoch, auth.generation]);
 
@@ -547,292 +512,43 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   }, [action, isOpen, selectedUserIds, servers, libraryScopedSupportByService, auth.accessToken, draftEpoch]);
 
   useEffect(() => {
-    if (!isOpen || action !== 'manage_local_link' || localLinkMode !== 'link') return;
-
+    if (!isOpen || action !== 'manage_local_link' || dirtyRef.current.includes('manage_local_link')) return;
     let cancelled = false;
-
-    const loadLocalUsers = async () => {
-      setLoadingLocalUsers(true);
-      setLocalUsersError(null);
+    setLinkRows(null);
+    setLinkError(null);
+    (async () => {
       try {
-        type UserListResponse = {
-          meta: { pagination: { total_pages: number } };
-          data: Array<{
-            uuid: string;
-            display_name?: string | null;
-            username?: string | null;
-            email?: string | null;
-            external_email?: string | null;
-            avatar_url?: string | null;
-            user_type: string;
-          }>;
-        };
-
-        const readAll = async (kind: 'local' | 'owner') => {
-          const data: UserListResponse['data'] = [];
-          for (let page = 1; ; page++) {
-            const response = await requestJson<UserListResponse>(`/api/users?user_type=${kind}&page=${page}&page_size=100&sort=username_asc`, {retryAuthentication:false});
-            if (cancelled) return {data: []};
-            if (!Array.isArray(response.data) || !Number.isSafeInteger(response.meta?.pagination?.total_pages) || response.meta.pagination.total_pages < 0) throw Error('Invalid local account catalogue. Refresh.');
-            data.push(...response.data);
-            if (page >= response.meta.pagination.total_pages) return {data};
-          }
-        };
-        const [localsResponse, ownersResponse] = await Promise.all([readAll('local'), readAll('owner')]);
-        if (cancelled) return;
-
-        const deduped = new Map<string, LocalLinkUserOption>();
-        [...(localsResponse.data ?? []), ...(ownersResponse.data ?? [])].forEach((user) => {
-          deduped.set(user.uuid, {
-            uuid: user.uuid,
-            displayName: getDisplayName(user),
-            username: user.username ?? null,
-            email: user.email ?? user.external_email ?? null,
-            avatarUrl: user.avatar_url ?? null,
-            userType: user.user_type?.toLowerCase() === 'owner' ? 'owner' : 'local',
-          });
-        });
-
-        const sorted = Array.from(deduped.values()).sort((a, b) => a.displayName.localeCompare(b.displayName));
-        setLocalUsers(sorted);
-      } catch (err) {
-        if (cancelled) return;
-        setLocalUsersError(err instanceof Error ? err.message : 'Failed to load local users.');
-      } finally {
-        if (!cancelled) {
-          setLoadingLocalUsers(false);
-        }
-      }
-    };
-
-    loadLocalUsers();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, action, localLinkMode, auth.accessToken]);
-
-  useEffect(() => {
-    if (!isOpen || action !== 'manage_local_link' || localLinkMode !== 'link' || dirtyRef.current.includes('manage_local_link')) return;
-
-    let cancelled = false;
-
-    const loadSelectionContext = async () => {
-      if (selectedUserIds.size === 0) {
-        setSelectionLocalUsers([]);
-        setSelectionServiceUsers([]);
-        setSelectedServiceUserUuids(new Set());
-        setMultipleLocalUsersSelected(false);
-        return;
-      }
-
-      setLoadingLinkContext(true);
-      setLinkContextError(null);
-      try {
-        const selectedUuids = Array.from(selectedUserIds);
-        const selectedDetails = await Promise.all(
-          selectedUuids.map(async (uuid) => {
+        const [details, accounts] = await Promise.all([
+          Promise.all([...selectedUserIds].map(async (uuid) => {
             try {
               const response = await requestJson<{ data: any }>(`/api/users/${uuid}`);
               return response?.data ?? null;
             } catch {
               throw Error(`Could not load selected account ${uuid}. No reduced selection will be submitted.`);
             }
-          })
-        );
-
-        if (cancelled) return;
-
-        const locals: LocalLinkUserOption[] = [];
-        const services: ServiceLinkOption[] = [];
-
-        selectedDetails.forEach((detail) => {
-          if (!detail) return;
-          const userType = String(detail.user_type ?? '').toLowerCase();
-          if (userType === 'local' || userType === 'owner') {
-            locals.push({
-              uuid: detail.uuid,
-              displayName: getDisplayName(detail),
-              username: detail.username ?? detail.local_username ?? null,
-              email: detail.email ?? detail.external_email ?? null,
-              avatarUrl: detail.avatar_url ?? detail.discord_avatar_url ?? null,
-              userType: userType === 'owner' ? 'owner' : 'local',
-            });
-            return;
-          }
-          if (userType === 'service') {
-            services.push({
-              uuid: detail.uuid,
-              displayName: getDisplayName(detail),
-              serviceType: detail.service_type ?? null,
-              serverName: detail.server_nickname ?? null,
-              email: detail.external_email ?? detail.email ?? null,
-              avatarUrl: detail.avatar_url ?? null,
-              linkedLocalName: detail.linked_local_user?.display_name ?? detail.linked_local_user?.username ?? null,
-              selectable: !detail.linked_local_user,
-              fromSelection: true,
-            });
-          }
-        });
-
+          })),
+          fetchMUMAccounts(),
+        ]);
         if (cancelled || dirtyRef.current.includes('manage_local_link')) return;
-        setSelectionLocalUsers(locals);
-        setSelectionServiceUsers(services);
-        const initialIds = services.filter((service) => service.selectable).map((service) => service.uuid);
-        linkBaseline.current = {mode: 'link', target: locals.length === 1 ? locals[0].uuid : '', ids: [...initialIds].sort()};
-        setSelectedServiceUserUuids(new Set(initialIds));
-        setMultipleLocalUsersSelected(locals.length > 1);
-
-        if (locals.length === 1) {
-          setTargetLocalUserUuid(locals[0].uuid);
-        } else if (locals.length === 0) {
-          setTargetLocalUserUuid('');
-        } else {
-          setTargetLocalUserUuid('');
-        }
+        const services = details.filter(detail => String(detail?.user_type ?? '').toLowerCase() === 'service');
+        const rows: LinkRow[] = services.map(detail => ({
+          uuid: detail.uuid,
+          displayName: getDisplayName(detail),
+          serviceType: detail.service_type ?? null,
+          serverName: detail.server_nickname ?? null,
+          avatarUrl: detail.avatar_url ?? null,
+          owner: detail.linked_local_user?.uuid ? {uuid: detail.linked_local_user.uuid, name: detail.linked_local_user.display_name || detail.linked_local_user.username || 'MUM account'} : null,
+        }));
+        setMumAccounts(accounts);
+        setLinkRows(rows);
+        setLinkSkipped(details.length - services.length);
+        setLinkChoices(Object.fromEntries(rows.map(row => [row.uuid, row.owner?.uuid ?? ''])));
       } catch (err) {
-        if (cancelled) return;
-        setLinkContextError(err instanceof Error ? err.message : 'Failed to evaluate current selection.');
-      } finally {
-        if (!cancelled) {
-          setLoadingLinkContext(false);
-        }
+        if (!cancelled) setLinkError(err instanceof Error ? err.message : 'Account details are unavailable.');
       }
-    };
-
-    loadSelectionContext();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, action, localLinkMode, selectedUserIds, auth.accessToken, draftEpoch]);
-
-  useEffect(() => {
-    if (!isOpen || action !== 'manage_local_link' || localLinkMode !== 'link') return;
-
-    let cancelled = false;
-
-    const loadServiceOptions = async () => {
-      setServiceOptionsError(null);
-      setLoadingServiceOptions(true);
-
-      try {
-        type AvailableServiceResponse = {
-          data: Array<{
-            uuid: string;
-            service_type?: string | null;
-            server_name?: string | null;
-            external_username?: string | null;
-            external_email?: string | null;
-            avatar_url?: string | null;
-          }>;
-        };
-
-        // Current Go users list: service accounts without a primary owner.
-        const response: AvailableServiceResponse = { data: [] };
-        if (cancelled) return;
-
-        const merged = new Map<string, ServiceLinkOption>();
-        (response.data ?? []).forEach((service) => {
-          merged.set(service.uuid, {
-            uuid: service.uuid,
-            displayName: service.external_username || service.external_email || 'Service User',
-            serviceType: service.service_type ?? null,
-            serverName: service.server_name ?? null,
-            email: service.external_email ?? null,
-            avatarUrl: service.avatar_url ?? null,
-            linkedLocalName: null,
-            selectable: true,
-            fromSelection: false,
-          });
-        });
-
-        selectionServiceUsers.forEach((service) => {
-          const existing = merged.get(service.uuid);
-          if (existing) {
-            merged.set(service.uuid, { ...existing, fromSelection: true });
-            return;
-          }
-
-          merged.set(service.uuid, {
-            ...service,
-            selectable: !service.linkedLocalName,
-            fromSelection: true,
-          });
-        });
-
-        setServiceLinkOptions(Array.from(merged.values()));
-      } catch (err) {
-        setServiceOptionsError(err instanceof Error ? err.message : 'Failed to load unlinked service users.');
-        setServiceLinkOptions(selectionServiceUsers);
-      } finally {
-        if (!cancelled) {
-          setLoadingServiceOptions(false);
-        }
-      }
-    };
-
-    loadServiceOptions();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, action, localLinkMode, selectionServiceUsers]);
-
-  useEffect(() => {
-    if (action !== 'manage_local_link' || localLinkMode !== 'link') return;
-    const selectableIds = new Set(
-      serviceLinkOptions.filter((service) => service.selectable).map((service) => service.uuid)
-    );
-    setSelectedServiceUserUuids((prev) => {
-      const next = new Set<string>();
-      prev.forEach((uuid) => {
-        if (selectableIds.has(uuid)) next.add(uuid);
-      });
-      return next;
-    });
-  }, [action, localLinkMode, serviceLinkOptions]);
-
-  const filteredLocalUsers = useMemo(() => {
-    const query = localUserSearch.trim().toLowerCase();
-    const base = !query
-      ? localUsers
-      : localUsers.filter((localUser) =>
-          [localUser.displayName, localUser.username ?? '', localUser.email ?? '']
-            .join(' ')
-            .toLowerCase()
-            .includes(query)
-        );
-
-    if (!targetLocalUserUuid) {
-      return base;
-    }
-
-    return [...base].sort((a, b) => {
-      if (a.uuid === targetLocalUserUuid) return -1;
-      if (b.uuid === targetLocalUserUuid) return 1;
-      return a.displayName.localeCompare(b.displayName);
-    });
-  }, [localUsers, localUserSearch, targetLocalUserUuid]);
-
-  const filteredServiceOptions = useMemo(() => {
-    const query = serviceUserSearch.trim().toLowerCase();
-    const base = !query
-      ? serviceLinkOptions
-      : serviceLinkOptions.filter((service) =>
-          [service.displayName, service.serviceType ?? '', service.serverName ?? '', service.email ?? '']
-            .join(' ')
-            .toLowerCase()
-            .includes(query)
-        );
-
-    return [...base].sort((a, b) => {
-      if (a.fromSelection !== b.fromSelection) {
-        return a.fromSelection ? -1 : 1;
-      }
-      return a.displayName.localeCompare(b.displayName);
-    });
-  }, [serviceLinkOptions, serviceUserSearch]);
+    })();
+    return () => { cancelled = true; };
+  }, [isOpen, action, selectedUserIds, auth.accessToken, draftEpoch]);
 
   const unsupportedLibraryServiceSummary = useMemo(() => {
     if (unsupportedLibraryServiceUsers.length === 0) return '';
@@ -1390,230 +1106,50 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       case 'manage_local_link':
         return (
           <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Label htmlFor="local-link-mode">Link Action</Label>
-                {localLinkMode !== linkBaseline.current.mode && <ChangedMark />}
-              </div>
-              <Select
-                value={localLinkMode}
-                onValueChange={(value: 'link' | 'unlink') => { setLocalLinkMode(value); updateLinkDirty(value, targetLocalUserUuid, selectedServiceUserUuids); }}
-              >
-                <SelectTrigger id="local-link-mode" className="h-11">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="link">
-                    <FontAwesomeIcon icon={faLink} className="mr-2" />
-                    Link to local account
-                  </SelectItem>
-                  <SelectItem value="unlink">
-                    <FontAwesomeIcon icon={faLink} className="mr-2" />
-                    Unlink from local account
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <p className="text-sm text-muted-foreground">
-                {localLinkMode === 'link'
-                  ? 'Links every selected service user to one local account.'
-                  : 'Removes the selected service users’ local-account links. No users are deleted.'}
-              </p>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={dirty.includes('manage_local_link')} onCheckedChange={checked => change('manage_local_link', checked === true)} />
-                Include this account link change
-              </label>
-            </div>
-
-            {localLinkMode === 'link' ? (
-              <div className="space-y-4">
-                {multipleLocalUsersSelected && (
-                  <Alert variant="warning">
-                    <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
-                    <AlertTitle>Multiple Local Users Selected</AlertTitle>
-                    <AlertDescription>
-                      Select exactly one local user in the main list before linking service users.
-                    </AlertDescription>
-                  </Alert>
-                )}
-
-                {linkContextError && (
-                  <Alert variant="warning">
-                    <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
-                    <AlertTitle>Selection Context Unavailable</AlertTitle>
-                    <AlertDescription>{linkContextError}</AlertDescription>
-                  </Alert>
-                )}
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <Label>Local User</Label>
-                    {targetLocalUserUuid !== linkBaseline.current.target && <ChangedMark />}
-                  </div>
-                  <Input
-                    placeholder="Search local users..."
-                    value={localUserSearch}
-                    onChange={(event) => setLocalUserSearch(event.target.value)}
-                    className="h-11"
-                  />
-                  <div className="max-h-56 overflow-y-auto rounded-lg border p-2 space-y-1">
-                    {loadingLocalUsers || loadingLinkContext ? (
-                      <div className="flex items-center justify-center py-4">
-                        <Spinner className="size-4" />
-                      </div>
-                    ) : localUsersError ? (
-                      <p className="px-2 py-3 text-sm text-destructive">{localUsersError}</p>
-                    ) : filteredLocalUsers.length === 0 ? (
-                      <p className="px-2 py-3 text-sm text-muted-foreground">No local users found.</p>
-                    ) : (
-                      filteredLocalUsers.map((localUser) => {
-                        const selected = localUser.uuid === targetLocalUserUuid;
-                        const otherLocalDisabled = Boolean(targetLocalUserUuid) && !selected;
-                        return (
-                          <label
-                            key={localUser.uuid}
-                            className={`flex items-start gap-3 rounded-md border px-3 py-2 ${
-                              selected
-                                ? 'cursor-pointer border-primary bg-primary/10'
-                                : otherLocalDisabled
-                                  ? 'cursor-not-allowed border-border/50 bg-muted/30'
-                                  : 'cursor-pointer border-border bg-surface hover:border-border/70'
-                            }`}
-                          >
-                            <Checkbox
-                              checked={selected}
-                              disabled={otherLocalDisabled}
-                              onCheckedChange={(isChecked) => {
-                                updateLinkDirty(localLinkMode, isChecked === true ? localUser.uuid : selected ? '' : targetLocalUserUuid, selectedServiceUserUuids);
-                                if (isChecked === true) {
-                                  setTargetLocalUserUuid(localUser.uuid);
-                                } else if (selected) {
-                                  setTargetLocalUserUuid('');
-                                }
-                              }}
-                            />
-                            <UserAvatar
-                              user={{
-                                avatar_url: localUser.avatarUrl,
-                                display_name: localUser.displayName,
-                                username: localUser.username ?? localUser.email ?? undefined,
-                                user_type: localUser.userType,
-                              }}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="text-sm font-medium truncate">{localUser.displayName}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {localUser.userType === 'owner' ? 'Owner' : 'Local'} · {localUser.username || localUser.email || localUser.uuid}
-                              </div>
-                            </div>
-                            {selected !== (localUser.uuid === linkBaseline.current.target) && <span className="self-center"><ChangedMark /></span>}
-                          </label>
-                        );
-                      })
-                    )}
-                  </div>
-                  {selectionLocalUsers.length === 1 && targetLocalUserUuid === selectionLocalUsers[0].uuid && (
-                    <p className="text-xs text-muted-foreground">
-                      Preselected from current selection: {selectionLocalUsers[0].displayName}
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <Label>Service Users</Label>
-                    {JSON.stringify([...selectedServiceUserUuids].sort()) !== JSON.stringify(linkBaseline.current.ids) && <ChangedMark />}
-                  </div>
-                  <Input
-                    placeholder="Search service users..."
-                    value={serviceUserSearch}
-                    onChange={(event) => setServiceUserSearch(event.target.value)}
-                    className="h-11"
-                  />
-                  <div className="max-h-64 overflow-y-auto rounded-lg border p-2 space-y-1">
-                    {loadingServiceOptions ? (
-                      <div className="flex items-center justify-center py-4">
-                        <Spinner className="size-4" />
-                      </div>
-                    ) : serviceOptionsError ? (
-                      <p className="px-2 py-3 text-sm text-destructive">{serviceOptionsError}</p>
-                    ) : filteredServiceOptions.length === 0 ? (
-                      <p className="px-2 py-3 text-sm text-muted-foreground">
-                        No eligible service users available.
-                      </p>
-                    ) : (
-                      filteredServiceOptions.map((serviceUser) => {
-                        const checked = selectedServiceUserUuids.has(serviceUser.uuid);
-                        return (
-                          <label
-                            key={serviceUser.uuid}
-                            className={`flex items-start gap-3 rounded-md border px-3 py-2 ${
-                              serviceUser.selectable
-                                ? 'cursor-pointer border-border bg-surface hover:border-border/70'
-                                : 'cursor-not-allowed border-border/50 bg-muted/30'
-                            }`}
-                          >
-                            <Checkbox
-                              checked={checked}
-                              disabled={!serviceUser.selectable}
-                              onCheckedChange={(isChecked) => {
-                                const next = new Set(selectedServiceUserUuids);
-                                  if (isChecked === true) {
-                                    next.add(serviceUser.uuid);
-                                  } else {
-                                    next.delete(serviceUser.uuid);
-                                  }
-                                updateLinkDirty(localLinkMode, targetLocalUserUuid, next);
-                                setSelectedServiceUserUuids(next);
-                              }}
-                            />
-                            <UserAvatar
-                              user={{
-                                avatar_url: serviceUser.avatarUrl,
-                                display_name: serviceUser.displayName,
-                                username: serviceUser.email ?? serviceUser.uuid,
-                                user_type: 'service',
-                                service_type: serviceUser.serviceType,
-                              }}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="text-sm font-medium truncate">{serviceUser.displayName}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {(serviceUser.serviceType || 'Service').toUpperCase()}
-                                {serviceUser.serverName ? ` · ${serviceUser.serverName}` : ''}
-                              </div>
-                              {!serviceUser.selectable && serviceUser.linkedLocalName && (
-                                <div className="text-[11px] text-amber-600 dark:text-amber-400">
-                                  Already linked to {serviceUser.linkedLocalName}
-                                </div>
-                              )}
-                              {serviceUser.fromSelection && (
-                                <div className="text-[11px] text-muted-foreground">From current selection</div>
-                              )}
-                            </div>
-                            {checked !== linkBaseline.current.ids.includes(serviceUser.uuid) && <span className="self-center"><ChangedMark /></span>}
-                          </label>
-                        );
-                      })
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Selected: {selectedServiceUserUuids.size} service user{selectedServiceUserUuids.size !== 1 ? 's' : ''}
-                  </p>
-                </div>
-              </div>
+            <p className="text-sm text-muted-foreground">Change a row to move that server account to another MUM account. The arrow shows where it goes. Nothing on the media server changes.</p>
+            {linkError ? (
+              <Alert variant="warning">
+                <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
+                <AlertTitle>Account details unavailable</AlertTitle>
+                <AlertDescription>{linkError}</AlertDescription>
+              </Alert>
+            ) : !linkRows ? (
+              <div className="flex items-center justify-center py-4"><Spinner className="size-4" /></div>
+            ) : linkRows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Select server accounts in the list to change which MUM account they belong to.</p>
             ) : (
-              <div className="bg-muted/50 rounded-lg p-4">
-                <div className="flex items-center gap-3">
-                  <FontAwesomeIcon icon={faLink} className="text-primary text-lg" />
-                  <div>
-                    <p className="font-medium">Unlink Selected Users</p>
-                    <p className="text-sm text-muted-foreground">
-                      {selectedUserIds.size} selected user{selectedUserIds.size !== 1 ? 's' : ''} will be unlinked from their local account
-                    </p>
-                  </div>
-                </div>
+              <div className="space-y-2">
+                {linkRows.map(row => {
+                  const choice = linkChoices[row.uuid] ?? row.owner?.uuid ?? '';
+                  const changed = choice !== (row.owner?.uuid ?? '');
+                  return (
+                    <div key={row.uuid} className={cn('grid items-center gap-3 rounded-md border p-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]', changed && 'border-2 border-primary')}>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <UserAvatar user={{ avatar_url: row.avatarUrl, display_name: row.displayName, username: row.displayName, user_type: 'service', service_type: row.serviceType }} />
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium">{row.displayName}</div>
+                          <div className="truncate text-xs text-muted-foreground">{(row.serviceType || 'Service').toUpperCase()}{row.serverName ? ` · ${row.serverName}` : ''} · now: <span className="font-medium text-foreground">{row.owner?.name ?? 'nobody'}</span></div>
+                        </div>
+                      </div>
+                      <FontAwesomeIcon icon={faArrowRight} aria-label="moves to" className={cn('justify-self-center rotate-90 sm:rotate-0', changed ? 'text-primary' : 'text-muted-foreground')} />
+                      <div className="space-y-1">
+                        <Label htmlFor={`belongs-to-${row.uuid}`} className="flex items-center gap-2 text-xs text-muted-foreground">Belongs to {changed && <ChangedMark />}</Label>
+                        <Select value={choice || 'nobody'} onValueChange={(value: string) => chooseOwner(row.uuid, value === 'nobody' ? '' : value)}>
+                          <SelectTrigger id={`belongs-to-${row.uuid}`} className="w-full"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="nobody">Nobody</SelectItem>
+                            {mumAccounts.map(account => <SelectItem key={account.uuid} value={account.uuid}>{account.displayName}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {changed && <p className="text-xs text-primary sm:col-span-3">{choice ? `Moves from ${row.owner?.name ?? 'nobody'} to ${mumName(choice)}.` : `Unlinks it from ${row.owner?.name}.`}</p>}
+                    </div>
+                  );
+                })}
+                <p className="rounded-md bg-muted p-3 text-sm">{linkSummary(linkRows, linkChoices, mumName)}</p>
               </div>
             )}
+            {linkSkipped > 0 && <p className="text-xs text-muted-foreground">{plural(linkSkipped, 'selected MUM account')} {linkSkipped === 1 ? 'is' : 'are'} left out: only server accounts belong to a MUM account.</p>}
           </div>
         );
 
@@ -1660,12 +1196,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         requests.push({label, ids: accessIds, intent: {action: serverAccess === 'delete' ? 'delete_users' : serverAccess === 'disable' ? 'disable_access' : 'enable_access'}});
       }
       if (dirty.includes('manage_local_link')) {
-        if (localLinkMode === 'unlink') requests.push({label: 'Unlink accounts', ids, intent: {action: 'unlink_local'}});
-        else {
-          if (linkContextError || localUsersError || serviceOptionsError || loadingLinkContext || loadingLocalUsers || loadingServiceOptions) throw Error('Account details are not ready.');
-          if (multipleLocalUsersSelected || !targetLocalUserUuid || !selectedServiceUserUuids.size) throw Error('Select one local account and at least one service user.');
-          requests.push({label: 'Link accounts', ids: [...selectedServiceUserUuids], intent: {action: 'link_local', target_local_user_uuid: targetLocalUserUuid}});
-        }
+        if (!linkRows || linkError) throw Error('Account details are not ready.');
+        const linkRequests = linkEditRequests(linkRows, linkChoices, mumName);
+        if (!linkRequests.length) throw Error('Change at least one Belongs to.');
+        requests.push(...linkRequests);
       }
       if (!requests.length) throw Error('Choose at least one change.');
       if (requests.length > 32) throw Error('Review up to 32 operations at a time.');
@@ -1703,7 +1237,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       case 'clear_expiration': return 'Clear existing expiration dates.';
       case 'set_4k_transcode': return `${intent.allow_4k_transcode ? 'Allow' : 'Block'} 4K transcoding.`;
       case 'set_purge_protection': return intent.purge_protected ? 'Protect from inactivity purges.' : 'Remove purge protection.';
-      case 'link_local': return `Link to ${localUsers.find(user => user.uuid === intent.target_local_user_uuid)?.displayName || 'the selected local account'}.`;
+      case 'link_local': return `Link to ${mumName(intent.target_local_user_uuid ?? '')}.`;
+      case 'move_local': return `Move to ${mumName(intent.target_local_user_uuid ?? '')}. Their watch history moves with them; requests and issues stay with the old MUM account.`;
       case 'unlink_local': return 'Unlink selected service accounts.';
       case 'disable_access': return 'Take away their access to the server. Their MUM account, links and history stay.';
       case 'enable_access': return 'Give back the access they had when they were disabled.';
@@ -1713,8 +1248,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   };
   const accountLabel = (uuid: string) => {
     const service = Object.values(librarySelectionsByServer).flatMap(group => group.users).find(user => user.uuid === uuid)
-      ?? selectionServiceUsers.find(user => user.uuid === uuid)
-      ?? selectionLocalUsers.find(user => user.uuid === uuid);
+      ?? linkRows?.find(row => row.uuid === uuid);
     return accessAccounts?.find(account => account.uuid === uuid)?.name || service?.displayName || userNames[uuid] || uuid;
   };
 
@@ -1744,7 +1278,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     { value: 'manage_expiration', label: 'Expiration', icon: faCalendar, hint: 'Set, extend or clear access dates' },
     { value: 'manage_4k_transcode', label: '4K transcoding', icon: faFilm, hint: 'Allow or block 4K transcodes' },
     { value: 'manage_purge_protection', label: 'Purge protection', icon: faShieldHalved, hint: 'Keep them out of inactivity purges' },
-    { value: 'manage_local_link', label: 'Local account link', icon: faLink, hint: 'Link or unlink a MUM account' },
+    { value: 'manage_local_link', label: 'Linked accounts', icon: faLink, hint: 'Which MUM account each server account belongs to' },
     { value: 'manage_server_access', label: 'Server access', icon: faBan, hint: 'Disable, re-enable or delete users' },
   ];
   const selectedAction = actions.find(item => item.value === action);

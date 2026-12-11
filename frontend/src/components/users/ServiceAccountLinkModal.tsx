@@ -17,6 +17,9 @@ export type AvailableServiceAccount = {
   external_username?: string;
   external_email?: string;
   avatar_url?: string | null;
+  // The MUM account that owns it now, if any, and whether it can move here.
+  owner?: { uuid: string; name: string } | null;
+  can_move?: boolean;
 };
 
 type ServiceAccountLinkModalProps = {
@@ -30,8 +33,9 @@ type ServiceAccountLinkModalProps = {
   onSubmit: (accountUuid: string) => Promise<void> | void;
 };
 
-// Linking a service account: choose the server, find the user on it by name
-// or email, select them and link. Only accounts no one owns are offered.
+// Adding a server account: choose the server, find the user on it by name or
+// email, select them and add them. An account another MUM account owns shows
+// who; choosing it opens a move preview instead of linking straight away.
 export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, error, ownerName, onSubmit }: ServiceAccountLinkModalProps) => {
   const servers = useMemo(() => pickerServers(accounts), [accounts]);
   const [server, setServer] = useState('');
@@ -50,7 +54,7 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
 
   const choice = shown.find(a => a.uuid === selected);
   const handleSubmit = async () => {
-    if (submitting || loading || error || !choice) return;
+    if (submitting || loading || error || !choice || choice.owner && !choice.can_move) return;
     setSubmitting(true);
     try {
       await onSubmit(choice.uuid);
@@ -62,8 +66,8 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
 
   const footer = [
     <Button key="cancel" variant="outline" onClick={onClose} disabled={submitting}>Cancel</Button>,
-    <Button key="submit" onClick={() => void handleSubmit()} disabled={!choice || submitting || loading || !!error}>
-      {submitting ? 'Linking…' : choice ? `Link ${choice.external_username || 'account'}` : 'Link account'}
+    <Button key="submit" onClick={() => void handleSubmit()} disabled={!choice || !!choice.owner && !choice.can_move || submitting || loading || !!error}>
+      {submitting ? 'Adding…' : choice?.owner ? 'Move here…' : choice ? `Add ${choice.external_username || 'account'}` : 'Add account'}
     </Button>,
   ];
 
@@ -72,7 +76,7 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
   ) : error ? (
     <div className="text-sm text-destructive">Failed to load accounts: {error.message}</div>
   ) : servers.length === 0 ? (
-    <p className="text-sm text-muted-foreground">Every service account is already linked to a MUM profile. Sync a server to find new users.</p>
+    <p className="text-sm text-muted-foreground">There are no server accounts to add. Sync a server to find new users.</p>
   ) : (
     <div className="space-y-4">
       <div className="space-y-2">
@@ -94,7 +98,7 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
           <Input id="link-account-search" type="search" autoComplete="off" placeholder="Search by username or email" value={query} disabled={submitting} onChange={event => setQuery(event.target.value)} />
         </div>
         {shown.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No unlinked users on this server match.</p>
+          <p className="text-sm text-muted-foreground">No server accounts on this server match.</p>
         ) : (
           <div role="radiogroup" aria-label="Users" className="flex max-h-72 flex-col gap-2 overflow-y-auto">
             {shown.map(account => (
@@ -102,8 +106,9 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
                 <div className="min-w-0">
                   <div className="truncate font-medium">{account.external_username || 'Unnamed account'}</div>
                   {account.external_email && <div className="truncate text-xs text-muted-foreground">{account.external_email}</div>}
+                  {account.owner && <div className="truncate text-xs text-muted-foreground">Belongs to <span className="font-medium text-foreground">{account.owner.name}</span>{account.can_move ? '' : " · you can't move it"}</div>}
                 </div>
-                <input type="radio" name="service-account" className="radio radio-primary" checked={selected === account.uuid} disabled={submitting} onChange={() => setSelected(account.uuid)} />
+                <input type="radio" name="service-account" className="radio radio-primary" checked={selected === account.uuid} disabled={submitting || !!account.owner && !account.can_move} onChange={() => setSelected(account.uuid)} />
               </label>
             ))}
           </div>
@@ -116,8 +121,8 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
     <ResponsiveDialog
       open={open}
       onOpenChange={value => { if (!value && !submitting) onClose(); }}
-      title="Link a service account"
-      description={`Choose a server, then the user to link to ${ownerName || 'this profile'}. This changes ownership in MUM only.`}
+      title="Add a server account"
+      description={`Choose a server, then the account to add to ${ownerName || 'this profile'}. An account that belongs to someone else moves here after you see a preview. This changes ownership in MUM only.`}
       footer={footer}
     >
       {body}

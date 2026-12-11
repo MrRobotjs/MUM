@@ -18,8 +18,8 @@ type editLocalSelection struct {
 	Local       bool
 	Owner       string
 	ExpiresAt   *string
-	// LastSignIn marks an unlink that removes the person's only way to sign in.
-	LastSignIn bool `json:",omitempty"`
+	// From is the owner a move takes the account from.
+	From string `json:",omitempty"`
 }
 
 // transcodePolicySupported reports whether MUM can stop a server type's 4K
@@ -94,7 +94,7 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 		return out, err
 	}
 	out.Local = kind != "service"
-	if op.Action == "link_local" || op.Action == "unlink_local" || op.Action == "delete_users" {
+	if op.Action == "link_local" || op.Action == "unlink_local" || op.Action == "move_local" || op.Action == "delete_users" {
 		var busy bool
 		err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM edit_source_locks b JOIN service_accounts a ON a.server_id=b.server_id WHERE b.operation_id<>? AND (a.uuid=? OR EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=a.uuid AND l.user_uuid=?)))`, editContextOperation(ctx), target, target).Scan(&busy)
 		if err != nil {
@@ -202,8 +202,37 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 		} else if !current.CanUnlink {
 			out.Outcome = "skipped"
 			out.Reason = "not_primary_owner"
-		} else {
-			out.LastSignIn = current.LastSignIn
+		}
+	case "move_local":
+		if out.Local {
+			out.Outcome = "skipped"
+			out.Reason = "service_account_required"
+			break
+		}
+		to := op.TargetLocalUserUUID
+		current, e := readAccountLink(ctx, tx, actor, access, to, target)
+		if e != nil {
+			return out, e
+		}
+		out.Owner = to
+		var retired bool
+		if e = tx.QueryRowContext(ctx, "SELECT deleted_at IS NOT NULL FROM user_accounts WHERE uuid=?", to).Scan(&retired); e != nil {
+			return out, e
+		}
+		// The link record carries the owner and every move decision.
+		snapshot = current
+		switch {
+		case retired:
+			out.Outcome, out.Reason = "skipped", "deleted"
+		case current.CanUnlink:
+			out.Outcome = "unchanged"
+		case current.Owner == "":
+			// Nobody owns it: that is a link, not a move.
+			out.Outcome, out.Reason = "skipped", "link_unavailable"
+		case !current.CanMove:
+			out.Outcome, out.Reason = "skipped", "move_unavailable"
+		default:
+			out.From = current.Owner
 		}
 	case "set_4k_transcode":
 		// A setting of the server account, read by the stream monitor. The
@@ -268,30 +297,12 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 		if err = requirePermission(ctx, tx, actor, "administrator"); err != nil {
 			return out, err
 		}
-		var localKind string
-		var deleted, admin, running, plex, ownerActor bool
-		var profile, roles int64
-		err = tx.QueryRowContext(ctx, `SELECT u.kind,u.deleted_at IS NOT NULL,`+holdsAdministratorSQL("u.uuid")+`,EXISTS(SELECT 1 FROM provisioning_jobs WHERE user_uuid=u.uuid AND resolution IS NULL AND (status IN ('pending','running') OR review_token IS NOT NULL)),EXISTS(SELECT 1 FROM plex_connections WHERE owner_uuid=u.uuid AND status='active'),u.profile_revision,(SELECT revision FROM admin_role_state WHERE singleton=1),
-		 EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner') FROM user_accounts u WHERE uuid=?`, actor, target).Scan(&localKind, &deleted, &admin, &running, &plex, &profile, &roles, &ownerActor)
+		var reason string
+		reason, snapshot, err = localDeleteBlock(ctx, tx, actor, target)
 		if err != nil {
 			return out, err
 		}
-		snapshot = []any{localKind, deleted, admin, running, plex, profile, roles, ownerActor}
-		switch {
-		case localKind == "owner":
-			out.Reason = "protected_owner"
-		case target == actor:
-			out.Reason = "protected_self"
-		case deleted:
-			out.Reason = "already_deleted"
-		case admin && !ownerActor:
-			// Only the owner stands above administrators.
-			out.Reason = "administrator"
-		case running:
-			out.Reason = "invite_in_progress"
-		case plex:
-			out.Reason = "plex_connection"
-		}
+		out.Reason = reason
 		if out.Reason != "" {
 			out.Outcome = "skipped"
 		} else {
@@ -352,6 +363,15 @@ func applyEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target strin
 			return result, err
 		}
 		err = auditAction(ctx, tx, actor, "service."+op.Action)
+	case "move_local":
+		if current.Outcome == "unchanged" {
+			return result, nil
+		}
+		// The owner must still be the one the group was prepared with.
+		if current.From == "" || current.From != prepared.From {
+			return result, ErrConflict
+		}
+		err = moveServiceOwner(ctx, tx, actor, target, current.From, current.Owner)
 	case "set_4k_transcode":
 		if current.Local || op.Allow4KTranscode == nil {
 			return result, ErrConflict
@@ -388,4 +408,32 @@ func applyEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target strin
 		}
 	}
 	return result, err
+}
+
+// localDeleteBlock names why actor may not delete the MUM account target, or
+// "" when it may. state is the snapshot the decision was made from.
+func localDeleteBlock(ctx context.Context, tx *sql.Tx, actor, target string) (string, []any, error) {
+	var localKind string
+	var deleted, admin, running, ownerActor bool
+	var profile, roles int64
+	err := tx.QueryRowContext(ctx, `SELECT u.kind,u.deleted_at IS NOT NULL,`+holdsAdministratorSQL("u.uuid")+`,EXISTS(SELECT 1 FROM provisioning_jobs WHERE user_uuid=u.uuid AND resolution IS NULL AND (status IN ('pending','running') OR review_token IS NOT NULL)),u.profile_revision,(SELECT revision FROM admin_role_state WHERE singleton=1),
+	 EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner') FROM user_accounts u WHERE uuid=?`, actor, target).Scan(&localKind, &deleted, &admin, &running, &profile, &roles, &ownerActor)
+	if err != nil {
+		return "", nil, err
+	}
+	state := []any{localKind, deleted, admin, running, profile, roles, ownerActor}
+	switch {
+	case localKind == "owner":
+		return "protected_owner", state, nil
+	case target == actor:
+		return "protected_self", state, nil
+	case deleted:
+		return "already_deleted", state, nil
+	case admin && !ownerActor:
+		// Only the owner stands above administrators.
+		return "administrator", state, nil
+	case running:
+		return "invite_in_progress", state, nil
+	}
+	return "", state, nil
 }

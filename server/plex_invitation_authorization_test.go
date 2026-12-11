@@ -107,11 +107,11 @@ func TestPlexInvitationProofWithoutLocalProfileAndAtomicConsumption(t *testing.T
 	if w := apiRequest(restored, "POST", "/api/public/invitations/"+token+"/redeem", "", redeemBody("NoSharingYet", newUUID()), nil); w.Code != 400 || !strings.Contains(w.Body.String(), "PLEX_AUTH_REQUIRED") {
 		t.Fatal("redemption without the Plex sign-in accepted", w.Code, w.Body.String())
 	}
-	var profiles, connections, jobs int
+	var profiles, links, jobs int
 	s.reader.QueryRow("SELECT count(*) FROM user_accounts").Scan(&profiles)
-	s.reader.QueryRow("SELECT count(*) FROM plex_connections").Scan(&connections)
+	s.reader.QueryRow("SELECT count(*) FROM service_links").Scan(&links)
 	s.reader.QueryRow("SELECT count(*) FROM provisioning_jobs").Scan(&jobs)
-	if profiles != 1 || connections != 0 || jobs != 0 {
+	if profiles != 1 || links != 0 || jobs != 0 {
 		t.Fatal("authentication alone created access or reservation")
 	}
 	job, user := newUUID(), newUUID()

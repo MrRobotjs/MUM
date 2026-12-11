@@ -61,22 +61,26 @@ var reviewStatuses = map[string]string{
 }
 
 // requestReviewAuthority rechecks, inside a transaction, that the session is
-// current and its account is still an administrator.
+// current and its account still manages requests (administrators do).
 func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access string) error {
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
-	p, err := loadPrincipal(ctx, tx, actor)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && !p.Admin {
+	manager, err := isRequestManager(ctx, tx, actor)
+	if err != nil {
+		return err
+	}
+	if !manager {
 		return ErrForbidden
 	}
-	return err
+	return nil
 }
 
-// reviewRequests serves GET /api/admin-requests?status=&before= to
-// administrators, newest first, 25 a page.
+// reviewRequests serves GET /api/admin-requests?status=&before= (and
+// optionally media_type=&tmdb_id= for one title) to administrators and
+// Manage Requests holders, newest first, 25 a page.
 func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.requestManager(w, r)
 	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}
@@ -109,7 +113,18 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	views, err := a.readRequests(r.Context(), tx, actor.UUID, session, page+1, "r.id<? AND "+filter, before)
+	// One title's requests, for its Manage panel.
+	where, args := "r.id<? AND "+filter, []any{before}
+	if kind := query.Get("media_type"); kind != "" || query.Get("tmdb_id") != "" {
+		tmdb, err := strconv.ParseInt(query.Get("tmdb_id"), 10, 64)
+		if requestPermissionFor[kind] == "" || err != nil || tmdb < 1 {
+			fail(w, 400, "INVALID_REQUEST", "Give a movie or show and its TMDB ID")
+			return
+		}
+		where += " AND t.media_type=? AND t.tmdb_id=?"
+		args = append(args, kind, tmdb)
+	}
+	views, err := a.readRequests(r.Context(), tx, actor.UUID, session, page+1, where, args...)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -123,6 +138,10 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	avatars := map[string]*string{}
 	now := time.Now()
 	person := func(uuid, name string) (requestPerson, error) {
+		// Pictures come through the administrators' avatar link only.
+		if _, seen := avatars[uuid]; !seen && !actor.Admin {
+			avatars[uuid] = nil
+		}
 		if _, seen := avatars[uuid]; !seen {
 			link, err := a.activityUserAvatar(r.Context(), tx, uuid, session, now)
 			if err != nil {
@@ -201,7 +220,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 // requestReviewSummary serves GET /api/admin-requests/summary: the pending
 // count for the sidebar.
 func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok || !a.discoverAvailable(w, r) {
+	if _, ok := a.requestManager(w, r); !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	var pending int
@@ -217,7 +236,7 @@ func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
 // can be decided; a decline may carry a reason shown to the requester.
 func (a *App) decideRequest(decision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := a.principal(w, r, true)
+		actor, ok := a.requestManager(w, r)
 		if !ok || !a.discoverAvailable(w, r) {
 			return
 		}

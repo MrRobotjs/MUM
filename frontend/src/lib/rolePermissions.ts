@@ -5,6 +5,7 @@ export const ROLE_PERMISSIONS = [
   { id: 'auto_approve_4k_series', name: 'auto_approve_4k_series' },
   { id: 'auto_approve_movies', name: 'auto_approve_movies' },
   { id: 'auto_approve_series', name: 'auto_approve_series' },
+  { id: 'manage_requests', name: 'manage_requests' },
   { id: 'report_issues', name: 'report_issues' },
   { id: 'request_4k_movies', name: 'request_4k_movies' },
   { id: 'request_4k_series', name: 'request_4k_series' },
@@ -21,6 +22,7 @@ export const permissionImplemented = (id: string, name: string) =>
 
 /** The Request category on the role editor, in the order it lists them. */
 export const REQUEST_PERMISSIONS = [
+  { id: 'manage_requests', label: 'Manage Requests', description: 'Can see and decide every request. Their own requests are approved automatically.' },
   { id: 'request_movies', label: 'Request Movies', description: 'Can request movies.' },
   { id: 'request_series', label: 'Request Series', description: 'Can request series.' },
   { id: 'request_4k_movies', label: 'Request Movies in 4K', description: 'Can request movies from the 4K Radarr server.' },
@@ -28,6 +30,13 @@ export const REQUEST_PERMISSIONS = [
   { id: 'request_for_others', label: 'Request for Others', description: 'Can request titles for anyone who could request them.' },
   { id: 'request_advanced', label: 'Request Advanced', description: 'Can choose the server, quality profile, root folder and tags for a request.' },
 ] as const
+
+/** The permissions Manage Requests holders have too. */
+export const MANAGE_REQUESTS_INCLUDES = ['request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series'] as const
+
+/** Whether holding these permissions already gives id through Manage Requests. */
+export const includedByManageRequests = (held: readonly string[], id: string) =>
+  held.includes('manage_requests') && (MANAGE_REQUESTS_INCLUDES as readonly string[]).includes(id)
 
 /** The Auto-Approve category: requests of that kind skip review. */
 export const AUTO_APPROVE_PERMISSIONS = [

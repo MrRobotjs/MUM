@@ -653,7 +653,7 @@ func (a *App) runHandoffLoop(ctx context.Context) {
 // retryRequest serves POST /api/admin-requests/{request}/retry: a failed
 // request is approved again and its hand-off starts from the recorded stage.
 func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.requestManager(w, r)
 	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}

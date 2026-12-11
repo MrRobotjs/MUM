@@ -59,21 +59,19 @@ test('Request review adapters', async t => {
     assert.equal(a.declineReason('  Not yet. '), 'Not yet.');
   });
 
-  await t.test('approve with options lists only servers of the request kind and quality', () => {
-    const server = (extra) => ({id: 1, kind: 'radarr', name: 'Main', enabled: true, is_default: false, is_4k: false, quality_profile_id: 4, root_folder: '/movies', tags: [2, 9], ...extra});
-    const servers = [server({id: 1}), server({id: 2, is_4k: true}), server({id: 3, is_4k: true, is_default: true}), server({id: 4, is_4k: true, enabled: false}), server({id: 5, kind: 'sonarr', is_4k: true})];
-    assert.deepEqual(a.approvalServers(servers, item({is_4k: true})).map(s => s.id), [3, 2]);
-    assert.deepEqual(a.approvalServers(servers, item()).map(s => s.id), [1]);
-    assert.deepEqual(a.approvalServers(servers, item({media_type: 'tv', is_4k: true})).map(s => s.id), [5]);
+  await t.test('approve with options starts from the requested options or the server settings', () => {
+    const server = (extra) => ({id: 1, name: 'Main', is_default: true, quality_profiles: [{id: 4, name: 'HD'}, {id: 7, name: 'UHD'}], root_folders: [{path: '/movies', free_space: 1}],
+      tags: [{id: 2, label: 'mum'}], quality_profile_id: 4, root_folder: '/movies', default_tags: [2, 9], ...extra});
     // The server's own settings start the choices; what it no longer offers falls back.
-    const inspection = {version: '5', quality_profiles: [{id: 4, name: 'HD'}, {id: 7, name: 'UHD'}], root_folders: [{path: '/movies', free_space: 1}], tags: [{id: 2, label: 'mum'}]};
-    assert.deepEqual(a.approvalStart(server(), inspection), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
-    assert.deepEqual(a.approvalStart(server({quality_profile_id: 99, root_folder: '/gone'}), inspection), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.deepEqual(a.approvalStart(server()), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.deepEqual(a.approvalStart(server({quality_profile_id: 99, root_folder: '/gone'})), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
     // The requester's choice starts the choices on its own server, as far as the server still offers it.
     const requested = {server_id: 1, quality_profile_id: 7, root_folder: '/movies', tags: []};
-    assert.deepEqual(a.approvalStart(server(), inspection, requested), requested);
-    assert.deepEqual(a.approvalStart(server(), inspection, {...requested, quality_profile_id: 99}), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: []});
-    assert.deepEqual(a.approvalStart(server({id: 2}), inspection, requested), {server_id: 2, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.deepEqual(a.approvalStart(server(), requested), requested);
+    assert.deepEqual(a.approvalStart(server(), {...requested, quality_profile_id: 99}), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: []});
+    assert.deepEqual(a.approvalStart(server({id: 2}), requested), {server_id: 2, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.equal(a.approvalServers, undefined, 'the server list comes filtered from the server');
+    assert.equal(a.titleReviewPath({media_type: 'movie', tmdb_id: 603}), '/api/admin-requests?status=all&media_type=movie&tmdb_id=603');
   });
 
   await t.test('approving sends the options only when chosen', async () => {
@@ -87,5 +85,28 @@ test('Request review adapters', async t => {
     assert.deepEqual(sent, [['/api/admin-requests/3/approve', {revision: 2}], ['/api/admin-requests/3/approve', {revision: 2, options: {server_id: 3, quality_profile_id: 7, root_folder: '/uhd', tags: []}}]]);
     await assert.rejects(a.approveRequest(item(), {server_id: 3, quality_profile_id: null, root_folder: '/uhd', tags: []}));
     assert.equal(sent.length, 2);
+  });
+
+  await t.test('the Manage panel lists the pending requests standard first, and what is downloading', () => {
+    const download = {state: 'downloading', percent: 40, eta: null, downloads: 1};
+    const requests = [item({id: 5, is_4k: true}), item({id: 4, status: 'approved', download}), item({id: 3}), item({id: 2, status: 'declined'})];
+    assert.deepEqual(a.pendingRequests(requests).map(r => r.id), [3, 5]);
+    assert.deepEqual(a.titleDownloads(requests).map(r => r.id), [4]);
+    assert.deepEqual(a.pendingRequests([]), []);
+  });
+
+  await t.test('View Request names the 4K request only when both are pending', () => {
+    assert.equal(a.decisionLabel('Approve', item(), false), 'Approve Request');
+    assert.equal(a.decisionLabel('Decline', item({is_4k: true}), false), 'Decline Request');
+    assert.equal(a.decisionLabel('Approve', item({is_4k: true}), true), 'Approve 4K Request');
+    assert.equal(a.decisionLabel('Approve', item(), true), 'Approve Standard Request');
+  });
+
+  await t.test('requested seasons read as a line', () => {
+    assert.equal(a.requestedSeasons([]), null);
+    assert.equal(a.requestedSeasons([2]), 'Season 2');
+    assert.equal(a.requestedSeasons([1, 2, 3]), 'Seasons 1, 2, 3');
+    assert.equal(a.requestedSeasons([0]), 'Specials');
+    assert.equal(a.requestedSeasons([0, 1]), 'Season 1 and Specials');
   });
 });

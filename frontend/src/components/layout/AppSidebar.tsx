@@ -48,7 +48,7 @@ import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission } = useAuth()
+  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission, canManageRequests } = useAuth()
   const { discover, requests } = useDiscoverFeature()
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
@@ -59,7 +59,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
-  const waitingRequests = useWaitingRequestCount(isAdministrator && discover)
+  const waitingRequests = useWaitingRequestCount(canManageRequests && discover)
   // Issues shows for anyone who may report or read them; administrators see the open count.
   const issues = hasAnyPermission('view_issues', 'report_issues')
   const openIssues = useOpenIssueCount(isAdministrator)
@@ -195,7 +195,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     }] : []),
   ]
 
-  // All nav items are visible to administrators (owner or users with admin roles)
+  // Requests shows while a type can be requested or requests still wait.
+  const requestsItems = discover && (requests || waitingRequests) ? [{
+    title: 'Requests',
+    url: appPaths.requests,
+    icon: faInbox,
+    isActive: isNavItemActive(appPaths.requests),
+    count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request" plural="pending requests" /> : null,
+  }] : []
+
+  // All nav items are visible to administrators (owner or users with admin
+  // roles); Manage Requests holders see Requests only.
   const navMainItems = isAdministrator
     ? (
         isFocusedRoute
@@ -237,14 +247,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 icon: faTicket,
                 isActive: isNavItemActive('/admin/invites'),
               },
-              // Requests shows while a type can be requested or requests still wait.
-              ...(discover && (requests || waitingRequests) ? [{
-                title: 'Requests',
-                url: appPaths.requests,
-                icon: faInbox,
-                isActive: isNavItemActive(appPaths.requests),
-                count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request" plural="pending requests" /> : null,
-              }] : []),
+              ...requestsItems,
               {
                 title: 'Streaming',
                 url: '/admin/streaming',
@@ -266,7 +269,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               },
             ]
       )
-    : []
+    : canManageRequests && !isFocusedRoute ? requestsItems : []
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -289,7 +292,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         {homeItems.length > 0 && <NavMain items={homeItems}>{isFocusedRoute || !discover ? null : <NavDiscover />}</NavMain>}
-        {hasAdminAccess && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
+        {(hasAdminAccess || canManageRequests) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
         {isAccountRoute ? <NavAccount /> : null}

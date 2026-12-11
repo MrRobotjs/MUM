@@ -35,7 +35,14 @@ func (h *realtimeHub) notificationUpdate(ctx context.Context, c *liveClient, las
 	if !h.canSubscribe(ctx, p, channel) {
 		return false
 	}
-	signal, err := h.store.notificationSignal(ctx, c.owner, p.Admin)
+	// Request managers share the administrators' request notices.
+	shared := p.Admin
+	if !shared {
+		if shared, err = isRequestManager(ctx, h.store.reader, c.owner); err != nil {
+			return false
+		}
+	}
+	signal, err := h.store.notificationSignal(ctx, c.owner, shared)
 	if err != nil {
 		return false
 	} // Close/reconnect rather than silently lose invalidations.

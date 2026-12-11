@@ -5,10 +5,10 @@ import {
   type IssueFilter, type IssuePage,
 } from '../lib/issues'
 
-/** Issues matching filter, newest first, a page at a time. */
-export const useIssueList = (filter: IssueFilter) => {
+/** Issues matching filter, newest first, a page at a time; nothing while filter is null. */
+export const useIssueList = (filter: IssueFilter | null) => {
   const { data, error, isLoading, size, setSize } = useSWRInfinite(
-    (index: number, previous: IssuePage | null) => (index === 0 ? issuesPath(filter) : previous?.next_before ? issuesPath({ ...filter, before: previous.next_before }) : null),
+    (index: number, previous: IssuePage | null) => (filter === null ? null : index === 0 ? issuesPath(filter) : previous?.next_before ? issuesPath({ ...filter, before: previous.next_before }) : null),
     fetchIssuePage, { revalidateOnFocus: false },
   )
   return {

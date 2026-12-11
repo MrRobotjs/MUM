@@ -20,3 +20,13 @@ test('canonical return paths and guard precedence', async()=>{
 
 
 
+
+test('request managers reach Admin → Requests and nothing else in Admin', async () => {
+  const m = await loadFrontend("export * from './src/router/routePaths'");
+  const manager = {hasAdminAccess: false, canManageRequests: true};
+  assert.equal(m.adminPageAllowed(manager, '/admin/requests'), true);
+  assert.equal(m.adminPageAllowed(manager, '/admin/users'), false);
+  assert.equal(m.adminPageAllowed(manager, '/admin/requestsx'), false);
+  assert.equal(m.adminPageAllowed({hasAdminAccess: false, canManageRequests: false}, '/admin/requests'), false);
+  assert.equal(m.adminPageAllowed({hasAdminAccess: true, canManageRequests: false}, '/admin/users'), true);
+});

@@ -28,7 +28,8 @@ type requestServerChoice struct {
 }
 
 // requestOptions serves GET /api/requests/options?media_type=&is_4k= to
-// people with request_advanced who may request that kind and quality: the
+// people with request_advanced who may request that kind and quality, and to
+// request managers: the
 // enabled servers of that kind and quality, default first, read from every
 // server at once. One that doesn't answer in time is left out.
 func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +47,14 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
 		return
 	}
-	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, kind, fourK == "1"); err != nil {
+	// Request managers approve every kind of request, so they see every
+	// server; others only those for requests they could make.
+	manager, err := isRequestManager(r.Context(), a.store.reader, actor.UUID)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, kind, fourK == "1"); err != nil && !(manager && errors.Is(err, ErrForbidden)) {
 		switch {
 		case errors.Is(err, errNo4KServer):
 			fail(w, 409, "NO_4K_SERVER", "There's no default 4K server for this kind of request")

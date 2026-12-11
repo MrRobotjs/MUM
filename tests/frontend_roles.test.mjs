@@ -103,3 +103,18 @@ test('@everyone is the last row and saves only its Request and Issues permission
   assert.match(page, /onMemberPermissionsChange=\{saved \? setForm : undefined\}/);
   assert.match(source('components/roles/RolePermissionFields.tsx'), /\{showAdministrator && /);
 });
+
+test('Manage Requests leads the Request card and includes its children', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  assert.equal(p.REQUEST_PERMISSIONS[0].id, 'manage_requests');
+  assert.equal(p.REQUEST_PERMISSIONS[0].label, 'Manage Requests');
+  assert.deepEqual([...p.MANAGE_REQUESTS_INCLUDES], ['request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
+  assert.equal(p.includedByManageRequests(['manage_requests'], 'request_advanced'), true);
+  assert.equal(p.includedByManageRequests(['manage_requests'], 'request_movies'), false);
+  assert.equal(p.includedByManageRequests([], 'request_advanced'), false);
+  const fields = source('components/roles/RolePermissionFields.tsx');
+  // Included switches show on and locked; the password note and the @everyone warning are shown.
+  assert.match(fields, /includedByManageRequests\(memberPermissions, permission\.id\)/);
+  assert.match(fields, /Needs a MUM password/);
+  assert.match(fields, /every account could approve or decline every request/);
+});

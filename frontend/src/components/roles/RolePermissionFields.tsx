@@ -19,7 +19,7 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, includedByManageRequests } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -212,7 +212,7 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
       {MEMBER_PERMISSION_GROUPS.map((group) => {
         const permissions = group.permissions
         const ids = permissions.map((p) => p.id as string)
-        const all = ids.every((id) => memberPermissions.includes(id))
+        const all = ids.every((id) => memberPermissions.includes(id) || includedByManageRequests(memberPermissions, id))
         return (
           <div key={group.key} className="rounded-lg border border-border bg-surface p-6">
             <div className="mb-4 flex items-center gap-3">
@@ -235,23 +235,32 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
               </Label>
             </div>
             <div className="ml-11 space-y-3">
-              {permissions.map((permission) => (
-                <Label
-                  key={permission.id}
-                  className={memberEditable ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
-                >
-                  <Switch
-                    checked={memberPermissions.includes(permission.id)}
-                    onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
-                    className="mt-1"
-                    disabled={!memberEditable}
-                  />
-                  <div className="flex-1">
-                    <span className="block text-sm font-medium">{permission.label}</span>
-                    <p className="mt-1 text-xs text-muted-foreground">{permission.description}</p>
-                  </div>
-                </Label>
-              ))}
+              {permissions.map((permission) => {
+                // While Manage Requests is on, what it includes shows on and can't be switched.
+                const included = includedByManageRequests(memberPermissions, permission.id)
+                return (
+                  <Label
+                    key={permission.id}
+                    className={memberEditable && !included ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
+                  >
+                    <Switch
+                      checked={included || memberPermissions.includes(permission.id)}
+                      onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
+                      className="mt-1"
+                      disabled={!memberEditable || included}
+                    />
+                    <div className="flex-1">
+                      <span className="block text-sm font-medium">{permission.label}</span>
+                      <p className="mt-1 text-xs text-muted-foreground">{included ? 'Included with Manage Requests.' : permission.description}</p>
+                      {permission.id === 'manage_requests' ? (
+                        showAdministrator
+                          ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage requests once they set one.</p>
+                          : <p className="mt-1 text-xs text-status-warning">On @everyone, every account could approve or decline every request.</p>
+                      ) : null}
+                    </div>
+                  </Label>
+                )
+              })}
             </div>
             {!memberAvailable && (
               <p className="text-xs text-muted-foreground">{group.title} permissions are not available on this server.</p>

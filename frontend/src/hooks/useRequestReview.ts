@@ -1,6 +1,6 @@
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
-import { REVIEW_SUMMARY_PATH, fetchReviewPage, fetchWaitingCount, reviewPath, type ReviewFilter, type ReviewPage } from '../lib/requestReview'
+import { REVIEW_SUMMARY_PATH, fetchReviewPage, fetchWaitingCount, reviewPath, titleReviewPath, type ReviewFilter, type ReviewPage, type ReviewRequest } from '../lib/requestReview'
 
 /** Requests for the admin Requests page with one status (or all), newest first, a page at a time. */
 export const useReviewRequests = (status: ReviewFilter) => {
@@ -21,4 +21,10 @@ export const useReviewRequests = (status: ReviewFilter) => {
 export const useWaitingRequestCount = (enabled: boolean) => {
   const { data } = useSWR(enabled ? REVIEW_SUMMARY_PATH : null, fetchWaitingCount, { refreshInterval: 60_000 })
   return data ?? null
+}
+
+/** Every request for one title, newest first, for its Manage panel and View Request; nothing unless enabled. */
+export const useTitleRequests = (title: { media_type: 'movie' | 'tv'; tmdb_id: number }, enabled: boolean): ReviewRequest[] => {
+  const { data } = useSWR(enabled ? titleReviewPath(title) : null, fetchReviewPage, { revalidateOnFocus: true })
+  return data?.requests ?? []
 }

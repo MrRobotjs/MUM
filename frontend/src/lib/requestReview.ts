@@ -1,6 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import type { ArrInspection, ArrServer } from './arrServers'
-import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestedOptions } from './requests'
+import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestServerChoice, type RequestedOptions } from './requests'
 
 /** An account on the admin Requests page. */
 export type RequestPerson = { uuid: string; name: string; avatar_url: string | null }
@@ -75,6 +74,10 @@ export function parseReviewPage(value: unknown): ReviewPage {
 export const reviewPath = (status: ReviewFilter, before?: number | null) =>
   `/api/admin-requests?${new URLSearchParams(before ? { status, before: String(before) } : { status })}`
 
+/** Every request for one title, for its Manage panel. */
+export const titleReviewPath = (title: Pick<MediaRequest, 'media_type' | 'tmdb_id'>) =>
+  `/api/admin-requests?${new URLSearchParams({ status: 'all', media_type: title.media_type, tmdb_id: String(title.tmdb_id) })}`
+
 export async function fetchReviewPage(path: string): Promise<ReviewPage> {
   const { data } = await requestJson<{ data: unknown }>(path)
   return parseReviewPage(data)
@@ -102,19 +105,14 @@ export const DECLINE_REASON_LIMIT = 500
 /** What an administrator can change when approving: the server and how it adds the title. */
 export type ApprovalOptions = { server_id: number; quality_profile_id: number | null; root_folder: string; tags: number[] }
 
-/** The servers a request can go to: enabled, of its kind and of its quality, the default first. */
-export const approvalServers = (servers: ArrServer[], request: Pick<MediaRequest, 'media_type' | 'is_4k'>) =>
-  servers.filter((s) => s.enabled && s.kind === (request.media_type === 'movie' ? 'radarr' : 'sonarr') && s.is_4k === request.is_4k)
-    .sort((a, b) => Number(b.is_default) - Number(a.is_default))
-
 /** The starting choices: the requester's on their chosen server, otherwise the server's own settings. What the server no longer offers falls back to its first profile or folder. */
-export function approvalStart(server: ArrServer, inspection: ArrInspection, requested?: RequestedOptions | null): ApprovalOptions {
-  const from = requested && requested.server_id === server.id ? requested : server
+export function approvalStart(server: RequestServerChoice, requested?: RequestedOptions | null): ApprovalOptions {
+  const from = requested && requested.server_id === server.id ? requested : { ...server, tags: server.default_tags }
   return {
     server_id: server.id,
-    quality_profile_id: inspection.quality_profiles.some((p) => p.id === from.quality_profile_id) ? from.quality_profile_id : inspection.quality_profiles[0]?.id ?? null,
-    root_folder: inspection.root_folders.some((f) => f.path === from.root_folder) ? from.root_folder : inspection.root_folders[0]?.path ?? '',
-    tags: from.tags.filter((tag) => inspection.tags.some((t) => t.id === tag)),
+    quality_profile_id: server.quality_profiles.some((p) => p.id === from.quality_profile_id) ? from.quality_profile_id : server.quality_profiles[0]?.id ?? null,
+    root_folder: server.root_folders.some((f) => f.path === from.root_folder) ? from.root_folder : server.root_folders[0]?.path ?? '',
+    tags: from.tags.filter((tag) => server.tags.some((t) => t.id === tag)),
   }
 }
 
@@ -132,4 +130,22 @@ export async function retryRequest(request: Pick<ReviewRequest, 'id' | 'revision
 export async function declineRequest(request: Pick<ReviewRequest, 'id' | 'revision'>, reason: string | null) {
   await requestJson(`/api/admin-requests/${request.id}/decline`, { method: 'POST', retryAuthentication: false,
     body: JSON.stringify(reason ? { revision: request.revision, reason } : { revision: request.revision }) })
+}
+
+/** A title's pending requests, standard before 4K, for View Request's menu. */
+export const pendingRequests = (requests: ReviewRequest[]) =>
+  requests.filter((r) => r.status === 'pending').sort((x, y) => Number(x.is_4k) - Number(y.is_4k))
+
+/** A title's requests that Radarr or Sonarr reports a download for. */
+export const titleDownloads = (requests: ReviewRequest[]) => requests.filter((r) => r.download !== null)
+
+/** "Approve Request"; with both a standard and a 4K request pending, which one. */
+export const decisionLabel = (verb: 'Approve' | 'Decline', request: Pick<ReviewRequest, 'is_4k'>, both: boolean) =>
+  both ? `${verb} ${request.is_4k ? '4K' : 'Standard'} Request` : `${verb} Request`
+
+/** The seasons a show's request asks for, as a line; null for a movie or none. */
+export function requestedSeasons(seasons: number[]): string | null {
+  const numbered = seasons.filter((n) => n > 0)
+  const parts = [numbered.length ? `Season${numbered.length > 1 ? 's' : ''} ${numbered.join(', ')}` : null, seasons.includes(0) ? 'Specials' : null].filter(Boolean)
+  return parts.length ? parts.join(' and ') : null
 }

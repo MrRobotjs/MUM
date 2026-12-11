@@ -41,21 +41,42 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 	 WHERE p.name IN ('request_for_others','request_advanced','auto_approve_movies','auto_approve_series','auto_approve_4k_movies','auto_approve_4k_series','request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
 	  OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=? AND rp.permission_id=p.id))
 	 ORDER BY p.name)`, uuid).Scan(&names)
-	if err != nil || names == "" {
+	if err != nil {
 		return []string{}, err
+	}
+	// Manage Requests counts only with a MUM password, and brings the
+	// permissions it includes.
+	manager, err := isRequestManager(ctx, db, uuid)
+	if err != nil {
+		return nil, err
+	}
+	candidates := []string{}
+	if names != "" {
+		candidates = strings.Split(names, ",")
+	}
+	if manager {
+		candidates = append(candidates, "manage_requests")
+		for _, name := range manageRequestsIncludes {
+			if !slices.Contains(candidates, name) {
+				candidates = append(candidates, name)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return []string{}, nil
 	}
 	feature, err := readDiscoverSettings(ctx, db)
 	if err != nil {
 		return nil, err
 	}
 	held := []string{}
-	for name := range strings.SplitSeq(names, ",") {
+	for _, name := range candidates {
 		switch {
 		case name == "request_movies" && feature.allows("movie"), name == "request_series" && feature.allows("tv"),
 			name == "request_4k_movies" && feature.allows4K("movie"), name == "request_4k_series" && feature.allows4K("tv"),
 			name == "auto_approve_movies" && feature.allows("movie"), name == "auto_approve_series" && feature.allows("tv"),
 			name == "auto_approve_4k_movies" && feature.allows4K("movie"), name == "auto_approve_4k_series" && feature.allows4K("tv"),
-			(name == "request_for_others" || name == "request_advanced") && (feature.allows("movie") || feature.allows("tv")):
+			(name == "request_for_others" || name == "request_advanced" || name == "manage_requests") && (feature.allows("movie") || feature.allows("tv")):
 			held = append(held, name)
 		}
 	}
@@ -85,13 +106,15 @@ func requireRequestPermission(ctx context.Context, db queryRower, user, kind str
 }
 
 // requirePermissionName checks one request permission for an active account.
+// Manage Requests holders have the permissions it includes.
 func requirePermissionName(ctx context.Context, db queryRower, user, permission string) error {
 	var allowed bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
 	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))
-	 AND (u.kind='owner' OR `+administratorAccountSQL("u.uuid")+` OR EXISTS(SELECT 1 FROM admin_permissions p WHERE p.name=?
+	 AND (u.kind='owner' OR `+administratorAccountSQL("u.uuid")+` OR (? AND `+requestManagerSQL("u.uuid")+`) OR EXISTS(SELECT 1 FROM admin_permissions p WHERE p.name=?
 	  AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
-	   OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=u.uuid AND rp.permission_id=p.id)))))`, user, permission).Scan(&allowed)
+	   OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=u.uuid AND rp.permission_id=p.id)))))`,
+		user, includedByManageRequests(permission), permission).Scan(&allowed)
 	if err != nil {
 		return err
 	}

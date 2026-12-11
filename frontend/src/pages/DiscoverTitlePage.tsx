@@ -7,6 +7,7 @@ import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestDialog } from '../components/discover/RequestDialog'
 import { BlockTitleDialog, useUnblockTitle } from '../components/discover/BlockTitleDialog'
+import { ManageTitleButtons } from '../components/discover/ManageTitlePanel'
 import { IssueList } from '../components/issues/IssueList'
 import { useAuth } from '../contexts/AuthContext'
 import { SeasonList } from '../components/discover/SeasonList'
@@ -152,7 +153,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const request4K = useTitleRequest(details, details, true)
   const [picking, setPicking] = useState<'standard' | '4k' | 'block' | null>(null)
   const { unblock, unblocking } = useUnblockTitle()
-  const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
+  const { isAdministrator, canManageRequests, hasPermission, hasAnyPermission } = useAuth()
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
   if (loading && !details) return <PageSkeleton />
@@ -183,6 +184,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   // Problems can be reported for what's on a media server, by anyone who may request it.
   const onServer = details.availability.length > 0
   const canReport = onServer && hasPermission('report_issues')
+  const showsIssues = onServer && hasAnyPermission('view_issues', 'report_issues')
 
   return (
     <div className="space-y-6">
@@ -202,13 +204,14 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               {titleStatuses(details).map((s) => <StatusPill key={s.label} status={s.status} label={s.label} />)}
             </div>
             <h1 className="text-3xl font-bold wrap-break-word sm:text-4xl">
-              {details.title}{details.year ? <span className="ml-2 text-2xl font-normal text-muted-foreground">({details.year})</span> : null}
+              {details.title}{details.year ? <span className="ml-2 text-2xl font-normal whitespace-nowrap text-muted-foreground">({details.year})</span> : null}
             </h1>
             <p className="text-sm text-muted-foreground">{[runtime, details.genres.join(', ')].filter(Boolean).join(' · ')}</p>
             {limit ? <p className={noneLeft ? 'text-sm text-status-warning' : 'text-sm text-muted-foreground'}>{limit.text}</p> : null}
             {details.blocked ? <p className="text-sm text-muted-foreground">Blocked from requests{details.blocked_reason ? `: ${details.blocked_reason}` : ''}. Members don’t see it.</p> : null}
           </div>
-          <div className="flex flex-wrap justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-2 sm:max-w-md sm:justify-end">
+            {canManageRequests ? <ManageTitleButtons title={details} showsIssues={showsIssues} /> : null}
             {details.trailer_url ? (
               <Button variant="outline" asChild>
                 <a href={details.trailer_url} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faFilm} />Watch trailer</a>
@@ -279,7 +282,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           ) : null}
           {details.request ? <RequestState title={details} /> : null}
           {details.request_4k ? <RequestState title={details} fourK /> : null}
-          {onServer && hasAnyPermission('view_issues', 'report_issues') ? <TitleIssues details={details} /> : null}
+          {showsIssues ? <TitleIssues details={details} /> : null}
           {isShow ? (
             <Card>
               <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>

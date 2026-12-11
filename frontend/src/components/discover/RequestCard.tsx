@@ -28,7 +28,7 @@ export const RequestStatusPill = ({ status }: { status: RequestStatus }) => (
 const Label = ({ children }: { children: ReactNode }) => <span className="font-semibold text-muted-foreground">{children}</span>
 
 /** How far along a sent request's download is, with a bar while it downloads. */
-const DownloadProgress = ({ download }: { download: RequestDownload }) => (
+export const DownloadProgress = ({ download }: { download: RequestDownload }) => (
   <div className="space-y-1.5">
     <div className={download.state === 'stalled' || download.state === 'import_failed' ? 'text-status-warning' : undefined}>{describeDownload(download)}</div>
     {download.state === 'downloading' || download.state === 'stalled'
@@ -36,6 +36,9 @@ const DownloadProgress = ({ download }: { download: RequestDownload }) => (
       : null}
   </div>
 )
+
+/** Marks a 4K request. */
+export const FourKBadge = () => <span className="inline-flex items-center rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">4K</span>
 
 /**
  * One request as a card: poster, year, title and the seasons asked for; its
@@ -81,7 +84,7 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
       <div className="min-w-0 space-y-1.5 text-sm lg:w-96">
         <div className="flex items-center gap-2">
           <Label>Status</Label><RequestStatusPill status={request.status} />
-          {request.is_4k ? <span className="inline-flex items-center rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">4K</span> : null}
+          {request.is_4k ? <FourKBadge /> : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <Label>{request.following ? 'Following since' : 'Requested'}</Label>

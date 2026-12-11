@@ -68,6 +68,7 @@ var rolePermissions = []struct{ ID, Name string }{
 	{"auto_approve_4k_series", "auto_approve_4k_series"},
 	{"auto_approve_movies", "auto_approve_movies"},
 	{"auto_approve_series", "auto_approve_series"},
+	{"manage_requests", "manage_requests"},
 	{"report_issues", "report_issues"},
 	{"request_4k_movies", "request_4k_movies"},
 	{"request_4k_series", "request_4k_series"},

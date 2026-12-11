@@ -1,4 +1,4 @@
-import { LOGIN_PATH, HOME_PATH } from './appLinks';
+import { LOGIN_PATH, HOME_PATH, appPaths } from './appLinks';
 export { LOGIN_PATH, HOME_PATH, ACCOUNT_PATH } from './appLinks';
 
 function canonicalPath(input: unknown): { pathname: string; path: string } | null {
@@ -46,3 +46,7 @@ export const guardDecision = (state: { loading: boolean; unauthorized: boolean; 
 };
 
 
+
+/** Whether an Admin page may open: administrators see them all; Manage Requests holders only Requests. */
+export const adminPageAllowed = (access: { hasAdminAccess: boolean; canManageRequests: boolean }, pathname: string) =>
+  access.hasAdminAccess || (access.canManageRequests && (pathname === appPaths.requests || pathname.startsWith(`${appPaths.requests}/`)));

@@ -6,7 +6,7 @@ const load = () => loadFrontend("export * from './src/lib/requestReview';");
 const person = (extra = {}) => ({uuid: '0123abcd-0123-4abc-8abc-0123456789ab', name: 'member', avatar_url: null, ...extra});
 const item = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], is_4k: false, status: 'pending', decline_reason: null,
   mine: false, following: false, followers: 1, revision: 2, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z',
-  download: null, requested_by: person(), decided_by: null, decided_at: null, failure: null, searching: null, arr: null, ...extra});
+  download: null, requested_by: person(), decided_by: null, decided_at: null, failure: null, searching: null, arr: null, options: null, ...extra});
 
 test('Request review adapters', async t => {
   const a = await load();
@@ -20,6 +20,15 @@ test('Request review adapters', async t => {
     const failed = item({status: 'failed', failure: 'The server could not be reached'});
     assert.deepEqual(a.parseReviewRequest(failed), failed);
     assert.deepEqual(a.parseReviewPage({requests: [item()], next_before: null}), {requests: [item()], next_before: null});
+  });
+
+  await t.test('requests carry the server settings chosen with them', () => {
+    const options = {server_id: 3, quality_profile_id: 4, root_folder: '/media', tags: [2]};
+    assert.deepEqual(a.parseReviewRequest(item({options})), item({options}));
+    const {options: _, ...old} = item();
+    assert.equal(a.parseReviewRequest(old).options, null);
+    for (const bad of [{...options, server_id: 0}, {...options, root_folder: ''}, {...options, tags: [0]}, 'options'])
+      assert.throws(() => a.parseReviewRequest(item({options: bad})));
   });
 
   await t.test('sent requests say how they were searched', () => {
@@ -60,6 +69,11 @@ test('Request review adapters', async t => {
     const inspection = {version: '5', quality_profiles: [{id: 4, name: 'HD'}, {id: 7, name: 'UHD'}], root_folders: [{path: '/movies', free_space: 1}], tags: [{id: 2, label: 'mum'}]};
     assert.deepEqual(a.approvalStart(server(), inspection), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
     assert.deepEqual(a.approvalStart(server({quality_profile_id: 99, root_folder: '/gone'}), inspection), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    // The requester's choice starts the choices on its own server, as far as the server still offers it.
+    const requested = {server_id: 1, quality_profile_id: 7, root_folder: '/movies', tags: []};
+    assert.deepEqual(a.approvalStart(server(), inspection, requested), requested);
+    assert.deepEqual(a.approvalStart(server(), inspection, {...requested, quality_profile_id: 99}), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: []});
+    assert.deepEqual(a.approvalStart(server({id: 2}), inspection, requested), {server_id: 2, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
   });
 
   await t.test('approving sends the options only when chosen', async () => {

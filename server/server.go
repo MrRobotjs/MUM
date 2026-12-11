@@ -327,6 +327,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/requests", a.listRequests)
 	handle("GET /api/requests/allowance", a.requestAllowance)
 	handle("GET /api/requests/requesters", a.requesters)
+	handle("GET /api/requests/options", a.requestOptions)
 	handle("GET /api/users/{user}/request-limits", a.userLimitsView)
 	handle("PUT /api/users/{user}/request-limits", a.saveUserLimits)
 	handle("POST /api/requests", a.createRequest)

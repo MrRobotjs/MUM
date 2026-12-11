@@ -1,15 +1,13 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircleInfo, faFolder } from '@fortawesome/free-solid-svg-icons'
-import { useAlerts } from '../../contexts/AlertContext'
+import { faFolder } from '@fortawesome/free-solid-svg-icons'
 import { useAuth } from '../../contexts/AuthContext'
 import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
-import { useRefreshRequests } from '../../hooks/useRequests'
 import { useRequestAllowance } from '../../hooks/useRequestAllowance'
 import { allowanceFor } from '../../lib/requestLimits'
 import type { DiscoverAvailability, DiscoverDetails, DiscoverTitle } from '../../lib/discover'
-import { REQUEST_STATUS_LABELS, behalfSeasons, createRequest, describeRequestedSeasons, requestPermission, seasonChoices, type RequestInput } from '../../lib/requests'
+import { REQUEST_STATUS_LABELS, behalfSeasons, describeRequestedSeasons, requestPermission, seasonChoices, type RequestInput } from '../../lib/requests'
 import { useServerRoutes } from '../../lib/serverRoutes'
 import { serverColorStyle } from '../../lib/serverColor'
 import { appLinks } from '../../router/appLinks'
@@ -17,11 +15,7 @@ import { getServicePalette } from '../../config/mediaServiceMetadata'
 import { Badge as TintBadge } from '../common/Badge'
 import { ServiceIcon } from '../services/ServiceIcon'
 import { cn } from '@/lib/utils'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
-import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
@@ -130,43 +124,7 @@ export const SeasonTable = ({ choices, selected, setSelected, pickable }: {
 }
 
 /**
- * Requesting a show: every season with its episodes and whether it's open,
- * already requested or on a media server. Open seasons are switched on to
- * request them; the switch in the header picks every open season.
- */
-export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
-  details: DiscoverDetails
-  request: ReturnType<typeof useTitleRequest>
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) => {
-  const count = request.selected.length
-  const submit = async () => { if (await request.send()) onOpenChange(false) }
-  return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange} size="md" title={request.fourK ? 'Request show in 4K' : 'Request show'} description={details.title}
-      footer={
-        <>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={request.sending}>Cancel</Button>
-          <Button onClick={() => void submit()} disabled={!request.input || request.sending}>
-            {request.sending ? <Spinner className="size-4" /> : null}
-            {count === 0 ? 'Select seasons' : request.limit && count > request.limit.left ? `Only ${request.limit.left} left` : `Request ${count} ${count === 1 ? 'season' : 'seasons'}`}
-          </Button>
-        </>
-      }>
-      <div className="space-y-4">
-        <Alert>
-          <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
-          <AlertDescription>An administrator reviews requests before they’re sent.</AlertDescription>
-        </Alert>
-        {request.limit ? <p className={cn('text-sm', count > request.limit.left ? 'text-destructive' : 'text-muted-foreground')}>{request.limit.text}</p> : null}
-        <SeasonTable choices={seasonChoices(details, request.fourK)} selected={request.selected} setSelected={request.setSelected} pickable={(c) => c.state === 'open'} />
-      </div>
-    </ResponsiveDialog>
-  )
-}
-
-/**
- * What this account can request for a title, and sending it. A movie on a
+ * What this account can request for a title; the request window sends it. A movie on a
  * media server, or one already requested, has nothing left to ask for; a show
  * can still miss seasons. With fourK the request is for the 4K server: only a
  * 4K copy or an open 4K request leaves nothing to ask for. forOthers is true
@@ -176,10 +134,7 @@ export const RequestSeasonsDialog = ({ details, request, open, onOpenChange }: {
 export function useTitleRequest(title: DiscoverTitle | undefined, details: DiscoverDetails | undefined, fourK = false) {
   const { hasPermission } = useAuth()
   const { allows } = useDiscoverFeature()
-  const { success, error: showError } = useAlerts()
-  const refresh = useRefreshRequests()
   const [selected, setSelected] = useState<number[]>([])
-  const [sending, setSending] = useState(false)
 
   const allowed = Boolean(title) && allows(title!.media_type, fourK) && hasPermission(requestPermission(title!.media_type)) &&
     (!fourK || hasPermission(requestPermission(title!.media_type, true)))
@@ -201,24 +156,5 @@ export function useTitleRequest(title: DiscoverTitle | undefined, details: Disco
     : selected.length === 0 ? null : selected.length === openSeasons.length ? { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, all_seasons: true, ...quality }
     : { media_type: 'tv', tmdb_id: title.tmdb_id, ...tvdb, seasons: selected, ...quality }
 
-  /** Sends the request; true once it's made, so a dialog can close. */
-  const send = async () => {
-    if (!input || !title) return false
-    setSending(true)
-    try {
-      const { created } = await createRequest(input)
-      const name = fourK ? `${title.title} in 4K` : title.title
-      success(created ? `${name} requested.` : `Someone already asked for ${name}; you’ll follow their request.`)
-      setSelected([])
-      await refresh()
-      return true
-    } catch (e) {
-      showError((e as Error).message)
-      return false
-    } finally {
-      setSending(false)
-    }
-  }
-
-  return { allowed, canRequest, forOthers, offered, input, send, sending, selected, setSelected, fourK, limit }
+  return { allowed, canRequest, forOthers, offered, input, selected, setSelected, fourK, limit }
 }

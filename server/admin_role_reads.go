@@ -59,14 +59,19 @@ type adminRoleReadMeta struct {
 
 // rolePermissions are the permissions a role can hold, by ID and stored name,
 // in their canonical (sorted) order. "admin" is full access; the request
-// permissions let members ask for movies or series, and in 4K, or for
-// someone else; the issue permissions let them report issues and read other
-// people's public ones.
+// permissions let members ask for movies or series, and in 4K, for someone
+// else, with chosen server settings, or approved straight away; the issue
+// permissions let them report issues and read other people's public ones.
 var rolePermissions = []struct{ ID, Name string }{
 	{"admin", "administrator"},
+	{"auto_approve_4k_movies", "auto_approve_4k_movies"},
+	{"auto_approve_4k_series", "auto_approve_4k_series"},
+	{"auto_approve_movies", "auto_approve_movies"},
+	{"auto_approve_series", "auto_approve_series"},
 	{"report_issues", "report_issues"},
 	{"request_4k_movies", "request_4k_movies"},
 	{"request_4k_series", "request_4k_series"},
+	{"request_advanced", "request_advanced"},
 	{"request_for_others", "request_for_others"},
 	{"request_movies", "request_movies"},
 	{"request_series", "request_series"},

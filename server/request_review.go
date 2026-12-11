@@ -34,6 +34,10 @@ type reviewRequestView struct {
 	// Arr is whether Radarr or Sonarr has the files of a request that was
 	// sent and hasn't been marked ready yet.
 	Arr *requestArrView `json:"arr"`
+	// Options are the server settings chosen with the request, where
+	// approving with options starts; null when none were chosen or the
+	// server is gone.
+	Options *approvalOptions `json:"options"`
 }
 
 type requestArrView struct {
@@ -137,14 +141,25 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		var decider, deciderName, decidedAt, failure, sentAt, lastSearched sql.NullString
 		var searches int
 		var keepSearching, arrReady bool
+		var server, profile sql.NullInt64
+		var folder, tags sql.NullString
 		err := tx.QueryRowContext(r.Context(), `SELECT r.requested_by,coalesce(`+humanNameSQL("u")+`,''),r.decided_by,`+humanNameSQL("d")+`,r.decided_at,r.failure_code,
-		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM arr_search_settings k WHERE k.server_id=h.server_id AND k.enabled=1),h.arr_ready_at IS NOT NULL
+		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM arr_search_settings k WHERE k.server_id=h.server_id AND k.enabled=1),h.arr_ready_at IS NOT NULL,
+		 r.server_id,r.quality_profile_id,r.root_folder,r.tags
 		 FROM media_requests r JOIN user_accounts u ON u.uuid=r.requested_by LEFT JOIN user_accounts d ON d.uuid=r.decided_by
 		 LEFT JOIN request_handoffs h ON h.request_id=r.id AND h.stage='done' WHERE r.id=?`, v.ID).
-			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &sentAt, &searches, &lastSearched, &keepSearching, &arrReady)
+			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &sentAt, &searches, &lastSearched, &keepSearching, &arrReady, &server, &profile, &folder, &tags)
 		if err != nil {
 			domainError(w, err)
 			return
+		}
+		if server.Valid && profile.Valid && folder.Valid {
+			o := &approvalOptions{ServerID: server.Int64, QualityProfileID: profile.Int64, RootFolder: folder.String, Tags: []int64{}}
+			if tags.Valid && json.Unmarshal([]byte(tags.String), &o.Tags) != nil {
+				domainError(w, errors.New("could not read a request's chosen tags"))
+				return
+			}
+			out[i].Options = o
 		}
 		if out[i].RequestedBy, err = person(requester, requesterName); err != nil {
 			domainError(w, err)
@@ -386,8 +401,8 @@ func approvalServerMismatch(w http.ResponseWriter) {
 // the chosen profile, folder and tags. It writes the failure and returns
 // false when they don't.
 func (a *App) approvalOffered(w http.ResponseWriter, r *http.Request, request int64, o approvalOptions) bool {
-	var mediaType, kind, address, key string
-	var fourK, serverFourK, enabled bool
+	var mediaType string
+	var fourK bool
 	err := a.store.reader.QueryRowContext(r.Context(), "SELECT media_type,is_4k FROM media_requests WHERE id=?", request).Scan(&mediaType, &fourK)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "NOT_FOUND", "No such request")
@@ -397,7 +412,17 @@ func (a *App) approvalOffered(w http.ResponseWriter, r *http.Request, request in
 		domainError(w, err)
 		return false
 	}
-	err = a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled FROM arr_servers WHERE id=?", o.ServerID).Scan(&kind, &address, &key, &serverFourK, &enabled)
+	return a.optionsOffered(w, r, mediaType, fourK, o)
+}
+
+// optionsOffered checks, outside any transaction, that a server fits a
+// request of this kind and quality and offers the chosen profile, folder and
+// tags, asking the server itself. It writes the failure and returns false
+// when they don't.
+func (a *App) optionsOffered(w http.ResponseWriter, r *http.Request, mediaType string, fourK bool, o approvalOptions) bool {
+	var kind, address, key string
+	var serverFourK, enabled bool
+	err := a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled FROM arr_servers WHERE id=?", o.ServerID).Scan(&kind, &address, &key, &serverFourK, &enabled)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (kind != arrKindFor(mediaType) || serverFourK != fourK || !enabled) {
 		approvalServerMismatch(w)
 		return false

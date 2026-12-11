@@ -50,7 +50,17 @@ type ResponsiveDialogProps = {
    */
   stickyFooter?: boolean
   headerClassName?: string
+  /** A picture faded in behind the title and description. */
+  backdrop?: string | null
 }
+
+/** The faded picture behind a header; the header is its own stacking context so the text stays on top. */
+const Backdrop = ({ url }: { url: string }) => (
+  <div aria-hidden className="pointer-events-none absolute inset-0 -z-10">
+    <img src={url} alt="" className="h-full w-full object-cover opacity-40" />
+    <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
+  </div>
+)
 
 export function ResponsiveDialog({
   open,
@@ -66,6 +76,7 @@ export function ResponsiveDialog({
   sheetSide = "bottom",
   stickyFooter = false,
   headerClassName,
+  backdrop,
 }: ResponsiveDialogProps) {
   const isMobile = useIsMobile()
 
@@ -106,7 +117,8 @@ export function ResponsiveDialog({
           )}
         >
           {(title || description) && (
-            <SheetHeader className={cn("px-0", headerClassName)}>
+            <SheetHeader className={cn("px-0", backdrop && "relative isolate overflow-hidden rounded-t-xl pt-10", headerClassName)}>
+              {backdrop ? <Backdrop url={backdrop} /> : null}
               {title ? <SheetTitle>{title}</SheetTitle> : null}
               {description ? (
                 <SheetDescription>{description}</SheetDescription>
@@ -141,7 +153,8 @@ export function ResponsiveDialog({
         onCloseAutoFocus={handleCloseAutoFocus}
       >
         {(title || description) && (
-          <DialogHeader className={headerClassName}>
+          <DialogHeader className={cn(backdrop && "relative isolate -mx-6 -mt-6 overflow-hidden rounded-t-lg px-6 pt-12 pb-4", headerClassName)}>
+            {backdrop ? <Backdrop url={backdrop} /> : null}
             {title ? <DialogTitle>{title}</DialogTitle> : null}
             {description ? (
               <DialogDescription>{description}</DialogDescription>

@@ -109,8 +109,15 @@ var errHandoffLost = errors.New("hand-off no longer held")
 // queueHandoff records an approved request for the worker.
 func queueHandoff(ctx context.Context, tx *sql.Tx, request int64, now time.Time) error {
 	stamp := utcTimestamp(now)
-	_, err := tx.ExecContext(ctx, `INSERT INTO request_handoffs(request_id,kind,next_attempt_at,created_at,updated_at)
-	 SELECT id,CASE media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END,?,?,? FROM media_requests WHERE id=?
+	// The request's chosen server settings go with it while that server is
+	// still on and of the request's kind and quality; otherwise (deleted,
+	// turned off or changed) the default server's own settings apply.
+	_, err := tx.ExecContext(ctx, `INSERT INTO request_handoffs(request_id,kind,server_id,quality_profile_id,root_folder,tags,next_attempt_at,created_at,updated_at)
+	 SELECT m.id,CASE m.media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END,s.id,
+	  CASE WHEN s.id IS NOT NULL THEN m.quality_profile_id END,CASE WHEN s.id IS NOT NULL THEN m.root_folder END,CASE WHEN s.id IS NOT NULL THEN m.tags END,
+	  ?,?,? FROM media_requests m
+	 LEFT JOIN arr_servers s ON s.id=m.server_id AND s.enabled=1 AND s.is_4k=m.is_4k AND s.kind=CASE m.media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END
+	 WHERE m.id=?
 	 ON CONFLICT(request_id) DO UPDATE SET attempts=0,next_attempt_at=excluded.next_attempt_at,runner_id=NULL,lease_until=NULL,updated_at=excluded.updated_at`,
 		stamp, stamp, stamp, request)
 	return err

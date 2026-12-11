@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -37,7 +38,7 @@ var (
 func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]string, error) {
 	var names string
 	err := db.QueryRowContext(ctx, `SELECT coalesce(group_concat(name),'') FROM (SELECT DISTINCT p.name FROM admin_permissions p
-	 WHERE p.name IN ('request_for_others','request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
+	 WHERE p.name IN ('request_for_others','request_advanced','auto_approve_movies','auto_approve_series','auto_approve_4k_movies','auto_approve_4k_series','request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
 	  OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=? AND rp.permission_id=p.id))
 	 ORDER BY p.name)`, uuid).Scan(&names)
 	if err != nil || names == "" {
@@ -52,7 +53,9 @@ func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]stri
 		switch {
 		case name == "request_movies" && feature.allows("movie"), name == "request_series" && feature.allows("tv"),
 			name == "request_4k_movies" && feature.allows4K("movie"), name == "request_4k_series" && feature.allows4K("tv"),
-			name == "request_for_others" && (feature.allows("movie") || feature.allows("tv")):
+			name == "auto_approve_movies" && feature.allows("movie"), name == "auto_approve_series" && feature.allows("tv"),
+			name == "auto_approve_4k_movies" && feature.allows4K("movie"), name == "auto_approve_4k_series" && feature.allows4K("tv"),
+			(name == "request_for_others" || name == "request_advanced") && (feature.allows("movie") || feature.allows("tv")):
 			held = append(held, name)
 		}
 	}
@@ -222,10 +225,45 @@ type requestInput struct {
 	OnBehalfOf *string `json:"on_behalf_of"`
 	// IgnoreLimit lets an administrator go past the person's request limit.
 	IgnoreLimit bool `json:"ignore_limit"`
+	// Options, with request_advanced, choose the server and how it adds the
+	// title; approving starts from them.
+	Options *approvalOptions `json:"options"`
+}
+
+// autoApprovePermissionFor lets a person's requests of a kind skip review.
+var autoApprovePermissionFor = map[string]string{"movie": "auto_approve_movies", "tv": "auto_approve_series"}
+
+// autoApprove4KPermissionFor does the same for 4K requests.
+var autoApprove4KPermissionFor = map[string]string{"movie": "auto_approve_4k_movies", "tv": "auto_approve_4k_series"}
+
+// autoApproves reports, inside the write, whether a new request by actor is
+// approved straight away: they hold the kind's auto-approve permission and
+// there's a Radarr or Sonarr to send it to (the chosen one, or the default).
+func autoApproves(ctx context.Context, tx *sql.Tx, actor string, in requestInput) (bool, error) {
+	permission := autoApprovePermissionFor[in.MediaType]
+	if in.Is4K {
+		permission = autoApprove4KPermissionFor[in.MediaType]
+	}
+	switch err := requirePermissionName(ctx, tx, actor, permission); {
+	case errors.Is(err, ErrForbidden):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	if in.Options != nil {
+		return true, nil // the chosen server was checked in this transaction
+	}
+	switch err := requireArrReady(ctx, tx, in.MediaType, in.Is4K); {
+	case errors.Is(err, errArrNotSetUp):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return true, nil
 }
 
 func (in requestInput) valid() bool {
-	if in.OnBehalfOf != nil && !uuidPattern.MatchString(*in.OnBehalfOf) {
+	if in.OnBehalfOf != nil && !uuidPattern.MatchString(*in.OnBehalfOf) || in.Options != nil && !in.Options.valid() {
 		return false
 	}
 	if in.TMDBID < 1 || in.TMDBID > 2147483648 || in.TVDBID != nil && (in.MediaType != "tv" || *in.TVDBID < 1 || *in.TVDBID > 2147483648) {
@@ -331,6 +369,15 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	if in.Options != nil {
+		if err := requirePermissionName(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
+			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
+			return
+		}
+		if !a.optionsOffered(w, r, in.MediaType, in.Is4K, *in.Options) {
+			return
+		}
+	}
 	if !a.requestLimits.allow(actor.UUID, time.Now()) {
 		w.Header().Set("Retry-After", "3600")
 		fail(w, 429, "REQUEST_RATE_LIMITED", "Too many requests this hour; try again later")
@@ -382,12 +429,32 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 
 	var created int64
 	var joined []int64
+	var autoApproved bool
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
+		autoApproved = false
 		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
 		if err := requireRequestPermission(r.Context(), tx, requester, in.MediaType, in.Is4K); err != nil {
 			return err
+		}
+		var optionTags any
+		if o := in.Options; o != nil {
+			if err := requirePermissionName(r.Context(), tx, actor.UUID, "request_advanced"); err != nil {
+				return err
+			}
+			var fits bool
+			if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)", o.ServerID, arrKindFor(in.MediaType), in.Is4K).Scan(&fits); err != nil {
+				return err
+			}
+			if !fits {
+				return errApprovalServer
+			}
+			tags, err := json.Marshal(o.Tags)
+			if err != nil {
+				return err
+			}
+			optionTags = string(tags)
 		}
 		if requester != actor.UUID {
 			if err := requirePermissionName(r.Context(), tx, actor.UUID, "request_for_others"); err != nil {
@@ -478,7 +545,21 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if len(fresh) > 0 {
-			if err := tx.QueryRowContext(r.Context(), "INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k) VALUES(?,?,?,?,?,?) RETURNING id", titleID, in.MediaType, requester, now, now, in.Is4K).Scan(&created); err != nil {
+			approves, err := autoApproves(r.Context(), tx, actor.UUID, in)
+			if err != nil {
+				return err
+			}
+			autoApproved = approves
+			status, decidedBy, decidedAt := "pending", any(nil), any(nil)
+			if autoApproved {
+				status, decidedBy, decidedAt = "approved", actor.UUID, now
+			}
+			var server, profile, folder any
+			if o := in.Options; o != nil {
+				server, profile, folder = o.ServerID, o.QualityProfileID, o.RootFolder
+			}
+			if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k,status,decided_by,decided_at,server_id,quality_profile_id,root_folder,tags)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, titleID, in.MediaType, requester, now, now, in.Is4K, status, decidedBy, decidedAt, server, profile, folder, optionTags).Scan(&created); err != nil {
 				return err
 			}
 			if in.MediaType == "tv" {
@@ -488,11 +569,24 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
-			if err := notifyAdministrators(r.Context(), tx, created, noticeRequestPending); err != nil {
+			if autoApproved {
+				if err := queueHandoff(r.Context(), tx, created, time.Now()); err != nil {
+					return err
+				}
+				if err := notifyRequesters(r.Context(), tx, created, noticeRequestApproved); err != nil {
+					return err
+				}
+			} else if err := notifyAdministrators(r.Context(), tx, created, noticeRequestPending); err != nil {
 				return err
 			}
 		}
 		audit := map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "followed": joined, "seasons": fresh, "is_4k": in.Is4K}
+		if autoApproved {
+			audit["auto_approved"] = true
+		}
+		if in.Options != nil {
+			audit["options"] = in.Options
+		}
 		if requester != actor.UUID {
 			audit["on_behalf_of"] = requester
 		}
@@ -517,9 +611,15 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errNo4KServer):
 		fail(w, 409, "NO_4K_SERVER", "4K requests need a default 4K server")
 		return
+	case errors.Is(err, errApprovalServer):
+		approvalServerMismatch(w)
+		return
 	case err != nil:
 		domainError(w, err)
 		return
+	}
+	if autoApproved {
+		a.wakeHandoffs()
 	}
 	ids := append([]int64{}, joined...)
 	if created > 0 {

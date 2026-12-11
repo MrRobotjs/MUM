@@ -43,14 +43,14 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
       const result = await inspectArrServer(next)
       if (id !== run.current) return
       setInspection(result)
-      setOptions(approvalStart(next, result))
+      setOptions(approvalStart(next, result, request?.options))
     } catch (e) {
       if (id === run.current) setLoadError((e as Error).message)
     }
   }
 
-  // Each opening starts from the request's default server.
-  const first = servers[0]
+  // Each opening starts from the server chosen with the request, or the default.
+  const first = servers.find((s) => s.id === request?.options?.server_id) ?? servers[0]
   useEffect(() => {
     if (!request) return
     setOptions(null)

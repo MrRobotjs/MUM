@@ -6,49 +6,44 @@ import { useDiscoverDetails } from '../../hooks/useDiscover'
 import { posterRequestable, type DiscoverTitle } from '../../lib/discover'
 import { BlockTitleDialog, useUnblockTitle } from './BlockTitleDialog'
 import { RequestDialog } from './RequestDialog'
-import { RequestSeasonsDialog, useTitleRequest } from './TitleRequest'
+import { useTitleRequest } from './TitleRequest'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 
-/** A show's seasons are only known from its page details, so they load when
- * Request is pressed. People who may request for others get the request window. */
-const ShowRequestDialog = ({ title, onClose }: { title: DiscoverTitle; onClose: () => void }) => {
+/** The window needs the title's page details (its backdrop and a show's
+ * seasons), so they load when Request is pressed. */
+const PosterRequestWindow = ({ title, onClose }: { title: DiscoverTitle; onClose: () => void }) => {
   const { details, error } = useDiscoverDetails(title)
   const request = useTitleRequest(details, details)
   const { error: showError, info } = useAlerts()
   const nothingLeft = details !== undefined && !request.offered
   useEffect(() => {
     if (error) showError((error as Error).message)
-    else if (nothingLeft) info(`Every season of ${title.title} is already requested or on a media server.`)
+    else if (nothingLeft) info(title.media_type === 'tv' ? `Every season of ${title.title} is already requested or on a media server.` : `${title.title} is already requested or on a media server.`)
     else return
     onClose()
-  }, [error, nothingLeft, title.title, showError, info, onClose])
+  }, [error, nothingLeft, title.title, title.media_type, showError, info, onClose])
   if (!details || !request.offered) return null
-  if (request.forOthers) return <RequestDialog title={details} details={details} open onOpenChange={(open) => { if (!open) onClose() }} />
-  return <RequestSeasonsDialog details={details} request={request} open onOpenChange={(open) => { if (!open) onClose() }} />
+  return <RequestDialog details={details} open onOpenChange={(open) => { if (!open) onClose() }} />
 }
 
 /**
  * The Request button on a hovered poster, for a title nobody has asked for
- * that no media server has. A movie is requested straight away; a show opens
- * the season picker the title page uses. People who may request for others
- * always get the request window, to pick who it's for.
+ * that no media server has. It opens the request window the title page uses.
  */
 export const PosterRequestButton = ({ title }: { title: DiscoverTitle }) => {
   const request = useTitleRequest(title, undefined)
   const [picking, setPicking] = useState(false)
   if (!(request.allowed || request.forOthers) || !posterRequestable(title)) return null
-  const isShow = title.media_type === 'tv'
   const noneLeft = request.limit?.left === 0 && !request.forOthers
   return (
     <>
-      <Button size="sm" className="pointer-events-auto mt-2 w-full" disabled={request.sending || picking || noneLeft}
-        title={noneLeft ? request.limit?.text : undefined} onClick={() => (isShow || request.forOthers ? setPicking(true) : void request.send())}>
-        {request.sending || (picking && isShow) ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
+      <Button size="sm" className="pointer-events-auto mt-2 w-full" disabled={picking || noneLeft}
+        title={noneLeft ? request.limit?.text : undefined} onClick={() => setPicking(true)}>
+        {picking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
       </Button>
-      {picking && isShow ? <ShowRequestDialog title={title} onClose={() => setPicking(false)} /> : null}
-      {request.forOthers && !isShow ? <RequestDialog title={title} open={picking} onOpenChange={setPicking} /> : null}
+      {picking ? <PosterRequestWindow title={title} onClose={() => setPicking(false)} /> : null}
     </>
   )
 }

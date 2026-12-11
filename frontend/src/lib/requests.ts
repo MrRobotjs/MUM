@@ -115,7 +115,98 @@ export async function fetchRequestPage(path: string): Promise<RequestPage> {
 /** A show's TVDB ID lets Sonarr describe it when TMDB can't; is_4k asks for the 4K server. */
 export type RequestInput = ({ media_type: 'movie'; tmdb_id: number }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; seasons: number[] }
-  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string; ignore_limit?: true }
+  | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string; ignore_limit?: true; options?: RequestedOptions }
+
+/** The server and how it adds the title, chosen with Request Advanced or when approving. */
+export type RequestedOptions = { server_id: number; quality_profile_id: number; root_folder: string; tags: number[] }
+
+/** Chosen server settings; null when absent. */
+export function parseRequestedOptions(value: unknown): RequestedOptions | null {
+  if (value === null || value === undefined) return null
+  const o = value as RequestedOptions
+  if (!o || typeof o !== 'object' || !id(o.server_id) || !id(o.quality_profile_id) || !text(o.root_folder, 1024) || o.root_folder === '' ||
+    !Array.isArray(o.tags) || o.tags.length > 20 || !o.tags.every((t) => id(t)))
+    throw Error('Invalid options')
+  return { server_id: o.server_id, quality_profile_id: o.quality_profile_id, root_folder: o.root_folder, tags: [...o.tags] }
+}
+
+/** A Radarr or Sonarr server a request can go to: what it offers and its own settings. */
+export type RequestServerChoice = {
+  id: number
+  name: string
+  is_default: boolean
+  quality_profiles: { id: number; name: string }[]
+  root_folders: { path: string; free_space: number }[]
+  tags: { id: number; label: string }[]
+  quality_profile_id: number
+  root_folder: string
+  default_tags: number[]
+}
+
+const MAX_CHOICES = 500
+
+export function parseRequestOptions(value: unknown): RequestServerChoice[] {
+  const servers = (value as { servers: unknown } | null)?.servers
+  if (!Array.isArray(servers) || servers.length > 50) throw Error('Invalid servers')
+  return servers.map((raw) => {
+    const s = raw as RequestServerChoice
+    const list = (v: unknown) => Array.isArray(v) && v.length <= MAX_CHOICES
+    if (!s || !id(s.id) || !text(s.name, 200) || s.name === '' || typeof s.is_default !== 'boolean' || !id(s.quality_profile_id) || !text(s.root_folder, 1024) ||
+      !list(s.quality_profiles) || !s.quality_profiles.every((p) => p && id(p.id) && text(p.name, 300)) ||
+      !list(s.root_folders) || !s.root_folders.every((f) => f && text(f.path, 1024) && f.path !== '' && Number.isSafeInteger(f.free_space) && f.free_space >= 0) ||
+      !list(s.tags) || !s.tags.every((t) => t && id(t.id) && text(t.label, 300)) ||
+      !Array.isArray(s.default_tags) || s.default_tags.length > 20 || !s.default_tags.every((t) => id(t)))
+      throw Error('Invalid server')
+    return {
+      id: s.id, name: s.name, is_default: s.is_default,
+      quality_profiles: s.quality_profiles.map((p) => ({ id: p.id, name: p.name })),
+      root_folders: s.root_folders.map((f) => ({ path: f.path, free_space: f.free_space })),
+      tags: s.tags.map((t) => ({ id: t.id, label: t.label })),
+      quality_profile_id: s.quality_profile_id, root_folder: s.root_folder, default_tags: [...s.default_tags],
+    }
+  })
+}
+
+export const requestOptionsPath = (kind: DiscoverMediaType, fourK: boolean) =>
+  `/api/requests/options?${new URLSearchParams({ media_type: kind, is_4k: fourK ? '1' : '0' })}`
+
+export async function fetchRequestOptions(path: string): Promise<RequestServerChoice[]> {
+  const { data } = await requestJson<{ data: unknown }>(path)
+  return parseRequestOptions(data)
+}
+
+/** A server's own settings as the starting choice; what it no longer offers falls back to its first profile or folder. */
+export function optionsStart(server: RequestServerChoice): RequestedOptions {
+  return {
+    server_id: server.id,
+    quality_profile_id: server.quality_profiles.some((p) => p.id === server.quality_profile_id) ? server.quality_profile_id : server.quality_profiles[0]?.id ?? server.quality_profile_id,
+    root_folder: server.root_folders.some((f) => f.path === server.root_folder) ? server.root_folder : server.root_folders[0]?.path ?? server.root_folder,
+    tags: server.default_tags.filter((tag) => server.tags.some((t) => t.id === tag)),
+  }
+}
+
+/**
+ * What Request Advanced offers: the choice in force (what was chosen, or the
+ * default server's own settings; a choice for a server no longer offered
+ * starts over), its server, which fields have more than one option (tags:
+ * any), and whether there is anything to choose at all.
+ */
+export function advancedChoices(servers: RequestServerChoice[], chosen: RequestedOptions | null) {
+  const first = servers.find((s) => s.is_default) ?? servers[0]
+  const options = chosen && servers.some((s) => s.id === chosen.server_id) ? chosen : first ? optionsStart(first) : null
+  const server = servers.find((s) => s.id === options?.server_id)
+  const fields = {
+    server: servers.length > 1,
+    profile: (server?.quality_profiles.length ?? 0) > 1,
+    folder: (server?.root_folders.length ?? 0) > 1,
+    tags: (server?.tags.length ?? 0) > 0,
+  }
+  return { options, server, fields, shown: Boolean(server) && Object.values(fields).some(Boolean) }
+}
+
+/** Whether requests of this kind and quality made by this account are approved straight away. */
+export const autoApproves = (hasPermission: (name: string) => boolean, kind: DiscoverMediaType, fourK: boolean) =>
+  hasPermission(`auto_approve_${fourK ? '4k_' : ''}${kind === 'movie' ? 'movies' : 'series'}`)
 
 /** Someone you can request for: they could request the title themselves. */
 export type Requester = { uuid: string; name: string; avatar_url: string | null; allowance: RequestAllowance }

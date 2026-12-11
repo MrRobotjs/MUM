@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faBan, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
-import { AvailabilityList, RequestSeasonsDialog, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
+import { AvailabilityList, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestDialog } from '../components/discover/RequestDialog'
 import { BlockTitleDialog, useUnblockTitle } from '../components/discover/BlockTitleDialog'
 import { IssueList } from '../components/issues/IssueList'
@@ -174,10 +174,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const crew = featuredCrew(details.crew)
   const credits = (part: 'crew' | 'cast') => appLinks.discoverCredits(details, part)
   const isShow = details.media_type === 'tv'
-  // A show's seasons are picked in the request dialog; a movie is requested straight away.
-  // People who may request for others always get the request window, to pick who it's for.
-  const heroRequest = (fourK: boolean) => (isShow || (fourK ? request4K : request).forOthers ? setPicking(fourK ? '4k' : 'standard') : void (fourK ? request4K : request).send())
-  const sending = request.sending || request4K.sending
+  // Both buttons open the request window.
+  const heroRequest = (fourK: boolean) => setPicking(fourK ? '4k' : 'standard')
   // Both buttons share one allowance; with none left there's nothing to open.
   const limit = request.canRequest ? request.limit : request4K.canRequest ? request4K.limit : null
   // Someone who may request for others can still pick a person with requests left.
@@ -189,10 +187,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   return (
     <div className="space-y-6">
       <DiscoverSearchBar />
-      {request.forOthers && request.offered ? <RequestDialog title={details} details={details} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} />
-        : isShow && request.canRequest ? <RequestSeasonsDialog details={details} request={request} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
-      {request4K.forOthers && request4K.offered ? <RequestDialog title={details} details={details} fourK open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} />
-        : isShow && request4K.canRequest ? <RequestSeasonsDialog details={details} request={request4K} open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
+      {request.offered ? <RequestDialog details={details} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
+      {request4K.offered ? <RequestDialog details={details} fourK open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
       {isAdministrator && !details.blocked ? <BlockTitleDialog title={details} open={picking === 'block'} onOpenChange={(open) => setPicking(open ? 'block' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
@@ -218,13 +214,13 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               </Button>
             ) : null}
             {request.offered ? (
-              <Button onClick={() => heroRequest(false)} disabled={sending || noneLeft}>
-                {request.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
+              <Button onClick={() => heroRequest(false)} disabled={noneLeft}>
+                <FontAwesomeIcon icon={faDownload} />Request
               </Button>
             ) : null}
             {request4K.offered ? (
-              <Button variant={request.offered ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={sending || noneLeft}>
-                {request4K.sending ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request in 4K
+              <Button variant={request.offered ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={noneLeft}>
+                <FontAwesomeIcon icon={faDownload} />Request in 4K
               </Button>
             ) : null}
             {canReport ? (

@@ -1,6 +1,6 @@
 import { requestJson } from '../util/apiClient'
 import type { ArrInspection, ArrServer } from './arrServers'
-import { parseMediaRequest, type MediaRequest } from './requests'
+import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestedOptions } from './requests'
 
 /** An account on the admin Requests page. */
 export type RequestPerson = { uuid: string; name: string; avatar_url: string | null }
@@ -20,7 +20,9 @@ export type ReviewRequest = MediaRequest & { requested_by: RequestPerson; decide
   /** Why sending it to Radarr or Sonarr failed, for a failed request. */
   failure: string | null
   searching: RequestSearching | null
-  arr: RequestArr | null }
+  arr: RequestArr | null
+  /** The server settings chosen with the request, where approving with options starts. */
+  options: RequestedOptions | null }
 
 export type ReviewPage = { requests: ReviewRequest[]; next_before: number | null }
 
@@ -60,7 +62,7 @@ export function parseReviewRequest(value: unknown): ReviewRequest {
   if (!v || (v.decided_at !== null && !(typeof v.decided_at === 'string' && v.decided_at.length <= 64)) || (v.failure !== null && !(typeof v.failure === 'string' && v.failure.length <= 200)))
     throw Error('Invalid request')
   return { ...base, requested_by: parsePerson(v.requested_by), decided_by: v.decided_by === null ? null : parsePerson(v.decided_by), decided_at: v.decided_at, failure: v.failure,
-    searching: parseSearching(v.searching), arr: parseArr(v.arr) }
+    searching: parseSearching(v.searching), arr: parseArr(v.arr), options: parseRequestedOptions(v.options) }
 }
 
 export function parseReviewPage(value: unknown): ReviewPage {
@@ -105,13 +107,14 @@ export const approvalServers = (servers: ArrServer[], request: Pick<MediaRequest
   servers.filter((s) => s.enabled && s.kind === (request.media_type === 'movie' ? 'radarr' : 'sonarr') && s.is_4k === request.is_4k)
     .sort((a, b) => Number(b.is_default) - Number(a.is_default))
 
-/** A server's own settings as the starting choices; what it no longer offers falls back to its first profile or folder. */
-export function approvalStart(server: ArrServer, inspection: ArrInspection): ApprovalOptions {
+/** The starting choices: the requester's on their chosen server, otherwise the server's own settings. What the server no longer offers falls back to its first profile or folder. */
+export function approvalStart(server: ArrServer, inspection: ArrInspection, requested?: RequestedOptions | null): ApprovalOptions {
+  const from = requested && requested.server_id === server.id ? requested : server
   return {
     server_id: server.id,
-    quality_profile_id: inspection.quality_profiles.some((p) => p.id === server.quality_profile_id) ? server.quality_profile_id : inspection.quality_profiles[0]?.id ?? null,
-    root_folder: inspection.root_folders.some((f) => f.path === server.root_folder) ? server.root_folder : inspection.root_folders[0]?.path ?? '',
-    tags: server.tags.filter((tag) => inspection.tags.some((t) => t.id === tag)),
+    quality_profile_id: inspection.quality_profiles.some((p) => p.id === from.quality_profile_id) ? from.quality_profile_id : inspection.quality_profiles[0]?.id ?? null,
+    root_folder: inspection.root_folders.some((f) => f.path === from.root_folder) ? from.root_folder : inspection.root_folders[0]?.path ?? '',
+    tags: from.tags.filter((tag) => inspection.tags.some((t) => t.id === tag)),
   }
 }
 

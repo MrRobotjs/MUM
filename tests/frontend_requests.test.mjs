@@ -49,6 +49,46 @@ test('Request adapters', async t => {
     assert.equal(a.requestersPath('tv', true, ''), '/api/requests/requesters?media_type=tv&is_4k=1&search=');
   });
 
+  await t.test('server choices for Request Advanced', () => {
+    const server = (extra = {}) => ({id: 3, name: 'Main', is_default: true, quality_profiles: [{id: 4, name: 'HD'}, {id: 6, name: '4K'}],
+      root_folders: [{path: '/media', free_space: 1024}], tags: [{id: 2, label: 'mum'}], quality_profile_id: 4, root_folder: '/media', default_tags: [2], ...extra});
+    assert.deepEqual(a.parseRequestOptions({servers: [{...server(), url: 'http://secret', api_key: 'k'}]}), [server()], 'addresses and keys are dropped');
+    for (const bad of [{servers: [server({id: 0})]}, {servers: [server({quality_profiles: [{id: 'x', name: 'HD'}]})]}, {servers: [server({root_folders: [{path: '', free_space: 1}]})]},
+      {servers: [server({default_tags: [0]})]}, {}])
+      assert.throws(() => a.parseRequestOptions(bad));
+    assert.equal(a.requestOptionsPath('tv', true), '/api/requests/options?media_type=tv&is_4k=1');
+    assert.deepEqual(a.optionsStart(server()), {server_id: 3, quality_profile_id: 4, root_folder: '/media', tags: [2]});
+    assert.deepEqual(a.optionsStart(server({quality_profile_id: 9, root_folder: '/gone', default_tags: [2, 7]})), {server_id: 3, quality_profile_id: 4, root_folder: '/media', tags: [2]},
+      'what the server no longer offers falls back to its first profile and folder');
+
+    const one = server({quality_profiles: [{id: 4, name: 'HD'}], tags: []});
+    assert.deepEqual(a.advancedChoices([one], null), {options: a.optionsStart(one), server: one, fields: {server: false, profile: false, folder: false, tags: false}, shown: false, changed: false},
+      'nothing to choose hides Advanced');
+    const second = server({id: 5, name: 'Other', is_default: false, root_folders: [{path: '/a', free_space: 1}, {path: '/b', free_space: 2}]});
+    const both = a.advancedChoices([second, one], null);
+    assert.equal(both.server, one, 'starts on the default server');
+    assert.deepEqual(both.fields, {server: true, profile: false, folder: false, tags: false});
+    assert.equal(both.shown, true);
+    const picked = {server_id: 5, quality_profile_id: 6, root_folder: '/b', tags: [2]};
+    assert.deepEqual(a.advancedChoices([second, one], picked), {options: picked, server: second, fields: {server: true, profile: true, folder: true, tags: true}, shown: true, changed: true});
+    assert.equal(both.changed, false, 'the default server untouched sends nothing');
+    assert.equal(a.advancedChoices([second, one], a.optionsStart(one)).changed, false, 'choosing what was already there sends nothing');
+    assert.equal(a.advancedChoices([second, one], a.optionsStart(second)).changed, true, 'another server is a change');
+    const shrunk = server({id: 5, name: 'Other', is_default: false, quality_profiles: [{id: 4, name: 'HD'}], tags: []});
+    assert.deepEqual(a.advancedChoices([shrunk, one], picked).options, {server_id: 5, quality_profile_id: 4, root_folder: '/media', tags: []},
+      'a profile, folder or tag the server no longer offers falls back to its own settings');
+    assert.equal(a.advancedChoices([one], picked).options.server_id, 3, 'a choice for a server no longer offered starts over');
+    assert.deepEqual(a.advancedChoices([], null), {options: null, server: undefined, fields: {server: false, profile: false, folder: false, tags: false}, shown: false, changed: false});
+  });
+
+  await t.test('auto-approve follows the kind and quality', () => {
+    const holds = (...names) => (name) => names.includes(name);
+    assert.equal(a.autoApproves(holds('auto_approve_movies'), 'movie', false), true);
+    assert.equal(a.autoApproves(holds('auto_approve_movies'), 'movie', true), false);
+    assert.equal(a.autoApproves(holds('auto_approve_4k_series'), 'tv', true), true);
+    assert.equal(a.autoApproves(holds('auto_approve_series'), 'movie', false), false);
+  });
+
   await t.test('requests for someone else', () => {
     const details = {seasons: [{season_number: 1, name: 'Season 1', episode_count: 10, available: true, available_4k: false}, {season_number: 2, name: 'Season 2', episode_count: 8, available: false, available_4k: false}],
       request: {status: 'pending', mine: false, seasons: [2]}, request_4k: null};

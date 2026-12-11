@@ -76,6 +76,31 @@ volumes:
 
 Run `docker compose up -d`, then open `http://<your host>:5699` and follow the setup wizard. To build the image from source instead, use [deploy/docker/docker-compose.yml](deploy/docker/docker-compose.yml).
 
+### Docker release channels
+
+| Image tag | Updates when | Intended use |
+| --- | --- | --- |
+| `latest` | A stable GitHub release is published and selected as the latest release. | Most installations. |
+| `beta` | The most recently published GitHub prerelease is built. | Testing upcoming releases, including release candidates. |
+| `edge` | A build from the `main` branch succeeds. | Trying the newest development changes. |
+| A release version, such as `v2026.03.01` or `v2026.03.01-beta.1` | That GitHub release is published. | Staying on a specific release. |
+| `edge-<full-commit-sha>` | An `edge` build succeeds. | Selecting a development commit. |
+
+Choose a channel by changing the tag after `ghcr.io/mrrobotjs/mum:` in your Compose file. `latest`, `beta` and `edge` move as new builds are published; version and commit tags identify their source version or commit. Tags can be republished, so pin an image digest if you need the exact same image. Publishing a prerelease does not update `latest`. A pull request is built for verification but does not publish an image.
+
+Channel tags are updated by their next qualifying build or release. Changing the workflow does not alter an image that is already published; `beta` becomes available after the first prerelease is published with this workflow.
+
+To update a moving tag, back up the MUM data directory, including its keys, then run:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Check the release notes before updating. A newer build can change the database schema; going back to an older image may require restoring a backup made before the update. See [Backups and restore](deploy/GETTING_STARTED.md) for backup instructions.
+
+Release tags use a date-based version such as `v2026.03.01`. Publish a GitHub prerelease such as `v2026.03.01-beta.1` or `v2026.03.01-rc.1` before publishing the final `v2026.03.01` release. The versioned image is published for each release; the release's prerelease status determines which moving channel can be updated. Executable release files are built separately with the release tool described below.
+
 ### Coming from the Flask/PostgreSQL version
 
 The current MUM is a fresh Go/SQLite application. It does not read the old PostgreSQL database or `/app/instance` folder, and it listens on port 5699 inside the container (the old image used 5000). Replace your old compose file with the one above, start with a new data volume, and set MUM up again through the wizard. Keep the old data folder if you may want to look something up later.

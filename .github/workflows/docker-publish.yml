@@ -1,29 +1,38 @@
 name: Docker Image CI for MUM
 
-# Builds the Go/SQLite image from deploy/docker/Dockerfile and publishes it to
-# ghcr.io/<owner>/mum. Pull requests build without pushing.
-
 on:
   push:
-    branches: [ "main" ] # Trigger on push to main branch
-    tags:
-      - 'v*' # Trigger on version tags like v1.0, v0.2.1
+    branches: [main]
   pull_request:
-    branches: [ "main" ] # Build on PRs to main for testing
+    branches: [main]
+  release:
+    types: [published]
 
 jobs:
   build-and-push-image:
     runs-on: ubuntu-latest
+    concurrency:
+      group: docker-build-${{ github.event_name == 'push' && 'edge' || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
     permissions:
       contents: read
-      packages: write # Required to push to GHCR
-
+      packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # BuildKit is required for the per-Dockerfile ignore file
-      # (deploy/docker/Dockerfile.dockerignore) and the GitHub Actions cache.
+      - name: Validate release tag
+        if: github.event_name == 'release'
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]]; then
+            echo 'Release tag must use vYEAR.MONTH.DAY or vMAJOR.MINOR.PATCH, optionally with a prerelease suffix.' >&2
+            exit 1
+          fi
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -32,22 +41,22 @@ jobs:
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.actor }} # Uses the GitHub username that triggered the action
-          password: ${{ secrets.GITHUB_TOKEN }} # Special token provided by GitHub Actions
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata (tags, labels) for Docker
+      - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/mum # github.repository_owner is your username/org
+          images: ghcr.io/${{ github.repository_owner }}/mum
+          flavor: latest=false
           tags: |
-            type=edge,branch=main  # For pushes to main, tag as 'edge'
-            type=ref,event=branch  # For pushes to any branch, tag with branch name (e.g., main)
-            type=ref,event=tag     # For pushes of tags, use the tag name (e.g., v0.1.0)
-            type=ref,event=pr      # For pull requests (built, not pushed)
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }} # Tag 'latest' for main branch pushes or version tags
+            type=raw,value=edge-${{ github.sha }},enable=${{ github.event_name == 'push' }}
+            type=raw,value=${{ github.event.release.tag_name || 'unused' }},enable=${{ github.event_name == 'release' }}
+            type=ref,event=pr
 
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -55,9 +64,91 @@ jobs:
           secrets: |
             tmdb_key=${{ secrets.TMDB_API_KEY }}
           build-args: |
-            VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('edge-{0}', github.sha) }}
-          push: ${{ github.event_name != 'pull_request' }} # Only push if not a pull request
+            VERSION=${{ github.event_name == 'release' && github.event.release.tag_name || format('edge-{0}', github.sha) }}
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  promote-edge-channel:
+    if: github.event_name == 'push'
+    needs: build-and-push-image
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docker-edge-channel
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote current main build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE_DIGEST: ${{ needs.build-and-push-image.outputs.digest }}
+          IMAGE_OWNER: ${{ github.repository_owner }}
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$current" != "$BUILD_SHA" ]]; then
+            echo 'Main has moved; this build will not update the edge tag.'
+            exit 0
+          fi
+          image="ghcr.io/$(printf '%s' "$IMAGE_OWNER" | tr '[:upper:]' '[:lower:]')/mum"
+          docker buildx imagetools create --tag "$image:edge" "$image@$IMAGE_DIGEST"
+
+  promote-release-channel:
+    if: github.event_name == 'release'
+    needs: build-and-push-image
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docker-release-channel
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout release policy
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote current release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          IMAGE_DIGEST: ${{ needs.build-and-push-image.outputs.digest }}
+          IMAGE_OWNER: ${{ github.repository_owner }}
+        run: |
+          if [[ "$PRERELEASE" == 'true' ]]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/releases.json"
+          fi
+          channel=$(node tools/release/docker-channels.mjs "$RUNNER_TEMP/releases.json")
+          if [[ -z "$channel" ]]; then
+            echo 'This release is not the current channel release; no moving tag was updated.'
+            exit 0
+          fi
+          image="ghcr.io/$(printf '%s' "$IMAGE_OWNER" | tr '[:upper:]' '[:lower:]')/mum"
+          docker buildx imagetools create --tag "$image:$channel" "$image@$IMAGE_DIGEST"

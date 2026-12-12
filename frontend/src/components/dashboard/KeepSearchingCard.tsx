@@ -9,8 +9,8 @@ import { useAccountDisplay } from '@/hooks/useAccountDisplay';
 import { appLinks } from '@/router/appLinks';
 import { fetchIntegrationHealth, fetchKeepSearchingDashboard, resetKeepSearchingTotals, useDashboardData, type KeepSearchingDashboardRow } from '@/lib/dashboard';
 import { subscribeToChannel } from '@/lib/realtimeSocket';
-import { ARR_LOOK } from '../discover/RequestServers';
-import { ConfirmAction, SettingIcon, TabHeading } from '../users/AccountSettings';
+import { ArrIcon } from '../discover/RequestServers';
+import { ConfirmAction, TabHeading } from '../users/AccountSettings';
 import './ServerHealth.css';
 
 export function keepSearchingCountdown(next: string, now: number): string {
@@ -63,7 +63,7 @@ export const KeepSearchingCard = () => {
           const state = row.state === 'running' ? 'Searching now' : row.state === 'paused' ? 'Paused' : row.state === 'off' ? 'Off' : row.next_run_at ? `Next run in ${keepSearchingCountdown(row.next_run_at, now)}` : 'Scheduled';
           return <div key={row.server_id} className="dashboard-health-tile flex-col">
             <div className="flex w-full items-center gap-3">
-              <SettingIcon className={ARR_LOOK[row.kind].tint}><FontAwesomeIcon icon={ARR_LOOK[row.kind].icon} /></SettingIcon>
+              <ArrIcon kind={row.kind} />
               <div className="dashboard-health-body"><div className="dashboard-health-name"><Link {...appLinks.arrServers(row.kind)} className="truncate font-semibold hover:underline">{row.name}</Link><span className="dashboard-health-status" data-status={status}>{statusLabel}</span></div><span className="text-xs text-muted-foreground">{row.kind === 'radarr' ? 'Radarr' : 'Sonarr'}</span></div>
             </div>
             <div className="w-full space-y-2 text-sm">

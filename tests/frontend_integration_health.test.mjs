@@ -20,7 +20,7 @@ test('server health shows integrations independently of media servers', async t 
       : /useServers$/.test(s) ? 'export const useServers=()=>({servers:[]});'
       : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({formatTimestamp:v=>'CHECKED '+v});"
       : /contexts$/.test(s) ? 'export const useAlerts=()=>({success:()=>{},error:()=>{}});'
-      : "export const ARR_LOOK={radarr:{tint:'radarr',icon:{}},sonarr:{tint:'sonarr',icon:{}}};",
+      : "import React from 'react';export const ArrIcon=({kind})=>React.createElement('img',{src:'/images/arr/'+kind+'.png',alt:''});",
   }});
   t.after(() => { delete globalThis.healthIntegrations; });
   globalThis.healthIntegrations = [{id:1,kind:'radarr',name:'Movies',status:'online',checked_at:'2026-01-01T00:00:00Z'},{id:2,kind:'sonarr',name:'Shows',status:'unchecked',checked_at:null}];
@@ -31,4 +31,6 @@ test('server health shows integrations independently of media servers', async t 
   assert.match(html, /Shows/);
   assert.match(html, /Unknown/);
   assert.match(html, /Not checked/);
+  assert.match(html, /images\/arr\/radarr\.png/);
+  assert.match(html, /images\/arr\/sonarr\.png/);
 });

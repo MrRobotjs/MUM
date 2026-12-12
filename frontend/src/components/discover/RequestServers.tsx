@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircleCheck, faCircleMinus, faFilm, faGear, faTv } from '@fortawesome/free-solid-svg-icons'
+import { faCircleCheck, faCircleMinus, faGear } from '@fortawesome/free-solid-svg-icons'
 import { useNavigate } from '@tanstack/react-router'
 import { ARR_APPS, type ArrKind, type ArrServer } from '../../lib/arrServers'
 import { appLinks } from '../../router/appLinks'
@@ -10,10 +10,14 @@ import { SettingIcon } from '../users/AccountSettings'
 import { cn } from '@/lib/utils'
 
 /** Each app's icon and colour, used in Discover settings and on its page. */
-export const ARR_LOOK: Record<ArrKind, { icon: typeof faFilm; tint: string }> = {
-  radarr: { icon: faFilm, tint: 'bg-amber-500/10 text-amber-500' },
-  sonarr: { icon: faTv, tint: 'bg-sky-500/10 text-sky-500' },
+export const ARR_LOOK: Record<ArrKind, { image: string; tint: string }> = {
+  radarr: { image: '/images/arr/radarr.png', tint: 'bg-amber-500/10 text-amber-500' },
+  sonarr: { image: '/images/arr/sonarr.png', tint: 'bg-sky-500/10 text-sky-500' },
 }
+
+export const ArrIcon = ({ kind }: { kind: ArrKind }) => (
+  <SettingIcon className={ARR_LOOK[kind].tint}><img src={ARR_LOOK[kind].image} alt="" className="size-6 object-contain" /></SettingIcon>
+)
 
 type Props = { kind: ArrKind; servers: ArrServer[]; loading: boolean; error?: unknown }
 
@@ -29,7 +33,7 @@ export const RequestServers = ({ kind, servers, loading, error }: Props) => {
   const summary = own.length === 0 ? 'Not set up' : `${own.length} server${own.length === 1 ? '' : 's'} · ${on.length} on`
   return (
     <div className="flex flex-wrap items-start gap-4 p-4 sm:flex-nowrap">
-      <SettingIcon className={ARR_LOOK[kind].tint}><FontAwesomeIcon icon={ARR_LOOK[kind].icon} /></SettingIcon>
+      <ArrIcon kind={kind} />
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h3 className="font-semibold">{app.name}</h3>

@@ -11,11 +11,11 @@ import { ARR_APPS, MINIMUM_AVAILABILITY, SERIES_TYPES, arrOpenURL, deleteArrServ
 import { KEEP_SEARCHING_STATES, RUN_OUTCOMES, describeKeepSearching, searchNow, type KeepSearching } from '../lib/keepSearching'
 import { STUCK_RUN_OUTCOMES, STUCK_STATES, checkStuckNow, describeStuckDownloads, type StuckDownloads } from '../lib/stuckDownloads'
 import { appPaths } from '../router/appLinks'
-import { ARR_LOOK } from '../components/discover/RequestServers'
+import { ArrIcon } from '../components/discover/RequestServers'
 import { ArrServerDialog } from '../components/discover/ArrServerDialog'
 import { KeepSearchingDialog } from '../components/discover/KeepSearchingDialog'
 import { StuckDownloadsDialog } from '../components/discover/StuckDownloadsDialog'
-import { ConfirmAction, SettingIcon, TabHeading } from '../components/users/AccountSettings'
+import { ConfirmAction, TabHeading } from '../components/users/AccountSettings'
 import { Row } from '../components/library/LibraryOverview'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -113,7 +113,7 @@ export const AdminSettingsArrServersPage = () => {
       </div>
 
       <div className="flex items-center gap-3">
-        <SettingIcon className={ARR_LOOK[kind].tint}><FontAwesomeIcon icon={ARR_LOOK[kind].icon} /></SettingIcon>
+        <ArrIcon kind={kind} />
         <div>
           <h1 className="text-2xl font-bold">{app.name}</h1>
           <p className="text-sm text-muted-foreground">MUM sends approved {app.item} requests here and keeps {app.name} searching for what’s missing. Only {app.name} {kind === 'radarr' ? '5' : '4'} and newer are supported.</p>

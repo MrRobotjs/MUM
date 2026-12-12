@@ -16,8 +16,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAlerts } from '@/contexts';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
-import { ServiceSettingIcon, SettingIcon, TabHeading } from '../users/AccountSettings';
-import { ARR_LOOK } from '../discover/RequestServers';
+import { ServiceSettingIcon, TabHeading } from '../users/AccountSettings';
+import { ArrIcon } from '../discover/RequestServers';
 import './ServerHealth.css';
 
 type ServerStatusResponse = {
@@ -149,7 +149,7 @@ export const ServerStatusCard = () => {
               <h3 className="text-sm font-semibold">Integrations</h3>
               <div className="dashboard-health-grid">
                 {integrations.map(integration => <Link key={integration.id} {...appLinks.arrServers(integration.kind)} className="dashboard-health-tile" aria-label={`${integration.name}: ${integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}`}>
-                  <SettingIcon className={ARR_LOOK[integration.kind].tint}><FontAwesomeIcon icon={ARR_LOOK[integration.kind].icon} /></SettingIcon>
+                  <ArrIcon kind={integration.kind} />
                   <div className="dashboard-health-body">
                     <div className="dashboard-health-name"><span>{integration.name}</span><StatusPill status={integration.status}>{integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}</StatusPill></div>
                     <span className="dashboard-health-note">{integration.kind === 'radarr' ? 'Radarr' : 'Sonarr'} · {integration.checked_at ? `Checked ${formatTimestamp(integration.checked_at, 'datetime')}` : 'Not checked'}</span>

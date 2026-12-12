@@ -1,3 +1,5 @@
+/// <reference types="leaflet.markercluster" />
+
 import {
   createContext,
   memo,
@@ -13,8 +15,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import L from 'leaflet';
-// Registers L.markerClusterGroup on the Leaflet namespace imported above.
-import 'leaflet.markercluster';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
 import { Badge } from '@/components/ui/badge';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -332,8 +333,11 @@ const SessionMarkers = ({ entries, clustered }: { entries: MapMarkerEntry[]; clu
 
   // One layer per mode, matching the previous remount when grouping toggles.
   useEffect(() => {
+    // The package's bundled declarations target Leaflet 2; this app uses the
+    // compatible Leaflet 1.9 API and its corresponding community declarations.
+    const ClusterGroup = MarkerClusterGroup as unknown as typeof L.MarkerClusterGroup;
     const group = clustered
-      ? L.markerClusterGroup({
+      ? new ClusterGroup({
           chunkedLoading: true,
           iconCreateFunction: createClusterCustomIcon,
           maxClusterRadius: 35,

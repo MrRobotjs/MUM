@@ -145,7 +145,7 @@ export const KeepSearchingDialog = ({ kind, server, search, open, onOpenChange, 
           <div className="grid gap-4 sm:grid-cols-2">
             {number('missing_per_run', kind === 'radarr' ? 'Missing movies' : 'Missing items', 'Searched per run, 0 to 50. Requests that haven’t arrived yet are searched first.')}
             {number('upgrades_per_run', 'Upgrades', 'Titles below their quality cutoff, 0 to 50.')}
-            {number('interval_minutes', 'Every (minutes)', '5 minutes to 1 day.')}
+            {number('interval_minutes', 'Every (minutes)', '1 minute to 7 days.')}
             {number('hourly_cap', 'Hourly limit', 'Searches per hour at most, 1 to 200.')}
           </div>
           {kind === 'sonarr' ? (
@@ -160,6 +160,20 @@ export const KeepSearchingDialog = ({ kind, server, search, open, onOpenChange, 
               <p className="text-xs text-muted-foreground">Missing episodes of one season count as one search when searching by season.</p>
             </div>
           ) : null}
+        </div>
+
+        <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
+          <p className="font-medium">Daily schedule</p>
+          <p className="text-xs text-muted-foreground">Times use the MUM server’s local timezone. Rules repeat daily; the latest rule applies until the next one, including overnight. Turning Keep searching off pauses all rules. An active search finishes before a new limit takes effect.</p>
+          {values.schedule.map((rule, index) => (
+            <div key={index} className="flex flex-wrap items-end gap-2">
+              <div><Label htmlFor={`${formId}-time-${index}`}>Time</Label><Input id={`${formId}-time-${index}`} type="time" value={`${String(Math.floor(rule.minute / 60)).padStart(2, '0')}:${String(rule.minute % 60).padStart(2, '0')}`} onChange={e => { const [h, m] = e.target.value.split(':').map(Number); set('schedule', values.schedule.map((r, i) => i === index ? { ...r, minute: h * 60 + m } : r)) }} /></div>
+              <div><Label>Action</Label><Select value={rule.action} onValueChange={(action: 'enable' | 'disable' | 'limit') => set('schedule', values.schedule.map((r, i) => i === index ? { ...r, action, limit: action === 'limit' ? 20 : 0 } : r))}><SelectTrigger aria-label="Scheduled action"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="enable">Enable</SelectItem><SelectItem value="disable">Disable</SelectItem><SelectItem value="limit">Set hourly limit</SelectItem></SelectContent></Select></div>
+              {rule.action === 'limit' && <div><Label htmlFor={`${formId}-limit-${index}`}>Hourly limit</Label><Input id={`${formId}-limit-${index}`} type="number" min={1} max={200} value={rule.limit} onChange={e => set('schedule', values.schedule.map((r, i) => i === index ? { ...r, limit: Number(e.target.value) } : r))} /></div>}
+              <Button type="button" variant="outline" onClick={() => set('schedule', values.schedule.filter((_, i) => i !== index))}>Remove</Button>
+            </div>
+          ))}
+          <Button type="button" variant="outline" disabled={values.schedule.length >= 24} onClick={() => set('schedule', [...values.schedule, { minute: 0, action: 'enable', limit: 0 }])}>Add rule</Button>
         </div>
 
         <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">

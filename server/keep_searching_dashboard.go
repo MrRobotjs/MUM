@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -41,7 +42,7 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(r.Context(), `SELECT a.id,a.kind,a.name,a.enabled,coalesce(s.enabled,0),coalesce(s.run_state,'idle'),s.next_run_at,coalesce(s.hourly_cap,20),coalesce(c.searches,0),t.missing_total,t.upgrade_total,t.revision,t.since_at
+	rows, err := tx.QueryContext(r.Context(), `SELECT a.id,a.kind,a.name,a.enabled,coalesce(s.enabled,0),coalesce(s.run_state,'idle'),s.next_run_at,coalesce(s.hourly_cap,20),coalesce(c.searches,0),t.missing_total,t.upgrade_total,t.revision,t.since_at,coalesce(s.schedule,'[]')
 	 FROM arr_servers a JOIN arr_search_totals t ON t.server_id=a.id LEFT JOIN arr_search_settings s ON s.server_id=a.id LEFT JOIN arr_search_counts c ON c.server_id=a.id AND c.hour=? ORDER BY a.kind,a.name COLLATE NOCASE,a.id LIMIT 1001`, arrHour(time.Now()))
 	if err != nil {
 		domainError(w, err)
@@ -53,10 +54,18 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 		var row keepSearchingDashboardRow
 		var serverOn, searchOn bool
 		var run string
-		if err := rows.Scan(&row.ServerID, &row.Kind, &row.Name, &serverOn, &searchOn, &run, &row.NextRunAt, &row.HourlyCap, &row.HourlyUsed, &row.MissingTotal, &row.UpgradeTotal, &row.Revision, &row.SinceAt); err != nil {
+		var schedule string
+		if err := rows.Scan(&row.ServerID, &row.Kind, &row.Name, &serverOn, &searchOn, &run, &row.NextRunAt, &row.HourlyCap, &row.HourlyUsed, &row.MissingTotal, &row.UpgradeTotal, &row.Revision, &row.SinceAt, &schedule); err != nil {
 			domainError(w, err)
 			return
 		}
+		var rules []arrSearchScheduleRule
+		if err := json.Unmarshal([]byte(schedule), &rules); err != nil || rules == nil {
+			domainError(w, errors.New("invalid search schedule"))
+			return
+		}
+		allowed, cap := scheduledArrValues(rules, time.Now().Local(), true, int(row.HourlyCap))
+		row.HourlyCap = int64(cap)
 		row.ResetAllowed = run != "running"
 		switch {
 		case run == "running":
@@ -64,7 +73,7 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 		case !searchOn:
 			row.State = "off"
 			row.NextRunAt = nil
-		case !serverOn:
+		case !serverOn || !allowed:
 			row.State = "paused"
 			row.NextRunAt = nil
 		default:

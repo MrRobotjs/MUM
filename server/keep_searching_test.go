@@ -319,7 +319,7 @@ func TestKeepSearchingSettingsAreValidatedAndAdminOnly(t *testing.T) {
 	for name, extra := range map[string]map[string]any{
 		"episode on radarr": {"search_by": "episode"},
 		"cap zero":          {"hourly_cap": 0},
-		"too often":         {"interval_minutes": 1},
+		"too often":         {"interval_minutes": 0},
 		"too many":          {"missing_per_run": 51},
 		"repeated tag":      {"skip_tags": []int64{9, 9}},
 		"negative queue":    {"queue_limit": -1},

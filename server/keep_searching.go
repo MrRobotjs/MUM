@@ -21,26 +21,27 @@ import (
 // searched. Database writes are short and never wrap a remote call.
 
 type arrSearchSettings struct {
-	Enabled          bool    `json:"enabled"`
-	MissingPerRun    int     `json:"missing_per_run"`
-	UpgradesPerRun   int     `json:"upgrades_per_run"`
-	IntervalMinutes  int     `json:"interval_minutes"`
-	HourlyCap        int     `json:"hourly_cap"`
-	MonitoredOnly    bool    `json:"monitored_only"`
-	SkipUnreleased   bool    `json:"skip_unreleased"`
-	ReleaseDelayDays int     `json:"release_delay_days"`
-	ForgetHours      int     `json:"forget_hours"`
-	QueueLimit       *int    `json:"queue_limit"`
-	SkipTags         []int64 `json:"skip_tags"`
-	SearchBy         string  `json:"search_by"`
+	Enabled          bool                    `json:"enabled"`
+	MissingPerRun    int                     `json:"missing_per_run"`
+	UpgradesPerRun   int                     `json:"upgrades_per_run"`
+	IntervalMinutes  int                     `json:"interval_minutes"`
+	HourlyCap        int                     `json:"hourly_cap"`
+	MonitoredOnly    bool                    `json:"monitored_only"`
+	SkipUnreleased   bool                    `json:"skip_unreleased"`
+	ReleaseDelayDays int                     `json:"release_delay_days"`
+	ForgetHours      int                     `json:"forget_hours"`
+	QueueLimit       *int                    `json:"queue_limit"`
+	SkipTags         []int64                 `json:"skip_tags"`
+	SearchBy         string                  `json:"search_by"`
+	Schedule         []arrSearchScheduleRule `json:"schedule"`
 }
 
 func defaultArrSearchSettings() arrSearchSettings {
-	return arrSearchSettings{MissingPerRun: 1, IntervalMinutes: 15, HourlyCap: 20, MonitoredOnly: true, SkipUnreleased: true, ForgetHours: 72, SkipTags: []int64{}, SearchBy: "season"}
+	return arrSearchSettings{MissingPerRun: 1, IntervalMinutes: 15, HourlyCap: 20, MonitoredOnly: true, SkipUnreleased: true, ForgetHours: 72, SkipTags: []int64{}, SearchBy: "season", Schedule: []arrSearchScheduleRule{}}
 }
 
 func (s arrSearchSettings) valid(kind string) bool {
-	if s.MissingPerRun < 0 || s.MissingPerRun > 50 || s.UpgradesPerRun < 0 || s.UpgradesPerRun > 50 || s.IntervalMinutes < 5 || s.IntervalMinutes > 1440 ||
+	if s.MissingPerRun < 0 || s.MissingPerRun > 50 || s.UpgradesPerRun < 0 || s.UpgradesPerRun > 50 || s.IntervalMinutes < 1 || s.IntervalMinutes > 10080 ||
 		s.HourlyCap < 1 || s.HourlyCap > 200 || s.ReleaseDelayDays < 0 || s.ReleaseDelayDays > 365 || s.ForgetHours < 1 || s.ForgetHours > 2160 ||
 		s.QueueLimit != nil && (*s.QueueLimit < 0 || *s.QueueLimit > 10000) || s.SkipTags == nil || len(s.SkipTags) > 20 {
 		return false
@@ -48,6 +49,19 @@ func (s arrSearchSettings) valid(kind string) bool {
 	for i, tag := range s.SkipTags {
 		if tag < 1 || slices.Contains(s.SkipTags[:i], tag) {
 			return false
+		}
+	}
+	if len(s.Schedule) > 24 {
+		return false
+	}
+	for i, rule := range s.Schedule {
+		if rule.Minute < 0 || rule.Minute >= 1440 || !slices.Contains([]string{"enable", "disable", "limit"}, rule.Action) || (rule.Action == "limit" && (rule.Limit < 1 || rule.Limit > 200)) || (rule.Action != "limit" && rule.Limit != 0) {
+			return false
+		}
+		for _, previous := range s.Schedule[:i] {
+			if previous.Minute == rule.Minute && ((previous.Action == "limit") == (rule.Action == "limit")) {
+				return false
+			}
 		}
 	}
 	if kind == "radarr" {
@@ -107,7 +121,7 @@ func (a *App) listKeepSearching(w http.ResponseWriter, r *http.Request) {
 }
 
 func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]arrSearchView, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,s.server_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,`+arrSearchSettingsColumns+`
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,s.server_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,`+arrSearchSettingsColumns+`,coalesce(s.schedule,'[]')
 	 FROM arr_servers a LEFT JOIN arr_search_settings s ON s.server_id=a.id ORDER BY a.id LIMIT 1001`)
 	if err != nil {
 		return nil, err
@@ -118,17 +132,22 @@ func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]arrSea
 		var serverOn, saved bool
 		var runState string
 		var tags sql.NullString
+		var schedule string
 		var settings struct {
 			Enabled, MonitoredOnly, SkipUnreleased                                                   sql.NullBool
 			MissingPerRun, UpgradesPerRun, IntervalMinutes, HourlyCap, ReleaseDelayDays, ForgetHours sql.NullInt64
 			QueueLimit                                                                               sql.NullInt64
 			SearchBy                                                                                 sql.NullString
 		}
-		if err := rows.Scan(&v.ServerID, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt, &settings.Enabled, &settings.MissingPerRun, &settings.UpgradesPerRun, &settings.IntervalMinutes, &settings.HourlyCap, &settings.MonitoredOnly, &settings.SkipUnreleased, &settings.ReleaseDelayDays, &settings.ForgetHours, &settings.QueueLimit, &tags, &settings.SearchBy); err != nil {
+		if err := rows.Scan(&v.ServerID, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt, &settings.Enabled, &settings.MissingPerRun, &settings.UpgradesPerRun, &settings.IntervalMinutes, &settings.HourlyCap, &settings.MonitoredOnly, &settings.SkipUnreleased, &settings.ReleaseDelayDays, &settings.ForgetHours, &settings.QueueLimit, &tags, &settings.SearchBy, &schedule); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		v.arrSearchSettings = defaultArrSearchSettings()
+		if err := json.Unmarshal([]byte(schedule), &v.Schedule); err != nil || v.Schedule == nil {
+			rows.Close()
+			return nil, errors.New("invalid search schedule")
+		}
 		if saved {
 			s := &v.arrSearchSettings
 			s.Enabled, s.MonitoredOnly, s.SkipUnreleased = settings.Enabled.Bool, settings.MonitoredOnly.Bool, settings.SkipUnreleased.Bool
@@ -142,12 +161,13 @@ func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]arrSea
 				s.SkipTags = []int64{}
 			}
 		}
+		allowed, _ := scheduledArrValues(v.Schedule, now.Local(), true, v.HourlyCap)
 		switch {
 		case !v.Enabled:
 			v.State, v.NextRunAt = "off", nil
 		case runState == "running":
 			v.State = "running"
-		case !serverOn:
+		case !serverOn || !allowed:
 			v.State, v.NextRunAt = "paused", nil
 		default:
 			v.State = "scheduled"
@@ -246,6 +266,10 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 		}
 		s := input.arrSearchSettings
 		tags, _ := json.Marshal(s.SkipTags)
+		if s.Schedule == nil {
+			s.Schedule = []arrSearchScheduleRule{}
+		}
+		schedule, _ := json.Marshal(s.Schedule)
 		var result sql.Result
 		var err error
 		if *input.Revision == 0 {
@@ -268,6 +292,9 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrConflict)
+		}
+		if _, err := tx.ExecContext(r.Context(), "UPDATE arr_search_settings SET schedule=? WHERE server_id=?", string(schedule), id); err != nil {
+			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "arr.keep_searching.update", map[string]any{"server_id": id, "enabled": s.Enabled, "missing_per_run": s.MissingPerRun, "upgrades_per_run": s.UpgradesPerRun, "interval_minutes": s.IntervalMinutes, "hourly_cap": s.HourlyCap})
 	})
@@ -421,9 +448,10 @@ func (a *App) claimArrSearch(ctx context.Context, now time.Time) (*arrSearchJob,
 	var job *arrSearchJob
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
 		var j arrSearchJob
-		var tags string
+		var tags, schedule string
 		args := append([]any{&j.ServerID, &j.Kind, &j.URL, &j.Key}, scanArrSearchSettings(&j.Settings, &tags)...)
-		err := tx.QueryRowContext(ctx, `SELECT a.id,a.kind,a.url,a.api_key,`+arrSearchSettingsColumns+` FROM arr_search_settings s JOIN arr_servers a ON a.id=s.server_id
+		args = append(args, &schedule)
+		err := tx.QueryRowContext(ctx, `SELECT a.id,a.kind,a.url,a.api_key,`+arrSearchSettingsColumns+`,s.schedule FROM arr_search_settings s JOIN arr_servers a ON a.id=s.server_id
 		 WHERE s.enabled=1 AND a.enabled=1 AND s.run_state='idle' AND s.next_run_at IS NOT NULL AND s.next_run_at<=? ORDER BY s.next_run_at LIMIT 1`, utcTimestamp(now)).Scan(args...)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -431,6 +459,15 @@ func (a *App) claimArrSearch(ctx context.Context, now time.Time) (*arrSearchJob,
 		if err != nil {
 			return err
 		}
+		if err := json.Unmarshal([]byte(schedule), &j.Settings.Schedule); err != nil || j.Settings.Schedule == nil {
+			return errors.New("invalid search schedule")
+		}
+		allowed, cap := scheduledArrValues(j.Settings.Schedule, now.Local(), true, j.Settings.HourlyCap)
+		if !allowed {
+			_, err := tx.ExecContext(ctx, "UPDATE arr_search_settings SET next_run_at=? WHERE server_id=?", utcTimestamp(now.Add(time.Minute)), j.ServerID)
+			return err
+		}
+		j.Settings.HourlyCap = cap
 		if json.Unmarshal([]byte(tags), &j.Settings.SkipTags) != nil {
 			j.Settings.SkipTags = []int64{}
 		}

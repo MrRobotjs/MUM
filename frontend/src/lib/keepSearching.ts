@@ -22,7 +22,10 @@ export type KeepSearchingSettings = {
   queue_limit: number | null
   skip_tags: number[]
   search_by: string
+  schedule: SearchScheduleRule[]
 }
+
+export type SearchScheduleRule = { minute: number; action: 'enable' | 'disable' | 'limit'; limit: number }
 
 export type KeepSearchingRun = {
   started_at: string
@@ -51,7 +54,7 @@ export type KeepSearching = KeepSearchingSettings & {
 export const KEEP_SEARCHING_LIMITS = {
   missing_per_run: [0, 50],
   upgrades_per_run: [0, 50],
-  interval_minutes: [5, 1440],
+  interval_minutes: [1, 10080],
   hourly_cap: [1, 200],
   release_delay_days: [0, 365],
   forget_hours: [1, 2160],
@@ -71,13 +74,15 @@ function validSettings(s: KeepSearchingSettings) {
     whole(s.hourly_cap, L.hourly_cap) && whole(s.release_delay_days, L.release_delay_days) && whole(s.forget_hours, L.forget_hours) &&
     (s.queue_limit === null || whole(s.queue_limit, L.queue_limit)) &&
     Array.isArray(s.skip_tags) && s.skip_tags.length <= 20 && s.skip_tags.every((t) => Number.isSafeInteger(t) && t > 0) && new Set(s.skip_tags).size === s.skip_tags.length &&
-    SEARCH_BY.some((o) => o.value === s.search_by)
+    SEARCH_BY.some((o) => o.value === s.search_by) && Array.isArray(s.schedule) && s.schedule.length <= 24 &&
+    s.schedule.every((r, i) => whole(r.minute, [0, 1439]) && ['enable', 'disable', 'limit'].includes(r.action) && (r.action === 'limit' ? whole(r.limit, [1, 200]) : r.limit === 0) &&
+      !s.schedule.slice(0, i).some(p => p.minute === r.minute && (p.action === 'limit') === (r.action === 'limit')))
 }
 
 const settingsOf = (s: KeepSearchingSettings): KeepSearchingSettings => ({
   enabled: s.enabled, missing_per_run: s.missing_per_run, upgrades_per_run: s.upgrades_per_run, interval_minutes: s.interval_minutes, hourly_cap: s.hourly_cap,
   monitored_only: s.monitored_only, skip_unreleased: s.skip_unreleased, release_delay_days: s.release_delay_days, forget_hours: s.forget_hours,
-  queue_limit: s.queue_limit, skip_tags: [...s.skip_tags], search_by: s.search_by,
+  queue_limit: s.queue_limit, skip_tags: [...s.skip_tags], search_by: s.search_by, schedule: s.schedule.map(r => ({ ...r })),
 })
 
 function parseRun(value: unknown): KeepSearchingRun {

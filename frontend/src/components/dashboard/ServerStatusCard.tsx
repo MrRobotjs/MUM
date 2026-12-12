@@ -8,7 +8,7 @@ import { dayStatus, readUptimeSummary, recentSegments, UPTIME_BAR_CLASSES, type 
 import { subscribeToChannel } from '../../lib/realtimeSocket';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
-import { useDashboardData, fetchServerHealth, type ServerHealth, type ServerHealthStatus, type ServerHealthSummary } from '../../lib/dashboard';
+import { useDashboardData, fetchServerHealth, fetchIntegrationHealth, type ServerHealth, type ServerHealthStatus, type ServerHealthSummary } from '../../lib/dashboard';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faRotate, faHeartPulse } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -16,7 +16,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { useAlerts } from '@/contexts';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
-import { ServiceSettingIcon, TabHeading } from '../users/AccountSettings';
+import { ServiceSettingIcon, SettingIcon, TabHeading } from '../users/AccountSettings';
+import { ARR_LOOK } from '../discover/RequestServers';
 import './ServerHealth.css';
 
 type ServerStatusResponse = {
@@ -57,6 +58,7 @@ export const ServerStatusCard = () => {
   // MUM checks servers in the background and announces changes; the card
   // also re-reads every 30 seconds, and the uptime bars every minute.
   const { data, loading, error, mutate } = useDashboardData<ServerStatusResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000);
+  const { data: integrations, loading: integrationsLoading, error: integrationsError, mutate: mutateIntegrations } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000);
   const { data: uptime, mutate: mutateUptime } = useSWR('dashboard:server-uptime', () => readUptimeSummary(), { refreshInterval: 60_000 });
   const { success, error: showError } = useAlerts();
   const { formatTimestamp, current: display } = useAccountDisplay();
@@ -72,8 +74,8 @@ export const ServerStatusCard = () => {
   }, [generatedAt]);
 
   useEffect(() => subscribeToChannel('system.server_health', envelope => {
-    if (envelope.type === 'ServerHealth') { void mutate(); void mutateUptime(); }
-  }), [mutate, mutateUptime]);
+    if (envelope.type === 'ServerHealth') { void mutate(); void mutateUptime(); void mutateIntegrations(); }
+  }), [mutate, mutateUptime, mutateIntegrations]);
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
@@ -81,7 +83,7 @@ export const ServerStatusCard = () => {
     setIsRefreshing(true);
     try {
       // An explicit refresh probes each active server before re-reading stored status.
-      const refreshed = await mutate(fetchServerHealth(true), { revalidate: false });
+      const [refreshed] = await Promise.all([mutate(fetchServerHealth(true), { revalidate: false }), mutateIntegrations(fetchIntegrationHealth(true), { revalidate: false })]);
       void mutateUptime();
       const refreshedAt = (refreshed as ServerStatusResponse | undefined)?.meta?.generated_at ?? generatedAt;
       if (refreshedAt) setLastUpdatedAt(refreshedAt);
@@ -111,6 +113,7 @@ export const ServerStatusCard = () => {
         </div>
       </CardHeader>
       <CardContent>
+          <div className="space-y-5">
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Spinner className="h-4 w-4 text-primary" />
@@ -120,8 +123,7 @@ export const ServerStatusCard = () => {
           <div className="rounded-lg border border-destructive/50 bg-destructive/10 p-4 text-sm text-destructive">
             Failed to load server status: {error}
           </div>
-        ) : summary && servers.length > 0 ? (
-          <div className="space-y-4">
+        ) : summary && servers.length > 0 ? <>
             <div className="dashboard-health-chips" aria-label="Server status summary">
               {chipOrder.filter(status => summary[status] > 0).map(status => (
                 <StatusPill key={status} status={status}>{`${summary[status]} ${statusLabels[status].toLowerCase()}`}</StatusPill>
@@ -142,10 +144,20 @@ export const ServerStatusCard = () => {
                 </Link>
               ))}
             </div>
+            </> : <p className="text-sm text-muted-foreground">Add a media server to see its health here.</p>}
+            {integrationsError ? <p className="text-sm text-destructive">Couldn’t load integration health.</p> : integrationsLoading ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading integrations…</div> : integrations && integrations.length > 0 ? <section className="space-y-3" aria-label="Integrations">
+              <h3 className="text-sm font-semibold">Integrations</h3>
+              <div className="dashboard-health-grid">
+                {integrations.map(integration => <Link key={integration.id} {...appLinks.arrServers(integration.kind)} className="dashboard-health-tile" aria-label={`${integration.name}: ${integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}`}>
+                  <SettingIcon className={ARR_LOOK[integration.kind].tint}><FontAwesomeIcon icon={ARR_LOOK[integration.kind].icon} /></SettingIcon>
+                  <div className="dashboard-health-body">
+                    <div className="dashboard-health-name"><span>{integration.name}</span><StatusPill status={integration.status}>{integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}</StatusPill></div>
+                    <span className="dashboard-health-note">{integration.kind === 'radarr' ? 'Radarr' : 'Sonarr'} · {integration.checked_at ? `Checked ${formatTimestamp(integration.checked_at, 'datetime')}` : 'Not checked'}</span>
+                  </div>
+                </Link>)}
+              </div>
+            </section> : null}
           </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Add a media server to see its health here.</p>
-        )}
       </CardContent>
     </Card>
   );

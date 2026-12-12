@@ -280,7 +280,7 @@ func (h *realtimeHub) canSubscribe(ctx context.Context, p Principal, channel str
 	if channel == "chat.global" {
 		return true
 	}
-	if channel == "system.logs" || channel == "system.sync_status" || channel == serverHealthChannel || channel == scheduledTasksChannel {
+	if channel == "system.logs" || channel == "system.sync_status" || channel == serverHealthChannel || channel == scheduledTasksChannel || channel == keepSearchingChannel {
 		return p.Admin
 	}
 	parts := strings.Split(channel, ".")

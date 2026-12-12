@@ -381,6 +381,7 @@ func (a *App) saveArrServer(w http.ResponseWriter, r *http.Request, id int64) {
 	if input.Revision == 0 {
 		status = 201
 	}
+	a.announceKeepSearching()
 	respond(w, status, map[string]any{"server": saved})
 }
 
@@ -446,5 +447,6 @@ func (a *App) deleteArrServer(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	a.announceKeepSearching()
 	respond(w, 200, map[string]any{"deleted": true})
 }

@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadFrontend } from './frontendLoader.mjs';
+
+test('server health shows integrations independently of media servers', async t => {
+  const Original = globalThis.MessageChannel, channels = [];
+  globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
+  t.after(() => { globalThis.MessageChannel = Original; for (const channel of channels) { channel.port1.close(); channel.port2.close(); } });
+  const m = await loadFrontend(`
+    import React from 'react';
+    import { renderToString } from 'react-dom/server';
+    import { ServerStatusCard } from './src/components/dashboard/ServerStatusCard';
+    export const render = () => renderToString(React.createElement(ServerStatusCard));
+  `, { mock: {
+    filter: s => s === 'swr' || s === '@tanstack/react-router' || /lib\/dashboard$|lib\/realtimeSocket$|hooks\/(useServers|useAccountDisplay)$|contexts$|discover\/RequestServers$/.test(s),
+    module: s => s === 'swr' ? 'export default () => ({data:new Map(),mutate:()=>{}});'
+      : s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{href:p.to},p.children);"
+      : /lib\/dashboard$/.test(s) ? `export const fetchServerHealth=()=>{};export const fetchIntegrationHealth=()=>{};export const useDashboardData=key=>key==='dashboard:integration-health'?{data:globalThis.healthIntegrations,loading:false,error:null,mutate:()=>{}}:{data:{data:{summary:{total_servers:0,online:0,offline:0,disabled:0,unchecked:0},servers:[]},meta:{generated_at:''}},loading:false,error:null,mutate:()=>{}};`
+      : /realtimeSocket$/.test(s) ? 'export const subscribeToChannel=()=>()=>{};'
+      : /useServers$/.test(s) ? 'export const useServers=()=>({servers:[]});'
+      : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({formatTimestamp:v=>'CHECKED '+v});"
+      : /contexts$/.test(s) ? 'export const useAlerts=()=>({success:()=>{},error:()=>{}});'
+      : "export const ARR_LOOK={radarr:{tint:'radarr',icon:{}},sonarr:{tint:'sonarr',icon:{}}};",
+  }});
+  t.after(() => { delete globalThis.healthIntegrations; });
+  globalThis.healthIntegrations = [{id:1,kind:'radarr',name:'Movies',status:'online',checked_at:'2026-01-01T00:00:00Z'},{id:2,kind:'sonarr',name:'Shows',status:'unchecked',checked_at:null}];
+  const html = m.render();
+  assert.match(html, /Integrations/);
+  assert.match(html, /Movies/);
+  assert.match(html, /Online/);
+  assert.match(html, /Shows/);
+  assert.match(html, /Unknown/);
+  assert.match(html, /Not checked/);
+});

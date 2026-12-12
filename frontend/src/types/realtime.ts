@@ -5,6 +5,7 @@ export type MessageType =
 	| 'ScheduledTasksChanged'
 	| 'ScheduledTaskProgress'
 	| 'ServerHealth'
+	| 'KeepSearching'
   | 'ChatMessage'
   | 'OperationalEvent'
   | 'SessionStart'

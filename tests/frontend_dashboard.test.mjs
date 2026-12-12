@@ -39,6 +39,32 @@ test('dashboard adapters', async t => {
   t.after(() => { globalThis.fetch = before.fetch; globalThis.window = before.window; });
   globalThis.window = { location: { origin: 'http://mum.test' } };
 
+  await t.test('keep searching dashboard validates summaries and resets only with the shown revision', async () => {
+    const m = await load();
+    const row = {server_id:7,kind:'radarr',name:'Movies',state:'scheduled',next_run_at:'2026-11-05T00:00:00Z',hourly_used:2,hourly_cap:20,missing_total:4,upgrade_total:1,revision:3,since_at:'2026-11-01T00:00:00Z',reset_allowed:true};
+    let body = '';
+    globalThis.fetch = async request => { const path = new URL(request.url).pathname; if (request.method === 'POST') { body = await request.text(); return Response.json({data:{reset:true}}); } return path.endsWith('/summary') ? Response.json({data:{servers:[row]}}) : new Response('',{status:404}); };
+    const rows = await m.fetchKeepSearchingDashboard();
+    assert.equal(rows[0].missing_total,4);
+    await m.resetKeepSearchingTotals(rows[0]);
+    assert.deepEqual(JSON.parse(body),{revision:3});
+    row.hourly_used = -1;
+    await assert.rejects(m.fetchKeepSearchingDashboard(), /Invalid Keep Searching summary/);
+  });
+
+  await t.test('integration health is scoped, validated, and refreshed explicitly', async () => {
+    const m = await load();
+    const rows = [{ id: 7, kind: 'radarr', name: 'Movies', status: 'online', checked_at: '2026-11-05T00:00:00Z', api_key: 'never-shown' }];
+    const calls = route({ 'GET /api/arr-servers/health': () => Response.json({data:{integrations:rows}}), 'POST /api/arr-servers/health/check': () => Response.json({data:{integrations:rows}}) });
+    const read = await m.fetchIntegrationHealth();
+    assert.equal(read[0].name, 'Movies');
+    assert.equal(JSON.stringify(read).includes('never-shown'), false);
+    await m.fetchIntegrationHealth(true);
+    assert.deepEqual(calls, ['GET /api/arr-servers/health', 'POST /api/arr-servers/health/check']);
+    rows[0].status = 'broken';
+    await assert.rejects(m.fetchIntegrationHealth(), /Invalid integration health/);
+  });
+
   await t.test('server health is derived from stored status; refresh probes active servers only', async () => {
     const m = await load();
     let probed = false;

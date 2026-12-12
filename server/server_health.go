@@ -57,6 +57,9 @@ func (a *App) runServerHealth(ctx context.Context) {
 		if _, err := a.sweepServerHealth(ctx); err != nil && ctx.Err() == nil {
 			a.logger.Warn("Server health check failed", "code", consoleErrorCode(err))
 		}
+		if err := a.sweepIntegrationHealth(ctx, false); err != nil && !errors.Is(err, ErrConflict) && ctx.Err() == nil {
+			a.logger.Warn("Integration health check failed", "code", consoleErrorCode(err))
+		}
 		if now := time.Now(); now.Sub(lastPrune) >= uptimePruneInterval {
 			lastPrune = now
 			if err := a.pruneUptime(ctx, now); err != nil && ctx.Err() == nil {

@@ -85,6 +85,7 @@ type App struct {
 	liveLibraries    liveLibraryBoard
 	libraryRequests  libraryRequestBoard
 	healthNow        chan int64 // servers whose live connection connected or dropped
+	arrHealth        integrationHealthCache
 	// statisticsSlots bounds concurrent server statistics reads.
 	statisticsSlots chan struct{}
 	// tmdb reads titles for Discover; the limiters cap each account's Discover
@@ -292,11 +293,15 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PATCH /api/settings/discord", a.saveDiscordSettings)
 	handle("POST /api/settings/discord/test", a.testDiscordSettings)
 	handle("GET /api/arr-servers", a.listArrServers)
+	handle("GET /api/arr-servers/health", a.readIntegrationHealth)
+	handle("POST /api/arr-servers/health/check", a.refreshIntegrationHealth)
 	handle("POST /api/arr-servers", a.createArrServer)
 	handle("POST /api/arr-servers/test", a.testArrServer)
 	handle("PUT /api/arr-servers/{server}", a.updateArrServer)
 	handle("DELETE /api/arr-servers/{server}", a.deleteArrServer)
 	handle("GET /api/arr-servers/keep-searching", a.listKeepSearching)
+	handle("GET /api/arr-servers/keep-searching/summary", a.keepSearchingDashboard)
+	handle("POST /api/arr-servers/{server}/keep-searching/reset", a.resetKeepSearchingTotals)
 	handle("PUT /api/arr-servers/{server}/keep-searching", a.saveKeepSearching)
 	handle("POST /api/arr-servers/{server}/keep-searching/run", a.runKeepSearchingNow)
 	handle("GET /api/arr-servers/stuck-downloads", a.listStuckDownloads)

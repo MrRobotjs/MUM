@@ -54,6 +54,37 @@ async function readServers(token = getAccessToken()): Promise<ServerDTO[]> {
 export type ServerHealthStatus = 'online' | 'offline' | 'disabled' | 'unchecked';
 export type ServerHealth = { id: number; name: string; service_type: string; status: ServerHealthStatus; version?: string; checked_at: string | null };
 export type ServerHealthSummary = { total_servers: number; online: number; offline: number; disabled: number; unchecked: number };
+export type IntegrationHealth = { id: number; kind: 'radarr' | 'sonarr'; name: string; status: ServerHealthStatus; checked_at: string | null };
+export type KeepSearchingDashboardRow = { server_id: number; kind: 'radarr' | 'sonarr'; name: string; state: 'off' | 'running' | 'paused' | 'scheduled'; next_run_at: string | null; hourly_used: number; hourly_cap: number; missing_total: number; upgrade_total: number; revision: number; since_at: string; reset_allowed: boolean };
+
+export async function fetchKeepSearchingDashboard(): Promise<KeepSearchingDashboardRow[]> {
+  const { data } = await dashboardRequest<{ data: { servers: unknown } }>('/api/arr-servers/keep-searching/summary');
+  if (!Array.isArray(data?.servers) || data.servers.length > 1000) throw new Error('Invalid Keep Searching summary');
+  const seen = new Set<number>();
+  return data.servers.map((row: KeepSearchingDashboardRow) => {
+    const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+    const stamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
+    if (!row || !integer(row.server_id) || seen.has(row.server_id) || !['radarr', 'sonarr'].includes(row.kind) || !text(row.name, 100) || !['off', 'running', 'paused', 'scheduled'].includes(row.state) || !(row.next_run_at === null || stamp(row.next_run_at)) || !count(row.hourly_used) || !integer(row.hourly_cap) || !count(row.missing_total) || !count(row.upgrade_total) || !integer(row.revision) || !stamp(row.since_at) || typeof row.reset_allowed !== 'boolean') throw new Error('Invalid Keep Searching summary');
+    seen.add(row.server_id);
+    return { server_id:row.server_id, kind:row.kind, name:row.name, state:row.state, next_run_at:row.next_run_at, hourly_used:row.hourly_used, hourly_cap:row.hourly_cap, missing_total:row.missing_total, upgrade_total:row.upgrade_total, revision:row.revision, since_at:row.since_at, reset_allowed:row.reset_allowed };
+  });
+}
+
+export async function resetKeepSearchingTotals(row: KeepSearchingDashboardRow): Promise<void> {
+  if (!integer(row.server_id) || !integer(row.revision) || !row.reset_allowed) throw new Error('The totals cannot be reset right now.');
+  await dashboardRequest(`/api/arr-servers/${row.server_id}/keep-searching/reset`, { method:'POST', body:JSON.stringify({revision:row.revision}) });
+}
+
+export async function fetchIntegrationHealth(probe = false): Promise<IntegrationHealth[]> {
+  const { data } = await dashboardRequest<{ data: { integrations: unknown } }>(probe ? '/api/arr-servers/health/check' : '/api/arr-servers/health', probe ? { method: 'POST', body: '{}' } : {});
+  if (!Array.isArray(data?.integrations) || data.integrations.length > 1000) throw new Error('Invalid integration health');
+  const seen = new Set<number>();
+  return data.integrations.map((row: IntegrationHealth) => {
+    if (!row || !integer(row.id) || seen.has(row.id) || !['radarr', 'sonarr'].includes(row.kind) || !text(row.name, 100) || !['online', 'offline', 'disabled', 'unchecked'].includes(row.status) || !(row.checked_at === null || typeof row.checked_at === 'string' && Number.isFinite(Date.parse(row.checked_at)))) throw new Error('Invalid integration health');
+    seen.add(row.id);
+    return { id: row.id, kind: row.kind, name: row.name, status: row.status, checked_at: row.checked_at };
+  });
+}
 
 // Reads stored health. A refresh first probes active servers (four at a time);
 // each probe records its own outcome, so a failed probe still shows as offline.

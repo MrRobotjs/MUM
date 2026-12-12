@@ -279,6 +279,7 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	a.announceKeepSearching()
 	respond(w, 200, map[string]any{"saved": true})
 }
 
@@ -313,6 +314,7 @@ func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	a.announceKeepSearching()
 	respond(w, 200, map[string]any{"queued": true})
 }
 
@@ -463,6 +465,9 @@ func (a *App) claimArrSearch(ctx context.Context, now time.Time) (*arrSearchJob,
 		job = &j
 		return nil
 	})
+	if err == nil && job != nil {
+		a.announceKeepSearching()
+	}
 	return job, err
 }
 
@@ -571,7 +576,7 @@ func (a *App) arrSearchFailure(ctx context.Context, kind string, err error, out 
 // against the hour and schedules the next run from the current settings.
 // It only applies while this runner still holds the run.
 func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSearchOutcome, now time.Time) error {
-	return a.store.write(ctx, func(tx *sql.Tx) error {
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
 		var interval, forget int
 		var enabled bool
 		err := tx.QueryRowContext(ctx, "SELECT enabled,interval_minutes,forget_hours FROM arr_search_settings WHERE server_id=? AND run_state='running' AND runner_id=?", job.ServerID, a.scheduler.runner).Scan(&enabled, &interval, &forget)
@@ -612,6 +617,13 @@ func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSea
 			if _, err := tx.ExecContext(ctx, "INSERT INTO arr_search_counts(server_id,hour,searches) VALUES(?,?,?) ON CONFLICT(server_id,hour) DO UPDATE SET searches=searches+excluded.searches", job.ServerID, arrHour(job.StartedAt), sent); err != nil {
 				return err
 			}
+			result, err := tx.ExecContext(ctx, "UPDATE arr_search_totals SET missing_total=missing_total+?,upgrade_total=upgrade_total+?,revision=revision+1 WHERE server_id=?", len(out.Missing), len(out.Upgrades), job.ServerID)
+			if err != nil {
+				return err
+			}
+			if count, err := result.RowsAffected(); err != nil || count != 1 {
+				return errors.Join(err, ErrConflict)
+			}
 		}
 		encoded, _ := json.Marshal(titles)
 		if _, err := tx.ExecContext(ctx, "INSERT INTO arr_search_runs(server_id,started_at,finished_at,missing_searched,upgrades_searched,code,message,titles) VALUES(?,?,?,?,?,?,?,?)", job.ServerID, utcTimestamp(job.StartedAt), stamp, len(out.Missing), len(out.Upgrades), out.Code, out.Message, string(encoded)); err != nil {
@@ -636,6 +648,10 @@ func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSea
 		_, err = tx.ExecContext(ctx, "UPDATE arr_search_settings SET run_state='idle',runner_id=NULL,next_run_at=?,last_finished_at=? WHERE server_id=?", next, stamp, job.ServerID)
 		return err
 	})
+	if err == nil {
+		a.announceKeepSearching()
+	}
+	return err
 }
 
 // runDueArrSearch runs at most one due server. It reports whether one ran.

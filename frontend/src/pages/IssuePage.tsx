@@ -1,23 +1,26 @@
 import { useState } from 'react'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faCircleExclamation, faEllipsis } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_MESSAGE_MAX, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
+  ISSUE_KINDS, ISSUE_MESSAGE_MAX, issueWhere, issueReportedDate, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
   statusActions, type Issue, type IssuePost, type IssueStatus,
 } from '../lib/issues'
-import { IssueAbout, IssuePicture, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
+import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
+import { AccountAvatar } from '../components/users/AccountAvatar'
 import { CardActions } from '../components/common/CardActions'
 import { appLinks } from '../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -50,22 +53,20 @@ const Post = ({ post }: { post: IssuePost }) => {
   )
 }
 
-const IssueHeader = ({ issue, description }: { issue: Issue; description: string | null }) => {
-  const { formatRelative } = useAccountDisplay()
-  const { isAdministrator } = useAuth()
+const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {
   const picture = <IssuePicture issue={issue} className="aspect-2/3 w-16 shadow-sm sm:w-20" />
   const link = issue.media_type && issue.tmdb_id ? appLinks.discoverTitle({ media_type: issue.media_type, tmdb_id: issue.tmdb_id }) : null
   return (
-    <div className="flex items-start gap-4 rounded-xl border bg-surface p-4 shadow-sm">
-      {issue.title ? (link ? <Link {...link} className="shrink-0">{picture}</Link> : <div className="shrink-0">{picture}</div>) : null}
+    <div className="flex items-start gap-4 border-b pb-5">
+      {issue.title && issue.poster_url ? (link ? <Link {...link} className="shrink-0">{picture}</Link> : <div className="shrink-0">{picture}</div>) : null}
       <div className="min-w-0 flex-1 space-y-1.5">
         <h1 className="truncate text-xl font-bold" title={issue.subject}>{issue.subject}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></h1>
         {link && issue.title ? <Link {...link} className="block truncate text-sm font-medium underline-offset-4 hover:underline">{issue.title}{issue.year ? ` (${issue.year})` : ''}</Link> : null}
-        <div className="text-sm text-muted-foreground"><IssueAbout issue={issue} /></div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <IssueStatusPill status={issue.status} />
+          <Badge variant="outline">{ISSUE_KINDS[issue.kind]}</Badge>
+          <IssueServerBadge issue={issue} />
           {issue.visibility === 'private' ? <PrivateMark /> : null}
-          <span className="text-muted-foreground">Reported {formatRelative(issue.created_at)}{issue.mine ? '' : ` by ${issue.reporter}`}{issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
         </div>
         {issue.status === 'duplicate' && issue.duplicate_of ? (
           <Link {...appLinks.issue(issue.duplicate_of)} className="block text-sm font-medium underline-offset-4 hover:underline">Duplicate of #{issue.duplicate_of}</Link>
@@ -76,10 +77,26 @@ const IssueHeader = ({ issue, description }: { issue: Issue; description: string
             <MeTooButton issue={issue} size="sm" />
           </div>
         ) : null}
-        {description ? <p className="pt-3 text-sm whitespace-pre-wrap wrap-break-word">{description}</p> : null}
+        {issueWhere(issue) ? <div className="text-sm text-muted-foreground">{issueWhere(issue)}</div> : null}
       </div>
+      {menu}
     </div>
   )
+}
+
+const OpeningPost = ({ post, issue }: { post: IssuePost; issue: Issue }) => {
+  const { formatRelative, timeZone } = useAccountDisplay()
+  const { isAdministrator } = useAuth()
+  const name = post.author ?? 'Someone'
+  return <article data-opening-report className="overflow-hidden rounded-xl border bg-surface shadow-sm">
+    <div className="flex flex-wrap items-center gap-2 border-b bg-surface-raised px-4 py-3 text-sm text-muted-foreground">
+      <AccountAvatar url={null} name={name} />
+      <span className="font-semibold text-foreground">{name}</span>
+      {post.staff ? <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Admin</span> : null}
+      <span>{issueReportedDate(post.created_at, formatRelative(post.created_at), timeZone)}{issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
+    </div>
+    <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{post.body}</p>
+  </article>
 }
 
 /** Closes an issue as a duplicate of another; its reporter and followers then follow that one. */
@@ -178,7 +195,17 @@ export const IssuePage = () => {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Back />
-      <IssueHeader issue={issue} description={opening?.body ?? null} />
+      <IssueHeader issue={issue} menu={canChangeVisibility(issue) || actions.length > 0 || canCloseAsDuplicate(issue, isAdministrator) ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {canChangeVisibility(issue) ? <DropdownMenuItem disabled={busy} onSelect={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</DropdownMenuItem> : null}
+            {actions.map(status => <DropdownMenuItem key={status} disabled={busy} onSelect={() => void change(status)}>{ACTION_LABELS[status]}</DropdownMenuItem>)}
+            {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem disabled={busy} onSelect={() => setDuplicating(true)}>Duplicate…</DropdownMenuItem> : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null} />
+      {opening ? <OpeningPost post={opening} issue={issue} /> : null}
       {replies.length ? <ul className="space-y-3">{replies.map((p) => <Post key={p.id} post={p} />)}</ul> : null}
       {issue.can_post ? <Card>
         <CardContent className="space-y-3">
@@ -186,11 +213,6 @@ export const IssuePage = () => {
             placeholder={isAdministrator ? 'Reply to the reporter' : issue.mine ? 'Add more detail or reply to an administrator' : 'Say what you see, or reply to an administrator'} />
           {reopens ? <p className="text-xs text-muted-foreground">Replying reopens this issue.</p> : null}
           <CardActions>
-            {canChangeVisibility(issue) ? <Button variant="outline" disabled={busy} onClick={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</Button> : null}
-            {actions.map((status) => (
-              <Button key={status} variant="outline" disabled={busy} onClick={() => void change(status)}>{ACTION_LABELS[status]}</Button>
-            ))}
-            {canCloseAsDuplicate(issue, isAdministrator) ? <Button variant="outline" disabled={busy} onClick={() => setDuplicating(true)}>Duplicate…</Button> : null}
             <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button>
           </CardActions>
         </CardContent>

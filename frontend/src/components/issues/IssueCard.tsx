@@ -6,6 +6,7 @@ import { Poster } from '../library/LibraryOverview'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { useRefreshIssues } from '../../hooks/useIssues'
+import { useDiscoverDetails } from '../../hooks/useDiscover'
 import { ISSUE_KINDS, ISSUE_STATUS, followIssue, issueWhere, meTooLine, unfollowIssue, type Issue, type IssueStatus } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
@@ -37,12 +38,16 @@ export const PrivateMark = () => (
   </span>
 )
 
+export const IssueServerBadge = ({ issue }: { issue: Issue }) => issue.server && issue.service_type
+  ? <span style={serverColorStyle(issue.service_type, issue.server_color)} className="inline-flex"><TintBadge color={getServicePalette(issue.service_type).avatar} icon={<ServiceIcon serviceType={issue.service_type} />} maxLabelWidth="140px" hover={false}>{issue.server}</TintBadge></span>
+  : null
+
 /** What the issue is about: its kind, which season and episode of a show, and the server it names. */
 export const IssueAbout = ({ issue }: { issue: Issue }) => {
   const where = issueWhere(issue)
   return <span className="inline-flex flex-wrap items-center gap-1.5">
     <span>{[ISSUE_KINDS[issue.kind], where].filter(Boolean).join(' · ')}</span>
-    {issue.server && issue.service_type ? <span style={serverColorStyle(issue.service_type, issue.server_color)} className="inline-flex"><TintBadge color={getServicePalette(issue.service_type).avatar} icon={<ServiceIcon serviceType={issue.service_type} />} maxLabelWidth="140px" hover={false}>{issue.server}</TintBadge></span> : null}
+    <IssueServerBadge issue={issue} />
   </span>
 }
 
@@ -95,9 +100,11 @@ export const IssuePicture = ({ issue, className }: { issue: Issue; className: st
 export const IssueCard = ({ issue }: { issue: Issue }) => {
   const { formatRelative } = useAccountDisplay()
   const replies = issue.posts - 1
+  const { details } = useDiscoverDetails(issue.media_type && issue.tmdb_id ? { media_type: issue.media_type, tmdb_id: issue.tmdb_id } : null)
   return (
     <li>
-      <Link {...appLinks.issue(issue.id)} className="flex flex-col gap-4 rounded-xl border bg-surface p-4 shadow-sm transition-colors hover:bg-muted/40 sm:flex-row sm:items-center">
+      <Link {...appLinks.issue(issue.id)} className="relative isolate flex flex-col gap-4 overflow-hidden rounded-xl border bg-surface p-4 shadow-sm transition-colors hover:bg-muted/40 sm:flex-row sm:items-center">
+        {details?.backdrop_url ? <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-0 -z-10 w-full xl:w-2/3"><img src={details.backdrop_url} alt="" className="h-full w-full object-cover object-center" /><div className="absolute inset-0 bg-linear-to-r from-surface/45 to-surface" /></div> : null}
         <div className="flex min-w-0 flex-1 items-center gap-4">
           {issue.title && issue.poster_url ? <IssuePicture issue={issue} className="aspect-2/3 w-12 shrink-0 shadow-sm sm:w-16" /> : null}
           <div className="min-w-0 space-y-1">

@@ -330,3 +330,14 @@ export async function unfollowIssue(issue: number): Promise<void> {
 export async function setIssueVisibility(issue: Issue, visibility: IssueVisibility): Promise<void> {
   await requestJson(`${issuePath(issue.id)}/visibility`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ visibility, revision: issue.revision }) })
 }
+
+/** A recent report uses relative time; older reports use the viewer's calendar. */
+export function issueReportedDate(value: string, relative: string, timeZone: string | null, now = new Date()): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime()) || now.getTime() - date.getTime() < 24 * 60 * 60 * 1000) return `reported ${relative}`
+  const zone = timeZone ?? undefined
+  const year = (d: Date) => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: zone }).format(d)
+  const sameYear = year(date) === year(now)
+  const formatted = new Intl.DateTimeFormat('en-US', { month: sameYear ? 'long' : 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: zone }).format(date)
+  return `reported on ${formatted}`
+}

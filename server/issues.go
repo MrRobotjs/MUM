@@ -358,6 +358,7 @@ type issueView struct {
 	ServerID    *int64  `json:"server_id"`
 	Server      *string `json:"server"`
 	ServiceType *string `json:"service_type"`
+	ServerColor *string `json:"server_color"`
 	Status      string  `json:"status"`
 	DuplicateOf *int64  `json:"duplicate_of"`
 	Reporter    string  `json:"reporter"`
@@ -384,7 +385,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, viewer issueViewer, session string, limit int, where string, args ...any) ([]issueView, error) {
 	rows, err := q.QueryContext(ctx, `SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
-	 s.id,s.server_nickname,s.service_type,i.status,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
+	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),i.status,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
 	 (SELECT count(*) FROM media_issue_followers f WHERE f.issue_id=i.id),EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=i.id AND f.user_uuid=?),
 	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id),
 	 coalesce((SELECT max(created_at) FROM media_issue_posts p WHERE p.issue_id=i.id),i.created_at),i.revision,i.created_at,i.updated_at
@@ -398,14 +399,15 @@ func (a *App) readIssues(ctx context.Context, q interface {
 	views := []issueView{}
 	for rows.Next() {
 		var v issueView
-		var mediaType, title, server, service sql.NullString
+		var mediaType, title, server, service, serverColor sql.NullString
 		var tmdb, year, season, episode, serverID, duplicateOf sql.NullInt64
 		var poster string
 		if err := rows.Scan(&v.ID, &v.Subject, &v.Kind, &v.Visibility, &v.Anonymous, &mediaType, &tmdb, &title, &year, &poster, &season, &episode,
-			&serverID, &server, &service, &v.Status, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
+			&serverID, &server, &service, &serverColor, &v.Status, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
 		v.MediaType, v.Title, v.Server, v.ServiceType = nullText(mediaType), nullText(title), nullText(server), nullText(service)
+		v.ServerColor = nullText(serverColor)
 		v.TMDBID, v.ServerID, v.DuplicateOf = nullInt64(tmdb), nullInt64(serverID), nullInt64(duplicateOf)
 		v.Year, v.Season, v.Episode = nullInt(year), nullInt(season), nullInt(episode)
 		if v.Anonymous && !v.Mine && !viewer.Staff {

@@ -7,7 +7,7 @@ const load = () => loadFrontend("export * from './src/lib/issues';");
 const issue = (extra = {}) => ({
   id: 4, subject: 'No sound', kind: 'audio', visibility: 'public', anonymous: false,
   media_type: 'tv', tmdb_id: 1399, title: 'Thrones', year: 2011, poster_url: '/api/discover/images?ref=x',
-  season: 2, episode: 5, server_id: 3, server: 'Plex Home', service_type: 'plex', status: 'open', duplicate_of: null, reporter: 'member', mine: true, can_post: true,
+  season: 2, episode: 5, server_id: 3, server: 'Plex Home', service_type: 'plex', server_color: null, status: 'open', duplicate_of: null, reporter: 'member', mine: true, can_post: true,
   followers: 0, following: false, can_follow: false, posts: 3, last_post_at: '2026-12-10T10:00:00.000000000Z', revision: 2, created_at: '2026-12-09T10:00:00.000000000Z', updated_at: '2026-12-10T10:00:00.000000000Z', ...extra,
 });
 const general = (extra = {}) => issue({subject: 'Can’t connect', kind: 'connection', media_type: null, tmdb_id: null, title: null, year: null, poster_url: null, season: null, episode: null, ...extra});
@@ -18,11 +18,12 @@ test('Issue adapters', async t => {
 
   await t.test('issues are strict and copy only known fields', () => {
     assert.deepEqual(a.parseIssue({...issue(), secret: 'x'}), issue());
+    assert.equal(a.parseIssue(issue({server_color: '#123456'})).server_color, '#123456');
     assert.deepEqual(a.parseIssue(general()), general());
     assert.deepEqual(a.parseIssue(general({server_id: null, server: null, service_type: null})).server, null);
     for (const bad of [issue({kind: 'smell'}), issue({kind: 'connection'}), general({kind: 'audio'}), issue({status: 'closed'}), issue({poster_url: 'https://elsewhere/x.jpg'}),
       issue({media_type: 'movie'}), issue({episode: 0}), issue({reporter: ''}), issue({posts: -1}), issue({subject: ''}), issue({subject: 'x'.repeat(121)}),
-      issue({visibility: 'everyone'}), general({kind: 'account'}), general({title: 'Thrones'}), issue({server_id: 3, server: null}), issue({can_post: 'yes'}),
+      issue({visibility: 'everyone'}), general({kind: 'account'}), general({title: 'Thrones'}), issue({server_id: 3, server: null}), issue({server_color: 'not-a-color'}), issue({server_id: null, server: null, service_type: null, server_color: '#123456'}), issue({can_post: 'yes'}),
       issue({duplicate_of: 3}), issue({status: 'duplicate', duplicate_of: 4}), issue({followers: -1}), issue({following: 'yes'}), issue({can_follow: 1})])
       assert.throws(() => a.parseIssue(bad), JSON.stringify(bad));
     assert.deepEqual(a.parseIssue(issue({media_type: 'movie', season: null, episode: null})).season, null);

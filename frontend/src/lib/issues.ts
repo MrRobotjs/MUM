@@ -42,6 +42,7 @@ export type Issue = {
   server_id: number | null
   server: string | null
   service_type: string | null
+  server_color: string | null
   status: IssueStatus
   /** The issue this one was closed as a duplicate of, while that exists. */
   duplicate_of: number | null
@@ -109,14 +110,14 @@ export function parseIssue(value: unknown): Issue {
   const v = value as Issue
   if (!v || !id(v.id) || !filled(v.subject, ISSUE_SUBJECT_MAX) || !has(ISSUE_KINDS, v.kind) || !has(ISSUE_VISIBILITY, v.visibility) ||
     (v.kind === 'account' && v.visibility !== 'private') || !bool(v.anonymous) || !validTitle(v) ||
-    (v.server_id === null ? v.server !== null || v.service_type !== null : !id(v.server_id) || !filled(v.server, 300) || !filled(v.service_type, 40)) ||
+    (v.server_id === null ? v.server !== null || v.service_type !== null || v.server_color !== null : !id(v.server_id) || !filled(v.server, 300) || !filled(v.service_type, 40) || (v.server_color !== null && (typeof v.server_color !== 'string' || !/^#[0-9a-f]{6}$/i.test(v.server_color)))) ||
     !has(ISSUE_STATUS, v.status) || (v.duplicate_of !== null && (v.status !== 'duplicate' || !id(v.duplicate_of) || v.duplicate_of === v.id)) ||
     !filled(v.reporter, 300) || !bool(v.mine) || !bool(v.can_post) || !count(v.followers, 0, 1_000_000) || !bool(v.following) || !bool(v.can_follow) ||
     !count(v.posts, 0, 1_000_000) || !stamp(v.last_post_at) || !id(v.revision) || !stamp(v.created_at) || !stamp(v.updated_at))
     throw Error('Invalid issue')
   return { id: v.id, subject: v.subject, kind: v.kind, visibility: v.visibility, anonymous: v.anonymous, media_type: v.media_type, tmdb_id: v.tmdb_id,
     title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, server_id: v.server_id, server: v.server,
-    service_type: v.service_type, status: v.status, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post,
+    service_type: v.service_type, server_color: v.server_color, status: v.status, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post,
     followers: v.followers, following: v.following, can_follow: v.can_follow, posts: v.posts,
     last_post_at: v.last_post_at, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
 }

@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { loadFrontend } from './frontendLoader.mjs';
+
+test('issue detail puts the opening description in the header and shows artwork only for content', async t => {
+  const Original = globalThis.MessageChannel, channels = [];
+  globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
+  t.after(() => { globalThis.MessageChannel = Original; delete globalThis.issueFixture; for (const channel of channels) { channel.port1.close(); channel.port2.close(); } });
+  const app = await loadFrontend(`import React from 'react'; import {renderToStaticMarkup} from 'react-dom/server'; import {IssuePage} from './src/pages/IssuePage'; export const render=()=>renderToStaticMarkup(React.createElement(IssuePage));`, { mock: {
+    filter: s => s === '@tanstack/react-router' || /contexts\/(AuthContext|AlertContext)$|hooks\/(useIssues|useAccountDisplay)$|components\/issues\/IssueCard$/.test(s),
+    module: s => s === '@tanstack/react-router' ? `import React from 'react'; export const Link=p=>React.createElement('a',{href:'#'},p.children); export const useParams=()=>({issueId:'4'}); export const useRouter=()=>({history:{back(){}}});`
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:true});'
+      : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
+      : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({formatRelative:()=> 'recently'});"
+      : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};'
+      : `import React from 'react';export const IssuePicture=()=>React.createElement('span',{'data-picture':true},'artwork');export const IssueAbout=()=>null;export const IssueStatusPill=()=>null;export const MeTooButton=()=>null;export const PrivateMark=()=>null;`,
+  }});
+  const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:false,media_type:null,tmdb_id:null,title:null};
+  const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,created_at:'2026-01-01'});
+  globalThis.issueFixture = {issue,posts:[post(1,'Opening description'),post(2,'Later reply')]};
+  let html = app.render();
+  assert.doesNotMatch(html, /data-picture/);
+  assert.equal((html.match(/Opening description/g) ?? []).length, 1);
+  assert.ok(html.indexOf('Opening description') < html.indexOf('<ul'));
+  assert.match(html, /Later reply/);
+  globalThis.issueFixture = {issue:{...issue,media_type:'movie',tmdb_id:123,title:'Film'},posts:[post(1,'Opening description')]};
+  html = app.render();
+  assert.match(html, /data-picture/);
+  assert.equal((html.match(/Opening description/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /<ul/);
+  globalThis.issueFixture = {issue,posts:[{...post(1,null),kind:'fixed',duplicate_of:null},post(2,'Later reply')]};
+  html = app.render();
+  assert.match(html, /marked this fixed/);
+  assert.ok(html.indexOf('Later reply') > html.indexOf('<ul'));
+});

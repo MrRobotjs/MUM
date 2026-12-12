@@ -11,6 +11,10 @@ import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { Badge as TintBadge } from '../common/Badge'
+import { ServiceIcon } from '../services/ServiceIcon'
+import { getServicePalette } from '../../config/mediaServiceMetadata'
+import { serverColorStyle } from '../../lib/serverColor'
 
 /** An issue's status, coloured like the request status marks. */
 const STATUS_PILLS: Record<IssueStatus, string> = {
@@ -36,7 +40,10 @@ export const PrivateMark = () => (
 /** What the issue is about: its kind, which season and episode of a show, and the server it names. */
 export const IssueAbout = ({ issue }: { issue: Issue }) => {
   const where = issueWhere(issue)
-  return <span>{[ISSUE_KINDS[issue.kind], where, issue.server].filter(Boolean).join(' · ')}</span>
+  return <span className="inline-flex flex-wrap items-center gap-1.5">
+    <span>{[ISSUE_KINDS[issue.kind], where].filter(Boolean).join(' · ')}</span>
+    {issue.server && issue.service_type ? <span style={serverColorStyle(issue.service_type, issue.server_color)} className="inline-flex"><TintBadge color={getServicePalette(issue.service_type).avatar} icon={<ServiceIcon serviceType={issue.service_type} />} maxLabelWidth="140px" hover={false}>{issue.server}</TintBadge></span> : null}
+  </span>
 }
 
 /**
@@ -92,7 +99,7 @@ export const IssueCard = ({ issue }: { issue: Issue }) => {
     <li>
       <Link {...appLinks.issue(issue.id)} className="flex flex-col gap-4 rounded-xl border bg-surface p-4 shadow-sm transition-colors hover:bg-muted/40 sm:flex-row sm:items-center">
         <div className="flex min-w-0 flex-1 items-center gap-4">
-          <IssuePicture issue={issue} className="aspect-2/3 w-12 shrink-0 shadow-sm sm:w-16" />
+          {issue.title && issue.poster_url ? <IssuePicture issue={issue} className="aspect-2/3 w-12 shrink-0 shadow-sm sm:w-16" /> : null}
           <div className="min-w-0 space-y-1">
             {issue.title ? <div className="truncate text-xs font-medium text-muted-foreground">{issue.title}{issue.year ? ` (${issue.year})` : ''}</div> : null}
             <div className="flex min-w-0 items-baseline gap-2">

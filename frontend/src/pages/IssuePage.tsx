@@ -50,15 +50,15 @@ const Post = ({ post }: { post: IssuePost }) => {
   )
 }
 
-const IssueHeader = ({ issue }: { issue: Issue }) => {
+const IssueHeader = ({ issue, description }: { issue: Issue; description: string | null }) => {
   const { formatRelative } = useAccountDisplay()
   const { isAdministrator } = useAuth()
   const picture = <IssuePicture issue={issue} className="aspect-2/3 w-16 shadow-sm sm:w-20" />
   const link = issue.media_type && issue.tmdb_id ? appLinks.discoverTitle({ media_type: issue.media_type, tmdb_id: issue.tmdb_id }) : null
   return (
-    <div className="flex items-center gap-4 rounded-xl border bg-surface p-4 shadow-sm">
-      {link ? <Link {...link} className="shrink-0">{picture}</Link> : <div className="shrink-0">{picture}</div>}
-      <div className="min-w-0 space-y-1.5">
+    <div className="flex items-start gap-4 rounded-xl border bg-surface p-4 shadow-sm">
+      {issue.title ? (link ? <Link {...link} className="shrink-0">{picture}</Link> : <div className="shrink-0">{picture}</div>) : null}
+      <div className="min-w-0 flex-1 space-y-1.5">
         <h1 className="truncate text-xl font-bold" title={issue.subject}>{issue.subject}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></h1>
         {link && issue.title ? <Link {...link} className="block truncate text-sm font-medium underline-offset-4 hover:underline">{issue.title}{issue.year ? ` (${issue.year})` : ''}</Link> : null}
         <div className="text-sm text-muted-foreground"><IssueAbout issue={issue} /></div>
@@ -76,6 +76,7 @@ const IssueHeader = ({ issue }: { issue: Issue }) => {
             <MeTooButton issue={issue} size="sm" />
           </div>
         ) : null}
+        {description ? <p className="pt-3 text-sm whitespace-pre-wrap wrap-break-word">{description}</p> : null}
       </div>
     </div>
   )
@@ -151,6 +152,8 @@ export const IssuePage = () => {
   }
 
   const { issue, posts } = data
+  const opening = posts[0]?.kind === 'message' ? posts[0] : null
+  const replies = opening ? posts.slice(1) : posts
   const actions = statusActions(issue, isAdministrator)
   const reopens = !isAdministrator && issue.mine && issue.status !== 'open'
 
@@ -175,8 +178,8 @@ export const IssuePage = () => {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Back />
-      <IssueHeader issue={issue} />
-      <ul className="space-y-3">{posts.map((p) => <Post key={p.id} post={p} />)}</ul>
+      <IssueHeader issue={issue} description={opening?.body ?? null} />
+      {replies.length ? <ul className="space-y-3">{replies.map((p) => <Post key={p.id} post={p} />)}</ul> : null}
       {issue.can_post ? <Card>
         <CardContent className="space-y-3">
           <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown } from '@fortawesome/free-solid-svg-icons'
@@ -12,6 +13,7 @@ import {
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
+import { timelineIconFit } from '../components/issues/timelineIconFit'
 import { AccountAvatar } from '../components/users/AccountAvatar'
 import { accountInitial } from '../lib/accountAvatar'
 import { CardActions } from '../components/common/CardActions'
@@ -36,6 +38,12 @@ const Back = () => {
   return <Button variant="ghost" size="sm" onClick={() => router.history.back()}><FontAwesomeIcon icon={faArrowLeft} />Back</Button>
 }
 
+const TimelineIcon = ({ icon, className }: { icon: IconDefinition; className?: string }) => {
+  const [fit, setFit] = useState(1)
+  useEffect(() => setFit(timelineIconFit(icon)), [icon])
+  return <FontAwesomeIcon icon={icon} className={`size-4! ${className ?? ''}`} style={{ transform: `scale(${fit})` }} />
+}
+
 /** A message in the thread, or a line saying who changed the status. */
 const Post = ({ post, issue, connected }: { post: IssuePost; issue: Issue; connected: boolean }) => {
   const { timeZone } = useAccountDisplay()
@@ -55,7 +63,7 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
   const targetColor = post.duplicate_status === 'open' ? 'text-status-success' : post.duplicate_status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   return <div data-issue-event className="relative flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
     <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
-    <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised"><FontAwesomeIcon icon={icon} className={color} /></span>
+    <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised"><TimelineIcon icon={icon} className={color} /></span>
     <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(name)}</span>
     <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {post.kind === 'duplicate' && post.duplicate_of !== null ? <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">#{post.duplicate_of}</Link>}</> : description} · {issueDate(post.created_at, timeZone)}</span>
   </div>
@@ -69,7 +77,7 @@ const CollapsedEvents = ({ posts, issue }: { posts: IssuePost[]; issue: Issue })
     <span aria-hidden="true" className="absolute -top-3 left-3.5 h-3 border-l border-border" />
     <button type="button" onClick={() => setExpanded(true)} className="relative flex min-h-10 w-full items-center gap-2 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
       <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
-      <span className="relative flex size-7 shrink-0 items-center justify-center bg-background"><FontAwesomeIcon icon={faArrowsUpDown} /></span>
+      <span className="relative flex size-7 shrink-0 items-center justify-center bg-background"><TimelineIcon icon={faArrowsUpDown} /></span>
       <span>{posts.length} earlier status {posts.length === 1 ? 'change' : 'changes'} by <span className="font-semibold">{name}</span></span>
     </button>
   </li>

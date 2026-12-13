@@ -42,4 +42,8 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /marked this fixed/);
   assert.ok(html.indexOf('Later reply') > html.indexOf('<ul'));
+  globalThis.issueFixture = {issue:{...issue,status:'fixed'},posts:[post(1,'Opening description')]};
+  html = app.render();
+  assert.match(html, /Reopen issue/);
+  assert.match(html, /aria-label="Choose reopen status"/);
 });

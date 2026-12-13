@@ -783,8 +783,8 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 }
 
 // reopenIssue opens a closed issue again; a duplicate becomes an issue of its own.
-func reopenIssue(ctx context.Context, tx *sql.Tx, id int64, now string) error {
-	_, err := tx.ExecContext(ctx, "UPDATE media_issues SET state='open',closure_reason=NULL,duplicate_of=NULL,revision=revision+1,updated_at=? WHERE id=? AND state='closed'", now, id)
+func reopenIssue(ctx context.Context, tx *sql.Tx, id int64, progress, now string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE media_issues SET state='open',closure_reason=NULL,duplicate_of=NULL,progress=?,revision=revision+1,updated_at=? WHERE id=? AND state='closed'", progress, now, id)
 	return err
 }
 
@@ -822,7 +822,7 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 		reporter := st.Reporter == actor.UUID
 		reopened := st.Status != "open" && reporter
 		if reopened {
-			if err := reopenIssue(r.Context(), tx, id, now); err != nil {
+			if err := reopenIssue(r.Context(), tx, id, "backlog", now); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,created_at) VALUES(?,?,'reopened',?)", id, actor.UUID, now); err != nil {
@@ -858,6 +858,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Status      string `json:"status"`
+		Progress    string `json:"progress"`
 		DuplicateOf *int64 `json:"duplicate_of"`
 		Revision    int64  `json:"revision"`
 	}
@@ -865,7 +866,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.Contains([]string{"open", "fixed", "wont_fix", "duplicate"}, in.Status) || in.Revision < 1 ||
-		(in.Status == "duplicate") != (in.DuplicateOf != nil) || in.DuplicateOf != nil && *in.DuplicateOf < 1 {
+		(in.Progress != "" && (in.Status != "open" || !slices.Contains([]string{"backlog", "todo", "in_progress", "in_review"}, in.Progress))) || (in.Status == "duplicate") != (in.DuplicateOf != nil) || in.DuplicateOf != nil && *in.DuplicateOf < 1 {
 		fail(w, 400, "INVALID_ISSUE_STATUS", "Choose open, fixed, won't fix, or the issue this one duplicates")
 		return
 	}
@@ -874,7 +875,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if !st.Staff && (in.Status == "wont_fix" || in.Status == "duplicate") {
+		if !st.Staff && (in.Status == "wont_fix" || in.Status == "duplicate" || (st.Status != "open" && in.Status != "open")) {
 			return errIssueStatus
 		}
 		if st.Revision != in.Revision || st.Status == in.Status {
@@ -888,7 +889,11 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		now := utcTimestamp(time.Now())
 		post := in.Status
 		if in.Status == "open" {
-			if err := reopenIssue(r.Context(), tx, id, now); err != nil {
+			progress := in.Progress
+			if progress == "" {
+				progress = "backlog"
+			}
+			if err := reopenIssue(r.Context(), tx, id, progress, now); err != nil {
 				return err
 			}
 			post = "reopened"
@@ -932,7 +937,7 @@ func (a *App) setIssueProgress(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	if !slices.Contains([]string{"open", "backlog", "todo", "in_progress", "in_review"}, in.Progress) || in.Revision < 1 {
+	if !slices.Contains([]string{"backlog", "todo", "in_progress", "in_review"}, in.Progress) || in.Revision < 1 {
 		fail(w, 400, "INVALID_ISSUE_PROGRESS", "Choose a valid progress stage")
 		return
 	}

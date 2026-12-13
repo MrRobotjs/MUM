@@ -141,6 +141,7 @@ export const IssuePage = () => {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
+  const [reopenProgress, setReopenProgress] = useState<IssueProgress>('backlog')
   const [closeReason, setCloseReason] = useState<IssueCloseReason | null>(null)
   const [commentOrder, setCommentOrder] = useState<'oldest' | 'newest'>('oldest')
 
@@ -179,7 +180,7 @@ export const IssuePage = () => {
     }
   }
   const send = () => run(async () => { await replyToIssue(issue.id, message); setMessage('') }, 'Reply sent.')
-  const change = (status: Exclude<IssueStatus, 'duplicate'>) => run(() => setIssueStatus(issue, status), ACTION_DONE[status])
+  const change = (status: Exclude<IssueStatus, 'duplicate'>, progress?: IssueProgress) => run(() => setIssueStatus(issue, status, progress), ACTION_DONE[status])
   const flip = issue.visibility === 'public' ? 'private' : 'public'
   const changeVisibility = () => run(() => setIssueVisibility(issue, flip), flip === 'private' ? 'Only you and administrators can see it now.' : 'Anyone who can view issues can read it now.')
 
@@ -231,7 +232,20 @@ export const IssuePage = () => {
               {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem onSelect={() => setCloseReason('duplicate')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate{closeReason === 'duplicate' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu> : null}
-        </div> : actions.includes('open') ? <Button variant="outline" disabled={busy} onClick={() => void change('open')}><FontAwesomeIcon icon={faRotate} className="text-status-success" />Reopen issue</Button> : null}
+        </div> : actions.includes('open') ? <div className="flex">
+          <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => void change('open', reopenProgress)}><FontAwesomeIcon icon={faRotate} className="text-status-success" />{reopenProgress === 'backlog' ? 'Reopen issue' : `Reopen as ${ISSUE_PROGRESS[reopenProgress]}`}</Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose reopen status"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="top"><DropdownMenuLabel>Reopen issue as</DropdownMenuLabel>
+              {(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} onSelect={() => setReopenProgress(progress)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}{reopenProgress === progress ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>)}
+              {isAdministrator ? <><DropdownMenuSeparator />
+                <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'fixed'} onSelect={() => void change('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done</DropdownMenuItem>
+                <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'wont_fix'} onSelect={() => void change('wont_fix')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.wont_fix} className="text-muted-foreground" />Not planned</DropdownMenuItem>
+                <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'duplicate'} onSelect={() => setDuplicating(true)}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate</DropdownMenuItem>
+              </> : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div> : null}
         <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button>
       </CardActions>
       </div> : <p className="text-center text-sm text-muted-foreground">

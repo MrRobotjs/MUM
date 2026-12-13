@@ -26,7 +26,7 @@ const STATUS_PILLS: Record<IssueStatus, string> = {
   duplicate: 'bg-[#59636e] dark:bg-[#656c76]',
 }
 
-export const IssueStatusPill = ({ status, progress = 'open', duplicateOf = null, linkDuplicate = false }: { status: IssueStatus; progress?: IssueProgress; duplicateOf?: number | null; linkDuplicate?: boolean }) => (
+export const IssueStatusPill = ({ status, progress = 'backlog', duplicateOf = null, linkDuplicate = false }: { status: IssueStatus; progress?: IssueProgress; duplicateOf?: number | null; linkDuplicate?: boolean }) => (
   <span aria-label={status === 'fixed' ? 'Closed: fixed' : status === 'wont_fix' ? 'Closed: not planned' : undefined} className={cn('inline-flex items-center justify-center gap-1 rounded-full border border-transparent px-2 py-0.5 text-xs font-semibold text-white', STATUS_PILLS[status])}>
     <FontAwesomeIcon icon={status === 'open' ? ISSUE_PROGRESS_ICONS[progress] : ISSUE_CLOSE_ICONS[status]} aria-hidden="true" />
     {status === 'duplicate' && duplicateOf !== null && linkDuplicate ? <span>Duplicate of <Link {...appLinks.issue(duplicateOf)} className="underline underline-offset-2 hover:no-underline">#{duplicateOf}</Link></span> : issueStatusLabel(status, progress, duplicateOf)}

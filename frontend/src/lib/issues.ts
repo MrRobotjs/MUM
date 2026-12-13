@@ -3,8 +3,8 @@ import { requestJson } from '../util/apiClient'
 export type TitleIssueKind = 'video' | 'audio' | 'subtitles' | 'other'
 export type GeneralIssueKind = 'playback' | 'connection' | 'account' | 'requests' | 'other'
 export type IssueKind = TitleIssueKind | GeneralIssueKind
-export type IssueProgress = 'open' | 'backlog' | 'todo' | 'in_progress' | 'in_review'
-export const ISSUE_PROGRESS: Record<IssueProgress, string> = { open: 'Open', backlog: 'Backlog', todo: 'Todo', in_progress: 'In progress', in_review: 'In review' }
+export type IssueProgress = 'backlog' | 'todo' | 'in_progress' | 'in_review'
+export const ISSUE_PROGRESS: Record<IssueProgress, string> = { backlog: 'Backlog', todo: 'Todo', in_progress: 'In progress', in_review: 'In review' }
 export type IssueStatus = 'open' | 'fixed' | 'wont_fix' | 'duplicate'
 export type IssueCloseReason = 'fixed' | 'wont_fix' | 'duplicate'
 export const issueCloseLabel = (reason: IssueCloseReason | null): string => reason === null ? 'Close issue' : reason === 'fixed' ? 'Close as done' : reason === 'wont_fix' ? 'Close as not planned' : 'Close as duplicate'
@@ -142,7 +142,7 @@ const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, wo
 function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
-    (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
+    (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && p.body !== 'open' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
     !bool(p.reporter) || !bool(p.mine) || !stamp(p.created_at))
     throw Error('Invalid issue post')
   return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, reporter: p.reporter, mine: p.mine, created_at: p.created_at }
@@ -178,7 +178,7 @@ const CHANGES: Record<Exclude<IssuePostKind, 'message'>, string> = {
 /** The line a status change shows in the thread. */
 export function postLine(post: IssuePost): string {
   if (post.kind === 'message') return post.body ?? ''
-  if (post.kind === 'progress') return `${post.mine ? 'You' : post.author ?? 'Someone'} changed progress to ${ISSUE_PROGRESS[post.body as IssueProgress] ?? 'Unknown'}`
+  if (post.kind === 'progress') return `${post.mine ? 'You' : post.author ?? 'Someone'} changed progress to ${post.body === 'open' ? 'Open' : (ISSUE_PROGRESS[post.body as IssueProgress] ?? 'Unknown')}`
   const line = `${post.mine ? 'You' : post.author ?? 'Someone'} ${CHANGES[post.kind]}`
   return post.duplicate_of === null ? line : `${line} of #${post.duplicate_of}`
 }
@@ -323,8 +323,8 @@ export async function setIssueProgress(issue: Issue, progress: IssueProgress): P
   await requestJson(`${issuePath(issue.id)}/progress`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ progress, revision: issue.revision }) })
 }
 
-export async function setIssueStatus(issue: Issue, status: IssueStatus): Promise<void> {
-  await requestJson(`${issuePath(issue.id)}/status`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ status, revision: issue.revision }) })
+export async function setIssueStatus(issue: Issue, status: IssueStatus, progress?: IssueProgress): Promise<void> {
+  await requestJson(`${issuePath(issue.id)}/status`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ status, ...(progress ? { progress } : {}), revision: issue.revision }) })
 }
 
 export async function closeAsDuplicate(issue: Issue, original: number): Promise<void> {

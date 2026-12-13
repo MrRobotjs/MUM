@@ -8,7 +8,7 @@ import (
 func TestIssueProgressTransitions(t *testing.T) {
 	a, _, owner, member, id := issueSetup(t)
 	issue := issueThread(t, a, member, id)["issue"].(map[string]any)
-	if issue["progress"] != "open" {
+	if issue["progress"] != "backlog" {
 		t.Fatalf("new issue progress: %v", issue["progress"])
 	}
 	body := map[string]any{"progress": "in_progress", "revision": issue["revision"]}
@@ -41,8 +41,25 @@ func TestIssueProgressTransitions(t *testing.T) {
 		t.Fatalf("reopen: %d", got)
 	}
 	issue = issueThread(t, a, owner, id)["issue"].(map[string]any)
-	if issue["progress"] != "in_progress" {
-		t.Fatalf("progress not restored: %v", issue["progress"])
+	if issue["progress"] != "backlog" {
+		t.Fatalf("reopen did not default to backlog: %v", issue["progress"])
+	}
+	if got := setIssueStatus(a, owner, id, "fixed", issue["revision"]); got != 200 {
+		t.Fatalf("close again: %d", got)
+	}
+	issue = issueThread(t, a, owner, id)["issue"].(map[string]any)
+	if got := apiRequest(a, "PUT", issuePath(id)+"/status", owner, map[string]any{"status": "open", "progress": "open", "revision": issue["revision"]}, nil).Code; got != 400 {
+		t.Fatalf("invalid progress: %d", got)
+	}
+	if got := apiRequest(a, "PUT", issuePath(id)+"/status", owner, map[string]any{"status": "open", "progress": "todo", "revision": 1}, nil).Code; got != 409 {
+		t.Fatalf("stale reopen: %d", got)
+	}
+	if got := apiRequest(a, "PUT", issuePath(id)+"/status", owner, map[string]any{"status": "open", "progress": "in_review", "revision": issue["revision"]}, nil).Code; got != 200 {
+		t.Fatalf("reopen selected stage: %d", got)
+	}
+	issue = issueThread(t, a, owner, id)["issue"].(map[string]any)
+	if issue["progress"] != "in_review" {
+		t.Fatalf("selected reopen progress: %v", issue["progress"])
 	}
 }
 func TestIssueLifecycleMigration(t *testing.T) {
@@ -69,5 +86,81 @@ INSERT INTO admin_notification_receipts(user_uuid,notification_id,is_read) VALUE
 	}
 	if countRows(t, s, "SELECT count(*) FROM admin_notification_receipts WHERE notification_id=9") != 1 {
 		t.Fatal("issue notice receipts not preserved")
+	}
+}
+func TestIssueReopenFromReplyDefaultsToBacklog(t *testing.T) {
+	a, _, owner, member, id := issueSetup(t)
+	issue := issueThread(t, a, owner, id)["issue"].(map[string]any)
+	if got := apiRequest(a, "PUT", issuePath(id)+"/progress", owner, map[string]any{"progress": "todo", "revision": issue["revision"]}, nil).Code; got != 200 {
+		t.Fatalf("progress: %d", got)
+	}
+	issue = issueThread(t, a, owner, id)["issue"].(map[string]any)
+	if got := setIssueStatus(a, owner, id, "fixed", issue["revision"]); got != 200 {
+		t.Fatalf("close: %d", got)
+	}
+	if got := reply(a, member, id, "Still broken"); got != 201 {
+		t.Fatalf("reply: %d", got)
+	}
+	issue = issueThread(t, a, member, id)["issue"].(map[string]any)
+	if issue["status"] != "open" || issue["progress"] != "backlog" {
+		t.Fatalf("reply reopen: %v", issue)
+	}
+}
+
+func TestIssueBacklogMigrationKeepsHistory(t *testing.T) {
+	s := storeBefore(t, "063", `
+INSERT INTO identities(uuid,kind) VALUES('owner-1','owner');
+INSERT INTO user_accounts(uuid,kind,local_username,password_hash,created_at,updated_at) VALUES('owner-1','owner','owner','h','2026','2026');
+INSERT INTO media_issues(id,subject,reported_by,kind,state,progress,created_at,updated_at) VALUES(4,'One','owner-1','playback','open','open','2026','2026'),(5,'Two','owner-1','playback','open','todo','2026','2026');
+INSERT INTO media_issue_followers(issue_id,user_uuid,created_at) VALUES(4,'owner-1','2026');
+INSERT INTO media_issue_posts(id,issue_id,author_uuid,kind,body,created_at) VALUES(7,4,'owner-1','progress','open','2026');
+INSERT INTO admin_notifications(id,notification_type,audience,issue_id) VALUES(9,'ISSUE_OPENED','administrators',4);
+INSERT INTO admin_notification_receipts(user_uuid,notification_id,is_read) VALUES('owner-1',9,1);`)
+	if countRows(t, s, "SELECT count(*) FROM media_issues WHERE (id=4 AND progress='backlog') OR (id=5 AND progress='todo')") != 2 {
+		t.Fatal("progress stages not migrated")
+	}
+	if countRows(t, s, "SELECT count(*) FROM media_issue_posts WHERE id=7 AND kind='progress' AND body='open'") != 1 {
+		t.Fatal("history not preserved")
+	}
+	if countRows(t, s, "SELECT count(*) FROM media_issue_followers WHERE issue_id=4") != 1 || countRows(t, s, "SELECT count(*) FROM admin_notification_receipts WHERE notification_id=9") != 1 {
+		t.Fatal("relationships not preserved")
+	}
+}
+func TestIssueClosedResolutionChanges(t *testing.T) {
+	a, s, owner, member, original := issueSetup(t)
+	id := newIssue(t, a, member, connectionIssue)
+	if got := setIssueStatus(a, owner, id, "fixed", 1); got != 200 {
+		t.Fatalf("close: %d", got)
+	}
+	issue := issueOf(t, a, owner, id)
+	if got := setIssueStatus(a, member, id, "wont_fix", issue["revision"]); got != 403 {
+		t.Fatalf("member changed resolution: %d", got)
+	}
+	if got := setIssueStatus(a, owner, id, "wont_fix", 1); got != 409 {
+		t.Fatalf("stale change: %d", got)
+	}
+	if got := setIssueStatus(a, owner, id, "wont_fix", issue["revision"]); got != 200 {
+		t.Fatalf("not planned: %d", got)
+	}
+	issue = issueOf(t, a, owner, id)
+	if issue["status"] != "wont_fix" || countRows(t, s, "SELECT count(*) FROM media_issues WHERE state='closed' AND id=?", id) != 1 {
+		t.Fatalf("issue reopened: %v", issue)
+	}
+	if got := setIssueStatus(a, member, id, "fixed", issue["revision"]); got != 403 {
+		t.Fatalf("member changed closed resolution: %d", got)
+	}
+	if got := closeAsDuplicate(a, owner, id, original, issue["revision"]); got != 200 {
+		t.Fatalf("duplicate: %d", got)
+	}
+	issue = issueOf(t, a, owner, id)
+	if issue["status"] != "duplicate" || issue["duplicate_of"] != float64(original) {
+		t.Fatalf("duplicate issue: %v", issue)
+	}
+	if got := setIssueStatus(a, owner, id, "fixed", issue["revision"]); got != 200 {
+		t.Fatalf("done: %d", got)
+	}
+	issue = issueOf(t, a, owner, id)
+	if issue["status"] != "fixed" || issue["duplicate_of"] != nil {
+		t.Fatalf("duplicate link not cleared: %v", issue)
 	}
 }

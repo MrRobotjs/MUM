@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
   statusActions, type Issue, type IssuePost, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
@@ -15,7 +15,7 @@ import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/is
 import { AccountAvatar } from '../components/users/AccountAvatar'
 import { accountInitial } from '../lib/accountAvatar'
 import { CardActions } from '../components/common/CardActions'
-import { appLinks } from '../router/appLinks'
+import { appLinks, appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -51,11 +51,13 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
   const description = postLine({ ...post, mine: false }).slice(name.length).trimStart()
   const icon = post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind]
   const color = post.kind === 'reopened' || post.kind === 'progress' ? 'text-status-success' : post.kind === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
+  const targetIcon = post.duplicate_status === 'open' ? ISSUE_PROGRESS_ICONS[post.duplicate_progress ?? 'backlog'] : ISSUE_CLOSE_ICONS[post.duplicate_status ?? 'duplicate']
+  const targetColor = post.duplicate_status === 'open' ? 'text-status-success' : post.duplicate_status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   return <div data-issue-event className="relative flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
     <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
     <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised"><FontAwesomeIcon icon={icon} className={color} /></span>
     <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(name)}</span>
-    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {post.kind === 'duplicate' && post.duplicate_of !== null ? <>{description.slice(0, -String(post.duplicate_of).length - 1)}<Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">#{post.duplicate_of}</Link></> : description} · {issueDate(post.created_at, timeZone)}</span>
+    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {post.kind === 'duplicate' && post.duplicate_of !== null ? <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">#{post.duplicate_of}</Link>}</> : description} · {issueDate(post.created_at, timeZone)}</span>
   </div>
 }
 
@@ -160,6 +162,7 @@ const DuplicateDialog = ({ issue, open, onOpenChange, onDone }: { issue: Issue; 
 
 /** One issue and its thread: replies from the reporter, followers and administrators, and status changes. */
 export const IssuePage = () => {
+  const router = useRouter()
   const { issueId } = useParams({ strict: false }) as { issueId?: string }
   const id = Number(issueId)
   const valid = Number.isSafeInteger(id) && id > 0
@@ -170,6 +173,7 @@ export const IssuePage = () => {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [reopenProgress, setReopenProgress] = useState<IssueProgress>('backlog')
   const [closeReason, setCloseReason] = useState<IssueCloseReason | null>(null)
   const [commentOrder, setCommentOrder] = useState<'oldest' | 'newest'>('oldest')
@@ -215,18 +219,34 @@ export const IssuePage = () => {
   }, ACTION_DONE[status])
   const flip = issue.visibility === 'public' ? 'private' : 'public'
   const changeVisibility = () => run(() => setIssueVisibility(issue, flip), flip === 'private' ? 'Only you and administrators can see it now.' : 'Anyone who can view issues can read it now.')
+  const remove = async () => {
+    setBusy(true)
+    try {
+      await deleteIssue(issue)
+      setDeleting(false)
+      success('Issue deleted.')
+      await router.navigate({ to: appPaths.issues, replace: true })
+      await refresh()
+    } catch (e) {
+      showError((e as Error).message)
+      await refresh()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Back />
-      <IssueHeader issue={issue} menu={canChangeVisibility(issue) || actions.length > 0 || canCloseAsDuplicate(issue, isAdministrator) ? (
+      <IssueHeader issue={issue} menu={isAdministrator || canChangeVisibility(issue) || actions.some(status => status !== 'open') || canCloseAsDuplicate(issue, isAdministrator) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {isAdministrator && issue.status === 'open' ? (Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} className={issue.progress === progress ? "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" : undefined} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}>{ISSUE_PROGRESS[progress]}</DropdownMenuItem>) : null}
             {canChangeVisibility(issue) ? <DropdownMenuItem disabled={busy} onSelect={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</DropdownMenuItem> : null}
-            {actions.map(status => <DropdownMenuItem key={status} disabled={busy} onSelect={() => void change(status)}>{ACTION_LABELS[status]}</DropdownMenuItem>)}
+            {actions.filter(status => status !== 'open').map(status => <DropdownMenuItem key={status} disabled={busy} onSelect={() => void change(status)}>{ACTION_LABELS[status]}</DropdownMenuItem>)}
             {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem disabled={busy} onSelect={() => setDuplicating(true)}>Duplicate…</DropdownMenuItem> : null}
+            {isAdministrator ? <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => setDeleting(true)}>Delete issue</DropdownMenuItem></> : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null} />
@@ -284,6 +304,9 @@ export const IssuePage = () => {
         Only the reporter, people who have this too and administrators can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
       </p>}
       <DuplicateDialog issue={issue} open={duplicating} onOpenChange={setDuplicating} onDone={refresh} />
+      <ResponsiveDialog open={deleting} onOpenChange={setDeleting} title={`Delete issue #${issue.id}?`}
+        description="This permanently deletes the issue, its comments, and associated notifications. This cannot be undone."
+        footer={<><Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? <Spinner className="size-4" /> : null}Delete issue</Button></>}><p>Duplicate issues will remain, but their links to this issue will be removed.</p></ResponsiveDialog>
     </div>
   )
 }

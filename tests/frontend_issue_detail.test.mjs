@@ -48,6 +48,10 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /Reopen issue/);
   assert.match(html, /aria-label="Choose reopen status"/);
+  globalThis.issueFixture = {issue,posts:[post(1,'Opening description'),{...post(2,null),kind:'duplicate',duplicate_of:2,duplicate_subject:'Original report',duplicate_status:'fixed',duplicate_progress:'backlog'}]};
+  html = app.render();
+  assert.match(html, /Original report #2/);
+  assert.match(html, /data-icon="circle-check"/);
   const events = Array.from({length:7}, (_, i) => ({...post(i + 2, null), kind: i % 2 ? 'reopened' : 'fixed'}));
   globalThis.issueFixture = {issue,posts:[post(1,'Opening description'),...events]};
   html = app.render();

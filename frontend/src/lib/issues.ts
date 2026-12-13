@@ -82,6 +82,9 @@ export type IssuePost = {
   body: string | null
   /** The issue a duplicate post names, while that exists. */
   duplicate_of: number | null
+  duplicate_subject?: string | null
+  duplicate_status?: IssueStatus | null
+  duplicate_progress?: IssueProgress | null
   /** Null once the author's account is gone. */
   author: string | null
   /** Written by an administrator. */
@@ -145,9 +148,11 @@ function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
     (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && p.body !== 'open' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
-    !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at))
+    !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at) ||
+    (p.duplicate_subject != null && (!filled(p.duplicate_subject, ISSUE_SUBJECT_MAX) || p.kind !== 'duplicate' || p.duplicate_of === null || !has(ISSUE_STATUS, p.duplicate_status) || !has(ISSUE_PROGRESS, p.duplicate_progress))) ||
+    (p.duplicate_subject == null && (p.duplicate_status != null || p.duplicate_progress != null)))
     throw Error('Invalid issue post')
-  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at }
+  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at }
 }
 
 export type IssueTimelineItem = { kind: 'post'; post: IssuePost } | { kind: 'collapsed'; posts: IssuePost[] }
@@ -352,6 +357,10 @@ export async function setIssueProgress(issue: Issue, progress: IssueProgress): P
 
 export async function setIssueStatus(issue: Issue, status: IssueStatus, progress?: IssueProgress): Promise<void> {
   await requestJson(`${issuePath(issue.id)}/status`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ status, ...(progress ? { progress } : {}), revision: issue.revision }) })
+}
+
+export async function deleteIssue(issue: Issue): Promise<void> {
+  await requestJson(issuePath(issue.id), { method: 'DELETE', retryAuthentication: false, body: JSON.stringify({ revision: issue.revision }) })
 }
 
 export async function closeAsDuplicate(issue: Issue, original: number): Promise<void> {

@@ -35,12 +35,12 @@ const Back = () => {
 }
 
 /** A message in the thread, or a line saying who changed the status. */
-const Post = ({ post, issue }: { post: IssuePost; issue: Issue }) => {
+const Post = ({ post, issue, connected }: { post: IssuePost; issue: Issue; connected: boolean }) => {
   const { timeZone } = useAccountDisplay()
-  if (post.kind !== 'message') {
-    return <li className="text-center text-xs text-muted-foreground">{postLine(post)} · {issueDate(post.created_at, timeZone)}</li>
-  }
-  return <li><IssueMessage post={post} issue={issue} /></li>
+  return <li className="relative">
+    {connected ? <span aria-hidden="true" className="absolute -top-3 left-5 h-3 border-l border-border" /> : null}
+    {post.kind !== 'message' ? <div className="text-center text-xs text-muted-foreground">{postLine(post)} · {issueDate(post.created_at, timeZone)}</div> : <IssueMessage post={post} issue={issue} />}
+  </li>
 }
 
 const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {
@@ -209,7 +209,7 @@ export const IssuePage = () => {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <ul className="space-y-3">{(commentOrder === 'oldest' ? replies : [...replies].reverse()).map((p) => <Post key={p.id} post={p} issue={issue} />)}</ul>
+        <ul className="space-y-3">{(commentOrder === 'oldest' ? replies : [...replies].reverse()).map((p, index) => <Post key={p.id} post={p} issue={issue} connected={index > 0} />)}</ul>
       </section> : null}
       {issue.can_post ? <div className="space-y-3"><Card>
         <CardContent className="space-y-3">

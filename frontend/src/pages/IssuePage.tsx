@@ -14,7 +14,6 @@ import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMa
 import { AccountAvatar } from '../components/users/AccountAvatar'
 import { CardActions } from '../components/common/CardActions'
 import { appLinks } from '../router/appLinks'
-import { cn } from '@/lib/utils'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -36,21 +35,12 @@ const Back = () => {
 }
 
 /** A message in the thread, or a line saying who changed the status. */
-const Post = ({ post }: { post: IssuePost }) => {
+const Post = ({ post, issue }: { post: IssuePost; issue: Issue }) => {
   const { formatRelative } = useAccountDisplay()
   if (post.kind !== 'message') {
     return <li className="text-center text-xs text-muted-foreground">{postLine(post)} · {formatRelative(post.created_at)}</li>
   }
-  return (
-    <li className={cn('max-w-[85%] space-y-1 rounded-xl border p-3 shadow-sm', post.mine ? 'ml-auto bg-primary/10' : 'bg-surface')}>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span className="font-semibold text-foreground">{post.mine ? 'You' : post.author ?? 'Someone'}</span>
-        {post.staff ? <span className="rounded-full bg-primary px-2 py-0.5 font-semibold text-primary-foreground">Admin</span> : null}
-        <span>{formatRelative(post.created_at)}</span>
-      </div>
-      <p className="text-sm whitespace-pre-wrap wrap-break-word">{post.body}</p>
-    </li>
-  )
+  return <li><IssueMessage post={post} issue={issue} /></li>
 }
 
 const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {
@@ -84,16 +74,17 @@ const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) =
   )
 }
 
-const OpeningPost = ({ post, issue }: { post: IssuePost; issue: Issue }) => {
+const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: Issue; opening?: boolean }) => {
   const { formatRelative, timeZone } = useAccountDisplay()
   const { isAdministrator } = useAuth()
   const name = post.author ?? 'Someone'
-  return <article data-opening-report className="overflow-hidden rounded-xl border bg-surface shadow-sm">
+  return <article data-opening-report={opening || undefined} className="overflow-hidden rounded-xl border bg-surface shadow-sm">
     <div className="flex flex-wrap items-center gap-2 border-b bg-surface-raised px-4 py-3 text-sm text-muted-foreground">
       <AccountAvatar url={null} name={name} />
       <span className="font-semibold text-foreground">{name}</span>
       {post.staff ? <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Admin</span> : null}
-      <span>{issueReportedDate(post.created_at, formatRelative(post.created_at), timeZone)}{issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
+      {post.reporter ? <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Author</span> : null}
+      <span>{opening ? issueReportedDate(post.created_at, formatRelative(post.created_at), timeZone) : formatRelative(post.created_at)}{opening && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
     </div>
     <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{post.body}</p>
   </article>
@@ -205,18 +196,17 @@ export const IssuePage = () => {
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null} />
-      {opening ? <OpeningPost post={opening} issue={issue} /> : null}
-      {replies.length ? <ul className="space-y-3">{replies.map((p) => <Post key={p.id} post={p} />)}</ul> : null}
-      {issue.can_post ? <Card>
+      {opening ? <IssueMessage post={opening} issue={issue} opening /> : null}
+      {replies.length ? <ul className="space-y-3">{replies.map((p) => <Post key={p.id} post={p} issue={issue} />)}</ul> : null}
+      {issue.can_post ? <div className="space-y-3"><Card>
         <CardContent className="space-y-3">
           <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}
             placeholder={isAdministrator ? 'Reply to the reporter' : issue.mine ? 'Add more detail or reply to an administrator' : 'Say what you see, or reply to an administrator'} />
           {reopens ? <p className="text-xs text-muted-foreground">Replying reopens this issue.</p> : null}
-          <CardActions>
-            <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button>
-          </CardActions>
         </CardContent>
-      </Card> : <p className="text-center text-sm text-muted-foreground">
+      </Card>
+      <CardActions><Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button></CardActions>
+      </div> : <p className="text-center text-sm text-muted-foreground">
         Only the reporter, people who have this too and administrators can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
       </p>}
       <DuplicateDialog issue={issue} open={duplicating} onOpenChange={setDuplicating} onDone={refresh} />

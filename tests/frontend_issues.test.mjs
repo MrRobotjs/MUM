@@ -11,7 +11,7 @@ const issue = (extra = {}) => ({
   followers: 0, following: false, can_follow: false, posts: 3, last_post_at: '2026-12-10T10:00:00.000000000Z', revision: 2, created_at: '2026-12-09T10:00:00.000000000Z', updated_at: '2026-12-10T10:00:00.000000000Z', ...extra,
 });
 const general = (extra = {}) => issue({subject: 'Can’t connect', kind: 'connection', media_type: null, tmdb_id: null, title: null, year: null, poster_url: null, season: null, episode: null, ...extra});
-const post = (extra = {}) => ({id: 1, kind: 'message', body: 'No sound', duplicate_of: null, author: 'member', staff: false, mine: true, created_at: '2026-12-09T10:00:00.000000000Z', ...extra});
+const post = (extra = {}) => ({id: 1, kind: 'message', body: 'No sound', duplicate_of: null, author: 'member', staff: false, reporter: true, mine: true, created_at: '2026-12-09T10:00:00.000000000Z', ...extra});
 
 test('Issue adapters', async t => {
   const a = await load();

@@ -715,6 +715,7 @@ type issuePostView struct {
 	DuplicateOf *int64  `json:"duplicate_of"`
 	Author      *string `json:"author"`
 	Staff       bool    `json:"staff"`
+	Reporter    bool    `json:"reporter"`
 	Mine        bool    `json:"mine"`
 	CreatedAt   string  `json:"created_at"`
 }
@@ -761,12 +762,11 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			var p issuePostView
 			var body, author sql.NullString
 			var duplicateOf sql.NullInt64
-			var reporter bool
-			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &reporter, &p.CreatedAt); err != nil {
+			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &p.Reporter, &p.CreatedAt); err != nil {
 				return err
 			}
 			p.Body, p.Author, p.DuplicateOf = nullText(body), nullText(author), nullInt64(duplicateOf)
-			if hide && reporter {
+			if hide && p.Reporter {
 				name := anonymousName
 				p.Author, p.Staff = &name, false
 			}

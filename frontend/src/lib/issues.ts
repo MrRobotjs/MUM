@@ -78,6 +78,7 @@ export type IssuePost = {
   author: string | null
   /** Written by an administrator. */
   staff: boolean
+  reporter: boolean
   mine: boolean
   created_at: string
 }
@@ -134,9 +135,9 @@ function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
     (p.kind === 'message' && p.body === null) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
-    !bool(p.mine) || !stamp(p.created_at))
+    !bool(p.reporter) || !bool(p.mine) || !stamp(p.created_at))
     throw Error('Invalid issue post')
-  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, mine: p.mine, created_at: p.created_at }
+  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, reporter: p.reporter, mine: p.mine, created_at: p.created_at }
 }
 
 export function parseIssueThread(value: unknown): IssueThread {

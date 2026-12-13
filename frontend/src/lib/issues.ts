@@ -21,6 +21,9 @@ const GENERAL_KINDS: GeneralIssueKind[] = ['playback', 'connection', 'account', 
 export const issueKinds = (aboutTitle: boolean): IssueKind[] => (aboutTitle ? TITLE_KINDS : GENERAL_KINDS)
 
 export const ISSUE_STATUS: Record<IssueStatus, string> = { open: 'Open', fixed: 'Fixed', wont_fix: 'Won’t fix', duplicate: 'Duplicate' }
+export const issueStatusLabel = (status: IssueStatus, progress: IssueProgress, duplicateOf: number | null): string =>
+  status === 'duplicate' ? duplicateOf === null ? 'Duplicate' : `Duplicate of #${duplicateOf}`
+    : status === 'wont_fix' ? 'Not planned' : status === 'fixed' ? 'Closed' : ISSUE_PROGRESS[progress]
 export const ISSUE_VISIBILITY: Record<IssueVisibility, string> = { public: 'Public', private: 'Private' }
 export const ISSUE_MESSAGE_MAX = 2000
 export const ISSUE_SUBJECT_MAX = 120

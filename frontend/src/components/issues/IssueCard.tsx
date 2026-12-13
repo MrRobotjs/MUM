@@ -8,7 +8,7 @@ import { useAlerts } from '../../contexts/AlertContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { useRefreshIssues } from '../../hooks/useIssues'
 import { useDiscoverDetails } from '../../hooks/useDiscover'
-import { ISSUE_KINDS, ISSUE_STATUS, ISSUE_PROGRESS, followIssue, issueWhere, issueDate, meTooLine, unfollowIssue, type Issue, type IssueStatus, type IssueProgress } from '../../lib/issues'
+import { ISSUE_KINDS, issueStatusLabel, followIssue, issueWhere, issueDate, meTooLine, unfollowIssue, type Issue, type IssueStatus, type IssueProgress } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -20,16 +20,16 @@ import { serverColorStyle } from '../../lib/serverColor'
 
 /** An issue's status. */
 const STATUS_PILLS: Record<IssueStatus, string> = {
-  open: 'bg-green-700',
-  fixed: 'bg-purple-700',
-  wont_fix: 'bg-slate-700',
-  duplicate: 'bg-slate-700',
+  open: 'bg-[#1f883d] dark:bg-[#238636]',
+  fixed: 'bg-[#8250df] dark:bg-[#8957e5]',
+  wont_fix: 'bg-[#59636e] dark:bg-[#656c76]',
+  duplicate: 'bg-[#59636e] dark:bg-[#656c76]',
 }
 
-export const IssueStatusPill = ({ status, progress = 'open' }: { status: IssueStatus; progress?: IssueProgress }) => (
-  <span aria-label={status === 'fixed' ? 'Closed: fixed' : status === 'wont_fix' ? 'Closed: won’t fix' : undefined} className={cn('inline-flex items-center justify-center gap-1 rounded-full border border-transparent px-2 py-0.5 text-xs font-semibold text-white', STATUS_PILLS[status])}>
-    {status !== 'duplicate' ? <FontAwesomeIcon icon={status === 'open' ? ISSUE_PROGRESS_ICONS[progress] : ISSUE_CLOSE_ICONS[status]} aria-hidden="true" /> : null}
-    {status === 'fixed' || status === 'wont_fix' ? 'Closed' : status === 'open' ? ISSUE_PROGRESS[progress] : ISSUE_STATUS[status]}
+export const IssueStatusPill = ({ status, progress = 'open', duplicateOf = null, linkDuplicate = false }: { status: IssueStatus; progress?: IssueProgress; duplicateOf?: number | null; linkDuplicate?: boolean }) => (
+  <span aria-label={status === 'fixed' ? 'Closed: fixed' : status === 'wont_fix' ? 'Closed: not planned' : undefined} className={cn('inline-flex items-center justify-center gap-1 rounded-full border border-transparent px-2 py-0.5 text-xs font-semibold text-white', STATUS_PILLS[status])}>
+    <FontAwesomeIcon icon={status === 'open' ? ISSUE_PROGRESS_ICONS[progress] : ISSUE_CLOSE_ICONS[status]} aria-hidden="true" />
+    {status === 'duplicate' && duplicateOf !== null && linkDuplicate ? <span>Duplicate of <Link {...appLinks.issue(duplicateOf)} className="underline underline-offset-2 hover:no-underline">#{duplicateOf}</Link></span> : issueStatusLabel(status, progress, duplicateOf)}
   </span>
 )
 
@@ -119,7 +119,7 @@ export const IssueCard = ({ issue }: { issue: Issue }) => {
           </div>
         </div>
         <div className="min-w-0 space-y-1.5 text-sm sm:w-72">
-          <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-muted-foreground">Status</span><IssueStatusPill status={issue.status} progress={issue.progress} />{issue.visibility === 'private' ? <PrivateMark /> : null}</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-muted-foreground">Status</span><IssueStatusPill status={issue.status} progress={issue.progress} duplicateOf={issue.duplicate_of} />{issue.visibility === 'private' ? <PrivateMark /> : null}</div>
           <div className="text-muted-foreground">
             Reported {issueDate(issue.created_at, timeZone)}{issue.mine ? '' : ` by ${issue.reporter}`}
           </div>

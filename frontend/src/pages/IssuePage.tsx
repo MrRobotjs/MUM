@@ -54,14 +54,11 @@ const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) =
         <h1 className="truncate text-xl font-bold" title={issue.subject}>{issue.subject}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></h1>
         {link && issue.title ? <Link {...link} className="block truncate text-sm font-medium underline-offset-4 hover:underline">{issue.title}{issue.year ? ` (${issue.year})` : ''}</Link> : null}
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <IssueStatusPill status={issue.status} progress={issue.progress} />
+          <IssueStatusPill status={issue.status} progress={issue.progress} duplicateOf={issue.duplicate_of} linkDuplicate />
           <Badge variant="outline">{ISSUE_KINDS[issue.kind]}</Badge>
           <IssueServerBadge issue={issue} />
           {issue.visibility === 'private' ? <PrivateMark /> : null}
         </div>
-        {issue.status === 'duplicate' && issue.duplicate_of ? (
-          <Link {...appLinks.issue(issue.duplicate_of)} className="block text-sm font-medium underline-offset-4 hover:underline">Duplicate of #{issue.duplicate_of}</Link>
-        ) : null}
         {meTooLine(issue.followers) || issue.can_follow || issue.following ? (
           <div className="flex flex-wrap items-center gap-3 pt-1 text-sm text-muted-foreground">
             {meTooLine(issue.followers) ? <span>{meTooLine(issue.followers)}</span> : null}

@@ -15,7 +15,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
       : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};'
       : `import React from 'react';export const IssuePicture=()=>React.createElement('span',{'data-picture':true},'artwork');export const IssueAbout=()=>null;export const IssueServerBadge=()=>null;export const IssueStatusPill=()=>null;export const MeTooButton=()=>null;export const PrivateMark=()=>null;`,
   }});
-  const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:false,media_type:null,tmdb_id:null,title:null};
+  const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
   const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,created_at:'2026-01-01'});
   globalThis.issueFixture = {issue,posts:[post(1,'Opening description'),post(2,'Later reply')]};
   let html = app.render();
@@ -25,6 +25,8 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /admin/);
   assert.ok(html.indexOf('Opening description') < html.indexOf('<ul'));
   assert.match(html, /Later reply/);
+  assert.match(html, />Close issue</);
+  assert.match(html, /aria-label="Choose closure reason"/);
   assert.match(html, />Comments</);
   assert.match(html, /aria-label="Sort comments"/);
   assert.equal((html.match(/<article/g) ?? []).length, 2);

@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faCheck, faCircleExclamation, faEllipsis, faArrowDownShortWide, faArrowUpShortWide } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
-  statusActions, type Issue, type IssuePost, type IssueStatus,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
+  statusActions, type Issue, type IssuePost, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
+import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
 import { AccountAvatar } from '../components/users/AccountAvatar'
 import { CardActions } from '../components/common/CardActions'
 import { appLinks } from '../router/appLinks'
@@ -19,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -53,7 +54,7 @@ const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) =
         <h1 className="truncate text-xl font-bold" title={issue.subject}>{issue.subject}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></h1>
         {link && issue.title ? <Link {...link} className="block truncate text-sm font-medium underline-offset-4 hover:underline">{issue.title}{issue.year ? ` (${issue.year})` : ''}</Link> : null}
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <IssueStatusPill status={issue.status} />
+          <IssueStatusPill status={issue.status} progress={issue.progress} />
           <Badge variant="outline">{ISSUE_KINDS[issue.kind]}</Badge>
           <IssueServerBadge issue={issue} />
           {issue.visibility === 'private' ? <PrivateMark /> : null}
@@ -143,6 +144,7 @@ export const IssuePage = () => {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
+  const [closeReason, setCloseReason] = useState<IssueCloseReason | null>(null)
   const [commentOrder, setCommentOrder] = useState<'oldest' | 'newest'>('oldest')
 
   if (!valid) return <div className="space-y-4"><Back /><p className="text-sm text-muted-foreground">There is no such issue.</p></div>
@@ -191,6 +193,7 @@ export const IssuePage = () => {
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {isAdministrator && issue.status === 'open' ? (Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}>{ISSUE_PROGRESS[progress]}{issue.progress === progress ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>) : null}
             {canChangeVisibility(issue) ? <DropdownMenuItem disabled={busy} onSelect={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</DropdownMenuItem> : null}
             {actions.map(status => <DropdownMenuItem key={status} disabled={busy} onSelect={() => void change(status)}>{ACTION_LABELS[status]}</DropdownMenuItem>)}
             {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem disabled={busy} onSelect={() => setDuplicating(true)}>Duplicate…</DropdownMenuItem> : null}
@@ -218,7 +221,22 @@ export const IssuePage = () => {
           {reopens ? <p className="text-xs text-muted-foreground">Replying reopens this issue.</p> : null}
         </CardContent>
       </Card>
-      <CardActions><Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button></CardActions>
+      <CardActions>
+        {actions.includes('fixed') ? <div className="flex">
+          <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => closeReason === 'duplicate' && canCloseAsDuplicate(issue, isAdministrator) ? setDuplicating(true) : void change(closeReason === 'wont_fix' && actions.includes('wont_fix') ? 'wont_fix' : 'fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS[closeReason ?? 'fixed']} className={closeReason === null || closeReason === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'} />{issueCloseLabel(closeReason)}</Button>
+          {actions.includes('wont_fix') || canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose closure reason"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end" side="top">
+              {isAdministrator ? <>{(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}{issue.progress === progress ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
+              <DropdownMenuLabel>Close issue as</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => setCloseReason('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done{(closeReason === null || closeReason === 'fixed') ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>
+              {actions.includes('wont_fix') ? <DropdownMenuItem onSelect={() => setCloseReason('wont_fix')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.wont_fix} className="text-muted-foreground" />Not planned{closeReason === 'wont_fix' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
+              {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem onSelect={() => setCloseReason('duplicate')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate{closeReason === 'duplicate' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
+            </DropdownMenuContent>
+          </DropdownMenu> : null}
+        </div> : actions.includes('open') ? <Button variant="outline" disabled={busy} onClick={() => void change('open')}><FontAwesomeIcon icon={faRotate} className="text-status-success" />Reopen issue</Button> : null}
+        <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button>
+      </CardActions>
       </div> : <p className="text-center text-sm text-muted-foreground">
         Only the reporter, people who have this too and administrators can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
       </p>}

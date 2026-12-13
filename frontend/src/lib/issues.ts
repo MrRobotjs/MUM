@@ -3,7 +3,11 @@ import { requestJson } from '../util/apiClient'
 export type TitleIssueKind = 'video' | 'audio' | 'subtitles' | 'other'
 export type GeneralIssueKind = 'playback' | 'connection' | 'account' | 'requests' | 'other'
 export type IssueKind = TitleIssueKind | GeneralIssueKind
+export type IssueProgress = 'open' | 'backlog' | 'todo' | 'in_progress' | 'in_review'
+export const ISSUE_PROGRESS: Record<IssueProgress, string> = { open: 'Open', backlog: 'Backlog', todo: 'Todo', in_progress: 'In progress', in_review: 'In review' }
 export type IssueStatus = 'open' | 'fixed' | 'wont_fix' | 'duplicate'
+export type IssueCloseReason = 'fixed' | 'wont_fix' | 'duplicate'
+export const issueCloseLabel = (reason: IssueCloseReason | null): string => reason === null ? 'Close issue' : reason === 'fixed' ? 'Close as done' : reason === 'wont_fix' ? 'Close as not planned' : 'Close as duplicate'
 export type IssueVisibility = 'public' | 'private'
 
 export const ISSUE_KINDS: Record<IssueKind, string> = {
@@ -44,6 +48,7 @@ export type Issue = {
   service_type: string | null
   server_color: string | null
   status: IssueStatus
+  progress: IssueProgress
   /** The issue this one was closed as a duplicate of, while that exists. */
   duplicate_of: number | null
   /** Who reported it, or "Anonymous". */
@@ -65,7 +70,7 @@ export type Issue = {
   updated_at: string
 }
 
-export type IssuePostKind = 'message' | 'fixed' | 'wont_fix' | 'reopened' | 'duplicate'
+export type IssuePostKind = 'message' | 'fixed' | 'wont_fix' | 'reopened' | 'duplicate' | 'progress'
 
 /** One post in an issue's thread: a message, or a status change. */
 export type IssuePost = {
@@ -112,13 +117,13 @@ export function parseIssue(value: unknown): Issue {
   if (!v || !id(v.id) || !filled(v.subject, ISSUE_SUBJECT_MAX) || !has(ISSUE_KINDS, v.kind) || !has(ISSUE_VISIBILITY, v.visibility) ||
     (v.kind === 'account' && v.visibility !== 'private') || !bool(v.anonymous) || !validTitle(v) ||
     (v.server_id === null ? v.server !== null || v.service_type !== null || v.server_color !== null : !id(v.server_id) || !filled(v.server, 300) || !filled(v.service_type, 40) || (v.server_color !== null && (typeof v.server_color !== 'string' || !/^#[0-9a-f]{6}$/i.test(v.server_color)))) ||
-    !has(ISSUE_STATUS, v.status) || (v.duplicate_of !== null && (v.status !== 'duplicate' || !id(v.duplicate_of) || v.duplicate_of === v.id)) ||
+    !has(ISSUE_STATUS, v.status) || !has(ISSUE_PROGRESS, v.progress) || (v.duplicate_of !== null && (v.status !== 'duplicate' || !id(v.duplicate_of) || v.duplicate_of === v.id)) ||
     !filled(v.reporter, 300) || !bool(v.mine) || !bool(v.can_post) || !count(v.followers, 0, 1_000_000) || !bool(v.following) || !bool(v.can_follow) ||
     !count(v.posts, 0, 1_000_000) || !stamp(v.last_post_at) || !id(v.revision) || !stamp(v.created_at) || !stamp(v.updated_at))
     throw Error('Invalid issue')
   return { id: v.id, subject: v.subject, kind: v.kind, visibility: v.visibility, anonymous: v.anonymous, media_type: v.media_type, tmdb_id: v.tmdb_id,
     title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, server_id: v.server_id, server: v.server,
-    service_type: v.service_type, server_color: v.server_color, status: v.status, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post,
+    service_type: v.service_type, server_color: v.server_color, status: v.status, progress: v.progress, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post,
     followers: v.followers, following: v.following, can_follow: v.can_follow, posts: v.posts,
     last_post_at: v.last_post_at, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
 }
@@ -129,12 +134,12 @@ export function parseIssuePage(value: unknown): IssuePage {
   return { issues: v.issues.map(parseIssue), next_before: v.next_before }
 }
 
-const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, wont_fix: true, reopened: true, duplicate: true }
+const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, wont_fix: true, reopened: true, duplicate: true, progress: true }
 
 function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
-    (p.kind === 'message' && p.body === null) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
+    (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
     !bool(p.reporter) || !bool(p.mine) || !stamp(p.created_at))
     throw Error('Invalid issue post')
   return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, reporter: p.reporter, mine: p.mine, created_at: p.created_at }
@@ -164,12 +169,13 @@ export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode
 }
 
 const CHANGES: Record<Exclude<IssuePostKind, 'message'>, string> = {
-  fixed: 'marked this fixed', wont_fix: 'marked this won’t fix', reopened: 'reopened this', duplicate: 'closed this as a duplicate',
+  progress: 'changed the progress', fixed: 'marked this fixed', wont_fix: 'marked this won’t fix', reopened: 'reopened this', duplicate: 'closed this as a duplicate',
 }
 
 /** The line a status change shows in the thread. */
 export function postLine(post: IssuePost): string {
   if (post.kind === 'message') return post.body ?? ''
+  if (post.kind === 'progress') return `${post.mine ? 'You' : post.author ?? 'Someone'} changed progress to ${ISSUE_PROGRESS[post.body as IssueProgress] ?? 'Unknown'}`
   const line = `${post.mine ? 'You' : post.author ?? 'Someone'} ${CHANGES[post.kind]}`
   return post.duplicate_of === null ? line : `${line} of #${post.duplicate_of}`
 }
@@ -308,6 +314,10 @@ export async function replyToIssue(issue: number, message: string): Promise<void
   const trimmed = message.trim()
   if (trimmed === '' || [...trimmed].length > ISSUE_MESSAGE_MAX) throw Error('Write a reply of up to 2,000 characters.')
   await requestJson(`${issuePath(issue)}/posts`, { method: 'POST', retryAuthentication: false, body: JSON.stringify({ message: trimmed }) })
+}
+
+export async function setIssueProgress(issue: Issue, progress: IssueProgress): Promise<void> {
+  await requestJson(`${issuePath(issue.id)}/progress`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ progress, revision: issue.revision }) })
 }
 
 export async function setIssueStatus(issue: Issue, status: IssueStatus): Promise<void> {

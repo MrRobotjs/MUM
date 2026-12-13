@@ -360,6 +360,7 @@ type issueView struct {
 	ServiceType *string `json:"service_type"`
 	ServerColor *string `json:"server_color"`
 	Status      string  `json:"status"`
+	Progress    string  `json:"progress"`
 	DuplicateOf *int64  `json:"duplicate_of"`
 	Reporter    string  `json:"reporter"`
 	Mine        bool    `json:"mine"`
@@ -385,10 +386,10 @@ func (a *App) readIssues(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, viewer issueViewer, session string, limit int, where string, args ...any) ([]issueView, error) {
 	rows, err := q.QueryContext(ctx, `SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
-	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),i.status,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
+	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed' WHEN i.closure_reason='not_planned' THEN 'wont_fix' ELSE 'duplicate' END,i.progress,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
 	 (SELECT count(*) FROM media_issue_followers f WHERE f.issue_id=i.id),EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=i.id AND f.user_uuid=?),
-	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id),
-	 coalesce((SELECT max(created_at) FROM media_issue_posts p WHERE p.issue_id=i.id),i.created_at),i.revision,i.created_at,i.updated_at
+	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),
+	 coalesce((SELECT max(created_at) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),i.created_at),i.revision,i.created_at,i.updated_at
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id LEFT JOIN media_servers s ON s.id=i.server_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by
 	 WHERE `+where+` ORDER BY i.id DESC LIMIT ?`, append(append([]any{viewer.UUID, viewer.UUID}, args...), limit)...)
 	if err != nil {
@@ -403,7 +404,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 		var tmdb, year, season, episode, serverID, duplicateOf sql.NullInt64
 		var poster string
 		if err := rows.Scan(&v.ID, &v.Subject, &v.Kind, &v.Visibility, &v.Anonymous, &mediaType, &tmdb, &title, &year, &poster, &season, &episode,
-			&serverID, &server, &service, &serverColor, &v.Status, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
+			&serverID, &server, &service, &serverColor, &v.Status, &v.Progress, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
 		v.MediaType, v.Title, v.Server, v.ServiceType = nullText(mediaType), nullText(title), nullText(server), nullText(service)
@@ -490,9 +491,9 @@ func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 	switch query.Get("status") {
 	case "":
 	case "open":
-		where = append(where, "i.status='open'")
+		where = append(where, "i.state='open'")
 	case "closed":
-		where = append(where, "i.status<>'open'")
+		where = append(where, "i.state='closed'")
 	default:
 		fail(w, 400, "INVALID_STATUS", "Choose open or closed issues")
 		return
@@ -540,7 +541,7 @@ func (a *App) issueSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var open int
-	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT count(*) FROM media_issues WHERE status='open'").Scan(&open); err != nil {
+	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT count(*) FROM media_issues WHERE state='open'").Scan(&open); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -612,9 +613,9 @@ func (a *App) similarIssues(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			visible, more := viewer.visible()
-			rows, err := tx.QueryContext(r.Context(), `SELECT id FROM (SELECT i.id,i.status,`+strings.Join(score, "+")+` AS score,coalesce(`+sameTitle+`,0) AS same_title
-			 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id WHERE i.status<>'duplicate' AND `+visible+`)
-			 WHERE score>0 OR same_title ORDER BY status='open' DESC,same_title DESC,score DESC,id DESC LIMIT ?`, append(append(args, more...), similarIssueMax)...)
+			rows, err := tx.QueryContext(r.Context(), `SELECT id FROM (SELECT i.id,i.state,`+strings.Join(score, "+")+` AS score,coalesce(`+sameTitle+`,0) AS same_title
+			 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id WHERE coalesce(i.closure_reason,'')<>'duplicate' AND `+visible+`)
+			 WHERE score>0 OR same_title ORDER BY state='open' DESC,same_title DESC,score DESC,id DESC LIMIT ?`, append(append(args, more...), similarIssueMax)...)
 			if err != nil {
 				return err
 			}
@@ -669,7 +670,7 @@ func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 		return viewer, st, err
 	}
 	var follows bool
-	if err := tx.QueryRowContext(ctx, "SELECT reported_by,status,visibility,kind,revision,EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
+	if err := tx.QueryRowContext(ctx, "SELECT reported_by,CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'wont_fix' ELSE 'duplicate' END,visibility,kind,revision,EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
 		Scan(&st.Reporter, &st.Status, &st.Visibility, &st.Kind, &st.Revision, &follows); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
@@ -783,7 +784,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 
 // reopenIssue opens a closed issue again; a duplicate becomes an issue of its own.
 func reopenIssue(ctx context.Context, tx *sql.Tx, id int64, now string) error {
-	_, err := tx.ExecContext(ctx, "UPDATE media_issues SET status='open',duplicate_of=NULL,revision=revision+1,updated_at=? WHERE id=? AND status<>'open'", now, id)
+	_, err := tx.ExecContext(ctx, "UPDATE media_issues SET state='open',closure_reason=NULL,duplicate_of=NULL,revision=revision+1,updated_at=? WHERE id=? AND state='closed'", now, id)
 	return err
 }
 
@@ -891,7 +892,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			post = "reopened"
-		} else if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET status=?,duplicate_of=?,revision=revision+1,updated_at=? WHERE id=?", in.Status, in.DuplicateOf, now, id); err != nil {
+		} else if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET state='closed',closure_reason=CASE ? WHEN 'fixed' THEN 'done' WHEN 'wont_fix' THEN 'not_planned' ELSE 'duplicate' END,duplicate_of=?,revision=revision+1,updated_at=? WHERE id=?", in.Status, in.DuplicateOf, now, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,duplicate_of,created_at) VALUES(?,?,?,?,?)", id, actor.UUID, post, in.DuplicateOf, now); err != nil {
@@ -912,6 +913,65 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, map[string]any{"id": id, "status": in.Status})
+}
+
+// setIssueProgress changes the workflow stage of an open issue.
+func (a *App) setIssueProgress(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.principal(w, r, false)
+	if !ok {
+		return
+	}
+	id, ok := issueID(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Progress string `json:"progress"`
+		Revision int64  `json:"revision"`
+	}
+	if !decodeStrictBody(w, r, &in) {
+		return
+	}
+	if !slices.Contains([]string{"open", "backlog", "todo", "in_progress", "in_review"}, in.Progress) || in.Revision < 1 {
+		fail(w, 400, "INVALID_ISSUE_PROGRESS", "Choose a valid progress stage")
+		return
+	}
+	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
+		_, st, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
+		if err != nil {
+			return err
+		}
+		if !st.Staff {
+			return errIssueChange
+		}
+		if st.Status != "open" || st.Revision != in.Revision {
+			return ErrConflict
+		}
+		now := utcTimestamp(time.Now())
+		result, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET progress=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND progress<>?", in.Progress, now, id, in.Revision, in.Progress)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return ErrConflict
+		}
+		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'progress',?,?)", id, actor.UUID, in.Progress, now); err != nil {
+			return err
+		}
+		if err := notifyIssueFollowers(r.Context(), tx, id, actor.UUID); err != nil {
+			return err
+		}
+		return auditDetails(r.Context(), tx, actor.UUID, "issue.progress", map[string]any{"issue_id": id, "progress": in.Progress})
+	})
+	if err != nil {
+		issueError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"id": id, "progress": in.Progress})
 }
 
 // setIssueVisibility serves PUT /api/issues/{issue}/visibility with
@@ -986,7 +1046,7 @@ func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, actor string, st
 // person reported both, so its new followers can read it.
 func duplicateTarget(ctx context.Context, tx *sql.Tx, issue, original int64, reporter string) error {
 	var status, visibility, by string
-	switch err := tx.QueryRowContext(ctx, "SELECT status,visibility,reported_by FROM media_issues WHERE id=?", original).Scan(&status, &visibility, &by); {
+	switch err := tx.QueryRowContext(ctx, "SELECT CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'wont_fix' ELSE 'duplicate' END,visibility,reported_by FROM media_issues WHERE id=?", original).Scan(&status, &visibility, &by); {
 	case errors.Is(err, sql.ErrNoRows):
 		return errIssueDuplicate
 	case err != nil:
@@ -1119,7 +1179,8 @@ type issueNotice struct {
 	// Who reported the issue, or replied to it in a reply notice.
 	Who string
 	// Problem is the kind of problem; Status the issue's status now.
-	Problem, Status string
+	Problem, Status    string
+	Progress, LastKind string
 	// DuplicateOf is the issue it was closed as a duplicate of.
 	DuplicateOf *int64
 	// Yours is whether the recipient reported it rather than follows it.
@@ -1144,6 +1205,10 @@ func (n issueNotice) text() (string, string) {
 		return "New issue " + number, fmt.Sprintf("%s reported a problem with %s: %s.", n.Who, name, issueKindLabels[n.Problem])
 	case noticeIssueReply:
 		return "Issue " + number + " reply", fmt.Sprintf("%s replied about %s.", n.Who, name)
+	}
+	if n.Kind == noticeIssueUpdated && n.LastKind == "progress" {
+		labels := map[string]string{"open": "Open", "backlog": "Backlog", "todo": "Todo", "in_progress": "In progress", "in_review": "In review"}
+		return "Issue " + number + " updated", name + " was moved to " + labels[n.Progress] + "."
 	}
 	about := name
 	if n.Yours {

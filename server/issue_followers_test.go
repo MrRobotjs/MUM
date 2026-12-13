@@ -307,7 +307,7 @@ INSERT INTO media_issues(id,subject,reported_by,kind,status,created_at,updated_a
 INSERT INTO media_issue_posts(id,issue_id,author_uuid,kind,body,created_at) VALUES(7,4,'owner-1','message','It stops','2026'),(8,4,'owner-1','fixed',NULL,'2026');
 INSERT INTO admin_notifications(id,notification_type,audience,issue_id) VALUES(9,'ISSUE_OPENED','administrators',4);
 INSERT INTO admin_notification_receipts(user_uuid,notification_id,is_read) VALUES('owner-1',9,1);`)
-	if countRows(t, s, "SELECT count(*) FROM media_issues WHERE id=4 AND subject='Buffering' AND status='fixed' AND duplicate_of IS NULL") != 1 {
+	if countRows(t, s, "SELECT count(*) FROM media_issues WHERE id=4 AND subject='Buffering' AND state='closed' AND closure_reason='done' AND duplicate_of IS NULL") != 1 {
 		t.Fatal("the issue wasn't carried over")
 	}
 	if countRows(t, s, "SELECT count(*) FROM media_issue_posts WHERE issue_id=4 AND id IN (7,8)") != 2 {

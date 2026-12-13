@@ -80,6 +80,7 @@ var routeAccess = map[string]string{
 	"PUT /api/account/display":                         routeForMembers,
 	"PUT /api/account/preferences":                     routeForMembers,
 	"PUT /api/account/request-notifications":           routeForMembers,
+	"PUT /api/issues/{issue}/progress":                 routeForMembers,
 	"PUT /api/issues/{issue}/status":                   routeForMembers,
 	"PUT /api/issues/{issue}/visibility":               routeForMembers,
 	"GET /api/admin-requests":                          "view_requests",

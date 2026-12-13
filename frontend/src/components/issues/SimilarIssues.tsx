@@ -43,7 +43,7 @@ export const SimilarIssues = ({ subject, title }: { subject: string; title: Titl
                   <span className="shrink-0 text-xs text-muted-foreground">#{issue.id}</span>
                 </Link>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <IssueStatusPill status={issue.status} />
+                  <IssueStatusPill status={issue.status} progress={issue.progress} />
                   {issue.title ? <span className="truncate">{issue.title}</span> : null}
                   <IssueAbout issue={issue} />
                   {meTooLine(issue.followers) ? <span>{meTooLine(issue.followers)}</span> : null}

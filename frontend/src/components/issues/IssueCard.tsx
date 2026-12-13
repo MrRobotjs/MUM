@@ -2,12 +2,13 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faCircleExclamation, faHand, faLock, faServer } from '@fortawesome/free-solid-svg-icons'
+import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from './issueIcons'
 import { Poster } from '../library/LibraryOverview'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { useRefreshIssues } from '../../hooks/useIssues'
 import { useDiscoverDetails } from '../../hooks/useDiscover'
-import { ISSUE_KINDS, ISSUE_STATUS, followIssue, issueWhere, issueDate, meTooLine, unfollowIssue, type Issue, type IssueStatus } from '../../lib/issues'
+import { ISSUE_KINDS, ISSUE_STATUS, ISSUE_PROGRESS, followIssue, issueWhere, issueDate, meTooLine, unfollowIssue, type Issue, type IssueStatus, type IssueProgress } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -17,17 +18,18 @@ import { ServiceIcon } from '../services/ServiceIcon'
 import { getServicePalette } from '../../config/mediaServiceMetadata'
 import { serverColorStyle } from '../../lib/serverColor'
 
-/** An issue's status, coloured like the request status marks. */
+/** An issue's status. */
 const STATUS_PILLS: Record<IssueStatus, string> = {
-  open: 'bg-yellow-500 ring-yellow-300',
-  fixed: 'bg-green-500 ring-green-300',
-  wont_fix: 'bg-red-500 ring-red-300',
-  duplicate: 'bg-slate-500 ring-slate-300',
+  open: 'bg-green-700',
+  fixed: 'bg-purple-700',
+  wont_fix: 'bg-slate-700',
+  duplicate: 'bg-slate-700',
 }
 
-export const IssueStatusPill = ({ status }: { status: IssueStatus }) => (
-  <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm ring-1', STATUS_PILLS[status])}>
-    {ISSUE_STATUS[status]}
+export const IssueStatusPill = ({ status, progress = 'open' }: { status: IssueStatus; progress?: IssueProgress }) => (
+  <span aria-label={status === 'fixed' ? 'Closed: fixed' : status === 'wont_fix' ? 'Closed: won’t fix' : undefined} className={cn('inline-flex items-center justify-center gap-1 rounded-full border border-transparent px-2 py-0.5 text-xs font-semibold text-white', STATUS_PILLS[status])}>
+    {status !== 'duplicate' ? <FontAwesomeIcon icon={status === 'open' ? ISSUE_PROGRESS_ICONS[progress] : ISSUE_CLOSE_ICONS[status]} aria-hidden="true" /> : null}
+    {status === 'fixed' || status === 'wont_fix' ? 'Closed' : status === 'open' ? ISSUE_PROGRESS[progress] : ISSUE_STATUS[status]}
   </span>
 )
 
@@ -117,7 +119,7 @@ export const IssueCard = ({ issue }: { issue: Issue }) => {
           </div>
         </div>
         <div className="min-w-0 space-y-1.5 text-sm sm:w-72">
-          <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-muted-foreground">Status</span><IssueStatusPill status={issue.status} />{issue.visibility === 'private' ? <PrivateMark /> : null}</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-muted-foreground">Status</span><IssueStatusPill status={issue.status} progress={issue.progress} />{issue.visibility === 'private' ? <PrivateMark /> : null}</div>
           <div className="text-muted-foreground">
             Reported {issueDate(issue.created_at, timeZone)}{issue.mine ? '' : ` by ${issue.reporter}`}
           </div>

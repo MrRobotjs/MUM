@@ -177,7 +177,7 @@ func TestLeftoverCountsRequestsAndIssues(t *testing.T) {
 	}
 	activityExec(t, s, "INSERT INTO request_titles(id,media_type,tmdb_id,title,created_at,updated_at) VALUES(1,'movie',603,'Film','2026','2026'),(2,'movie',604,'Film 2','2026','2026')")
 	activityExec(t, s, "INSERT INTO media_requests(title_id,media_type,requested_by,status,created_at,updated_at) VALUES(1,'movie',?,'declined','2026','2026'),(2,'movie',?,'declined','2026','2026')", left, left)
-	activityExec(t, s, "INSERT INTO media_issues(subject,reported_by,kind,status,created_at,updated_at) VALUES('Buffering',?,'playback','open','2026','2026')", left)
+	activityExec(t, s, "INSERT INTO media_issues(subject,reported_by,kind,state,created_at,updated_at) VALUES('Buffering',?,'playback','open','2026','2026')", left)
 	p := responseData(t, apiRequest(a, "GET", "/api/account-links/"+left+"/leftover", token, nil, nil))
 	if p["name"] != "left-behind" || p["owned_accounts"] != float64(0) || p["requests"] != float64(2) || p["issues"] != float64(1) || p["can_delete"] != true {
 		t.Fatal(p)

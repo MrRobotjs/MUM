@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faCircleExclamation, faEllipsis } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faCheck, faCircleExclamation, faEllipsis, faArrowDownShortWide, faArrowUpShortWide } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_MESSAGE_MAX, issueWhere, issueReportedDate, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
+  ISSUE_KINDS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
   statusActions, type Issue, type IssuePost, type IssueStatus,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
@@ -36,9 +36,9 @@ const Back = () => {
 
 /** A message in the thread, or a line saying who changed the status. */
 const Post = ({ post, issue }: { post: IssuePost; issue: Issue }) => {
-  const { formatRelative } = useAccountDisplay()
+  const { timeZone } = useAccountDisplay()
   if (post.kind !== 'message') {
-    return <li className="text-center text-xs text-muted-foreground">{postLine(post)} · {formatRelative(post.created_at)}</li>
+    return <li className="text-center text-xs text-muted-foreground">{postLine(post)} · {issueDate(post.created_at, timeZone)}</li>
   }
   return <li><IssueMessage post={post} issue={issue} /></li>
 }
@@ -75,7 +75,7 @@ const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) =
 }
 
 const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: Issue; opening?: boolean }) => {
-  const { formatRelative, timeZone } = useAccountDisplay()
+  const { timeZone } = useAccountDisplay()
   const { isAdministrator } = useAuth()
   const name = post.author ?? 'Someone'
   return <article data-opening-report={opening || undefined} className="overflow-hidden rounded-xl border bg-surface shadow-sm">
@@ -84,7 +84,7 @@ const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue
       <span className="font-semibold text-foreground">{name}</span>
       {post.staff ? <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Admin</span> : null}
       {post.reporter ? <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Author</span> : null}
-      <span>{opening ? issueReportedDate(post.created_at, formatRelative(post.created_at), timeZone) : formatRelative(post.created_at)}{opening && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
+      <span>{opening ? 'reported ' : ''}{issueDate(post.created_at, timeZone)}{opening && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
     </div>
     <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{post.body}</p>
   </article>
@@ -143,6 +143,7 @@ export const IssuePage = () => {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
+  const [commentOrder, setCommentOrder] = useState<'oldest' | 'newest'>('oldest')
 
   if (!valid) return <div className="space-y-4"><Back /><p className="text-sm text-muted-foreground">There is no such issue.</p></div>
   if (isLoading && !data) return <div className="space-y-4"><Back /><Skeleton className="h-28 w-full rounded-xl" /><Skeleton className="h-40 w-full rounded-xl" /></div>
@@ -197,7 +198,19 @@ export const IssuePage = () => {
         </DropdownMenu>
       ) : null} />
       {opening ? <IssueMessage post={opening} issue={issue} opening /> : null}
-      {replies.length ? <ul className="space-y-3">{replies.map((p) => <Post key={p.id} post={p} issue={issue} />)}</ul> : null}
+      {replies.length ? <section className="space-y-3" aria-label="Comments">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-semibold">Comments</h2>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Sort comments"><FontAwesomeIcon icon={commentOrder === 'oldest' ? faArrowUpShortWide : faArrowDownShortWide} /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setCommentOrder('newest')}><FontAwesomeIcon icon={faArrowDownShortWide} />Newest{commentOrder === 'newest' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setCommentOrder('oldest')}><FontAwesomeIcon icon={faArrowUpShortWide} />Oldest{commentOrder === 'oldest' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <ul className="space-y-3">{(commentOrder === 'oldest' ? replies : [...replies].reverse()).map((p) => <Post key={p.id} post={p} issue={issue} />)}</ul>
+      </section> : null}
       {issue.can_post ? <div className="space-y-3"><Card>
         <CardContent className="space-y-3">
           <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}

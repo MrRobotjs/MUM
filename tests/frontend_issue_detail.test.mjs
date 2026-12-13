@@ -25,6 +25,8 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /admin/);
   assert.ok(html.indexOf('Opening description') < html.indexOf('<ul'));
   assert.match(html, /Later reply/);
+  assert.match(html, />Comments</);
+  assert.match(html, /aria-label="Sort comments"/);
   assert.equal((html.match(/<article/g) ?? []).length, 2);
   assert.equal((html.match(/>Author</g) ?? []).length, 2);
   assert.match(html, /aria-label="More issue actions"/);

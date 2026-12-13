@@ -7,7 +7,7 @@ import { useAlerts } from '../../contexts/AlertContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { useRefreshIssues } from '../../hooks/useIssues'
 import { useDiscoverDetails } from '../../hooks/useDiscover'
-import { ISSUE_KINDS, ISSUE_STATUS, followIssue, issueWhere, meTooLine, unfollowIssue, type Issue, type IssueStatus } from '../../lib/issues'
+import { ISSUE_KINDS, ISSUE_STATUS, followIssue, issueWhere, issueDate, meTooLine, unfollowIssue, type Issue, type IssueStatus } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -98,7 +98,7 @@ export const IssuePicture = ({ issue, className }: { issue: Issue; className: st
 
 /** One issue in a list; the whole card opens its thread. */
 export const IssueCard = ({ issue }: { issue: Issue }) => {
-  const { formatRelative } = useAccountDisplay()
+  const { timeZone } = useAccountDisplay()
   const replies = issue.posts - 1
   const { details } = useDiscoverDetails(issue.media_type && issue.tmdb_id ? { media_type: issue.media_type, tmdb_id: issue.tmdb_id } : null)
   return (
@@ -119,9 +119,9 @@ export const IssueCard = ({ issue }: { issue: Issue }) => {
         <div className="min-w-0 space-y-1.5 text-sm sm:w-72">
           <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-muted-foreground">Status</span><IssueStatusPill status={issue.status} />{issue.visibility === 'private' ? <PrivateMark /> : null}</div>
           <div className="text-muted-foreground">
-            Reported {formatRelative(issue.created_at)}{issue.mine ? '' : ` by ${issue.reporter}`}
+            Reported {issueDate(issue.created_at, timeZone)}{issue.mine ? '' : ` by ${issue.reporter}`}
           </div>
-          <div className="text-muted-foreground">{replies === 0 ? 'No replies yet' : `${replies} ${replies === 1 ? 'reply' : 'replies'} · last ${formatRelative(issue.last_post_at)}`}</div>
+          <div className="text-muted-foreground">{replies === 0 ? 'No replies yet' : `${replies} ${replies === 1 ? 'reply' : 'replies'} · last ${issueDate(issue.last_post_at, timeZone)}`}</div>
           {meTooLine(issue.followers) ? <div className="text-muted-foreground">{meTooLine(issue.followers)}</div> : null}
         </div>
       </Link>

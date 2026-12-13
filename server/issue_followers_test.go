@@ -164,7 +164,7 @@ func TestFollowersHearAboutTheIssue(t *testing.T) {
 	// The reporter marking it fixed tells followers.
 	activityExec(t, s, "DELETE FROM admin_notifications WHERE audience='recipient'")
 	setIssueStatus(a, member, id, "fixed", issueOf(t, a, member, id)["revision"])
-	if updated := notices(t, a, other, noticeIssueUpdated); len(updated) != 1 || !strings.Contains(updated[0]["message"].(string), `"The Matrix" (1999) was marked fixed.`) {
+	if updated := notices(t, a, other, noticeIssueUpdated); len(updated) != 1 || !strings.Contains(updated[0]["message"].(string), `"The Matrix" (1999) was closed as completed.`) {
 		t.Fatal(updated)
 	}
 	if mine := notices(t, a, member, noticeIssueUpdated); len(mine) != 0 {

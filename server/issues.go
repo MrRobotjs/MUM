@@ -102,7 +102,7 @@ var (
 func issueError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errIssueStatus):
-		fail(w, 403, "ISSUE_STATUS_NOT_ALLOWED", "Only administrators can mark an issue won't fix or close it as a duplicate")
+		fail(w, 403, "ISSUE_STATUS_NOT_ALLOWED", "Only administrators can close an issue as not planned or as a duplicate")
 	case errors.Is(err, errIssueForbidden):
 		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter, people who have the problem too and administrators can reply to this issue")
 	case errors.Is(err, errIssueChange):
@@ -386,7 +386,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, viewer issueViewer, session string, limit int, where string, args ...any) ([]issueView, error) {
 	rows, err := q.QueryContext(ctx, `SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
-	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed' WHEN i.closure_reason='not_planned' THEN 'wont_fix' ELSE 'duplicate' END,i.progress,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
+	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed' WHEN i.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,i.progress,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
 	 (SELECT count(*) FROM media_issue_followers f WHERE f.issue_id=i.id),EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=i.id AND f.user_uuid=?),
 	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),
 	 coalesce((SELECT max(created_at) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),i.created_at),i.revision,i.created_at,i.updated_at
@@ -655,6 +655,7 @@ func (a *App) similarIssues(w http.ResponseWriter, r *http.Request) {
 type issueState struct {
 	Reporter, Status, Visibility, Kind string
 	Revision                           int64
+	DuplicateOf                        *int64
 	// Staff is whether the viewer is an administrator; Owns whether they may
 	// change the issue: its reporter or an administrator. Replies also come
 	// from the followers of a public issue.
@@ -670,8 +671,8 @@ func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 		return viewer, st, err
 	}
 	var follows bool
-	if err := tx.QueryRowContext(ctx, "SELECT reported_by,CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'wont_fix' ELSE 'duplicate' END,visibility,kind,revision,EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
-		Scan(&st.Reporter, &st.Status, &st.Visibility, &st.Kind, &st.Revision, &follows); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT reported_by,CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,visibility,kind,revision,duplicate_of,EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
+		Scan(&st.Reporter, &st.Status, &st.Visibility, &st.Kind, &st.Revision, &st.DuplicateOf, &follows); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
 		}
@@ -865,9 +866,9 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	if !slices.Contains([]string{"open", "fixed", "wont_fix", "duplicate"}, in.Status) || in.Revision < 1 ||
+	if !slices.Contains([]string{"open", "fixed", "not_planned", "duplicate"}, in.Status) || in.Revision < 1 ||
 		(in.Progress != "" && (in.Status != "open" || !slices.Contains([]string{"backlog", "todo", "in_progress", "in_review"}, in.Progress))) || (in.Status == "duplicate") != (in.DuplicateOf != nil) || in.DuplicateOf != nil && *in.DuplicateOf < 1 {
-		fail(w, 400, "INVALID_ISSUE_STATUS", "Choose open, fixed, won't fix, or the issue this one duplicates")
+		fail(w, 400, "INVALID_ISSUE_STATUS", "Choose open, fixed, not planned, or the issue this one duplicates")
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
@@ -875,10 +876,14 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if !st.Staff && (in.Status == "wont_fix" || in.Status == "duplicate" || (st.Status != "open" && in.Status != "open")) {
+		if !st.Staff && (in.Status == "not_planned" || in.Status == "duplicate" || (st.Status != "open" && in.Status != "open")) {
 			return errIssueStatus
 		}
-		if st.Revision != in.Revision || st.Status == in.Status {
+		sameStatus := st.Status == in.Status
+		if sameStatus && in.Status == "duplicate" && in.DuplicateOf != nil && (st.DuplicateOf == nil || *st.DuplicateOf != *in.DuplicateOf) {
+			sameStatus = false
+		}
+		if st.Revision != in.Revision || sameStatus {
 			return ErrConflict
 		}
 		if in.DuplicateOf != nil {
@@ -897,7 +902,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			post = "reopened"
-		} else if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET state='closed',closure_reason=CASE ? WHEN 'fixed' THEN 'done' WHEN 'wont_fix' THEN 'not_planned' ELSE 'duplicate' END,duplicate_of=?,revision=revision+1,updated_at=? WHERE id=?", in.Status, in.DuplicateOf, now, id); err != nil {
+		} else if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET state='closed',closure_reason=CASE ? WHEN 'fixed' THEN 'done' WHEN 'not_planned' THEN 'not_planned' ELSE 'duplicate' END,duplicate_of=?,revision=revision+1,updated_at=? WHERE id=?", in.Status, in.DuplicateOf, now, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,duplicate_of,created_at) VALUES(?,?,?,?,?)", id, actor.UUID, post, in.DuplicateOf, now); err != nil {
@@ -963,12 +968,6 @@ func (a *App) setIssueProgress(w http.ResponseWriter, r *http.Request) {
 		}
 		if count != 1 {
 			return ErrConflict
-		}
-		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'progress',?,?)", id, actor.UUID, in.Progress, now); err != nil {
-			return err
-		}
-		if err := notifyIssueFollowers(r.Context(), tx, id, actor.UUID); err != nil {
-			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.progress", map[string]any{"issue_id": id, "progress": in.Progress})
 	})
@@ -1051,7 +1050,7 @@ func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, actor string, st
 // person reported both, so its new followers can read it.
 func duplicateTarget(ctx context.Context, tx *sql.Tx, issue, original int64, reporter string) error {
 	var status, visibility, by string
-	switch err := tx.QueryRowContext(ctx, "SELECT CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'wont_fix' ELSE 'duplicate' END,visibility,reported_by FROM media_issues WHERE id=?", original).Scan(&status, &visibility, &by); {
+	switch err := tx.QueryRowContext(ctx, "SELECT CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,visibility,reported_by FROM media_issues WHERE id=?", original).Scan(&status, &visibility, &by); {
 	case errors.Is(err, sql.ErrNoRows):
 		return errIssueDuplicate
 	case err != nil:
@@ -1221,9 +1220,9 @@ func (n issueNotice) text() (string, string) {
 	}
 	switch n.Status {
 	case "fixed":
-		return "Issue " + number + " fixed", about + " was marked fixed."
-	case "wont_fix":
-		return "Issue " + number + " closed", about + " was marked won't fix."
+		return "Issue " + number + " completed", about + " was closed as completed."
+	case "not_planned":
+		return "Issue " + number + " closed", about + " was closed as not planned."
 	case "duplicate":
 		if n.DuplicateOf == nil {
 			return "Issue " + number + " closed", about + " was closed as a duplicate."

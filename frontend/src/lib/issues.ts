@@ -5,9 +5,9 @@ export type GeneralIssueKind = 'playback' | 'connection' | 'account' | 'requests
 export type IssueKind = TitleIssueKind | GeneralIssueKind
 export type IssueProgress = 'backlog' | 'todo' | 'in_progress' | 'in_review'
 export const ISSUE_PROGRESS: Record<IssueProgress, string> = { backlog: 'Backlog', todo: 'Todo', in_progress: 'In progress', in_review: 'In review' }
-export type IssueStatus = 'open' | 'fixed' | 'wont_fix' | 'duplicate'
-export type IssueCloseReason = 'fixed' | 'wont_fix' | 'duplicate'
-export const issueCloseLabel = (reason: IssueCloseReason | null): string => reason === null ? 'Close issue' : reason === 'fixed' ? 'Close as done' : reason === 'wont_fix' ? 'Close as not planned' : 'Close as duplicate'
+export type IssueStatus = 'open' | 'fixed' | 'not_planned' | 'duplicate'
+export type IssueCloseReason = 'fixed' | 'not_planned' | 'duplicate'
+export const issueCloseLabel = (reason: IssueCloseReason | null): string => reason === null ? 'Close issue' : reason === 'fixed' ? 'Close as done' : reason === 'not_planned' ? 'Close as not planned' : 'Close as duplicate'
 export type IssueVisibility = 'public' | 'private'
 
 export const ISSUE_KINDS: Record<IssueKind, string> = {
@@ -20,10 +20,10 @@ const GENERAL_KINDS: GeneralIssueKind[] = ['playback', 'connection', 'account', 
 /** The kinds of problem an issue can be: a title's, or a general one's. */
 export const issueKinds = (aboutTitle: boolean): IssueKind[] => (aboutTitle ? TITLE_KINDS : GENERAL_KINDS)
 
-export const ISSUE_STATUS: Record<IssueStatus, string> = { open: 'Open', fixed: 'Fixed', wont_fix: 'Won’t fix', duplicate: 'Duplicate' }
+export const ISSUE_STATUS: Record<IssueStatus, string> = { open: 'Open', fixed: 'Fixed', not_planned: 'Not planned', duplicate: 'Duplicate' }
 export const issueStatusLabel = (status: IssueStatus, progress: IssueProgress, duplicateOf: number | null): string =>
   status === 'duplicate' ? duplicateOf === null ? 'Duplicate' : `Duplicate of #${duplicateOf}`
-    : status === 'wont_fix' ? 'Not planned' : status === 'fixed' ? 'Closed' : ISSUE_PROGRESS[progress]
+    : status === 'not_planned' ? 'Not planned' : status === 'fixed' ? 'Closed' : ISSUE_PROGRESS[progress]
 export const ISSUE_VISIBILITY: Record<IssueVisibility, string> = { public: 'Public', private: 'Private' }
 export const ISSUE_MESSAGE_MAX = 2000
 export const ISSUE_SUBJECT_MAX = 120
@@ -73,7 +73,7 @@ export type Issue = {
   updated_at: string
 }
 
-export type IssuePostKind = 'message' | 'fixed' | 'wont_fix' | 'reopened' | 'duplicate' | 'progress'
+export type IssuePostKind = 'message' | 'fixed' | 'not_planned' | 'reopened' | 'duplicate' | 'progress'
 
 /** One post in an issue's thread: a message, or a status change. */
 export type IssuePost = {
@@ -137,7 +137,7 @@ export function parseIssuePage(value: unknown): IssuePage {
   return { issues: v.issues.map(parseIssue), next_before: v.next_before }
 }
 
-const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, wont_fix: true, reopened: true, duplicate: true, progress: true }
+const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, not_planned: true, reopened: true, duplicate: true, progress: true }
 
 function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
@@ -172,7 +172,7 @@ export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode
 }
 
 const CHANGES: Record<Exclude<IssuePostKind, 'message'>, string> = {
-  progress: 'changed the progress', fixed: 'marked this fixed', wont_fix: 'marked this won’t fix', reopened: 'reopened this', duplicate: 'closed this as a duplicate',
+  progress: 'changed the progress', fixed: 'closed this as completed', not_planned: 'closed this as not planned', reopened: 'reopened this', duplicate: 'closed this as a duplicate',
 }
 
 /** The line a status change shows in the thread. */
@@ -191,13 +191,13 @@ const ownsIssue = (issue: Issue) => issue.can_post && !issue.following
 
 /**
  * The statuses someone may move an issue to: administrators close an open
- * issue as fixed or won't fix and reopen a closed one; the reporter may mark
+ * issue as fixed or not planned and reopen a closed one; the reporter may mark
  * their own fixed or reopen it. Other readers change nothing.
  */
 export function statusActions(issue: Issue, staff: boolean): Exclude<IssueStatus, 'duplicate'>[] {
   if (!ownsIssue(issue)) return []
   if (issue.status !== 'open') return ['open']
-  return staff ? ['fixed', 'wont_fix'] : ['fixed']
+  return staff ? ['fixed', 'not_planned'] : ['fixed']
 }
 
 /** Whether the person may make the issue public or private; account issues stay private. */

@@ -23,7 +23,7 @@ export const IssuesPage = () => {
   const statusPicker = (
     <Select value={status} onValueChange={(next) => setStatus(next as typeof status)}>
       <SelectTrigger className="w-auto" aria-label="Issue status"><SelectValue /></SelectTrigger>
-      <SelectContent><SelectItem value="open">Open</SelectItem><SelectItem value="closed">Fixed and won’t fix</SelectItem></SelectContent>
+      <SelectContent><SelectItem value="open">Open</SelectItem><SelectItem value="closed">Closed</SelectItem></SelectContent>
     </Select>
   )
   return (

@@ -28,8 +28,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 
-const ACTION_LABELS: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Reopen', fixed: 'Mark fixed', wont_fix: 'Won’t fix' }
-const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Marked fixed.', wont_fix: 'Marked won’t fix.' }
+const ACTION_LABELS: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Reopen', fixed: 'Close as done', not_planned: 'Not planned' }
+const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Closed as completed.', not_planned: 'Closed as not planned.' }
 
 const Back = () => {
   const router = useRouter()
@@ -236,14 +236,14 @@ export const IssuePage = () => {
       </Card>
       <CardActions>
         {actions.includes('fixed') ? <div className="flex">
-          <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => closeReason === 'duplicate' && canCloseAsDuplicate(issue, isAdministrator) ? setDuplicating(true) : void change(closeReason === 'wont_fix' && actions.includes('wont_fix') ? 'wont_fix' : 'fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS[closeReason ?? 'fixed']} className={closeReason === null || closeReason === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'} />{issueCloseLabel(closeReason)}</Button>
-          {actions.includes('wont_fix') || canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenu>
+          <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => closeReason === 'duplicate' && canCloseAsDuplicate(issue, isAdministrator) ? setDuplicating(true) : void change(closeReason === 'not_planned' && actions.includes('not_planned') ? 'not_planned' : 'fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS[closeReason ?? 'fixed']} className={closeReason === null || closeReason === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'} />{issueCloseLabel(closeReason)}</Button>
+          {actions.includes('not_planned') || canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose closure reason"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top">
               {isAdministrator ? <>{(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} className={issue.progress === progress ? "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" : undefined} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}</DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
               <DropdownMenuLabel>Close issue as</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => setCloseReason('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done{(closeReason === null || closeReason === 'fixed') ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>
-              {actions.includes('wont_fix') ? <DropdownMenuItem onSelect={() => setCloseReason('wont_fix')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.wont_fix} className="text-muted-foreground" />Not planned{closeReason === 'wont_fix' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
+              {actions.includes('not_planned') ? <DropdownMenuItem onSelect={() => setCloseReason('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned{closeReason === 'not_planned' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
               {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem onSelect={() => setCloseReason('duplicate')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate{closeReason === 'duplicate' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu> : null}
@@ -255,7 +255,7 @@ export const IssuePage = () => {
               {(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} onSelect={() => setReopenProgress(progress)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}{reopenProgress === progress ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>)}
               {isAdministrator ? <><DropdownMenuSeparator />
                 <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'fixed'} onSelect={() => void change('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done</DropdownMenuItem>
-                <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'wont_fix'} onSelect={() => void change('wont_fix')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.wont_fix} className="text-muted-foreground" />Not planned</DropdownMenuItem>
+                <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'not_planned'} onSelect={() => void change('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned</DropdownMenuItem>
                 <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'duplicate'} onSelect={() => setDuplicating(true)}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate</DropdownMenuItem>
               </> : null}
             </DropdownMenuContent>

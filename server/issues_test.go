@@ -343,7 +343,7 @@ func TestIssueStatusChangesAppearInTheThread(t *testing.T) {
 		t.Fatal(code)
 	}
 	// A status change against an old revision is refused.
-	if code := setIssueStatus(a, owner, id, "wont_fix", 1); code != 409 {
+	if code := setIssueStatus(a, owner, id, "not_planned", 1); code != 409 {
 		t.Fatal("a stale status change went through", code)
 	}
 	thread := issueThread(t, a, member, id)
@@ -363,10 +363,10 @@ func TestIssueStatusChangesAppearInTheThread(t *testing.T) {
 		t.Fatal(thread)
 	}
 
-	// The reporter may close their own issue as fixed, but not as won't fix.
+	// The reporter may close their own issue as fixed, but not as not planned.
 	revision := thread["issue"].(map[string]any)["revision"]
-	if code := setIssueStatus(a, member, id, "wont_fix", revision); code != 403 {
-		t.Fatal("the reporter marked their issue won't fix", code)
+	if code := setIssueStatus(a, member, id, "not_planned", revision); code != 403 {
+		t.Fatal("the reporter marked their issue not planned", code)
 	}
 	if code := setIssueStatus(a, member, id, "fixed", revision); code != 200 {
 		t.Fatal(code)

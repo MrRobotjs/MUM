@@ -46,7 +46,7 @@ func TestIssueNoticesFollowTheThread(t *testing.T) {
 		t.Fatal("the reply notice is still waiting after the issue was closed", replies)
 	}
 	updated = notices(t, a, member, noticeIssueUpdated)
-	if len(updated) != 1 || updated[0]["read"] != false || !strings.Contains(updated[0]["message"].(string), `Your report on "The Matrix" (1999) was marked fixed.`) {
+	if len(updated) != 1 || updated[0]["read"] != false || !strings.Contains(updated[0]["message"].(string), `Your report on "The Matrix" (1999) was closed as completed.`) {
 		t.Fatal(updated)
 	}
 

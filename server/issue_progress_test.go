@@ -1,15 +1,15 @@
 package main
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestIssueProgressTransitions(t *testing.T) {
 	a, _, owner, member, id := issueSetup(t)
 	issue := issueThread(t, a, member, id)["issue"].(map[string]any)
 	if issue["progress"] != "backlog" {
 		t.Fatalf("new issue progress: %v", issue["progress"])
+	}
+	if got := setIssueStatus(a, owner, id, "wont_fix", issue["revision"]); got != 400 {
+		t.Fatalf("obsolete status accepted: %d", got)
 	}
 	body := map[string]any{"progress": "in_progress", "revision": issue["revision"]}
 	if got := apiRequest(a, "PUT", issuePath(id)+"/progress", member, body, nil).Code; got != 403 {
@@ -19,11 +19,11 @@ func TestIssueProgressTransitions(t *testing.T) {
 		t.Fatalf("owner progress: %d", got)
 	}
 	progressNotices := notices(t, a, member, noticeIssueUpdated)
-	if len(progressNotices) != 1 || !strings.Contains(progressNotices[0]["message"].(string), "In progress") {
-		t.Fatalf("progress notice: %v", progressNotices)
+	if len(progressNotices) != 0 {
+		t.Fatalf("progress should not notify: %v", progressNotices)
 	}
 	thread := issueThread(t, a, member, id)
-	if postKinds(thread) != "message,progress" {
+	if postKinds(thread) != "message" {
 		t.Fatalf("progress history: %s", postKinds(thread))
 	}
 	issue = thread["issue"].(map[string]any)
@@ -60,6 +60,9 @@ func TestIssueProgressTransitions(t *testing.T) {
 	issue = issueThread(t, a, owner, id)["issue"].(map[string]any)
 	if issue["progress"] != "in_review" {
 		t.Fatalf("selected reopen progress: %v", issue["progress"])
+	}
+	if kinds := postKinds(issueThread(t, a, owner, id)); kinds != "message,fixed,reopened,fixed,reopened" {
+		t.Fatalf("reopen history: %s", kinds)
 	}
 }
 func TestIssueLifecycleMigration(t *testing.T) {
@@ -133,17 +136,17 @@ func TestIssueClosedResolutionChanges(t *testing.T) {
 		t.Fatalf("close: %d", got)
 	}
 	issue := issueOf(t, a, owner, id)
-	if got := setIssueStatus(a, member, id, "wont_fix", issue["revision"]); got != 403 {
+	if got := setIssueStatus(a, member, id, "not_planned", issue["revision"]); got != 403 {
 		t.Fatalf("member changed resolution: %d", got)
 	}
-	if got := setIssueStatus(a, owner, id, "wont_fix", 1); got != 409 {
+	if got := setIssueStatus(a, owner, id, "not_planned", 1); got != 409 {
 		t.Fatalf("stale change: %d", got)
 	}
-	if got := setIssueStatus(a, owner, id, "wont_fix", issue["revision"]); got != 200 {
+	if got := setIssueStatus(a, owner, id, "not_planned", issue["revision"]); got != 200 {
 		t.Fatalf("not planned: %d", got)
 	}
 	issue = issueOf(t, a, owner, id)
-	if issue["status"] != "wont_fix" || countRows(t, s, "SELECT count(*) FROM media_issues WHERE state='closed' AND id=?", id) != 1 {
+	if issue["status"] != "not_planned" || countRows(t, s, "SELECT count(*) FROM media_issues WHERE state='closed' AND id=?", id) != 1 {
 		t.Fatalf("issue reopened: %v", issue)
 	}
 	if got := setIssueStatus(a, member, id, "fixed", issue["revision"]); got != 403 {
@@ -162,5 +165,41 @@ func TestIssueClosedResolutionChanges(t *testing.T) {
 	issue = issueOf(t, a, owner, id)
 	if issue["status"] != "fixed" || issue["duplicate_of"] != nil {
 		t.Fatalf("duplicate link not cleared: %v", issue)
+	}
+	if kinds := postKinds(issueThread(t, a, owner, id)); kinds != "message,fixed,not_planned,duplicate,fixed" {
+		t.Fatalf("resolution history: %s", kinds)
+	}
+}
+func TestIssueNotPlannedMigration(t *testing.T) {
+	s := storeBefore(t, "064", `
+INSERT INTO identities(uuid,kind) VALUES('owner-1','owner');
+INSERT INTO user_accounts(uuid,kind,local_username,password_hash,created_at,updated_at) VALUES('owner-1','owner','owner','h','2026','2026');
+INSERT INTO media_issues(id,subject,reported_by,kind,state,closure_reason,progress,created_at,updated_at) VALUES(4,'One','owner-1','playback','closed','not_planned','backlog','2026','2026');
+INSERT INTO media_issue_posts(id,issue_id,author_uuid,kind,body,created_at) VALUES(7,4,'owner-1','wont_fix',NULL,'2026'),(8,4,'owner-1','message','Details','2026');`)
+	if countRows(t, s, "SELECT count(*) FROM media_issue_posts WHERE id=7 AND kind='not_planned'") != 1 {
+		t.Fatal("resolution history not renamed")
+	}
+	if countRows(t, s, "SELECT count(*) FROM media_issue_posts WHERE id=8 AND body='Details'") != 1 {
+		t.Fatal("comment not preserved")
+	}
+}
+func TestIssueDuplicateTargetChange(t *testing.T) {
+	a, _, owner, member, first := issueSetup(t)
+	second := newIssue(t, a, member, connectionIssue)
+	id := newIssue(t, a, member, connectionIssue)
+	if got := closeAsDuplicate(a, owner, id, first, 1); got != 200 {
+		t.Fatalf("first duplicate: %d", got)
+	}
+	issue := issueOf(t, a, owner, id)
+	if got := closeAsDuplicate(a, owner, id, first, issue["revision"]); got != 409 {
+		t.Fatalf("unchanged target: %d", got)
+	}
+	if got := closeAsDuplicate(a, owner, id, second, issue["revision"]); got != 200 {
+		t.Fatalf("change target: %d", got)
+	}
+	thread := issueThread(t, a, owner, id)
+	issue = thread["issue"].(map[string]any)
+	if issue["status"] != "duplicate" || issue["duplicate_of"] != float64(second) || postKinds(thread) != "message,duplicate,duplicate" {
+		t.Fatalf("duplicate history: %v", thread)
 	}
 }

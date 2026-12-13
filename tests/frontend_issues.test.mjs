@@ -58,9 +58,9 @@ test('Issue adapters', async t => {
     assert.equal(a.ISSUE_KINDS.connection, 'Can’t connect');
     assert.deepEqual(a.issueKinds(true), ['video', 'audio', 'subtitles', 'other']);
     assert.deepEqual(a.issueKinds(false), ['playback', 'connection', 'account', 'requests', 'other']);
-    assert.equal(a.ISSUE_STATUS.wont_fix, 'Won’t fix');
-    assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: false})), 'admin marked this fixed');
-    assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: true})), 'You marked this fixed');
+    assert.equal(a.ISSUE_STATUS.not_planned, 'Not planned');
+    assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: false})), 'admin closed this as completed');
+    assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: true})), 'You closed this as completed');
     assert.equal(a.postLine(post({kind: 'reopened', author: null, mine: false})), 'Someone reopened this');
     assert.equal(a.ISSUE_STATUS.duplicate, 'Duplicate');
     assert.equal(a.postLine(post({kind: 'duplicate', body: null, duplicate_of: 3, author: 'admin', mine: false})), 'admin closed this as a duplicate of #3');
@@ -73,9 +73,9 @@ test('Issue adapters', async t => {
   await t.test('what each person may do with an issue', () => {
     const open = a.parseIssue(issue());
     assert.deepEqual(a.statusActions(open, false), ['fixed']);
-    assert.deepEqual(a.statusActions(open, true), ['fixed', 'wont_fix']);
+    assert.deepEqual(a.statusActions(open, true), ['fixed', 'not_planned']);
     assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'fixed'})), false), ['open']);
-    assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'wont_fix'})), true), ['open']);
+    assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'not_planned'})), true), ['open']);
     assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'duplicate', duplicate_of: 3})), true), ['open']);
     // A follower may reply but not change the issue.
     const followed = a.parseIssue(issue({mine: false, following: true}));

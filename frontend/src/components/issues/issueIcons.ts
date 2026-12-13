@@ -9,4 +9,4 @@ export const ISSUE_PROGRESS_ICONS = {
   in_review: faCircleCheck,
 } satisfies Record<IssueProgress, typeof faCircleCheck>
 
-export const ISSUE_CLOSE_ICONS = { fixed: faCircleCheck, wont_fix: faCircleXmark, duplicate: faCircleXmark }
+export const ISSUE_CLOSE_ICONS = { fixed: faCircleCheck, not_planned: faCircleXmark, duplicate: faCircleXmark }

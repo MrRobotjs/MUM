@@ -40,7 +40,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.doesNotMatch(html, /<ul/);
   globalThis.issueFixture = {issue,posts:[{...post(1,null),kind:'fixed',duplicate_of:null},post(2,'Later reply')]};
   html = app.render();
-  assert.match(html, /marked this fixed/);
+  assert.match(html, /closed this as completed/);
   assert.match(html, /data-issue-event/);
   assert.match(html, /data-icon="circle-check"/);
   assert.ok(html.indexOf('Later reply') > html.indexOf('<ul'));

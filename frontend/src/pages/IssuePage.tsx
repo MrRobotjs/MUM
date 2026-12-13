@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
@@ -32,11 +32,6 @@ import { Textarea } from '@/components/ui/textarea'
 
 const ACTION_LABELS: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Reopen', fixed: 'Close as done', not_planned: 'Not planned' }
 const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Closed as completed.', not_planned: 'Closed as not planned.' }
-
-const Back = () => {
-  const router = useRouter()
-  return <Button variant="ghost" size="sm" onClick={() => router.history.back()}><FontAwesomeIcon icon={faArrowLeft} />Back</Button>
-}
 
 const TimelineIcon = ({ icon, className }: { icon: IconDefinition; className?: string }) => {
   const [fit, setFit] = useState(1)
@@ -186,12 +181,11 @@ export const IssuePage = () => {
   const [closeReason, setCloseReason] = useState<IssueCloseReason | null>(null)
   const [commentOrder, setCommentOrder] = useState<'oldest' | 'newest'>('oldest')
 
-  if (!valid) return <div className="space-y-4"><Back /><p className="text-sm text-muted-foreground">There is no such issue.</p></div>
-  if (isLoading && !data) return <div className="space-y-4"><Back /><Skeleton className="h-28 w-full rounded-xl" /><Skeleton className="h-40 w-full rounded-xl" /></div>
+  if (!valid) return <div className="space-y-4"><p className="text-sm text-muted-foreground">There is no such issue.</p></div>
+  if (isLoading && !data) return <div className="space-y-4"><Skeleton className="h-28 w-full rounded-xl" /><Skeleton className="h-40 w-full rounded-xl" /></div>
   if (error || !data) {
     return (
       <div className="space-y-4">
-        <Back />
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
           <AlertTitle>This issue can’t be shown</AlertTitle>
@@ -245,7 +239,6 @@ export const IssuePage = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <Back />
       <IssueHeader issue={issue} menu={isAdministrator || canChangeVisibility(issue) || actions.some(status => status !== 'open') || canCloseAsDuplicate(issue, isAdministrator) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>

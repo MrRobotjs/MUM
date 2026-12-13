@@ -288,6 +288,14 @@ func TestAnonymousIssuesHideTheReporterFromMembers(t *testing.T) {
 			t.Fatal("a post names the anonymous reporter", p)
 		}
 	}
+	if names, _ := thread["participants"].([]any); len(names) != 1 || names[0] != "Anonymous" {
+		t.Fatal("anonymous participant names", names)
+	}
+	reply(a, owner, id, "Checking")
+	reply(a, owner, id, "Thanks for the report")
+	if names, _ := issueThread(t, a, owner, id)["participants"].([]any); len(names) != 2 || names[0] != "member" || names[1] != "owner" {
+		t.Fatal("administrator participant names", names)
+	}
 	if strings.Contains(apiRequest(a, "GET", "/api/issues", other, nil, nil).Body.String(), "member") {
 		t.Fatal("the list names the anonymous reporter")
 	}

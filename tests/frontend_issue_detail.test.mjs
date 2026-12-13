@@ -17,7 +17,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
   const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,actor_run:1,created_at:'2026-01-01'});
-  globalThis.issueFixture = {follower_names:[],issue,posts:[post(1,'Opening description'),post(2,'Later reply')]};
+  globalThis.issueFixture = {follower_names:['Follower'],participants:['Report author','Reply author'],issue:{...issue,followers:1},posts:[post(1,'Opening description'),post(2,'Later reply')]};
   let html = app.render();
   assert.doesNotMatch(html, /data-picture/);
   assert.equal((html.match(/Opening description/g) ?? []).length, 1);
@@ -26,6 +26,16 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.ok(html.indexOf('Opening description') < html.indexOf('<ul'));
   assert.match(html, /Later reply/);
   assert.match(html, />Close issue</);
+  const sidebar = html.indexOf('<aside')
+  assert.ok(sidebar > html.indexOf('Send reply'));
+  assert.match(html.slice(sidebar), />Me too</);
+  assert.match(html.slice(sidebar), />Participants</);
+  assert.match(html.slice(sidebar), /Report author/);
+  assert.match(html.slice(sidebar), /Reply author/);
+  assert.match(html.slice(sidebar), /Follower/);
+  assert.match(html.slice(sidebar), /Lock conversation/);
+  assert.match(html.slice(sidebar), /Delete issue/);
+
   assert.match(html, /aria-label="Choose closure reason"/);
   assert.match(html, />Comments</);
   assert.match(html, /aria-label="Sort comments"/);
@@ -33,37 +43,39 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.equal((html.match(/>Author</g) ?? []).length, 2);
   assert.match(html, /aria-label="More issue actions"/);
   assert.ok(html.indexOf('More issue actions') < html.indexOf('data-opening-report'));
-  globalThis.issueFixture = {follower_names:[],issue:{...issue,media_type:'movie',tmdb_id:123,title:'Film',poster_url:'/poster'},posts:[post(1,'Opening description')]};
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,media_type:'movie',tmdb_id:123,title:'Film',poster_url:'/poster'},posts:[post(1,'Opening description')]};
   html = app.render();
   assert.match(html, /data-picture/);
   assert.equal((html.match(/Opening description/g) ?? []).length, 1);
-  assert.doesNotMatch(html, /<ul/);
-  globalThis.issueFixture = {follower_names:[],issue,posts:[{...post(1,null),kind:'fixed',duplicate_of:null},post(2,'Later reply')]};
+  assert.doesNotMatch(html, />Comments</);
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[{...post(1,null),kind:'fixed',duplicate_of:null},post(2,'Later reply')]};
   html = app.render();
   assert.match(html, /closed this as completed/);
   assert.match(html, /data-issue-event/);
   assert.match(html, /data-icon="circle-check"/);
   assert.ok(html.indexOf('Later reply') > html.indexOf('<ul'));
-  globalThis.issueFixture = {follower_names:[],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description')]};
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description')]};
   html = app.render();
   assert.match(html, /Reopen issue/);
   assert.match(html, /aria-label="Choose reopen status"/);
-  globalThis.issueFixture = {follower_names:[],issue,posts:[post(1,'Opening description'),{...post(2,null),kind:'duplicate',duplicate_of:2,duplicate_subject:'Original report',duplicate_status:'fixed',duplicate_progress:'backlog'}]};
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),{...post(2,null),kind:'duplicate',duplicate_of:2,duplicate_subject:'Original report',duplicate_status:'fixed',duplicate_progress:'backlog'}]};
   html = app.render();
   assert.match(html, /Original report #2/);
   assert.match(html, /data-icon="circle-check"/);
   const events = Array.from({length:7}, (_, i) => ({...post(i + 2, null), kind: i % 2 ? 'reopened' : 'fixed'}));
-  globalThis.issueFixture = {follower_names:[],issue,posts:[post(1,'Opening description'),...events]};
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),...events]};
   html = app.render();
   assert.match(html, /3 earlier status changes by/);
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
-  globalThis.issueFixture = {follower_names:[],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description'),
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description'),
     {...post(2,null),kind:'duplicate',duplicate_of:9,duplicate_private:true}]};
   html = app.render();
   assert.match(html, /Private issue #9/);
   assert.match(html, /Send reply/);
   assert.doesNotMatch(html, /Reopen issue/);
+  assert.doesNotMatch(html, /Lock conversation/);
+  assert.doesNotMatch(html, /Delete issue/);
   globalThis.issueFixture.issue = {...globalThis.issueFixture.issue,conversation_locked:true,can_post:false};
   html = app.render();
   assert.match(html, /Conversation locked/);

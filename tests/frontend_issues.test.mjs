@@ -38,13 +38,15 @@ test('Issue adapters', async t => {
   });
 
   await t.test('threads keep posts in order and check each post', () => {
-    const thread = a.parseIssueThread({issue: issue(), posts: [post(), post({id: 2, kind: 'fixed', body: null, author: 'admin', staff: true, mine: false})]});
+    const thread = a.parseIssueThread({issue: issue(), participants: ['member'], posts: [post(), post({id: 2, kind: 'fixed', body: null, author: 'admin', staff: true, mine: false})]});
     assert.deepEqual(thread.posts.map(p => p.kind), ['message', 'fixed']);
     assert.equal(thread.posts[1].author, 'admin');
-    assert.equal(a.parseIssueThread({issue: issue(), posts: [post({kind: 'duplicate', body: null, duplicate_of: 3})]}).posts[0].duplicate_of, 3);
+    assert.deepEqual(thread.participants, ['member']);
+    assert.throws(() => a.parseIssueThread({issue: issue(), participants: [5], posts: []}));
+    assert.equal(a.parseIssueThread({issue: issue(), participants: ['member'], posts: [post({kind: 'duplicate', body: null, duplicate_of: 3})]}).posts[0].duplicate_of, 3);
     for (const bad of [post({kind: 'deleted'}), post({body: null}), post({kind: 'progress', body: 'unknown'}), post({body: 'x'.repeat(2001)}), post({author: 5}), post({actor_run: 0}), post({actor_run: 'same'}), post({duplicate_of: 3}), post({kind: 'duplicate', body: null, duplicate_of: 0})])
-      assert.throws(() => a.parseIssueThread({issue: issue(), posts: [bad]}), JSON.stringify(bad));
-    assert.equal(a.parseIssueThread({issue: issue(), posts: [post({author: null})]}).posts[0].author, null);
+      assert.throws(() => a.parseIssueThread({issue: issue(), participants: ['member'], posts: [bad]}), JSON.stringify(bad));
+    assert.equal(a.parseIssueThread({issue: issue(), participants: ['member'], posts: [post({author: null})]}).posts[0].author, null);
   });
 
   await t.test('issues read as sentences', () => {

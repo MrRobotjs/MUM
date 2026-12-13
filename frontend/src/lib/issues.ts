@@ -98,7 +98,7 @@ export type IssuePost = {
   created_at: string
 }
 
-export type IssueThread = { issue: Issue; posts: IssuePost[]; follower_names: string[] }
+export type IssueThread = { issue: Issue; posts: IssuePost[]; participants: string[]; follower_names: string[] }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
 export type IssueServer = { id: number; name: string; service_type: string }
 
@@ -185,9 +185,10 @@ export function groupIssueTimeline(posts: IssuePost[]): IssueTimelineItem[] {
 
 export function parseIssueThread(value: unknown): IssueThread {
   const v = value as IssueThread
-  if (!v || !Array.isArray(v.posts) || (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
+  if (!v || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(name => filled(name, 300)) ||
+    (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
     throw Error('Invalid issue')
-  return { issue: parseIssue(v.issue), posts: v.posts.map(parsePost), follower_names: v.follower_names ?? [] }
+  return { issue: parseIssue(v.issue), posts: v.posts.map(parsePost), participants: v.participants, follower_names: v.follower_names ?? [] }
 }
 
 export function parseIssueServers(value: unknown): IssueServer[] {

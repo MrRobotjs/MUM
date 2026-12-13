@@ -806,6 +806,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 	}
 	var issue issueView
 	posts := []issuePostView{}
+	var participants []string
 	var followerNames []string
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
 		viewer, _, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
@@ -820,6 +821,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			return ErrNotFound
 		}
 		issue = views[0]
+		participants = []string{issue.Reporter}
 		if viewer.Staff {
 			followerNames, err = issueFollowerNames(r.Context(), tx, id)
 			if err != nil {
@@ -840,6 +842,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		var lastActor string
 		var actorRun int64
+		participantsSeen := make(map[string]bool)
 		for rows.Next() {
 			var p issuePostView
 			var body, author, actorID, duplicateSubject, duplicateStatus, duplicateProgress sql.NullString
@@ -863,6 +866,10 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 				name := anonymousName
 				p.Author, p.Staff = &name, false
 			}
+			if p.Kind == "message" && !p.Reporter && actorID.Valid && p.Author != nil && *p.Author != "" && !participantsSeen[actorID.String] {
+				participants = append(participants, *p.Author)
+				participantsSeen[actorID.String] = true
+			}
 			posts = append(posts, p)
 		}
 		return rows.Err()
@@ -874,8 +881,9 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, struct {
 		Issue         issueView       `json:"issue"`
 		Posts         []issuePostView `json:"posts"`
+		Participants  []string        `json:"participants"`
 		FollowerNames []string        `json:"follower_names,omitempty"`
-	}{issue, posts, followerNames})
+	}{issue, posts, participants, followerNames})
 }
 
 // reopenIssue opens a closed issue again; a duplicate becomes an issue of its own.

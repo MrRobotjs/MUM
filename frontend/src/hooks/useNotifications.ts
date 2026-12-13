@@ -6,10 +6,11 @@ import {watchNotificationInbox} from '../lib/notificationRealtime';
 import {fetchNotifications,changeNotifications,NOTIFICATIONS_EVENT} from '../lib/notifications';
 export type {Notification} from '../lib/notifications';
 export const useNotifications=(filters?:{limit?:number;unreadOnly?:boolean;type?:string})=>{
- // Every account has an inbox; members' holds only their request notices.
- const{user}=useAuth(),actor=user?.uuid;
- const token=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot).accessToken;
- const state=useSWR(actor?['/api/notifications',actor]:null,([,owner]:[string,string])=>fetchNotifications(owner),{keepPreviousData:false});
+ // Every account has an inbox scoped to its current sign-in and permissions.
+ const{user,isAdministrator,hasPermission}=useAuth(),actor=user?.uuid;
+ const {accessToken:token,generation}=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot,getAuthSnapshot);
+ const key=actor?['/api/notifications',actor,generation,isAdministrator,hasPermission('view_issues')] as const:null;
+ const state=useSWR(key,([,owner])=>fetchNotifications(owner),{keepPreviousData:false});
  const [pending,setPending]=useState(false),[actionError,setActionError]=useState<string|null>(null),active=useRef(true),current=useRef(actor);current.current=actor;
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);
  useEffect(()=>{setActionError(null);setPending(false)},[actor]);

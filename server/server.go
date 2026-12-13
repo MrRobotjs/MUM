@@ -94,6 +94,8 @@ type App struct {
 	discoverLimits *accountLimiter
 	requestLimits  *accountLimiter
 	issueLimits    *accountLimiter
+	// issueWebhookMu orders privacy changes and webhook delivery without holding SQLite during HTTP.
+	issueWebhookMu sync.Mutex
 }
 
 func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
@@ -345,6 +347,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/issues/{issue}/posts", a.replyToIssue)
 	handle("PUT /api/issues/{issue}/status", a.setIssueStatus)
 	handle("PUT /api/issues/{issue}/progress", a.setIssueProgress)
+	handle("PUT /api/issues/{issue}/conversation-lock", a.setIssueConversationLock)
 	handle("PUT /api/issues/{issue}/visibility", a.setIssueVisibility)
 	handle("POST /api/issues/{issue}/follow", a.followIssue)
 	handle("DELETE /api/issues/{issue}/follow", a.unfollowIssue)

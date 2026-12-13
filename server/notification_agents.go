@@ -110,7 +110,7 @@ func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) er
 			return err
 		}
 		stamp := utcTimestamp(now)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_deliveries(agent_id,trigger,body,next_attempt_at,created_at) VALUES(?,?,?,?,?)", agent.ID, ev.Trigger, string(body), stamp, stamp); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_deliveries(agent_id,trigger,body,next_attempt_at,created_at,issue_id) VALUES(?,?,?,?,?,nullif(?,0))", agent.ID, ev.Trigger, string(body), stamp, stamp, ev.IssueID); err != nil {
 			return err
 		}
 	}
@@ -126,6 +126,9 @@ func webhookMessage(agent notificationAgent, trigger notificationTrigger, text a
 	}
 	if text.Message != nil {
 		message = *text.Message
+	}
+	if ev.PrivateIssue {
+		title, message = "Private issue {number}", "A private issue was reported."
 	}
 	embed := map[string]any{"title": renderNotificationText(title, ev.Values, 256), "description": renderNotificationText(message, ev.Values, 4096),
 		"color": agent.Colour, "timestamp": at.UTC().Format(time.RFC3339)}
@@ -249,6 +252,7 @@ func (a *App) postDiscord(ctx context.Context, id, token string, encoded []byte)
 }
 
 type deliveryJob struct {
+	IssueID   sql.NullInt64
 	ID        int64
 	Agent     int64
 	Body      string
@@ -268,10 +272,10 @@ func (a *App) claimDelivery(ctx context.Context, now time.Time) (*deliveryJob, b
 		var j deliveryJob
 		var held, enabled bool
 		var id, token sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT d.id,d.agent_id,d.body,d.attempts,d.runner_id IS NOT NULL,a.enabled,a.webhook_id,a.webhook_token
+		err := tx.QueryRowContext(ctx, `SELECT d.id,d.agent_id,d.body,d.attempts,d.runner_id IS NOT NULL,a.enabled,a.webhook_id,a.webhook_token,d.issue_id
 		 FROM notification_deliveries d JOIN notification_agents a ON a.id=d.agent_id
 		 WHERE d.runner_id IS NULL AND d.next_attempt_at<=? OR d.runner_id IS NOT NULL AND d.lease_until<? ORDER BY d.next_attempt_at,d.id LIMIT 1`, stamp, stamp).
-			Scan(&j.ID, &j.Agent, &j.Body, &j.Attempts, &held, &enabled, &id, &token)
+			Scan(&j.ID, &j.Agent, &j.Body, &j.Attempts, &held, &enabled, &id, &token, &j.IssueID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -299,6 +303,31 @@ func (a *App) claimDelivery(ctx context.Context, now time.Time) (*deliveryJob, b
 	return job, ran, err
 }
 
+func (a *App) sendNotificationDelivery(ctx context.Context, job *deliveryJob) (deliveryResult, error) {
+	body := []byte(job.Body)
+	if job.IssueID.Valid {
+		a.issueWebhookMu.Lock()
+		defer a.issueWebhookMu.Unlock()
+		var visibility string
+		switch err := a.store.reader.QueryRowContext(ctx, "SELECT visibility FROM media_issues WHERE id=?", job.IssueID.Int64).Scan(&visibility); {
+		case errors.Is(err, sql.ErrNoRows):
+			return deliveryResult{}, nil
+		case err != nil:
+			return deliveryResult{}, err
+		}
+		if visibility == "private" {
+			url := routedIssueURL(ctx, a.store.reader, job.IssueID.Int64)
+			ev := privateIssueNotification(url, job.IssueID.Int64)
+			var err error
+			body, err = json.Marshal(webhookMessage(notificationAgent{}, notificationTrigger{}, agentTrigger{}, ev, time.Now()))
+			if err != nil {
+				return deliveryResult{}, err
+			}
+		}
+	}
+	return a.postDiscord(ctx, job.WebhookID, job.Token, body), nil
+}
+
 // runDueDelivery sends at most one message. It reports whether there was one.
 func (a *App) runDueDelivery(ctx context.Context) (bool, error) {
 	job, ran, err := a.claimDelivery(ctx, time.Now())
@@ -306,8 +335,11 @@ func (a *App) runDueDelivery(ctx context.Context) (bool, error) {
 		return ran, err
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, deliveryTimeout)
-	result := a.postDiscord(sendCtx, job.WebhookID, job.Token, []byte(job.Body))
+	result, err := a.sendNotificationDelivery(sendCtx, job)
 	cancel()
+	if err != nil {
+		return true, err
+	}
 	// Stopping mid-send leaves the message held; the next process drops it
 	// as unconfirmed.
 	if ctx.Err() != nil && result.Code != deliverySent {

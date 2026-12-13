@@ -97,19 +97,19 @@ var (
 	errIssueDuplicate = errors.New("issue can't be the original")
 	errIssuePrivate   = errors.New("account issues are private")
 	errIssueServer    = errors.New("server not usable")
-	errIssueDelete    = errors.New("issue deletion not allowed")
+	errIssueLocked    = errors.New("issue conversation locked")
 )
 
 func issueError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errIssueStatus):
-		fail(w, 403, "ISSUE_STATUS_NOT_ALLOWED", "Only administrators can close an issue as not planned or as a duplicate")
+		fail(w, 403, "ISSUE_STATUS_NOT_ALLOWED", "Only administrators can change the issue status or progress")
 	case errors.Is(err, errIssueForbidden):
 		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter, people who have the problem too and administrators can reply to this issue")
 	case errors.Is(err, errIssueChange):
 		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter and administrators can change this issue")
-	case errors.Is(err, errIssueDelete):
-		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only administrators can delete issues")
+	case errors.Is(err, errIssueLocked):
+		fail(w, 403, "ISSUE_CONVERSATION_LOCKED", "This conversation is locked")
 	case errors.Is(err, errIssueReport):
 		fail(w, 403, "ISSUE_NOT_ALLOWED", "You can't report issues")
 	case errors.Is(err, errIssueFollow):
@@ -349,36 +349,37 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 type issueView struct {
-	ID          int64   `json:"id"`
-	Subject     string  `json:"subject"`
-	Kind        string  `json:"kind"`
-	Visibility  string  `json:"visibility"`
-	Anonymous   bool    `json:"anonymous"`
-	MediaType   *string `json:"media_type"`
-	TMDBID      *int64  `json:"tmdb_id"`
-	Title       *string `json:"title"`
-	Year        *int    `json:"year"`
-	PosterURL   *string `json:"poster_url"`
-	Season      *int    `json:"season"`
-	Episode     *int    `json:"episode"`
-	ServerID    *int64  `json:"server_id"`
-	Server      *string `json:"server"`
-	ServiceType *string `json:"service_type"`
-	ServerColor *string `json:"server_color"`
-	Status      string  `json:"status"`
-	Progress    string  `json:"progress"`
-	DuplicateOf *int64  `json:"duplicate_of"`
-	Reporter    string  `json:"reporter"`
-	Mine        bool    `json:"mine"`
-	CanPost     bool    `json:"can_post"`
-	Followers   int     `json:"followers"`
-	Following   bool    `json:"following"`
-	CanFollow   bool    `json:"can_follow"`
-	Posts       int     `json:"posts"`
-	LastPostAt  string  `json:"last_post_at"`
-	Revision    int64   `json:"revision"`
-	CreatedAt   string  `json:"created_at"`
-	UpdatedAt   string  `json:"updated_at"`
+	ID                 int64   `json:"id"`
+	Subject            string  `json:"subject"`
+	Kind               string  `json:"kind"`
+	Visibility         string  `json:"visibility"`
+	Anonymous          bool    `json:"anonymous"`
+	MediaType          *string `json:"media_type"`
+	TMDBID             *int64  `json:"tmdb_id"`
+	Title              *string `json:"title"`
+	Year               *int    `json:"year"`
+	PosterURL          *string `json:"poster_url"`
+	Season             *int    `json:"season"`
+	Episode            *int    `json:"episode"`
+	ServerID           *int64  `json:"server_id"`
+	Server             *string `json:"server"`
+	ServiceType        *string `json:"service_type"`
+	ServerColor        *string `json:"server_color"`
+	Status             string  `json:"status"`
+	Progress           string  `json:"progress"`
+	DuplicateOf        *int64  `json:"duplicate_of"`
+	Reporter           string  `json:"reporter"`
+	Mine               bool    `json:"mine"`
+	ConversationLocked bool    `json:"conversation_locked"`
+	CanPost            bool    `json:"can_post"`
+	Followers          int     `json:"followers"`
+	Following          bool    `json:"following"`
+	CanFollow          bool    `json:"can_follow"`
+	Posts              int     `json:"posts"`
+	LastPostAt         string  `json:"last_post_at"`
+	Revision           int64   `json:"revision"`
+	CreatedAt          string  `json:"created_at"`
+	UpdatedAt          string  `json:"updated_at"`
 }
 
 // anonymousName stands in for a reporter who asked not to be named.
@@ -391,9 +392,10 @@ const anonymousName = "Anonymous"
 func (a *App) readIssues(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, viewer issueViewer, session string, limit int, where string, args ...any) ([]issueView, error) {
-	rows, err := q.QueryContext(ctx, `SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
+	rows, err := q.QueryContext(ctx, `WITH subscriptions AS MATERIALIZED (SELECT issue_id,user_uuid FROM issue_subscriptions)
+	 SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
 	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed' WHEN i.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,i.progress,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
-	 (SELECT count(*) FROM media_issue_followers f WHERE f.issue_id=i.id),EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=i.id AND f.user_uuid=?),
+	 (SELECT count(*) FROM subscriptions f WHERE f.issue_id=i.id),EXISTS(SELECT 1 FROM subscriptions f WHERE f.issue_id=i.id AND f.user_uuid=?),i.conversation_locked,
 	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),
 	 coalesce((SELECT max(created_at) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),i.created_at),i.revision,i.created_at,i.updated_at
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id LEFT JOIN media_servers s ON s.id=i.server_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by
@@ -410,7 +412,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 		var tmdb, year, season, episode, serverID, duplicateOf sql.NullInt64
 		var poster string
 		if err := rows.Scan(&v.ID, &v.Subject, &v.Kind, &v.Visibility, &v.Anonymous, &mediaType, &tmdb, &title, &year, &poster, &season, &episode,
-			&serverID, &server, &service, &serverColor, &v.Status, &v.Progress, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
+			&serverID, &server, &service, &serverColor, &v.Status, &v.Progress, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.ConversationLocked, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
 		v.MediaType, v.Title, v.Server, v.ServiceType = nullText(mediaType), nullText(title), nullText(server), nullText(service)
@@ -421,8 +423,8 @@ func (a *App) readIssues(ctx context.Context, q interface {
 			v.Reporter = anonymousName
 		}
 		public := v.Visibility == "public"
-		v.CanPost = v.Mine || viewer.Staff || v.Following && public
-		v.CanFollow = !v.Mine && !viewer.Staff && !v.Following && viewer.Report && public && v.Status == "open"
+		v.CanPost = viewer.Staff || !v.ConversationLocked && (v.Mine || v.Following && public && viewer.View && viewer.Report)
+		v.CanFollow = !v.Mine && !viewer.Staff && !v.Following && viewer.View && viewer.Report && public && v.Status == "open"
 		if validImageRef(poster) {
 			v.PosterURL = a.discoverImageURL(session, poster, now)
 		}
@@ -662,6 +664,7 @@ type issueState struct {
 	Reporter, Status, Visibility, Kind string
 	Revision                           int64
 	DuplicateOf                        *int64
+	ConversationLocked                 bool
 	// Staff is whether the viewer is an administrator; Owns whether they may
 	// change the issue: its reporter or an administrator. Replies also come
 	// from the followers of a public issue.
@@ -677,8 +680,8 @@ func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 		return viewer, st, err
 	}
 	var follows bool
-	if err := tx.QueryRowContext(ctx, "SELECT reported_by,CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,visibility,kind,revision,duplicate_of,EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
-		Scan(&st.Reporter, &st.Status, &st.Visibility, &st.Kind, &st.Revision, &st.DuplicateOf, &follows); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT reported_by,CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,visibility,kind,revision,duplicate_of,conversation_locked,EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
+		Scan(&st.Reporter, &st.Status, &st.Visibility, &st.Kind, &st.Revision, &st.DuplicateOf, &st.ConversationLocked, &follows); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
 		}
@@ -686,8 +689,8 @@ func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 	}
 	public := st.Visibility == "public"
 	st.Staff, st.Owns = viewer.Staff, viewer.Staff || st.Reporter == actor
-	st.Replies = st.Owns || follows && public
-	if !st.Replies && (!public || !viewer.View) {
+	st.Replies = viewer.Staff || !st.ConversationLocked && (st.Owns || follows && public && viewer.View && viewer.Report)
+	if !st.Owns && (!public || !viewer.View) {
 		return viewer, st, ErrNotFound
 	}
 	return viewer, st, nil
@@ -701,7 +704,9 @@ func actingIssue(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 	case err != nil:
 	case change && !st.Owns:
 		err = errIssueChange
-	case !st.Replies:
+	case !change && st.ConversationLocked && !st.Staff:
+		err = errIssueLocked
+	case !change && !st.Replies:
 		err = errIssueForbidden
 	}
 	return st, err
@@ -718,7 +723,7 @@ func issueID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 // deleteIssue permanently removes an issue and its associated posts and notifications.
 func (a *App) deleteIssue(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r, true)
 	if !ok {
 		return
 	}
@@ -736,13 +741,15 @@ func (a *App) deleteIssue(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ISSUE", "A valid issue revision is required")
 		return
 	}
+	a.issueWebhookMu.Lock()
+	defer a.issueWebhookMu.Unlock()
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		_, st, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
 		if err != nil {
 			return err
 		}
 		if !st.Staff {
-			return errIssueDelete
+			return ErrForbidden
 		}
 		if st.Revision != in.Revision {
 			return ErrConflict
@@ -751,6 +758,9 @@ func (a *App) deleteIssue(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if _, err := tx.ExecContext(r.Context(), "DELETE FROM media_issues WHERE id=?", id); err != nil {
+			return err
+		}
+		if err := pruneIssueFollowerNotices(r.Context(), tx); err != nil {
 			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.delete", map[string]any{"issue_id": id})
@@ -770,6 +780,7 @@ type issuePostView struct {
 	DuplicateSubject  *string `json:"duplicate_subject"`
 	DuplicateStatus   *string `json:"duplicate_status"`
 	DuplicateProgress *string `json:"duplicate_progress"`
+	DuplicatePrivate  bool    `json:"duplicate_private"`
 	Author            *string `json:"author"`
 	Staff             bool    `json:"staff"`
 	Reporter          bool    `json:"reporter"`
@@ -795,6 +806,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 	}
 	var issue issueView
 	posts := []issuePostView{}
+	var followerNames []string
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
 		viewer, _, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
 		if err != nil {
@@ -808,13 +820,20 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			return ErrNotFound
 		}
 		issue = views[0]
+		if viewer.Staff {
+			followerNames, err = issueFollowerNames(r.Context(), tx, id)
+			if err != nil {
+				return err
+			}
+		}
 		hide := issue.Anonymous && !issue.Mine && !viewer.Staff
 		rows, err := tx.QueryContext(r.Context(), `SELECT p.id,p.kind,p.body,p.duplicate_of,`+humanNameSQL("u")+`,coalesce(u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`,0),coalesce(p.author_uuid=?,0),
-		 coalesce(p.author_uuid=i.reported_by,0),p.created_at,p.author_uuid,d.subject,
+		 coalesce(p.author_uuid=i.reported_by,0),p.created_at,p.author_uuid,d.subject,coalesce(target.visibility='private' AND NOT ?,0),
 		 CASE WHEN d.state='open' THEN 'open' WHEN d.closure_reason='done' THEN 'fixed' WHEN d.closure_reason='not_planned' THEN 'not_planned' WHEN d.closure_reason='duplicate' THEN 'duplicate' END,d.progress
 		 FROM media_issue_posts p JOIN media_issues i ON i.id=p.issue_id LEFT JOIN user_accounts u ON u.uuid=p.author_uuid
-		 LEFT JOIN media_issues d ON d.id=p.duplicate_of AND (? OR d.reported_by=? OR (d.visibility='public' AND (? OR EXISTS(SELECT 1 FROM media_issue_followers f WHERE f.issue_id=d.id AND f.user_uuid=?))))
-		 WHERE p.issue_id=? ORDER BY p.id`, actor.UUID, viewer.Staff, actor.UUID, viewer.View, actor.UUID, id)
+		 LEFT JOIN media_issues target ON target.id=p.duplicate_of
+		 LEFT JOIN media_issues d ON d.id=target.id AND (? OR (d.visibility='public' AND (? OR d.reported_by=?)))
+		 WHERE p.issue_id=? ORDER BY p.id`, actor.UUID, viewer.Staff, viewer.Staff, viewer.View, actor.UUID, id)
 		if err != nil {
 			return err
 		}
@@ -825,7 +844,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			var p issuePostView
 			var body, author, actorID, duplicateSubject, duplicateStatus, duplicateProgress sql.NullString
 			var duplicateOf sql.NullInt64
-			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &p.Reporter, &p.CreatedAt, &actorID, &duplicateSubject, &duplicateStatus, &duplicateProgress); err != nil {
+			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &p.Reporter, &p.CreatedAt, &actorID, &duplicateSubject, &p.DuplicatePrivate, &duplicateStatus, &duplicateProgress); err != nil {
 				return err
 			}
 			if actorID.Valid && actorID.String != "" {
@@ -852,7 +871,11 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		issueError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"issue": issue, "posts": posts})
+	respond(w, 200, struct {
+		Issue         issueView       `json:"issue"`
+		Posts         []issuePostView `json:"posts"`
+		FollowerNames []string        `json:"follower_names,omitempty"`
+	}{issue, posts, followerNames})
 }
 
 // reopenIssue opens a closed issue again; a duplicate becomes an issue of its own.
@@ -861,8 +884,7 @@ func reopenIssue(ctx context.Context, tx *sql.Tx, id int64, progress, now string
 	return err
 }
 
-// replyToIssue serves POST /api/issues/{issue}/posts. The reporter's reply to
-// a closed issue reopens it; a follower's doesn't.
+// replyToIssue adds a message to an open or closed conversation.
 func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, false)
 	if !ok {
@@ -892,23 +914,13 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		now := utcTimestamp(time.Now())
-		reporter := st.Reporter == actor.UUID
-		reopened := st.Status != "open" && reporter
-		if reopened {
-			if err := reopenIssue(r.Context(), tx, id, "backlog", now); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,created_at) VALUES(?,?,'reopened',?)", id, actor.UUID, now); err != nil {
-				return err
-			}
-		}
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor.UUID, strings.TrimSpace(in.Message), now); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET updated_at=? WHERE id=?", now, id); err != nil {
 			return err
 		}
-		return issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, reopened, true)
+		return issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, true)
 	})
 	if err != nil {
 		issueError(w, err)
@@ -918,10 +930,9 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 // setIssueStatus serves PUT /api/issues/{issue}/status with {status,
-// duplicate_of, revision}. Administrators set any status; the reporter may mark
-// their issue fixed or open it again. The change is a post in the thread.
+// duplicate_of, revision}. A status change is recorded in the thread.
 func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r, true)
 	if !ok {
 		return
 	}
@@ -944,11 +955,11 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		st, err := actingIssue(r.Context(), tx, actor.UUID, bearer(r), id, true)
+		_, st, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
 		if err != nil {
 			return err
 		}
-		if !st.Staff && (in.Status == "not_planned" || in.Status == "duplicate" || (st.Status != "open" && in.Status != "open")) {
+		if !st.Staff {
 			return errIssueStatus
 		}
 		sameStatus := st.Status == in.Status
@@ -980,12 +991,12 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,duplicate_of,created_at) VALUES(?,?,?,?,?)", id, actor.UUID, post, in.DuplicateOf, now); err != nil {
 			return err
 		}
-		if in.DuplicateOf != nil {
-			if err := mergeIssueFollowers(r.Context(), tx, id, *in.DuplicateOf, now); err != nil {
+		if st.DuplicateOf != nil {
+			if err := pruneIssueFollowerNotices(r.Context(), tx); err != nil {
 				return err
 			}
 		}
-		if err := issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, in.Status == "open", false); err != nil {
+		if err := issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, false); err != nil {
 			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.status", map[string]any{"issue_id": id, "from": st.Status, "to": in.Status, "duplicate_of": in.DuplicateOf})
@@ -999,7 +1010,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 
 // setIssueProgress changes the workflow stage of an open issue.
 func (a *App) setIssueProgress(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r, true)
 	if !ok {
 		return
 	}
@@ -1024,7 +1035,7 @@ func (a *App) setIssueProgress(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if !st.Staff {
-			return errIssueChange
+			return errIssueStatus
 		}
 		if st.Status != "open" || st.Revision != in.Revision {
 			return ErrConflict
@@ -1073,6 +1084,8 @@ func (a *App) setIssueVisibility(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ISSUE_VISIBILITY", "Choose public or private")
 		return
 	}
+	a.issueWebhookMu.Lock()
+	defer a.issueWebhookMu.Unlock()
 	var revision int64
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		st, err := actingIssue(r.Context(), tx, actor.UUID, bearer(r), id, true)
@@ -1089,6 +1102,11 @@ func (a *App) setIssueVisibility(w http.ResponseWriter, r *http.Request) {
 			in.Visibility, utcTimestamp(time.Now()), id).Scan(&revision); err != nil {
 			return err
 		}
+		if in.Visibility == "private" {
+			if err := pruneIssueFollowerNotices(r.Context(), tx); err != nil {
+				return err
+			}
+		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.visibility", map[string]any{"issue_id": id, "from": st.Visibility, "to": in.Visibility})
 	})
 	if err != nil {
@@ -1098,17 +1116,9 @@ func (a *App) setIssueVisibility(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"id": id, "visibility": in.Visibility, "revision": revision})
 }
 
-// issueNotices tells the other side of the thread about a reply or status
-// change by actor. An administrator's action settles the administrators'
-// notices and tells the reporter and followers; a reply from the reporter or a
-// follower tells administrators, as a new issue when it reopened one. A
-// reporter closing their own issue settles the administrators' notices and
-// tells the followers.
-func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, actor string, staff, reopened, reply bool) error {
-	switch {
-	case reopened && !staff:
-		return notifyIssueAdministrators(ctx, tx, issue, noticeIssueOpened)
-	case reply && !staff:
+// issueNotices sends member replies to administrators and other updates to subscribers.
+func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, actor string, staff, reply bool) error {
+	if reply && !staff {
 		return notifyIssueAdministrators(ctx, tx, issue, noticeIssueReply)
 	}
 	if err := resolveIssueNotices(ctx, tx, issue); err != nil {
@@ -1133,17 +1143,6 @@ func duplicateTarget(ctx context.Context, tx *sql.Tx, issue, original int64, rep
 	return nil
 }
 
-// mergeIssueFollowers makes the reporter and followers of a duplicate follow
-// the original, leaving out its reporter and administrators.
-func mergeIssueFollowers(ctx context.Context, tx *sql.Tx, issue, original int64, now string) error {
-	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO media_issue_followers(issue_id,user_uuid,created_at)
-	 SELECT ?,u.uuid,? FROM user_accounts u
-	 WHERE u.uuid IN (SELECT reported_by FROM media_issues WHERE id=? UNION SELECT user_uuid FROM media_issue_followers WHERE issue_id=?)
-	  AND u.uuid<>(SELECT reported_by FROM media_issues WHERE id=?) AND u.kind<>'owner' AND NOT `+administratorAccountSQL("u.uuid"),
-		original, now, issue, issue, original)
-	return err
-}
-
 // followIssue serves POST /api/issues/{issue}/follow: someone with the same
 // problem says "me too". Only open public issues someone else reported can be
 // followed, by people who may report issues.
@@ -1161,10 +1160,13 @@ func (a *App) followIssue(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err != nil:
 			return err
-		case !viewer.Report:
+		case !viewer.Report || !viewer.View:
 			return errIssueReport
 		case st.Owns || st.Status != "open" || st.Visibility != "public":
 			return errIssueFollow
+		}
+		if _, err := tx.ExecContext(r.Context(), "DELETE FROM media_issue_follow_opt_outs WHERE issue_id=? AND user_uuid=?", id, actor.UUID); err != nil {
+			return err
 		}
 		_, err = tx.ExecContext(r.Context(), "INSERT OR IGNORE INTO media_issue_followers(issue_id,user_uuid,created_at) VALUES(?,?,?)", id, actor.UUID, utcTimestamp(time.Now()))
 		return err
@@ -1190,8 +1192,14 @@ func (a *App) unfollowIssue(w http.ResponseWriter, r *http.Request) {
 		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(r.Context(), "DELETE FROM media_issue_followers WHERE issue_id=? AND user_uuid=?", id, actor.UUID)
-		return err
+		if _, err := tx.ExecContext(r.Context(), `INSERT OR IGNORE INTO media_issue_follow_opt_outs(issue_id,user_uuid)
+		 SELECT issue_id,user_uuid FROM issue_subscriptions WHERE issue_id=? AND user_uuid=?`, id, actor.UUID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(r.Context(), "DELETE FROM media_issue_followers WHERE issue_id=? AND user_uuid=?", id, actor.UUID); err != nil {
+			return err
+		}
+		return pruneIssueFollowerNotices(r.Context(), tx)
 	})
 	if err != nil {
 		issueError(w, err)
@@ -1232,7 +1240,7 @@ func notifyIssueFollowers(ctx context.Context, tx *sql.Tx, issue int64, actor st
 	_, err := tx.ExecContext(ctx, `INSERT INTO admin_notifications(notification_type,audience,recipient_uuid,issue_id)
 	 SELECT ?,'recipient',u.uuid,? FROM user_accounts u
 	 WHERE u.uuid IN (SELECT reported_by FROM media_issues WHERE id=?
-	  UNION SELECT f.user_uuid FROM media_issue_followers f JOIN media_issues i ON i.id=f.issue_id WHERE f.issue_id=? AND i.visibility='public')
+	  UNION SELECT f.user_uuid FROM issue_subscriptions f JOIN media_issues i ON i.id=f.issue_id WHERE f.issue_id=? AND i.visibility='public')
 	  AND u.uuid<>? AND u.request_notifications=1 AND u.deleted_at IS NULL`, noticeIssueUpdated, issue, issue, issue, actor)
 	return err
 }
@@ -1329,6 +1337,14 @@ func issueWhere(season, episode *int64) string {
 // agents have the trigger. Channels may be seen by members, so an anonymous
 // reporter stays unnamed there.
 func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error {
+	var visibility string
+	if err := tx.QueryRowContext(ctx, "SELECT visibility FROM media_issues WHERE id=?", issue).Scan(&visibility); err != nil {
+		return err
+	}
+	url := routedIssueURL(ctx, tx, issue)
+	if visibility == "private" {
+		return queueNotification(ctx, tx, privateIssueNotification(url, issue))
+	}
 	var subject, mediaType, title, poster, reporter, reporterUUID, kind, message, server string
 	var anonymous bool
 	var year, season, episode *int64
@@ -1361,14 +1377,23 @@ func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error
 	if anonymous {
 		reporter = anonymousName
 	}
-	ev := notificationEvent{Trigger: noticeIssueOpened, Person: reporterUUID, MediaType: mediaType, Values: map[string]string{
+	ev := notificationEvent{Trigger: noticeIssueOpened, IssueID: issue, URL: url, Person: reporterUUID, MediaType: mediaType, Values: map[string]string{
 		"subject": subject, "full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show"}[mediaType],
 		"reporter": reporter, "problem": problem, "message": message, "number": "#" + strconv.FormatInt(issue, 10),
 	}}
-	if public := publicAddressTx(ctx, tx); public != "" {
-		ev.URL = public + "/issues/" + strconv.FormatInt(issue, 10)
-		ev.Values["link"] = ev.URL
-	}
+	ev.Values["link"] = url
 	ev.Thumbnail = posterThumbnail(poster)
 	return queueNotification(ctx, tx, ev)
+}
+
+func routedIssueURL(ctx context.Context, q queryRower, issue int64) string {
+	if public := publicAddressTx(ctx, q); public != "" {
+		return public + "/issues/" + strconv.FormatInt(issue, 10)
+	}
+	return ""
+}
+
+func privateIssueNotification(url string, issue int64) notificationEvent {
+	return notificationEvent{Trigger: noticeIssueOpened, IssueID: issue, PrivateIssue: true, URL: url,
+		Values: map[string]string{"number": "#" + strconv.FormatInt(issue, 10)}}
 }

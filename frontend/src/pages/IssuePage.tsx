@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faLock } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
   statusActions, type Issue, type IssuePost, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
@@ -59,7 +59,7 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
     <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
     <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised"><TimelineIcon icon={icon} className={color} /></span>
     <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(name)}</span>
-    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {post.kind === 'duplicate' && post.duplicate_of !== null ? <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">#{post.duplicate_of}</Link>}</> : description} · {issueDate(post.created_at, timeZone)}</span>
+    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {post.kind === 'duplicate' && post.duplicate_of !== null ? <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_private ? 'Private issue ' : ''}#{post.duplicate_of}</Link>}</> : description} · {issueDate(post.created_at, timeZone)}</span>
   </div>
 }
 
@@ -194,11 +194,10 @@ export const IssuePage = () => {
     )
   }
 
-  const { issue, posts } = data
+  const { issue, posts, follower_names: followerNames } = data
   const opening = posts[0]?.kind === 'message' ? posts[0] : null
   const replies = opening ? posts.slice(1) : posts
   const actions = statusActions(issue, isAdministrator)
-  const reopens = !isAdministrator && issue.mine && issue.status !== 'open'
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true)
@@ -219,6 +218,10 @@ export const IssuePage = () => {
     if (status === 'open') setCloseReason(null)
   }, ACTION_DONE[status])
   const flip = issue.visibility === 'public' ? 'private' : 'public'
+  const toggleConversationLock = () => run(
+    () => setIssueConversationLock(issue, !issue.conversation_locked),
+    issue.conversation_locked ? 'Conversation unlocked.' : 'Conversation locked.',
+  )
   const changeVisibility = () => run(() => setIssueVisibility(issue, flip), flip === 'private' ? 'Only you and administrators can see it now.' : 'Anyone who can view issues can read it now.')
   const remove = async () => {
     setBusy(true)
@@ -238,15 +241,25 @@ export const IssuePage = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <IssueHeader issue={issue} menu={isAdministrator || canChangeVisibility(issue) ? (
+      <IssueHeader issue={issue} menu={isAdministrator || canChangeVisibility(issue, isAdministrator) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {canChangeVisibility(issue) ? <DropdownMenuItem disabled={busy} onSelect={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</DropdownMenuItem> : null}
-            {isAdministrator ? <>{canChangeVisibility(issue) ? <DropdownMenuSeparator /> : null}<DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => setDeleting(true)}>Delete issue</DropdownMenuItem></> : null}
+            {canChangeVisibility(issue, isAdministrator) ? <DropdownMenuItem disabled={busy} onSelect={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</DropdownMenuItem> : null}
+            {isAdministrator ? <>
+              <DropdownMenuItem disabled={busy} onSelect={() => void toggleConversationLock()}>
+                {issue.conversation_locked ? 'Unlock conversation' : 'Lock conversation'}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => setDeleting(true)}>Delete issue</DropdownMenuItem>
+            </> : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null} />
+      {isAdministrator && followerNames.length > 0 ? <details className="text-sm text-muted-foreground">
+        <summary className="cursor-pointer">Followers</summary>
+        <p className="mt-2 wrap-break-word">{followerNames.join(', ')}</p>
+      </details> : null}
       {opening ? <IssueMessage post={opening} issue={issue} opening /> : null}
       {replies.length ? <section className="space-y-3" aria-label="Comments">
         <div className="flex items-center justify-between">
@@ -261,11 +274,13 @@ export const IssuePage = () => {
         </div>
         <ul className="space-y-3">{groupIssueTimeline(commentOrder === 'oldest' ? replies : [...replies].reverse()).map((item, index) => item.kind === 'post' ? <Post key={item.post.id} post={item.post} issue={issue} connected={index > 0} /> : <CollapsedEvents key={`collapsed-${item.posts[0].id}-${item.posts[item.posts.length - 1].id}`} posts={item.posts} issue={issue} />)}</ul>
       </section> : null}
+      {issue.conversation_locked ? <p className="text-center text-sm text-muted-foreground">
+        <FontAwesomeIcon icon={faLock} className="mr-2" />Conversation locked. Only administrators can reply.
+      </p> : null}
       {issue.can_post ? <div className="space-y-3"><Card>
         <CardContent className="space-y-3">
           <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}
             placeholder={isAdministrator ? 'Reply to the reporter' : issue.mine ? 'Add more detail or reply to an administrator' : 'Say what you see, or reply to an administrator'} />
-          {reopens ? <p className="text-xs text-muted-foreground">Replying reopens this issue.</p> : null}
         </CardContent>
       </Card>
       <CardActions>
@@ -297,7 +312,7 @@ export const IssuePage = () => {
         </div> : null}
         <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button>
       </CardActions>
-      </div> : <p className="text-center text-sm text-muted-foreground">
+      </div> : issue.conversation_locked ? null : <p className="text-center text-sm text-muted-foreground">
         Only the reporter, people who have this too and administrators can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
       </p>}
       <DuplicateDialog issue={issue} open={duplicating} onOpenChange={setDuplicating} onDone={refresh} />

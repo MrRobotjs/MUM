@@ -91,7 +91,7 @@ INSERT INTO admin_notification_receipts(user_uuid,notification_id,is_read) VALUE
 		t.Fatal("issue notice receipts not preserved")
 	}
 }
-func TestIssueReopenFromReplyDefaultsToBacklog(t *testing.T) {
+func TestReplyPreservesClosedIssueProgress(t *testing.T) {
 	a, _, owner, member, id := issueSetup(t)
 	issue := issueThread(t, a, owner, id)["issue"].(map[string]any)
 	if got := apiRequest(a, "PUT", issuePath(id)+"/progress", owner, map[string]any{"progress": "todo", "revision": issue["revision"]}, nil).Code; got != 200 {
@@ -105,8 +105,8 @@ func TestIssueReopenFromReplyDefaultsToBacklog(t *testing.T) {
 		t.Fatalf("reply: %d", got)
 	}
 	issue = issueThread(t, a, member, id)["issue"].(map[string]any)
-	if issue["status"] != "open" || issue["progress"] != "backlog" {
-		t.Fatalf("reply reopen: %v", issue)
+	if issue["status"] != "fixed" || issue["progress"] != "todo" {
+		t.Fatalf("reply changed the lifecycle: %v", issue)
 	}
 }
 

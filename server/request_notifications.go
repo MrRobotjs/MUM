@@ -69,19 +69,25 @@ func resolveRequestNotices(ctx context.Context, tx *sql.Tx, request int64, kinds
 // notices and their own; Manage Requests holders see the shared request
 // notices too; everyone else sees only their own request notices.
 type notificationViewer struct {
-	UUID     string
-	Admin    bool
-	Manager  bool // manages requests
-	Requests bool // request notices are on
+	UUID       string
+	Admin      bool
+	Manager    bool // manages requests
+	Requests   bool // request and issue notices are on
+	ViewIssues bool
 }
 
 // notificationFrom limits notices to the viewer's; use it with viewer.args().
 const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
  WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL)
- AND ((n.request_id IS NULL AND n.issue_id IS NULL) OR ?) AND coalesce(r.dismissed,0)=0`
+ AND ((n.request_id IS NULL AND n.issue_id IS NULL) OR ?) AND coalesce(r.dismissed,0)=0
+ AND (n.issue_id IS NULL OR n.audience='administrators' OR EXISTS (
+  SELECT 1 FROM media_issues i WHERE i.id=n.issue_id AND (i.reported_by=n.recipient_uuid OR (i.visibility='public' AND ? AND EXISTS (
+   SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=i.id AND f.user_uuid=n.recipient_uuid
+  )))
+ ))`
 
 func (v notificationViewer) args(extra ...any) []any {
-	return append([]any{v.UUID, v.Admin, v.Manager, v.UUID, v.Admin, v.Requests}, extra...)
+	return append([]any{v.UUID, v.Admin, v.Manager, v.UUID, v.Admin, v.Requests, v.ViewIssues}, extra...)
 }
 
 // loadNotificationViewer checks the session and reads what the account may see.
@@ -101,6 +107,12 @@ func loadNotificationViewer(ctx context.Context, tx *sql.Tx, actor, access strin
 		return v, err
 	}
 	v.Manager = manager
+	switch err := requirePermissionName(ctx, tx, actor, "view_issues"); {
+	case err == nil:
+		v.ViewIssues = true
+	case !errors.Is(err, ErrForbidden):
+		return v, err
+	}
 	err = tx.QueryRowContext(ctx, "SELECT request_notifications FROM user_accounts WHERE uuid=?", actor).Scan(&v.Requests)
 	return v, err
 }

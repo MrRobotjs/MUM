@@ -7,7 +7,7 @@ const load = () => loadFrontend("export * from './src/lib/issues';");
 const issue = (extra = {}) => ({
   id: 4, subject: 'No sound', kind: 'audio', visibility: 'public', anonymous: false,
   media_type: 'tv', tmdb_id: 1399, title: 'Thrones', year: 2011, poster_url: '/api/discover/images?ref=x',
-  season: 2, episode: 5, server_id: 3, server: 'Plex Home', service_type: 'plex', server_color: null, status: 'open', progress: 'backlog', duplicate_of: null, reporter: 'member', mine: true, can_post: true,
+  season: 2, episode: 5, server_id: 3, server: 'Plex Home', service_type: 'plex', server_color: null, status: 'open', progress: 'backlog', duplicate_of: null, reporter: 'member', mine: true, can_post: true, conversation_locked: false,
   followers: 0, following: false, can_follow: false, posts: 3, last_post_at: '2026-12-10T10:00:00.000000000Z', revision: 2, created_at: '2026-12-09T10:00:00.000000000Z', updated_at: '2026-12-10T10:00:00.000000000Z', ...extra,
 });
 const general = (extra = {}) => issue({subject: 'Can’t connect', kind: 'connection', media_type: null, tmdb_id: null, title: null, year: null, poster_url: null, season: null, episode: null, ...extra});
@@ -72,9 +72,9 @@ test('Issue adapters', async t => {
 
   await t.test('what each person may do with an issue', () => {
     const open = a.parseIssue(issue());
-    assert.deepEqual(a.statusActions(open, false), ['fixed']);
+    assert.deepEqual(a.statusActions(open, false), []);
     assert.deepEqual(a.statusActions(open, true), ['fixed', 'not_planned']);
-    assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'fixed'})), false), ['open']);
+    assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'fixed'})), false), []);
     assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'not_planned'})), true), ['open']);
     assert.deepEqual(a.statusActions(a.parseIssue(issue({status: 'duplicate', duplicate_of: 3})), true), ['open']);
     // A follower may reply but not change the issue.

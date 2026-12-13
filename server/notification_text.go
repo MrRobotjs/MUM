@@ -69,7 +69,7 @@ var notificationTriggers = []notificationTrigger{
 	{ID: noticeRequestFailed, Group: "Requests", Label: "Request Failed", Placeholders: requestPlaceholders, Fields: []string{"user", "media_type"},
 		Title: "Request not sent", Message: "{full_title} couldn't be sent to Radarr or Sonarr. Retry or decline it on Requests."},
 	{ID: noticeIssueOpened, Group: "Issues", Label: "Issue Reported", Placeholders: issuePlaceholders, Fields: []string{"user", "media_type"},
-		Note: "Also sent when the reporter reopens an issue.", Title: "Issue {number}: {subject}", Message: "{reporter} reported a problem: {problem}\n{message}"},
+		Note: "Private issues include only their issue number and a link when configured.", Title: "Issue {number}: {subject}", Message: "{reporter} reported a problem: {problem}\n{message}"},
 	{ID: triggerInvitationUsed, Group: "Invitations", Label: "Invitation Used", Placeholders: invitationPlaceholders, Fields: []string{"user"},
 		Title: "{user} joined", Message: "{user} used the invitation {invitation} and can now use {servers}."},
 }

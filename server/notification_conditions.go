@@ -10,17 +10,19 @@ import (
 // notificationEvent is one thing that happened, with what conditions test
 // and what the text shows.
 type notificationEvent struct {
-	Trigger     string
-	Values      map[string]string // placeholder values
-	Person      string            // MUM account UUID, when known
-	Account     string            // server account UUID, when known
-	ServerID    int64             // media server, for playback and server events
-	ServiceType string            // that server's service type
-	MediaType   string
-	Library     string
-	PlayMethod  string
-	URL         string // the embed's link, when there is one
-	Thumbnail   string // the embed's picture, when there is one
+	IssueID      int64
+	PrivateIssue bool
+	Trigger      string
+	Values       map[string]string // placeholder values
+	Person       string            // MUM account UUID, when known
+	Account      string            // server account UUID, when known
+	ServerID     int64             // media server, for playback and server events
+	ServiceType  string            // that server's service type
+	MediaType    string
+	Library      string
+	PlayMethod   string
+	URL          string // the embed's link, when there is one
+	Thumbnail    string // the embed's picture, when there is one
 }
 
 type conditionOption struct {

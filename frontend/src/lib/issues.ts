@@ -60,6 +60,7 @@ export type Issue = {
   mine: boolean
   /** The signed-in person may reply: its reporter, an administrator, or a follower of a public issue. */
   can_post: boolean
+  conversation_locked: boolean
   /** People who said they have the problem too. */
   followers: number
   /** The signed-in person is one of them. */
@@ -82,6 +83,7 @@ export type IssuePost = {
   body: string | null
   /** The issue a duplicate post names, while that exists. */
   duplicate_of: number | null
+  duplicate_private?: boolean
   duplicate_subject?: string | null
   duplicate_status?: IssueStatus | null
   duplicate_progress?: IssueProgress | null
@@ -96,7 +98,7 @@ export type IssuePost = {
   created_at: string
 }
 
-export type IssueThread = { issue: Issue; posts: IssuePost[] }
+export type IssueThread = { issue: Issue; posts: IssuePost[]; follower_names: string[] }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
 export type IssueServer = { id: number; name: string; service_type: string }
 
@@ -126,12 +128,12 @@ export function parseIssue(value: unknown): Issue {
     (v.kind === 'account' && v.visibility !== 'private') || !bool(v.anonymous) || !validTitle(v) ||
     (v.server_id === null ? v.server !== null || v.service_type !== null || v.server_color !== null : !id(v.server_id) || !filled(v.server, 300) || !filled(v.service_type, 40) || (v.server_color !== null && (typeof v.server_color !== 'string' || !/^#[0-9a-f]{6}$/i.test(v.server_color)))) ||
     !has(ISSUE_STATUS, v.status) || !has(ISSUE_PROGRESS, v.progress) || (v.duplicate_of !== null && (v.status !== 'duplicate' || !id(v.duplicate_of) || v.duplicate_of === v.id)) ||
-    !filled(v.reporter, 300) || !bool(v.mine) || !bool(v.can_post) || !count(v.followers, 0, 1_000_000) || !bool(v.following) || !bool(v.can_follow) ||
+    !filled(v.reporter, 300) || !bool(v.mine) || !bool(v.can_post) || !bool(v.conversation_locked) || !count(v.followers, 0, 1_000_000) || !bool(v.following) || !bool(v.can_follow) ||
     !count(v.posts, 0, 1_000_000) || !stamp(v.last_post_at) || !id(v.revision) || !stamp(v.created_at) || !stamp(v.updated_at))
     throw Error('Invalid issue')
   return { id: v.id, subject: v.subject, kind: v.kind, visibility: v.visibility, anonymous: v.anonymous, media_type: v.media_type, tmdb_id: v.tmdb_id,
     title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, server_id: v.server_id, server: v.server,
-    service_type: v.service_type, server_color: v.server_color, status: v.status, progress: v.progress, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post,
+    service_type: v.service_type, server_color: v.server_color, status: v.status, progress: v.progress, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post, conversation_locked: v.conversation_locked,
     followers: v.followers, following: v.following, can_follow: v.can_follow, posts: v.posts,
     last_post_at: v.last_post_at, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
 }
@@ -149,10 +151,11 @@ function parsePost(value: unknown): IssuePost {
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
     (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && p.body !== 'open' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
     !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at) ||
+    (p.duplicate_private !== undefined && (!bool(p.duplicate_private) || (p.duplicate_private && (p.duplicate_of === null || p.duplicate_subject != null)))) ||
     (p.duplicate_subject != null && (!filled(p.duplicate_subject, ISSUE_SUBJECT_MAX) || p.kind !== 'duplicate' || p.duplicate_of === null || !has(ISSUE_STATUS, p.duplicate_status) || !has(ISSUE_PROGRESS, p.duplicate_progress))) ||
     (p.duplicate_subject == null && (p.duplicate_status != null || p.duplicate_progress != null)))
     throw Error('Invalid issue post')
-  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at }
+  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_private: p.duplicate_private ?? false, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at }
 }
 
 export type IssueTimelineItem = { kind: 'post'; post: IssuePost } | { kind: 'collapsed'; posts: IssuePost[] }
@@ -182,8 +185,9 @@ export function groupIssueTimeline(posts: IssuePost[]): IssueTimelineItem[] {
 
 export function parseIssueThread(value: unknown): IssueThread {
   const v = value as IssueThread
-  if (!v || !Array.isArray(v.posts)) throw Error('Invalid issue')
-  return { issue: parseIssue(v.issue), posts: v.posts.map(parsePost) }
+  if (!v || !Array.isArray(v.posts) || (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
+    throw Error('Invalid issue')
+  return { issue: parseIssue(v.issue), posts: v.posts.map(parsePost), follower_names: v.follower_names ?? [] }
 }
 
 export function parseIssueServers(value: unknown): IssueServer[] {
@@ -218,22 +222,13 @@ export function postLine(post: IssuePost): string {
 /** How many others have the problem too, or null when nobody said so. */
 export const meTooLine = (followers: number) => (followers === 0 ? null : followers === 1 ? '1 person has this too' : `${followers} people have this too`)
 
-/** Whether the person may change the issue: its reporter or an administrator. Followers only reply. */
-const ownsIssue = (issue: Issue) => issue.can_post && !issue.following
-
-/**
- * The statuses someone may move an issue to: administrators close an open
- * issue as fixed or not planned and reopen a closed one; the reporter may mark
- * their own fixed or reopen it. Other readers change nothing.
- */
-export function statusActions(issue: Issue, staff: boolean): Exclude<IssueStatus, 'duplicate'>[] {
-  if (!ownsIssue(issue)) return []
-  if (issue.status !== 'open') return ['open']
-  return staff ? ['fixed', 'not_planned'] : ['fixed']
+export function statusActions(issue: Issue, administrator: boolean): Exclude<IssueStatus, 'duplicate'>[] {
+  if (!administrator) return []
+  return issue.status === 'open' ? ['fixed', 'not_planned'] : ['open']
 }
 
 /** Whether the person may make the issue public or private; account issues stay private. */
-export const canChangeVisibility = (issue: Issue) => ownsIssue(issue) && issue.kind !== 'account'
+export const canChangeVisibility = (issue: Issue, administrator = false) => (issue.mine || administrator) && issue.kind !== 'account'
 
 /** Administrators may close an open issue as a duplicate of another. */
 export const canCloseAsDuplicate = (issue: Issue, staff: boolean) => staff && issue.status === 'open'
@@ -375,6 +370,10 @@ export async function followIssue(issue: number): Promise<void> {
 
 export async function unfollowIssue(issue: number): Promise<void> {
   await requestJson(`${issuePath(issue)}/follow`, { method: 'DELETE', retryAuthentication: false })
+}
+
+export async function setIssueConversationLock(issue: Issue, locked: boolean): Promise<void> {
+  await requestJson(`${issuePath(issue.id)}/conversation-lock`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ locked, revision: issue.revision }) })
 }
 
 export async function setIssueVisibility(issue: Issue, visibility: IssueVisibility): Promise<void> {

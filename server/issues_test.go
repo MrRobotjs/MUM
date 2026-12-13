@@ -354,24 +354,24 @@ func TestIssueStatusChangesAppearInTheThread(t *testing.T) {
 		t.Fatal("the status line doesn't say an administrator changed it", author)
 	}
 
-	// The reporter replying to a fixed issue reopens it.
+	// The reporter can reply while the issue stays closed.
 	if code := reply(a, member, id, "Still no sound"); code != 201 {
 		t.Fatal(code)
 	}
 	thread = issueThread(t, a, member, id)
-	if thread["issue"].(map[string]any)["status"] != "open" || postKinds(thread) != "message,message,fixed,reopened,message" {
+	if thread["issue"].(map[string]any)["status"] != "fixed" || postKinds(thread) != "message,message,fixed,message" {
 		t.Fatal(thread)
 	}
 
-	// The reporter may close their own issue as fixed, but not as not planned.
+	// Only administrators can change the issue status.
 	revision := thread["issue"].(map[string]any)["revision"]
 	if code := setIssueStatus(a, member, id, "not_planned", revision); code != 403 {
 		t.Fatal("the reporter marked their issue not planned", code)
 	}
-	if code := setIssueStatus(a, member, id, "fixed", revision); code != 200 {
-		t.Fatal(code)
+	if code := setIssueStatus(a, member, id, "open", revision); code != 403 {
+		t.Fatal("the reporter reopened a closed issue", code)
 	}
-	if n := countRows(t, s, "SELECT count(*) FROM audit_events WHERE action='issue.status'"); n != 2 {
+	if n := countRows(t, s, "SELECT count(*) FROM audit_events WHERE action='issue.status'"); n != 1 {
 		t.Fatal("status changes aren't audited", n)
 	}
 	// Setting the status it already has changes nothing.

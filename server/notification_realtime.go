@@ -2,10 +2,14 @@ package main
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
-type notificationSignal struct{ broadcast, private, inbox int64 }
+type notificationSignal struct {
+	broadcast, private, inbox int64
+	admin, viewIssues         bool
+}
 
 // notificationSignal reads the counters that change when the actor's inbox
 // can change. Shared notices only concern administrators.
@@ -46,6 +50,7 @@ func (h *realtimeHub) notificationUpdate(ctx context.Context, c *liveClient, las
 	if err != nil {
 		return false
 	} // Close/reconnect rather than silently lose invalidations.
+	signal.admin, signal.viewIssues = p.Admin, p.Admin || slices.Contains(p.Permissions, "view_issues")
 	if signal == *last && epoch == *generation {
 		return true
 	}

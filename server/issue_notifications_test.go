@@ -50,10 +50,10 @@ func TestIssueNoticesFollowTheThread(t *testing.T) {
 		t.Fatal(updated)
 	}
 
-	// Reopening it is a new issue for administrators again.
+	// A reply on a closed issue gets its own notice.
 	reply(a, member, id, "Still broken")
-	if opened := notices(t, a, owner, noticeIssueOpened); len(opened) != 1 || opened[0]["read"] != false {
-		t.Fatal("reopening didn't tell administrators", opened)
+	if replies := notices(t, a, owner, noticeIssueReply); len(replies) != 1 || replies[0]["read"] != false {
+		t.Fatal("closed issue reply did not notify administrators", replies)
 	}
 
 	// Someone who turned request notices off gets no issue notices either.

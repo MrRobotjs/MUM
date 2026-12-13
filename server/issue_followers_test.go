@@ -82,7 +82,7 @@ func TestMeTooFollowsAnIssue(t *testing.T) {
 	if code := setIssueVisibility(a, other, id, "private", revision); code != 403 {
 		t.Fatal("a follower made the issue private", code)
 	}
-	// Their reply to a closed issue doesn't reopen it; only the reporter's does.
+	// Followers can still reply while the issue is closed.
 	if code := setIssueStatus(a, owner, id, "fixed", revision); code != 200 {
 		t.Fatal(code)
 	}
@@ -161,14 +161,14 @@ func TestFollowersHearAboutTheIssue(t *testing.T) {
 		t.Fatal(replies)
 	}
 
-	// The reporter marking it fixed tells followers.
+	// An administrator closing it tells followers and the reporter.
 	activityExec(t, s, "DELETE FROM admin_notifications WHERE audience='recipient'")
-	setIssueStatus(a, member, id, "fixed", issueOf(t, a, member, id)["revision"])
+	setIssueStatus(a, owner, id, "fixed", issueOf(t, a, member, id)["revision"])
 	if updated := notices(t, a, other, noticeIssueUpdated); len(updated) != 1 || !strings.Contains(updated[0]["message"].(string), `"The Matrix" (1999) was closed as completed.`) {
 		t.Fatal(updated)
 	}
-	if mine := notices(t, a, member, noticeIssueUpdated); len(mine) != 0 {
-		t.Fatal("the reporter was told about their own change", mine)
+	if mine := notices(t, a, member, noticeIssueUpdated); len(mine) != 1 {
+		t.Fatal("the reporter was not told about the closure", mine)
 	}
 
 	// Followers who turned request notices off hear nothing.

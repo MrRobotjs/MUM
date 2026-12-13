@@ -98,7 +98,7 @@ export type IssuePost = {
   created_at: string
 }
 
-export type IssueThread = { issue: Issue; posts: IssuePost[]; participants: string[]; follower_names: string[] }
+export type IssueThread = { issue: Issue; can_reopen: boolean; posts: IssuePost[]; participants: string[]; follower_names: string[] }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
 export type IssueServer = { id: number; name: string; service_type: string }
 
@@ -185,10 +185,10 @@ export function groupIssueTimeline(posts: IssuePost[]): IssueTimelineItem[] {
 
 export function parseIssueThread(value: unknown): IssueThread {
   const v = value as IssueThread
-  if (!v || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(name => filled(name, 300)) ||
+  if (!v || !bool(v.can_reopen) || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(name => filled(name, 300)) ||
     (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
     throw Error('Invalid issue')
-  return { issue: parseIssue(v.issue), posts: v.posts.map(parsePost), participants: v.participants, follower_names: v.follower_names ?? [] }
+  return { issue: parseIssue(v.issue), can_reopen: v.can_reopen, posts: v.posts.map(parsePost), participants: v.participants, follower_names: v.follower_names ?? [] }
 }
 
 export function parseIssueServers(value: unknown): IssueServer[] {
@@ -223,9 +223,10 @@ export function postLine(post: IssuePost): string {
 /** How many others have the problem too, or null when nobody said so. */
 export const meTooLine = (followers: number) => (followers === 0 ? null : followers === 1 ? '1 person has this too' : `${followers} people have this too`)
 
-export function statusActions(issue: Issue, administrator: boolean): Exclude<IssueStatus, 'duplicate'>[] {
-  if (!administrator) return []
-  return issue.status === 'open' ? ['fixed', 'not_planned'] : ['open']
+export function statusActions(issue: Issue, administrator: boolean, canReopen = false): Exclude<IssueStatus, 'duplicate'>[] {
+  if (issue.status !== 'open') return administrator || canReopen ? ['open'] : []
+  if (administrator) return ['fixed', 'not_planned']
+  return issue.mine ? ['fixed'] : []
 }
 
 /** Whether the person may make the issue public or private; account issues stay private. */

@@ -68,6 +68,17 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /3 earlier status changes by/);
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description')]};
+  html = app.render();
+  const close = html.match(/<button[^>]*data-slot="button"[^>]*>(?:(?!<button)[\s\S])*?>Close issue<\/button>/)?.[0];
+  assert.ok(close);
+  assert.doesNotMatch(close, /rounded-r-none/);
+  assert.doesNotMatch(html, /Choose closure reason/);
+  globalThis.issueFixture = {...globalThis.issueFixture,can_reopen:true,issue:{...issue,status:'fixed'}};
+  html = app.render();
+  assert.match(html, />Reopen issue<\/button>/);
+  assert.doesNotMatch(html, /Choose reopen status/);
+
   globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description'),
     {...post(2,null),kind:'duplicate',duplicate_of:9,duplicate_private:true}]};
   html = app.render();

@@ -189,10 +189,10 @@ export const IssuePage = () => {
     )
   }
 
-  const { issue, posts, participants, follower_names: followerNames } = data
+  const { issue, posts, participants, can_reopen: canReopen, follower_names: followerNames } = data
   const opening = posts[0]?.kind === 'message' ? posts[0] : null
   const replies = opening ? posts.slice(1) : posts
-  const actions = statusActions(issue, isAdministrator)
+  const actions = statusActions(issue, isAdministrator, canReopen)
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true)
@@ -265,44 +265,56 @@ export const IssuePage = () => {
           {issue.conversation_locked ? <p className="text-center text-sm text-muted-foreground">
             <FontAwesomeIcon icon={faLock} className="mr-2" />Conversation locked. Only administrators can reply.
           </p> : null}
-          {issue.can_post ? <div className="space-y-3"><Card>
-            <CardContent className="space-y-3">
-              <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}
-                placeholder={isAdministrator ? 'Reply to the reporter' : issue.mine ? 'Add more detail or reply to an administrator' : 'Say what you see, or reply to an administrator'} />
-            </CardContent>
-          </Card>
-          <CardActions>
-            {actions.includes('fixed') ? <div className="flex">
-              <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => closeReason === 'duplicate' && canCloseAsDuplicate(issue, isAdministrator) ? setDuplicating(true) : void change(closeReason === 'not_planned' && actions.includes('not_planned') ? 'not_planned' : 'fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS[closeReason ?? 'fixed']} className={closeReason === null || closeReason === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'} />{issueCloseLabel(closeReason)}</Button>
-              {actions.includes('not_planned') || canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenu>
-                <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose closure reason"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
-                <DropdownMenuContent align="end" side="top">
-                  {isAdministrator ? <>{(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} className={issue.progress === progress ? "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" : undefined} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}</DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
-                  <DropdownMenuLabel>Close issue as</DropdownMenuLabel>
-                  <DropdownMenuItem onSelect={() => setCloseReason('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done{(closeReason === null || closeReason === 'fixed') ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>
-                  {actions.includes('not_planned') ? <DropdownMenuItem onSelect={() => setCloseReason('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned{closeReason === 'not_planned' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
-                  {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem onSelect={() => setCloseReason('duplicate')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate{closeReason === 'duplicate' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
-                </DropdownMenuContent>
-              </DropdownMenu> : null}
-            </div> : actions.includes('open') ? <div className="flex">
-              <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => void change('open', reopenProgress)}><FontAwesomeIcon icon={faRotate} className="text-status-success" />{reopenProgress === 'backlog' ? 'Reopen issue' : `Reopen as ${ISSUE_PROGRESS[reopenProgress]}`}</Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose reopen status"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
-                <DropdownMenuContent align="end" side="top"><DropdownMenuLabel>Reopen issue as</DropdownMenuLabel>
-                  {(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} onSelect={() => setReopenProgress(progress)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}{reopenProgress === progress ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>)}
-                  {isAdministrator ? <><DropdownMenuSeparator />
-                    <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'fixed'} onSelect={() => void change('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done</DropdownMenuItem>
-                    <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'not_planned'} onSelect={() => void change('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned</DropdownMenuItem>
-                    <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'duplicate'} onSelect={() => setDuplicating(true)}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate</DropdownMenuItem>
-                  </> : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div> : null}
-            <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button>
-          </CardActions>
-          </div> : issue.conversation_locked ? null : <p className="text-center text-sm text-muted-foreground">
+          {issue.can_post || actions.length > 0 ? <div className="space-y-3">
+            {issue.can_post ? <Card>
+              <CardContent className="space-y-3">
+                <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}
+                  placeholder={isAdministrator ? 'Reply to the reporter' : issue.mine ? 'Add more detail or reply to an administrator' : 'Say what you see, or reply to an administrator'} />
+              </CardContent>
+            </Card> : null}
+            <CardActions>
+              {!isAdministrator && actions.includes('fixed') ? (
+                <Button variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => void change('fixed')}>
+                  <FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />
+                  Close issue
+                </Button>
+              ) : !isAdministrator && actions.includes('open') ? (
+                <Button variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => void change('open')}>
+                  <FontAwesomeIcon icon={faRotate} className="text-status-success" />
+                  Reopen issue
+                </Button>
+              ) : actions.includes('fixed') ? <div className="flex">
+                <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => closeReason === 'duplicate' && canCloseAsDuplicate(issue, isAdministrator) ? setDuplicating(true) : void change(closeReason === 'not_planned' && actions.includes('not_planned') ? 'not_planned' : 'fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS[closeReason ?? 'fixed']} className={closeReason === null || closeReason === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'} />{issueCloseLabel(closeReason)}</Button>
+                {actions.includes('not_planned') || canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenu>
+                  <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose closure reason"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" side="top">
+                    {isAdministrator ? <>{(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} className={issue.progress === progress ? "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" : undefined} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}</DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
+                    <DropdownMenuLabel>Close issue as</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => setCloseReason('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done{(closeReason === null || closeReason === 'fixed') ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>
+                    {actions.includes('not_planned') ? <DropdownMenuItem onSelect={() => setCloseReason('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned{closeReason === 'not_planned' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
+                    {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem onSelect={() => setCloseReason('duplicate')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate{closeReason === 'duplicate' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
+                  </DropdownMenuContent>
+                </DropdownMenu> : null}
+              </div> : actions.includes('open') ? <div className="flex">
+                <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => void change('open', reopenProgress)}><FontAwesomeIcon icon={faRotate} className="text-status-success" />{reopenProgress === 'backlog' ? 'Reopen issue' : `Reopen as ${ISSUE_PROGRESS[reopenProgress]}`}</Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose reopen status"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" side="top"><DropdownMenuLabel>Reopen issue as</DropdownMenuLabel>
+                    {(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} onSelect={() => setReopenProgress(progress)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}{reopenProgress === progress ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>)}
+                    {isAdministrator ? <><DropdownMenuSeparator />
+                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'fixed'} onSelect={() => void change('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done</DropdownMenuItem>
+                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'not_planned'} onSelect={() => void change('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned</DropdownMenuItem>
+                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'duplicate'} onSelect={() => setDuplicating(true)}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate</DropdownMenuItem>
+                    </> : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div> : null}
+              {issue.can_post ? <Button disabled={busy || message.trim() === ''} onClick={() => void send()}>{busy ? <Spinner className="size-4" /> : null}Send reply</Button> : null}
+            </CardActions>
+          </div> : null}
+          {!issue.can_post && !issue.conversation_locked ? <p className="text-center text-sm text-muted-foreground">
             Only the reporter, people who have this too and administrators can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
-          </p>}
+          </p> : null}
         </div>
         <IssueSidebar issue={issue} participants={participants} followerNames={followerNames}
           actions={isAdministrator ? {

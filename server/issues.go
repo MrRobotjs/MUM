@@ -103,7 +103,7 @@ var (
 func issueError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errIssueStatus):
-		fail(w, 403, "ISSUE_STATUS_NOT_ALLOWED", "Only administrators can change the issue status or progress")
+		fail(w, 403, "ISSUE_STATUS_NOT_ALLOWED", "You don't have permission to make this issue status or progress change")
 	case errors.Is(err, errIssueForbidden):
 		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter, people who have the problem too and administrators can reply to this issue")
 	case errors.Is(err, errIssueChange):
@@ -331,7 +331,10 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor.UUID, message, now); err != nil {
 			return err
 		}
-		if err := notifyIssueAdministrators(r.Context(), tx, id, noticeIssueOpened); err != nil {
+		if err := notifyIssueAdministrators(r.Context(), tx, id, noticeIssueOpened, now); err != nil {
+			return err
+		}
+		if err := queueIssueChannelNotice(r.Context(), tx, id); err != nil {
 			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.create", map[string]any{"issue_id": id, "kind": in.Kind, "visibility": in.Visibility, "anonymous": in.Anonymous,
@@ -671,6 +674,22 @@ type issueState struct {
 	Staff, Owns, Replies bool
 }
 
+func (st issueState) canReopen(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
+	if st.Staff {
+		return st.Status != "open", nil
+	}
+	if !st.Owns || st.Status != "fixed" {
+		return false, nil
+	}
+	var closedByReporter bool
+	err := tx.QueryRowContext(ctx, `SELECT coalesce((
+	 SELECT p.kind='fixed' AND p.author_uuid=? FROM media_issue_posts p
+	 WHERE p.issue_id=? AND p.kind IN ('fixed','not_planned','duplicate','open','reopened')
+	 ORDER BY p.id DESC LIMIT 1
+	),0)`, st.Reporter, id).Scan(&closedByReporter)
+	return closedByReporter, err
+}
+
 // issueAccess checks, inside a transaction, that the actor may read the issue
 // (anyone else gets ErrNotFound) and returns its state.
 func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64) (issueViewer, issueState, error) {
@@ -805,11 +824,16 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var issue issueView
+	var canReopen bool
 	posts := []issuePostView{}
 	var participants []string
 	var followerNames []string
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
-		viewer, _, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
+		viewer, st, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
+		if err != nil {
+			return err
+		}
+		canReopen, err = st.canReopen(r.Context(), tx, id)
 		if err != nil {
 			return err
 		}
@@ -880,10 +904,11 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, struct {
 		Issue         issueView       `json:"issue"`
+		CanReopen     bool            `json:"can_reopen"`
 		Posts         []issuePostView `json:"posts"`
 		Participants  []string        `json:"participants"`
 		FollowerNames []string        `json:"follower_names,omitempty"`
-	}{issue, posts, participants, followerNames})
+	}{issue, canReopen, posts, participants, followerNames})
 }
 
 // reopenIssue opens a closed issue again; a duplicate becomes an issue of its own.
@@ -928,7 +953,7 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET updated_at=? WHERE id=?", now, id); err != nil {
 			return err
 		}
-		return issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, true)
+		return issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, true, now)
 	})
 	if err != nil {
 		issueError(w, err)
@@ -940,7 +965,7 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 // setIssueStatus serves PUT /api/issues/{issue}/status with {status,
 // duplicate_of, revision}. A status change is recorded in the thread.
 func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.principal(w, r, false)
 	if !ok {
 		return
 	}
@@ -968,7 +993,19 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if !st.Staff {
-			return errIssueStatus
+			switch {
+			case in.Status == "open" && in.Progress == "":
+				canReopen, err := st.canReopen(r.Context(), tx, id)
+				if err != nil {
+					return err
+				}
+				if !canReopen {
+					return errIssueStatus
+				}
+			case st.Owns && st.Status == "open" && in.Status == "fixed":
+			default:
+				return errIssueStatus
+			}
 		}
 		sameStatus := st.Status == in.Status
 		if sameStatus && in.Status == "duplicate" && in.DuplicateOf != nil && (st.DuplicateOf == nil || *st.DuplicateOf != *in.DuplicateOf) {
@@ -1004,7 +1041,11 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		if err := issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, false); err != nil {
+		if in.Status == "open" && !st.Staff {
+			if err := notifyIssueAdministrators(r.Context(), tx, id, noticeIssueOpened, now); err != nil {
+				return err
+			}
+		} else if err := issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, false, now); err != nil {
 			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "issue.status", map[string]any{"issue_id": id, "from": st.Status, "to": in.Status, "duplicate_of": in.DuplicateOf})
@@ -1125,9 +1166,9 @@ func (a *App) setIssueVisibility(w http.ResponseWriter, r *http.Request) {
 }
 
 // issueNotices sends member replies to administrators and other updates to subscribers.
-func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, actor string, staff, reply bool) error {
+func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, actor string, staff, reply bool, now string) error {
 	if reply && !staff {
-		return notifyIssueAdministrators(ctx, tx, issue, noticeIssueReply)
+		return notifyIssueAdministrators(ctx, tx, issue, noticeIssueReply, now)
 	}
 	if err := resolveIssueNotices(ctx, tx, issue); err != nil {
 		return err
@@ -1223,19 +1264,13 @@ const (
 )
 
 // notifyIssueAdministrators adds a fresh shared notice for the issue,
-// replacing an earlier one of the same kind so it is unread again. A new or
-// reopened issue also goes to the notification channels.
-func notifyIssueAdministrators(ctx context.Context, tx *sql.Tx, issue int64, kind string) error {
+// replacing an earlier one of the same kind so it is unread again.
+func notifyIssueAdministrators(ctx context.Context, tx *sql.Tx, issue int64, kind, occurredAt string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM admin_notifications WHERE issue_id=? AND notification_type=? AND audience='administrators'", issue, kind); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO admin_notifications(notification_type,audience,issue_id) VALUES(?,'administrators',?)", kind, issue); err != nil {
-		return err
-	}
-	if kind != noticeIssueOpened {
-		return nil
-	}
-	return queueIssueChannelNotice(ctx, tx, issue)
+	_, err := tx.ExecContext(ctx, "INSERT INTO admin_notifications(notification_type,audience,issue_id,occurred_at) VALUES(?,'administrators',?,?)", kind, issue, occurredAt)
+	return err
 }
 
 // notifyIssueFollowers tells the reporter, and the followers while the issue
@@ -1291,6 +1326,9 @@ func (n issueNotice) text() (string, string) {
 	number := "#" + strconv.FormatInt(n.Issue, 10)
 	switch n.Kind {
 	case noticeIssueOpened:
+		if n.LastKind == "reopened" {
+			return "Issue " + number + " reopened", fmt.Sprintf("%s reopened %s.", n.Who, name)
+		}
 		if n.Title == "" {
 			return "New issue " + number, fmt.Sprintf("%s reported %s: %s.", n.Who, name, issueKindLabels[n.Problem])
 		}
@@ -1341,7 +1379,7 @@ func issueWhere(season, episode *int64) string {
 	return "Season " + strconv.FormatInt(*season, 10) + " · Episode " + strconv.FormatInt(*episode, 10)
 }
 
-// queueIssueChannelNotice posts a new or reopened issue to the channels whose
+// queueIssueChannelNotice posts a newly reported issue to the channels whose
 // agents have the trigger. Channels may be seen by members, so an anonymous
 // reporter stays unnamed there.
 func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error {

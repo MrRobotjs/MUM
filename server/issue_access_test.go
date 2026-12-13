@@ -195,3 +195,65 @@ INSERT INTO media_issue_followers(issue_id,user_uuid,created_at) VALUES
 		t.Fatal("a former follower was subscribed again")
 	}
 }
+
+func TestIssueAuthorCanReopenOnlyTheirOwnClosure(t *testing.T) {
+	a, s, owner, author, id := issueSetup(t)
+	admin, _ := requestMember(t, a, s, owner, "moderator", "admin")
+	follower, _ := requestMember(t, a, s, owner, "follower")
+
+	if got := setIssueStatus(a, author, id, "not_planned", 1); got != 403 {
+		t.Fatalf("member closure reason: %d", got)
+	}
+	if got := setIssueStatus(a, author, id, "fixed", 1); got != 200 {
+		t.Fatalf("author close: %d", got)
+	}
+	if thread := issueThread(t, a, author, id); thread["can_reopen"] != true {
+		t.Fatalf("author reopen capability: %v", thread["can_reopen"])
+	}
+	if thread := issueThread(t, a, follower, id); thread["can_reopen"] != false {
+		t.Fatalf("other member reopen capability: %v", thread["can_reopen"])
+	}
+	if got := reply(a, author, id, "The problem came back"); got != 201 {
+		t.Fatalf("author reply: %d", got)
+	}
+	if status := issueOf(t, a, author, id)["status"]; status != "fixed" {
+		t.Fatalf("comment changed the issue status: %v", status)
+	}
+	progress := map[string]any{"status": "open", "progress": "in_review", "revision": 2}
+	if got := apiRequest(a, "PUT", issuePath(id)+"/status", author, progress, nil).Code; got != 403 {
+		t.Fatalf("author reopen with selected progress: %d", got)
+	}
+	if got := setIssueStatus(a, author, id, "open", 1); got != 409 {
+		t.Fatalf("author reopen with stale revision: %d", got)
+	}
+	if got := setIssueStatus(a, author, id, "open", 2); got != 200 {
+		t.Fatalf("author reopen: %d", got)
+	}
+	if issue := issueOf(t, a, author, id); issue["status"] != "open" || issue["progress"] != "backlog" {
+		t.Fatalf("reopened issue: %v", issue)
+	}
+	if opened := notices(t, a, admin, noticeIssueOpened); len(opened) != 1 || !strings.Contains(opened[0]["title"].(string), "reopened") {
+		t.Fatalf("administrator reopen notice: %v", opened)
+	}
+	if got := setIssueStatus(a, admin, id, "fixed", 3); got != 200 {
+		t.Fatalf("administrator close: %d", got)
+	}
+	if thread := issueThread(t, a, author, id); thread["can_reopen"] != false {
+		t.Fatalf("reopen after administrator closure: %v", thread["can_reopen"])
+	}
+	if got := setIssueStatus(a, author, id, "open", 4); got != 403 {
+		t.Fatalf("author reopened an administrator closure: %d", got)
+	}
+	if got := reply(a, author, id, "More information"); got != 201 {
+		t.Fatalf("reply after administrator closure: %d", got)
+	}
+	if got := setIssueStatus(a, admin, id, "open", 4); got != 200 {
+		t.Fatalf("administrator reopened an administrator closure: %d", got)
+	}
+	if got := setIssueStatus(a, author, id, "fixed", 5); got != 200 {
+		t.Fatalf("author close again: %d", got)
+	}
+	if got := setIssueStatus(a, admin, id, "open", 6); got != 200 {
+		t.Fatalf("administrator reopened an author closure: %d", got)
+	}
+}

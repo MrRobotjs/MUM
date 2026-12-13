@@ -30,7 +30,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 
-const ACTION_LABELS: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Reopen', fixed: 'Close as done', not_planned: 'Not planned' }
 const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Closed as completed.', not_planned: 'Closed as not planned.' }
 
 const TimelineIcon = ({ icon, className }: { icon: IconDefinition; className?: string }) => {
@@ -239,15 +238,12 @@ export const IssuePage = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <IssueHeader issue={issue} menu={isAdministrator || canChangeVisibility(issue) || actions.some(status => status !== 'open') || canCloseAsDuplicate(issue, isAdministrator) ? (
+      <IssueHeader issue={issue} menu={isAdministrator || canChangeVisibility(issue) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {isAdministrator && issue.status === 'open' ? (Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} className={issue.progress === progress ? "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" : undefined} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}>{ISSUE_PROGRESS[progress]}</DropdownMenuItem>) : null}
             {canChangeVisibility(issue) ? <DropdownMenuItem disabled={busy} onSelect={() => void changeVisibility()}>{flip === 'private' ? 'Make private' : 'Make public'}</DropdownMenuItem> : null}
-            {actions.filter(status => status !== 'open').map(status => <DropdownMenuItem key={status} disabled={busy} onSelect={() => void change(status)}>{ACTION_LABELS[status]}</DropdownMenuItem>)}
-            {canCloseAsDuplicate(issue, isAdministrator) ? <DropdownMenuItem disabled={busy} onSelect={() => setDuplicating(true)}>Duplicate…</DropdownMenuItem> : null}
-            {isAdministrator ? <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => setDeleting(true)}>Delete issue</DropdownMenuItem></> : null}
+            {isAdministrator ? <>{canChangeVisibility(issue) ? <DropdownMenuSeparator /> : null}<DropdownMenuItem variant="destructive" disabled={busy} onSelect={() => setDeleting(true)}>Delete issue</DropdownMenuItem></> : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null} />

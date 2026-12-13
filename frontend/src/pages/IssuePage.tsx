@@ -209,7 +209,10 @@ export const IssuePage = () => {
     }
   }
   const send = () => run(async () => { await replyToIssue(issue.id, message); setMessage('') }, 'Reply sent.')
-  const change = (status: Exclude<IssueStatus, 'duplicate'>, progress?: IssueProgress) => run(() => setIssueStatus(issue, status, progress), ACTION_DONE[status])
+  const change = (status: Exclude<IssueStatus, 'duplicate'>, progress?: IssueProgress) => run(async () => {
+    await setIssueStatus(issue, status, progress)
+    if (status === 'open') setCloseReason(null)
+  }, ACTION_DONE[status])
   const flip = issue.visibility === 'public' ? 'private' : 'public'
   const changeVisibility = () => run(() => setIssueVisibility(issue, flip), flip === 'private' ? 'Only you and administrators can see it now.' : 'Anyone who can view issues can read it now.')
 

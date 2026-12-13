@@ -13,6 +13,7 @@ import {
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
 import { AccountAvatar } from '../components/users/AccountAvatar'
+import { accountInitial } from '../lib/accountAvatar'
 import { CardActions } from '../components/common/CardActions'
 import { appLinks } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -40,8 +41,22 @@ const Post = ({ post, issue, connected }: { post: IssuePost; issue: Issue; conne
   const { timeZone } = useAccountDisplay()
   return <li className="relative">
     {connected ? <span aria-hidden="true" className="absolute -top-3 left-5 h-3 border-l border-border" /> : null}
-    {post.kind !== 'message' ? <div className="text-center text-xs text-muted-foreground">{postLine(post)} · {issueDate(post.created_at, timeZone)}</div> : <IssueMessage post={post} issue={issue} />}
+    {post.kind !== 'message' ? <IssueEvent post={post} timeZone={timeZone} /> : <IssueMessage post={post} issue={issue} />}
   </li>
+}
+
+const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | null }) => {
+  if (post.kind === 'message') return null
+  const name = post.author ?? 'Someone'
+  const description = postLine({ ...post, mine: false }).slice(name.length).trimStart()
+  const icon = post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind]
+  const color = post.kind === 'reopened' || post.kind === 'progress' ? 'text-status-success' : post.kind === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
+  return <div data-issue-event className="relative flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
+    <span aria-hidden="true" className="absolute inset-y-0 left-5 border-l border-border" />
+    <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-raised"><FontAwesomeIcon icon={icon} className={color} /></span>
+    <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(name)}</span>
+    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {description} · {issueDate(post.created_at, timeZone)}</span>
+  </div>
 }
 
 const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {

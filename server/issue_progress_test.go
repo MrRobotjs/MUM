@@ -203,3 +203,34 @@ func TestIssueDuplicateTargetChange(t *testing.T) {
 		t.Fatalf("duplicate history: %v", thread)
 	}
 }
+func TestIssueThreadActorRuns(t *testing.T) {
+	a, s, owner, _, id := issueSetup(t)
+	var ownerID, memberID string
+	if err := s.reader.QueryRow("SELECT uuid FROM user_accounts WHERE kind='owner'").Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.reader.QueryRow("SELECT uuid FROM user_accounts WHERE local_username='member'").Scan(&memberID); err != nil {
+		t.Fatal(err)
+	}
+	activityExec(t, s, "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,created_at) VALUES(?,?,'fixed','2026'),(?,?,'reopened','2026'),(?,?,'fixed','2026'),(?,NULL,'reopened','2026')", id, ownerID, id, ownerID, id, memberID, id)
+	thread := issueThread(t, a, owner, id)
+	posts := thread["posts"].([]any)
+	first := posts[1].(map[string]any)
+	second := posts[2].(map[string]any)
+	third := posts[3].(map[string]any)
+	deleted := posts[4].(map[string]any)
+	if first["actor_run"] == nil || first["actor_run"] != second["actor_run"] || first["actor_run"] == third["actor_run"] || deleted["actor_run"] != nil {
+		t.Fatalf("actor groups: %v", posts)
+	}
+	activityExec(t, s, "UPDATE media_issues SET anonymous=1 WHERE id=?", id)
+	other, _ := requestMember(t, a, s, owner, "other")
+	masked := issueThread(t, a, other, id)["posts"].([]any)
+	if masked[0].(map[string]any)["author"] != "Anonymous" || masked[3].(map[string]any)["author"] != "Anonymous" {
+		t.Fatalf("anonymous actor exposed: %v", masked)
+	}
+	for _, entry := range masked {
+		if _, ok := entry.(map[string]any)["author_uuid"]; ok {
+			t.Fatal("actor identity exposed")
+		}
+	}
+}

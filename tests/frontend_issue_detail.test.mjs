@@ -16,7 +16,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
       : `import React from 'react';export const IssuePicture=()=>React.createElement('span',{'data-picture':true},'artwork');export const IssueAbout=()=>null;export const IssueServerBadge=()=>null;export const IssueStatusPill=()=>null;export const MeTooButton=()=>null;export const PrivateMark=()=>null;`,
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
-  const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,created_at:'2026-01-01'});
+  const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,actor_run:1,created_at:'2026-01-01'});
   globalThis.issueFixture = {issue,posts:[post(1,'Opening description'),post(2,'Later reply')]};
   let html = app.render();
   assert.doesNotMatch(html, /data-picture/);
@@ -48,4 +48,9 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /Reopen issue/);
   assert.match(html, /aria-label="Choose reopen status"/);
+  const events = Array.from({length:7}, (_, i) => ({...post(i + 2, null), kind: i % 2 ? 'reopened' : 'fixed'}));
+  globalThis.issueFixture = {issue,posts:[post(1,'Opening description'),...events]};
+  html = app.render();
+  assert.match(html, /3 earlier status changes by/);
+  assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
 });

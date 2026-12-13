@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, issueNumber, meTooLine, postLine, replyToIssue, setIssueStatus, setIssueVisibility,
   statusActions, type Issue, type IssuePost, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from '../components/issues/IssueCard'
@@ -40,7 +40,7 @@ const Back = () => {
 const Post = ({ post, issue, connected }: { post: IssuePost; issue: Issue; connected: boolean }) => {
   const { timeZone } = useAccountDisplay()
   return <li className="relative">
-    {connected ? <span aria-hidden="true" className="absolute -top-3 left-5 h-3 border-l border-border" /> : null}
+    {connected ? <span aria-hidden="true" className="absolute -top-3 left-3.5 h-3 border-l border-border" /> : null}
     {post.kind !== 'message' ? <IssueEvent post={post} timeZone={timeZone} /> : <IssueMessage post={post} issue={issue} />}
   </li>
 }
@@ -52,11 +52,25 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
   const icon = post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind]
   const color = post.kind === 'reopened' || post.kind === 'progress' ? 'text-status-success' : post.kind === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   return <div data-issue-event className="relative flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
-    <span aria-hidden="true" className="absolute inset-y-0 left-5 border-l border-border" />
-    <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-raised"><FontAwesomeIcon icon={icon} className={color} /></span>
+    <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
+    <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised"><FontAwesomeIcon icon={icon} className={color} /></span>
     <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(name)}</span>
-    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {description} · {issueDate(post.created_at, timeZone)}</span>
+    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {post.kind === 'duplicate' && post.duplicate_of !== null ? <>{description.slice(0, -String(post.duplicate_of).length - 1)}<Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">#{post.duplicate_of}</Link></> : description} · {issueDate(post.created_at, timeZone)}</span>
   </div>
+}
+
+const CollapsedEvents = ({ posts, issue }: { posts: IssuePost[]; issue: Issue }) => {
+  const [expanded, setExpanded] = useState(false)
+  if (expanded) return <>{posts.map(post => <Post key={post.id} post={post} issue={issue} connected />)}</>
+  const name = posts[0].author ?? 'Someone'
+  return <li className="relative">
+    <span aria-hidden="true" className="absolute -top-3 left-3.5 h-3 border-l border-border" />
+    <button type="button" onClick={() => setExpanded(true)} className="relative flex min-h-10 w-full items-center gap-2 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+      <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
+      <span className="relative flex size-7 shrink-0 items-center justify-center bg-background"><FontAwesomeIcon icon={faArrowsUpDown} /></span>
+      <span>{posts.length} earlier status {posts.length === 1 ? 'change' : 'changes'} by <span className="font-semibold">{name}</span></span>
+    </button>
+  </li>
 }
 
 const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {
@@ -225,7 +239,7 @@ export const IssuePage = () => {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        <ul className="space-y-3">{(commentOrder === 'oldest' ? replies : [...replies].reverse()).map((p, index) => <Post key={p.id} post={p} issue={issue} connected={index > 0} />)}</ul>
+        <ul className="space-y-3">{groupIssueTimeline(commentOrder === 'oldest' ? replies : [...replies].reverse()).map((item, index) => item.kind === 'post' ? <Post key={item.post.id} post={item.post} issue={issue} connected={index > 0} /> : <CollapsedEvents key={`collapsed-${item.posts[0].id}-${item.posts[item.posts.length - 1].id}`} posts={item.posts} issue={issue} />)}</ul>
       </section> : null}
       {issue.can_post ? <div className="space-y-3"><Card>
         <CardContent className="space-y-3">

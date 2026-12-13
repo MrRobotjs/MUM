@@ -87,6 +87,8 @@ export type IssuePost = {
   /** Written by an administrator. */
   staff: boolean
   reporter: boolean
+  /** Identifies consecutive posts by the same account within this thread. */
+  actor_run: number | null
   mine: boolean
   created_at: string
 }
@@ -143,9 +145,34 @@ function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
     (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && p.body !== 'open' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
-    !bool(p.reporter) || !bool(p.mine) || !stamp(p.created_at))
+    !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at))
     throw Error('Invalid issue post')
-  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, reporter: p.reporter, mine: p.mine, created_at: p.created_at }
+  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at }
+}
+
+export type IssueTimelineItem = { kind: 'post'; post: IssuePost } | { kind: 'collapsed'; posts: IssuePost[] }
+
+/** Groups consecutive lifecycle events by the same known actor. */
+export function groupIssueTimeline(posts: IssuePost[]): IssueTimelineItem[] {
+  const result: IssueTimelineItem[] = []
+  let run: IssuePost[] = []
+  const flush = () => {
+    if (run.length < 6) result.push(...run.map(post => ({ kind: 'post' as const, post })))
+    else {
+      result.push(...run.slice(0, 2).map(post => ({ kind: 'post' as const, post })))
+      result.push({ kind: 'collapsed', posts: run.slice(2, -2) })
+      result.push(...run.slice(-2).map(post => ({ kind: 'post' as const, post })))
+    }
+    run = []
+  }
+  for (const post of posts) {
+    const eligible = typeof post.actor_run === 'number' && (post.kind === 'fixed' || post.kind === 'not_planned' || post.kind === 'reopened')
+    if (!eligible) { flush(); result.push({ kind: 'post', post }); continue }
+    if (run.length && run[0].actor_run !== post.actor_run) flush()
+    run.push(post)
+  }
+  flush()
+  return result
 }
 
 export function parseIssueThread(value: unknown): IssueThread {

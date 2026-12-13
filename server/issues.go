@@ -718,6 +718,7 @@ type issuePostView struct {
 	Author      *string `json:"author"`
 	Staff       bool    `json:"staff"`
 	Reporter    bool    `json:"reporter"`
+	ActorRun    *int64  `json:"actor_run"`
 	Mine        bool    `json:"mine"`
 	CreatedAt   string  `json:"created_at"`
 }
@@ -754,18 +755,30 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		issue = views[0]
 		hide := issue.Anonymous && !issue.Mine && !viewer.Staff
 		rows, err := tx.QueryContext(r.Context(), `SELECT p.id,p.kind,p.body,p.duplicate_of,`+humanNameSQL("u")+`,coalesce(u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`,0),coalesce(p.author_uuid=?,0),
-		 coalesce(p.author_uuid=i.reported_by,0),p.created_at
+		 coalesce(p.author_uuid=i.reported_by,0),p.created_at,p.author_uuid
 		 FROM media_issue_posts p JOIN media_issues i ON i.id=p.issue_id LEFT JOIN user_accounts u ON u.uuid=p.author_uuid WHERE p.issue_id=? ORDER BY p.id`, actor.UUID, id)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
+		var lastActor string
+		var actorRun int64
 		for rows.Next() {
 			var p issuePostView
-			var body, author sql.NullString
+			var body, author, actorID sql.NullString
 			var duplicateOf sql.NullInt64
-			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &p.Reporter, &p.CreatedAt); err != nil {
+			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &p.Reporter, &p.CreatedAt, &actorID); err != nil {
 				return err
+			}
+			if actorID.Valid && actorID.String != "" {
+				if actorID.String != lastActor {
+					actorRun++
+				}
+				lastActor = actorID.String
+				run := actorRun
+				p.ActorRun = &run
+			} else {
+				lastActor = ""
 			}
 			p.Body, p.Author, p.DuplicateOf = nullText(body), nullText(author), nullInt64(duplicateOf)
 			if hide && p.Reporter {

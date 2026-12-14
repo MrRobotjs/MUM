@@ -1,0 +1,16 @@
+ALTER TABLE notification_agents RENAME TO notification_destinations;
+ALTER TABLE notification_agent_triggers RENAME TO notification_destination_triggers;
+ALTER TABLE notification_agent_conditions RENAME TO notification_destination_conditions;
+ALTER TABLE notification_agent_types RENAME TO notification_destination_types;
+ALTER TABLE notification_agent_servers RENAME TO notification_destination_servers;
+
+ALTER TABLE notification_destination_triggers RENAME COLUMN agent_id TO destination_id;
+ALTER TABLE notification_destination_conditions RENAME COLUMN agent_id TO destination_id;
+ALTER TABLE notification_destination_types RENAME COLUMN agent_id TO destination_id;
+ALTER TABLE notification_destination_servers RENAME COLUMN agent_id TO destination_id;
+ALTER TABLE notification_deliveries RENAME COLUMN agent_id TO destination_id;
+
+DROP INDEX notification_agent_servers_server;
+CREATE INDEX notification_destination_servers_server ON notification_destination_servers(server_id);
+DROP INDEX notification_deliveries_agent;
+CREATE INDEX notification_deliveries_destination ON notification_deliveries(destination_id);

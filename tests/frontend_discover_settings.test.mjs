@@ -62,7 +62,7 @@ test('Discover settings', async t => {
 test('Discover follows its switches across the app', async () => {
   const [router, shell, nav, settings, sidebar, titleRequest, discover, account, discord, page, card] = await Promise.all([
     'router/AppRouter.tsx', 'router/AppShell.tsx', 'components/layout/NavSettings.tsx', 'pages/AdminSettingsPage.tsx', 'components/layout/AppSidebar.tsx',
-    'components/discover/TitleRequest.tsx', 'pages/DiscoverPage.tsx', 'pages/AccountPage.tsx', 'components/notifications/NotificationAgentEditor.tsx',
+    'components/discover/TitleRequest.tsx', 'pages/DiscoverPage.tsx', 'pages/AccountPage.tsx', 'components/notifications/DestinationEditor.tsx',
     'pages/AdminSettingsDiscoverPage.tsx', 'components/discover/RequestCard.tsx'].map(source));
   assert.match(router, /path: 'settings\/discover', component: AdminSettingsDiscoverPage/);
   assert.match(router, /<AppShell discoverOnly \/>/);

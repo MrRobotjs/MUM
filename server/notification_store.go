@@ -7,16 +7,16 @@ import (
 	"slices"
 )
 
-// A notification agent posts chosen events to one place. Discord is the
+// A notification destination posts chosen events to one place. Discord is the
 // only kind: a channel webhook. The token never leaves the server.
 
-type agentTrigger struct {
+type destinationTrigger struct {
 	Trigger string  `json:"trigger"`
 	Title   *string `json:"title"`   // nil: the trigger's default
 	Message *string `json:"message"` // nil: the trigger's default
 }
 
-type agentCondition struct {
+type destinationCondition struct {
 	Field    string `json:"field"`
 	Operator string `json:"operator"`
 	Value    string `json:"value"`
@@ -25,7 +25,7 @@ type agentCondition struct {
 	Label *string `json:"label,omitempty"`
 }
 
-type notificationAgent struct {
+type notificationDestination struct {
 	ID               int64
 	Type             string
 	Name             string
@@ -42,100 +42,100 @@ type notificationAgent struct {
 	LastDeliveryAt   *string
 	LastDeliveryCode *string
 	Queued           int
-	Triggers         []agentTrigger
-	Conditions       []agentCondition
+	Triggers         []destinationTrigger
+	Conditions       []destinationCondition
 }
 
-// notificationAgentView is what the settings page sees.
-type notificationAgentView struct {
-	ID               int64            `json:"id"`
-	Type             string           `json:"type"`
-	Name             string           `json:"name"`
-	Enabled          bool             `json:"enabled"`
-	MatchAll         bool             `json:"match_all"`
-	AllServers       bool             `json:"all_servers"`
-	ServiceTypes     []string         `json:"service_types"`
-	Servers          []int64          `json:"servers"`
-	HasWebhook       bool             `json:"has_webhook"`
-	Username         *string          `json:"username"`
-	AvatarURL        *string          `json:"avatar_url"`
-	Colour           int              `json:"colour"`
-	Revision         int64            `json:"revision"`
-	LastDeliveryAt   *string          `json:"last_delivery_at"`
-	LastDeliveryCode *string          `json:"last_delivery_code"`
-	Queued           int              `json:"queued"`
-	Triggers         []agentTrigger   `json:"triggers"`
-	Conditions       []agentCondition `json:"conditions"`
+// notificationDestinationView is what the settings page sees.
+type notificationDestinationView struct {
+	ID               int64                  `json:"id"`
+	Type             string                 `json:"type"`
+	Name             string                 `json:"name"`
+	Enabled          bool                   `json:"enabled"`
+	MatchAll         bool                   `json:"match_all"`
+	AllServers       bool                   `json:"all_servers"`
+	ServiceTypes     []string               `json:"service_types"`
+	Servers          []int64                `json:"servers"`
+	HasWebhook       bool                   `json:"has_webhook"`
+	Username         *string                `json:"username"`
+	AvatarURL        *string                `json:"avatar_url"`
+	Colour           int                    `json:"colour"`
+	Revision         int64                  `json:"revision"`
+	LastDeliveryAt   *string                `json:"last_delivery_at"`
+	LastDeliveryCode *string                `json:"last_delivery_code"`
+	Queued           int                    `json:"queued"`
+	Triggers         []destinationTrigger   `json:"triggers"`
+	Conditions       []destinationCondition `json:"conditions"`
 }
 
-func (n notificationAgent) view() notificationAgentView {
-	return notificationAgentView{ID: n.ID, Type: n.Type, Name: n.Name, Enabled: n.Enabled, MatchAll: n.MatchAll, AllServers: n.AllServers, ServiceTypes: n.ServiceTypes, Servers: n.Servers, HasWebhook: n.WebhookID != "",
+func (n notificationDestination) view() notificationDestinationView {
+	return notificationDestinationView{ID: n.ID, Type: n.Type, Name: n.Name, Enabled: n.Enabled, MatchAll: n.MatchAll, AllServers: n.AllServers, ServiceTypes: n.ServiceTypes, Servers: n.Servers, HasWebhook: n.WebhookID != "",
 		Username: n.Username, AvatarURL: n.AvatarURL, Colour: n.Colour, Revision: n.Revision, LastDeliveryAt: n.LastDeliveryAt,
 		LastDeliveryCode: n.LastDeliveryCode, Queued: n.Queued, Triggers: n.Triggers, Conditions: n.Conditions}
 }
 
-// agentReader is a database pool or transaction.
-type agentReader interface {
+// destinationReader is a database pool or transaction.
+type destinationReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-const agentColumns = `a.id,a.type,a.name,a.enabled,a.match_all,a.all_servers,a.webhook_id,a.webhook_token,a.username,a.avatar_url,a.colour,a.revision,a.last_delivery_at,a.last_delivery_code,
- (SELECT count(*) FROM notification_deliveries d WHERE d.agent_id=a.id)`
+const destinationColumns = `a.id,a.type,a.name,a.enabled,a.match_all,a.all_servers,a.webhook_id,a.webhook_token,a.username,a.avatar_url,a.colour,a.revision,a.last_delivery_at,a.last_delivery_code,
+ (SELECT count(*) FROM notification_deliveries d WHERE d.destination_id=a.id)`
 
-func scanAgent(row interface{ Scan(...any) error }) (notificationAgent, error) {
-	var n notificationAgent
+func scanDestination(row interface{ Scan(...any) error }) (notificationDestination, error) {
+	var n notificationDestination
 	var id, token sql.NullString
 	err := row.Scan(&n.ID, &n.Type, &n.Name, &n.Enabled, &n.MatchAll, &n.AllServers, &id, &token, &n.Username, &n.AvatarURL, &n.Colour, &n.Revision, &n.LastDeliveryAt, &n.LastDeliveryCode, &n.Queued)
 	n.WebhookID, n.Token = id.String, token.String
 	return n, err
 }
 
-// readNotificationAgents reads every agent, oldest first, with its triggers
+// readNotificationDestinations reads every destination, oldest first, with its triggers
 // in the order the settings list them and its conditions in order.
-func readNotificationAgents(ctx context.Context, q agentReader) ([]notificationAgent, error) {
-	rows, err := q.QueryContext(ctx, "SELECT "+agentColumns+" FROM notification_agents a ORDER BY a.id")
+func readNotificationDestinations(ctx context.Context, q destinationReader) ([]notificationDestination, error) {
+	rows, err := q.QueryContext(ctx, "SELECT "+destinationColumns+" FROM notification_destinations a ORDER BY a.id")
 	if err != nil {
 		return nil, err
 	}
-	agents := []notificationAgent{}
+	destinations := []notificationDestination{}
 	for rows.Next() {
-		n, err := scanAgent(rows)
+		n, err := scanDestination(rows)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		agents = append(agents, n)
+		destinations = append(destinations, n)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for i := range agents {
-		if err := readAgentRules(ctx, q, &agents[i]); err != nil {
+	for i := range destinations {
+		if err := readDestinationRules(ctx, q, &destinations[i]); err != nil {
 			return nil, err
 		}
 	}
-	return agents, nil
+	return destinations, nil
 }
 
-// readNotificationAgent reads one agent; sql.ErrNoRows when there is none.
-func readNotificationAgent(ctx context.Context, q agentReader, id int64) (notificationAgent, error) {
-	n, err := scanAgent(q.QueryRowContext(ctx, "SELECT "+agentColumns+" FROM notification_agents a WHERE a.id=?", id))
+// readNotificationDestination reads one destination; sql.ErrNoRows when there is none.
+func readNotificationDestination(ctx context.Context, q destinationReader, id int64) (notificationDestination, error) {
+	n, err := scanDestination(q.QueryRowContext(ctx, "SELECT "+destinationColumns+" FROM notification_destinations a WHERE a.id=?", id))
 	if err != nil {
 		return n, err
 	}
-	return n, readAgentRules(ctx, q, &n)
+	return n, readDestinationRules(ctx, q, &n)
 }
 
-func readAgentRules(ctx context.Context, q agentReader, n *notificationAgent) error {
-	rows, err := q.QueryContext(ctx, "SELECT trigger,title,message FROM notification_agent_triggers WHERE agent_id=?", n.ID)
+func readDestinationRules(ctx context.Context, q destinationReader, n *notificationDestination) error {
+	rows, err := q.QueryContext(ctx, "SELECT trigger,title,message FROM notification_destination_triggers WHERE destination_id=?", n.ID)
 	if err != nil {
 		return err
 	}
-	n.Triggers = []agentTrigger{}
+	n.Triggers = []destinationTrigger{}
 	for rows.Next() {
-		var t agentTrigger
+		var t destinationTrigger
 		if err := rows.Scan(&t.Trigger, &t.Title, &t.Message); err != nil {
 			rows.Close()
 			return err
@@ -146,16 +146,18 @@ func readAgentRules(ctx context.Context, q agentReader, n *notificationAgent) er
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	slices.SortFunc(n.Triggers, func(x, y agentTrigger) int { return cmp.Compare(triggerOrder(x.Trigger), triggerOrder(y.Trigger)) })
+	slices.SortFunc(n.Triggers, func(x, y destinationTrigger) int {
+		return cmp.Compare(triggerOrder(x.Trigger), triggerOrder(y.Trigger))
+	})
 	rows, err = q.QueryContext(ctx, `SELECT c.field,c.operator,c.value,CASE c.field
 	 WHEN 'user' THEN coalesce((SELECT `+humanNameSQL("u")+` FROM user_accounts u WHERE u.uuid=c.value),(SELECT nullif(external_username,'') FROM service_accounts WHERE uuid=c.value)) END
-	 FROM notification_agent_conditions c WHERE c.agent_id=? ORDER BY c.position`, n.ID)
+	 FROM notification_destination_conditions c WHERE c.destination_id=? ORDER BY c.position`, n.ID)
 	if err != nil {
 		return err
 	}
-	n.Conditions = []agentCondition{}
+	n.Conditions = []destinationCondition{}
 	for rows.Next() {
-		var c agentCondition
+		var c destinationCondition
 		if err := rows.Scan(&c.Field, &c.Operator, &c.Value, &c.Label); err != nil {
 			rows.Close()
 			return err
@@ -166,7 +168,7 @@ func readAgentRules(ctx context.Context, q agentReader, n *notificationAgent) er
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	rows, err = q.QueryContext(ctx, "SELECT service_type FROM notification_agent_types WHERE agent_id=? ORDER BY service_type", n.ID)
+	rows, err = q.QueryContext(ctx, "SELECT service_type FROM notification_destination_types WHERE destination_id=? ORDER BY service_type", n.ID)
 	if err != nil {
 		return err
 	}
@@ -183,7 +185,7 @@ func readAgentRules(ctx context.Context, q agentReader, n *notificationAgent) er
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	rows, err = q.QueryContext(ctx, "SELECT server_id FROM notification_agent_servers WHERE agent_id=? ORDER BY server_id", n.ID)
+	rows, err = q.QueryContext(ctx, "SELECT server_id FROM notification_destination_servers WHERE destination_id=? ORDER BY server_id", n.ID)
 	if err != nil {
 		return err
 	}

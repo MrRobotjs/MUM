@@ -72,12 +72,12 @@ func TestIssueReportsReachChannels(t *testing.T) {
 	newWebhookFixture(t, a)
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
 	catalogueTitle(t, s, "movie", 603, nil)
-	agent := createAgent(t, a, owner, map[string]any{"triggers": []map[string]any{{"trigger": noticeIssueOpened}}})
+	destination := createDestination(t, a, owner, map[string]any{"triggers": []map[string]any{{"trigger": noticeIssueOpened}}})
 	if code, out := reportIssue(a, member, audioIssue); code != 201 {
 		t.Fatal(code, out)
 	}
 	var body string
-	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE agent_id=? AND trigger=?", agent, noticeIssueOpened).Scan(&body); err != nil {
+	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE destination_id=? AND trigger=?", destination, noticeIssueOpened).Scan(&body); err != nil {
 		t.Fatal("the report wasn't queued for the channel", err)
 	}
 	if !strings.Contains(body, "member") || !strings.Contains(body, "The Matrix") || !strings.Contains(body, "Audio") || !strings.Contains(body, "No sound") {
@@ -88,7 +88,7 @@ func TestIssueReportsReachChannels(t *testing.T) {
 	// an issue without a title is named by its subject.
 	anonymous := map[string]any{"subject": "Buffering every evening", "kind": "playback", "message": "Stops every few minutes", "anonymous": true}
 	id := newIssue(t, a, member, anonymous)
-	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE agent_id=? AND trigger=? ORDER BY id DESC LIMIT 1", agent, noticeIssueOpened).Scan(&body); err != nil {
+	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE destination_id=? AND trigger=? ORDER BY id DESC LIMIT 1", destination, noticeIssueOpened).Scan(&body); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(body, "member") || !strings.Contains(body, "Anonymous") || !strings.Contains(body, "Buffering every evening") || !strings.Contains(body, "Playback") {

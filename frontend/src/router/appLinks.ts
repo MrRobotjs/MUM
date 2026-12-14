@@ -18,7 +18,7 @@ export const appPaths = {
   serverEdit: '/admin/settings/media-servers/$serviceId/servers/$serverId/edit',
   integrations: '/admin/settings/integrations',
   discoverSettings: '/admin/settings/discover',
-  notificationSettings: '/admin/settings/notifications',
+  destinations: '/admin/settings/destinations',
   discordSettings: '/admin/settings/integrations/discord',
   arrServers: '/admin/settings/discover/$kind',
   discover: '/discover',

@@ -53,9 +53,9 @@ func noticeTriggers(list []queuedNotice) []string {
 func TestPlaybackNoticesFollowWhatTheServerShows(t *testing.T) {
 	f := activityReadFixture(t) // "session" is already playing
 	playback := []map[string]any{{"trigger": triggerPlaybackStart}, {"trigger": triggerPlaybackStop}, {"trigger": triggerPlaybackPause}, {"trigger": triggerPlaybackResume}}
-	createAgent(t, f.app, f.ownerToken, map[string]any{"name": "Playback", "triggers": playback})
-	// An agent for episodes only never hears about a film.
-	createAgent(t, f.app, f.ownerToken, map[string]any{"name": "Episodes", "triggers": playback,
+	createDestination(t, f.app, f.ownerToken, map[string]any{"name": "Playback", "triggers": playback})
+	// An destination for episodes only never hears about a film.
+	createDestination(t, f.app, f.ownerToken, map[string]any{"name": "Episodes", "triggers": playback,
 		"conditions": []map[string]any{{"field": "media_type", "operator": "is", "value": "episode"}}})
 
 	row := func(id string, paused bool) map[string]any {
@@ -105,7 +105,7 @@ func TestServerNoticesOnlyWhenReachabilityChanges(t *testing.T) {
 	token, _ := bootstrapOwner(t, a)
 	upstream, mode := providerFixture(t, "jellyfin")
 	id := createManagedServer(t, a, token, "jellyfin", upstream.URL)
-	createAgent(t, a, token, map[string]any{"name": "Health", "triggers": []map[string]any{{"trigger": triggerServerDown}, {"trigger": triggerServerUp}}})
+	createDestination(t, a, token, map[string]any{"name": "Health", "triggers": []map[string]any{{"trigger": triggerServerDown}, {"trigger": triggerServerUp}}})
 	activityExec(t, s, "UPDATE media_servers SET last_status=NULL WHERE id=?", id)
 	check := func() {
 		t.Helper()
@@ -146,7 +146,7 @@ func TestInvitationUsedNoticeNamesWhoJoinedAndWhere(t *testing.T) {
 	admin, _ := bootstrapOwner(t, a)
 	inviteID, token, _ := prepareInvitation(t, a, admin, newProvisioningFixture(t, ""))
 	activityExec(t, s, "UPDATE invites SET custom_path='friends' WHERE id=?", inviteID)
-	createAgent(t, a, admin, map[string]any{"name": "Joins", "triggers": []map[string]any{{"trigger": triggerInvitationUsed}}})
+	createDestination(t, a, admin, map[string]any{"name": "Joins", "triggers": []map[string]any{{"trigger": triggerInvitationUsed}}})
 	if w := apiRequest(a, "POST", "/api/public/invitations/"+token+"/redeem", "", redeemBody("New Recipient", newUUID()), nil); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -163,11 +163,11 @@ func TestSavedConditionsNameThePerson(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	owner, _ := s.Authenticate(t.Context(), token)
-	createAgent(t, a, token, map[string]any{"conditions": []map[string]any{
+	createDestination(t, a, token, map[string]any{"conditions": []map[string]any{
 		{"field": "user", "operator": "is", "value": owner.UUID},
 		{"field": "user", "operator": "is", "value": "gone-account"},
 	}})
-	conditions := agentList(t, a, token)[0].(map[string]any)["conditions"].([]any)
+	conditions := destinationList(t, a, token)[0].(map[string]any)["conditions"].([]any)
 	labels := []any{}
 	for _, c := range conditions {
 		labels = append(labels, c.(map[string]any)["label"])
@@ -177,7 +177,7 @@ func TestSavedConditionsNameThePerson(t *testing.T) {
 	}
 }
 
-func TestAgentsOnlyHearFromTheirServers(t *testing.T) {
+func TestDestinationsOnlyHearFromTheirServers(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	first, firstMode := providerFixture(t, "jellyfin")
@@ -189,16 +189,16 @@ func TestAgentsOnlyHearFromTheirServers(t *testing.T) {
 	}
 	two := int64(responseData(t, w)["id"].(float64))
 	triggers := []map[string]any{{"trigger": triggerServerDown}}
-	createAgent(t, a, token, map[string]any{"name": "Second only", "triggers": triggers, "all_servers": false, "servers": []int64{two}})
-	createAgent(t, a, token, map[string]any{"name": "Every server", "triggers": triggers})
+	createDestination(t, a, token, map[string]any{"name": "Second only", "triggers": triggers, "all_servers": false, "servers": []int64{two}})
+	createDestination(t, a, token, map[string]any{"name": "Every server", "triggers": triggers})
 	for _, id := range []int64{one, two} {
 		if _, _, err := a.checkServerHealth(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
 	}
 	queuedNotices(t, s)
-	agentOf := func() []string {
-		rows, err := s.reader.Query("SELECT a.name FROM notification_deliveries d JOIN notification_agents a ON a.id=d.agent_id ORDER BY d.id")
+	destinationOf := func() []string {
+		rows, err := s.reader.Query("SELECT a.name FROM notification_deliveries d JOIN notification_destinations a ON a.id=d.destination_id ORDER BY d.id")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,34 +221,34 @@ func TestAgentsOnlyHearFromTheirServers(t *testing.T) {
 	if _, _, err := a.checkServerHealth(t.Context(), one); err != nil {
 		t.Fatal(err)
 	}
-	if got := agentOf(); !slices.Equal(got, []string{"Every server"}) {
+	if got := destinationOf(); !slices.Equal(got, []string{"Every server"}) {
 		t.Fatal("the first server going down", got)
 	}
 	secondMode.Store(4)
 	if _, _, err := a.checkServerHealth(t.Context(), two); err != nil {
 		t.Fatal(err)
 	}
-	if got := agentOf(); !slices.Equal(got, []string{"Second only", "Every server"}) {
+	if got := destinationOf(); !slices.Equal(got, []string{"Second only", "Every server"}) {
 		t.Fatal("the second server going down", got)
 	}
-	// A deleted server leaves the list; the agent then hears from no server.
-	activityExec(t, s, "DELETE FROM notification_agent_servers WHERE server_id=?", two)
+	// A deleted server leaves the list; the destination then hears from no server.
+	activityExec(t, s, "DELETE FROM notification_destination_servers WHERE server_id=?", two)
 	secondMode.Store(0)
 	if _, err := a.markServerReachable(t.Context(), two); err != nil {
 		t.Fatal(err)
 	}
-	if got := agentOf(); len(got) != 0 {
-		t.Fatal("no Server Back Up trigger on either agent", got)
+	if got := destinationOf(); len(got) != 0 {
+		t.Fatal("no Server Back Up trigger on either destination", got)
 	}
 }
 
-func TestAgentServersAreCheckedAndListed(t *testing.T) {
+func TestDestinationServersAreCheckedAndListed(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	upstream, _ := providerFixture(t, "jellyfin")
 	server := createManagedServer(t, a, token, "jellyfin", upstream.URL)
 	activityExec(t, s, `INSERT INTO media_servers(id,server_nickname,service_type,url) VALUES(50,'Comics','kavita','http://comics.invalid')`)
-	w := apiRequest(a, "GET", "/api/settings/notifications", token, nil, nil)
+	w := apiRequest(a, "GET", "/api/settings/destinations", token, nil, nil)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -268,27 +268,27 @@ func TestAgentServersAreCheckedAndListed(t *testing.T) {
 		"repeated server":  {"all_servers": false, "servers": []int64{server, server}},
 		"server condition": {"conditions": []map[string]any{{"field": "server", "operator": "is", "value": strconv.FormatInt(server, 10)}}},
 	} {
-		if w := apiRequest(a, "POST", "/api/settings/notifications/agents", token, agentBody(changes), nil); w.Code != 400 {
+		if w := apiRequest(a, "POST", "/api/settings/destinations", token, destinationBody(changes), nil); w.Code != 400 {
 			t.Fatal(name, w.Code, w.Body.String())
 		}
 	}
-	first := createAgent(t, a, token, map[string]any{"all_servers": false, "servers": []int64{50, server}})
-	agent := agentList(t, a, token)[0].(map[string]any)
-	if agent["all_servers"] != false || len(agent["servers"].([]any)) != 2 {
-		t.Fatal("servers saved", agent)
+	first := createDestination(t, a, token, map[string]any{"all_servers": false, "servers": []int64{50, server}})
+	destination := destinationList(t, a, token)[0].(map[string]any)
+	if destination["all_servers"] != false || len(destination["servers"].([]any)) != 2 {
+		t.Fatal("servers saved", destination)
 	}
-	// Duplicate: a new agent takes another agent's saved webhook.
-	copied := createAgent(t, a, token, map[string]any{"name": "Copy", "webhook_url": "", "webhook_from": first})
+	// Duplicate: a new destination takes another destination's saved webhook.
+	copied := createDestination(t, a, token, map[string]any{"name": "Copy", "webhook_url": "", "webhook_from": first})
 	var sameHook bool
-	if err := s.reader.QueryRow("SELECT (SELECT webhook_id||webhook_token FROM notification_agents WHERE id=?)=(SELECT webhook_id||webhook_token FROM notification_agents WHERE id=?)", first, copied).Scan(&sameHook); err != nil || !sameHook {
+	if err := s.reader.QueryRow("SELECT (SELECT webhook_id||webhook_token FROM notification_destinations WHERE id=?)=(SELECT webhook_id||webhook_token FROM notification_destinations WHERE id=?)", first, copied).Scan(&sameHook); err != nil || !sameHook {
 		t.Fatal("the webhook was copied", err)
 	}
-	if w := apiRequest(a, "POST", "/api/settings/notifications/agents", token, agentBody(map[string]any{"webhook_url": "", "webhook_from": 999}), nil); w.Code != 400 {
-		t.Fatal("copying from a missing agent", w.Code, w.Body.String())
+	if w := apiRequest(a, "POST", "/api/settings/destinations", token, destinationBody(map[string]any{"webhook_url": "", "webhook_from": 999}), nil); w.Code != 400 {
+		t.Fatal("copying from a missing destination", w.Code, w.Body.String())
 	}
 }
 
-func TestAgentsHearFromWholeTypesAndSingleServers(t *testing.T) {
+func TestDestinationsHearFromWholeTypesAndSingleServers(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	upstream, _ := providerFixture(t, "jellyfin")
@@ -299,19 +299,19 @@ func TestAgentsHearFromWholeTypesAndSingleServers(t *testing.T) {
 		"repeated type":  {"all_servers": false, "service_types": []string{"kavita", "kavita"}},
 		"nothing chosen": {"all_servers": false, "service_types": []string{}, "servers": []int64{}},
 	} {
-		if w := apiRequest(a, "POST", "/api/settings/notifications/agents", token, agentBody(changes), nil); w.Code != 400 {
+		if w := apiRequest(a, "POST", "/api/settings/destinations", token, destinationBody(changes), nil); w.Code != 400 {
 			t.Fatal(name, w.Code, w.Body.String())
 		}
 	}
 	down := []map[string]any{{"trigger": triggerServerDown}}
-	createAgent(t, a, token, map[string]any{"name": "Every Kavita", "all_servers": false, "service_types": []string{"kavita"}, "triggers": down})
-	createAgent(t, a, token, map[string]any{"name": "Jellyfin and one Kavita", "all_servers": false, "servers": []int64{jellyfin, 51}, "triggers": down})
-	createAgent(t, a, token, map[string]any{"name": "Kavita, and Jellyfin twice", "all_servers": false, "service_types": []string{"kavita", "jellyfin"}, "servers": []int64{jellyfin}, "triggers": down})
-	agents := agentList(t, a, token)
-	if got := agents[2].(map[string]any); len(got["service_types"].([]any)) != 2 || len(got["servers"].([]any)) != 0 {
+	createDestination(t, a, token, map[string]any{"name": "Every Kavita", "all_servers": false, "service_types": []string{"kavita"}, "triggers": down})
+	createDestination(t, a, token, map[string]any{"name": "Jellyfin and one Kavita", "all_servers": false, "servers": []int64{jellyfin, 51}, "triggers": down})
+	createDestination(t, a, token, map[string]any{"name": "Kavita, and Jellyfin twice", "all_servers": false, "service_types": []string{"kavita", "jellyfin"}, "servers": []int64{jellyfin}, "triggers": down})
+	destinations := destinationList(t, a, token)
+	if got := destinations[2].(map[string]any); len(got["service_types"].([]any)) != 2 || len(got["servers"].([]any)) != 0 {
 		t.Fatal("a server of a whole type is not kept as well", got)
 	}
-	w := apiRequest(a, "GET", "/api/settings/notifications", token, nil, nil)
+	w := apiRequest(a, "GET", "/api/settings/destinations", token, nil, nil)
 	colours := map[float64]any{}
 	for _, row := range responseData(t, w)["servers"].([]any) {
 		colours[row.(map[string]any)["id"].(float64)] = row.(map[string]any)["color"]
@@ -325,7 +325,7 @@ func TestAgentsHearFromWholeTypesAndSingleServers(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out []string
-		rows, err := s.reader.Query("SELECT a.name FROM notification_deliveries d JOIN notification_agents a ON a.id=d.agent_id ORDER BY a.id")
+		rows, err := s.reader.Query("SELECT a.name FROM notification_deliveries d JOIN notification_destinations a ON a.id=d.destination_id ORDER BY a.id")
 		if err != nil {
 			t.Fatal(err)
 		}

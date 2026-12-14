@@ -11,7 +11,7 @@ import { ServiceIcon } from '../services/ServiceIcon'
 import { getServiceMeta, getServicePalette } from '@/config/mediaServiceMetadata'
 import { serverColorStyle } from '@/lib/serverColor'
 import { cn } from '@/lib/utils'
-import type { AgentServer, TriggerServers } from '../../lib/notificationAgents'
+import type { DestinationServer, TriggerServers } from '../../lib/destinations'
 
 /**
  * A type's servers show as chips that wrap onto more lines; only a very long
@@ -30,7 +30,7 @@ const settle = (serviceTypes: string[], servers: number[]): ServerChoice =>
   serviceTypes.length === 0 && servers.length === 0 ? EVERY : { allServers: false, serviceTypes, servers }
 
 /** Choosing or unchoosing every server of a type; its single servers give way to it. */
-export function toggleType(value: ServerChoice, type: string, all: AgentServer[]): ServerChoice {
+export function toggleType(value: ServerChoice, type: string, all: DestinationServer[]): ServerChoice {
   const types = value.allServers ? [] : value.serviceTypes
   const servers = value.allServers ? [] : value.servers
   if (types.includes(type)) return settle(types.filter((t) => t !== type), servers)
@@ -42,7 +42,7 @@ export function toggleType(value: ServerChoice, type: string, all: AgentServer[]
  * Choosing or unchoosing one server. Choosing one of a whole type that's
  * chosen narrows that type to the one server.
  */
-export function toggleServer(value: ServerChoice, server: AgentServer): ServerChoice {
+export function toggleServer(value: ServerChoice, server: DestinationServer): ServerChoice {
   const types = value.allServers ? [] : value.serviceTypes
   const servers = value.allServers ? [] : value.servers
   if (types.includes(server.serviceType)) return settle(types.filter((t) => t !== server.serviceType), [...servers, server.id])
@@ -50,7 +50,7 @@ export function toggleServer(value: ServerChoice, server: AgentServer): ServerCh
 }
 
 /** How much of a type is chosen, for its chip. */
-function typeCount(value: ServerChoice, type: string, all: AgentServer[]) {
+function typeCount(value: ServerChoice, type: string, all: DestinationServer[]) {
   if (value.allServers) return ''
   if (value.serviceTypes.includes(type)) return 'All'
   const n = all.filter((s) => s.serviceType === type && value.servers.includes(s.id)).length
@@ -58,12 +58,12 @@ function typeCount(value: ServerChoice, type: string, all: AgentServer[]) {
 }
 
 /**
- * Which servers an agent posts playback and server events from. The type
+ * Which servers an destination posts playback and server events from. The type
  * chips show one type's servers at a time; what's chosen in each type is
- * kept while looking at another, so one agent can hear from several types.
+ * kept while looking at another, so one destination can hear from several types.
  */
-export function AgentServersPicker({ servers, value, onChange, viewing, onView }: {
-  servers: AgentServer[]
+export function DestinationServersPicker({ servers, value, onChange, viewing, onView }: {
+  servers: DestinationServer[]
   value: ServerChoice
   onChange: (next: ServerChoice) => void
   viewing: string // the open type, or '' for none
@@ -112,7 +112,7 @@ export function AgentServersPicker({ servers, value, onChange, viewing, onView }
   )
 }
 
-function ServerList({ servers, type, all, value, onChange }: { servers: AgentServer[]; type: string; all: AgentServer[]; value: ServerChoice; onChange: (next: ServerChoice) => void }) {
+function ServerList({ servers, type, all, value, onChange }: { servers: DestinationServer[]; type: string; all: DestinationServer[]; value: ServerChoice; onChange: (next: ServerChoice) => void }) {
   const [query, setQuery] = useState('')
   const search = query.trim().toLowerCase()
   const shown = servers.filter((s) => !search || s.name.toLowerCase().includes(search))
@@ -152,7 +152,7 @@ function ServerList({ servers, type, all, value, onChange }: { servers: AgentSer
 export type ReachSource = { key: string; label: string; serviceType: string; color: string | null }
 
 /** Where a trigger can come from with the current choice; off when nowhere can send it. */
-export function triggerReach(kind: TriggerServers, all: AgentServer[], value: ServerChoice): { text: string; sources: ReachSource[]; off: boolean } {
+export function triggerReach(kind: TriggerServers, all: DestinationServer[], value: ServerChoice): { text: string; sources: ReachSource[]; off: boolean } {
   if (kind === '') return { text: 'Not tied to a server', sources: [], off: false }
   if (value.allServers) return { text: kind === 'playback' ? 'All servers that report playback' : 'All servers', sources: [], off: false }
   const types = value.serviceTypes.filter((type) => kind !== 'playback' || all.some((s) => s.serviceType === type && s.playback))
@@ -169,7 +169,7 @@ export function triggerReach(kind: TriggerServers, all: AgentServer[], value: Se
  * Where a trigger can come from within one open type, for its tags: the
  * whole type, its chosen servers, or none yet.
  */
-export function typeReach(kind: TriggerServers, all: AgentServer[], value: ServerChoice, type: string): ReturnType<typeof triggerReach> {
+export function typeReach(kind: TriggerServers, all: DestinationServer[], value: ServerChoice, type: string): ReturnType<typeof triggerReach> {
   if (kind === '') return { text: 'Not tied to a server', sources: [], off: false }
   const ofType = all.filter((s) => s.serviceType === type && (kind !== 'playback' || s.playback))
   if (value.allServers || value.serviceTypes.includes(type)) {
@@ -182,10 +182,10 @@ export function typeReach(kind: TriggerServers, all: AgentServer[], value: Serve
 }
 
 /** Whether a type's servers can send playback triggers at all. */
-export const typeReportsPlayback = (all: AgentServer[], type: string) => all.some((s) => s.serviceType === type && s.playback)
+export const typeReportsPlayback = (all: DestinationServer[], type: string) => all.some((s) => s.serviceType === type && s.playback)
 
 /** Whether anything chosen can send playback triggers. */
-export const choiceReportsPlayback = (all: AgentServer[], value: ServerChoice) =>
+export const choiceReportsPlayback = (all: DestinationServer[], value: ServerChoice) =>
   value.allServers || triggerReach('playback', all, value).sources.length > 0
 
 /** A trigger's tags: each server in its own colour, or one plain tag. */

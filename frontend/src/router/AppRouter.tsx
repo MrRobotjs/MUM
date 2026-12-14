@@ -54,7 +54,7 @@ import { AdminSettingsMediaServerEditPage } from '../pages/AdminSettingsMediaSer
 import AdminSettingsDiscordPage from '../pages/AdminSettingsDiscordPage';
 import AdminSettingsArrServersPage from '../pages/AdminSettingsArrServersPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
-import AdminSettingsNotificationsPage from '../pages/AdminSettingsNotificationsPage';
+import AdminSettingsDestinationsPage from '../pages/AdminSettingsDestinationsPage';
 import AdminSettingsDiscoverPage from '../pages/AdminSettingsDiscoverPage';
 import { DiscoverGate } from '../components/discover/DiscoverOffPage';
 import AdminSettingsAdvancedPage from '../pages/AdminSettingsAdvancedPage';
@@ -293,7 +293,7 @@ const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'se
 const adminServerEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/$serverId/edit', component: AdminSettingsMediaServerEditPage })
 const adminIntegrations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations', component: AdminSettingsIntegrationsPage })
 const adminDiscoverSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/discover', component: AdminSettingsDiscoverPage })
-const adminNotificationSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/notifications', component: AdminSettingsNotificationsPage })
+const adminDestinations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/destinations', component: AdminSettingsDestinationsPage })
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
 // Radarr and Sonarr; the page answers any other value with a notice.
 const adminArrServers = createRoute({ getParentRoute: () => adminRoute, path: 'settings/discover/$kind', component: AdminSettingsArrServersPage })
@@ -388,7 +388,7 @@ const routeTree = rootRoute.addChildren([
     adminServerEdit,
     adminIntegrations,
     adminDiscoverSettings,
-    adminNotificationSettings,
+    adminDestinations,
     adminDiscord,
     adminArrServers,
     adminAdvanced,

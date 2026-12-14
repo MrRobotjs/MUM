@@ -16,6 +16,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { appPaths } from '../router/appLinks';
 
 interface SettingsCategoryProps {
   title: string;
@@ -118,12 +119,12 @@ export const AdminSettingsPage = () => {
           href="/admin/settings/discover"
         />
 
-        {/* Notifications */}
+        {/* Destinations */}
         <SettingsCategory
-          title="Notifications"
-          description="Post request notices outside MUM, such as to a Discord channel"
+          title="Destinations"
+          description="Choose where MUM sends event notifications"
           icon={<FontAwesomeIcon icon={faBell} className="size-6" />}
-          href="/admin/settings/notifications"
+          href={appPaths.destinations}
         />
 
         {/* Advanced Settings */}

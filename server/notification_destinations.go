@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// Notification agents post events outside MUM. Each Discord agent posts to
+// Notification destinations post events outside MUM. Each Discord destination posts to
 // one channel through a channel webhook, for the triggers it has and the
 // events its conditions let through. A message is written in full in the
 // same transaction as its event and sent later by the requests worker, so a
@@ -41,7 +41,7 @@ const (
 // server error or couldn't be reached at all.
 var deliveryBackoff = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute, 30 * time.Minute, time.Hour, 3 * time.Hour, 6 * time.Hour}
 
-// Delivery outcomes recorded on the agent; fixed codes, never Discord's text.
+// Delivery outcomes recorded on the destination; fixed codes, never Discord's text.
 const (
 	deliverySent        = "SENT"
 	deliveryRateLimited = "RATE_LIMITED"
@@ -74,7 +74,7 @@ func publicAddressTx(ctx context.Context, q queryRower) string {
 	return strings.TrimRight(value, "/")
 }
 
-// queueNotification queues the event for every agent that is on, has its
+// queueNotification queues the event for every destination that is on, has its
 // trigger and whose conditions it passes. The message is written in full
 // now, inside the event's own transaction; the worker only sends it.
 func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) error {
@@ -82,7 +82,7 @@ func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) er
 	if !ok {
 		return nil
 	}
-	agents, err := readNotificationAgents(ctx, tx)
+	destinations, err := readNotificationDestinations(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -91,26 +91,26 @@ func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) er
 		ev.Values = map[string]string{}
 	}
 	ev.Values["datetime"] = now.UTC().Format("2006-01-02 15:04 UTC")
-	for _, agent := range agents {
-		i := slices.IndexFunc(agent.Triggers, func(t agentTrigger) bool { return t.Trigger == ev.Trigger })
-		if !agent.Enabled || i < 0 || !conditionsMatch(agent.Conditions, agent.MatchAll, ev) {
+	for _, destination := range destinations {
+		i := slices.IndexFunc(destination.Triggers, func(t destinationTrigger) bool { return t.Trigger == ev.Trigger })
+		if !destination.Enabled || i < 0 || !conditionsMatch(destination.Conditions, destination.MatchAll, ev) {
 			continue
 		}
-		if trigger.Servers != "" && !agentHears(agent, ev) {
+		if trigger.Servers != "" && !destinationHears(destination, ev) {
 			continue
 		}
-		if agent.Queued >= deliveryQueueLimit {
-			if _, err := tx.ExecContext(ctx, "UPDATE notification_agents SET last_delivery_code=? WHERE id=?", deliveryQueueFull, agent.ID); err != nil {
+		if destination.Queued >= deliveryQueueLimit {
+			if _, err := tx.ExecContext(ctx, "UPDATE notification_destinations SET last_delivery_code=? WHERE id=?", deliveryQueueFull, destination.ID); err != nil {
 				return err
 			}
 			continue
 		}
-		body, err := json.Marshal(webhookMessage(agent, trigger, agent.Triggers[i], ev, now))
+		body, err := json.Marshal(webhookMessage(destination, trigger, destination.Triggers[i], ev, now))
 		if err != nil {
 			return err
 		}
 		stamp := utcTimestamp(now)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_deliveries(agent_id,trigger,body,next_attempt_at,created_at,issue_id) VALUES(?,?,?,?,?,nullif(?,0))", agent.ID, ev.Trigger, string(body), stamp, stamp, ev.IssueID); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_deliveries(destination_id,trigger,body,next_attempt_at,created_at,issue_id) VALUES(?,?,?,?,?,nullif(?,0))", destination.ID, ev.Trigger, string(body), stamp, stamp, ev.IssueID); err != nil {
 			return err
 		}
 	}
@@ -119,7 +119,7 @@ func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) er
 
 // webhookMessage is the webhook message for an event. Mentions are switched
 // off, so no text can ping anyone.
-func webhookMessage(agent notificationAgent, trigger notificationTrigger, text agentTrigger, ev notificationEvent, at time.Time) map[string]any {
+func webhookMessage(destination notificationDestination, trigger notificationTrigger, text destinationTrigger, ev notificationEvent, at time.Time) map[string]any {
 	title, message := trigger.Title, trigger.Message
 	if text.Title != nil {
 		title = *text.Title
@@ -131,7 +131,7 @@ func webhookMessage(agent notificationAgent, trigger notificationTrigger, text a
 		title, message = "Private issue {number}", "A private issue was reported."
 	}
 	embed := map[string]any{"title": renderNotificationText(title, ev.Values, 256), "description": renderNotificationText(message, ev.Values, 4096),
-		"color": agent.Colour, "timestamp": at.UTC().Format(time.RFC3339)}
+		"color": destination.Colour, "timestamp": at.UTC().Format(time.RFC3339)}
 	if ev.URL != "" {
 		embed["url"] = ev.URL
 	}
@@ -139,11 +139,11 @@ func webhookMessage(agent notificationAgent, trigger notificationTrigger, text a
 		embed["thumbnail"] = map[string]any{"url": ev.Thumbnail}
 	}
 	body := map[string]any{"embeds": []any{embed}, "allowed_mentions": map[string]any{"parse": []string{}}}
-	if agent.Username != nil {
-		body["username"] = *agent.Username
+	if destination.Username != nil {
+		body["username"] = *destination.Username
 	}
-	if agent.AvatarURL != nil {
-		body["avatar_url"] = *agent.AvatarURL
+	if destination.AvatarURL != nil {
+		body["avatar_url"] = *destination.AvatarURL
 	}
 	return body
 }
@@ -163,7 +163,7 @@ func seasonNames(list string) string {
 	return strings.Join(names, ", ")
 }
 
-// queueChannelNotice queues a request notice for the agents that post it.
+// queueChannelNotice queues a request notice for the destinations that post it.
 func queueChannelNotice(ctx context.Context, tx *sql.Tx, request int64, kind string) error {
 	var mediaType, title, poster, requester, requesterUUID, reason, seasons string
 	var tmdbID int64
@@ -252,18 +252,18 @@ func (a *App) postDiscord(ctx context.Context, id, token string, encoded []byte)
 }
 
 type deliveryJob struct {
-	IssueID   sql.NullInt64
-	ID        int64
-	Agent     int64
-	Body      string
-	Attempts  int
-	WebhookID string
-	Token     string
+	IssueID     sql.NullInt64
+	ID          int64
+	Destination int64
+	Body        string
+	Attempts    int
+	WebhookID   string
+	Token       string
 }
 
 // claimDelivery takes the next due message. A message left mid-send by a
 // stopped worker is dropped as unconfirmed rather than sent again, and an
-// agent's messages are dropped while it is off.
+// destination's messages are dropped while it is off.
 func (a *App) claimDelivery(ctx context.Context, now time.Time) (*deliveryJob, bool, error) {
 	var job *deliveryJob
 	ran := false
@@ -272,10 +272,10 @@ func (a *App) claimDelivery(ctx context.Context, now time.Time) (*deliveryJob, b
 		var j deliveryJob
 		var held, enabled bool
 		var id, token sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT d.id,d.agent_id,d.body,d.attempts,d.runner_id IS NOT NULL,a.enabled,a.webhook_id,a.webhook_token,d.issue_id
-		 FROM notification_deliveries d JOIN notification_agents a ON a.id=d.agent_id
+		err := tx.QueryRowContext(ctx, `SELECT d.id,d.destination_id,d.body,d.attempts,d.runner_id IS NOT NULL,a.enabled,a.webhook_id,a.webhook_token,d.issue_id
+		 FROM notification_deliveries d JOIN notification_destinations a ON a.id=d.destination_id
 		 WHERE d.runner_id IS NULL AND d.next_attempt_at<=? OR d.runner_id IS NOT NULL AND d.lease_until<? ORDER BY d.next_attempt_at,d.id LIMIT 1`, stamp, stamp).
-			Scan(&j.ID, &j.Agent, &j.Body, &j.Attempts, &held, &enabled, &id, &token, &j.IssueID)
+			Scan(&j.ID, &j.Destination, &j.Body, &j.Attempts, &held, &enabled, &id, &token, &j.IssueID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -289,7 +289,7 @@ func (a *App) claimDelivery(ctx context.Context, now time.Time) (*deliveryJob, b
 				return err
 			}
 			if held {
-				_, err = tx.ExecContext(ctx, "UPDATE notification_agents SET last_delivery_at=?,last_delivery_code=? WHERE id=?", stamp, deliveryUnconfirmed, j.Agent)
+				_, err = tx.ExecContext(ctx, "UPDATE notification_destinations SET last_delivery_at=?,last_delivery_code=? WHERE id=?", stamp, deliveryUnconfirmed, j.Destination)
 			}
 			return err
 		}
@@ -319,7 +319,7 @@ func (a *App) sendNotificationDelivery(ctx context.Context, job *deliveryJob) (d
 			url := routedIssueURL(ctx, a.store.reader, job.IssueID.Int64)
 			ev := privateIssueNotification(url, job.IssueID.Int64)
 			var err error
-			body, err = json.Marshal(webhookMessage(notificationAgent{}, notificationTrigger{}, agentTrigger{}, ev, time.Now()))
+			body, err = json.Marshal(webhookMessage(notificationDestination{}, notificationTrigger{}, destinationTrigger{}, ev, time.Now()))
 			if err != nil {
 				return deliveryResult{}, err
 			}
@@ -364,14 +364,14 @@ func (a *App) runDueDelivery(ctx context.Context) (bool, error) {
 		} else if _, err := tx.ExecContext(finishCtx, "DELETE FROM notification_deliveries WHERE id=?", job.ID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(finishCtx, "UPDATE notification_agents SET last_delivery_at=?,last_delivery_code=? WHERE id=?", utcTimestamp(now), result.Code, job.Agent)
+		_, err := tx.ExecContext(finishCtx, "UPDATE notification_destinations SET last_delivery_at=?,last_delivery_code=? WHERE id=?", utcTimestamp(now), result.Code, job.Destination)
 		return err
 	})
 }
 
-// notificationAgents serves GET /api/settings/notifications: the agents,
+// notificationDestinations serves GET /api/settings/destinations: the destinations,
 // the triggers they can post and the details conditions can test.
-func (a *App) notificationAgents(w http.ResponseWriter, r *http.Request) {
+func (a *App) notificationDestinations(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, true)
 	if !ok {
 		return
@@ -386,27 +386,27 @@ func (a *App) notificationAgents(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	agents, err := readNotificationAgents(r.Context(), tx)
+	destinations, err := readNotificationDestinations(r.Context(), tx)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
-	views := make([]notificationAgentView, len(agents))
-	for i, agent := range agents {
-		views[i] = agent.view()
+	views := make([]notificationDestinationView, len(destinations))
+	for i, destination := range destinations {
+		views[i] = destination.view()
 	}
-	servers, err := agentServerChoices(r.Context(), tx)
+	servers, err := destinationServerChoices(r.Context(), tx)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"agents": views, "triggers": notificationTriggers, "condition_fields": conditionFields, "servers": servers,
+	respond(w, 200, map[string]any{"destinations": views, "triggers": notificationTriggers, "condition_fields": conditionFields, "servers": servers,
 		"public_address": publicAddressTx(r.Context(), tx) != ""})
 }
 
-// agentServer is a server an agent can be limited to, and whether it
+// destinationServer is a server an destination can be limited to, and whether it
 // reports playback.
-type agentServer struct {
+type destinationServer struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	ServiceType string `json:"service_type"`
@@ -414,15 +414,15 @@ type agentServer struct {
 	Playback    bool   `json:"playback"`
 }
 
-func agentServerChoices(ctx context.Context, q agentReader) ([]agentServer, error) {
+func destinationServerChoices(ctx context.Context, q destinationReader) ([]destinationServer, error) {
 	rows, err := q.QueryContext(ctx, "SELECT id,coalesce(nullif(server_nickname,''),server_name,''),service_type,coalesce(color,'') FROM media_servers ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	servers := []agentServer{}
+	servers := []destinationServer{}
 	for rows.Next() {
-		var s agentServer
+		var s destinationServer
 		if err := rows.Scan(&s.ID, &s.Name, &s.ServiceType, &s.Color); err != nil {
 			return nil, err
 		}
@@ -432,30 +432,30 @@ func agentServerChoices(ctx context.Context, q agentReader) ([]agentServer, erro
 	return servers, rows.Err()
 }
 
-type agentInput struct {
-	Revision   int64            `json:"revision"` // ignored when adding
-	Type       string           `json:"type"`
-	Name       string           `json:"name"`
-	Enabled    bool             `json:"enabled"`
-	MatchAll   bool             `json:"match_all"`
-	Webhook    string           `json:"webhook_url"` // empty keeps the saved webhook
-	Username   string           `json:"username"`
-	AvatarURL  string           `json:"avatar_url"`
-	Colour     int              `json:"colour"`
-	Triggers   []agentTrigger   `json:"triggers"`
-	Conditions []agentCondition `json:"conditions"`
+type destinationInput struct {
+	Revision   int64                  `json:"revision"` // ignored when adding
+	Type       string                 `json:"type"`
+	Name       string                 `json:"name"`
+	Enabled    bool                   `json:"enabled"`
+	MatchAll   bool                   `json:"match_all"`
+	Webhook    string                 `json:"webhook_url"` // empty keeps the saved webhook
+	Username   string                 `json:"username"`
+	AvatarURL  string                 `json:"avatar_url"`
+	Colour     int                    `json:"colour"`
+	Triggers   []destinationTrigger   `json:"triggers"`
+	Conditions []destinationCondition `json:"conditions"`
 	// AllServers, or only Servers, for playback and server events.
 	AllServers bool    `json:"all_servers"`
 	Servers    []int64 `json:"servers"`
 	// ServiceTypes are types whose every server it hears, as well as Servers.
 	ServiceTypes []string `json:"service_types"`
-	// WebhookFrom, when adding with no webhook URL, copies another agent's
+	// WebhookFrom, when adding with no webhook URL, copies another destination's
 	// saved webhook (Duplicate).
 	WebhookFrom int64 `json:"webhook_from"`
 }
 
-// maxAgentServers bounds an agent's server list.
-const maxAgentServers = 100
+// maxDestinationServers bounds an destination's server list.
+const maxDestinationServers = 100
 
 // validUsername follows Discord's rules for webhook names.
 func validUsername(name string) bool {
@@ -470,16 +470,16 @@ func validAvatar(raw string) bool {
 
 type inputProblem struct{ code, message string }
 
-// checkAgentInput tidies an agent's form and says what's wrong with it, if
+// checkDestinationInput tidies an destination's form and says what's wrong with it, if
 // anything. Text equal to the trigger's default is kept as the default.
-func checkAgentInput(in *agentInput) (id, token string, problem *inputProblem) {
+func checkDestinationInput(in *destinationInput) (id, token string, problem *inputProblem) {
 	in.Name, in.Username, in.AvatarURL = strings.TrimSpace(in.Name), strings.TrimSpace(in.Username), strings.TrimSpace(in.AvatarURL)
 	id, token, valid := parseDiscordWebhook(in.Webhook)
 	switch {
 	case in.Type != "discord":
-		return "", "", &inputProblem{"INVALID_AGENT", "Choose Discord"}
+		return "", "", &inputProblem{"INVALID_DESTINATION", "Choose Discord"}
 	case in.Name == "" || len([]rune(in.Name)) > 80:
-		return "", "", &inputProblem{"INVALID_NAME", "Give the agent a name of at most 80 characters"}
+		return "", "", &inputProblem{"INVALID_NAME", "Give the destination a name of at most 80 characters"}
 	case in.Webhook != "" && !valid:
 		return "", "", &inputProblem{"INVALID_WEBHOOK", "Paste the webhook URL Discord shows under the channel's Integrations → Webhooks"}
 	case !validUsername(in.Username):
@@ -492,7 +492,7 @@ func checkAgentInput(in *agentInput) (id, token string, problem *inputProblem) {
 		return "", "", &inputProblem{"INVALID_TRIGGERS", "Choose triggers from the list"}
 	case in.Conditions == nil || validateConditions(in.Conditions) != nil:
 		return "", "", &inputProblem{"INVALID_CONDITIONS", "Check the conditions: each needs a detail, an operator and a value from the list"}
-	case !in.AllServers && len(in.Servers) == 0 && len(in.ServiceTypes) == 0, len(in.Servers) > maxAgentServers, len(in.ServiceTypes) > maxAgentServers,
+	case !in.AllServers && len(in.Servers) == 0 && len(in.ServiceTypes) == 0, len(in.Servers) > maxDestinationServers, len(in.ServiceTypes) > maxDestinationServers,
 		len(in.ServiceTypes) != len(slices.Compact(slices.Sorted(slices.Values(in.ServiceTypes)))), slices.ContainsFunc(in.ServiceTypes, func(kind string) bool { return moduleRules(kind) == nil }), slices.ContainsFunc(in.Servers, func(id int64) bool { return id < 1 }),
 		len(in.Servers) != len(slices.Compact(slices.Sorted(slices.Values(in.Servers)))):
 		return "", "", &inputProblem{"INVALID_SERVERS", "Choose All servers, a server type or at least one server"}
@@ -530,55 +530,55 @@ func checkAgentInput(in *agentInput) (id, token string, problem *inputProblem) {
 	return id, token, nil
 }
 
-// writeAgentRules replaces an agent's triggers, conditions and servers.
-func writeAgentRules(ctx context.Context, tx *sql.Tx, agent int64, in agentInput) error {
-	for _, table := range []string{"notification_agent_triggers", "notification_agent_conditions", "notification_agent_servers", "notification_agent_types"} {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE agent_id=?", agent); err != nil {
+// writeDestinationRules replaces an destination's triggers, conditions and servers.
+func writeDestinationRules(ctx context.Context, tx *sql.Tx, destination int64, in destinationInput) error {
+	for _, table := range []string{"notification_destination_triggers", "notification_destination_conditions", "notification_destination_servers", "notification_destination_types"} {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE destination_id=?", destination); err != nil {
 			return err
 		}
 	}
 	for _, t := range in.Triggers {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_agent_triggers(agent_id,trigger,title,message) VALUES(?,?,?,?)", agent, t.Trigger, t.Title, t.Message); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_destination_triggers(destination_id,trigger,title,message) VALUES(?,?,?,?)", destination, t.Trigger, t.Title, t.Message); err != nil {
 			return err
 		}
 	}
 	for i, c := range in.Conditions {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_agent_conditions(agent_id,position,field,operator,value) VALUES(?,?,?,?,?)", agent, i, c.Field, c.Operator, c.Value); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_destination_conditions(destination_id,position,field,operator,value) VALUES(?,?,?,?,?)", destination, i, c.Field, c.Operator, c.Value); err != nil {
 			return err
 		}
 	}
 	for _, server := range in.Servers {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_agent_servers(agent_id,server_id) SELECT ?,id FROM media_servers WHERE id=?", agent, server); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_destination_servers(destination_id,server_id) SELECT ?,id FROM media_servers WHERE id=?", destination, server); err != nil {
 			return err
 		}
 	}
 	var saved int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM notification_agent_servers WHERE agent_id=?", agent).Scan(&saved); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM notification_destination_servers WHERE destination_id=?", destination).Scan(&saved); err != nil {
 		return err
 	}
 	if saved != len(in.Servers) {
 		return errUnknownServer
 	}
 	for _, kind := range in.ServiceTypes {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_agent_types(agent_id,service_type) VALUES(?,?)", agent, kind); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_destination_types(destination_id,service_type) VALUES(?,?)", destination, kind); err != nil {
 			return err
 		}
 	}
 	// A server whose whole type is chosen needn't be listed as well.
-	_, err := tx.ExecContext(ctx, `DELETE FROM notification_agent_servers WHERE agent_id=? AND server_id IN
-	 (SELECT s.id FROM media_servers s JOIN notification_agent_types t ON t.service_type=s.service_type WHERE t.agent_id=?)`, agent, agent)
+	_, err := tx.ExecContext(ctx, `DELETE FROM notification_destination_servers WHERE destination_id=? AND server_id IN
+	 (SELECT s.id FROM media_servers s JOIN notification_destination_types t ON t.service_type=s.service_type WHERE t.destination_id=?)`, destination, destination)
 	return err
 }
 
-// agentHears says whether an agent takes a playback or server event: from
+// destinationHears says whether an destination takes a playback or server event: from
 // every server, every server of its chosen types, or the servers it lists.
-func agentHears(agent notificationAgent, ev notificationEvent) bool {
-	return agent.AllServers || slices.Contains(agent.ServiceTypes, ev.ServiceType) || slices.Contains(agent.Servers, ev.ServerID)
+func destinationHears(destination notificationDestination, ev notificationEvent) bool {
+	return destination.AllServers || slices.Contains(destination.ServiceTypes, ev.ServiceType) || slices.Contains(destination.Servers, ev.ServerID)
 }
 
 var errUnknownServer = errors.New("unknown server")
 
-func agentAudit(in agentInput, webhookChanged bool) map[string]any {
+func destinationAudit(in destinationInput, webhookChanged bool) map[string]any {
 	triggers := make([]string, len(in.Triggers))
 	for i, t := range in.Triggers {
 		triggers[i] = t.Trigger
@@ -593,29 +593,29 @@ func nullIfEmpty(s string) any {
 	return s
 }
 
-// saveNotificationAgent serves POST /api/settings/notifications/agents (add)
-// and PUT /api/settings/notifications/agents/{id} (replace, revision-guarded).
-func (a *App) saveNotificationAgent(w http.ResponseWriter, r *http.Request) {
+// saveNotificationDestination serves POST /api/settings/destinations (add)
+// and PUT /api/settings/destinations/{destination} (replace, revision-guarded).
+func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, true)
 	if !ok {
 		return
 	}
 	adding := r.Method == http.MethodPost
-	var agentID int64
+	var destinationID int64
 	if !adding {
 		var err error
-		if agentID, err = strconv.ParseInt(r.PathValue("id"), 10, 64); err != nil || agentID < 1 {
-			fail(w, 404, "AGENT_NOT_FOUND", "That notification agent doesn't exist")
+		if destinationID, err = strconv.ParseInt(r.PathValue("destination"), 10, 64); err != nil || destinationID < 1 {
+			fail(w, 404, "DESTINATION_NOT_FOUND", "That notification destination doesn't exist")
 			return
 		}
 	}
-	var in agentInput
+	var in destinationInput
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	id, token, problem := checkAgentInput(&in)
+	id, token, problem := checkDestinationInput(&in)
 	if problem == nil && !adding && in.Revision < 1 {
-		problem = &inputProblem{"INVALID_AGENT", "Give the agent's revision"}
+		problem = &inputProblem{"INVALID_DESTINATION", "Give the destination's revision"}
 	}
 	if problem != nil {
 		fail(w, 400, problem.code, problem.message)
@@ -630,7 +630,7 @@ func (a *App) saveNotificationAgent(w http.ResponseWriter, r *http.Request) {
 		now := utcTimestamp(time.Now())
 		if adding {
 			if id == "" && in.WebhookFrom > 0 {
-				source, err := readNotificationAgent(r.Context(), tx, in.WebhookFrom)
+				source, err := readNotificationDestination(r.Context(), tx, in.WebhookFrom)
 				if errors.Is(err, sql.ErrNoRows) {
 					sourceGone = true
 					return ErrConflict
@@ -643,16 +643,16 @@ func (a *App) saveNotificationAgent(w http.ResponseWriter, r *http.Request) {
 				missing = true
 				return ErrConflict
 			}
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO notification_agents(type,name,enabled,match_all,all_servers,webhook_id,webhook_token,username,avatar_url,colour,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO notification_destinations(type,name,enabled,match_all,all_servers,webhook_id,webhook_token,username,avatar_url,colour,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
 				in.Type, in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, now)
 			if err != nil {
 				return err
 			}
-			if agentID, err = result.LastInsertId(); err != nil {
+			if destinationID, err = result.LastInsertId(); err != nil {
 				return err
 			}
 		} else {
-			current, err := readNotificationAgent(r.Context(), tx, agentID)
+			current, err := readNotificationDestination(r.Context(), tx, destinationID)
 			if err != nil {
 				return err
 			}
@@ -666,51 +666,51 @@ func (a *App) saveNotificationAgent(w http.ResponseWriter, r *http.Request) {
 				missing = true
 				return ErrConflict
 			}
-			if _, err := tx.ExecContext(r.Context(), `UPDATE notification_agents SET name=?,enabled=?,match_all=?,all_servers=?,webhook_id=?,webhook_token=?,username=?,avatar_url=?,colour=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`,
-				in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, agentID, in.Revision); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `UPDATE notification_destinations SET name=?,enabled=?,match_all=?,all_servers=?,webhook_id=?,webhook_token=?,username=?,avatar_url=?,colour=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`,
+				in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, destinationID, in.Revision); err != nil {
 				return err
 			}
 		}
-		if err := writeAgentRules(r.Context(), tx, agentID, in); err != nil {
+		if err := writeDestinationRules(r.Context(), tx, destinationID, in); err != nil {
 			return err
 		}
-		action := "settings.notifications.agent.update"
+		action := "settings.destinations.update"
 		if adding {
-			action = "settings.notifications.agent.add"
+			action = "settings.destinations.add"
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, action, agentAudit(in, webhookChanged))
+		return auditDetails(r.Context(), tx, actor.UUID, action, destinationAudit(in, webhookChanged))
 	})
 	switch {
 	case missing:
-		fail(w, 400, "WEBHOOK_REQUIRED", "Add a webhook URL before turning the agent on")
+		fail(w, 400, "WEBHOOK_REQUIRED", "Add a webhook URL before turning the destination on")
 	case sourceGone:
-		fail(w, 400, "INVALID_WEBHOOK", "The agent this was copied from no longer exists; paste a webhook URL")
+		fail(w, 400, "INVALID_WEBHOOK", "The destination this was copied from no longer exists; paste a webhook URL")
 	case errors.Is(err, errUnknownServer):
 		fail(w, 400, "INVALID_SERVERS", "A chosen server no longer exists; choose again")
 	case errors.Is(err, sql.ErrNoRows):
-		fail(w, 404, "AGENT_NOT_FOUND", "That notification agent doesn't exist")
+		fail(w, 404, "DESTINATION_NOT_FOUND", "That notification destination doesn't exist")
 	case errors.Is(err, ErrConflict):
-		fail(w, 409, "AGENT_CHANGED", "This agent changed since you opened it; reload and try again")
+		fail(w, 409, "DESTINATION_CHANGED", "This destination changed since you opened it; reload and try again")
 	case err != nil:
 		domainError(w, err)
 	case adding:
-		respond(w, 201, map[string]any{"id": agentID})
+		respond(w, 201, map[string]any{"id": destinationID})
 	default:
 		respond(w, 200, map[string]any{"saved": true})
 	}
 }
 
-// changeNotificationAgent serves PUT .../agents/{id}/enabled (switch on or
-// off) and DELETE .../agents/{id}?revision= (remove with its waiting
+// changeNotificationDestination serves PUT .../destinations/{destination}/enabled (switch on or
+// off) and DELETE .../destinations/{destination}?revision= (remove with its waiting
 // messages).
-func (a *App) changeNotificationAgent(w http.ResponseWriter, r *http.Request) {
+func (a *App) changeNotificationDestination(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, true)
 	if !ok {
 		return
 	}
-	agentID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || agentID < 1 {
-		fail(w, 404, "AGENT_NOT_FOUND", "That notification agent doesn't exist")
+	destinationID, err := strconv.ParseInt(r.PathValue("destination"), 10, 64)
+	if err != nil || destinationID < 1 {
+		fail(w, 404, "DESTINATION_NOT_FOUND", "That notification destination doesn't exist")
 		return
 	}
 	deleting := r.Method == http.MethodDelete
@@ -724,7 +724,7 @@ func (a *App) changeNotificationAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Revision < 1 {
-		fail(w, 400, "INVALID_AGENT", "Give the agent's revision")
+		fail(w, 400, "INVALID_DESTINATION", "Give the destination's revision")
 		return
 	}
 	missing := false
@@ -732,7 +732,7 @@ func (a *App) changeNotificationAgent(w http.ResponseWriter, r *http.Request) {
 		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
-		current, err := readNotificationAgent(r.Context(), tx, agentID)
+		current, err := readNotificationDestination(r.Context(), tx, destinationID)
 		if err != nil {
 			return err
 		}
@@ -740,16 +740,16 @@ func (a *App) changeNotificationAgent(w http.ResponseWriter, r *http.Request) {
 			return ErrConflict
 		}
 		details := map[string]any{"name": current.Name}
-		action := "settings.notifications.agent.delete"
+		action := "settings.destinations.delete"
 		if deleting {
-			_, err = tx.ExecContext(r.Context(), "DELETE FROM notification_agents WHERE id=?", agentID)
+			_, err = tx.ExecContext(r.Context(), "DELETE FROM notification_destinations WHERE id=?", destinationID)
 		} else {
 			if in.Enabled && current.WebhookID == "" {
 				missing = true
 				return ErrConflict
 			}
-			action, details["enabled"] = "settings.notifications.agent.enabled", in.Enabled
-			_, err = tx.ExecContext(r.Context(), "UPDATE notification_agents SET enabled=?,revision=revision+1,updated_at=? WHERE id=?", in.Enabled, utcTimestamp(time.Now()), agentID)
+			action, details["enabled"] = "settings.destinations.enabled", in.Enabled
+			_, err = tx.ExecContext(r.Context(), "UPDATE notification_destinations SET enabled=?,revision=revision+1,updated_at=? WHERE id=?", in.Enabled, utcTimestamp(time.Now()), destinationID)
 		}
 		if err != nil {
 			return err
@@ -758,11 +758,11 @@ func (a *App) changeNotificationAgent(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case missing:
-		fail(w, 400, "WEBHOOK_REQUIRED", "Add a webhook URL before turning the agent on")
+		fail(w, 400, "WEBHOOK_REQUIRED", "Add a webhook URL before turning the destination on")
 	case errors.Is(err, sql.ErrNoRows):
-		fail(w, 404, "AGENT_NOT_FOUND", "That notification agent doesn't exist")
+		fail(w, 404, "DESTINATION_NOT_FOUND", "That notification destination doesn't exist")
 	case errors.Is(err, ErrConflict):
-		fail(w, 409, "AGENT_CHANGED", "This agent changed since you opened it; reload and try again")
+		fail(w, 409, "DESTINATION_CHANGED", "This destination changed since you opened it; reload and try again")
 	case err != nil:
 		domainError(w, err)
 	default:
@@ -784,36 +784,36 @@ var sampleValues = map[string]string{
 	"subject": "No sound", "reporter": "Sample User", "problem": "Audio · The Matrix (1999)", "message": "No sound after the first scene", "number": "#1",
 }
 
-// testNotificationAgent serves POST /api/settings/notifications/agents/test:
+// testNotificationDestination serves POST /api/settings/destinations/test:
 // one sample message for a trigger, with the form's text and look, to the
-// webhook typed in or the saved agent's.
-func (a *App) testNotificationAgent(w http.ResponseWriter, r *http.Request) {
+// webhook typed in or the saved destination's.
+func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, true)
 	if !ok {
 		return
 	}
 	var in struct {
-		AgentID   int64  `json:"agent_id"`
-		Webhook   string `json:"webhook_url"`
-		Username  string `json:"username"`
-		AvatarURL string `json:"avatar_url"`
-		Colour    int    `json:"colour"`
-		Trigger   string `json:"trigger"`
-		Title     string `json:"title"`
-		Message   string `json:"message"`
+		DestinationID int64  `json:"destination_id"`
+		Webhook       string `json:"webhook_url"`
+		Username      string `json:"username"`
+		AvatarURL     string `json:"avatar_url"`
+		Colour        int    `json:"colour"`
+		Trigger       string `json:"trigger"`
+		Title         string `json:"title"`
+		Message       string `json:"message"`
 	}
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	form := agentInput{Type: "discord", Name: "Test", AllServers: true, Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour,
-		Triggers: []agentTrigger{{Trigger: in.Trigger}}, Conditions: []agentCondition{}}
+	form := destinationInput{Type: "discord", Name: "Test", AllServers: true, Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour,
+		Triggers: []destinationTrigger{{Trigger: in.Trigger}}, Conditions: []destinationCondition{}}
 	if in.Title != "" {
 		form.Triggers[0].Title = &in.Title
 	}
 	if in.Message != "" {
 		form.Triggers[0].Message = &in.Message
 	}
-	id, token, problem := checkAgentInput(&form)
+	id, token, problem := checkDestinationInput(&form)
 	if problem != nil {
 		fail(w, 400, problem.code, problem.message)
 		return
@@ -826,9 +826,9 @@ func (a *App) testNotificationAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = notificationAuthority(r.Context(), tx, actor.UUID, bearer(r))
-	if err == nil && id == "" && in.AgentID > 0 {
-		var saved notificationAgent
-		if saved, err = readNotificationAgent(r.Context(), tx, in.AgentID); err == nil {
+	if err == nil && id == "" && in.DestinationID > 0 {
+		var saved notificationDestination
+		if saved, err = readNotificationDestination(r.Context(), tx, in.DestinationID); err == nil {
 			id, token = saved.WebhookID, saved.Token
 		} else if errors.Is(err, sql.ErrNoRows) {
 			err = nil
@@ -853,21 +853,21 @@ func (a *App) testNotificationAgent(w http.ResponseWriter, r *http.Request) {
 	testGate.last = time.Now()
 	testGate.Unlock()
 	trigger, _ := findTrigger(in.Trigger)
-	agent := notificationAgent{Colour: form.Colour}
+	destination := notificationDestination{Colour: form.Colour}
 	if form.Username != "" {
-		agent.Username = &form.Username
+		destination.Username = &form.Username
 	}
 	if form.AvatarURL != "" {
-		agent.AvatarURL = &form.AvatarURL
+		destination.AvatarURL = &form.AvatarURL
 	}
 	values := maps.Clone(sampleValues)
 	values["datetime"] = time.Now().UTC().Format("2006-01-02 15:04 UTC")
-	encoded, _ := json.Marshal(webhookMessage(agent, trigger, form.Triggers[0], notificationEvent{Trigger: in.Trigger, Values: values}, time.Now()))
+	encoded, _ := json.Marshal(webhookMessage(destination, trigger, form.Triggers[0], notificationEvent{Trigger: in.Trigger, Values: values}, time.Now()))
 	ctx, cancel := context.WithTimeout(r.Context(), deliveryTimeout)
 	result := a.postDiscord(ctx, id, token, encoded)
 	cancel()
 	_ = a.store.write(context.WithoutCancel(r.Context()), func(tx *sql.Tx) error {
-		return auditDetails(r.Context(), tx, actor.UUID, "settings.notifications.agent.test", map[string]any{"trigger": in.Trigger, "result": result.Code})
+		return auditDetails(r.Context(), tx, actor.UUID, "settings.destinations.test", map[string]any{"trigger": in.Trigger, "result": result.Code})
 	})
 	if result.Code != deliverySent {
 		fail(w, 502, "DISCORD_"+result.Code, deliveryMessages[result.Code])

@@ -3,33 +3,33 @@ import useSWR from 'swr'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
-import { AddAgentButton, NotificationAgentList } from '../components/notifications/NotificationAgentList'
-import { NotificationAgentEditor } from '../components/notifications/NotificationAgentEditor'
-import { NOTIFICATION_AGENTS_PATH, fetchNotificationSettings, type NotificationAgent } from '../lib/notificationAgents'
+import { AddDestinationButton, DestinationList } from '../components/notifications/DestinationList'
+import { DestinationEditor } from '../components/notifications/DestinationEditor'
+import { DESTINATIONS_PATH, fetchDestinationSettings, type Destination } from '../lib/destinations'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 
-/** Settings → Notifications: the agents that post MUM's events outside the app. */
-export const AdminSettingsNotificationsPage = () => {
-  const { data, error, isLoading, mutate } = useSWR(NOTIFICATION_AGENTS_PATH, fetchNotificationSettings)
-  // The editor shows a new agent (null) or a saved one; undefined is closed.
-  // A new agent can copy a saved one.
-  const [editing, setEditing] = useState<NotificationAgent | null | undefined>(undefined)
-  const [copyOf, setCopyOf] = useState<NotificationAgent | null>(null)
+/** Settings → Destinations: the destinations that post MUM's events outside the app. */
+export const AdminSettingsDestinationsPage = () => {
+  const { data, error, isLoading, mutate } = useSWR(DESTINATIONS_PATH, fetchDestinationSettings)
+  // The editor shows a new destination (null) or a saved one; undefined is closed.
+  // A new destination can copy a saved one.
+  const [editing, setEditing] = useState<Destination | null | undefined>(undefined)
+  const [copyOf, setCopyOf] = useState<Destination | null>(null)
   const [opened, setOpened] = useState(0)
-  const open = (agent: NotificationAgent | null, source: NotificationAgent | null = null) => { setEditing(agent); setCopyOf(source); setOpened((n) => n + 1) }
+  const open = (destination: Destination | null, source: Destination | null = null) => { setEditing(destination); setCopyOf(source); setOpened((n) => n + 1) }
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Notifications"
-        description="Post playback, server, request and invitation events outside MUM, such as to a Discord channel."
-        actions={data && data.agents.length > 0 ? <AddAgentButton onAdd={() => open(null)} /> : undefined}
+        title="Destinations"
+        description="Choose where MUM sends event notifications."
+        actions={data && data.destinations.length > 0 ? <AddDestinationButton onAdd={() => open(null)} /> : undefined}
       />
       {error ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
-          <AlertTitle>Failed to load notification settings</AlertTitle>
+          <AlertTitle>Failed to load destinations</AlertTitle>
           <AlertDescription className="flex flex-wrap items-center gap-3">
             {(error as Error).message}
             <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>Refresh</Button>
@@ -50,12 +50,12 @@ export const AdminSettingsNotificationsPage = () => {
         </div>
       ) : (
         <>
-          <NotificationAgentList settings={data} onOpen={(agent) => open(agent)} onDuplicate={(agent) => open(null, agent)} onAdd={() => open(null)} onChanged={() => mutate()} />
+          <DestinationList settings={data} onOpen={(destination) => open(destination)} onDuplicate={(destination) => open(null, destination)} onAdd={() => open(null)} onChanged={() => mutate()} />
           {editing !== undefined ? (
-            <NotificationAgentEditor
+            <DestinationEditor
               key={`${opened}-${editing?.revision ?? 'new'}`}
               open
-              agent={editing}
+              destination={editing}
               source={copyOf}
               settings={data}
               onClose={() => setEditing(undefined)}
@@ -68,4 +68,4 @@ export const AdminSettingsNotificationsPage = () => {
   )
 }
 
-export default AdminSettingsNotificationsPage
+export default AdminSettingsDestinationsPage

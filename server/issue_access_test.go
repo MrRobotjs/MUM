@@ -48,12 +48,12 @@ func TestIssueConversationLock(t *testing.T) {
 func TestPrivateIssueWebhookUsesGenericNotice(t *testing.T) {
 	a, s, owner, member, _ := issueSetup(t)
 	newWebhookFixture(t, a)
-	agent := createAgent(t, a, owner, map[string]any{"triggers": []map[string]any{
+	destination := createDestination(t, a, owner, map[string]any{"triggers": []map[string]any{
 		{"trigger": noticeIssueOpened, "title": "{subject}", "message": "{reporter} {message} {problem}"},
 	}})
 	newIssue(t, a, member, map[string]any{"subject": "Private support request", "kind": "account", "message": "Private details"})
 	var payload string
-	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE agent_id=?", agent).Scan(&payload); err != nil {
+	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE destination_id=?", destination).Scan(&payload); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(payload, "A private issue was reported") || !strings.Contains(payload, "Private issue #") {
@@ -151,7 +151,7 @@ func TestRetargetingDuplicatePreservesVoluntaryFollowers(t *testing.T) {
 func TestQueuedIssueWebhookUsesCurrentVisibility(t *testing.T) {
 	a, s, owner, member, _ := issueSetup(t)
 	webhook := newWebhookFixture(t, a)
-	createAgent(t, a, owner, map[string]any{"triggers": []map[string]any{{"trigger": noticeIssueOpened}}})
+	createDestination(t, a, owner, map[string]any{"triggers": []map[string]any{{"trigger": noticeIssueOpened}}})
 	activityExec(t, s, "INSERT INTO settings(key,value) VALUES('APP_BASE_URL','https://mum.example') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
 	id := newIssue(t, a, member, connectionIssue)
 	if got := setIssueVisibility(a, member, id, "private", 1); got != 200 {

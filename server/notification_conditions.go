@@ -57,7 +57,7 @@ var (
 )
 
 // validateConditions checks the rows an administrator saved.
-func validateConditions(conds []agentCondition) error {
+func validateConditions(conds []destinationCondition) error {
 	if len(conds) > maxConditions {
 		return errInvalidConditions
 	}
@@ -80,10 +80,10 @@ func validateConditions(conds []agentCondition) error {
 	return nil
 }
 
-// conditionsMatch says whether an event passes an agent's conditions.
+// conditionsMatch says whether an event passes an destination's conditions.
 // Conditions on a detail the event's trigger doesn't have are left out; with
 // none left, it passes.
-func conditionsMatch(conds []agentCondition, matchAll bool, ev notificationEvent) bool {
+func conditionsMatch(conds []destinationCondition, matchAll bool, ev notificationEvent) bool {
 	trigger, _ := findTrigger(ev.Trigger)
 	applied, passed := 0, 0
 	for _, c := range conds {
@@ -104,7 +104,7 @@ func conditionsMatch(conds []agentCondition, matchAll bool, ev notificationEvent
 	return passed > 0
 }
 
-func conditionHolds(c agentCondition, ev notificationEvent) bool {
+func conditionHolds(c destinationCondition, ev notificationEvent) bool {
 	var is bool
 	switch c.Field {
 	case "user":

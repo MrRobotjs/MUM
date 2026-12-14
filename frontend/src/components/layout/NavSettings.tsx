@@ -20,6 +20,7 @@ import {
   faCompass,
 } from "@fortawesome/free-solid-svg-icons"
 import { Link, useLocation } from "@tanstack/react-router"
+import { appPaths } from '../../router/appLinks'
 
 import {
   Collapsible,
@@ -142,8 +143,8 @@ export function NavSettings() {
       permission: 'manage_discord_settings',
     },
     {
-      title: 'Notifications',
-      url: '/admin/settings/notifications',
+      title: 'Destinations',
+      url: appPaths.destinations,
       icon: faBell,
       permission: 'manage_discord_settings',
     },

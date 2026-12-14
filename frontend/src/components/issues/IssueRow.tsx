@@ -4,7 +4,7 @@ import { faComment } from '@fortawesome/free-regular-svg-icons'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { ISSUE_KINDS, issueDate, issueStatusLabel, type Issue } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
-import { PrivateMark } from './IssueCard'
+import { IssuePicture, PrivateMark } from './IssueCard'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from './issueIcons'
 
 export function IssueRow({ issue }: { issue: Issue }) {
@@ -18,6 +18,7 @@ export function IssueRow({ issue }: { issue: Issue }) {
     <li>
       <Link {...appLinks.issue(issue.id)} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5">
         <span title={status} className={color}><FontAwesomeIcon icon={icon} /><span className="sr-only">{status}</span></span>
+        {issue.title && issue.poster_url ? <IssuePicture issue={issue} className="aspect-2/3 w-7 shrink-0" /> : null}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="min-w-0 wrap-anywhere font-semibold text-foreground">{issue.subject}</span>

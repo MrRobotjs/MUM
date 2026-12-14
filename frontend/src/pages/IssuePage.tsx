@@ -30,6 +30,8 @@ import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 
 const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Closed as completed.', not_planned: 'Closed as not planned.' }
 
@@ -52,15 +54,26 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
   if (post.kind === 'message') return null
   const name = post.author ?? 'Someone'
   const description = postLine({ ...post, mine: false }).slice(name.length).trimStart()
-  const icon = post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind]
+  const icon = post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind === 'marked_duplicate' ? 'duplicate' : post.kind]
   const color = post.kind === 'reopened' || post.kind === 'progress' ? 'text-status-success' : post.kind === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   const targetIcon = post.duplicate_status === 'open' ? ISSUE_PROGRESS_ICONS[post.duplicate_progress ?? 'backlog'] : ISSUE_CLOSE_ICONS[post.duplicate_status ?? 'duplicate']
   const targetColor = post.duplicate_status === 'open' ? 'text-status-success' : post.duplicate_status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
+  let detail: React.ReactNode = description
+  if (post.kind === 'duplicate' && post.duplicate_of !== null) {
+    detail = <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_private ? 'Private issue ' : ''}#{post.duplicate_of}</Link>}</>
+  }
+  if (post.kind === 'marked_duplicate' && post.duplicate_source) {
+    const source = post.duplicate_source
+    const reference = source.subject
+      ? <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{source.subject} #{source.id}</Link>
+      : <span>{source.visibility === 'private' ? 'Private Issue' : 'Issue'} #{source.id}</span>
+    detail = <>marked {reference} as a duplicate of this issue</>
+  }
   return <div data-issue-event className="relative flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
     <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
     <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised"><TimelineIcon icon={icon} className={color} /></span>
     <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(name)}</span>
-    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {post.kind === 'duplicate' && post.duplicate_of !== null ? <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_private ? 'Private issue ' : ''}#{post.duplicate_of}</Link>}</> : description} · {issueDate(post.created_at, timeZone)}</span>
+    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {detail} · {issueDate(post.created_at, timeZone)}</span>
   </div>
 }
 
@@ -100,16 +113,27 @@ const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) =
   )
 }
 
+const IssueRoleBadge = ({ children, description }: { children: string; description: string }) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <span tabIndex={0} className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+        {children}
+      </span>
+    </TooltipTrigger>
+    <TooltipContent sideOffset={4}>{description}</TooltipContent>
+  </Tooltip>
+)
+
 const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: Issue; opening?: boolean }) => {
   const { timeZone } = useAccountDisplay()
   const { isAdministrator } = useAuth()
   const name = post.author ?? 'Someone'
-  return <article data-opening-report={opening || undefined} className="overflow-hidden rounded-xl border bg-surface shadow-sm">
-    <div className="flex flex-wrap items-center gap-2 border-b bg-surface-raised px-4 py-3 text-sm text-muted-foreground">
+  return <article data-opening-report={opening || undefined} className={cn('overflow-hidden rounded-xl border bg-surface shadow-sm', post.mine && 'border-primary/30')}>
+    <div className={cn('flex flex-wrap items-center gap-2 border-b px-4 py-3 text-sm', post.mine ? 'border-primary/30 bg-primary/10 text-foreground' : 'bg-surface-raised text-muted-foreground')}>
       <AccountAvatar url={null} name={name} />
       <span className="font-semibold text-foreground">{name}</span>
-      {post.staff ? <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Admin</span> : null}
-      {post.reporter ? <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">Author</span> : null}
+      {post.staff ? <IssueRoleBadge description={post.mine ? 'You are a MUM administrator.' : 'This person is a MUM administrator.'}>Admin</IssueRoleBadge> : null}
+      {post.reporter ? <IssueRoleBadge description={post.mine ? 'You reported this issue.' : 'This person reported this issue.'}>Author</IssueRoleBadge> : null}
       <span>{opening ? 'reported ' : ''}{issueDate(post.created_at, timeZone)}{opening && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
     </div>
     <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{post.body}</p>

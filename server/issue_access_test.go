@@ -319,3 +319,54 @@ INSERT INTO media_issue_followers(issue_id,user_uuid,created_at) VALUES
 		t.Fatal("newer direct follow was lost or its name was hidden")
 	}
 }
+
+func TestOriginalIssueTimelineShowsDuplicateWithViewerPrivacy(t *testing.T) {
+	a, s, owner, _, original := issueSetup(t)
+	reporter, _ := requestMember(t, a, s, owner, "reporter")
+	viewer, _ := requestMember(t, a, s, owner, "viewer")
+	duplicate := newIssue(t, a, reporter, map[string]any{
+		"subject": "Private report title", "kind": "connection", "message": "Private report body", "visibility": "private",
+	})
+	if got := closeAsDuplicate(a, owner, duplicate, original, 1); got != 200 {
+		t.Fatalf("mark duplicate: %d", got)
+	}
+	if got := reply(a, owner, original, "Discuss the original issue"); got != 201 {
+		t.Fatalf("reply on original: %d", got)
+	}
+	readEvent := func(token string) map[string]any {
+		t.Helper()
+		thread := issueThread(t, a, token, original)
+		if got := postKinds(thread); got != "message,marked_duplicate,message" {
+			t.Fatalf("original timeline: %s", got)
+		}
+		return thread["posts"].([]any)[1].(map[string]any)
+	}
+	visible := readEvent(viewer)
+	source := visible["duplicate_source"].(map[string]any)
+	if source["id"] != float64(duplicate) || source["visibility"] != "private" || source["subject"] != nil ||
+		visible["body"] != nil || visible["author"] != "owner" {
+		t.Fatalf("member duplicate event: %v", visible)
+	}
+	for _, token := range []string{reporter, owner} {
+		event := readEvent(token)
+		if source := event["duplicate_source"].(map[string]any); source["subject"] != "Private report title" {
+			t.Fatalf("authorized source: %v", source)
+		}
+	}
+	for _, change := range []struct {
+		visibility string
+		revision   int64
+		subject    any
+	}{
+		{"public", 2, "Private report title"},
+		{"private", 3, nil},
+	} {
+		if got := setIssueVisibility(a, owner, duplicate, change.visibility, change.revision); got != 200 {
+			t.Fatalf("make duplicate %s: %d", change.visibility, got)
+		}
+		source := readEvent(viewer)["duplicate_source"].(map[string]any)
+		if source["visibility"] != change.visibility || source["subject"] != change.subject {
+			t.Fatalf("duplicate after visibility change: %v", source)
+		}
+	}
+}

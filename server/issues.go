@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -792,20 +793,21 @@ func (a *App) deleteIssue(w http.ResponseWriter, r *http.Request) {
 }
 
 type issuePostView struct {
-	ID                int64   `json:"id"`
-	Kind              string  `json:"kind"`
-	Body              *string `json:"body"`
-	DuplicateOf       *int64  `json:"duplicate_of"`
-	DuplicateSubject  *string `json:"duplicate_subject"`
-	DuplicateStatus   *string `json:"duplicate_status"`
-	DuplicateProgress *string `json:"duplicate_progress"`
-	DuplicatePrivate  bool    `json:"duplicate_private"`
-	Author            *string `json:"author"`
-	Staff             bool    `json:"staff"`
-	Reporter          bool    `json:"reporter"`
-	ActorRun          *int64  `json:"actor_run"`
-	Mine              bool    `json:"mine"`
-	CreatedAt         string  `json:"created_at"`
+	ID                int64                 `json:"id"`
+	Kind              string                `json:"kind"`
+	Body              *string               `json:"body"`
+	DuplicateOf       *int64                `json:"duplicate_of"`
+	DuplicateSubject  *string               `json:"duplicate_subject"`
+	DuplicateStatus   *string               `json:"duplicate_status"`
+	DuplicateProgress *string               `json:"duplicate_progress"`
+	DuplicatePrivate  bool                  `json:"duplicate_private"`
+	DuplicateSource   *issueDuplicateSource `json:"duplicate_source,omitempty"`
+	Author            *string               `json:"author"`
+	Staff             bool                  `json:"staff"`
+	Reporter          bool                  `json:"reporter"`
+	ActorRun          *int64                `json:"actor_run"`
+	Mine              bool                  `json:"mine"`
+	CreatedAt         string                `json:"created_at"`
 }
 
 // issueThread serves GET /api/issues/{issue}: the issue and its posts, oldest first.
@@ -897,7 +899,21 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			}
 			posts = append(posts, p)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		duplicates, err := issueDuplicateEvents(r.Context(), tx, id, viewer, st.Reporter, hide)
+		if err != nil {
+			return err
+		}
+		if len(duplicates) > 0 {
+			posts = append(posts, duplicates...)
+			slices.SortFunc(posts, func(a, b issuePostView) int { return cmp.Compare(a.ID, b.ID) })
+		}
+		return nil
 	})
 	if err != nil {
 		issueError(w, err)

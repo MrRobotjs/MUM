@@ -53,6 +53,15 @@ test('Issue adapters', async t => {
     assert.equal(a.parseIssueThread({issue: issue(), can_reopen: false, participants: ['member'], posts: [post({author: null})]}).posts[0].author, null);
   });
 
+  await t.test('duplicate events accept a redacted source and discard extra source fields', () => {
+    const duplicateSource = {id: 39, visibility: 'private', subject: null};
+    const event = post({kind: 'marked_duplicate', body: null, duplicate_source: {...duplicateSource, reporter: 'hidden'}});
+    const thread = {issue: issue(), can_reopen: false, participants: ['member'], posts: [event]};
+    assert.deepEqual(a.parseIssueThread(thread).posts[0].duplicate_source, duplicateSource);
+    for (const source of [undefined, {...duplicateSource, id: 0}, {...duplicateSource, visibility: 'unknown'}])
+      assert.throws(() => a.parseIssueThread({...thread, posts: [{...event, duplicate_source: source}]}));
+  });
+
   await t.test('issues read as sentences', () => {
     assert.equal(a.issueWhere(issue()), 'Season 2 · Episode 5');
     assert.equal(a.issueWhere(issue({episode: null})), 'Season 2');

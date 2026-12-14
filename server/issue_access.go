@@ -75,6 +75,47 @@ func issueFollowerNames(ctx context.Context, tx *sql.Tx, issue int64, staff bool
 	return names, anonymous, rows.Err()
 }
 
+type issueDuplicateSource struct {
+	ID         int64   `json:"id"`
+	Visibility string  `json:"visibility"`
+	Subject    *string `json:"subject"`
+}
+
+func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer issueViewer, reporter string, hideReporter bool) ([]issuePostView, error) {
+	rows, err := tx.QueryContext(ctx, `WITH viewer(uuid,staff,may_view,reporter,hide_reporter) AS (VALUES(?,?,?,?,?))
+	 SELECT p.id,s.id,s.visibility,
+	  CASE WHEN v.staff OR s.reported_by=v.uuid OR (s.visibility='public' AND v.may_view) THEN s.subject END,
+	  p.created_at,`+humanNameSQL("u")+`,coalesce(p.author_uuid=v.uuid,0),
+	  coalesce(p.author_uuid=v.reporter,0),coalesce(u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`,0),
+	  coalesce((v.hide_reporter AND p.author_uuid=v.reporter) OR
+	   (p.author_uuid=s.reported_by AND (s.visibility='private' OR s.anonymous=1) AND NOT v.staff AND p.author_uuid<>v.uuid),0)
+	 FROM media_issue_posts p JOIN media_issues s ON s.id=p.issue_id
+	 LEFT JOIN user_accounts u ON u.uuid=p.author_uuid CROSS JOIN viewer v
+	 WHERE p.duplicate_of=? AND p.kind='duplicate' AND p.issue_id<>?`,
+		viewer.UUID, viewer.Staff, viewer.View, reporter, hideReporter, issue, issue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var posts []issuePostView
+	for rows.Next() {
+		source := issueDuplicateSource{}
+		post := issuePostView{Kind: "marked_duplicate", DuplicateSource: &source}
+		var subject, author sql.NullString
+		var hideAuthor bool
+		if err := rows.Scan(&post.ID, &source.ID, &source.Visibility, &subject, &post.CreatedAt, &author, &post.Mine, &post.Reporter, &post.Staff, &hideAuthor); err != nil {
+			return nil, err
+		}
+		source.Subject, post.Author = nullText(subject), nullText(author)
+		if hideAuthor {
+			name := anonymousName
+			post.Author, post.Staff, post.Reporter = &name, false, false
+		}
+		posts = append(posts, post)
+	}
+	return posts, rows.Err()
+}
+
 // pruneIssueFollowerNotices also invalidates the affected inboxes.
 func pruneIssueFollowerNotices(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `WITH subscriptions AS MATERIALIZED (SELECT issue_id,user_uuid FROM issue_subscriptions)

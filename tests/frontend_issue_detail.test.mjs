@@ -45,6 +45,15 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /aria-label="Sort comments"/);
   assert.equal((html.match(/<article/g) ?? []).length, 2);
   assert.equal((html.match(/>Author</g) ?? []).length, 2);
+  for (const article of html.match(/<article[^>]*>/g) ?? []) {
+    assert.match(article, /border-primary\/30/);
+  }
+  const badges = Array.from(html.matchAll(/<span([^>]*)>(Admin|Author)<\/span>/g));
+  for (const [, attributes] of badges) {
+    assert.match(attributes, /data-slot="tooltip-trigger"/);
+    assert.match(attributes, /tabindex="0"/);
+  }
+
   assert.match(html, /aria-label="More issue actions"/);
   assert.ok(html.indexOf('More issue actions') < html.indexOf('data-opening-report'));
   globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,media_type:'movie',tmdb_id:123,title:'Film',poster_url:'/poster'},posts:[post(1,'Opening description')]};
@@ -73,6 +82,17 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /3 earlier status changes by/);
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
+  globalThis.issueFixture = {follower_names:[],participants:['reporter','member'],issue:{...issue,mine:false},posts:[
+    {...post(1,'Someone else’s report'),author:'reporter',mine:false,staff:false},
+    {...post(2,'My reply'),author:'member',staff:false,reporter:false},
+    {...post(3,'Someone else’s reply'),author:'guest',mine:false,staff:false,reporter:false},
+  ]};
+  html = app.render();
+  const [report, reply, otherReply] = html.match(/<article[^>]*>/g);
+  assert.doesNotMatch(report, /border-primary\/30/);
+  assert.match(reply, /border-primary\/30/);
+  assert.doesNotMatch(otherReply, /border-primary\/30/);
+
   globalThis.issueFixture = {follower_names:['Public follower'],anonymous_followers:5,participants:['admin'],issue:{...issue,followers:6},posts:[post(1,'Opening description')]};
   html = app.render();
   assert.match(html, />Me too<span data-slot="badge"[^>]*>6<\/span><\/h2>/);
@@ -103,4 +123,12 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /Conversation locked/);
   assert.doesNotMatch(html, /Send reply/);
+  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),{
+    ...post(2,null),kind:'marked_duplicate',duplicate_of:null,duplicate_source:{id:39,visibility:'private',subject:null},
+  }]};
+  html = app.render();
+  assert.match(html, /marked <span>Private Issue #39<\/span> as a duplicate of this issue/);
+  globalThis.issueFixture.posts[1].duplicate_source.subject = 'Private report title';
+  html = app.render();
+  assert.match(html, /marked <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
 });

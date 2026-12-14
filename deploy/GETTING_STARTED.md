@@ -172,6 +172,10 @@ location / {
 
 If the proxy runs on another machine, set `listen` to `0.0.0.0:5699` and put that machine's IP address in `trusted_proxies`. Make sure only the proxy can reach port 5699, for example with a firewall rule.
 
+### Install MUM as a web app
+
+Open your MUM HTTPS address in a browser. On iPhone or iPad, use Safari’s Share menu and choose **Add to Home Screen**. In Chrome or Edge, use the browser’s install option. The app opens your server in its own window and needs a connection to that server.
+
 ## Starting MUM automatically
 
 - **Windows:** press **Win+R**, type `shell:startup` and press Enter. Put a shortcut to `mum-windows-amd64.exe` in the folder that opens. MUM then starts when you sign in.

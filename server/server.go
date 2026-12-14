@@ -911,6 +911,10 @@ func spaHandler(assets fs.FS, setupComplete func(*http.Request) bool) http.Handl
 			return
 		}
 		if info, err := fs.Stat(assets, name); err == nil && !info.IsDir() {
+			if name == "manifest.webmanifest" {
+				w.Header().Set("Content-Type", "application/manifest+json")
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			files.ServeHTTP(w, r)
 			return
 		}

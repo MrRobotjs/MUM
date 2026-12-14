@@ -28,7 +28,7 @@ export function IssueRow({ issue }: { issue: Issue }) {
             {issue.title ? ` · ${issue.title}${issue.year ? ` (${issue.year})` : ''}` : null}
           </div>
         </div>
-        {replies > 0 ? <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground" aria-label={`${replies} ${replies === 1 ? 'reply' : 'replies'}`}><FontAwesomeIcon icon={faComment} />{replies}</span> : null}
+        {replies > 0 ? <span className="flex shrink-0 items-center gap-1 self-center text-sm text-muted-foreground" aria-label={`${replies} ${replies === 1 ? 'reply' : 'replies'}`}><FontAwesomeIcon icon={faComment} />{replies}</span> : null}
       </Link>
     </li>
   )

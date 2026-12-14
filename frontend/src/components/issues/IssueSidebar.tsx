@@ -1,8 +1,9 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faLock, faLockOpen, faTrashCan } from '@fortawesome/free-solid-svg-icons'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStickyIssueSidebar } from '../../hooks/useStickyIssueSidebar'
-import { meTooLine, type Issue } from '../../lib/issues'
+import type { Issue } from '../../lib/issues'
 import { AccountAvatar } from '../users/AccountAvatar'
 import { MeTooButton } from './IssueCard'
 
@@ -17,32 +18,37 @@ type IssueSidebarProps = {
   }
 }
 
+function IssuePeople({ names }: { names: string[] }) {
+  if (names.length === 0) return null
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {names.map((name, index) => (
+        <li key={index} className="flex min-w-0 items-center gap-1.5" title={name}>
+          <AccountAvatar url={null} name={name} />
+          <span className="truncate">{name}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function IssueSidebar({ issue, participants, followerNames, actions }: IssueSidebarProps) {
   const { trackRef, sidebarRef } = useStickyIssueSidebar(issue.id)
   return (
     <div ref={trackRef} className="min-w-0 lg:self-stretch">
       <aside ref={sidebarRef} aria-label="Issue details" className="divide-y divide-border border-t border-border lg:relative lg:border-t-0">
-        <section className="space-y-2 py-4 text-sm lg:pt-0">
-          <h2 className="font-semibold text-muted-foreground">Me too</h2>
-          <p className="text-muted-foreground">{meTooLine(issue.followers) ?? 'No one has this too yet.'}</p>
+        <section className="space-y-3 py-4 text-sm lg:pt-0">
+          <h2 className="flex items-center gap-2 font-semibold text-muted-foreground">
+            Me too<Badge variant="secondary">{issue.followers}</Badge>
+          </h2>
+          {actions ? <IssuePeople names={followerNames} /> : null}
           <MeTooButton issue={issue} size="sm" />
-          {actions && followerNames.length > 0 ? (
-            <details className="text-muted-foreground">
-              <summary className="cursor-pointer">Followers</summary>
-              <p className="mt-2 wrap-break-word">{followerNames.join(', ')}</p>
-            </details>
-          ) : null}
         </section>
         <section className="space-y-3 py-4 text-sm">
-          <h2 className="font-semibold text-muted-foreground">Participants</h2>
-          <ul className="flex flex-wrap gap-2">
-            {participants.map((name, index) => (
-              <li key={index} className="flex min-w-0 items-center gap-1.5" title={name}>
-                <AccountAvatar url={null} name={name} />
-                <span className="truncate">{name}</span>
-              </li>
-            ))}
-          </ul>
+          <h2 className="flex items-center gap-2 font-semibold text-muted-foreground">
+            Participants<Badge variant="secondary">{participants.length}</Badge>
+          </h2>
+          <IssuePeople names={participants} />
         </section>
         {actions ? (
           <div className="space-y-1 py-4">

@@ -28,11 +28,13 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, />Close issue</);
   const sidebar = html.indexOf('<aside')
   assert.ok(sidebar > html.indexOf('Send reply'));
-  assert.match(html.slice(sidebar), />Me too</);
-  assert.match(html.slice(sidebar), />Participants</);
+  assert.match(html.slice(sidebar), />Me too<span data-slot="badge"[^>]*>1<\/span><\/h2>/);
+  assert.match(html.slice(sidebar), />Participants<span data-slot="badge"[^>]*>2<\/span><\/h2>/);
+  assert.doesNotMatch(html.slice(sidebar), /person has this too|Followers<\/summary>/);
   assert.match(html.slice(sidebar), /Report author/);
   assert.match(html.slice(sidebar), /Reply author/);
-  assert.match(html.slice(sidebar), /Follower/);
+  assert.match(html.slice(sidebar), /<li[^>]*title="Follower"><span class="account-avatar"/);
+  assert.match(html.slice(sidebar), /<li[^>]*title="Report author"><span class="account-avatar"/);
   assert.match(html.slice(sidebar), /Lock conversation/);
   assert.match(html.slice(sidebar), /Delete issue/);
 
@@ -48,6 +50,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /data-picture/);
   assert.equal((html.match(/Opening description/g) ?? []).length, 1);
   assert.doesNotMatch(html, />Comments</);
+  assert.match(html, />Me too<span data-slot="badge"[^>]*>0<\/span><\/h2>/);
   globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[{...post(1,null),kind:'fixed',duplicate_of:null},post(2,'Later reply')]};
   html = app.render();
   assert.match(html, /closed this as completed/);
@@ -68,8 +71,10 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /3 earlier status changes by/);
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description')]};
+  globalThis.issueFixture = {follower_names:['Admin-only follower'],participants:['admin'],issue:{...issue,followers:1},posts:[post(1,'Opening description')]};
   html = app.render();
+  assert.match(html, />Me too<span data-slot="badge"[^>]*>1<\/span><\/h2>/);
+  assert.doesNotMatch(html, /Admin-only follower/);
   const close = html.match(/<button[^>]*data-slot="button"[^>]*>(?:(?!<button)[\s\S])*?>Close issue<\/button>/)?.[0];
   assert.ok(close);
   assert.doesNotMatch(close, /rounded-r-none/);

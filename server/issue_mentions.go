@@ -65,38 +65,34 @@ func issueReplyMentions(ctx context.Context, tx *sql.Tx, viewer issueViewer, iss
 	return mentions, rows.Err()
 }
 
-type issueMentionSource struct {
-	ID       int64  `json:"id"`
-	Subject  string `json:"subject"`
-	Status   string `json:"status"`
-	Progress string `json:"progress"`
-}
-
 func issueMentionEvents(ctx context.Context, tx *sql.Tx, viewer issueViewer, issueID int64, reporter string, hideReporter bool) ([]issuePostView, error) {
-	visible, access := viewer.visible()
-	args := append([]any{viewer.UUID, hideReporter, reporter, viewer.Staff, viewer.UUID, issueID}, access...)
-	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.created_at,i.id,i.subject,
+	rows, err := tx.QueryContext(ctx, `WITH viewer(uuid,staff,may_view,reporter,hide_reporter) AS (VALUES(?,?,?,?,?))
+	 SELECT p.id,p.created_at,i.id,i.visibility,d.subject,
 	 CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed'
 	  WHEN i.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,i.progress,`+humanNameSQL("u")+`,
-	 coalesce(p.author_uuid=?,0),
-	 coalesce((? AND p.author_uuid=?) OR
-	  (i.anonymous AND p.author_uuid=i.reported_by AND NOT ? AND p.author_uuid<>?),0)
+	 coalesce(d.id IS NOT NULL AND p.author_uuid=v.uuid,0),
+	 coalesce(d.id IS NULL OR (v.hide_reporter AND p.author_uuid=v.reporter) OR
+	  (i.anonymous AND p.author_uuid=i.reported_by AND NOT v.staff AND p.author_uuid<>v.uuid),0)
 	 FROM media_issue_mentions m JOIN media_issue_posts p ON p.id=m.post_id
-	 JOIN media_issues i ON i.id=p.issue_id LEFT JOIN user_accounts u ON u.uuid=p.author_uuid
-	 WHERE m.issue_id=? AND `+visible, args...)
+	 JOIN media_issues i ON i.id=p.issue_id JOIN media_issues target ON target.id=m.issue_id
+	 LEFT JOIN user_accounts u ON u.uuid=p.author_uuid CROSS JOIN viewer v
+	 LEFT JOIN media_issues d ON d.id=i.id AND (v.staff OR i.reported_by=v.uuid OR (i.visibility='public' AND v.may_view))
+	 WHERE m.issue_id=? AND (d.id IS NOT NULL OR (i.visibility='private' AND target.visibility='public'))`,
+		viewer.UUID, viewer.Staff, viewer.View, reporter, hideReporter, issueID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var posts []issuePostView
 	for rows.Next() {
-		source := issueMentionSource{}
+		source := issueReferenceSource{}
 		post := issuePostView{Kind: "mentioned", MentionSource: &source}
-		var author sql.NullString
+		var subject, author sql.NullString
 		var hideAuthor bool
-		if err := rows.Scan(&post.ID, &post.CreatedAt, &source.ID, &source.Subject, &source.Status, &source.Progress, &author, &post.Mine, &hideAuthor); err != nil {
+		if err := rows.Scan(&post.ID, &post.CreatedAt, &source.ID, &source.Visibility, &subject, &source.Status, &source.Progress, &author, &post.Mine, &hideAuthor); err != nil {
 			return nil, err
 		}
+		source.Subject = nullText(subject)
 		if hideAuthor {
 			author = sql.NullString{String: anonymousName, Valid: true}
 		}

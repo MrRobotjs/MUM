@@ -876,8 +876,8 @@ type issuePostView struct {
 	DuplicateStatus   *string               `json:"duplicate_status"`
 	DuplicateProgress *string               `json:"duplicate_progress"`
 	DuplicatePrivate  bool                  `json:"duplicate_private"`
-	DuplicateSource   *issueDuplicateSource `json:"duplicate_source,omitempty"`
-	MentionSource     *issueMentionSource   `json:"mention_source,omitempty"`
+	DuplicateSource   *issueReferenceSource `json:"duplicate_source,omitempty"`
+	MentionSource     *issueReferenceSource `json:"mention_source,omitempty"`
 	MentionedIssues   []int64               `json:"mentioned_issues,omitempty"`
 	Author            *string               `json:"author"`
 	Staff             bool                  `json:"staff"`
@@ -934,12 +934,15 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		}
 		hide := issue.Anonymous && !issue.Mine && !viewer.Staff
 		rows, err := tx.QueryContext(r.Context(), `SELECT p.id,p.kind,p.body,p.duplicate_of,`+humanNameSQL("u")+`,coalesce(u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`,0),coalesce(p.author_uuid=?,0),
-		 coalesce(p.author_uuid=i.reported_by,0),p.created_at,p.author_uuid,d.subject,coalesce(target.visibility='private' AND NOT ?,0),
-		 CASE WHEN d.state='open' THEN 'open' WHEN d.closure_reason='done' THEN 'fixed' WHEN d.closure_reason='not_planned' THEN 'not_planned' WHEN d.closure_reason='duplicate' THEN 'duplicate' END,d.progress
+		 coalesce(p.author_uuid=i.reported_by,0),p.created_at,p.author_uuid,d.subject,coalesce(target.visibility='private' AND d.id IS NULL,0),
+		 CASE WHEN d.id IS NOT NULL OR target.visibility='private' THEN CASE
+		  WHEN target.state='open' THEN 'open' WHEN target.closure_reason='done' THEN 'fixed'
+		  WHEN target.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END END,
+		 CASE WHEN d.id IS NOT NULL OR target.visibility='private' THEN target.progress END
 		 FROM media_issue_posts p JOIN media_issues i ON i.id=p.issue_id LEFT JOIN user_accounts u ON u.uuid=p.author_uuid
 		 LEFT JOIN media_issues target ON target.id=p.duplicate_of
-		 LEFT JOIN media_issues d ON d.id=target.id AND (? OR (d.visibility='public' AND (? OR d.reported_by=?)))
-		 WHERE p.issue_id=? ORDER BY p.id`, actor.UUID, viewer.Staff, viewer.Staff, viewer.View, actor.UUID, id)
+		 LEFT JOIN media_issues d ON d.id=target.id AND (? OR d.reported_by=? OR (d.visibility='public' AND ?))
+		 WHERE p.issue_id=? ORDER BY p.id`, actor.UUID, viewer.Staff, actor.UUID, viewer.View, id)
 		if err != nil {
 			return err
 		}

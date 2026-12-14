@@ -7,8 +7,8 @@ import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
-  statusActions, type Issue, type IssuePost, type IssueStatus, type IssueProgress, type IssueCloseReason,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, issueReferenceLabel, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
+  statusActions, type Issue, type IssuePost, type IssueReferenceSource, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from '../components/issues/IssueCard'
 import { IssueSidebar } from '../components/issues/IssueSidebar'
@@ -49,28 +49,31 @@ const Post = ({ post, issue, connected }: { post: IssuePost; issue: Issue; conne
   </li>
 }
 
+function TimelineIssueReference({ source }: { source: IssueReferenceSource }) {
+  const label = issueReferenceLabel(source)
+  return <><IssueReferenceIcon issue={source} /> {source.subject === null
+    ? <span>{label}</span>
+    : <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{label}</Link>}</>
+}
+
 const IssueEvent = ({ post }: { post: IssuePost }) => {
   if (post.kind === 'message') return null
   const name = post.author ?? 'Someone'
   const description = postLine({ ...post, mine: false }).slice(name.length).trimStart()
   const icon = post.kind === 'mentioned' ? faArrowUpRightFromSquare : post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind === 'marked_duplicate' || post.kind === 'unmarked_duplicate' ? 'duplicate' : post.kind]
   const color = post.kind === 'reopened' || post.kind === 'progress' ? 'text-status-success' : post.kind === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
-  const targetIcon = post.duplicate_status === 'open' ? ISSUE_PROGRESS_ICONS[post.duplicate_progress ?? 'backlog'] : ISSUE_CLOSE_ICONS[post.duplicate_status ?? 'duplicate']
-  const targetColor = post.duplicate_status === 'open' ? 'text-status-success' : post.duplicate_status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   let detail: React.ReactNode = description
   if (post.kind === 'duplicate' && post.duplicate_of !== null) {
-    detail = <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_private ? 'Private issue ' : ''}#{post.duplicate_of}</Link>}</>
+    const reference = post.duplicate_status && post.duplicate_progress
+      ? <TimelineIssueReference source={{ id: post.duplicate_of, visibility: post.duplicate_private ? 'private' : 'public', subject: post.duplicate_subject ?? null, status: post.duplicate_status, progress: post.duplicate_progress }} />
+      : post.duplicate_private ? <span>Private Issue #{post.duplicate_of}</span> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">#{post.duplicate_of}</Link>
+    detail = <>{description.slice(0, -String(post.duplicate_of).length - 1)}{reference}</>
   }
   if ((post.kind === 'marked_duplicate' || post.kind === 'unmarked_duplicate') && post.duplicate_source) {
-    const source = post.duplicate_source
-    const reference = source.subject !== null
-      ? <><IssueReferenceIcon issue={source} /> <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{source.subject} #{source.id}</Link></>
-      : <span>{source.visibility === 'private' ? 'Private Issue' : 'Issue'} #{source.id}</span>
-    detail = <>{post.kind === 'unmarked_duplicate' ? 'unmarked' : 'marked'} {reference} as a duplicate of this issue</>
+    detail = <>{post.kind === 'unmarked_duplicate' ? 'unmarked' : 'marked'} <TimelineIssueReference source={post.duplicate_source} /> as a duplicate of this issue</>
   }
   if (post.kind === 'mentioned' && post.mention_source) {
-    const source = post.mention_source
-    detail = <>mentioned this in <IssueReferenceIcon issue={source} /> <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{source.subject} #{source.id}</Link></>
+    detail = <>mentioned this in <TimelineIssueReference source={post.mention_source} /></>
   }
   return <div data-issue-event className="relative flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
     <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />

@@ -113,9 +113,9 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.doesNotMatch(html, /Choose reopen status/);
 
   globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description'),
-    {...post(2,null),kind:'duplicate',duplicate_of:9,duplicate_private:true}]};
+    {...post(2,null),kind:'duplicate',duplicate_of:9,duplicate_private:true,duplicate_status:'open',duplicate_progress:'backlog'}]};
   html = app.render();
-  assert.match(html, /Private issue #9/);
+  assert.match(html, /duplicate of <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <span>Private Issue #9<\/span>/);
   assert.match(html, /Send reply/);
   assert.doesNotMatch(html, /Reopen issue/);
   assert.doesNotMatch(html, /Lock conversation/);
@@ -125,19 +125,19 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /Conversation locked/);
   assert.doesNotMatch(html, /Send reply/);
   globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),{
-    ...post(2,null),kind:'marked_duplicate',duplicate_of:null,duplicate_source:{id:39,visibility:'private',subject:null,status:null,progress:null},
+    ...post(2,null),kind:'marked_duplicate',duplicate_of:null,duplicate_source:{id:39,visibility:'private',subject:null,status:'open',progress:'backlog'},
   }]};
   html = app.render();
-  assert.match(html, /marked <span>Private Issue #39<\/span> as a duplicate of this issue/);
+  assert.match(html, /marked <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <span>Private Issue #39<\/span> as a duplicate of this issue/);
   const visibleSource = {id:39,visibility:'private',subject:'Private report title',status:'open',progress:'backlog'};
   globalThis.issueFixture.posts[1].duplicate_source = visibleSource;
   html = app.render();
   assert.match(html, /marked <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
   globalThis.issueFixture.posts.push(
     {...post(3,'See #39, #40, other#39 and #39xyz'),mentioned_issues:[39]},
-    {...post(4,null),kind:'mentioned',mention_source:{id:39,subject:'Referenced from here',status:'open',progress:'backlog'}},
+    {...post(4,null),kind:'mentioned',mention_source:{id:39,visibility:'public',subject:'Referenced from here',status:'open',progress:'backlog'}},
     {...post(5,null),kind:'unmarked_duplicate',duplicate_source:visibleSource},
-    {...post(6,null),kind:'unmarked_duplicate',duplicate_source:{id:40,visibility:'private',subject:null,status:null,progress:null}},
+    {...post(6,null),kind:'unmarked_duplicate',duplicate_source:{id:40,visibility:'private',subject:null,status:'open',progress:'backlog'}},
   );
   html = app.render();
   assert.match(html, /See <a[^>]*>#39<\/a>, #40, other#39 and #39xyz/);
@@ -147,11 +147,17 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.ok(html.indexOf('Mentioned in') < html.indexOf('>Comments<'));
   assert.doesNotMatch(html, /Load more mentions/);
   assert.match(html, /unmarked <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
-  assert.match(html, /unmarked <span>Private Issue #40<\/span> as a duplicate of this issue/);
+  assert.match(html, /unmarked <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <span>Private Issue #40<\/span> as a duplicate of this issue/);
   assert.match(html, /class="[^"]*flex-row[^"]*justify-end[^"]*">(?:(?!<\/div>)[\s\S])*?Send reply/);
   globalThis.issueFixture.posts.push(...Array.from({length: 11}, (_, index) => ({
-    ...post(7 + index, null),kind:'mentioned',mention_source:{id:39 + index,subject:`Mention source ${index}`,status:'open',progress:'backlog'},
+    ...post(7 + index, null),kind:'mentioned',mention_source:{id:39 + index,visibility:'public',subject:`Mention source ${index}`,status:'open',progress:'backlog'},
   })));
   html = app.render();
   assert.match(html, /Mentioned in<span[^>]*>10\+<\/span>/);
+  globalThis.issueFixture.posts = [post(1,'Opening description'), {
+    ...post(2,null),kind:'mentioned',mention_source:{id:10,visibility:'private',subject:null,status:'open',progress:'backlog'},
+  }];
+  html = app.render();
+  assert.match(html, /Mentioned in<span[^>]*>1<\/span>/);
+  assert.match(html, /mentioned this in <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <span>Private Issue #10<\/span>/);
 });

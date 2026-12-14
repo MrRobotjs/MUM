@@ -44,8 +44,8 @@ func TestDuplicateTimelineShowsAccessibleCurrentTarget(t *testing.T) {
 	}
 	activityExec(t, s, "INSERT INTO media_issue_followers(issue_id,user_uuid,created_at) SELECT ?,uuid,'2026' FROM user_accounts WHERE local_username='other'", duplicate)
 	post := issueThread(t, a, other, duplicate)["posts"].([]any)[1].(map[string]any)
-	if post["duplicate_subject"] != nil || post["duplicate_status"] != nil {
-		t.Fatalf("private target exposed: %v", post)
+	if post["duplicate_subject"] != nil || post["duplicate_private"] != true || post["duplicate_status"] != "open" || post["duplicate_progress"] != "backlog" {
+		t.Fatalf("redacted private target: %v", post)
 	}
 	post = issueThread(t, a, owner, duplicate)["posts"].([]any)[1].(map[string]any)
 	if post["duplicate_subject"] != "Private target" || post["duplicate_status"] != "open" || post["duplicate_progress"] != "backlog" {

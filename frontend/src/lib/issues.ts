@@ -76,10 +76,16 @@ export type Issue = {
 
 export type IssuePostKind = 'message' | 'fixed' | 'not_planned' | 'reopened' | 'duplicate' | 'marked_duplicate' | 'unmarked_duplicate' | 'mentioned' | 'progress'
 
-type IssueDuplicateSource = { id: number; visibility: IssueVisibility } & (
-  { subject: string; status: IssueStatus; progress: IssueProgress } |
-  { subject: null; status: null; progress: null }
-)
+export type IssueReferenceSource = {
+  id: number
+  visibility: IssueVisibility
+  subject: string | null
+  status: IssueStatus
+  progress: IssueProgress
+}
+
+export const issueReferenceLabel = ({ subject, visibility, id }: Pick<IssueReferenceSource, 'subject' | 'visibility' | 'id'>) =>
+  `${subject ?? (visibility === 'private' ? 'Private Issue' : 'Issue')} #${id}`
 
 /** One post in an issue's thread: a message, or a status change. */
 export type IssuePost = {
@@ -92,8 +98,8 @@ export type IssuePost = {
   duplicate_subject?: string | null
   duplicate_status?: IssueStatus | null
   duplicate_progress?: IssueProgress | null
-  duplicate_source?: IssueDuplicateSource
-  mention_source?: { id: number; subject: string; status: IssueStatus; progress: IssueProgress }
+  duplicate_source?: IssueReferenceSource
+  mention_source?: IssueReferenceSource
   mentioned_issues?: number[]
   /** Null once the author's account is gone. */
   author: string | null
@@ -156,6 +162,14 @@ const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, no
 
 export const ISSUE_MENTION_PATTERN = /(?<![\p{L}\p{N}_#])#[1-9][0-9]*(?![\p{L}\p{N}_#])/gu
 
+function parseIssueReference(source: IssueReferenceSource | undefined): IssueReferenceSource {
+  if (!source || !id(source.id) || !has(ISSUE_VISIBILITY, source.visibility) ||
+    (source.subject !== null && !filled(source.subject, ISSUE_SUBJECT_MAX)) ||
+    !has(ISSUE_STATUS, source.status) || !has(ISSUE_PROGRESS, source.progress))
+    throw Error('Invalid issue reference')
+  return { id: source.id, visibility: source.visibility, subject: source.subject, status: source.status, progress: source.progress }
+}
+
 function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
@@ -163,33 +177,17 @@ function parsePost(value: unknown): IssuePost {
     !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at) ||
     (p.duplicate_private !== undefined && (!bool(p.duplicate_private) || (p.duplicate_private && (p.duplicate_of === null || p.duplicate_subject != null)))) ||
     (p.duplicate_subject != null && (!filled(p.duplicate_subject, ISSUE_SUBJECT_MAX) || p.kind !== 'duplicate' || p.duplicate_of === null || !has(ISSUE_STATUS, p.duplicate_status) || !has(ISSUE_PROGRESS, p.duplicate_progress))) ||
-    (p.duplicate_subject == null && (p.duplicate_status != null || p.duplicate_progress != null)))
+    ((p.duplicate_status != null || p.duplicate_progress != null) &&
+      (p.duplicate_of === null || (!p.duplicate_private && p.duplicate_subject == null) || !has(ISSUE_STATUS, p.duplicate_status) || !has(ISSUE_PROGRESS, p.duplicate_progress))))
     throw Error('Invalid issue post')
-  const source = p.duplicate_source
-  let duplicateSource: IssueDuplicateSource | undefined
-  if (p.kind === 'marked_duplicate' || p.kind === 'unmarked_duplicate') {
-    if (!source || !id(source.id) || !has(ISSUE_VISIBILITY, source.visibility) || p.body !== null)
-      throw Error('Invalid duplicate issue source')
-    if (source.subject === null) {
-      if (source.status !== null || source.progress !== null) throw Error('Invalid duplicate issue source')
-      duplicateSource = { id: source.id, visibility: source.visibility, subject: null, status: null, progress: null }
-    } else {
-      if (!filled(source.subject, ISSUE_SUBJECT_MAX) || !has(ISSUE_STATUS, source.status) || !has(ISSUE_PROGRESS, source.progress))
-        throw Error('Invalid duplicate issue source')
-      duplicateSource = { id: source.id, visibility: source.visibility, subject: source.subject, status: source.status, progress: source.progress }
-    }
-  }
-  const mention = p.mention_source
-  if (p.kind === 'mentioned' &&
-    (!mention || !id(mention.id) || !filled(mention.subject, ISSUE_SUBJECT_MAX) ||
-      !has(ISSUE_STATUS, mention.status) || !has(ISSUE_PROGRESS, mention.progress) || p.body !== null))
-    throw Error('Invalid issue mention source')
+  const duplicateEvent = p.kind === 'marked_duplicate' || p.kind === 'unmarked_duplicate'
+  if ((duplicateEvent || p.kind === 'mentioned') && p.body !== null) throw Error('Invalid issue reference event')
   const mentionedIssues = p.mentioned_issues
   if (mentionedIssues !== undefined && (p.kind !== 'message' || !Array.isArray(mentionedIssues) || !mentionedIssues.every(id)))
     throw Error('Invalid mentioned issues')
   return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_private: p.duplicate_private ?? false, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at,
-    duplicate_source: duplicateSource,
-    mention_source: p.kind === 'mentioned' && mention ? { id: mention.id, subject: mention.subject, status: mention.status, progress: mention.progress } : undefined,
+    duplicate_source: duplicateEvent ? parseIssueReference(p.duplicate_source) : undefined,
+    mention_source: p.kind === 'mentioned' ? parseIssueReference(p.mention_source) : undefined,
     mentioned_issues: mentionedIssues }
 }
 

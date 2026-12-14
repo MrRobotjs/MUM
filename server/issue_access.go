@@ -75,12 +75,12 @@ func issueFollowerNames(ctx context.Context, tx *sql.Tx, issue int64, staff bool
 	return names, anonymous, rows.Err()
 }
 
-type issueDuplicateSource struct {
+type issueReferenceSource struct {
 	ID         int64   `json:"id"`
 	Visibility string  `json:"visibility"`
 	Subject    *string `json:"subject"`
-	Status     *string `json:"status"`
-	Progress   *string `json:"progress"`
+	Status     string  `json:"status"`
+	Progress   string  `json:"progress"`
 }
 
 func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer issueViewer, reporter string, hideReporter bool) ([]issuePostView, error) {
@@ -101,8 +101,8 @@ func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer i
 	  WHERE n.duplicate_of IS NOT m.duplicate_of
 	 )
 	 SELECT p.id,e.kind,s.id,s.visibility,d.subject,
-	  CASE WHEN d.state='open' THEN 'open' WHEN d.closure_reason='done' THEN 'fixed'
-	   WHEN d.closure_reason='not_planned' THEN 'not_planned' WHEN d.closure_reason='duplicate' THEN 'duplicate' END,d.progress,
+	  CASE WHEN s.state='open' THEN 'open' WHEN s.closure_reason='done' THEN 'fixed'
+	   WHEN s.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,s.progress,
 	  p.created_at,`+humanNameSQL("u")+`,coalesce(p.author_uuid=v.uuid,0),
 	  coalesce(p.author_uuid=v.reporter,0),coalesce(u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`,0),
 	  coalesce((v.hide_reporter AND p.author_uuid=v.reporter) OR
@@ -117,14 +117,14 @@ func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer i
 	defer rows.Close()
 	var posts []issuePostView
 	for rows.Next() {
-		source := issueDuplicateSource{}
+		source := issueReferenceSource{}
 		post := issuePostView{DuplicateSource: &source}
-		var subject, status, progress, author sql.NullString
+		var subject, author sql.NullString
 		var hideAuthor bool
-		if err := rows.Scan(&post.ID, &post.Kind, &source.ID, &source.Visibility, &subject, &status, &progress, &post.CreatedAt, &author, &post.Mine, &post.Reporter, &post.Staff, &hideAuthor); err != nil {
+		if err := rows.Scan(&post.ID, &post.Kind, &source.ID, &source.Visibility, &subject, &source.Status, &source.Progress, &post.CreatedAt, &author, &post.Mine, &post.Reporter, &post.Staff, &hideAuthor); err != nil {
 			return nil, err
 		}
-		source.Subject, source.Status, source.Progress = nullText(subject), nullText(status), nullText(progress)
+		source.Subject = nullText(subject)
 		post.Author = nullText(author)
 		if hideAuthor {
 			name := anonymousName

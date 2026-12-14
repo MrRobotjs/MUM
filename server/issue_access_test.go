@@ -345,7 +345,7 @@ func TestOriginalIssueTimelineShowsDuplicateWithViewerPrivacy(t *testing.T) {
 	visible := readEvent(viewer)
 	source := visible["duplicate_source"].(map[string]any)
 	if source["id"] != float64(duplicate) || source["visibility"] != "private" || source["subject"] != nil ||
-		source["status"] != nil || source["progress"] != nil || visible["body"] != nil || visible["author"] != "owner" {
+		source["status"] != "duplicate" || source["progress"] != "backlog" || visible["body"] != nil || visible["author"] != "owner" {
 		t.Fatalf("member duplicate event: %v", visible)
 	}
 	for _, token := range []string{reporter, owner} {
@@ -385,8 +385,8 @@ func TestOriginalIssueTimelineShowsDuplicateWithViewerPrivacy(t *testing.T) {
 			t.Fatalf("unmarked duplicate event: %v", event)
 		}
 		if token == viewer {
-			if source["subject"] != nil || source["status"] != nil || source["progress"] != nil {
-				t.Fatalf("private source details disclosed: %v", source)
+			if source["subject"] != nil || source["status"] != "open" || source["progress"] != "backlog" {
+				t.Fatalf("redacted private duplicate: %v", source)
 			}
 		} else if source["subject"] != "Private report title" || source["status"] != "open" || source["progress"] != "backlog" {
 			t.Fatalf("reopened duplicate status: %v", source)
@@ -395,7 +395,7 @@ func TestOriginalIssueTimelineShowsDuplicateWithViewerPrivacy(t *testing.T) {
 }
 
 func TestIssueReplyMentionsRespectCurrentAccess(t *testing.T) {
-	a, s, owner, _, target := issueSetup(t)
+	a, s, owner, targetReporter, target := issueSetup(t)
 	reporter, _ := requestMember(t, a, s, owner, "mention-author")
 	viewer, _ := requestMember(t, a, s, owner, "mention-viewer")
 	source := newIssue(t, a, reporter, map[string]any{
@@ -411,24 +411,46 @@ func TestIssueReplyMentionsRespectCurrentAccess(t *testing.T) {
 	if event["author"] != anonymousName || event["mention_source"].(map[string]any)["subject"] != "Source title" {
 		t.Fatalf("mention event: %v", event)
 	}
-	post := issueThread(t, a, viewer, source)["posts"].([]any)[1].(map[string]any)
+	sourceThread := issueThread(t, a, viewer, source)
+	if kinds := postKinds(sourceThread); kinds != "message,message" {
+		t.Fatalf("source timeline: %v (%d stored posts), want opening report and reply", sourceThread["posts"], countRows(t, s, "SELECT count(*) FROM media_issue_posts WHERE issue_id=?", source))
+	}
+	post := sourceThread["posts"].([]any)[1].(map[string]any)
 	if refs := post["mentioned_issues"].([]any); len(refs) != 1 || refs[0] != float64(target) {
 		t.Fatalf("reply references: %v", refs)
 	}
 	if code := setIssueVisibility(a, owner, source, "private", 1); code != 200 {
 		t.Fatalf("make source private: %d", code)
 	}
-	if kinds := postKinds(issueThread(t, a, viewer, target)); kinds != "message" {
-		t.Fatalf("private source leaked: %s", kinds)
+	if code := reply(a, owner, source, fmt.Sprintf("Private moderator reply mentioning #%d", target)); code != 201 {
+		t.Fatalf("admin reply: %d", code)
 	}
-	if kinds := postKinds(issueThread(t, a, owner, target)); kinds != "message,mentioned" {
-		t.Fatalf("administrator timeline: %s", kinds)
+	memberThread := issueThread(t, a, viewer, target)
+	if kinds := postKinds(memberThread); kinds != "message,mentioned,mentioned" {
+		t.Fatalf("redacted member timeline: %s", kinds)
 	}
-	if code := setIssueVisibility(a, owner, source, "public", 2); code != 200 {
-		t.Fatalf("make source public: %d", code)
+	for _, item := range memberThread["posts"].([]any)[1:] {
+		event := item.(map[string]any)
+		ref := event["mention_source"].(map[string]any)
+		if ref["id"] != float64(source) || ref["visibility"] != "private" || ref["status"] != "open" || ref["progress"] != "backlog" ||
+			ref["subject"] != nil || event["author"] != anonymousName || event["body"] != nil || event["mine"] != false {
+			t.Fatalf("private mention metadata: %v", event)
+		}
+	}
+	for _, token := range []string{owner, reporter} {
+		event := issueThread(t, a, token, target)["posts"].([]any)[2].(map[string]any)
+		if event["mention_source"].(map[string]any)["subject"] != "Source title" || event["author"] != "owner" {
+			t.Fatalf("authorized mention: %v", event)
+		}
 	}
 	if code := setIssueVisibility(a, owner, target, "private", 1); code != 200 {
 		t.Fatalf("make target private: %d", code)
+	}
+	if kinds := postKinds(issueThread(t, a, targetReporter, target)); kinds != "message" {
+		t.Fatalf("private source on private target disclosed: %s", kinds)
+	}
+	if code := setIssueVisibility(a, owner, source, "public", 2); code != 200 {
+		t.Fatalf("make source public: %d", code)
 	}
 	if posts := issueThread(t, a, viewer, source)["posts"].([]any); posts[1].(map[string]any)["mentioned_issues"] != nil {
 		t.Fatalf("private target was still linked: %v", posts[1])
@@ -436,7 +458,7 @@ func TestIssueReplyMentionsRespectCurrentAccess(t *testing.T) {
 	if code := reply(a, reporter, source, fmt.Sprintf("Another #%d", target)); code != 201 {
 		t.Fatalf("reply with inaccessible issue number: %d", code)
 	}
-	if kinds := postKinds(issueThread(t, a, owner, target)); kinds != "message,mentioned" {
+	if kinds := postKinds(issueThread(t, a, owner, target)); kinds != "message,mentioned,mentioned" {
 		t.Fatalf("inaccessible target created a mention: %s", kinds)
 	}
 }

@@ -17,7 +17,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
   const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,actor_run:1,created_at:'2026-01-01'});
-  globalThis.issueFixture = {follower_names:['Follower'],participants:['Report author','Reply author'],issue:{...issue,followers:1},posts:[post(1,'Opening description'),post(2,'Later reply')]};
+  globalThis.issueFixture = {follower_names:['Follower','Another follower'],participants:['Report author','Reply author'],issue:{...issue,followers:2},posts:[post(1,'Opening description'),post(2,'Later reply')]};
   let html = app.render();
   assert.doesNotMatch(html, /data-picture/);
   assert.equal((html.match(/Opening description/g) ?? []).length, 1);
@@ -28,12 +28,14 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, />Close issue</);
   const sidebar = html.indexOf('<aside')
   assert.ok(sidebar > html.indexOf('Send reply'));
-  assert.match(html.slice(sidebar), />Me too<span data-slot="badge"[^>]*>1<\/span><\/h2>/);
+  assert.match(html.slice(sidebar), />Me too<span data-slot="badge"[^>]*>2<\/span><\/h2>/);
   assert.match(html.slice(sidebar), />Participants<span data-slot="badge"[^>]*>2<\/span><\/h2>/);
   assert.doesNotMatch(html.slice(sidebar), /person has this too|Followers<\/summary>/);
   assert.match(html.slice(sidebar), /Report author/);
   assert.match(html.slice(sidebar), /Reply author/);
   assert.match(html.slice(sidebar), /<li[^>]*title="Follower"><span class="account-avatar"/);
+  assert.match(html.slice(sidebar), /<li[^>]*title="Another follower"><span class="account-avatar"/);
+  assert.doesNotMatch(html.slice(sidebar), /Anonymous/);
   assert.match(html.slice(sidebar), /<li[^>]*title="Report author"><span class="account-avatar"/);
   assert.match(html.slice(sidebar), /Lock conversation/);
   assert.match(html.slice(sidebar), /Delete issue/);
@@ -71,10 +73,15 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /3 earlier status changes by/);
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
-  globalThis.issueFixture = {follower_names:['Admin-only follower'],participants:['admin'],issue:{...issue,followers:1},posts:[post(1,'Opening description')]};
+  globalThis.issueFixture = {follower_names:['Public follower'],anonymous_followers:5,participants:['admin'],issue:{...issue,followers:6},posts:[post(1,'Opening description')]};
   html = app.render();
-  assert.match(html, />Me too<span data-slot="badge"[^>]*>1<\/span><\/h2>/);
-  assert.doesNotMatch(html, /Admin-only follower/);
+  assert.match(html, />Me too<span data-slot="badge"[^>]*>6<\/span><\/h2>/);
+  const people = html.slice(html.indexOf('<aside'), html.indexOf('</section>', html.indexOf('<aside')));
+  assert.match(people, /Public follower/);
+  assert.match(people, /class="account-avatar [^"]*" aria-hidden="true">5<\/span>/);
+  assert.equal((people.match(/>Anonymous</g) ?? []).length, 1);
+  assert.equal((people.match(/<li\b/g) ?? []).length, 2);
+  assert.ok(people.indexOf('Public follower') < people.indexOf('Anonymous'));
   const close = html.match(/<button[^>]*data-slot="button"[^>]*>(?:(?!<button)[\s\S])*?>Close issue<\/button>/)?.[0];
   assert.ok(close);
   assert.doesNotMatch(close, /rounded-r-none/);

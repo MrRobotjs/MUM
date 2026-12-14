@@ -257,3 +257,65 @@ func TestIssueAuthorCanReopenOnlyTheirOwnClosure(t *testing.T) {
 		t.Fatalf("administrator reopened an author closure: %d", got)
 	}
 }
+
+func TestPublicMeTooListMasksPrivateAndAnonymousDuplicateSources(t *testing.T) {
+	a, s, owner, viewer, target := issueSetup(t)
+	privateAuthor, _ := requestMember(t, a, s, owner, "private-author")
+	anonymousAuthor, _ := requestMember(t, a, s, owner, "anonymous-author")
+	publicAuthor, _ := requestMember(t, a, s, owner, "public-author")
+	publicFollower, _ := requestMember(t, a, s, owner, "public-follower")
+	private := newIssue(t, a, privateAuthor, map[string]any{
+		"subject": "Private report", "kind": "connection", "message": "Details", "visibility": "private",
+	})
+	anonymous := newIssue(t, a, anonymousAuthor, map[string]any{
+		"subject": "Anonymous report", "kind": "connection", "message": "Details", "anonymous": true,
+	})
+	intermediate := newIssue(t, a, publicAuthor, connectionIssue)
+	if got := followIssue(a, publicFollower, target); got != 200 {
+		t.Fatalf("direct follow: %d", got)
+	}
+	for _, link := range [][2]int64{{private, target}, {anonymous, intermediate}, {intermediate, target}} {
+		if got := closeAsDuplicate(a, owner, link[0], link[1], 1); got != 200 {
+			t.Fatalf("link duplicate: %d", got)
+		}
+	}
+	publicThread := issueThread(t, a, viewer, target)
+	names, _ := publicThread["follower_names"].([]any)
+	if len(names) != 2 || names[0] != "public-author" || names[1] != "public-follower" || publicThread["anonymous_followers"] != float64(2) {
+		t.Fatalf("public Me too list: names=%v anonymous=%v", names, publicThread["anonymous_followers"])
+	}
+	if got := publicThread["issue"].(map[string]any)["followers"]; got != float64(4) {
+		t.Fatalf("public count: %v", got)
+	}
+	adminThread := issueThread(t, a, owner, target)
+	names, _ = adminThread["follower_names"].([]any)
+	if len(names) != 4 || names[0] != "anonymous-author" || names[1] != "private-author" || adminThread["anonymous_followers"] != nil {
+		t.Fatalf("administrator Me too list: names=%v anonymous=%v", names, adminThread["anonymous_followers"])
+	}
+	if got := followIssue(a, privateAuthor, target); got != 200 {
+		t.Fatalf("independent direct follow: %d", got)
+	}
+	publicThread = issueThread(t, a, viewer, target)
+	names, _ = publicThread["follower_names"].([]any)
+	if len(names) != 3 || names[0] != "private-author" || publicThread["anonymous_followers"] != float64(1) {
+		t.Fatalf("Me too list with direct and inherited follow: names=%v anonymous=%v", names, publicThread["anonymous_followers"])
+	}
+}
+
+func TestIssueFollowerNameMigrationKeepsUnverifiedFollowsAnonymous(t *testing.T) {
+	s := storeBefore(t, "067", `
+UPDATE schema_migrations SET applied_at='2026-12-01T00:00:00.000000000Z' WHERE version='066_issue_access.sql';
+INSERT INTO identities(uuid,kind) VALUES('reporter','local'),('earlier','local'),('later','local');
+INSERT INTO user_accounts(uuid,local_username,kind,created_at,updated_at) VALUES
+ ('reporter','reporter','local','2026','2026'),('earlier','earlier','local','2026','2026'),
+ ('later','later','local','2026','2026');
+INSERT INTO media_issues(id,subject,reported_by,kind,created_at,updated_at) VALUES(11,'Original','reporter','connection','2026','2026');
+INSERT INTO media_issue_followers(issue_id,user_uuid,created_at) VALUES
+ (11,'earlier','2026-11-30T00:00:00.000000000Z'),(11,'later','2026-12-02T00:00:00.000000000Z');`)
+	if n := countRows(t, s, "SELECT count(*) FROM issue_subscriptions WHERE issue_id=11 AND user_uuid='earlier' AND name_public=0"); n != 1 {
+		t.Fatal("older follow was lost or its name went public")
+	}
+	if n := countRows(t, s, "SELECT count(*) FROM issue_subscriptions WHERE issue_id=11 AND user_uuid='later' AND name_public=1"); n != 1 {
+		t.Fatal("newer direct follow was lost or its name was hidden")
+	}
+}

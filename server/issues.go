@@ -828,6 +828,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 	posts := []issuePostView{}
 	var participants []string
 	var followerNames []string
+	var anonymousFollowers int
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
 		viewer, st, err := issueAccess(r.Context(), tx, actor.UUID, bearer(r), id)
 		if err != nil {
@@ -846,8 +847,8 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		}
 		issue = views[0]
 		participants = []string{issue.Reporter}
-		if viewer.Staff {
-			followerNames, err = issueFollowerNames(r.Context(), tx, id)
+		if viewer.Staff || issue.Visibility == "public" {
+			followerNames, anonymousFollowers, err = issueFollowerNames(r.Context(), tx, id, viewer.Staff)
 			if err != nil {
 				return err
 			}
@@ -903,12 +904,13 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, struct {
-		Issue         issueView       `json:"issue"`
-		CanReopen     bool            `json:"can_reopen"`
-		Posts         []issuePostView `json:"posts"`
-		Participants  []string        `json:"participants"`
-		FollowerNames []string        `json:"follower_names,omitempty"`
-	}{issue, canReopen, posts, participants, followerNames})
+		Issue              issueView       `json:"issue"`
+		CanReopen          bool            `json:"can_reopen"`
+		Posts              []issuePostView `json:"posts"`
+		Participants       []string        `json:"participants"`
+		FollowerNames      []string        `json:"follower_names,omitempty"`
+		AnonymousFollowers int             `json:"anonymous_followers,omitempty"`
+	}{issue, canReopen, posts, participants, followerNames, anonymousFollowers})
 }
 
 // reopenIssue opens a closed issue again; a duplicate becomes an issue of its own.
@@ -1217,7 +1219,8 @@ func (a *App) followIssue(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), "DELETE FROM media_issue_follow_opt_outs WHERE issue_id=? AND user_uuid=?", id, actor.UUID); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(r.Context(), "INSERT OR IGNORE INTO media_issue_followers(issue_id,user_uuid,created_at) VALUES(?,?,?)", id, actor.UUID, utcTimestamp(time.Now()))
+		_, err = tx.ExecContext(r.Context(), `INSERT INTO media_issue_followers(issue_id,user_uuid,created_at,name_public) VALUES(?,?,?,1)
+		 ON CONFLICT(issue_id,user_uuid) DO UPDATE SET name_public=1`, id, actor.UUID, utcTimestamp(time.Now()))
 		return err
 	})
 	if err != nil {

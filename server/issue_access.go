@@ -51,23 +51,28 @@ func (a *App) setIssueConversationLock(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"id": id, "conversation_locked": *in.Locked})
 }
 
-func issueFollowerNames(ctx context.Context, tx *sql.Tx, issue int64) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT coalesce(nullif(`+humanNameSQL("u")+`,''),'Someone') AS name
+func issueFollowerNames(ctx context.Context, tx *sql.Tx, issue int64, staff bool) ([]string, int, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT CASE WHEN ? OR f.name_public THEN coalesce(nullif(`+humanNameSQL("u")+`,''),'Someone') END AS name
 	 FROM issue_subscriptions f JOIN user_accounts u ON u.uuid=f.user_uuid
-	 WHERE f.issue_id=? ORDER BY name COLLATE NOCASE,u.uuid`, issue)
+	 WHERE f.issue_id=? ORDER BY name COLLATE NOCASE,u.uuid`, staff, issue)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var names []string
+	anonymous := 0
 	for rows.Next() {
-		var name string
+		var name sql.NullString
 		if err := rows.Scan(&name); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		names = append(names, name)
+		if name.Valid {
+			names = append(names, name.String)
+		} else {
+			anonymous++
+		}
 	}
-	return names, rows.Err()
+	return names, anonymous, rows.Err()
 }
 
 // pruneIssueFollowerNotices also invalidates the affected inboxes.

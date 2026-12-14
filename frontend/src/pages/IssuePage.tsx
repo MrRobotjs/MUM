@@ -189,7 +189,7 @@ export const IssuePage = () => {
     )
   }
 
-  const { issue, posts, participants, can_reopen: canReopen, follower_names: followerNames } = data
+  const { issue, posts, participants, can_reopen: canReopen, follower_names: followerNames, anonymous_followers: anonymousFollowers } = data
   const opening = posts[0]?.kind === 'message' ? posts[0] : null
   const replies = opening ? posts.slice(1) : posts
   const actions = statusActions(issue, isAdministrator, canReopen)
@@ -316,7 +316,7 @@ export const IssuePage = () => {
             Only the reporter, people who have this too and administrators can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
           </p> : null}
         </div>
-        <IssueSidebar issue={issue} participants={participants} followerNames={followerNames}
+        <IssueSidebar issue={issue} participants={participants} followerNames={followerNames} anonymousFollowers={anonymousFollowers}
           actions={isAdministrator ? {
             disabled: busy,
             toggleConversationLock: () => void toggleConversationLock(),

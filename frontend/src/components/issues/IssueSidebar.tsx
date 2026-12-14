@@ -11,6 +11,7 @@ type IssueSidebarProps = {
   issue: Issue
   participants: string[]
   followerNames: string[]
+  anonymousFollowers: number
   actions?: {
     disabled: boolean
     toggleConversationLock: () => void
@@ -18,8 +19,8 @@ type IssueSidebarProps = {
   }
 }
 
-function IssuePeople({ names }: { names: string[] }) {
-  if (names.length === 0) return null
+function IssuePeople({ names, anonymousCount = 0 }: { names: string[]; anonymousCount?: number }) {
+  if (names.length === 0 && anonymousCount === 0) return null
   return (
     <ul className="flex flex-wrap gap-2">
       {names.map((name, index) => (
@@ -28,11 +29,17 @@ function IssuePeople({ names }: { names: string[] }) {
           <span className="truncate">{name}</span>
         </li>
       ))}
+      {anonymousCount > 0 ? (
+        <li className="flex min-w-0 items-center gap-1.5">
+          <span className="account-avatar w-auto! min-w-6 px-1" aria-hidden="true">{anonymousCount}</span>
+          <span className="truncate">Anonymous<span className="sr-only">, {anonymousCount} {anonymousCount === 1 ? 'follower' : 'followers'}</span></span>
+        </li>
+      ) : null}
     </ul>
   )
 }
 
-export function IssueSidebar({ issue, participants, followerNames, actions }: IssueSidebarProps) {
+export function IssueSidebar({ issue, participants, followerNames, anonymousFollowers, actions }: IssueSidebarProps) {
   const { trackRef, sidebarRef } = useStickyIssueSidebar(issue.id)
   return (
     <div ref={trackRef} className="min-w-0 lg:self-stretch">
@@ -41,7 +48,7 @@ export function IssueSidebar({ issue, participants, followerNames, actions }: Is
           <h2 className="flex items-center gap-2 font-semibold text-muted-foreground">
             Me too<Badge variant="secondary">{issue.followers}</Badge>
           </h2>
-          {actions ? <IssuePeople names={followerNames} /> : null}
+          <IssuePeople names={followerNames} anonymousCount={anonymousFollowers} />
           <MeTooButton issue={issue} size="sm" />
         </section>
         <section className="space-y-3 py-4 text-sm">

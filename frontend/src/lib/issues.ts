@@ -98,7 +98,7 @@ export type IssuePost = {
   created_at: string
 }
 
-export type IssueThread = { issue: Issue; can_reopen: boolean; posts: IssuePost[]; participants: string[]; follower_names: string[] }
+export type IssueThread = { issue: Issue; can_reopen: boolean; posts: IssuePost[]; participants: string[]; follower_names: string[]; anonymous_followers: number }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
 export type IssueServer = { id: number; name: string; service_type: string }
 
@@ -188,7 +188,11 @@ export function parseIssueThread(value: unknown): IssueThread {
   if (!v || !bool(v.can_reopen) || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(name => filled(name, 300)) ||
     (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
     throw Error('Invalid issue')
-  return { issue: parseIssue(v.issue), can_reopen: v.can_reopen, posts: v.posts.map(parsePost), participants: v.participants, follower_names: v.follower_names ?? [] }
+  const issue = parseIssue(v.issue)
+  const followerNames = v.follower_names ?? []
+  const anonymousFollowers = v.anonymous_followers === undefined ? 0 : v.anonymous_followers
+  if (!count(anonymousFollowers, 0, issue.followers - followerNames.length)) throw Error('Invalid issue followers')
+  return { issue, can_reopen: v.can_reopen, posts: v.posts.map(parsePost), participants: v.participants, follower_names: followerNames, anonymous_followers: anonymousFollowers }
 }
 
 export function parseIssueServers(value: unknown): IssueServer[] {

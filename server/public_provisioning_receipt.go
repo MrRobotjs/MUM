@@ -22,7 +22,7 @@ func (a *App) publicProvisioningReceipt(w http.ResponseWriter, r *http.Request) 
 	if !decodeStrictBody(w, r, &input) {
 		return
 	}
-	if len(r.PathValue("token")) != 43 || !validProvisionedID(input.JobID) || len(input.RequestID) < 32 || len(input.RequestID) > 128 {
+	if !validInvitationCode(r.PathValue("token")) || !validProvisionedID(input.JobID) || len(input.RequestID) < 32 || len(input.RequestID) > 128 {
 		fail(w, 400, "INVALID_RECEIPT_REFERENCE", "Provide the job and request reference")
 		return
 	}

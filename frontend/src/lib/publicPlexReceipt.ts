@@ -1,3 +1,5 @@
+import { isInvitationCode } from './invitationCode';
+
 export type PublicPlexReceipt = {
  id:string; status:'running'|'completed'|'failed'|'cancelled'; requires_review:boolean;
  plex_progress:{phase:string;requires_review:boolean;operation_in_progress:boolean;completion_available:false};
@@ -27,7 +29,7 @@ export class PublicPlexReceiptController {
  private checkpointState='';
  private completionRecorded=false;
  constructor(private token:string,private job:string,private server:number,private changed:(state:PublicPlexReceiptState)=>void) {
-  if(!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid(job) || !Number.isSafeInteger(server) || server<1)throw Error('Invalid Plex receipt reference');
+  if(!isInvitationCode(token) || !uuid(job) || !Number.isSafeInteger(server) || server<1)throw Error('Invalid Plex receipt reference');
  }
  private publish(next:Partial<PublicPlexReceiptState>){if(!this.disposed){this.state={...this.state,...next};this.changed(this.state);}}
  dispose(){this.disposed=true;this.generation++;this.abort?.abort();this.abort=null;this.token='';this.checkpointRevision=0;this.checkpointState='';this.completionRecorded=false;this.state={phase:'idle',busy:false,receipt:null,error:null};}

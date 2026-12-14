@@ -30,9 +30,6 @@ func plexInvitationView(p plexInvitationAuthorization) map[string]any {
 	}
 	return view
 }
-func validPlexInvitationToken(token string) bool {
-	return len(token) == 43 && validProvisionedID(token)
-}
 func (a *App) startInvitationPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Revision int64 `json:"invitation_revision"`
@@ -41,7 +38,7 @@ func (a *App) startInvitationPlexAuthorization(w http.ResponseWriter, r *http.Re
 		return
 	}
 	token := r.PathValue("token")
-	if !validPlexInvitationToken(token) || input.Revision < 1 {
+	if !validInvitationCode(token) || input.Revision < 1 {
 		domainError(w, ErrForbidden)
 		return
 	}
@@ -168,7 +165,7 @@ func (a *App) pollInvitationPlexAuthorization(w http.ResponseWriter, r *http.Req
 	}
 	token, id := r.PathValue("token"), r.PathValue("authorization")
 	cookie, err := r.Cookie(plexInvitationCookieName(id))
-	if !validPlexInvitationToken(token) || !validProvisionedID(id) || err != nil || len(cookie.Value) != 43 {
+	if !validInvitationCode(token) || !validProvisionedID(id) || err != nil || len(cookie.Value) != 43 {
 		domainError(w, ErrForbidden)
 		return
 	}
@@ -305,7 +302,7 @@ func (a *App) confirmInvitationPlexAuthorization(w http.ResponseWriter, r *http.
 	}
 	token, id := r.PathValue("token"), r.PathValue("authorization")
 	cookie, err := r.Cookie(plexInvitationCookieName(id))
-	if !validPlexInvitationToken(token) || !validProvisionedID(id) || err != nil || len(cookie.Value) != 43 || input.Revision < 1 {
+	if !validInvitationCode(token) || !validProvisionedID(id) || err != nil || len(cookie.Value) != 43 || input.Revision < 1 {
 		domainError(w, ErrForbidden)
 		return
 	}

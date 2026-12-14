@@ -1,4 +1,5 @@
 import { invitationCredentialError } from './invitationConstraints';
+import { isInvitationCode } from './invitationCode';
 import { isServiceType } from '../config/serviceTypes';
 import type { WizardState } from './invitationWizardTypes';
 import {newPasswordFits} from './textLimits';
@@ -184,7 +185,7 @@ export async function resolveInvitationToken(value: string): Promise<string> {
   const response = await fetch(`/api/public/invitation-paths/${encodeURIComponent(value)}`, { headers: { Accept: 'application/json' } });
   const payload = await response.json().catch(() => null) as { data?: { token?: unknown } } | null;
   const token = payload?.data?.token;
-  if (!response.ok || typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw Object.assign(new Error('Invitation not found'), { status: response.status || 404 });
+  if (!response.ok || !isInvitationCode(token)) throw Object.assign(new Error('Invitation not found'), { status: response.status || 404 });
   return token;
 }
 

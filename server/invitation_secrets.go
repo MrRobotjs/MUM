@@ -53,11 +53,7 @@ func (s *Store) invitationAEAD(ctx context.Context, create bool) (cipher.AEAD, e
 	return cipher.NewGCM(block)
 }
 
-func (s *Store) sealInvitationToken(ctx context.Context, token string) ([]byte, error) {
-	aead, err := s.invitationAEAD(ctx, true)
-	if err != nil {
-		return nil, err
-	}
+func sealInvitationTokenWith(aead cipher.AEAD, token string) ([]byte, error) {
 	nonce := make([]byte, aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, err

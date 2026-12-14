@@ -90,10 +90,11 @@ type App struct {
 	statisticsSlots chan struct{}
 	// tmdb reads titles for Discover; the limiters cap each account's Discover
 	// reads and new requests.
-	tmdb           *tmdbClient
-	discoverLimits *accountLimiter
-	requestLimits  *accountLimiter
-	issueLimits    *accountLimiter
+	tmdb             *tmdbClient
+	discoverLimits   *accountLimiter
+	requestLimits    *accountLimiter
+	issueLimits      *accountLimiter
+	invitationLimits *accountLimiter
 	// issueWebhookMu orders privacy changes and webhook delivery without holding SQLite during HTTP.
 	issueWebhookMu sync.Mutex
 }
@@ -134,6 +135,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.discoverLimits = &accountLimiter{limit: discoverAccountLimit, window: time.Minute}
 	a.requestLimits = &accountLimiter{limit: requestAccountLimit, window: time.Hour}
 	a.issueLimits = &accountLimiter{limit: issueAccountMax, window: time.Hour}
+	a.invitationLimits = &accountLimiter{limit: 120, window: time.Minute}
 	if err := a.loadTMDBKey(context.Background()); err != nil {
 		return nil, err
 	}
@@ -163,6 +165,9 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	// Every API route pattern is recorded for the generated OpenAPI document,
 	// so the document cannot drift from the routes actually served.
 	handle := func(pattern string, handler func(http.ResponseWriter, *http.Request)) {
+		if strings.Contains(pattern, "/api/public/invitations/{token}") {
+			handler = a.limitShortInvitationRequests(handler)
+		}
 		mux.HandleFunc(pattern, handler)
 		if method, path, ok := strings.Cut(pattern, " "); ok && strings.HasPrefix(path, "/api/") {
 			a.apiRoutes = append(a.apiRoutes, apiRoute{method, path})

@@ -141,7 +141,7 @@ type preparedPlexInvitationProof struct {
 
 func (a *App) preparePlexInvitationProof(ctx context.Context, token, id, browser, job, user string) (preparedPlexInvitationProof, error) {
 	var prepared preparedPlexInvitationProof
-	if len(token) != 43 || len(browser) != 43 || !validProvisionedID(id) || !validProvisionedID(job) || !validProvisionedID(user) {
+	if !validInvitationCode(token) || len(browser) != 43 || !validProvisionedID(id) || !validProvisionedID(job) || !validProvisionedID(user) {
 		return prepared, ErrForbidden
 	}
 	err := a.store.write(ctx, func(tx *sql.Tx) error {

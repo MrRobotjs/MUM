@@ -20,6 +20,38 @@ func responseList(t *testing.T, w *httptest.ResponseRecorder) []map[string]any {
 	return body.Data
 }
 
+func TestGeneratedInvitationCodeHasSixCharacters(t *testing.T) {
+	a, _ := testApp(t)
+	admin, _ := bootstrapOwner(t, a)
+	id, token, servers := prepareInvitation(t, a, admin, newProvisioningFixture(t, ""))
+	if len(token) != 6 || !validInvitationPath(token) {
+		t.Fatalf("expected a six-character generated code, got length %d", len(token))
+	}
+	if w := apiRequest(a, "GET", "/api/public/invitations/"+token, "", nil, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	grants := []InvitationGrant{{ServerID: servers[0], LibraryIDs: []string{"movies"}}}
+	if w := apiRequest(a, "POST", "/api/invitations", admin, map[string]any{"custom_path": token, "grants": grants}, nil); w.Code != 409 {
+		t.Fatal("a custom path must not overlap a generated code", w.Code, w.Body.String())
+	}
+	list := responseList(t, apiRequest(a, "GET", "/api/invitations", admin, nil, nil))
+	if len(list) != 1 || list[0]["id"] != float64(id) || list[0]["token_prefix"] != token {
+		t.Fatal("the invitation list should display the generated code")
+	}
+	detail := apiRequest(a, "GET", "/api/invitations/"+itoa(id), admin, nil, nil)
+	if detail.Code != 200 || responseData(t, detail)["token_prefix"] != token {
+		t.Fatal("the invitation details should display the generated code")
+	}
+	a.invitationLimits = &accountLimiter{limit: 1, window: time.Minute}
+	path := "/api/public/invitations/" + token
+	if w := apiRequest(a, "GET", path, "", nil, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := apiRequest(a, "POST", path+"/redeem", "", nil, nil); w.Code != 429 || w.Header().Get("Retry-After") == "" {
+		t.Fatal("short-code limit must apply across public invitation routes", w.Code, w.Body.String())
+	}
+}
+
 // Flask parity for invitation options: no expiry, unlimited uses, a custom
 // path and a membership duration. The card label is the code's first 12
 // characters; the full code stays behind the share-link read.
@@ -36,7 +68,7 @@ func TestInvitationOptionalLimitsCustomPathAndMembership(t *testing.T) {
 	}
 	created := responseData(t, w)
 	id, token := int64(created["id"].(float64)), created["token"].(string)
-	if created["expires_at"] != nil || created["max_uses"] != nil || created["custom_path"] != "friends-2026" || created["membership_duration_days"] != float64(30) {
+	if created["expires_at"] != nil || created["max_uses"] != nil || created["custom_path"] != "friends-2026" || created["membership_duration_days"] != float64(30) || len(token) != 43 {
 		t.Fatal(created)
 	}
 

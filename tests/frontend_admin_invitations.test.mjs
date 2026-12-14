@@ -27,11 +27,12 @@ test('current admin invitation adapters', async t => {
       if (url.pathname === '/api/servers') return Response.json({ data: [server] });
       if (url.pathname === '/api/libraries') return Response.json({ data: [library] });
       assert.equal(url.pathname, '/api/invitations');
-      return Response.json(url.searchParams.has('before') ? { data: [record({ id: 19 })], meta: { next_before: null } } : { data: [record()], meta: { next_before: 20 } });
+      return Response.json(url.searchParams.has('before') ? { data: [record({ id: 19 })], meta: { next_before: null } } : { data: [record({ token_prefix: 'N8t_Wk' })], meta: { next_before: 20 } });
     };
     const catalog = await api.fetchInvitationCatalog();
     assert.equal(catalog.records.length, 2);
     const row = api.invitationRow(catalog.records[0], catalog);
+    assert.equal(row.token, 'N8t_Wk');
     assert.deepEqual(row.grant_library_ids, ['9::movies']);
     assert.equal(row.servers[0].server_nickname, 'Media');
     assert.equal(row.revision, 3);
@@ -124,6 +125,10 @@ test('current admin invitation adapters', async t => {
     // Anything that isn't a plain address is ignored.
     globalThis.fetch = async () => Response.json({ data: { id: 20, token, path: '/invite/' + token, public_address: 'https://evil.example/@x' } });
     assert.equal(await api.invitationShareURL(20), 'http://mum.test/invite/' + token);
+    globalThis.fetch = async () => Response.json({ data: { id: 20, token: 'N8t_Wk', path: '/invite/N8t_Wk' } });
+    assert.equal(await api.invitationShareURL(20), 'http://mum.test/invite/N8t_Wk');
+    globalThis.fetch = async () => Response.json({ data: { id: 20, token, path: '/invite/friends-and-family' } });
+    assert.equal(await api.invitationShareURL(20), 'http://mum.test/invite/friends-and-family');
     globalThis.fetch = async () => Response.json({ data: { id: 20, token, path: 'https://unexpected.invalid' } });
     await assert.rejects(api.openInvitation(20), /Invalid invitation share link/);
     assert.equal(closed, true);

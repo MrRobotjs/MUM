@@ -70,7 +70,7 @@ func discordReady(s discordSettings) bool {
 
 func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
-	if !validPlexInvitationToken(token) {
+	if !validInvitationCode(token) {
 		domainError(w, ErrNotFound)
 		return
 	}

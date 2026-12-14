@@ -33,8 +33,8 @@ type invitationRecord struct {
 	CustomPath     *string           `json:"custom_path"`
 	MembershipDays *int              `json:"membership_duration_days"`
 	Archived       *string           `json:"archived_at"`
-	// The first 12 characters of the link code, shown on the invite card as in
-	// Flask. The full link is only returned by the audited share-link read.
+	// Administrators see the generated short code or the first 12 characters
+	// of a longer code on the invite card.
 	TokenPrefix string `json:"token_prefix,omitempty"`
 	digest      string
 	sealed      []byte
@@ -77,8 +77,8 @@ func (item *invitationRecord) withTokenPrefix(aead cipher.AEAD) {
 	if aead == nil || len(item.sealed) == 0 {
 		return
 	}
-	if token, err := openInvitationTokenWith(aead, item.digest, item.sealed); err == nil && len(token) >= 12 {
-		item.TokenPrefix = token[:12]
+	if token, err := openInvitationTokenWith(aead, item.digest, item.sealed); err == nil && (len(token) == generatedInvitationCodeLength || len(token) >= 12) {
+		item.TokenPrefix = token[:min(len(token), 12)]
 	}
 }
 
@@ -93,6 +93,49 @@ var (
 	errInvitationPathTaken = errors.New("custom path already in use")
 	invitationPathPattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{3,100}$`)
 )
+
+const generatedInvitationCodeLength = 6
+
+func validInvitationCode(code string) bool {
+	return (len(code) == generatedInvitationCodeLength || len(code) == 43) && invitationPathPattern.MatchString(code)
+}
+
+func invitationPathTaken(ctx context.Context, tx *sql.Tx, code string) (bool, error) {
+	var taken bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM invites WHERE token=? OR custom_path=?)", tokenHash(code), code).Scan(&taken)
+	return taken, err
+}
+
+func generateInvitationCode(ctx context.Context, tx *sql.Tx, customPath string) (string, error) {
+	for range 8 {
+		code := randomToken()
+		if customPath == "" {
+			code = code[:generatedInvitationCodeLength]
+		}
+		taken, err := invitationPathTaken(ctx, tx, code)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return code, nil
+		}
+	}
+	return "", ErrConflict
+}
+
+func (a *App) limitShortInvitationRequests(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if len(r.PathValue("token")) == generatedInvitationCodeLength {
+			address, _ := remoteIP(r.RemoteAddr)
+			if !a.invitationLimits.allow(address.String(), time.Now()) {
+				w.Header().Set("Retry-After", "60")
+				fail(w, 429, "INVITATION_RATE_LIMIT", "Too many invitation requests. Try again in a minute.")
+				return
+			}
+		}
+		next(w, r)
+	}
+}
 
 // invitationOptions validates the optional settings shared by create and edit.
 // Empty expiry, zero/absent uses and zero/absent days mean "none" as in Flask.
@@ -119,9 +162,8 @@ func invitationOptions(expires *string, maxUses, days *int) (expiresAt, limit, m
 	return expiresAt, limit, membership, true
 }
 
-// validInvitationPath follows Flask's custom path rule (3–100 letters, digits,
-// "-" or "_"). 43 characters is the generated link code's shape and is kept
-// for codes so a link always resolves the same way.
+// Custom paths accept letters, digits, hyphens and underscores. The length
+// used by long invitation codes stays reserved.
 func validInvitationPath(path string) bool {
 	return invitationPathPattern.MatchString(path) && len(path) != 43
 }
@@ -203,7 +245,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_INVITATION", "Use a future expiry (or none), a positive number of uses (or unlimited), 1–36500 membership days (or none) and 1–20 server grants")
 		return
 	}
-	var customPath any
+	var customPath string
 	if input.CustomPath != nil && *input.CustomPath != "" {
 		if !validInvitationPath(*input.CustomPath) {
 			fail(w, 400, "INVALID_CUSTOM_PATH", "Custom paths use 3–100 letters, numbers, - or _ (not exactly 43 characters)")
@@ -211,8 +253,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		customPath = *input.CustomPath
 	}
-	token := randomToken()
-	sealed, err := a.store.sealInvitationToken(r.Context(), token)
+	aead, err := a.store.invitationAEAD(r.Context(), true)
 	if err != nil {
 		fail(w, 503, "SHARE_KEY_UNAVAILABLE", "Could not save the invitation share link; check the data-directory key")
 		return
@@ -222,6 +263,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		active = *input.Active
 	}
 	var id int64
+	var token string
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
 			return err
@@ -242,17 +284,26 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 				input.Grants[i].LibraryIDs = []string{}
 			}
 		}
-		if customPath != nil {
-			var taken bool
-			if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM invites WHERE custom_path=?)", customPath).Scan(&taken); err != nil {
+		if customPath != "" {
+			taken, err := invitationPathTaken(r.Context(), tx, customPath)
+			if err != nil {
 				return err
 			}
 			if taken {
 				return errInvitationPathTaken
 			}
 		}
+		var err error
+		token, err = generateInvitationCode(r.Context(), tx, customPath)
+		if err != nil {
+			return err
+		}
+		sealed, err := sealInvitationTokenWith(aead, token)
+		if err != nil {
+			return err
+		}
 		now := utcTimestamp(time.Now())
-		result, err := tx.ExecContext(r.Context(), "INSERT INTO invites(token,expires_at,max_uses,created_by_owner_id,created_at,updated_at,is_active,require_discord_auth,require_discord_guild_membership,custom_path,membership_duration_days) VALUES(?,?,?,?,?,?,?,?,?,?,?)", tokenHash(token), expires, maxUses, p.ID, now, now, active, input.Discord, input.Guild, customPath, days)
+		result, err := tx.ExecContext(r.Context(), "INSERT INTO invites(token,expires_at,max_uses,created_by_owner_id,created_at,updated_at,is_active,require_discord_auth,require_discord_guild_membership,custom_path,membership_duration_days) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),?)", tokenHash(token), expires, maxUses, p.ID, now, now, active, input.Discord, input.Guild, customPath, days)
 		if err != nil {
 			return err
 		}
@@ -279,7 +330,11 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		invitationDiscordSettingError(w, err)
 		return
 	}
-	respond(w, 201, map[string]any{"id": id, "revision": 1, "token": token, "require_discord_auth": input.Discord, "require_discord_guild_membership": input.Guild, "expires_at": expires, "max_uses": maxUses, "grants": input.Grants, "is_active": active, "custom_path": customPath, "membership_duration_days": days})
+	var path any
+	if customPath != "" {
+		path = customPath
+	}
+	respond(w, 201, map[string]any{"id": id, "revision": 1, "token": token, "require_discord_auth": input.Discord, "require_discord_guild_membership": input.Guild, "expires_at": expires, "max_uses": maxUses, "grants": input.Grants, "is_active": active, "custom_path": path, "membership_duration_days": days})
 }
 
 func (a *App) listInvitations(w http.ResponseWriter, r *http.Request) {

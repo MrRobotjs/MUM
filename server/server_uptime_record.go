@@ -115,7 +115,7 @@ func (a *App) closeDanglingSocket(server int64) {
 }
 
 // Uptime history kept: checks for 30 days, hourly summaries and WebSocket
-// events for 90 days.
+// events for 90 days. Integration summaries cover the dashboard window.
 const (
 	uptimeCheckRetention   = 30 * 24 * time.Hour
 	uptimeSummaryRetention = 90 * 24 * time.Hour
@@ -131,6 +131,7 @@ func (a *App) pruneUptime(ctx context.Context, now time.Time) error {
 	}{
 		{"server_checks", "checked_at", utcTimestamp(now.Add(-uptimeCheckRetention))},
 		{"server_uptime_hours", "hour", uptimeHourKey(now.Add(-uptimeSummaryRetention))},
+		{"arr_uptime_hours", "hour", uptimeHourKey(now.Add(-uptimeSummaryHours * time.Hour))},
 		{"server_socket_events", "at", utcTimestamp(now.Add(-uptimeSummaryRetention))},
 	} {
 		query := "DELETE FROM " + target.table + " WHERE rowid IN (SELECT rowid FROM " + target.table + " WHERE " + target.column + "<? LIMIT ?)"

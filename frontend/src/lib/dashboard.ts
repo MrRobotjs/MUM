@@ -5,6 +5,7 @@ import { getAccessToken, getAuthSnapshot, subscribeToAuthStore } from '../store/
 import { requestJson, ApiError, type ApiRequestInit } from '../util/apiClient';
 import { fetchActivityCurrent } from './activityHistory';
 import { isPlayPoster } from './playPosters';
+import { parseUptimeSummaryHours, type UptimeSummaryHour } from './serverUptime';
 
 // Dashboard cards keep their existing view models; these adapters build them
 // from current Go endpoints. Each hook mirrors useAdminApi's return shape.
@@ -54,7 +55,7 @@ async function readServers(token = getAccessToken()): Promise<ServerDTO[]> {
 export type ServerHealthStatus = 'online' | 'offline' | 'disabled' | 'unchecked';
 export type ServerHealth = { id: number; name: string; service_type: string; status: ServerHealthStatus; version?: string; checked_at: string | null };
 export type ServerHealthSummary = { total_servers: number; online: number; offline: number; disabled: number; unchecked: number };
-export type IntegrationHealth = { id: number; kind: 'radarr' | 'sonarr'; name: string; status: ServerHealthStatus; checked_at: string | null };
+export type IntegrationHealth = { id: number; kind: 'radarr' | 'sonarr'; name: string; status: ServerHealthStatus; checked_at: string | null; hours: UptimeSummaryHour[] };
 export type KeepSearchingDashboardRow = { server_id: number; kind: 'radarr' | 'sonarr'; name: string; state: 'off' | 'running' | 'paused' | 'scheduled'; next_run_at: string | null; hourly_used: number; hourly_cap: number; missing_total: number; upgrade_total: number; revision: number; since_at: string; reset_allowed: boolean };
 
 export async function fetchKeepSearchingDashboard(): Promise<KeepSearchingDashboardRow[]> {
@@ -82,7 +83,7 @@ export async function fetchIntegrationHealth(probe = false): Promise<Integration
   return data.integrations.map((row: IntegrationHealth) => {
     if (!row || !integer(row.id) || seen.has(row.id) || !['radarr', 'sonarr'].includes(row.kind) || !text(row.name, 100) || !['online', 'offline', 'disabled', 'unchecked'].includes(row.status) || !(row.checked_at === null || typeof row.checked_at === 'string' && Number.isFinite(Date.parse(row.checked_at)))) throw new Error('Invalid integration health');
     seen.add(row.id);
-    return { id: row.id, kind: row.kind, name: row.name, status: row.status, checked_at: row.checked_at };
+    return { id: row.id, kind: row.kind, name: row.name, status: row.status, checked_at: row.checked_at, hours: parseUptimeSummaryHours(row.hours ?? []) };
   });
 }
 

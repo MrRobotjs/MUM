@@ -23,14 +23,17 @@ test('server health shows integrations independently of media servers', async t 
       : "import React from 'react';export const ArrIcon=({kind})=>React.createElement('img',{src:'/images/arr/'+kind+'.png',alt:''});",
   }});
   t.after(() => { delete globalThis.healthIntegrations; });
-  globalThis.healthIntegrations = [{id:1,kind:'radarr',name:'Movies',status:'online',checked_at:'2026-01-01T00:00:00Z'},{id:2,kind:'sonarr',name:'Shows',status:'unchecked',checked_at:null}];
+  const hour = new Date().toISOString().slice(0, 13) + ':00:00Z';
+  globalThis.healthIntegrations = [{id:1,kind:'radarr',name:'Movies',status:'online',checked_at:hour,hours:[{hour,checks:2,up:2}]},{id:2,kind:'sonarr',name:'Shows',status:'unchecked',checked_at:null,hours:[]}];
   const html = m.render();
   assert.match(html, /Integrations/);
   assert.match(html, /Movies/);
   assert.match(html, /Online/);
   assert.match(html, /Shows/);
   assert.match(html, /Unknown/);
-  assert.match(html, /Not checked/);
+  assert.match(html, /Last 24 hours: 100% uptime/);
+  assert.match(html, /Last 24 hours: no data/);
+  assert.doesNotMatch(html, /CHECKED |Not checked/);
   assert.match(html, /images\/arr\/radarr\.png/);
   assert.match(html, /images\/arr\/sonarr\.png/);
 });

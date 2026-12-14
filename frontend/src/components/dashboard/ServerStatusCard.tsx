@@ -152,7 +152,7 @@ export const ServerStatusCard = () => {
                   <ArrIcon kind={integration.kind} />
                   <div className="dashboard-health-body">
                     <div className="dashboard-health-name"><span>{integration.name}</span><StatusPill status={integration.status}>{integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}</StatusPill></div>
-                    <span className="dashboard-health-note">{integration.kind === 'radarr' ? 'Radarr' : 'Sonarr'} · {integration.checked_at ? `Checked ${formatTimestamp(integration.checked_at, 'datetime')}` : 'Not checked'}</span>
+                    <MiniUptime hours={integration.hours ?? []} now={now} settings={display?.display} />
                   </div>
                 </Link>)}
               </div>

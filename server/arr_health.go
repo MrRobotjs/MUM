@@ -29,11 +29,18 @@ type integrationHealthTarget struct {
 }
 
 type integrationHealthView struct {
-	ID        int64   `json:"id"`
-	Kind      string  `json:"kind"`
-	Name      string  `json:"name"`
-	Status    string  `json:"status"`
-	CheckedAt *string `json:"checked_at"`
+	ID        int64                   `json:"id"`
+	Kind      string                  `json:"kind"`
+	Name      string                  `json:"name"`
+	Status    string                  `json:"status"`
+	CheckedAt *string                 `json:"checked_at"`
+	Hours     []integrationUptimeHour `json:"hours"`
+}
+
+type integrationUptimeHour struct {
+	Hour   string `json:"hour"`
+	Checks int64  `json:"checks"`
+	Up     int64  `json:"up"`
 }
 
 func readIntegrationTargets(ctx context.Context, q interface {
@@ -108,11 +115,13 @@ func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 		}
 	}
 	a.arrHealth.mu.Unlock()
-	jobs := make(chan integrationHealthTarget)
+	jobs := make(chan int)
+	results := make([]integrationHealthResult, len(due))
 	var workers sync.WaitGroup
 	for range min(serverHealthParallel, len(due)) {
 		workers.Go(func() {
-			for target := range jobs {
+			for index := range jobs {
+				target := due[index]
 				client, err := newArrClient(target.kind, target.url, target.key, a.ProviderHTTP)
 				probe, cancel := context.WithTimeout(ctx, 5*time.Second)
 				var status struct {
@@ -127,15 +136,13 @@ func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 					continue
 				}
 				online := err == nil && strings.EqualFold(status.AppName, arrAppName[target.kind]) && status.Version != "" && len(status.Version) <= 64
-				a.arrHealth.mu.Lock()
-				a.arrHealth.results[target.id] = integrationHealthResult{revision: target.revision, online: online, checked: time.Now()}
-				a.arrHealth.mu.Unlock()
+				results[index] = integrationHealthResult{revision: target.revision, online: online, checked: time.Now()}
 			}
 		})
 	}
-	for _, target := range due {
+	for index := range due {
 		select {
-		case jobs <- target:
+		case jobs <- index:
 		case <-ctx.Done():
 			close(jobs)
 			workers.Wait()
@@ -144,18 +151,71 @@ func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 	}
 	close(jobs)
 	workers.Wait()
-	if len(due) > 0 && ctx.Err() == nil {
-		a.announceServerHealth(true)
+	if ctx.Err() != nil || len(results) == 0 {
+		return ctx.Err()
 	}
-	return ctx.Err()
+	err = a.store.write(ctx, func(tx *sql.Tx) error {
+		for index, result := range results {
+			recorded, err := tx.ExecContext(ctx, `INSERT INTO arr_uptime_hours(server_id,hour,checks,up)
+			 SELECT id,?,1,? FROM arr_servers WHERE id=? AND revision=? AND enabled=1
+			 ON CONFLICT(server_id,hour) DO UPDATE SET checks=checks+1,up=up+excluded.up`,
+				uptimeHourKey(result.checked), result.online, due[index].id, result.revision)
+			if err != nil {
+				return err
+			}
+			count, err := recorded.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if count == 0 {
+				results[index] = integrationHealthResult{}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	a.arrHealth.mu.Lock()
+	for index, result := range results {
+		if !result.checked.IsZero() {
+			a.arrHealth.results[due[index].id] = result
+		}
+	}
+	a.arrHealth.mu.Unlock()
+	a.announceServerHealth(true)
+	return nil
 }
 
-func (a *App) integrationHealthViews(targets []integrationHealthTarget) []integrationHealthView {
+func readIntegrationUptime(ctx context.Context, tx *sql.Tx, now time.Time) (map[int64][]integrationUptimeHour, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT server_id,hour,checks,up FROM arr_uptime_hours
+	 WHERE hour BETWEEN ? AND ? ORDER BY server_id,hour`, uptimeHourKey(now.Add(-(uptimeSummaryHours-1)*time.Hour)), uptimeHourKey(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	hours := make(map[int64][]integrationUptimeHour)
+	for rows.Next() {
+		var id int64
+		var hour integrationUptimeHour
+		if err := rows.Scan(&id, &hour.Hour, &hour.Checks, &hour.Up); err != nil {
+			return nil, err
+		}
+		hours[id] = append(hours[id], hour)
+	}
+	return hours, rows.Err()
+}
+
+func (a *App) integrationHealthViews(targets []integrationHealthTarget, hours map[int64][]integrationUptimeHour) []integrationHealthView {
 	views := make([]integrationHealthView, 0, len(targets))
 	a.arrHealth.mu.Lock()
 	defer a.arrHealth.mu.Unlock()
 	for _, target := range targets {
 		view := integrationHealthView{ID: target.id, Kind: target.kind, Name: target.name, Status: "unchecked"}
+		view.Hours = hours[target.id]
+		if view.Hours == nil {
+			view.Hours = []integrationUptimeHour{}
+		}
 		result, ok := a.arrHealth.results[target.id]
 		if !target.enabled {
 			view.Status = "disabled"
@@ -188,7 +248,12 @@ func (a *App) readIntegrationHealth(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"integrations": a.integrationHealthViews(targets)})
+	hours, err := readIntegrationUptime(r.Context(), tx, time.Now())
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, map[string]any{"integrations": a.integrationHealthViews(targets, hours)})
 }
 
 func (a *App) refreshIntegrationHealth(w http.ResponseWriter, r *http.Request) {

@@ -248,6 +248,15 @@ export function uptimeRows(u: ServerUptime, settings: DisplayValues | undefined,
 export type UptimeSummaryHour = { hour: string; checks: number; up: number };
 export type UptimeSegment = { from: string; to: string; pct: number | null };
 
+export function parseUptimeSummaryHours(value: unknown): UptimeSummaryHour[] {
+  return list(value).map(h => {
+    const r = record(h);
+    const checks = count(r.checks), up = count(r.up);
+    if (up > checks) fail();
+    return { hour: time(r.hour), checks, up };
+  });
+}
+
 /** Every server's hourly checks for the last day, by server ID. */
 export function parseUptimeSummary(value: unknown): Map<number, UptimeSummaryHour[]> {
   const v = record(value);
@@ -255,12 +264,7 @@ export function parseUptimeSummary(value: unknown): Map<number, UptimeSummaryHou
   const out = new Map<number, UptimeSummaryHour[]>();
   for (const raw of list(v.servers)) {
     const s = record(raw);
-    out.set(count(s.server_id), list(s.hours).map((h) => {
-      const r = record(h);
-      const checks = count(r.checks), up = count(r.up);
-      if (up > checks) fail();
-      return { hour: time(r.hour), checks, up };
-    }));
+    out.set(count(s.server_id), parseUptimeSummaryHours(s.hours));
   }
   return out;
 }

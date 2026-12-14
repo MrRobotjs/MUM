@@ -445,17 +445,18 @@ export async function setIssueVisibility(issue: Issue, visibility: IssueVisibili
   await requestJson(`${issuePath(issue.id)}/visibility`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ visibility, revision: issue.revision }) })
 }
 
-/** Issue dates use relative time through 30 days, then the viewer's calendar. */
+/** Issue dates use compact relative time through 30 days, then the viewer's calendar. */
 export function issueDate(value: string, timeZone: string | null, now = new Date()): string {
   const date = new Date(value)
   const elapsed = now.getTime() - date.getTime()
   if (Number.isNaN(elapsed)) return '—'
-  if (elapsed < 60_000) return 'just now'
+  if (elapsed < 1_000) return 'just now'
+  if (elapsed < 60_000) return `${Math.floor(elapsed / 1_000)}s ago`
   const minutes = Math.floor(elapsed / 60_000), hours = Math.floor(elapsed / 3_600_000), days = Math.floor(elapsed / 86_400_000)
-  if (minutes < 60) return `${minutes} min${minutes === 1 ? '' : 's'} ago`
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`
-  if (days < 7 || days >= 28 && days <= 30) return `${days} day${days === 1 ? '' : 's'} ago`
-  if (days <= 30) { const weeks = Math.floor(days / 7); return `${weeks} week${weeks === 1 ? '' : 's'} ago` }
+  if (minutes < 60) return `${minutes}m ago`
+  if (hours < 24) return `${hours}h ago`
+  if (days < 7 || days >= 28 && days <= 30) return `${days}d ago`
+  if (days <= 30) return `${Math.floor(days / 7)}w ago`
   const zone = timeZone ?? undefined
   const year = (d: Date) => new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: zone }).format(d)
   const sameYear = year(date) === year(now)

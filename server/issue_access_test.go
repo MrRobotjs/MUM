@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -368,5 +369,37 @@ func TestOriginalIssueTimelineShowsDuplicateWithViewerPrivacy(t *testing.T) {
 		if source["visibility"] != change.visibility || source["subject"] != change.subject {
 			t.Fatalf("duplicate after visibility change: %v", source)
 		}
+	}
+}
+
+func TestIssueReplyMentionsRespectCurrentAccess(t *testing.T) {
+	a, s, owner, _, target := issueSetup(t)
+	reporter, _ := requestMember(t, a, s, owner, "mention-author")
+	viewer, _ := requestMember(t, a, s, owner, "mention-viewer")
+	source := newIssue(t, a, reporter, map[string]any{
+		"subject": "Source title", "kind": "connection", "message": "Details", "visibility": "public", "anonymous": true,
+	})
+	if code := reply(a, reporter, source, fmt.Sprintf("Check #%d, #%d and #999999", target, target)); code != 201 {
+		t.Fatalf("reply: %d", code)
+	}
+	if kinds := postKinds(issueThread(t, a, viewer, target)); kinds != "message,mentioned" {
+		t.Fatalf("mention timeline: %s", kinds)
+	}
+	event := issueThread(t, a, viewer, target)["posts"].([]any)[1].(map[string]any)
+	if event["author"] != anonymousName || event["mention_source"].(map[string]any)["subject"] != "Source title" {
+		t.Fatalf("mention event: %v", event)
+	}
+	reply := issueThread(t, a, viewer, source)["posts"].([]any)[1].(map[string]any)
+	if refs := reply["mentioned_issues"].([]any); len(refs) != 1 || refs[0] != float64(target) {
+		t.Fatalf("reply references: %v", refs)
+	}
+	if code := setIssueVisibility(a, owner, source, "private", 1); code != 200 {
+		t.Fatalf("make source private: %d", code)
+	}
+	if kinds := postKinds(issueThread(t, a, viewer, target)); kinds != "message" {
+		t.Fatalf("private source leaked: %s", kinds)
+	}
+	if kinds := postKinds(issueThread(t, a, owner, target)); kinds != "message,mentioned" {
+		t.Fatalf("administrator timeline: %s", kinds)
 	}
 }

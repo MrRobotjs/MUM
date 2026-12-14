@@ -793,8 +793,8 @@ func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 
 // actingIssue is issueAccess for a reply, or for a change when change is set:
 // readers who may not do it are refused.
-func actingIssue(ctx context.Context, tx *sql.Tx, actor, access string, id int64, change bool) (issueState, error) {
-	_, st, err := issueAccess(ctx, tx, actor, access, id)
+func actingIssue(ctx context.Context, tx *sql.Tx, actor, access string, id int64, change bool) (issueViewer, issueState, error) {
+	viewer, st, err := issueAccess(ctx, tx, actor, access, id)
 	switch {
 	case err != nil:
 	case change && !st.Owns:
@@ -804,7 +804,7 @@ func actingIssue(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 	case !change && !st.Replies:
 		err = errIssueForbidden
 	}
-	return st, err
+	return viewer, st, err
 }
 
 func issueID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -877,6 +877,8 @@ type issuePostView struct {
 	DuplicateProgress *string               `json:"duplicate_progress"`
 	DuplicatePrivate  bool                  `json:"duplicate_private"`
 	DuplicateSource   *issueDuplicateSource `json:"duplicate_source,omitempty"`
+	MentionSource     *issueMentionSource   `json:"mention_source,omitempty"`
+	MentionedIssues   []int64               `json:"mentioned_issues,omitempty"`
 	Author            *string               `json:"author"`
 	Staff             bool                  `json:"staff"`
 	Reporter          bool                  `json:"reporter"`
@@ -984,8 +986,20 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if len(duplicates) > 0 {
+		mentions, err := issueReplyMentions(r.Context(), tx, viewer, id)
+		if err != nil {
+			return err
+		}
+		for n := range posts {
+			posts[n].MentionedIssues = mentions[posts[n].ID]
+		}
+		mentionEvents, err := issueMentionEvents(r.Context(), tx, viewer, id, st.Reporter, hide)
+		if err != nil {
+			return err
+		}
+		if len(duplicates)+len(mentionEvents) > 0 {
 			posts = append(posts, duplicates...)
+			posts = append(posts, mentionEvents...)
 			slices.SortFunc(posts, func(a, b issuePostView) int { return cmp.Compare(a.ID, b.ID) })
 		}
 		return nil
@@ -1034,14 +1048,22 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 		issueRateLimited(w)
 		return
 	}
+	message := strings.TrimSpace(in.Message)
+	mentions := issueMentionIDs(message, id)
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		st, err := actingIssue(r.Context(), tx, actor.UUID, bearer(r), id, false)
+		viewer, st, err := actingIssue(r.Context(), tx, actor.UUID, bearer(r), id, false)
 		if err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
-		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor.UUID, strings.TrimSpace(in.Message), now); err != nil {
+		var postID int64
+		if err := tx.QueryRowContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?) RETURNING id", id, actor.UUID, message, now).Scan(&postID); err != nil {
 			return err
+		}
+		if len(mentions) > 0 {
+			if err := saveIssueMentions(r.Context(), tx, viewer, postID, mentions); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET updated_at=? WHERE id=?", now, id); err != nil {
 			return err
@@ -1230,7 +1252,7 @@ func (a *App) setIssueVisibility(w http.ResponseWriter, r *http.Request) {
 	defer a.issueWebhookMu.Unlock()
 	var revision int64
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		st, err := actingIssue(r.Context(), tx, actor.UUID, bearer(r), id, true)
+		_, st, err := actingIssue(r.Context(), tx, actor.UUID, bearer(r), id, true)
 		if err != nil {
 			return err
 		}

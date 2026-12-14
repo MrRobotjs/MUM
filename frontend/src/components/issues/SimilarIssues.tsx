@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { Badge } from '@/components/ui/badge'
 import { useSimilarIssues } from '../../hooks/useIssues'
-import { meTooLine, similarIssuesPath } from '../../lib/issues'
+import { ISSUE_KINDS, issueWhere, meTooLine, similarIssuesPath } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
-import { IssueAbout, IssuePicture, IssueStatusPill, MeTooButton } from './IssueCard'
+import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from './IssueCard'
 
 type TitleRef = { media_type: 'movie' | 'tv'; tmdb_id: number }
 
@@ -33,26 +34,32 @@ export const SimilarIssues = ({ subject, title }: { subject: string; title: Titl
         <p className="text-xs text-muted-foreground">If one of these is your problem, say “Me too” to follow it instead of reporting it again.</p>
       </div>
       <ul className="space-y-2">
-        {issues.map((issue) => (
-          <li key={issue.id} className="flex flex-col gap-2 rounded-md bg-surface p-2 sm:flex-row sm:items-center">
-            <div className="flex min-w-0 flex-1 items-center gap-3">
-              <IssuePicture issue={issue} className="aspect-2/3 w-8 shrink-0" />
-              <div className="min-w-0 space-y-0.5">
-                <Link {...appLinks.issue(issue.id)} target="_blank" className="flex min-w-0 items-baseline gap-2 underline-offset-4 hover:underline">
-                  <span className="truncate text-sm font-medium" title={issue.subject}>{issue.subject}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">#{issue.id}</span>
-                </Link>
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <IssueStatusPill status={issue.status} progress={issue.progress} duplicateOf={issue.duplicate_of} />
-                  {issue.title ? <span className="truncate">{issue.title}</span> : null}
-                  <IssueAbout issue={issue} />
-                  {meTooLine(issue.followers) ? <span>{meTooLine(issue.followers)}</span> : null}
+        {issues.map((issue) => {
+          const where = issueWhere(issue)
+          return (
+            <li key={issue.id} className="flex flex-col gap-2 rounded-md bg-surface p-2 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <IssuePicture issue={issue} className="aspect-2/3 w-8 shrink-0" />
+                <div className="min-w-0 space-y-0.5">
+                  <Link {...appLinks.issue(issue.id)} target="_blank" className="flex min-w-0 items-baseline gap-2 underline-offset-4 hover:underline">
+                    <span className="truncate text-sm font-medium" title={issue.subject}>{issue.subject}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">#{issue.id}</span>
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <IssueStatusPill status={issue.status} progress={issue.progress} duplicateOf={issue.duplicate_of} />
+                    <Badge variant="outline">{ISSUE_KINDS[issue.kind]}</Badge>
+                    {issue.visibility === 'private' ? <PrivateMark /> : <Badge variant="outline" className="text-muted-foreground">Public</Badge>}
+                    {issue.title ? <span className="truncate">{issue.title}{issue.year ? ` (${issue.year})` : ''}</span> : null}
+                    {where ? <span>{where}</span> : null}
+                    <IssueServerBadge issue={issue} />
+                    {meTooLine(issue.followers) ? <span>{meTooLine(issue.followers)}</span> : null}
+                  </div>
                 </div>
               </div>
-            </div>
-            <div className="shrink-0 sm:self-center"><MeTooButton issue={issue} size="sm" /></div>
-          </li>
-        ))}
+              <div className="shrink-0 sm:self-center"><MeTooButton issue={issue} size="sm" /></div>
+            </li>
+          )
+        })}
       </ul>
     </div>
   )

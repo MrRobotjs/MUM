@@ -348,6 +348,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/issues/summary", a.issueSummary)
 	handle("GET /api/issues/similar", a.similarIssues)
 	handle("POST /api/issues", a.createIssue)
+	handle("POST /api/issues/bulk-status", a.bulkMarkIssues)
 	handle("GET /api/issues/{issue}", a.issueThread)
 	handle("DELETE /api/issues/{issue}", a.deleteIssue)
 	handle("POST /api/issues/{issue}/posts", a.replyToIssue)

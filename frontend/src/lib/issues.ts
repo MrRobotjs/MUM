@@ -458,6 +458,17 @@ export async function setIssueStatus(issue: Issue, status: IssueStatus, progress
   await requestJson(`${issuePath(issue.id)}/status`, { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ status, ...(progress ? { progress } : {}), revision: issue.revision }) })
 }
 
+export type BulkIssueStatus = 'open' | 'fixed' | 'not_planned'
+
+export async function markIssues(issues: Pick<Issue, 'id' | 'revision'>[], status: BulkIssueStatus): Promise<number> {
+  const { data } = await requestJson<{ data: { changed: number } }>('/api/issues/bulk-status', {
+    method: 'POST', retryAuthentication: false,
+    body: JSON.stringify({ status, issues: issues.map(({ id, revision }) => ({ id, revision })) }),
+  })
+  if (!count(data?.changed, 0, issues.length)) throw Error('Invalid issue status response')
+  return data.changed
+}
+
 export async function deleteIssue(issue: Issue): Promise<void> {
   await requestJson(issuePath(issue.id), { method: 'DELETE', retryAuthentication: false, body: JSON.stringify({ revision: issue.revision }) })
 }

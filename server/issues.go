@@ -1121,6 +1121,13 @@ func (a *App) replyToIssue(w http.ResponseWriter, r *http.Request) {
 	respond(w, 201, map[string]any{"id": id})
 }
 
+type issueStatusChange struct {
+	Status      string `json:"status"`
+	Progress    string `json:"progress"`
+	DuplicateOf *int64 `json:"duplicate_of"`
+	Revision    int64  `json:"revision"`
+}
+
 // setIssueStatus serves PUT /api/issues/{issue}/status with {status,
 // duplicate_of, revision}. A status change is recorded in the thread.
 func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
@@ -1132,12 +1139,7 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var in struct {
-		Status      string `json:"status"`
-		Progress    string `json:"progress"`
-		DuplicateOf *int64 `json:"duplicate_of"`
-		Revision    int64  `json:"revision"`
-	}
+	var in issueStatusChange
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
@@ -1178,42 +1180,46 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		now := utcTimestamp(time.Now())
-		post := in.Status
-		if in.Status == "open" {
-			progress := in.Progress
-			if progress == "" {
-				progress = "backlog"
-			}
-			if err := reopenIssue(r.Context(), tx, id, progress, now); err != nil {
-				return err
-			}
-			post = "reopened"
-		} else if _, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET state='closed',closure_reason=CASE ? WHEN 'fixed' THEN 'done' WHEN 'not_planned' THEN 'not_planned' ELSE 'duplicate' END,duplicate_of=?,revision=revision+1,updated_at=? WHERE id=?", in.Status, in.DuplicateOf, now, id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,duplicate_of,created_at) VALUES(?,?,?,?,?)", id, actor.UUID, post, in.DuplicateOf, now); err != nil {
-			return err
-		}
-		if st.DuplicateOf != nil {
-			if err := pruneIssueFollowerNotices(r.Context(), tx); err != nil {
-				return err
-			}
-		}
-		if in.Status == "open" && !st.Staff {
-			if err := notifyIssueAdministrators(r.Context(), tx, id, noticeIssueOpened, now); err != nil {
-				return err
-			}
-		} else if err := issueNotices(r.Context(), tx, id, actor.UUID, st.Staff, false, now); err != nil {
-			return err
-		}
-		return auditDetails(r.Context(), tx, actor.UUID, "issue.status", map[string]any{"issue_id": id, "from": st.Status, "to": in.Status, "duplicate_of": in.DuplicateOf})
+		return applyIssueStatus(r.Context(), tx, id, actor.UUID, st, in)
 	})
 	if err != nil {
 		issueError(w, err)
 		return
 	}
 	respond(w, 200, map[string]any{"id": id, "status": in.Status})
+}
+
+func applyIssueStatus(ctx context.Context, tx *sql.Tx, id int64, actor string, st issueState, in issueStatusChange) error {
+	now := utcTimestamp(time.Now())
+	post := in.Status
+	if in.Status == "open" {
+		progress := in.Progress
+		if progress == "" {
+			progress = "backlog"
+		}
+		if err := reopenIssue(ctx, tx, id, progress, now); err != nil {
+			return err
+		}
+		post = "reopened"
+	} else if _, err := tx.ExecContext(ctx, "UPDATE media_issues SET state='closed',closure_reason=CASE ? WHEN 'fixed' THEN 'done' WHEN 'not_planned' THEN 'not_planned' ELSE 'duplicate' END,duplicate_of=?,revision=revision+1,updated_at=? WHERE id=?", in.Status, in.DuplicateOf, now, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,duplicate_of,created_at) VALUES(?,?,?,?,?)", id, actor, post, in.DuplicateOf, now); err != nil {
+		return err
+	}
+	if st.DuplicateOf != nil {
+		if err := pruneIssueFollowerNotices(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if in.Status == "open" && !st.Staff {
+		if err := notifyIssueAdministrators(ctx, tx, id, noticeIssueOpened, now); err != nil {
+			return err
+		}
+	} else if err := issueNotices(ctx, tx, id, actor, st.Staff, false, now); err != nil {
+		return err
+	}
+	return auditDetails(ctx, tx, actor, "issue.status", map[string]any{"issue_id": id, "from": st.Status, "to": in.Status, "duplicate_of": in.DuplicateOf})
 }
 
 // setIssueProgress changes the workflow stage of an open issue.

@@ -6,16 +6,24 @@ import { appLinks } from '../../router/appLinks'
 import { IssuePicture, PrivateMark } from './IssueCard'
 import { IssueTimestamp } from './IssueTimestamp'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from './issueIcons'
+import { Checkbox } from '@/components/ui/checkbox'
+import { cn } from '@/lib/utils'
 
-export function IssueRow({ issue }: { issue: Issue }) {
+export function IssueRow({ issue, selection }: {
+  issue: Issue
+  selection?: { checked: boolean; disabled: boolean; toggle: (checked: boolean) => void }
+}) {
   const open = issue.status === 'open'
   const status = issueStatusLabel(issue.status, issue.progress, issue.duplicate_of)
   const icon = open ? ISSUE_PROGRESS_ICONS[issue.progress] : ISSUE_CLOSE_ICONS[issue.status]
   const color = open ? 'text-status-success' : issue.status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   const replies = issue.posts - 1
   return (
-    <li>
-      <Link {...appLinks.issue(issue.id)} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5">
+    <li className={cn(selection && 'flex items-start', selection?.checked && 'bg-primary/10')}>
+      {selection ? <Checkbox className="mt-4 ml-4 sm:ml-5"
+        aria-label={`Select issue #${issue.id}`} checked={selection.checked} disabled={selection.disabled}
+        onCheckedChange={checked => selection.toggle(checked === true)} /> : null}
+      <Link {...appLinks.issue(issue.id)} className={cn('flex min-w-0 flex-1 items-start gap-3 px-4 py-3 hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5', selection && 'pl-3 sm:pl-3')}>
         <span title={status} className={color}><FontAwesomeIcon icon={icon} /><span className="sr-only">{status}</span></span>
         {issue.title && issue.poster_url ? <IssuePicture issue={issue} className="aspect-2/3 w-7 shrink-0" /> : null}
         <div className="min-w-0 flex-1">

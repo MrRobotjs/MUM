@@ -30,7 +30,7 @@ function readIssueData<Result>(read: (path: string) => Promise<Result>) {
 /** Issues matching filter, newest first, a page at a time. */
 export const useIssueList = (filter: IssueFilter | null) => {
   const key = useIssueCacheKey()
-  const { data, error, isLoading, size, setSize } = useSWRInfinite(
+  const { data, error, isLoading, size, setSize, mutate } = useSWRInfinite(
     (index: number, previous: IssuePage | null) => key(filter === null ? null : index === 0 ? issuesPath(filter) : previous?.next_before ? issuesPath({ ...filter, before: previous.next_before }) : null),
     readIssueData(fetchIssuePage),
   )
@@ -40,6 +40,7 @@ export const useIssueList = (filter: IssueFilter | null) => {
     loading: isLoading,
     hasMore: Boolean(data?.[data.length - 1]?.next_before),
     loadMore: () => setSize(size + 1),
+    refresh: mutate,
   }
 }
 

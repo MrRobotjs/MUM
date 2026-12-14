@@ -74,7 +74,7 @@ export type Issue = {
   updated_at: string
 }
 
-export type IssuePostKind = 'message' | 'fixed' | 'not_planned' | 'reopened' | 'duplicate' | 'marked_duplicate' | 'progress'
+export type IssuePostKind = 'message' | 'fixed' | 'not_planned' | 'reopened' | 'duplicate' | 'marked_duplicate' | 'mentioned' | 'progress'
 
 /** One post in an issue's thread: a message, or a status change. */
 export type IssuePost = {
@@ -88,6 +88,8 @@ export type IssuePost = {
   duplicate_status?: IssueStatus | null
   duplicate_progress?: IssueProgress | null
   duplicate_source?: { id: number; visibility: IssueVisibility; subject: string | null }
+  mention_source?: { id: number; subject: string; status: IssueStatus; progress: IssueProgress }
+  mentioned_issues?: number[]
   /** Null once the author's account is gone. */
   author: string | null
   /** Written by an administrator. */
@@ -145,7 +147,9 @@ export function parseIssuePage(value: unknown): IssuePage {
   return { issues: v.issues.map(parseIssue), next_before: v.next_before }
 }
 
-const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, not_planned: true, reopened: true, duplicate: true, marked_duplicate: true, progress: true }
+const POST_KINDS: Record<IssuePostKind, true> = { message: true, fixed: true, not_planned: true, reopened: true, duplicate: true, marked_duplicate: true, mentioned: true, progress: true }
+
+export const ISSUE_MENTION_PATTERN = /(?<![\p{L}\p{N}_#])#[1-9][0-9]*(?![\p{L}\p{N}_#])/gu
 
 function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
@@ -161,8 +165,18 @@ function parsePost(value: unknown): IssuePost {
     (!source || !id(source.id) || !has(ISSUE_VISIBILITY, source.visibility) ||
       (source.subject !== null && !filled(source.subject, ISSUE_SUBJECT_MAX)) || p.body !== null))
     throw Error('Invalid duplicate issue source')
+  const mention = p.mention_source
+  if (p.kind === 'mentioned' &&
+    (!mention || !id(mention.id) || !filled(mention.subject, ISSUE_SUBJECT_MAX) ||
+      !has(ISSUE_STATUS, mention.status) || !has(ISSUE_PROGRESS, mention.progress) || p.body !== null))
+    throw Error('Invalid issue mention source')
+  const mentionedIssues = p.mentioned_issues
+  if (mentionedIssues !== undefined && (p.kind !== 'message' || !Array.isArray(mentionedIssues) || !mentionedIssues.every(id)))
+    throw Error('Invalid mentioned issues')
   return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_private: p.duplicate_private ?? false, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at,
-    duplicate_source: p.kind === 'marked_duplicate' && source ? { id: source.id, visibility: source.visibility, subject: source.subject } : undefined }
+    duplicate_source: p.kind === 'marked_duplicate' && source ? { id: source.id, visibility: source.visibility, subject: source.subject } : undefined,
+    mention_source: p.kind === 'mentioned' && mention ? { id: mention.id, subject: mention.subject, status: mention.status, progress: mention.progress } : undefined,
+    mentioned_issues: mentionedIssues }
 }
 
 export type IssueTimelineItem = { kind: 'post'; post: IssuePost } | { kind: 'collapsed'; posts: IssuePost[] }
@@ -222,6 +236,7 @@ export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode
 const CHANGES: Record<Exclude<IssuePostKind, 'message'>, string> = {
   progress: 'changed the progress', fixed: 'closed this as completed', not_planned: 'closed this as not planned', reopened: 'reopened this', duplicate: 'closed this as a duplicate',
   marked_duplicate: 'marked an issue as a duplicate of this issue',
+  mentioned: 'mentioned this in another issue',
 }
 
 /** The line a status change shows in the thread. */

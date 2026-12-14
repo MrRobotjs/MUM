@@ -2,17 +2,18 @@ import { useEffect, useState } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faLock } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faArrowUpRightFromSquare, faLock } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MESSAGE_MAX, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
   statusActions, type Issue, type IssuePost, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from '../components/issues/IssueCard'
 import { IssueSidebar } from '../components/issues/IssueSidebar'
+import { IssueReferenceIcon, IssueReplyInput } from '../components/issues/IssueReplyInput'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
 import { timelineIconFit } from '../components/issues/timelineIconFit'
 import { AccountAvatar } from '../components/users/AccountAvatar'
@@ -29,7 +30,6 @@ import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { Textarea } from '@/components/ui/textarea'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
@@ -54,7 +54,7 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
   if (post.kind === 'message') return null
   const name = post.author ?? 'Someone'
   const description = postLine({ ...post, mine: false }).slice(name.length).trimStart()
-  const icon = post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind === 'marked_duplicate' ? 'duplicate' : post.kind]
+  const icon = post.kind === 'mentioned' ? faArrowUpRightFromSquare : post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind === 'marked_duplicate' ? 'duplicate' : post.kind]
   const color = post.kind === 'reopened' || post.kind === 'progress' ? 'text-status-success' : post.kind === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   const targetIcon = post.duplicate_status === 'open' ? ISSUE_PROGRESS_ICONS[post.duplicate_progress ?? 'backlog'] : ISSUE_CLOSE_ICONS[post.duplicate_status ?? 'duplicate']
   const targetColor = post.duplicate_status === 'open' ? 'text-status-success' : post.duplicate_status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
@@ -68,6 +68,10 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
       ? <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{source.subject} #{source.id}</Link>
       : <span>{source.visibility === 'private' ? 'Private Issue' : 'Issue'} #{source.id}</span>
     detail = <>marked {reference} as a duplicate of this issue</>
+  }
+  if (post.kind === 'mentioned' && post.mention_source) {
+    const source = post.mention_source
+    detail = <>mentioned this in <IssueReferenceIcon issue={source} /> <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{source.subject} #{source.id}</Link></>
   }
   return <div data-issue-event className="relative flex min-h-10 items-center gap-2 text-sm text-muted-foreground">
     <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
@@ -124,6 +128,22 @@ const IssueRoleBadge = ({ children, description }: { children: string; descripti
   </Tooltip>
 )
 
+function issueMessageBody(post: IssuePost) {
+  const text = post.body ?? ''
+  if (!post.mentioned_issues?.length) return text
+  const issues = new Set(post.mentioned_issues)
+  const parts: React.ReactNode[] = []
+  let start = 0
+  for (const match of text.matchAll(ISSUE_MENTION_PATTERN)) {
+    const number = Number(match[0].slice(1))
+    if (!issues.has(number)) continue
+    parts.push(text.slice(start, match.index), <Link key={match.index} {...appLinks.issue(number)} className="text-primary underline underline-offset-2 hover:no-underline">{match[0]}</Link>)
+    start = match.index + match[0].length
+  }
+  parts.push(text.slice(start))
+  return parts
+}
+
 const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: Issue; opening?: boolean }) => {
   const { timeZone } = useAccountDisplay()
   const { isAdministrator } = useAuth()
@@ -136,7 +156,7 @@ const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue
       {post.reporter ? <IssueRoleBadge description={post.mine ? 'You reported this issue.' : 'This person reported this issue.'}>Author</IssueRoleBadge> : null}
       <span>{opening ? 'reported ' : ''}{issueDate(post.created_at, timeZone)}{opening && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
     </div>
-    <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{post.body}</p>
+    <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{issueMessageBody(post)}</p>
   </article>
 }
 
@@ -292,18 +312,18 @@ export const IssuePage = () => {
           {issue.can_post || actions.length > 0 ? <div className="space-y-3">
             {issue.can_post ? <Card>
               <CardContent className="space-y-3">
-                <Textarea aria-label="Reply" rows={3} maxLength={ISSUE_MESSAGE_MAX} value={message} disabled={busy} onChange={(e) => setMessage(e.target.value)}
+                <IssueReplyInput key={issue.id} issueID={issue.id} value={message} disabled={busy} onChange={setMessage}
                   placeholder={isAdministrator ? 'Reply to the reporter' : issue.mine ? 'Add more detail or reply to an administrator' : 'Say what you see, or reply to an administrator'} />
               </CardContent>
             </Card> : null}
-            <CardActions>
+            <CardActions className="flex-row flex-wrap justify-end">
               {!isAdministrator && actions.includes('fixed') ? (
-                <Button variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => void change('fixed')}>
+                <Button variant="outline" disabled={busy} onClick={() => void change('fixed')}>
                   <FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />
                   Close issue
                 </Button>
               ) : !isAdministrator && actions.includes('open') ? (
-                <Button variant="outline" className="w-full sm:w-auto" disabled={busy} onClick={() => void change('open')}>
+                <Button variant="outline" disabled={busy} onClick={() => void change('open')}>
                   <FontAwesomeIcon icon={faRotate} className="text-status-success" />
                   Reopen issue
                 </Button>

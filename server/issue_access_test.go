@@ -389,8 +389,8 @@ func TestIssueReplyMentionsRespectCurrentAccess(t *testing.T) {
 	if event["author"] != anonymousName || event["mention_source"].(map[string]any)["subject"] != "Source title" {
 		t.Fatalf("mention event: %v", event)
 	}
-	reply := issueThread(t, a, viewer, source)["posts"].([]any)[1].(map[string]any)
-	if refs := reply["mentioned_issues"].([]any); len(refs) != 1 || refs[0] != float64(target) {
+	post := issueThread(t, a, viewer, source)["posts"].([]any)[1].(map[string]any)
+	if refs := post["mentioned_issues"].([]any); len(refs) != 1 || refs[0] != float64(target) {
 		t.Fatalf("reply references: %v", refs)
 	}
 	if code := setIssueVisibility(a, owner, source, "private", 1); code != 200 {
@@ -401,5 +401,20 @@ func TestIssueReplyMentionsRespectCurrentAccess(t *testing.T) {
 	}
 	if kinds := postKinds(issueThread(t, a, owner, target)); kinds != "message,mentioned" {
 		t.Fatalf("administrator timeline: %s", kinds)
+	}
+	if code := setIssueVisibility(a, owner, source, "public", 2); code != 200 {
+		t.Fatalf("make source public: %d", code)
+	}
+	if code := setIssueVisibility(a, owner, target, "private", 1); code != 200 {
+		t.Fatalf("make target private: %d", code)
+	}
+	if posts := issueThread(t, a, viewer, source)["posts"].([]any); posts[1].(map[string]any)["mentioned_issues"] != nil {
+		t.Fatalf("private target was still linked: %v", posts[1])
+	}
+	if code := reply(a, reporter, source, fmt.Sprintf("Another #%d", target)); code != 201 {
+		t.Fatalf("reply with inaccessible issue number: %d", code)
+	}
+	if kinds := postKinds(issueThread(t, a, owner, target)); kinds != "message,mentioned" {
+		t.Fatalf("inaccessible target created a mention: %s", kinds)
 	}
 }

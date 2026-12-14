@@ -12,7 +12,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({formatRelative:()=> 'recently'});"
-      : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};'
+      : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};export const useIssueList=()=>({issues:[]});'
       : `import React from 'react';export const IssuePicture=()=>React.createElement('span',{'data-picture':true},'artwork');export const IssueAbout=()=>null;export const IssueServerBadge=()=>null;export const IssueStatusPill=()=>null;export const MeTooButton=()=>null;export const PrivateMark=()=>null;`,
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
@@ -131,4 +131,12 @@ test('issue detail shows the opening report in a separate card and artwork only 
   globalThis.issueFixture.posts[1].duplicate_source.subject = 'Private report title';
   html = app.render();
   assert.match(html, /marked <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
+  globalThis.issueFixture.posts.push(
+    {...post(3,'See #39, #40, other#39 and #39xyz'),mentioned_issues:[39]},
+    {...post(4,null),kind:'mentioned',mention_source:{id:39,subject:'Referenced from here',status:'open',progress:'backlog'}},
+  );
+  html = app.render();
+  assert.match(html, /See <a[^>]*>#39<\/a>, #40, other#39 and #39xyz/);
+  assert.match(html, /mentioned this in <svg[\s\S]*?<\/svg> <a[^>]*>Referenced from here #39<\/a> · /);
+  assert.match(html, /class="[^"]*flex-row[^"]*justify-end[^"]*">(?:(?!<\/div>)[\s\S])*?Send reply/);
 });

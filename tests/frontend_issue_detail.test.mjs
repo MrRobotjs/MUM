@@ -17,7 +17,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
   const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,actor_run:1,created_at:'2026-12-14T05:46:00Z'});
-  globalThis.issueFixture = {follower_names:['Follower','Another follower'],participants:['Report author','Reply author'],issue:{...issue,followers:2},posts:[post(1,'Opening description'),post(2,'Later reply')]};
+  globalThis.issueFixture = {follower_names:['Follower','Another follower'],participants:[{name:'Report author'},{name:'Reply author'}],issue:{...issue,followers:2},posts:[post(1,'Opening description'),post(2,'Later reply')]};
   let html = app.render();
   assert.doesNotMatch(html, /data-picture/);
   assert.equal((html.match(/Opening description/g) ?? []).length, 1);
@@ -56,34 +56,34 @@ test('issue detail shows the opening report in a separate card and artwork only 
 
   assert.match(html, /aria-label="More issue actions"/);
   assert.ok(html.indexOf('More issue actions') < html.indexOf('data-opening-report'));
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,media_type:'movie',tmdb_id:123,title:'Film',poster_url:'/poster'},posts:[post(1,'Opening description')]};
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue:{...issue,media_type:'movie',tmdb_id:123,title:'Film',poster_url:'/poster'},posts:[post(1,'Opening description')]};
   html = app.render();
   assert.match(html, /data-picture/);
   assert.equal((html.match(/Opening description/g) ?? []).length, 1);
   assert.doesNotMatch(html, />Comments</);
   assert.match(html, />Me too<span data-slot="badge"[^>]*>0<\/span><\/h2>/);
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[{...post(1,null),kind:'fixed',duplicate_of:null},post(2,'Later reply')]};
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue,posts:[{...post(1,null),kind:'fixed',duplicate_of:null},post(2,'Later reply')]};
   html = app.render();
   assert.match(html, /closed this as completed/);
   assert.match(html, /data-issue-event/);
   assert.match(html, /data-issue-event[\s\S]*?<time [^>]*title="Dec 13, 2026, 10:46 PM MST"/);
   assert.match(html, /data-icon="circle-check"/);
   assert.ok(html.indexOf('Later reply') > html.indexOf('<ul'));
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description')]};
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description')]};
   html = app.render();
   assert.match(html, /Reopen issue/);
   assert.match(html, /aria-label="Choose reopen status"/);
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),{...post(2,null),kind:'duplicate',duplicate_of:2,duplicate_subject:'Original report',duplicate_status:'fixed',duplicate_progress:'backlog'}]};
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue,posts:[post(1,'Opening description'),{...post(2,null),kind:'duplicate',duplicate_of:2,duplicate_subject:'Original report',duplicate_status:'fixed',duplicate_progress:'backlog'}]};
   html = app.render();
   assert.match(html, /Original report #2/);
   assert.match(html, /data-icon="circle-check"/);
   const events = Array.from({length:7}, (_, i) => ({...post(i + 2, null), kind: i % 2 ? 'reopened' : 'fixed'}));
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),...events]};
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue,posts:[post(1,'Opening description'),...events]};
   html = app.render();
   assert.match(html, /3 earlier status changes by/);
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
-  globalThis.issueFixture = {follower_names:[],participants:['reporter','member'],issue:{...issue,mine:false},posts:[
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'reporter'},{name:'member'}],issue:{...issue,mine:false},posts:[
     {...post(1,'Someone else’s report'),author:'reporter',mine:false,staff:false},
     {...post(2,'My reply'),author:'member',staff:false,reporter:false},
     {...post(3,'Someone else’s reply'),author:'guest',mine:false,staff:false,reporter:false},
@@ -94,7 +94,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(reply, /border-primary\/30/);
   assert.doesNotMatch(otherReply, /border-primary\/30/);
 
-  globalThis.issueFixture = {follower_names:['Public follower'],anonymous_followers:5,participants:['admin'],issue:{...issue,followers:6},posts:[post(1,'Opening description')]};
+  globalThis.issueFixture = {follower_names:['Public follower'],anonymous_followers:5,participants:[{name:'admin'}],issue:{...issue,followers:6},posts:[post(1,'Opening description')]};
   html = app.render();
   assert.match(html, />Me too<span data-slot="badge"[^>]*>6<\/span><\/h2>/);
   const people = html.slice(html.indexOf('<aside'), html.indexOf('</section>', html.indexOf('<aside')));
@@ -112,7 +112,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, />Reopen issue<\/button>/);
   assert.doesNotMatch(html, /Choose reopen status/);
 
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description'),
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description'),
     {...post(2,null),kind:'duplicate',duplicate_of:9,duplicate_private:true,duplicate_status:'open',duplicate_progress:'backlog'}]};
   html = app.render();
   assert.match(html, /duplicate of <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <span>Private Issue #9<\/span>/);
@@ -124,7 +124,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /Conversation locked/);
   assert.doesNotMatch(html, /Send reply/);
-  globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),{
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue,posts:[post(1,'Opening description'),{
     ...post(2,null),kind:'marked_duplicate',duplicate_of:null,duplicate_source:{id:39,visibility:'private',subject:null,status:'open',progress:'backlog'},
   }]};
   html = app.render();
@@ -160,4 +160,15 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /Mentioned in<span[^>]*>1<\/span>/);
   assert.match(html, /mentioned this in <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <span>Private Issue #10<\/span>/);
+  const reporterAvatar = '/api/service-avatars/12?s=fixture';
+  const reporterPost = {author:'Reporter',mine:true,staff:false,reporter:true,author_avatar_url:reporterAvatar};
+  globalThis.issueFixture = {follower_names:[],participants:[{name:'Reporter',avatar_url:reporterAvatar},{name:'admin'}],
+    issue:{...issue,anonymous:true,mine:true},posts:[{...post(1,'Opening description'),...reporterPost},{...post(2,'Reporter reply'),...reporterPost},{...post(3,'Admin reply'),mine:false,reporter:false}]};
+  html = app.render();
+  assert.equal((html.match(/name hidden from members/g) ?? []).length, 2);
+  assert.equal((html.match(/<img[^>]*src="\/api\/service-avatars\/12\?s=fixture"/g) ?? []).length, 3);
+  const memberPosts = globalThis.issueFixture.posts.map(entry => entry.reporter ? {...entry,author:'Anonymous',author_avatar_url:undefined,mine:false} : entry);
+  globalThis.issueFixture = {...globalThis.issueFixture, issue:{...issue,anonymous:true,mine:false}, participants:[{name:'Anonymous'},{name:'admin'}], posts:memberPosts};
+  html = app.render();
+  assert.doesNotMatch(html, /name hidden from members|service-avatars/);
 });

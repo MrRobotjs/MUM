@@ -103,6 +103,7 @@ export type IssuePost = {
   mentioned_issues?: number[]
   /** Null once the author's account is gone. */
   author: string | null
+  author_avatar_url?: string
   /** Written by an administrator. */
   staff: boolean
   reporter: boolean
@@ -112,7 +113,8 @@ export type IssuePost = {
   created_at: string
 }
 
-export type IssueThread = { issue: Issue; can_reopen: boolean; posts: IssuePost[]; participants: string[]; follower_names: string[]; anonymous_followers: number }
+export type IssueParticipant = { name: string; avatar_url?: string }
+export type IssueThread = { issue: Issue; can_reopen: boolean; posts: IssuePost[]; participants: IssueParticipant[]; follower_names: string[]; anonymous_followers: number }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
 export type IssueServer = { id: number; name: string; service_type: string }
 
@@ -123,6 +125,7 @@ const filled = (v: unknown, max: number): v is string => text(v, max) && v !== '
 const stamp = (v: unknown): v is string => filled(v, 40)
 const has = (map: object, v: unknown): boolean => typeof v === 'string' && Object.keys(map).includes(v)
 const bool = (v: unknown): v is boolean => typeof v === 'boolean'
+const issueAvatar = (v: unknown): v is string | undefined => v === undefined || (text(v, 1024) && v.startsWith('/api/service-avatars/'))
 
 /** Whether the title fields are a valid title, or all empty for an issue without one. */
 function validTitle(v: Issue): boolean {
@@ -174,7 +177,7 @@ function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
     (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && p.body !== 'open' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
-    !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at) ||
+    !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at) || !issueAvatar(p.author_avatar_url) ||
     (p.duplicate_private !== undefined && (!bool(p.duplicate_private) || (p.duplicate_private && (p.duplicate_of === null || p.duplicate_subject != null)))) ||
     (p.duplicate_subject != null && (!filled(p.duplicate_subject, ISSUE_SUBJECT_MAX) || p.kind !== 'duplicate' || p.duplicate_of === null || !has(ISSUE_STATUS, p.duplicate_status) || !has(ISSUE_PROGRESS, p.duplicate_progress))) ||
     ((p.duplicate_status != null || p.duplicate_progress != null) &&
@@ -186,6 +189,7 @@ function parsePost(value: unknown): IssuePost {
   if (mentionedIssues !== undefined && (p.kind !== 'message' || !Array.isArray(mentionedIssues) || !mentionedIssues.every(id)))
     throw Error('Invalid mentioned issues')
   return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_private: p.duplicate_private ?? false, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at,
+    author_avatar_url: p.author_avatar_url,
     duplicate_source: duplicateEvent ? parseIssueReference(p.duplicate_source) : undefined,
     mention_source: p.kind === 'mentioned' ? parseIssueReference(p.mention_source) : undefined,
     mentioned_issues: mentionedIssues }
@@ -218,14 +222,15 @@ export function groupIssueTimeline(posts: IssuePost[]): IssueTimelineItem[] {
 
 export function parseIssueThread(value: unknown): IssueThread {
   const v = value as IssueThread
-  if (!v || !bool(v.can_reopen) || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(name => filled(name, 300)) ||
+  if (!v || !bool(v.can_reopen) || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(person => person && filled(person.name, 300) && issueAvatar(person.avatar_url)) ||
     (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
     throw Error('Invalid issue')
   const issue = parseIssue(v.issue)
   const followerNames = v.follower_names ?? []
   const anonymousFollowers = v.anonymous_followers === undefined ? 0 : v.anonymous_followers
   if (!count(anonymousFollowers, 0, issue.followers - followerNames.length)) throw Error('Invalid issue followers')
-  return { issue, can_reopen: v.can_reopen, posts: v.posts.map(parsePost), participants: v.participants, follower_names: followerNames, anonymous_followers: anonymousFollowers }
+  const participants = v.participants.map(({ name, avatar_url }) => ({ name, avatar_url }))
+  return { issue, can_reopen: v.can_reopen, posts: v.posts.map(parsePost), participants, follower_names: followerNames, anonymous_followers: anonymousFollowers }
 }
 
 export function parseIssueServers(value: unknown): IssueServer[] {

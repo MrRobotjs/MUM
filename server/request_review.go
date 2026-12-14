@@ -143,7 +143,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 			avatars[uuid] = nil
 		}
 		if _, seen := avatars[uuid]; !seen {
-			link, err := a.activityUserAvatar(r.Context(), tx, uuid, session, now)
+			link, err := a.accountServiceAvatar(r.Context(), tx, uuid, session, now)
 			if err != nil {
 				return requestPerson{}, err
 			}

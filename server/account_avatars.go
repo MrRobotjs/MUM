@@ -58,6 +58,29 @@ func (a *App) serviceAvatarURL(session string, identity int64, now time.Time) st
 	return a.signedImageURL(serviceAvatarPurpose, "/api/service-avatars", session, identity, now)
 }
 
+// accountServiceAvatar signs the first available picture from an account's services.
+func (a *App) accountServiceAvatar(ctx context.Context, tx *sql.Tx, person, session string, now time.Time) (string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT i.id,s.service_type,coalesce(sa.external_user_id,''),coalesce(sa.external_avatar_url,'')
+	 FROM service_accounts sa JOIN identities i ON i.uuid=sa.uuid JOIN media_servers s ON s.id=sa.server_id
+	 WHERE sa.uuid=? OR sa.uuid IN (SELECT l.service_uuid FROM service_links l WHERE l.user_uuid=? AND l.link_kind='owner')
+	 ORDER BY sa.uuid=? DESC,i.id`, person, person, person)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var identity int64
+		var kind, external, avatar string
+		if err := rows.Scan(&identity, &kind, &external, &avatar); err != nil {
+			return "", err
+		}
+		if serviceHasAvatar(kind, external, avatar) {
+			return a.serviceAvatarURL(session, identity, now), nil
+		}
+	}
+	return "", rows.Err()
+}
+
 // imageActor is the live session's user and whether they are an administrator.
 func imageActor(ctx context.Context, tx *sql.Tx, session string) (string, bool, error) {
 	var actor string

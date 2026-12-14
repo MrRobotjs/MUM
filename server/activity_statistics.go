@@ -304,7 +304,7 @@ func (a *App) activityStatistics(w http.ResponseWriter, r *http.Request) {
 				if item.UserUUID == nil || sessionErr != nil {
 					continue
 				}
-				if url, err := a.activityUserAvatar(ctx, tx, *item.UserUUID, session, now); err != nil {
+				if url, err := a.accountServiceAvatar(ctx, tx, *item.UserUUID, session, now); err != nil {
 					domainError(w, err)
 					return
 				} else if url != "" {
@@ -532,28 +532,4 @@ func readActivityServers(ctx context.Context, tx *sql.Tx, query string, args ...
 		out = append(out, map[string]any{"server_id": id, "name": name, "service_type": kind, "imported_at": nullableString(at)})
 	}
 	return out, rows.Err()
-}
-
-// activityUserAvatar signs a picture for a person: their own server account,
-// else a server account linked to their MUM account, whichever has one first.
-func (a *App) activityUserAvatar(ctx context.Context, tx *sql.Tx, person, session string, now time.Time) (string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT i.id,s.service_type,coalesce(sa.external_user_id,''),coalesce(sa.external_avatar_url,'')
-	 FROM service_accounts sa JOIN identities i ON i.uuid=sa.uuid JOIN media_servers s ON s.id=sa.server_id
-	 WHERE sa.uuid=? OR sa.uuid IN (SELECT l.service_uuid FROM service_links l WHERE l.user_uuid=? AND l.link_kind='owner')
-	 ORDER BY sa.uuid=? DESC,i.id`, person, person, person)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var identity int64
-		var kind, external, avatar string
-		if err := rows.Scan(&identity, &kind, &external, &avatar); err != nil {
-			return "", err
-		}
-		if serviceHasAvatar(kind, external, avatar) {
-			return a.serviceAvatarURL(session, identity, now), nil
-		}
-	}
-	return "", rows.Err()
 }

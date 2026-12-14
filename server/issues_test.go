@@ -314,41 +314,56 @@ func TestPublicIssuesNeedViewIssues(t *testing.T) {
 }
 
 func TestAnonymousIssuesHideTheReporterFromMembers(t *testing.T) {
-	a, s := testApp(t)
-	owner, _ := bootstrapOwner(t, a)
-	member, _ := requestMember(t, a, s, owner, "member")
+	a, s, _, owner, member, _, _ := avatarSetup(t)
 	other, _ := requestMember(t, a, s, owner, "other")
+	newIssue(t, a, owner, connectionIssue)
 	body := maps.Clone(connectionIssue)
 	body["anonymous"] = true
 	id := newIssue(t, a, member, body)
-	reply(a, member, id, "It happens every evening")
+	if code := reply(a, member, id, "It happens every evening"); code != 201 {
+		t.Fatalf("anonymous reporter reply: %d", code)
+	}
 
 	thread := issueThread(t, a, other, id)
 	if thread["issue"].(map[string]any)["reporter"] != "Anonymous" {
 		t.Fatal(thread)
 	}
 	for _, p := range thread["posts"].([]any) {
-		if p.(map[string]any)["author"] != "Anonymous" {
+		if p := p.(map[string]any); p["author"] != "Anonymous" || p["author_avatar_url"] != nil {
 			t.Fatal("a post names the anonymous reporter", p)
 		}
 	}
-	if names, _ := thread["participants"].([]any); len(names) != 1 || names[0] != "Anonymous" {
-		t.Fatal("anonymous participant names", names)
+	if people := thread["participants"].([]any); len(people) != 1 || people[0].(map[string]any)["name"] != "Anonymous" || people[0].(map[string]any)["avatar_url"] != nil {
+		t.Fatal("anonymous participants", people)
 	}
 	reply(a, owner, id, "Checking")
 	reply(a, owner, id, "Thanks for the report")
-	if names, _ := issueThread(t, a, owner, id)["participants"].([]any); len(names) != 2 || names[0] != "member" || names[1] != "owner" {
-		t.Fatal("administrator participant names", names)
-	}
-	if strings.Contains(apiRequest(a, "GET", "/api/issues", other, nil, nil).Body.String(), "member") {
+	if strings.Contains(apiRequest(a, "GET", "/api/issues", other, nil, nil).Body.String(), "viewer") {
 		t.Fatal("the list names the anonymous reporter")
 	}
-	// Administrators see who it is, and the reporter sees their own name.
-	if staff := issueThread(t, a, owner, id)["issue"].(map[string]any); staff["reporter"] != "member" || staff["anonymous"] != true {
-		t.Fatal(staff)
-	}
-	if own := issueThread(t, a, member, id)["issue"].(map[string]any); own["reporter"] != "member" || own["mine"] != true {
-		t.Fatal(own)
+	for _, token := range []string{owner, member} {
+		thread := issueThread(t, a, token, id)
+		issue := thread["issue"].(map[string]any)
+		if issue["reporter"] != "viewer" || issue["anonymous"] != true || issue["mine"] != (token == member) {
+			t.Fatal(issue)
+		}
+		people := thread["participants"].([]any)
+		if len(people) != 2 || people[0].(map[string]any)["name"] != "viewer" || people[1].(map[string]any)["name"] != "owner" {
+			t.Fatal("participant identities", people)
+		}
+		avatar, _ := people[0].(map[string]any)["avatar_url"].(string)
+		if !strings.HasPrefix(avatar, "/api/service-avatars/") {
+			t.Fatal("reporter avatar missing", people[0])
+		}
+		if image := apiRequest(a, "GET", avatar, "", nil, nil); image.Code != 200 || image.Header().Get("Content-Type") != "image/png" {
+			t.Fatalf("authorized reporter avatar: %d", image.Code)
+		}
+		for _, item := range thread["posts"].([]any)[:2] {
+			p := item.(map[string]any)
+			if p["author"] != "viewer" || p["reporter"] != true || p["mine"] != (token == member) || p["author_avatar_url"] != avatar {
+				t.Fatal("reporter post identity", p)
+			}
+		}
 	}
 }
 

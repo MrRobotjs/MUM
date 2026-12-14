@@ -38,26 +38,26 @@ test('Issue adapters', async t => {
   });
 
   await t.test('threads keep posts in order and check each post', () => {
-    const thread = a.parseIssueThread({issue: issue(), can_reopen: false, participants: ['member'], posts: [post(), post({id: 2, kind: 'fixed', body: null, author: 'admin', staff: true, mine: false})]});
+    const thread = a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post(), post({id: 2, kind: 'fixed', body: null, author: 'admin', staff: true, mine: false})]});
     assert.deepEqual(thread.posts.map(p => p.kind), ['message', 'fixed']);
     assert.equal(thread.posts[1].author, 'admin');
-    assert.deepEqual(thread.participants, ['member']);
+    assert.deepEqual(thread.participants, [{name:'member',avatar_url:undefined}]);
     const withFollowers = {...thread, issue: issue({followers: 2}), follower_names: ['Public follower'], anonymous_followers: 1};
     assert.equal(a.parseIssueThread(withFollowers).anonymous_followers, 1);
     assert.throws(() => a.parseIssueThread({...withFollowers, anonymous_followers: 2}));
 
     assert.throws(() => a.parseIssueThread({issue: issue(), can_reopen: false, participants: [5], posts: []}));
-    assert.equal(a.parseIssueThread({issue: issue(), can_reopen: false, participants: ['member'], posts: [post({kind: 'duplicate', body: null, duplicate_of: 3})]}).posts[0].duplicate_of, 3);
+    assert.equal(a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post({kind: 'duplicate', body: null, duplicate_of: 3})]}).posts[0].duplicate_of, 3);
     for (const bad of [post({kind: 'deleted'}), post({body: null}), post({kind: 'progress', body: 'unknown'}), post({body: 'x'.repeat(2001)}), post({author: 5}), post({actor_run: 0}), post({actor_run: 'same'}), post({duplicate_of: 3}), post({kind: 'duplicate', body: null, duplicate_of: 0})])
-      assert.throws(() => a.parseIssueThread({issue: issue(), can_reopen: false, participants: ['member'], posts: [bad]}), JSON.stringify(bad));
-    assert.equal(a.parseIssueThread({issue: issue(), can_reopen: false, participants: ['member'], posts: [post({author: null})]}).posts[0].author, null);
+      assert.throws(() => a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [bad]}), JSON.stringify(bad));
+    assert.equal(a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post({author: null})]}).posts[0].author, null);
   });
 
   await t.test('issue references keep redacted status and discard extra source fields', () => {
     const reference = {id: 39, visibility: 'private', subject: null, status: 'open', progress: 'backlog'};
     for (const [kind, field] of [['marked_duplicate', 'duplicate_source'], ['mentioned', 'mention_source']]) {
       const event = post({kind, body: null, [field]: {...reference, reporter: 'hidden'}});
-      const thread = {issue: issue(), can_reopen: false, participants: ['member'], posts: [event]};
+      const thread = {issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [event]};
       assert.deepEqual(a.parseIssueThread(thread).posts[0][field], reference);
       for (const source of [undefined, {...reference, id: 0}, {...reference, visibility: 'unknown'}, {...reference, status: null}])
         assert.throws(() => a.parseIssueThread({...thread, posts: [{...event, [field]: source}]}));

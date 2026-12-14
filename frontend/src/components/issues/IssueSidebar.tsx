@@ -3,13 +3,13 @@ import { faLock, faLockOpen, faTrashCan } from '@fortawesome/free-solid-svg-icon
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useStickyIssueSidebar } from '../../hooks/useStickyIssueSidebar'
-import type { Issue } from '../../lib/issues'
+import type { Issue, IssueParticipant } from '../../lib/issues'
 import { AccountAvatar } from '../users/AccountAvatar'
 import { MeTooButton } from './IssueCard'
 
 type IssueSidebarProps = {
   issue: Issue
-  participants: string[]
+  participants: IssueParticipant[]
   followerNames: string[]
   anonymousFollowers: number
   actions?: {
@@ -19,13 +19,13 @@ type IssueSidebarProps = {
   }
 }
 
-function IssuePeople({ names, anonymousCount = 0 }: { names: string[]; anonymousCount?: number }) {
-  if (names.length === 0 && anonymousCount === 0) return null
+function IssuePeople({ people, anonymousCount = 0 }: { people: IssueParticipant[]; anonymousCount?: number }) {
+  if (people.length === 0 && anonymousCount === 0) return null
   return (
     <ul className="flex flex-wrap gap-2">
-      {names.map((name, index) => (
+      {people.map(({ name, avatar_url }, index) => (
         <li key={index} className="flex min-w-0 items-center gap-1.5" title={name}>
-          <AccountAvatar url={null} name={name} />
+          <AccountAvatar key={avatar_url?.split('?')[0] ?? name} url={avatar_url ?? null} name={name} />
           <span className="truncate">{name}</span>
         </li>
       ))}
@@ -48,14 +48,14 @@ export function IssueSidebar({ issue, participants, followerNames, anonymousFoll
           <h2 className="flex items-center gap-2 font-semibold text-muted-foreground">
             Me too<Badge variant="secondary">{issue.followers}</Badge>
           </h2>
-          <IssuePeople names={followerNames} anonymousCount={anonymousFollowers} />
+          <IssuePeople people={followerNames.map(name => ({ name }))} anonymousCount={anonymousFollowers} />
           <MeTooButton issue={issue} size="sm" />
         </section>
         <section className="space-y-3 py-4 text-sm">
           <h2 className="flex items-center gap-2 font-semibold text-muted-foreground">
             Participants<Badge variant="secondary">{participants.length}</Badge>
           </h2>
-          <IssuePeople names={participants} />
+          <IssuePeople people={participants} />
         </section>
         {actions ? (
           <div className="space-y-1 py-4">

@@ -880,11 +880,17 @@ type issuePostView struct {
 	MentionSource     *issueReferenceSource `json:"mention_source,omitempty"`
 	MentionedIssues   []int64               `json:"mentioned_issues,omitempty"`
 	Author            *string               `json:"author"`
+	AuthorAvatarURL   string                `json:"author_avatar_url,omitempty"`
 	Staff             bool                  `json:"staff"`
 	Reporter          bool                  `json:"reporter"`
 	ActorRun          *int64                `json:"actor_run"`
 	Mine              bool                  `json:"mine"`
 	CreatedAt         string                `json:"created_at"`
+}
+
+type issueParticipant struct {
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url,omitempty"`
 }
 
 // issueThread serves GET /api/issues/{issue}: the issue and its posts, oldest first.
@@ -905,7 +911,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 	var issue issueView
 	var canReopen bool
 	posts := []issuePostView{}
-	var participants []string
+	var participants []issueParticipant
 	var followerNames []string
 	var anonymousFollowers int
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
@@ -925,7 +931,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			return ErrNotFound
 		}
 		issue = views[0]
-		participants = []string{issue.Reporter}
+		participants = []issueParticipant{{Name: issue.Reporter}}
 		if viewer.Staff || issue.Visibility == "public" {
 			followerNames, anonymousFollowers, err = issueFollowerNames(r.Context(), tx, id, viewer.Staff)
 			if err != nil {
@@ -949,7 +955,9 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		defer rows.Close()
 		var lastActor string
 		var actorRun int64
-		participantsSeen := make(map[string]bool)
+		participantIDs := []string{st.Reporter}
+		participantIndex := map[string]int{st.Reporter: 0}
+		postParticipants := make(map[int64]int)
 		for rows.Next() {
 			var p issuePostView
 			var body, author, actorID, duplicateSubject, duplicateStatus, duplicateProgress sql.NullString
@@ -969,13 +977,21 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			}
 			p.Body, p.Author, p.DuplicateOf = nullText(body), nullText(author), nullInt64(duplicateOf)
 			p.DuplicateSubject, p.DuplicateStatus, p.DuplicateProgress = nullText(duplicateSubject), nullText(duplicateStatus), nullText(duplicateProgress)
-			if hide && p.Reporter {
-				name := anonymousName
-				p.Author, p.Staff = &name, false
+			if p.Reporter {
+				p.Author = &issue.Reporter
+				if hide {
+					p.Staff = false
+				}
 			}
-			if p.Kind == "message" && !p.Reporter && actorID.Valid && p.Author != nil && *p.Author != "" && !participantsSeen[actorID.String] {
-				participants = append(participants, *p.Author)
-				participantsSeen[actorID.String] = true
+			if p.Kind == "message" && actorID.Valid && p.Author != nil && *p.Author != "" {
+				index, seen := participantIndex[actorID.String]
+				if !seen {
+					index = len(participants)
+					participantIndex[actorID.String] = index
+					participantIDs = append(participantIDs, actorID.String)
+					participants = append(participants, issueParticipant{Name: *p.Author})
+				}
+				postParticipants[p.ID] = index
 			}
 			posts = append(posts, p)
 		}
@@ -984,6 +1000,16 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := rows.Close(); err != nil {
 			return err
+		}
+		now := time.Now()
+		for index, person := range participantIDs {
+			if viewer.Staff || person == viewer.UUID {
+				url, err := a.accountServiceAvatar(r.Context(), tx, person, session, now)
+				if err != nil {
+					return err
+				}
+				participants[index].AvatarURL = url
+			}
 		}
 		duplicates, err := issueDuplicateEvents(r.Context(), tx, id, viewer, st.Reporter, hide)
 		if err != nil {
@@ -995,6 +1021,9 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		}
 		for n := range posts {
 			posts[n].MentionedIssues = mentions[posts[n].ID]
+			if index, ok := postParticipants[posts[n].ID]; ok {
+				posts[n].AuthorAvatarURL = participants[index].AvatarURL
+			}
 		}
 		mentionEvents, err := issueMentionEvents(r.Context(), tx, viewer, id, st.Reporter, hide)
 		if err != nil {
@@ -1012,12 +1041,12 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, struct {
-		Issue              issueView       `json:"issue"`
-		CanReopen          bool            `json:"can_reopen"`
-		Posts              []issuePostView `json:"posts"`
-		Participants       []string        `json:"participants"`
-		FollowerNames      []string        `json:"follower_names,omitempty"`
-		AnonymousFollowers int             `json:"anonymous_followers,omitempty"`
+		Issue              issueView          `json:"issue"`
+		CanReopen          bool               `json:"can_reopen"`
+		Posts              []issuePostView    `json:"posts"`
+		Participants       []issueParticipant `json:"participants"`
+		FollowerNames      []string           `json:"follower_names,omitempty"`
+		AnonymousFollowers int                `json:"anonymous_followers,omitempty"`
 	}{issue, canReopen, posts, participants, followerNames, anonymousFollowers})
 }
 

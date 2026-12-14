@@ -25,7 +25,7 @@ import { AccountDisplayCard } from '../components/users/AccountDisplayCard';
 import { RequestNotificationsCard } from '../components/users/RequestNotificationsCard';
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
-import { faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
 import './AccountPage.css';
 
 type AccountUser = {
@@ -65,7 +65,7 @@ const getApiErrorMessage = (error: unknown) => {
   return 'Unexpected error';
 };
 
-type TabType = 'overview' | 'credentials' | 'linked-accounts' | 'preferences';
+type TabType = 'overview' | 'credentials' | 'linked-accounts' | 'preferences' | 'notifications';
 
 type InitialCredentialsFormProps = {
   initialUsername: string;
@@ -344,6 +344,10 @@ const AccountPage = () => {
             <AccountDisplayCard />
             {requests ? <RequestNotificationsCard /> : null}
           </div>
+        </section>}
+
+        {activeTab === "notifications" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+          <TabHeading icon={faBell} title="Notifications" description="Notifications coming soon" />
         </section>}
       </div>
     </div>

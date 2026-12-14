@@ -168,7 +168,7 @@ const discoverTitle = createRoute({
 })
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
 const adminRequests = createRoute({ getParentRoute: () => adminRoute, path: 'requests', component: () => <DiscoverGate><AdminRequestsPage /></DiscoverGate> })
-const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'preferences'] as const
+const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'preferences', 'notifications'] as const
 type AdminAccountTab = typeof adminAccountTabs[number]
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,

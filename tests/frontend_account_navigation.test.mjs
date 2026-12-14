@@ -8,15 +8,15 @@ test('account sidebar links to each section and highlights the current one', asy
     module: path => ( path === 'react/jsx-runtime' ? 'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;' :
       path === '@tanstack/react-router' ? 'export const Link="Link";export const useLocation=()=>({search:globalThis.accountSearch});' :
       path.startsWith('@fortawesome/react') ? 'export const FontAwesomeIcon="Icon";' :
-      path.startsWith('@fortawesome/') ? 'export const faKey="key",faLink="link",faSliders="sliders",faUser="user";' :
+      path.startsWith('@fortawesome/') ? 'export const faBell="bell",faKey="key",faLink="link",faSliders="sliders",faUser="user";' :
       ['SidebarGroup','SidebarGroupContent','SidebarGroupLabel','SidebarMenu','SidebarMenuButton','SidebarMenuItem'].map(n=>`export const ${n}=${JSON.stringify(n)};`).join('') + 'export const useSidebar=()=>({isMobile:true,setOpenMobile:v=>globalThis.accountMobile=v});')
   }});
   const walk = n => n && typeof n === 'object' ? [n, ...[n.props?.children].flat().flatMap(walk)] : [];
-  globalThis.accountSearch = {tab:'credentials'};
+  globalThis.accountSearch = {tab:'notifications'};
   const nodes = walk(m.NavAccount());
   const links = nodes.filter(n => n.type === 'Link');
-  assert.deepEqual(links.map(n => n.props.search.tab), ['overview','credentials','linked-accounts','preferences']);
-  assert.deepEqual(nodes.filter(n => n.type === 'SidebarMenuButton').map(n => n.props.isActive), [false,true,false,false]);
+  assert.deepEqual(links.map(n => n.props.search.tab), ['overview','credentials','linked-accounts','preferences','notifications']);
+  assert.deepEqual(nodes.filter(n => n.type === 'SidebarMenuButton').map(n => n.props.isActive), [false,false,false,false,true]);
   links[0].props.onClick();
   assert.equal(globalThis.accountMobile, false);
   globalThis.accountSearch = {};

@@ -1,6 +1,6 @@
 import { Link, useLocation } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
 import { SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar';
 
 const sections = [
@@ -8,6 +8,7 @@ const sections = [
   { tab: 'credentials', label: 'Credentials', icon: faKey },
   { tab: 'linked-accounts', label: 'Linked accounts', icon: faLink },
   { tab: 'preferences', label: 'Preferences', icon: faSliders },
+  { tab: 'notifications', label: 'Notifications', icon: faBell },
 ] as const;
 
 export function NavAccount() {

@@ -113,11 +113,14 @@ export const ManageTitlePanel = ({ title, requests, issues, decisions, open, onO
 }
 
 /**
- * The title page's buttons for people who manage requests: View Request while
- * a request waits, and the Manage cog when the title has a request or an open
- * issue. Render only for them.
+ * Place View Request before the title actions and the Manage cog after them
+ * for people who can manage requests and have requests or open issues to review.
  */
-export const ManageTitleButtons = ({ title, showsIssues }: { title: { media_type: 'movie' | 'tv'; tmdb_id: number; title: string }; showsIssues: boolean }) => {
+export const ManageTitleButtons = ({ title, showsIssues, children }: {
+  title: { media_type: 'movie' | 'tv'; tmdb_id: number; title: string }
+  showsIssues: boolean
+  children: ReactNode
+}) => {
   const { canManageRequests } = useAuth()
   const requests = useTitleRequests(title, canManageRequests)
   const { issues } = useIssueList(canManageRequests && showsIssues ? { media_type: title.media_type, tmdb_id: title.tmdb_id, status: 'open' } : null)
@@ -125,11 +128,12 @@ export const ManageTitleButtons = ({ title, showsIssues }: { title: { media_type
   const [open, setOpen] = useState(false)
   const pending = pendingRequests(requests)
   const openIssues = issues ?? []
-  if (!canManageRequests || (requests.length === 0 && openIssues.length === 0)) return null
+  if (!canManageRequests || (requests.length === 0 && openIssues.length === 0)) return <>{children}</>
   const what = title.media_type === 'tv' ? 'series' : 'movie'
   return (
     <>
       {pending.length ? <ViewRequestButton pending={pending} decisions={decisions} onView={() => setOpen(true)} /> : null}
+      {children}
       <Button variant="outline" size="icon" onClick={() => setOpen(true)} aria-label={`Manage ${what}`} title={`Manage ${what}`}><FontAwesomeIcon icon={faGear} /></Button>
       <ManageTitlePanel title={title} requests={requests} issues={openIssues} decisions={decisions} open={open} onOpenChange={setOpen} />
       {decisions.dialogs}

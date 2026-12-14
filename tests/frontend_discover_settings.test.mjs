@@ -98,3 +98,13 @@ test('Radarr and Sonarr are set up under Discover settings', async () => {
   assert.doesNotMatch(servers, /Integrations/);
   assert.doesNotMatch(goServer, /on Integrations/);
 });
+
+test('Discover title places the icon-only report link before Block requests and the management cog', async () => {
+  const [page, management] = await Promise.all([
+    source('pages/DiscoverTitlePage.tsx'),
+    source('components/discover/ManageTitlePanel.tsx'),
+  ]);
+  assert.match(page, /<ManageTitleButtons [^>]*>[\s\S]*aria-label="Report a problem"[\s\S]*aria-label="Block requests"[\s\S]*<\/ManageTitleButtons>/);
+  assert.match(page, /<Button variant="outline" size="icon" asChild>\s*<Link [^>]*aria-label="Report a problem"[^>]*><FontAwesomeIcon[^>]*\/>\s*<\/Link>/);
+  assert.match(management, /<ViewRequestButton[\s\S]*\{children\}[\s\S]*icon=\{faGear\}/);
+});

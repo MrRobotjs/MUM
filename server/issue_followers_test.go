@@ -281,6 +281,21 @@ func TestSimilarIssuesWhileTyping(t *testing.T) {
 	if got := similarIssues(t, a, member, url.Values{"subject": {"buffering"}}); len(got) != 3 {
 		t.Fatal(got)
 	}
+	// The selected title also respects visibility and the viewer's issue grants.
+	newIssue(t, a, member, map[string]any{
+		"subject": "Private video report", "kind": "video", "message": "Private details",
+		"visibility": "private", "media_type": "movie", "tmdb_id": 603,
+	})
+	titleQuery := url.Values{"media_type": {"movie"}, "tmdb_id": {"603"}}
+	if got := similarIssues(t, a, other, titleQuery); strings.Join(got, "|") != "No sound" {
+		t.Fatal(got)
+	}
+	for _, authorized := range []string{member, owner} {
+		if got := similarIssues(t, a, authorized, titleQuery); strings.Join(got, "|") != "Private video report|No sound" {
+			t.Fatal(got)
+		}
+	}
+
 	// Duplicates are left out.
 	dupe := newIssue(t, a, other, map[string]any{"subject": "Buffering at night", "kind": "playback", "message": "Same"})
 	closeAsDuplicate(a, owner, dupe, matrix, 1)

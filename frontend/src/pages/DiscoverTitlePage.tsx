@@ -153,7 +153,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const request4K = useTitleRequest(details, details, true)
   const [picking, setPicking] = useState<'standard' | '4k' | 'block' | null>(null)
   const { unblock, unblocking } = useUnblockTitle()
-  const { isAdministrator, canManageRequests, hasPermission, hasAnyPermission } = useAuth()
+  const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
   if (loading && !details) return <PageSkeleton />
@@ -211,34 +211,35 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             {details.blocked ? <p className="text-sm text-muted-foreground">Blocked from requests{details.blocked_reason ? `: ${details.blocked_reason}` : ''}. Members don’t see it.</p> : null}
           </div>
           <div className="flex flex-wrap justify-center gap-2 sm:max-w-md sm:justify-end">
-            {canManageRequests ? <ManageTitleButtons title={details} showsIssues={showsIssues} /> : null}
-            {details.trailer_url ? (
-              <Button variant="outline" asChild>
-                <a href={details.trailer_url} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faFilm} />Watch trailer</a>
-              </Button>
-            ) : null}
-            {request.offered ? (
-              <Button onClick={() => heroRequest(false)} disabled={noneLeft}>
-                <FontAwesomeIcon icon={faDownload} />Request
-              </Button>
-            ) : null}
-            {request4K.offered ? (
-              <Button variant={request.offered ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={noneLeft}>
-                <FontAwesomeIcon icon={faDownload} />Request in 4K
-              </Button>
-            ) : null}
-            {canReport ? (
-              <Button variant="outline" asChild>
-                <Link {...appLinks.newIssue(details)}><FontAwesomeIcon icon={faTriangleExclamation} />Report a problem</Link>
-              </Button>
-            ) : null}
-            {isAdministrator ? (
-              details.blocked ? (
-                <Button variant="outline" onClick={() => void unblock(details)} disabled={unblocking}>{unblocking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faBan} />}Unblock</Button>
-              ) : (
-                <Button variant="outline" size="icon" onClick={() => setPicking('block')} aria-label="Block requests" title="Block requests"><FontAwesomeIcon icon={faBan} /></Button>
-              )
-            ) : null}
+            <ManageTitleButtons title={details} showsIssues={showsIssues}>
+              {details.trailer_url ? (
+                <Button variant="outline" asChild>
+                  <a href={details.trailer_url} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faFilm} />Watch trailer</a>
+                </Button>
+              ) : null}
+              {request.offered ? (
+                <Button onClick={() => heroRequest(false)} disabled={noneLeft}>
+                  <FontAwesomeIcon icon={faDownload} />Request
+                </Button>
+              ) : null}
+              {request4K.offered ? (
+                <Button variant={request.offered ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={noneLeft}>
+                  <FontAwesomeIcon icon={faDownload} />Request in 4K
+                </Button>
+              ) : null}
+              {canReport ? (
+                <Button variant="outline" size="icon" asChild>
+                  <Link {...appLinks.newIssue(details)} aria-label="Report a problem" title="Report a problem"><FontAwesomeIcon icon={faTriangleExclamation} /></Link>
+                </Button>
+              ) : null}
+              {isAdministrator ? (
+                details.blocked ? (
+                  <Button variant="outline" onClick={() => void unblock(details)} disabled={unblocking}>{unblocking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faBan} />}Unblock</Button>
+                ) : (
+                  <Button variant="outline" size="icon" onClick={() => setPicking('block')} aria-label="Block requests" title="Block requests"><FontAwesomeIcon icon={faBan} /></Button>
+                )
+              ) : null}
+            </ManageTitleButtons>
           </div>
         </div>
       </div>

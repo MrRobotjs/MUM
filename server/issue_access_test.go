@@ -345,12 +345,12 @@ func TestOriginalIssueTimelineShowsDuplicateWithViewerPrivacy(t *testing.T) {
 	visible := readEvent(viewer)
 	source := visible["duplicate_source"].(map[string]any)
 	if source["id"] != float64(duplicate) || source["visibility"] != "private" || source["subject"] != nil ||
-		visible["body"] != nil || visible["author"] != "owner" {
+		source["status"] != nil || source["progress"] != nil || visible["body"] != nil || visible["author"] != "owner" {
 		t.Fatalf("member duplicate event: %v", visible)
 	}
 	for _, token := range []string{reporter, owner} {
 		event := readEvent(token)
-		if source := event["duplicate_source"].(map[string]any); source["subject"] != "Private report title" {
+		if source := event["duplicate_source"].(map[string]any); source["subject"] != "Private report title" || source["status"] != "duplicate" {
 			t.Fatalf("authorized source: %v", source)
 		}
 	}
@@ -368,6 +368,28 @@ func TestOriginalIssueTimelineShowsDuplicateWithViewerPrivacy(t *testing.T) {
 		source := readEvent(viewer)["duplicate_source"].(map[string]any)
 		if source["visibility"] != change.visibility || source["subject"] != change.subject {
 			t.Fatalf("duplicate after visibility change: %v", source)
+		}
+	}
+	moderator, _ := requestMember(t, a, s, owner, "reopening-admin", "admin")
+	if got := setIssueStatus(a, moderator, duplicate, "open", 4); got != 200 {
+		t.Fatalf("reopen duplicate: %d", got)
+	}
+	for _, token := range []string{viewer, reporter, moderator} {
+		thread := issueThread(t, a, token, original)
+		if got := postKinds(thread); got != "message,marked_duplicate,message,unmarked_duplicate" {
+			t.Fatalf("original timeline after reopening: %s", got)
+		}
+		event := thread["posts"].([]any)[3].(map[string]any)
+		source := event["duplicate_source"].(map[string]any)
+		if event["author"] != "reopening-admin" || source["id"] != float64(duplicate) {
+			t.Fatalf("unmarked duplicate event: %v", event)
+		}
+		if token == viewer {
+			if source["subject"] != nil || source["status"] != nil || source["progress"] != nil {
+				t.Fatalf("private source details disclosed: %v", source)
+			}
+		} else if source["subject"] != "Private report title" || source["status"] != "open" || source["progress"] != "backlog" {
+			t.Fatalf("reopened duplicate status: %v", source)
 		}
 	}
 }

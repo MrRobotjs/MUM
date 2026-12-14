@@ -54,11 +54,11 @@ test('Issue adapters', async t => {
   });
 
   await t.test('duplicate events accept a redacted source and discard extra source fields', () => {
-    const duplicateSource = {id: 39, visibility: 'private', subject: null};
+    const duplicateSource = {id: 39, visibility: 'private', subject: null, status: null, progress: null};
     const event = post({kind: 'marked_duplicate', body: null, duplicate_source: {...duplicateSource, reporter: 'hidden'}});
     const thread = {issue: issue(), can_reopen: false, participants: ['member'], posts: [event]};
     assert.deepEqual(a.parseIssueThread(thread).posts[0].duplicate_source, duplicateSource);
-    for (const source of [undefined, {...duplicateSource, id: 0}, {...duplicateSource, visibility: 'unknown'}])
+    for (const source of [undefined, {...duplicateSource, id: 0}, {...duplicateSource, visibility: 'unknown'}, {...duplicateSource, status: 'open'}])
       assert.throws(() => a.parseIssueThread({...thread, posts: [{...event, duplicate_source: source}]}));
   });
 

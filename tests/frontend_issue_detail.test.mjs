@@ -124,19 +124,24 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /Conversation locked/);
   assert.doesNotMatch(html, /Send reply/);
   globalThis.issueFixture = {follower_names:[],participants:['admin'],issue,posts:[post(1,'Opening description'),{
-    ...post(2,null),kind:'marked_duplicate',duplicate_of:null,duplicate_source:{id:39,visibility:'private',subject:null},
+    ...post(2,null),kind:'marked_duplicate',duplicate_of:null,duplicate_source:{id:39,visibility:'private',subject:null,status:null,progress:null},
   }]};
   html = app.render();
   assert.match(html, /marked <span>Private Issue #39<\/span> as a duplicate of this issue/);
-  globalThis.issueFixture.posts[1].duplicate_source.subject = 'Private report title';
+  const visibleSource = {id:39,visibility:'private',subject:'Private report title',status:'open',progress:'backlog'};
+  globalThis.issueFixture.posts[1].duplicate_source = visibleSource;
   html = app.render();
-  assert.match(html, /marked <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
+  assert.match(html, /marked <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
   globalThis.issueFixture.posts.push(
     {...post(3,'See #39, #40, other#39 and #39xyz'),mentioned_issues:[39]},
     {...post(4,null),kind:'mentioned',mention_source:{id:39,subject:'Referenced from here',status:'open',progress:'backlog'}},
+    {...post(5,null),kind:'unmarked_duplicate',duplicate_source:visibleSource},
+    {...post(6,null),kind:'unmarked_duplicate',duplicate_source:{id:40,visibility:'private',subject:null,status:null,progress:null}},
   );
   html = app.render();
   assert.match(html, /See <a[^>]*>#39<\/a>, #40, other#39 and #39xyz/);
   assert.match(html, /mentioned this in <svg[\s\S]*?<\/svg> <a[^>]*>Referenced from here #39<\/a> · /);
+  assert.match(html, /unmarked <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
+  assert.match(html, /unmarked <span>Private Issue #40<\/span> as a duplicate of this issue/);
   assert.match(html, /class="[^"]*flex-row[^"]*justify-end[^"]*">(?:(?!<\/div>)[\s\S])*?Send reply/);
 });

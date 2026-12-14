@@ -169,6 +169,9 @@ func TestIssueClosedResolutionChanges(t *testing.T) {
 	if kinds := postKinds(issueThread(t, a, owner, id)); kinds != "message,fixed,not_planned,duplicate,fixed" {
 		t.Fatalf("resolution history: %s", kinds)
 	}
+	if kinds := postKinds(issueThread(t, a, owner, original)); kinds != "message,marked_duplicate,unmarked_duplicate" {
+		t.Fatalf("original after closed resolution change: %s", kinds)
+	}
 }
 func TestIssueNotPlannedMigration(t *testing.T) {
 	s := storeBefore(t, "064", `
@@ -201,6 +204,12 @@ func TestIssueDuplicateTargetChange(t *testing.T) {
 	issue = thread["issue"].(map[string]any)
 	if issue["status"] != "duplicate" || issue["duplicate_of"] != float64(second) || postKinds(thread) != "message,duplicate,duplicate" {
 		t.Fatalf("duplicate history: %v", thread)
+	}
+	if kinds := postKinds(issueThread(t, a, owner, first)); kinds != "message,marked_duplicate,unmarked_duplicate" {
+		t.Fatalf("previous original after retargeting: %s", kinds)
+	}
+	if kinds := postKinds(issueThread(t, a, owner, second)); kinds != "message,marked_duplicate" {
+		t.Fatalf("new original after retargeting: %s", kinds)
 	}
 }
 func TestIssueThreadActorRuns(t *testing.T) {

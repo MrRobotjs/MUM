@@ -54,7 +54,7 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
   if (post.kind === 'message') return null
   const name = post.author ?? 'Someone'
   const description = postLine({ ...post, mine: false }).slice(name.length).trimStart()
-  const icon = post.kind === 'mentioned' ? faArrowUpRightFromSquare : post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind === 'marked_duplicate' ? 'duplicate' : post.kind]
+  const icon = post.kind === 'mentioned' ? faArrowUpRightFromSquare : post.kind === 'reopened' ? faRotate : post.kind === 'progress' ? ISSUE_PROGRESS_ICONS[post.body as IssueProgress] ?? ISSUE_PROGRESS_ICONS.backlog : ISSUE_CLOSE_ICONS[post.kind === 'marked_duplicate' || post.kind === 'unmarked_duplicate' ? 'duplicate' : post.kind]
   const color = post.kind === 'reopened' || post.kind === 'progress' ? 'text-status-success' : post.kind === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   const targetIcon = post.duplicate_status === 'open' ? ISSUE_PROGRESS_ICONS[post.duplicate_progress ?? 'backlog'] : ISSUE_CLOSE_ICONS[post.duplicate_status ?? 'duplicate']
   const targetColor = post.duplicate_status === 'open' ? 'text-status-success' : post.duplicate_status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
@@ -62,12 +62,12 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
   if (post.kind === 'duplicate' && post.duplicate_of !== null) {
     detail = <>{description.slice(0, -String(post.duplicate_of).length - 1)}{post.duplicate_subject ? <><FontAwesomeIcon icon={targetIcon} className={targetColor} /> <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_subject} #{post.duplicate_of}</Link></> : <Link {...appLinks.issue(post.duplicate_of)} className="underline underline-offset-2 hover:no-underline">{post.duplicate_private ? 'Private issue ' : ''}#{post.duplicate_of}</Link>}</>
   }
-  if (post.kind === 'marked_duplicate' && post.duplicate_source) {
+  if ((post.kind === 'marked_duplicate' || post.kind === 'unmarked_duplicate') && post.duplicate_source) {
     const source = post.duplicate_source
-    const reference = source.subject
-      ? <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{source.subject} #{source.id}</Link>
+    const reference = source.subject !== null
+      ? <><IssueReferenceIcon issue={source} /> <Link {...appLinks.issue(source.id)} className="underline underline-offset-2 hover:no-underline">{source.subject} #{source.id}</Link></>
       : <span>{source.visibility === 'private' ? 'Private Issue' : 'Issue'} #{source.id}</span>
-    detail = <>marked {reference} as a duplicate of this issue</>
+    detail = <>{post.kind === 'unmarked_duplicate' ? 'unmarked' : 'marked'} {reference} as a duplicate of this issue</>
   }
   if (post.kind === 'mentioned' && post.mention_source) {
     const source = post.mention_source

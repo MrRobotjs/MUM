@@ -5,14 +5,14 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faArrowUpRightFromSquare, faLock } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
-import { useAccountDisplay } from '../hooks/useAccountDisplay'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueDate, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
   statusActions, type Issue, type IssuePost, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from '../components/issues/IssueCard'
 import { IssueSidebar } from '../components/issues/IssueSidebar'
+import { IssueTimestamp } from '../components/issues/IssueTimestamp'
 import { IssueReferenceIcon, IssueReplyInput } from '../components/issues/IssueReplyInput'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
 import { timelineIconFit } from '../components/issues/timelineIconFit'
@@ -30,7 +30,6 @@ import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Closed as completed.', not_planned: 'Closed as not planned.' }
@@ -43,14 +42,13 @@ const TimelineIcon = ({ icon, className }: { icon: IconDefinition; className?: s
 
 /** A message in the thread, or a line saying who changed the status. */
 const Post = ({ post, issue, connected }: { post: IssuePost; issue: Issue; connected: boolean }) => {
-  const { timeZone } = useAccountDisplay()
   return <li className="relative">
     {connected ? <span aria-hidden="true" className="absolute -top-3 left-3.5 h-3 border-l border-border" /> : null}
-    {post.kind !== 'message' ? <IssueEvent post={post} timeZone={timeZone} /> : <IssueMessage post={post} issue={issue} />}
+    {post.kind !== 'message' ? <IssueEvent post={post} /> : <IssueMessage post={post} issue={issue} />}
   </li>
 }
 
-const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | null }) => {
+const IssueEvent = ({ post }: { post: IssuePost }) => {
   if (post.kind === 'message') return null
   const name = post.author ?? 'Someone'
   const description = postLine({ ...post, mine: false }).slice(name.length).trimStart()
@@ -77,7 +75,7 @@ const IssueEvent = ({ post, timeZone }: { post: IssuePost; timeZone: string | nu
     <span aria-hidden="true" className="absolute inset-y-0 left-3.5 border-l border-border" />
     <span className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised"><TimelineIcon icon={icon} className={color} /></span>
     <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(name)}</span>
-    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {detail} · {issueDate(post.created_at, timeZone)}</span>
+    <span className="min-w-0 wrap-break-word"><span className="font-semibold text-foreground">{name}</span> {detail} · <IssueTimestamp value={post.created_at} /></span>
   </div>
 }
 
@@ -118,14 +116,7 @@ const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) =
 }
 
 const IssueRoleBadge = ({ children, description }: { children: string; description: string }) => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <span tabIndex={0} className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-        {children}
-      </span>
-    </TooltipTrigger>
-    <TooltipContent sideOffset={4}>{description}</TooltipContent>
-  </Tooltip>
+  <span title={description} className="rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">{children}</span>
 )
 
 function issueMessageBody(post: IssuePost) {
@@ -145,7 +136,6 @@ function issueMessageBody(post: IssuePost) {
 }
 
 const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: Issue; opening?: boolean }) => {
-  const { timeZone } = useAccountDisplay()
   const { isAdministrator } = useAuth()
   const name = post.author ?? 'Someone'
   return <article data-opening-report={opening || undefined} className={cn('overflow-hidden rounded-xl border bg-surface shadow-sm', post.mine && 'border-primary/30')}>
@@ -154,7 +144,7 @@ const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue
       <span className="font-semibold text-foreground">{name}</span>
       {post.staff ? <IssueRoleBadge description={post.mine ? 'You are a MUM administrator.' : 'This person is a MUM administrator.'}>Admin</IssueRoleBadge> : null}
       {post.reporter ? <IssueRoleBadge description={post.mine ? 'You reported this issue.' : 'This person reported this issue.'}>Author</IssueRoleBadge> : null}
-      <span>{opening ? 'reported ' : ''}{issueDate(post.created_at, timeZone)}{opening && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
+      <span>{opening ? 'reported ' : ''}<IssueTimestamp value={post.created_at} />{opening && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
     </div>
     <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{issueMessageBody(post)}</p>
   </article>

@@ -11,12 +11,12 @@ test('issue detail shows the opening report in a separate card and artwork only 
     module: s => s === '@tanstack/react-router' ? `import React from 'react'; export const Link=p=>React.createElement('a',{href:'#'},p.children); export const useParams=()=>({issueId:'4'}); export const useRouter=()=>({history:{back(){}}});`
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
-      : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({formatRelative:()=> 'recently'});"
+      : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({timeZone:'America/Denver'});"
       : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};export const useIssueList=()=>({issues:[]});'
       : `import React from 'react';export const IssuePicture=()=>React.createElement('span',{'data-picture':true},'artwork');export const IssueAbout=()=>null;export const IssueServerBadge=()=>null;export const IssueStatusPill=()=>null;export const MeTooButton=()=>null;export const PrivateMark=()=>null;`,
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
-  const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,actor_run:1,created_at:'2026-01-01'});
+  const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,actor_run:1,created_at:'2026-12-14T05:46:00Z'});
   globalThis.issueFixture = {follower_names:['Follower','Another follower'],participants:['Report author','Reply author'],issue:{...issue,followers:2},posts:[post(1,'Opening description'),post(2,'Later reply')]};
   let html = app.render();
   assert.doesNotMatch(html, /data-picture/);
@@ -48,11 +48,10 @@ test('issue detail shows the opening report in a separate card and artwork only 
   for (const article of html.match(/<article[^>]*>/g) ?? []) {
     assert.match(article, /border-primary\/30/);
   }
-  const badges = Array.from(html.matchAll(/<span([^>]*)>(Admin|Author)<\/span>/g));
-  for (const [, attributes] of badges) {
-    assert.match(attributes, /data-slot="tooltip-trigger"/);
-    assert.match(attributes, /tabindex="0"/);
-  }
+  assert.match(html, /<span[^>]*title="You are a MUM administrator\."[^>]*>Admin<\/span>/);
+  assert.match(html, /<span[^>]*title="You reported this issue\."[^>]*>Author<\/span>/);
+  assert.doesNotMatch(html, /data-slot="tooltip-trigger"/);
+  assert.equal((html.match(/<time [^>]*title="Dec 13, 2026, 10:46 PM MST"/g) ?? []).length, 2);
 
   assert.match(html, /aria-label="More issue actions"/);
   assert.ok(html.indexOf('More issue actions') < html.indexOf('data-opening-report'));
@@ -66,6 +65,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /closed this as completed/);
   assert.match(html, /data-issue-event/);
+  assert.match(html, /data-issue-event[\s\S]*?<time [^>]*title="Dec 13, 2026, 10:46 PM MST"/);
   assert.match(html, /data-icon="circle-check"/);
   assert.ok(html.indexOf('Later reply') > html.indexOf('<ul'));
   globalThis.issueFixture = {follower_names:[],participants:['admin'],issue:{...issue,status:'fixed'},posts:[post(1,'Opening description')]};

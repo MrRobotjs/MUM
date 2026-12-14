@@ -12,7 +12,7 @@ test('issue list and detail use server badges and omit missing artwork', async t
       :/LibraryOverview$/.test(s)?`import React from 'react';export const Poster=()=>React.createElement('span',{'data-poster':true},'poster');`
       :/AlertContext$/.test(s)?'export const useAlerts=()=>({success(){},error(){}});'
       :/useIssues$/.test(s)?'export const useRefreshIssues=()=>()=>{};'
-      :/useAccountDisplay$/.test(s)?"export const useAccountDisplay=()=>({formatRelative:()=> 'recently'});"
+      :/useAccountDisplay$/.test(s)?"export const useAccountDisplay=()=>({timeZone:'America/Denver'});"
       :'export const useResolvedIconDefinition=()=>null;',
   }});
   const issue={id:4,subject:'Offline',kind:'connection',server:'Plex++',server_id:1,service_type:'plex',server_color:'#123456',media_type:null,season:null,episode:null,title:null,poster_url:null,year:null,status:'open',visibility:'public',posts:1,followers:0,mine:true,created_at:'2026',last_post_at:'2026'};
@@ -25,6 +25,10 @@ test('issue list and detail use server badges and omit missing artwork', async t
   assert.doesNotMatch(app.card({...issue,media_type:'movie',title:'Film',poster_url:null}), /data-poster/);
   assert.match(app.card({...issue,media_type:'movie',title:'Film',poster_url:'/poster'}), /data-poster/);
   const row = {...issue,progress:'backlog'};
+  const withReply = {...row,created_at:'2026-12-14T05:46:00Z',last_post_at:'2026-07-08T15:10:00Z',posts:2};
+  assert.match(app.row(withReply), /<time [^>]*title="Dec 13, 2026, 10:46 PM MST"/);
+  assert.match(app.card(withReply), /<time [^>]*title="Dec 13, 2026, 10:46 PM MST"/);
+  assert.match(app.card(withReply), /<time [^>]*title="Jul 8, 2026, 9:10 AM MDT"/);
   assert.doesNotMatch(app.row(row), /data-poster/);
   assert.doesNotMatch(app.row({...row,media_type:'movie',title:'Film'}), /data-poster/);
   assert.match(app.row({...row,media_type:'movie',title:'Film',poster_url:'/poster'}), /data-icon="circle-dot"[\s\S]*data-poster[\s\S]*>Offline</);

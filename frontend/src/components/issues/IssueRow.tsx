@@ -1,14 +1,13 @@
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faComment } from '@fortawesome/free-regular-svg-icons'
-import { useAccountDisplay } from '../../hooks/useAccountDisplay'
-import { ISSUE_KINDS, issueDate, issueStatusLabel, type Issue } from '../../lib/issues'
+import { ISSUE_KINDS, issueStatusLabel, type Issue } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { IssuePicture, PrivateMark } from './IssueCard'
+import { IssueTimestamp } from './IssueTimestamp'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from './issueIcons'
 
 export function IssueRow({ issue }: { issue: Issue }) {
-  const { timeZone } = useAccountDisplay()
   const open = issue.status === 'open'
   const status = issueStatusLabel(issue.status, issue.progress, issue.duplicate_of)
   const icon = open ? ISSUE_PROGRESS_ICONS[issue.progress] : ISSUE_CLOSE_ICONS[issue.status]
@@ -25,7 +24,7 @@ export function IssueRow({ issue }: { issue: Issue }) {
             {issue.visibility === 'private' ? <PrivateMark /> : null}
           </div>
           <div className="mt-0.5 wrap-anywhere text-sm text-muted-foreground">
-            #{issue.id} · {issue.reporter} opened {issueDate(issue.created_at, timeZone)} · {ISSUE_KINDS[issue.kind]}
+            #{issue.id} · {issue.reporter} opened <IssueTimestamp value={issue.created_at} /> · {ISSUE_KINDS[issue.kind]}
             {issue.title ? ` · ${issue.title}${issue.year ? ` (${issue.year})` : ''}` : null}
           </div>
         </div>

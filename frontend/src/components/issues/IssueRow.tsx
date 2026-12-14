@@ -1,0 +1,35 @@
+import { Link } from '@tanstack/react-router'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faComment } from '@fortawesome/free-regular-svg-icons'
+import { useAccountDisplay } from '../../hooks/useAccountDisplay'
+import { ISSUE_KINDS, issueDate, issueStatusLabel, type Issue } from '../../lib/issues'
+import { appLinks } from '../../router/appLinks'
+import { PrivateMark } from './IssueCard'
+import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from './issueIcons'
+
+export function IssueRow({ issue }: { issue: Issue }) {
+  const { timeZone } = useAccountDisplay()
+  const open = issue.status === 'open'
+  const status = issueStatusLabel(issue.status, issue.progress, issue.duplicate_of)
+  const icon = open ? ISSUE_PROGRESS_ICONS[issue.progress] : ISSUE_CLOSE_ICONS[issue.status]
+  const color = open ? 'text-status-success' : issue.status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
+  const replies = issue.posts - 1
+  return (
+    <li>
+      <Link {...appLinks.issue(issue.id)} className="flex items-start gap-3 px-4 py-3 hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:px-5">
+        <span title={status} className={color}><FontAwesomeIcon icon={icon} /><span className="sr-only">{status}</span></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="min-w-0 wrap-anywhere font-semibold text-foreground">{issue.subject}</span>
+            {issue.visibility === 'private' ? <PrivateMark /> : null}
+          </div>
+          <div className="mt-0.5 wrap-anywhere text-sm text-muted-foreground">
+            #{issue.id} · {issue.reporter} opened {issueDate(issue.created_at, timeZone)} · {ISSUE_KINDS[issue.kind]}
+            {issue.title ? ` · ${issue.title}${issue.year ? ` (${issue.year})` : ''}` : null}
+          </div>
+        </div>
+        {replies > 0 ? <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground" aria-label={`${replies} ${replies === 1 ? 'reply' : 'replies'}`}><FontAwesomeIcon icon={faComment} />{replies}</span> : null}
+      </Link>
+    </li>
+  )
+}

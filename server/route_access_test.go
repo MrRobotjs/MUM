@@ -55,6 +55,7 @@ var routeAccess = map[string]string{
 	"GET /api/discover/tv/{tmdb}":                      routeForMembers,
 	"GET /api/discover/tv/{tmdb}/season/{season}":      routeForMembers,
 	"GET /api/issues":                                  routeForMembers,
+	"GET /api/issues/counts":                           routeForMembers,
 	"GET /api/issues/servers":                          routeForMembers,
 	"GET /api/issues/similar":                          routeForMembers,
 	"GET /api/issues/{issue}":                          routeForMembers,

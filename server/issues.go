@@ -389,13 +389,17 @@ type issueView struct {
 // anonymousName stands in for a reporter who asked not to be named.
 const anonymousName = "Anonymous"
 
-// readIssues returns up to limit issues matching where, newest first. The
+// readIssues returns up to limit issues matching where in issue number order. The
 // reporter of an anonymous issue is named only to them and administrators.
 // The reporter, administrators and followers of a public issue may reply;
 // anyone else who may report issues can follow an open public one.
 func (a *App) readIssues(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, viewer issueViewer, session string, limit int, where string, args ...any) ([]issueView, error) {
+}, viewer issueViewer, session string, limit int, oldest bool, where string, args ...any) ([]issueView, error) {
+	order := "DESC"
+	if oldest {
+		order = "ASC"
+	}
 	rows, err := q.QueryContext(ctx, `WITH subscriptions AS MATERIALIZED (SELECT issue_id,user_uuid FROM issue_subscriptions)
 	 SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
 	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed' WHEN i.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,i.progress,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
@@ -403,7 +407,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),
 	 coalesce((SELECT max(created_at) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),i.created_at),i.revision,i.created_at,i.updated_at
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id LEFT JOIN media_servers s ON s.id=i.server_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by
-	 WHERE `+where+` ORDER BY i.id DESC LIMIT ?`, append(append([]any{viewer.UUID, viewer.UUID}, args...), limit)...)
+	 WHERE `+where+` ORDER BY i.id `+order+` LIMIT ?`, append(append([]any{viewer.UUID, viewer.UUID}, args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -469,7 +473,28 @@ func nullText(v sql.NullString) *string {
 	return &v.String
 }
 
-// listIssues serves GET /api/issues?scope=all|mine&status=open|closed&media_type=&tmdb_id=&before=.
+const activeIssueCondition = "i.state='open' AND i.progress IN ('in_progress','in_review')"
+
+func issueListSearch(search string) ([]string, []any) {
+	if search == "" {
+		return nil, nil
+	}
+	if number, err := strconv.ParseInt(strings.TrimPrefix(search, "#"), 10, 64); err == nil && number > 0 {
+		return []string{"i.id=?"}, []any{number}
+	}
+	return []string{"(instr(lower(i.subject),lower(?))>0 OR instr(lower(t.title),lower(?))>0)"}, []any{search, search}
+}
+
+func issueListSearchText(w http.ResponseWriter, r *http.Request) (string, bool) {
+	search := strings.TrimSpace(r.URL.Query().Get("q"))
+	if utf8.RuneCountInString(search) > 300 {
+		fail(w, 400, "INVALID_ISSUE_SEARCH", "Keep issue search terms to 300 characters")
+		return "", false
+	}
+	return search, true
+}
+
+// listIssues serves GET /api/issues. The page cursor follows the chosen order.
 // All lists the issues the viewer may read; mine only their own.
 func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, false)
@@ -482,15 +507,29 @@ func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
-	where, args := []string{"i.id<?"}, []any{}
-	before := int64(1 << 62)
+	search, ok := issueListSearchText(w, r)
+	if !ok {
+		return
+	}
+	oldest := query.Get("sort") == "oldest"
+	if sort := query.Get("sort"); sort != "" && sort != "newest" && !oldest {
+		fail(w, 400, "INVALID_SORT", "Choose newest or oldest issues")
+		return
+	}
+	var where []string
+	var args []any
 	if raw := query.Get("before"); raw != "" {
-		if before, err = strconv.ParseInt(raw, 10, 64); err != nil || before < 1 {
+		cursor, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || cursor < 1 {
 			fail(w, 400, "INVALID_CURSOR", "Invalid page")
 			return
 		}
+		op := "<"
+		if oldest {
+			op = ">"
+		}
+		where, args = append(where, "i.id"+op+"?"), append(args, cursor)
 	}
-	args = append(args, before)
 	mine := false
 	switch query.Get("scope") {
 	case "", "all":
@@ -504,10 +543,12 @@ func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 	case "":
 	case "open":
 		where = append(where, "i.state='open'")
+	case "active":
+		where = append(where, activeIssueCondition)
 	case "closed":
 		where = append(where, "i.state='closed'")
 	default:
-		fail(w, 400, "INVALID_STATUS", "Choose open or closed issues")
+		fail(w, 400, "INVALID_STATUS", "Choose open, active or closed issues")
 		return
 	}
 	if kind := query.Get("media_type"); kind != "" {
@@ -531,7 +572,9 @@ func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 			clause, more := viewer.visible()
 			clauses, values = append(clauses, clause), append(values, more...)
 		}
-		views, err = a.readIssues(r.Context(), tx, viewer, session, issuePage+1, strings.Join(clauses, " AND "), values...)
+		searchClauses, searchArgs := issueListSearch(search)
+		clauses, values = append(clauses, searchClauses...), append(values, searchArgs...)
+		views, err = a.readIssues(r.Context(), tx, viewer, session, issuePage+1, oldest, strings.Join(clauses, " AND "), values...)
 		return err
 	})
 	if err != nil {
@@ -544,6 +587,38 @@ func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 		next = views[issuePage-1].ID
 	}
 	respond(w, 200, map[string]any{"issues": views, "next_before": next})
+}
+
+func (a *App) issueCounts(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.principal(w, r, false)
+	if !ok {
+		return
+	}
+	search, ok := issueListSearchText(w, r)
+	if !ok {
+		return
+	}
+	var open, active, closed, mine int
+	err := a.readOnly(r.Context(), func(tx *sql.Tx) error {
+		viewer, err := issueViewerFor(r.Context(), tx, actor.UUID, bearer(r))
+		if err != nil {
+			return err
+		}
+		visible, visibleArgs := viewer.visible()
+		searchClauses, searchArgs := issueListSearch(search)
+		clauses := append([]string{visible}, searchClauses...)
+		args := append(append([]any{viewer.UUID}, visibleArgs...), searchArgs...)
+		return tx.QueryRowContext(r.Context(), `SELECT count(*) FILTER (WHERE i.state='open'),
+		 count(*) FILTER (WHERE `+activeIssueCondition+`), count(*) FILTER (WHERE i.state='closed'),
+		 count(*) FILTER (WHERE i.reported_by=?) FROM media_issues i
+		 LEFT JOIN request_titles t ON t.id=i.title_id
+		 WHERE `+strings.Join(clauses, " AND "), args...).Scan(&open, &active, &closed, &mine)
+	})
+	if err != nil {
+		issueError(w, err)
+		return
+	}
+	respond(w, 200, map[string]int{"open": open, "active": active, "closed": closed, "mine": mine})
 }
 
 // issueSummary serves GET /api/issues/summary: the open count for the
@@ -644,7 +719,7 @@ func (a *App) similarIssues(w http.ResponseWriter, r *http.Request) {
 			if err := rows.Err(); err != nil || len(ids) == 0 {
 				return err
 			}
-			found, err := a.readIssues(r.Context(), tx, viewer, session, similarIssueMax, "i.id IN (?"+strings.Repeat(",?", len(ids)-1)+")", ids...)
+			found, err := a.readIssues(r.Context(), tx, viewer, session, similarIssueMax, false, "i.id IN (?"+strings.Repeat(",?", len(ids)-1)+")", ids...)
 			if err != nil {
 				return err
 			}
@@ -840,7 +915,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		views, err := a.readIssues(r.Context(), tx, viewer, session, 1, "i.id=?", id)
+		views, err := a.readIssues(r.Context(), tx, viewer, session, 1, false, "i.id=?", id)
 		if err != nil {
 			return err
 		}

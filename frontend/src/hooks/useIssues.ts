@@ -4,7 +4,7 @@ import useSWRInfinite from 'swr/infinite'
 import { useAuth } from '../contexts/AuthContext'
 import { getAuthSnapshot, subscribeToAuthStore } from '../store/authStore'
 import {
-  ISSUE_SERVERS_PATH, ISSUE_SUMMARY_PATH, fetchIssuePage, fetchIssueServers, fetchIssueThread, fetchOpenIssueCount, fetchSimilarIssues, issuePath, issuesPath,
+  ISSUE_SERVERS_PATH, ISSUE_SUMMARY_PATH, fetchIssueCounts, fetchIssuePage, fetchIssueServers, fetchIssueThread, fetchOpenIssueCount, fetchSimilarIssues, issueCountsPath, issuePath, issuesPath,
   type IssueFilter, type IssuePage,
 } from '../lib/issues'
 
@@ -41,6 +41,11 @@ export const useIssueList = (filter: IssueFilter | null) => {
     hasMore: Boolean(data?.[data.length - 1]?.next_before),
     loadMore: () => setSize(size + 1),
   }
+}
+
+export const useIssueCounts = (search: string) => {
+  const key = useIssueCacheKey()
+  return useSWR(key(issueCountsPath(search)), readIssueData(fetchIssueCounts))
 }
 
 /** One issue and its thread. */

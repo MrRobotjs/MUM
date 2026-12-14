@@ -66,6 +66,50 @@ func issueList(t *testing.T, a *App, token, query string) []any {
 	return responseData(t, w)["issues"].([]any)
 }
 
+func TestIssueListSearchAndCountsRespectVisibility(t *testing.T) {
+	a, s, owner, _, _ := issueSetup(t)
+	reporter, _ := requestMember(t, a, s, owner, "reporter")
+	viewer, _ := requestMember(t, a, s, owner, "viewer")
+	makeIssue := func(title, visibility string, anonymous bool) int64 {
+		return newIssue(t, a, reporter, map[string]any{
+			"subject": title, "message": "Details", "kind": "connection", "visibility": visibility, "anonymous": anonymous,
+		})
+	}
+	first := makeIssue("Matching anonymous", "public", true)
+	second := makeIssue("Matching public", "public", false)
+	makeIssue("Matching private", "private", false)
+	if got := setIssueStatus(a, owner, second, "fixed", 1); got != 200 {
+		t.Fatalf("close issue: %d", got)
+	}
+	w := apiRequest(a, "GET", "/api/issues/counts?q=matching", viewer, nil, nil)
+	if w.Code != 200 {
+		t.Fatalf("counts: %d", w.Code)
+	}
+	counts := responseData(t, w)
+	if counts["open"] != float64(1) || counts["closed"] != float64(1) || counts["active"] != float64(0) || counts["mine"] != float64(0) {
+		t.Fatalf("member counts: %v", counts)
+	}
+	w = apiRequest(a, "GET", "/api/issues/counts?q=matching", reporter, nil, nil)
+	if counts := responseData(t, w); counts["mine"] != float64(3) {
+		t.Fatalf("reporter counts: %v", counts)
+	}
+	items := issueList(t, a, viewer, "?q=matching&sort=oldest")
+	if len(items) != 2 || items[0].(map[string]any)["id"] != float64(first) || items[1].(map[string]any)["id"] != float64(second) {
+		t.Fatalf("search order: %v", items)
+	}
+	if got := apiRequest(a, "PUT", issuePath(first)+"/progress", owner, map[string]any{"revision": 1, "progress": "in_review"}, nil).Code; got != 200 {
+		t.Fatalf("change progress: %d", got)
+	}
+	w = apiRequest(a, "GET", "/api/issues/counts?q=matching", viewer, nil, nil)
+	if counts := responseData(t, w); counts["active"] != float64(1) || counts["open"] != float64(1) {
+		t.Fatalf("active count: %v", counts)
+	}
+	items = issueList(t, a, viewer, "?q=matching&status=active")
+	if len(items) != 1 || items[0].(map[string]any)["id"] != float64(first) {
+		t.Fatalf("active issues: %v", items)
+	}
+}
+
 func postKinds(thread map[string]any) string {
 	var kinds []string
 	for _, p := range thread["posts"].([]any) {

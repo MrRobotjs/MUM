@@ -283,17 +283,30 @@ export function issueInputProblem(input: IssueInput): string | null {
   return null
 }
 
-export type IssueFilter = { scope?: 'mine' | 'all'; status?: 'open' | 'closed'; media_type?: 'movie' | 'tv'; tmdb_id?: number; before?: number }
+export type IssueCounts = { open: number; active: number; closed: number; mine: number }
+export type IssueFilter = {
+  scope?: 'mine' | 'all'
+  status?: 'open' | 'active' | 'closed'
+  q?: string
+  sort?: 'newest' | 'oldest'
+  media_type?: 'movie' | 'tv'
+  tmdb_id?: number
+  before?: number
+}
 
 export const issuesPath = (filter: IssueFilter = {}) => {
   const params = new URLSearchParams()
-  for (const key of ['scope', 'status', 'media_type', 'tmdb_id', 'before'] as const) {
+  for (const key of ['scope', 'status', 'media_type', 'tmdb_id', 'before', 'q', 'sort'] as const) {
     const value = filter[key]
     if (value !== undefined) params.set(key, String(value))
   }
   const query = params.toString()
   return query ? `/api/issues?${query}` : '/api/issues'
 }
+
+export const issueCountsPath = (search: string) => search
+  ? `/api/issues/counts?${new URLSearchParams({ q: search })}`
+  : '/api/issues/counts'
 
 export const issuePath = (issue: number) => `/api/issues/${issue}`
 
@@ -320,6 +333,14 @@ export const ISSUE_SUMMARY_PATH = '/api/issues/summary'
 export async function fetchIssuePage(path: string): Promise<IssuePage> {
   const { data } = await requestJson<{ data: unknown }>(path)
   return parseIssuePage(data)
+}
+
+export async function fetchIssueCounts(path: string): Promise<IssueCounts> {
+  const { data } = await requestJson<{ data: IssueCounts }>(path)
+  if (!data || ![data.open, data.active, data.closed, data.mine].every(value => count(value, 0, Number.MAX_SAFE_INTEGER))) {
+    throw Error('Invalid issue counts')
+  }
+  return { open: data.open, active: data.active, closed: data.closed, mine: data.mine }
 }
 
 export async function fetchIssueThread(path: string): Promise<IssueThread> {

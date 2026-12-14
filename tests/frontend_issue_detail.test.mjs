@@ -25,6 +25,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /admin/);
   assert.ok(html.indexOf('Opening description') < html.indexOf('<ul'));
   assert.match(html, /Later reply/);
+  assert.doesNotMatch(html, /Mentioned in/);
   assert.match(html, />Close issue</);
   const sidebar = html.indexOf('<aside')
   assert.ok(sidebar > html.indexOf('Send reply'));
@@ -141,7 +142,16 @@ test('issue detail shows the opening report in a separate card and artwork only 
   html = app.render();
   assert.match(html, /See <a[^>]*>#39<\/a>, #40, other#39 and #39xyz/);
   assert.match(html, /mentioned this in <svg[\s\S]*?<\/svg> <a[^>]*>Referenced from here #39<\/a> · /);
+  assert.match(html, /aria-expanded="false"[^>]*>[\s\S]*?Mentioned in<span[^>]*>1<\/span>/);
+  assert.ok(html.indexOf('Mentioned in') > html.indexOf('Opening description'));
+  assert.ok(html.indexOf('Mentioned in') < html.indexOf('>Comments<'));
+  assert.doesNotMatch(html, /Load more mentions/);
   assert.match(html, /unmarked <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <a[^>]*>Private report title #39<\/a> as a duplicate of this issue/);
   assert.match(html, /unmarked <span>Private Issue #40<\/span> as a duplicate of this issue/);
   assert.match(html, /class="[^"]*flex-row[^"]*justify-end[^"]*">(?:(?!<\/div>)[\s\S])*?Send reply/);
+  globalThis.issueFixture.posts.push(...Array.from({length: 11}, (_, index) => ({
+    ...post(7 + index, null),kind:'mentioned',mention_source:{id:39 + index,subject:`Mention source ${index}`,status:'open',progress:'backlog'},
+  })));
+  html = app.render();
+  assert.match(html, /Mentioned in<span[^>]*>10\+<\/span>/);
 });

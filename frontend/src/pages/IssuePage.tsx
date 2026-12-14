@@ -12,6 +12,7 @@ import {
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from '../components/issues/IssueCard'
 import { IssueSidebar } from '../components/issues/IssueSidebar'
+import { IssueMentionedIn } from '../components/issues/IssueMentionedIn'
 import { IssueTimestamp } from '../components/issues/IssueTimestamp'
 import { IssueReferenceIcon, IssueReplyInput } from '../components/issues/IssueReplyInput'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
@@ -283,6 +284,7 @@ export const IssuePage = () => {
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_14rem] lg:gap-8">
         <div className="min-w-0 space-y-6">
           {opening ? <IssueMessage post={opening} issue={issue} opening /> : null}
+          <IssueMentionedIn key={issue.id} posts={replies} />
           {replies.length ? <section className="space-y-3" aria-label="Comments">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold">Comments</h2>

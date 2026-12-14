@@ -885,6 +885,9 @@ type issuePostView struct {
 	Reporter          bool                  `json:"reporter"`
 	ActorRun          *int64                `json:"actor_run"`
 	Mine              bool                  `json:"mine"`
+	Revision          int64                 `json:"revision,omitempty"`
+	CanEdit           bool                  `json:"can_edit,omitempty"`
+	LastEditor        *string               `json:"last_editor,omitempty"`
 	CreatedAt         string                `json:"created_at"`
 }
 
@@ -940,15 +943,18 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		}
 		hide := issue.Anonymous && !issue.Mine && !viewer.Staff
 		rows, err := tx.QueryContext(r.Context(), `SELECT p.id,p.kind,p.body,p.duplicate_of,`+humanNameSQL("u")+`,coalesce(u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`,0),coalesce(p.author_uuid=?,0),
-		 coalesce(p.author_uuid=i.reported_by,0),p.created_at,p.author_uuid,d.subject,coalesce(target.visibility='private' AND d.id IS NULL,0),
+		 coalesce(p.author_uuid=i.reported_by,0),p.created_at,p.author_uuid,p.revision,d.subject,coalesce(target.visibility='private' AND d.id IS NULL,0),
 		 CASE WHEN d.id IS NOT NULL OR target.visibility='private' THEN CASE
 		  WHEN target.state='open' THEN 'open' WHEN target.closure_reason='done' THEN 'fixed'
 		  WHEN target.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END END,
-		 CASE WHEN d.id IS NOT NULL OR target.visibility='private' THEN target.progress END
+		 CASE WHEN d.id IS NOT NULL OR target.visibility='private' THEN target.progress END,
+		 CASE WHEN ? AND latest.edited_by=i.reported_by THEN ? ELSE `+humanNameSQL("editor")+` END
 		 FROM media_issue_posts p JOIN media_issues i ON i.id=p.issue_id LEFT JOIN user_accounts u ON u.uuid=p.author_uuid
+		 LEFT JOIN media_issue_post_edits latest ON latest.post_id=p.id AND latest.revision=p.revision
+		 LEFT JOIN user_accounts editor ON editor.uuid=latest.edited_by
 		 LEFT JOIN media_issues target ON target.id=p.duplicate_of
 		 LEFT JOIN media_issues d ON d.id=target.id AND (? OR d.reported_by=? OR (d.visibility='public' AND ?))
-		 WHERE p.issue_id=? ORDER BY p.id`, actor.UUID, viewer.Staff, actor.UUID, viewer.View, id)
+		 WHERE p.issue_id=? ORDER BY p.id`, actor.UUID, hide, anonymousName, viewer.Staff, actor.UUID, viewer.View, id)
 		if err != nil {
 			return err
 		}
@@ -960,10 +966,16 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		postParticipants := make(map[int64]int)
 		for rows.Next() {
 			var p issuePostView
-			var body, author, actorID, duplicateSubject, duplicateStatus, duplicateProgress sql.NullString
+			var body, author, actorID, duplicateSubject, duplicateStatus, duplicateProgress, lastEditor sql.NullString
 			var duplicateOf sql.NullInt64
-			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &p.Reporter, &p.CreatedAt, &actorID, &duplicateSubject, &p.DuplicatePrivate, &duplicateStatus, &duplicateProgress); err != nil {
+			var revision int64
+			if err := rows.Scan(&p.ID, &p.Kind, &body, &duplicateOf, &author, &p.Staff, &p.Mine, &p.Reporter, &p.CreatedAt, &actorID, &revision, &duplicateSubject, &p.DuplicatePrivate, &duplicateStatus, &duplicateProgress, &lastEditor); err != nil {
 				return err
+			}
+			if p.Kind == "message" {
+				p.Revision = revision
+				p.CanEdit = st.canEditPost(p.Mine)
+				p.LastEditor = nullText(lastEditor)
 			}
 			if actorID.Valid && actorID.String != "" {
 				if actorID.String != lastActor {

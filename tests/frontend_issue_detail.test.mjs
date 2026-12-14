@@ -12,7 +12,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({timeZone:'America/Denver'});"
-      : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};export const useIssueList=()=>({issues:[]});'
+      : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};export const useIssueList=()=>({issues:[]});export const useIssuePostEdits=()=>({edits:[]});export const useIssuePostRevision=()=>({});'
       : `import React from 'react';export const IssuePicture=()=>React.createElement('span',{'data-picture':true},'artwork');export const IssueAbout=()=>null;export const IssueServerBadge=()=>null;export const IssueStatusPill=()=>null;export const MeTooButton=()=>null;export const PrivateMark=()=>null;`,
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
@@ -55,6 +55,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.equal((html.match(/<time [^>]*title="Dec 13, 2026, 10:46 PM MST"/g) ?? []).length, 2);
 
   assert.match(html, /aria-label="More issue actions"/);
+  assert.doesNotMatch(html, /Opening post actions|Comment actions|Last edited by/);
   assert.ok(html.indexOf('More issue actions') < html.indexOf('data-opening-report'));
   globalThis.issueFixture = {follower_names:[],participants:[{name:'admin'}],issue:{...issue,media_type:'movie',tmdb_id:123,title:'Film',poster_url:'/poster'},posts:[post(1,'Opening description')]};
   html = app.render();
@@ -84,11 +85,14 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
   globalThis.issueFixture = {follower_names:[],participants:[{name:'reporter'},{name:'member'}],issue:{...issue,mine:false},posts:[
-    {...post(1,'Someone else’s report'),author:'reporter',mine:false,staff:false},
-    {...post(2,'My reply'),author:'member',staff:false,reporter:false},
+    {...post(1,'Someone else’s report'),author:'reporter',mine:false,staff:false,revision:2,last_editor:'Anonymous'},
+    {...post(2,'My reply'),author:'member',staff:false,reporter:false,revision:1,can_edit:true},
     {...post(3,'Someone else’s reply'),author:'guest',mine:false,staff:false,reporter:false},
   ]};
   html = app.render();
+  assert.doesNotMatch(html, /aria-label="Opening post actions"/);
+  assert.equal((html.match(/aria-label="Comment actions"/g) ?? []).length, 1);
+  assert.equal((html.match(/title="Last edited by Anonymous"/g) ?? []).length, 1);
   const [report, reply, otherReply] = html.match(/<article[^>]*>/g);
   assert.doesNotMatch(report, /border-primary\/30/);
   assert.match(reply, /border-primary\/30/);

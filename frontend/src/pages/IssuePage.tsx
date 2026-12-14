@@ -1,18 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faArrowUpRightFromSquare, faLock } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faArrowUpRightFromSquare, faLock, faPen } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, issueNumber, issueReferenceLabel, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, editIssuePost, issueNumber, issueReferenceLabel, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
   statusActions, type Issue, type IssuePost, type IssueReferenceSource, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from '../components/issues/IssueCard'
 import { IssueSidebar } from '../components/issues/IssueSidebar'
 import { IssueMentionedIn } from '../components/issues/IssueMentionedIn'
+import { IssuePostHistory } from '../components/issues/IssuePostHistory'
 import { IssueTimestamp } from '../components/issues/IssueTimestamp'
 import { IssueReferenceIcon, IssueReplyInput } from '../components/issues/IssueReplyInput'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
@@ -32,6 +33,7 @@ import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
+import { ApiError } from '@/util/apiClient'
 
 const ACTION_DONE: Record<Exclude<IssueStatus, 'duplicate'>, string> = { open: 'Issue reopened.', fixed: 'Closed as completed.', not_planned: 'Closed as not planned.' }
 
@@ -141,7 +143,37 @@ function issueMessageBody(post: IssuePost) {
 
 const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: Issue; opening?: boolean }) => {
   const { isAdministrator } = useAuth()
+  const { error: showError } = useAlerts()
+  const refresh = useRefreshIssues()
+  const menu = useRef<HTMLButtonElement>(null)
+  const [draft, setDraft] = useState<{ revision: number; original: string; text: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [editError, setEditError] = useState('')
   const name = post.author ?? 'Someone'
+  const editing = post.can_edit ? draft : null
+  const stale = editing !== null && editing.revision !== post.revision
+  const cancelEdit = () => {
+    setDraft(null)
+    setEditError('')
+    requestAnimationFrame(() => menu.current?.focus())
+  }
+  const save = async () => {
+    if (!editing || saving || stale || !editing.text.trim() || editing.text.trim() === editing.original) return
+    setSaving(true)
+    setEditError('')
+    try {
+      await editIssuePost(issue.id, post.id, editing.revision, editing.text)
+      cancelEdit()
+      void refresh().catch(() => showError('Message saved. Reload the issue to see the update.'))
+    } catch (error) {
+      setEditError(error instanceof Error ? error.message : 'Couldn’t save this message.')
+      if (error instanceof ApiError && (error.status === 409 || error.status === 403 || error.status === 404)) {
+        void refresh().catch(() => {})
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
   return <article data-opening-report={opening || undefined} className={cn('overflow-hidden rounded-xl border bg-surface shadow-sm', post.mine && 'border-primary/30')}>
     <div className={cn('flex flex-wrap items-center gap-2 border-b px-4 py-3 text-sm', post.mine ? 'border-primary/30 bg-primary/10 text-foreground' : 'bg-surface-raised text-muted-foreground')}>
       <AccountAvatar key={`${post.id}:${name}`} url={post.author_avatar_url ?? null} name={name} />
@@ -149,8 +181,37 @@ const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue
       {post.staff ? <IssueRoleBadge description={post.mine ? 'You are a MUM administrator.' : 'This person is a MUM administrator.'}>Admin</IssueRoleBadge> : null}
       {post.reporter ? <IssueRoleBadge description={post.mine ? 'You reported this issue.' : 'This person reported this issue.'}>Author</IssueRoleBadge> : null}
       <span>{opening ? 'reported ' : ''}<IssueTimestamp value={post.created_at} />{post.reporter && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
+      {post.can_edit || (post.revision ?? 1) > 1 ? <div className="ml-auto flex items-center gap-1">
+        {post.revision && post.revision > 1 ? <IssuePostHistory issue={issue.id} post={post.id} revision={post.revision}
+          author={name} createdAt={post.created_at} lastEditor={post.last_editor ?? 'Someone'} /> : null}
+        {post.can_edit && post.revision ? <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button ref={menu} type="button" variant="ghost" size="icon" className="size-8" disabled={!!editing} aria-label={opening ? 'Opening post actions' : 'Comment actions'}>
+              <FontAwesomeIcon icon={faEllipsis} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" onCloseAutoFocus={event => { if (editing) event.preventDefault() }}>
+            <DropdownMenuItem onSelect={() => {
+              if (!post.revision) return
+              const original = post.body ?? ''
+              setDraft({ revision: post.revision, original, text: original })
+              setEditError('')
+            }}><FontAwesomeIcon icon={faPen} />Edit</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu> : null}
+      </div> : null}
     </div>
-    <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{issueMessageBody(post)}</p>
+    {editing ? <form className="space-y-3 p-4" onSubmit={event => { event.preventDefault(); void save() }}>
+      <IssueReplyInput issueID={issue.id} value={editing.text} disabled={saving} label={opening ? 'Edit opening post' : 'Edit comment'}
+        placeholder="Write a message" autoFocus onChange={text => setDraft({ ...editing, text })} />
+      {stale || editError ? <p role="alert" className="text-sm text-destructive">
+        {stale ? 'This message was edited while you were working. Copy your draft, then cancel and reopen the editor to see the latest version.' : editError}
+      </p> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="outline" disabled={saving} onClick={cancelEdit}>Cancel</Button>
+        <Button type="submit" disabled={saving || stale || !editing.text.trim() || editing.text.trim() === editing.original}>Save changes</Button>
+      </div>
+    </form> : <p className="p-4 text-sm whitespace-pre-wrap wrap-break-word">{issueMessageBody(post)}</p>}
   </article>
 }
 

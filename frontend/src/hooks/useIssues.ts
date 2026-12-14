@@ -4,8 +4,8 @@ import useSWRInfinite from 'swr/infinite'
 import { useAuth } from '../contexts/AuthContext'
 import { getAuthSnapshot, subscribeToAuthStore } from '../store/authStore'
 import {
-  ISSUE_SERVERS_PATH, ISSUE_SUMMARY_PATH, fetchIssueCounts, fetchIssuePage, fetchIssueServers, fetchIssueThread, fetchOpenIssueCount, fetchSimilarIssues, issueCountsPath, issuePath, issuesPath,
-  type IssueFilter, type IssuePage,
+  ISSUE_SERVERS_PATH, ISSUE_SUMMARY_PATH, fetchIssueCounts, fetchIssuePage, fetchIssuePostEdits, fetchIssuePostRevision, fetchIssueServers, fetchIssueThread, fetchOpenIssueCount, fetchSimilarIssues, issueCountsPath, issuePath, issuesPath,
+  type IssueFilter, type IssuePage, type IssuePostEdits,
 } from '../lib/issues'
 
 type IssueCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, report: boolean, administrator: boolean]
@@ -52,6 +52,27 @@ export const useIssueCounts = (search: string) => {
 export const useIssueThread = (issue: number | null) => {
   const key = useIssueCacheKey()
   return useSWR(key(issue ? issuePath(issue) : null), readIssueData(fetchIssueThread))
+}
+
+export const useIssuePostEdits = (issue: number, post: number, revision: number) => {
+  const key = useIssueCacheKey()
+  const path = `${issuePath(issue)}/posts/${post}/edits`
+  const { data, error, isValidating, setSize } = useSWRInfinite(
+    (index: number, previous: IssuePostEdits | null) => key(index === 0 ? `${path}?before=${revision + 1}` : previous?.next_before ? `${path}?before=${previous.next_before}` : null),
+    readIssueData(fetchIssuePostEdits),
+  )
+  return {
+    edits: error ? [] : data?.flatMap(page => page.edits) ?? [],
+    error,
+    isValidating,
+    hasMore: Boolean(data?.[data.length - 1]?.next_before),
+    loadMore: () => setSize(size => size + 1),
+  }
+}
+
+export const useIssuePostRevision = (issue: number, post: number, revision: number) => {
+  const key = useIssueCacheKey()
+  return useSWR(key(`${issuePath(issue)}/posts/${post}/edits/${revision}`), readIssueData(fetchIssuePostRevision))
 }
 
 /** Issues like the one being reported. */

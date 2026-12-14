@@ -24,12 +24,14 @@ export function IssueReferenceIcon({ issue }: { issue: Pick<Issue, 'status' | 'p
     title={issueStatusLabel(status, progress, null)} />
 }
 
-export function IssueReplyInput({ issueID, value, onChange, disabled, placeholder }: {
+export function IssueReplyInput({ issueID, value, onChange, disabled, placeholder, label = 'Reply', autoFocus }: {
   issueID: number
   value: string
   onChange: (value: string) => void
   disabled: boolean
   placeholder: string
+  label?: string
+  autoFocus?: boolean
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
   const listID = useId()
@@ -75,7 +77,7 @@ export function IssueReplyInput({ issueID, value, onChange, disabled, placeholde
 
   return (
     <div className="relative">
-      <Textarea ref={input} aria-label="Reply" aria-autocomplete="list"
+      <Textarea ref={input} aria-label={label} autoFocus={autoFocus} aria-autocomplete="list"
         aria-controls={suggestions.length ? listID : undefined}
         aria-activedescendant={index >= 0 ? `${listID}-${suggestions[index].id}` : undefined}
         rows={3} maxLength={ISSUE_MESSAGE_MAX} value={value} disabled={disabled} placeholder={placeholder}

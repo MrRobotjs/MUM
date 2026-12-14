@@ -110,10 +110,16 @@ export type IssuePost = {
   /** Identifies consecutive posts by the same account within this thread. */
   actor_run: number | null
   mine: boolean
+  revision?: number
+  can_edit?: boolean
+  last_editor?: string
   created_at: string
 }
 
 export type IssueParticipant = { name: string; avatar_url?: string }
+export type IssuePostEdit = { revision: number; editor: string | null; edited_at: string }
+export type IssuePostEdits = { edits: IssuePostEdit[]; next_before: number | null }
+export type IssuePostRevision = { body: string | null; previous_body: string | null }
 export type IssueThread = { issue: Issue; can_reopen: boolean; posts: IssuePost[]; participants: IssueParticipant[]; follower_names: string[]; anonymous_followers: number }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
 export type IssueServer = { id: number; name: string; service_type: string }
@@ -188,11 +194,15 @@ function parsePost(value: unknown): IssuePost {
   const mentionedIssues = p.mentioned_issues
   if (mentionedIssues !== undefined && (p.kind !== 'message' || !Array.isArray(mentionedIssues) || !mentionedIssues.every(id)))
     throw Error('Invalid mentioned issues')
+  if ((p.revision !== undefined && (p.kind !== 'message' || !id(p.revision))) ||
+    (p.can_edit !== undefined && (p.kind !== 'message' || !id(p.revision) || !bool(p.can_edit))) ||
+    (p.last_editor !== undefined && (p.kind !== 'message' || !text(p.last_editor, 300))))
+    throw Error('Invalid issue post revision')
   return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_private: p.duplicate_private ?? false, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at,
     author_avatar_url: p.author_avatar_url,
     duplicate_source: duplicateEvent ? parseIssueReference(p.duplicate_source) : undefined,
     mention_source: p.kind === 'mentioned' ? parseIssueReference(p.mention_source) : undefined,
-    mentioned_issues: mentionedIssues }
+    mentioned_issues: mentionedIssues, revision: p.revision, can_edit: p.can_edit, last_editor: p.last_editor }
 }
 
 export type IssueTimelineItem = { kind: 'post'; post: IssuePost } | { kind: 'collapsed'; posts: IssuePost[] }
@@ -379,6 +389,32 @@ export async function fetchIssueCounts(path: string): Promise<IssueCounts> {
 export async function fetchIssueThread(path: string): Promise<IssueThread> {
   const { data } = await requestJson<{ data: unknown }>(path)
   return parseIssueThread(data)
+}
+
+export async function fetchIssuePostEdits(path: string): Promise<IssuePostEdits> {
+  const { data } = await requestJson<{ data: IssuePostEdits }>(path)
+  if (!data || !Array.isArray(data.edits) || data.edits.length > 20 ||
+    !data.edits.every(edit => edit && id(edit.revision) && edit.revision > 1 &&
+      (edit.editor === null || text(edit.editor, 300)) && stamp(edit.edited_at)) ||
+    (data.next_before !== null && (!id(data.next_before) || data.next_before !== data.edits[data.edits.length - 1]?.revision))) {
+    throw Error('Invalid edit history')
+  }
+  return data
+}
+
+export async function fetchIssuePostRevision(path: string): Promise<IssuePostRevision> {
+  const { data } = await requestJson<{ data: IssuePostRevision }>(path)
+  if (!data || [data.body, data.previous_body].some(body => body !== null &&
+    (typeof body !== 'string' || !body || [...body].length > ISSUE_MESSAGE_MAX))) {
+    throw Error('Invalid message revision')
+  }
+  return data
+}
+
+export async function editIssuePost(issue: number, post: number, revision: number, message: string): Promise<void> {
+  const trimmed = message.trim()
+  if (trimmed === '' || [...trimmed].length > ISSUE_MESSAGE_MAX) throw Error('Write a message of up to 2,000 characters.')
+  await requestJson(`${issuePath(issue)}/posts/${post}`, { method: 'PATCH', retryAuthentication: false, body: JSON.stringify({ message: trimmed, revision }) })
 }
 
 export async function fetchIssueServers(path: string): Promise<IssueServer[]> {

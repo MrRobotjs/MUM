@@ -366,6 +366,7 @@ type issueView struct {
 	Posts              int     `json:"posts"`
 	LastPostAt         string  `json:"last_post_at"`
 	Revision           int64   `json:"revision"`
+	HasDetailsEdits    bool    `json:"has_details_edits,omitempty"`
 	CreatedAt          string  `json:"created_at"`
 	UpdatedAt          string  `json:"updated_at"`
 }
@@ -919,6 +920,11 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			return ErrNotFound
 		}
 		issue = views[0]
+		if err := tx.QueryRowContext(r.Context(), `SELECT EXISTS(
+		 SELECT 1 FROM media_issue_details_edits WHERE issue_id=? AND (? OR public))`, id, viewer.Staff || issue.Mine).
+			Scan(&issue.HasDetailsEdits); err != nil {
+			return err
+		}
 		participants = []issueParticipant{{Name: issue.Reporter}}
 		if viewer.Staff || issue.Visibility == "public" {
 			followerNames, anonymousFollowers, err = issueFollowerNames(r.Context(), tx, id, viewer.Staff)

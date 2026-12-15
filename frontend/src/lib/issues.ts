@@ -70,6 +70,7 @@ export type Issue = {
   posts: number
   last_post_at: string
   revision: number
+  has_details_edits?: boolean
   created_at: string
   updated_at: string
 }
@@ -158,7 +159,7 @@ export function parseIssue(value: unknown): Issue {
     title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, server_id: v.server_id, server: v.server,
     service_type: v.service_type, server_color: v.server_color, status: v.status, progress: v.progress, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post, conversation_locked: v.conversation_locked,
     followers: v.followers, following: v.following, can_follow: v.can_follow, posts: v.posts,
-    last_post_at: v.last_post_at, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at }
+    last_post_at: v.last_post_at, revision: v.revision, ...(v.has_details_edits === true ? { has_details_edits: true } : {}), created_at: v.created_at, updated_at: v.updated_at }
 }
 
 export function parseIssuePage(value: unknown): IssuePage {
@@ -354,11 +355,39 @@ export const issueCountsPath = (search: string) => search
 
 export const issuePath = (issue: number) => `/api/issues/${issue}`
 
-type IssueDetailsEdit = Pick<Issue, 'subject' | 'kind'> & {
+export type IssueDetailsSnapshot = Pick<Issue, 'subject' | 'kind' | 'title' | 'year' | 'season' | 'episode' | 'visibility' | 'media_type' | 'tmdb_id'>
+export type IssueDetailsEdit = {
+  revision: number
+  editor: string | null
+  avatar_url?: string
+  edited_at: string
+  first: boolean
+  before: IssueDetailsSnapshot
+  after: IssueDetailsSnapshot
+}
+export type IssueDetailsEdits = { edits: IssueDetailsEdit[]; next_before: number | null }
+
+export async function fetchIssueDetailsEdits(path: string): Promise<IssueDetailsEdits> {
+  const { data } = await requestJson<{ data: IssueDetailsEdits }>(path)
+  const validSnapshot = (snapshot: IssueDetailsSnapshot) => snapshot &&
+    filled(snapshot.subject, ISSUE_SUBJECT_MAX) && has(ISSUE_KINDS, snapshot.kind) && has(ISSUE_VISIBILITY, snapshot.visibility) &&
+    (snapshot.title === null || typeof snapshot.title === 'string') &&
+    [snapshot.year, snapshot.season, snapshot.episode, snapshot.tmdb_id].every(value => value === null || Number.isSafeInteger(value)) &&
+    (snapshot.media_type === null || snapshot.media_type === 'movie' || snapshot.media_type === 'tv')
+  if (!data || !Array.isArray(data.edits) || data.edits.length > 20 ||
+    !data.edits.every(edit => edit && id(edit.revision) && edit.revision > 1 && bool(edit.first) &&
+      (edit.editor === null || text(edit.editor, 300)) && issueAvatar(edit.avatar_url) && stamp(edit.edited_at) && validSnapshot(edit.before) && validSnapshot(edit.after)) ||
+    (data.next_before !== null && (!id(data.next_before) || data.next_before !== data.edits[data.edits.length - 1]?.revision))) {
+    throw Error('Invalid issue edit history')
+  }
+  return data
+}
+
+type IssueDetailsChanges = Pick<Issue, 'subject' | 'kind'> & {
   attachment?: Pick<IssueInput, 'media_type' | 'tmdb_id' | 'tvdb_id'>
 }
 
-export async function editIssueDetails(issue: Pick<Issue, 'id' | 'revision'>, changes: IssueDetailsEdit): Promise<void> {
+export async function editIssueDetails(issue: Pick<Issue, 'id' | 'revision'>, changes: IssueDetailsChanges): Promise<void> {
   await requestJson(issuePath(issue.id), { method: 'PATCH', retryAuthentication: false, body: JSON.stringify({ ...changes, revision: issue.revision }) })
 }
 

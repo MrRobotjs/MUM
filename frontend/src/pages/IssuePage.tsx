@@ -11,6 +11,7 @@ import {
   canEditIssue, statusActions, type Issue, type IssuePost, type IssueReferenceSource, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { EditIssueDialog } from '../components/issues/EditIssueDialog'
+import { IssueDetailsHistory } from '../components/issues/IssueDetailsHistory'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from '../components/issues/IssueCard'
 import { IssueSidebar } from '../components/issues/IssueSidebar'
 import { IssueMentionedIn } from '../components/issues/IssueMentionedIn'
@@ -100,7 +101,7 @@ const CollapsedEvents = ({ posts, issue }: { posts: IssuePost[]; issue: Issue })
   </li>
 }
 
-const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {
+const IssueHeader = ({ issue, menu, reporterAvatar }: { issue: Issue; menu: React.ReactNode; reporterAvatar?: string }) => {
   const picture = <IssuePicture issue={issue} className="aspect-2/3 w-16 shadow-sm sm:w-20" />
   const link = issue.media_type && issue.tmdb_id ? appLinks.discoverTitle({ media_type: issue.media_type, tmdb_id: issue.tmdb_id }) : null
   return (
@@ -117,7 +118,12 @@ const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) =
         </div>
         {issueWhere(issue) ? <div className="text-sm text-muted-foreground">{issueWhere(issue)}</div> : null}
       </div>
-      {menu}
+      {menu || issue.has_details_edits ? (
+        <div className="flex shrink-0 items-start gap-1">
+          {issue.has_details_edits ? <IssueDetailsHistory key={issue.id} issue={issue} reporterAvatar={reporterAvatar} /> : null}
+          {menu}
+        </div>
+      ) : null}
     </div>
   )
 }
@@ -184,7 +190,7 @@ const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue
       <span>{opening ? 'reported ' : ''}<IssueTimestamp value={post.created_at} />{post.reporter && issue.anonymous && (issue.mine || isAdministrator) ? ' (name hidden from members)' : ''}</span>
       {post.can_edit || (post.revision ?? 1) > 1 ? <div className="ml-auto flex items-center gap-1">
         {post.revision && post.revision > 1 ? <IssuePostHistory issue={issue.id} post={post.id} revision={post.revision}
-          author={name} createdAt={post.created_at} lastEditor={post.last_editor ?? 'Someone'} /> : null}
+          author={name} authorAvatar={post.author_avatar_url} createdAt={post.created_at} lastEditor={post.last_editor ?? 'Someone'} /> : null}
         {post.can_edit && post.revision ? <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button ref={menu} type="button" variant="ghost" size="icon" className="size-8" disabled={!!editing} aria-label={opening ? 'Opening post actions' : 'Comment actions'}>
@@ -337,7 +343,7 @@ export const IssuePage = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 lg:max-w-5xl">
-      <IssueHeader issue={issue} menu={canEditIssue(issue, isAdministrator) ? (
+      <IssueHeader issue={issue} reporterAvatar={participants[0]?.avatar_url} menu={canEditIssue(issue, isAdministrator) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">

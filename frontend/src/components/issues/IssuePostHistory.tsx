@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
 import { useIssuePostEdits, useIssuePostRevision } from '../../hooks/useIssues'
-import { accountInitial } from '../../lib/accountAvatar'
+import { IssueHistoryEntry } from './IssueHistoryEntry'
 import { issueRevisionDiff } from './issueRevisionDiff'
 import { IssueTimestamp } from './IssueTimestamp'
 import { Badge } from '@/components/ui/badge'
@@ -10,14 +10,14 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-type RevisionEntry = { revision: number; name: string; timestamp: string }
-type IssuePostHistoryProps = { issue: number; post: number; revision: number; author: string; createdAt: string; lastEditor: string }
+type RevisionEntry = { revision: number; name: string; timestamp: string; avatar?: string }
+type IssuePostHistoryProps = { issue: number; post: number; revision: number; author: string; authorAvatar?: string; createdAt: string; lastEditor: string }
 
 export function IssuePostHistory(props: IssuePostHistoryProps) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<RevisionEntry | null>(null)
-  const original = { revision: 1, name: props.author, timestamp: props.createdAt }
+  const original = { revision: 1, name: props.author, timestamp: props.createdAt, avatar: props.authorAvatar }
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -72,12 +72,7 @@ function IssuePostHistoryEntries({ issue, post, revision, original, onSelect }: 
 }
 
 function RevisionButton({ entry, onSelect }: { entry: RevisionEntry; onSelect: (entry: RevisionEntry) => void }) {
-  return <button type="button" onClick={() => onSelect(entry)}
-    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-    <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-medium">{accountInitial(entry.name)}</span>
-    <span className="min-w-0 flex-1 wrap-anywhere">{entry.name}</span>
-    <span className="shrink-0 text-xs text-muted-foreground">{entry.revision === 1 ? 'Created' : 'Edited'} <IssueTimestamp value={entry.timestamp} /></span>
-  </button>
+  return <IssueHistoryEntry name={entry.name} avatar={entry.avatar} timestamp={entry.timestamp} created={entry.revision === 1} onSelect={() => onSelect(entry)} />
 }
 
 function RevisionText({ issue, post, revision }: { issue: number; post: number; revision: number }) {

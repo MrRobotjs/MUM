@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { getAuthSnapshot, subscribeToAuthStore } from '../store/authStore'
 import {
   ISSUE_SERVERS_PATH, ISSUE_SUMMARY_PATH, fetchIssueCounts, fetchIssuePage, fetchIssuePostEdits, fetchIssuePostRevision, fetchIssueServers, fetchIssueThread, fetchOpenIssueCount, fetchSimilarIssues, issueCountsPath, issuePath, issuesPath,
-  type IssueFilter, type IssuePage, type IssuePostEdits,
+  fetchIssueDetailsEdits, type IssueDetailsEdits, type IssueFilter, type IssuePage, type IssuePostEdits,
 } from '../lib/issues'
 
 type IssueCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, report: boolean, administrator: boolean]
@@ -74,6 +74,22 @@ export const useIssuePostEdits = (issue: number, post: number, revision: number)
 export const useIssuePostRevision = (issue: number, post: number, revision: number) => {
   const key = useIssueCacheKey()
   return useSWR(key(`${issuePath(issue)}/posts/${post}/edits/${revision}`), readIssueData(fetchIssuePostRevision))
+}
+
+export const useIssueDetailsEdits = (issue: number, revision: number, open: boolean) => {
+  const key = useIssueCacheKey()
+  const path = `${issuePath(issue)}/edits`
+  const { data, error, isValidating, setSize } = useSWRInfinite(
+    (index: number, previous: IssueDetailsEdits | null) => key(!open ? null : index === 0 ? `${path}?before=${revision + 1}` : previous?.next_before ? `${path}?before=${previous.next_before}` : null),
+    readIssueData(fetchIssueDetailsEdits),
+  )
+  return {
+    edits: error ? [] : data?.flatMap(page => page.edits) ?? [],
+    error,
+    isValidating,
+    hasMore: Boolean(data?.[data.length - 1]?.next_before),
+    loadMore: () => setSize(size => size + 1),
+  }
 }
 
 /** Issues like the one being reported. */

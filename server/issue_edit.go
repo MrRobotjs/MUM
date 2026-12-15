@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,8 +108,8 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 		if st.Revision != in.Revision {
 			return ErrConflict
 		}
-		var title sql.NullInt64
-		if err := tx.QueryRowContext(ctx, "SELECT title_id FROM media_issues WHERE id=?", id).Scan(&title); err != nil {
+		title, before, err := readIssueDetailsSnapshot(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		next := title
@@ -132,6 +135,9 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 		if in.Kind == "account" {
 			visibility = "private"
 		}
+		if before.Subject == in.Subject && before.Kind == in.Kind && title == next && st.Visibility == visibility {
+			return nil
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE media_issues SET subject=?,kind=?,title_id=?,visibility=?,
 		 season_number=CASE WHEN ? THEN season_number END,episode_number=CASE WHEN ? THEN episode_number END,
 		 revision=revision+1,updated_at=? WHERE id=?`, in.Subject, in.Kind, next, visibility, title == next, title == next, now, id); err != nil {
@@ -141,6 +147,22 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 			if err := pruneIssueFollowerNotices(ctx, tx); err != nil {
 				return err
 			}
+		}
+		_, after, err := readIssueDetailsSnapshot(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		oldDetails, err := json.Marshal(before)
+		if err != nil {
+			return err
+		}
+		newDetails, err := json.Marshal(after)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO media_issue_details_edits(issue_id,revision,edited_by,edited_at,public,before_details,after_details) VALUES(?,?,?,?,?,?,?)",
+			id, st.Revision+1, actor.UUID, now, st.Visibility == "public" && visibility == "public", string(oldDetails), string(newDetails)); err != nil {
+			return err
 		}
 		return auditDetails(ctx, tx, actor.UUID, "issue.edit", map[string]any{"issue_id": id, "kind": in.Kind, "visibility": visibility, "attachment_changed": title != next})
 	})
@@ -153,4 +175,131 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, map[string]int64{"id": id})
+}
+
+type issueDetailsSnapshot struct {
+	Subject    string  `json:"subject"`
+	Kind       string  `json:"kind"`
+	Title      *string `json:"title"`
+	MediaType  *string `json:"media_type"`
+	TMDBID     *int64  `json:"tmdb_id"`
+	Year       *int    `json:"year"`
+	Season     *int    `json:"season"`
+	Episode    *int    `json:"episode"`
+	Visibility string  `json:"visibility"`
+}
+
+func readIssueDetailsSnapshot(ctx context.Context, tx *sql.Tx, id int64) (sql.NullInt64, issueDetailsSnapshot, error) {
+	var snapshot issueDetailsSnapshot
+	var titleID sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT i.title_id,i.subject,i.kind,t.title,t.media_type,t.tmdb_id,t.year,i.season_number,i.episode_number,i.visibility
+	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id WHERE i.id=?`, id).
+		Scan(&titleID, &snapshot.Subject, &snapshot.Kind, &snapshot.Title, &snapshot.MediaType, &snapshot.TMDBID, &snapshot.Year, &snapshot.Season, &snapshot.Episode, &snapshot.Visibility)
+	return titleID, snapshot, err
+}
+
+type issueDetailsEditView struct {
+	issuePostEditView
+	AvatarURL string          `json:"avatar_url,omitempty"`
+	First     bool            `json:"first"`
+	Before    json.RawMessage `json:"before"`
+	After     json.RawMessage `json:"after"`
+}
+
+func (a *App) issueDetailsEdits(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.principal(w, r, false)
+	if !ok {
+		return
+	}
+	session, err := a.sessionID(r)
+	if err != nil {
+		fail(w, 401, "UNAUTHENTICATED", "Sign in required")
+		return
+	}
+	id, ok := issueID(w, r)
+	if !ok {
+		return
+	}
+	var before int64
+	if raw := r.URL.Query().Get("before"); raw != "" {
+		var err error
+		before, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || before < 2 {
+			fail(w, 400, "INVALID_ISSUE", "Provide a valid edit revision")
+			return
+		}
+	}
+	ctx := r.Context()
+	const pageSize = 20
+	edits := make([]issueDetailsEditView, 0, pageSize+1)
+	err = a.readOnly(ctx, func(tx *sql.Tx) error {
+		viewer, st, err := issueAccess(ctx, tx, actor.UUID, bearer(r), id)
+		if err != nil {
+			return err
+		}
+		authorized := viewer.Staff || viewer.UUID == st.Reporter
+		rows, err := tx.QueryContext(ctx, `SELECT e.revision,
+		 CASE WHEN i.anonymous AND NOT ? AND e.edited_by=i.reported_by THEN ? ELSE `+humanNameSQL("u")+` END,
+		 e.edited_at,e.before_details,e.after_details,
+		 e.revision=(SELECT min(revision) FROM media_issue_details_edits WHERE issue_id=e.issue_id),
+		 CASE WHEN ? OR u.uuid=? THEN u.uuid END
+		 FROM media_issue_details_edits e JOIN media_issues i ON i.id=e.issue_id
+		 LEFT JOIN user_accounts u ON u.uuid=e.edited_by
+		 WHERE e.issue_id=? AND (? OR e.public) AND (?=0 OR e.revision<?)
+		 ORDER BY e.revision DESC LIMIT ?`, authorized, anonymousName, viewer.Staff, viewer.UUID, id, authorized, before, before, pageSize+1)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		editorIDs := make([]sql.NullString, 0, pageSize)
+		for rows.Next() {
+			var edit issueDetailsEditView
+			var editor, editorID sql.NullString
+			var previous, current string
+			if err := rows.Scan(&edit.Revision, &editor, &edit.EditedAt, &previous, &current, &edit.First, &editorID); err != nil {
+				return err
+			}
+			edit.Editor = nullText(editor)
+			edit.Before, edit.After = json.RawMessage(previous), json.RawMessage(current)
+			edits = append(edits, edit)
+			editorIDs = append(editorIDs, editorID)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		now := time.Now()
+		avatars := make(map[string]string)
+		for index, editor := range editorIDs[:min(len(editorIDs), pageSize)] {
+			if !editor.Valid {
+				continue
+			}
+			url, ok := avatars[editor.String]
+			if !ok {
+				url, err = a.accountServiceAvatar(ctx, tx, editor.String, session, now)
+				if err != nil {
+					return err
+				}
+				avatars[editor.String] = url
+			}
+			edits[index].AvatarURL = url
+		}
+		return nil
+	})
+	if err != nil {
+		issueError(w, err)
+		return
+	}
+	var next *int64
+	if len(edits) > pageSize {
+		edits = edits[:pageSize]
+		next = &edits[pageSize-1].Revision
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	respond(w, 200, struct {
+		Edits []issueDetailsEditView `json:"edits"`
+		Next  *int64                 `json:"next_before"`
+	}{edits, next})
 }

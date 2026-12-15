@@ -117,7 +117,8 @@ export const IssuesPage = () => {
               </Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {bulkOptions.map(option => <DropdownMenuItem key={option.status}
-                  disabled={chosen.every(issue => issue.status === option.status)} onSelect={() => void applyMark(option.status)}>
+                  disabled={chosen.every(issue => issue.status === option.status && (option.status !== 'open' || issue.progress === 'backlog'))}
+                  onSelect={() => void applyMark(option.status)}>
                   <FontAwesomeIcon icon={option.icon} className={option.color} />{option.label}
                 </DropdownMenuItem>)}
               </DropdownMenuContent>

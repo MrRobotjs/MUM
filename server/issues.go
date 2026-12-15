@@ -741,6 +741,7 @@ func (a *App) similarIssues(w http.ResponseWriter, r *http.Request) {
 // issueState is what a change to an issue checks.
 type issueState struct {
 	Reporter, Status, Visibility, Kind string
+	Progress                           string
 	Revision                           int64
 	DuplicateOf                        *int64
 	ConversationLocked                 bool
@@ -775,8 +776,8 @@ func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 		return viewer, st, err
 	}
 	var follows bool
-	if err := tx.QueryRowContext(ctx, "SELECT reported_by,CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,visibility,kind,revision,duplicate_of,conversation_locked,EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
-		Scan(&st.Reporter, &st.Status, &st.Visibility, &st.Kind, &st.Revision, &st.DuplicateOf, &st.ConversationLocked, &follows); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT reported_by,CASE WHEN state='open' THEN 'open' WHEN closure_reason='done' THEN 'fixed' WHEN closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,visibility,kind,progress,revision,duplicate_of,conversation_locked,EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=media_issues.id AND f.user_uuid=?) FROM media_issues WHERE id=?", actor, id).
+		Scan(&st.Reporter, &st.Status, &st.Visibility, &st.Kind, &st.Progress, &st.Revision, &st.DuplicateOf, &st.ConversationLocked, &follows); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
 		}
@@ -1254,25 +1255,29 @@ func (a *App) setIssueProgress(w http.ResponseWriter, r *http.Request) {
 		if st.Status != "open" || st.Revision != in.Revision {
 			return ErrConflict
 		}
-		now := utcTimestamp(time.Now())
-		result, err := tx.ExecContext(r.Context(), "UPDATE media_issues SET progress=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND progress<>?", in.Progress, now, id, in.Revision, in.Progress)
-		if err != nil {
-			return err
-		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if count != 1 {
-			return ErrConflict
-		}
-		return auditDetails(r.Context(), tx, actor.UUID, "issue.progress", map[string]any{"issue_id": id, "progress": in.Progress})
+		return applyIssueProgress(r.Context(), tx, actor.UUID, id, in.Revision, in.Progress)
 	})
 	if err != nil {
 		issueError(w, err)
 		return
 	}
 	respond(w, 200, map[string]any{"id": id, "progress": in.Progress})
+}
+
+func applyIssueProgress(ctx context.Context, tx *sql.Tx, actor string, id, revision int64, progress string) error {
+	now := utcTimestamp(time.Now())
+	result, err := tx.ExecContext(ctx, "UPDATE media_issues SET progress=?,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND progress<>?", progress, now, id, revision, progress)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count != 1 {
+		return ErrConflict
+	}
+	return auditDetails(ctx, tx, actor, "issue.progress", map[string]any{"issue_id": id, "progress": progress})
 }
 
 // setIssueVisibility serves PUT /api/issues/{issue}/visibility with

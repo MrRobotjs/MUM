@@ -1,9 +1,37 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 )
+
+func TestBulkMarkOpenMovesActiveIssuesToBacklog(t *testing.T) {
+	a, s, owner, _, backlog := issueSetup(t)
+	issues := []map[string]any{{"id": backlog, "revision": 1}}
+	for _, stage := range []string{"todo", "in_progress", "in_review"} {
+		id := newIssue(t, a, owner, connectionIssue)
+		w := apiRequest(a, "PUT", fmt.Sprintf("/api/issues/%d/progress", id), owner, map[string]any{"progress": stage, "revision": 1}, nil)
+		if w.Code != http.StatusOK {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		issues = append(issues, map[string]any{"id": id, "revision": 2})
+	}
+	w := apiRequest(a, "POST", "/api/issues/bulk-status", owner, map[string]any{"status": "open", "issues": issues}, nil)
+	if w.Code != http.StatusOK || responseData(t, w)["changed"] != float64(3) {
+		t.Fatalf("mark open returned %d: %s", w.Code, w.Body)
+	}
+	for _, item := range issues {
+		thread := issueThread(t, a, owner, item["id"].(int64))
+		issue := thread["issue"].(map[string]any)
+		if issue["progress"] != "backlog" || issue["status"] != "open" || len(thread["posts"].([]any)) != 1 {
+			t.Fatal(thread)
+		}
+	}
+	if n := countRows(t, s, "SELECT count(*) FROM audit_events WHERE action='issue.progress'"); n != 6 {
+		t.Fatalf("expected progress changes to be audited, got %d", n)
+	}
+}
 
 func TestBulkMarkIssuesRequiresAdministratorAndAppliesAtomically(t *testing.T) {
 	a, _, owner, member, first := issueSetup(t)

@@ -305,8 +305,13 @@ func TestInvitationMultiServerSuccessAndIdempotentReceipt(t *testing.T) {
 	if w := apiRequest(a, "GET", "/api/provisioning-jobs", admin, nil, nil); w.Code != 200 || !strings.Contains(w.Body.String(), jobID) {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := apiRequest(a, "GET", "/api/invitations", admin, nil, nil); w.Code != 200 || strings.Contains(w.Body.String(), token) || strings.Contains(w.Body.String(), stored) {
+	w = apiRequest(a, "GET", "/api/invitations", admin, nil, nil)
+	if w.Code != 200 || strings.Contains(w.Body.String(), stored) || strings.Contains(w.Body.String(), invitationPassword) || strings.Contains(w.Body.String(), requestID) {
 		t.Fatal("invitation listing leaked a secret", w.Code, w.Body.String())
+	}
+	listed := responseList(t, w)
+	if len(listed) != 1 || listed[0]["token_prefix"] != token {
+		t.Fatal("administrators should see the generated short code in the invite list")
 	}
 	// The invitation set no MUM password: the server login is not a MUM login.
 	if w := apiRequest(a, "POST", "/api/auth/login", "", map[string]any{"username": "New Recipient", "password": invitationPassword}, nil); w.Code != 401 {

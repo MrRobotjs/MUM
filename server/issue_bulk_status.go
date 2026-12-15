@@ -52,10 +52,15 @@ func (a *App) bulkMarkIssues(w http.ResponseWriter, r *http.Request) {
 			if st.Revision != issue.Revision {
 				return ErrConflict
 			}
-			if st.Status == input.Status {
+			switch {
+			case st.Status != input.Status:
+				err = applyIssueStatus(ctx, tx, issue.ID, actor.UUID, st, issueStatusChange{Status: input.Status})
+			case input.Status == "open" && st.Progress != "backlog":
+				err = applyIssueProgress(ctx, tx, actor.UUID, issue.ID, issue.Revision, "backlog")
+			default:
 				continue
 			}
-			if err := applyIssueStatus(ctx, tx, issue.ID, actor.UUID, st, issueStatusChange{Status: input.Status}); err != nil {
+			if err != nil {
 				return err
 			}
 			changed++

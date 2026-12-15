@@ -274,25 +274,9 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	var details discoverDetails
 	if in.MediaType != "" {
-		if !a.discoverAvailable(w, r) {
-			return
-		}
-		var err error
-		details, _, err = a.titleDetails(r.Context(), in.MediaType, in.TMDBID, in.TVDBID)
-		switch {
-		case errors.Is(err, errTMDBNotFound):
-			fail(w, 404, "TITLE_NOT_FOUND", "No such title")
-			return
-		case err != nil:
-			fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now; try again later")
-			return
-		}
-		if err := a.fillAvailability(r.Context(), actor, "", []*discoverTitle{&details.discoverTitle}); err != nil {
-			domainError(w, err)
-			return
-		}
-		if len(details.Availability) == 0 {
-			fail(w, 409, "NOT_ON_A_SERVER", "Problems can be reported only for titles on a media server")
+		var ok bool
+		details, ok = a.resolveIssueTitle(w, r, actor, in.MediaType, in.TMDBID, in.TVDBID)
+		if !ok {
 			return
 		}
 	}

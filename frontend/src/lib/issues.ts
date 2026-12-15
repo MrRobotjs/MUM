@@ -285,7 +285,8 @@ export function statusActions(issue: Issue, administrator: boolean, canReopen = 
 }
 
 /** Whether the person may make the issue public or private; account issues stay private. */
-export const canChangeVisibility = (issue: Issue, administrator = false) => (issue.mine || administrator) && issue.kind !== 'account'
+export const canEditIssue = (issue: Issue, administrator = false) => issue.mine || administrator
+export const canChangeVisibility = (issue: Issue, administrator = false) => canEditIssue(issue, administrator) && issue.kind !== 'account'
 
 /** Administrators may close an open issue as a duplicate of another. */
 export const canCloseAsDuplicate = (issue: Issue, staff: boolean) => staff && issue.status === 'open'
@@ -352,6 +353,14 @@ export const issueCountsPath = (search: string) => search
   : '/api/issues/counts'
 
 export const issuePath = (issue: number) => `/api/issues/${issue}`
+
+type IssueDetailsEdit = Pick<Issue, 'subject' | 'kind'> & {
+  attachment?: Pick<IssueInput, 'media_type' | 'tmdb_id' | 'tvdb_id'>
+}
+
+export async function editIssueDetails(issue: Pick<Issue, 'id' | 'revision'>, changes: IssueDetailsEdit): Promise<void> {
+  await requestJson(issuePath(issue.id), { method: 'PATCH', retryAuthentication: false, body: JSON.stringify({ ...changes, revision: issue.revision }) })
+}
 
 /** Where to find issues like the one being reported; null when there's nothing to match yet. */
 export function similarIssuesPath(subject: string, title: { media_type: 'movie' | 'tv'; tmdb_id: number } | null): string | null {

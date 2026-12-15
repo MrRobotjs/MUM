@@ -8,8 +8,9 @@ import { useAuth } from '../contexts/AuthContext'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
   ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, editIssuePost, issueNumber, issueReferenceLabel, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
-  statusActions, type Issue, type IssuePost, type IssueReferenceSource, type IssueStatus, type IssueProgress, type IssueCloseReason,
+  canEditIssue, statusActions, type Issue, type IssuePost, type IssueReferenceSource, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
+import { EditIssueDialog } from '../components/issues/EditIssueDialog'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from '../components/issues/IssueCard'
 import { IssueSidebar } from '../components/issues/IssueSidebar'
 import { IssueMentionedIn } from '../components/issues/IssueMentionedIn'
@@ -269,6 +270,7 @@ export const IssuePage = () => {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [duplicating, setDuplicating] = useState(false)
+  const [editingDetails, setEditingDetails] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [reopenProgress, setReopenProgress] = useState<IssueProgress>('backlog')
   const [closeReason, setCloseReason] = useState<IssueCloseReason | null>(null)
@@ -335,16 +337,24 @@ export const IssuePage = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 lg:max-w-5xl">
-      <IssueHeader issue={issue} menu={canChangeVisibility(issue, isAdministrator) ? (
+      <IssueHeader issue={issue} menu={canEditIssue(issue, isAdministrator) ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={busy} onSelect={() => void changeVisibility()}>
+            <DropdownMenuItem onSelect={() => setEditingDetails(true)}><FontAwesomeIcon icon={faPen} />Edit issue</DropdownMenuItem>
+            {canChangeVisibility(issue, isAdministrator) ? <DropdownMenuItem onSelect={() => void changeVisibility()}>
               {flip === 'private' ? 'Make private' : 'Make public'}
-            </DropdownMenuItem>
+            </DropdownMenuItem> : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null} />
+      {editingDetails && canEditIssue(issue, isAdministrator) ? (
+        <EditIssueDialog key={issue.id} issue={issue} onClose={() => setEditingDetails(false)} onSaved={() => {
+          setEditingDetails(false)
+          success('Issue updated.')
+          void refresh().catch((e: Error) => showError(e.message))
+        }} />
+      ) : null}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_14rem] lg:gap-8">
         <div className="min-w-0 space-y-6">
           {opening ? <IssueMessage post={opening} issue={issue} opening /> : null}

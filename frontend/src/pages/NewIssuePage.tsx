@@ -4,14 +4,14 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
-import { useDiscoverDetails, useDiscoverSearch } from '../hooks/useDiscover'
+import { useDiscoverDetails } from '../hooks/useDiscover'
 import { useIssueServers, useRefreshIssues } from '../hooks/useIssues'
-import { searchText, type DiscoverDetails } from '../lib/discover'
+import type { DiscoverDetails } from '../lib/discover'
 import {
   ISSUE_KINDS, ISSUE_MESSAGE_MAX, ISSUE_SUBJECT_MAX, ISSUE_VISIBILITY, issueInputProblem, issueKinds, reportIssue,
   type IssueInput, type IssueKind, type IssueVisibility,
 } from '../lib/issues'
-import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
+import { IssueTitlePicker, type IssueTitleRef } from '../components/issues/IssueTitlePicker'
 import { SwitchRow } from '../components/discover/KeepSearchingDialog'
 import { SimilarIssues } from '../components/issues/SimilarIssues'
 import { CardActions } from '../components/common/CardActions'
@@ -27,45 +27,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 
-type TitleRef = { media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number }
-
 const WHOLE = 'whole'
 const NONE = 'none'
-
-/** Finds a movie or show on a media server to attach to the issue. */
-const TitlePicker = ({ onPick }: { onPick: (title: TitleRef) => void }) => {
-  const [input, setInput] = useState('')
-  const [query, setQuery] = useState<string | null>(null)
-  const { search, error, loading } = useDiscoverSearch(query, 1)
-  return (
-    <div className="space-y-3">
-      <DiscoverSearchField value={input} onChange={setInput} onSubmit={() => setQuery(searchText(input))} />
-      {error ? <p className="text-sm text-destructive">{(error as Error).message}</p> : null}
-      {loading ? <Skeleton className="h-16 w-full rounded-lg" /> : null}
-      {query && search ? (
-        search.results.length === 0 ? <p className="text-sm text-muted-foreground">Nothing found.</p> : (
-          <ul className="max-h-80 space-y-1 overflow-y-auto rounded-lg border p-1">
-            {search.results.map((t) => {
-              const onServer = t.availability.length > 0
-              return (
-                <li key={`${t.media_type}-${t.tmdb_id}`}>
-                  <button type="button" disabled={!onServer} onClick={() => onPick({ media_type: t.media_type, tmdb_id: t.tmdb_id, ...(t.tvdb_id ? { tvdb_id: t.tvdb_id } : {}) })}
-                    className="flex w-full items-center gap-3 rounded-md p-2 text-left hover:bg-muted/50 disabled:cursor-not-allowed disabled:opacity-50">
-                    <Poster url={t.poster_url} title={t.title} className="aspect-2/3 w-8 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium">{t.title}{t.year ? ` (${t.year})` : ''}</span>
-                      <span className="block text-xs text-muted-foreground">{t.media_type === 'movie' ? 'Movie' : 'Show'}{onServer ? '' : ' · Not on a media server'}</span>
-                    </span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )
-      ) : null}
-    </div>
-  )
-}
 
 /** The attached title, with season and episode pickers for a show. */
 const ChosenTitle = ({ details, season, episode, onSeason, onEpisode, onRemove }: {
@@ -115,14 +78,14 @@ const ChosenTitle = ({ details, season, episode, onSeason, onEpisode, onRemove }
  */
 export const NewIssuePage = () => {
   const search = useSearch({ strict: false }) as { media_type?: 'movie' | 'tv'; tmdb_id?: number; tvdb?: number }
-  const fromTitle: TitleRef | null = search.media_type && search.tmdb_id ? { media_type: search.media_type, tmdb_id: search.tmdb_id, ...(search.tvdb ? { tvdb_id: search.tvdb } : {}) } : null
+  const fromTitle: IssueTitleRef | null = search.media_type && search.tmdb_id ? { media_type: search.media_type, tmdb_id: search.tmdb_id, ...(search.tvdb ? { tvdb_id: search.tvdb } : {}) } : null
   const navigate = useNavigate()
   const router = useRouter()
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshIssues()
   const { discover } = useDiscoverFeature()
   const { data: servers } = useIssueServers()
-  const [title, setTitle] = useState<TitleRef | null>(fromTitle)
+  const [title, setTitle] = useState<IssueTitleRef | null>(fromTitle)
   const { details, error: titleError } = useDiscoverDetails(title)
   const [subject, setSubject] = useState('')
   const [kind, setKind] = useState<IssueKind | ''>('')
@@ -145,7 +108,7 @@ export const NewIssuePage = () => {
   }
   const problem = kind === '' ? 'Choose what’s wrong.' : issueInputProblem(input)
 
-  const changeTitle = (next: TitleRef | null) => {
+  const changeTitle = (next: IssueTitleRef | null) => {
     setTitle(next)
     setKind('')
     setSeason(WHOLE)
@@ -183,7 +146,7 @@ export const NewIssuePage = () => {
               {title ? (
                 details ? <ChosenTitle details={details} season={season} episode={episode} onSeason={setSeason} onEpisode={setEpisode} onRemove={() => changeTitle(null)} />
                   : titleError ? <p className="text-sm text-destructive">{(titleError as Error).message}</p> : <Skeleton className="h-14 w-full rounded-lg" />
-              ) : <TitlePicker onPick={changeTitle} />}
+              ) : <IssueTitlePicker onPick={changeTitle} />}
             </div>
           ) : null}
 

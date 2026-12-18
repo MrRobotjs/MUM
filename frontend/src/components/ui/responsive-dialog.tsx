@@ -111,13 +111,18 @@ export function ResponsiveDialog({
         <SheetContent
           onCloseAutoFocus={handleCloseAutoFocus}
           side={sheetSide}
+          // The same padding as the desktop dialog, so headers and footers
+          // that reach the edges with -mx-6/-mt-6/-mb-6 line up on a phone
+          // too. dvh keeps the sheet inside the visible screen while the
+          // browser's toolbar is showing.
           className={cn(
-            "flex h-auto max-h-[85vh] flex-col rounded-t-xl",
-            contentClassName
+            "flex h-auto max-h-[85vh] flex-col overflow-hidden rounded-t-xl p-6",
+            contentClassName,
+            "max-h-[85dvh]"
           )}
         >
           {(title || description) && (
-            <SheetHeader className={cn("px-0", backdrop && "relative isolate overflow-hidden rounded-t-xl pt-10", headerClassName)}>
+            <SheetHeader className={cn("p-0 pr-6", backdrop && "relative isolate -mx-6 -mt-6 overflow-hidden rounded-t-xl px-6 pt-10 pb-4", headerClassName)}>
               {backdrop ? <Backdrop url={backdrop} /> : null}
               {title ? <SheetTitle>{title}</SheetTitle> : null}
               {description ? (
@@ -126,16 +131,17 @@ export function ResponsiveDialog({
             </SheetHeader>
           )}
           <div
-            className={cn("flex-1 overflow-y-auto px-0", bodyClassName)}
+            className={cn("min-h-0 flex-1 overflow-y-auto", bodyClassName)}
           >
             {children}
           </div>
           {footer ? (
             <div
               className={cn(
-                "mt-4 flex flex-col-reverse gap-2 border-t border-border bg-background/95 p-4 sm:flex-row sm:justify-end",
+                "-mx-6 -mb-6 flex flex-col-reverse gap-2 rounded-none border-t border-border bg-background/95 px-6 py-4 sm:flex-row sm:justify-end",
                 stickyFooter ? "sticky bottom-0 z-10" : "",
-                footerClassName
+                footerClassName,
+                "rounded-b-none"
               )}
             >
               {footer}

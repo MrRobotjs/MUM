@@ -1349,7 +1349,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           Action to Perform
         </Label>
         <Select value={action} disabled={submitting} onValueChange={setAction}>
-          <SelectTrigger id="action" className="h-11">
+          <SelectTrigger id="action" className="h-11 w-full">
             <SelectValue placeholder="Choose an action..." />
           </SelectTrigger>
           <SelectContent>

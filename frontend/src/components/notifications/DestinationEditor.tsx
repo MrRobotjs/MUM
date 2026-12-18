@@ -217,9 +217,9 @@ export function DestinationEditor({ open, destination, source = null, settings, 
         footer={footer}
         size="lg"
         contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-        headerClassName="-mx-6 -mt-6 max-md:mx-0 max-md:mt-0 max-md:px-4 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
-        footerClassName={`-mx-6 -mb-6 max-md:mx-0 max-md:mb-0 max-md:px-4 rounded-b-lg border-t px-6 py-3 transition-colors ${closeWarning ? 'border-destructive bg-destructive/10' : 'border-border bg-surface-raised'}`}
-        bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2 max-md:px-4'}
+        headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
+        footerClassName={`-mx-6 -mb-6 rounded-b-lg border-t px-6 py-3 transition-colors ${closeWarning ? 'border-destructive bg-destructive/10' : 'border-border bg-surface-raised'}`}
+        bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
       >
         <div ref={anchor} className="contents">{body}</div>
       </ResponsiveDialog>

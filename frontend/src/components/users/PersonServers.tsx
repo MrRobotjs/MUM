@@ -15,7 +15,6 @@ import { buildUserProfilePath } from '../../router/appLinks';
 import { cn } from '@/lib/utils';
 import type { PersonServer } from '@/lib/personServers';
 import { useUsersPaginated } from '@/hooks/useUsersPaginated';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { UserCard } from './UserCard';
 import { UserCardSkeleton } from './UserCardsGrid';
 
@@ -228,15 +227,11 @@ const PersonServerCards = ({ person, servers, onChanged }: { person: string; ser
 /** Every server account a person owns, opened from the stack or the table. */
 export const PersonServersPanel = ({ person, name, servers, open, onOpenChange, onChanged }: { person: string; name: string; servers: readonly PersonServer[]; open: boolean; onOpenChange: (open: boolean) => void; onChanged?: () => void }) => {
   const navigate = useNavigate();
-  // The phone sheet has no side padding of its own.
-  const isMobile = useIsMobile();
   return (
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
       sheetSide="bottom"
-      headerClassName={isMobile ? 'px-4 pt-4' : undefined}
-      bodyClassName={isMobile ? 'px-4 pb-1' : undefined}
       title={`${name}'s servers`}
       description={`${servers.length} server account${servers.length === 1 ? '' : 's'} linked to this MUM account`}
       footer={<Button variant="outline" onClick={() => navigate({ to: buildUserProfilePath({ uuid: person }) })}>Open {name}'s page</Button>}

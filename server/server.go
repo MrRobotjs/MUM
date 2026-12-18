@@ -30,6 +30,7 @@ type App struct {
 	logger          *slog.Logger
 	scheduler       *syncScheduler
 	providerSockets *providerSocketRuntime
+	autoLanguages   *autoLanguageRuntime
 	store           *Store
 	queue           *LogQueue
 	hub             *realtimeHub
@@ -106,8 +107,9 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a := &App{logger: slog.Default(), store: store, queue: queue, dummyHash: dummy, passwordSlots: make(chan struct{}, 4), attempts: make(map[string]attemptWindow)}
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
-	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), arrSearchDone: make(chan struct{}), handoffDone: make(chan struct{}), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
+	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), arrSearchDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
+	a.autoLanguages = newAutoLanguageRuntime()
 	a.healthNow = make(chan int64, 32)
 	a.providerSockets = &providerSocketRuntime{workers: map[int64]*providerSocketWorker{}, done: make(chan struct{}), dialSlots: make(chan struct{}, 8)}
 	store.activitySocketConnected = a.activitySocketConnected
@@ -372,6 +374,10 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/settings/debug-logging/files/{name}", a.downloadDebugLog)
 	handle("DELETE /api/settings/debug-logging/files", a.clearDebugLogs)
 	handle("PUT /api/servers/{server}/refresh-settings", a.serverRefreshSettings)
+	handle("GET /api/servers/{server}/auto-languages", a.getAutoLanguages)
+	handle("PUT /api/servers/{server}/auto-languages", a.saveAutoLanguages)
+	handle("POST /api/servers/{server}/auto-languages/run", a.runAutoLanguagesNow)
+	handle("GET /api/settings/auto-languages", a.listAutoLanguages)
 	handle("POST /api/events", a.ingestEvents)
 	handle("POST /api/chat", a.postChat)
 	handle("GET /api/chat", a.getChat)

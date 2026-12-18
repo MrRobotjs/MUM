@@ -9,19 +9,20 @@ import (
 )
 
 type syncScheduler struct {
-	mu               sync.Mutex
-	ctx              context.Context
-	cancel           context.CancelFunc
-	done             chan struct{}
-	healthDone       chan struct{} // closed when the server health monitor stops
-	refreshDone      chan struct{}
-	arrSearchDone    chan struct{} // closed when the Keep searching worker stops
-	handoffDone      chan struct{} // closed when the request hand-off worker stops
-	handoffWake      chan struct{} // nudges the hand-off worker after an approval
-	requestCheckWake chan struct{} // asks for a request check after a library sync
-	started, closing bool
-	runner           string
-	checkpointErr    error
+	mu                sync.Mutex
+	ctx               context.Context
+	cancel            context.CancelFunc
+	done              chan struct{}
+	healthDone        chan struct{} // closed when the server health monitor stops
+	refreshDone       chan struct{}
+	arrSearchDone     chan struct{} // closed when the Keep searching worker stops
+	autoLanguagesDone chan struct{} // closed when the Auto Languages worker stops
+	handoffDone       chan struct{} // closed when the request hand-off worker stops
+	handoffWake       chan struct{} // nudges the hand-off worker after an approval
+	requestCheckWake  chan struct{} // asks for a request check after a library sync
+	started, closing  bool
+	runner            string
+	checkpointErr     error
 }
 type scheduledSyncTask struct {
 	Name           string  `json:"server_name"`
@@ -61,6 +62,10 @@ func (a *App) StartScheduler() error {
 	go func() {
 		defer close(s.arrSearchDone)
 		a.runArrSearchLoop(s.ctx)
+	}()
+	go func() {
+		defer close(s.autoLanguagesDone)
+		a.runAutoLanguagesLoop(s.ctx)
 	}()
 	go func() {
 		defer close(s.handoffDone)
@@ -131,6 +136,7 @@ func (a *App) StartScheduler() error {
 			<-s.healthDone
 			<-s.refreshDone
 			<-s.arrSearchDone
+			<-s.autoLanguagesDone
 			<-s.handoffDone
 		}()
 		if err := a.store.write(s.ctx, func(tx *sql.Tx) error {

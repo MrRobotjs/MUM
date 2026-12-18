@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import useSWR from 'swr';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faClock, faPen, faPlay } from '@fortawesome/free-solid-svg-icons';
@@ -24,10 +25,12 @@ import { serverColorStyle } from '../lib/serverColor';
 import { startLibrariesRefresh } from '../lib/serverLibraries';
 import { fetchRefreshSettings, jobSettings, saveRefreshSettings, validIntervalHours, withJobSettings, type JobSettings, type RefreshSettings } from '../lib/serverRefreshSettings';
 import { syncServerUsers, userSyncChanges } from '../lib/userSync';
+import { autoLanguageJobState, fetchAutoLanguagesList, runAutoLanguagesNow, type AutoLanguages } from '../lib/autoLanguages';
+import { AutoLanguagesDialog } from '../components/mediaServices/AutoLanguagesDialog';
 
 const OUTCOMES: Record<ScheduledTask['last_code'], string> = { NEVER_RUN: 'Never run', SUCCEEDED: 'Succeeded', WARNINGS: 'Succeeded with warnings', FAILED: 'Failed', CANCELLED: 'Cancelled', INTERRUPTED: 'Interrupted' };
 
-function ServerChip({ task }: { task: ScheduledTask }) {
+function ServerChip({ task }: { task: Pick<ScheduledTask, 'provider' | 'server_id' | 'server_name'> }) {
   const { servers } = useServers();
   return (
     <span style={serverColorStyle(task.provider, servers.find(server => server.id === task.server_id)?.color)} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(task.provider)}`}>
@@ -36,7 +39,12 @@ function ServerChip({ task }: { task: ScheduledTask }) {
   );
 }
 
-/** Jobs: each server's users and libraries refreshes, with their schedule. Edit sets how often one runs; Run now starts it. */
+const AUTO_LANGUAGE_STATES = { off: 'Off', running: 'Running', recovering: 'Recovering', scheduled: 'Scheduled', paused: 'Paused' } as const;
+
+/**
+ * Jobs: each server's users and libraries refreshes, with their schedule, and
+ * each Plex server's Auto Languages check. Edit sets how one runs; Run now starts it.
+ */
 export const AdminSettingsJobsPage = () => {
   const { success, error: showError } = useAlerts();
   const { current: displaySettings, formatTimestamp } = useAccountDisplay();
@@ -46,6 +54,23 @@ export const AdminSettingsJobsPage = () => {
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const details = tasks.find(task => task.id === detailsId) ?? null;
+  const languages = useSWR(actor ? ['/api/settings/auto-languages', actor] : null, () => fetchAutoLanguagesList(), { refreshInterval: 60000 });
+  const [languagesOf, setLanguagesOf] = useState<AutoLanguages | null>(null);
+  // Job changes announced for the refresh jobs also cover the Auto Languages checks.
+  useEffect(() => { void languages.mutate().catch(() => undefined); }, [tasks]);
+  const runLanguages = async (job: AutoLanguages) => {
+    if (starting) return;
+    setStarting(`auto-languages-${job.server_id}`);
+    try {
+      await runAutoLanguagesNow(job.server_id);
+      success(`Auto Languages check started for ${job.server_name}.`);
+      await languages.mutate().catch(() => undefined);
+    } catch (err) {
+      showError(err instanceof Error ? err.message : 'The job could not be started.');
+    } finally {
+      setStarting(null);
+    }
+  };
 
   useEffect(() => { setDetailsId(null); setEditing(null); }, [actor]);
   // The Activity menu links here with ?task=…: open that job once it loads.
@@ -101,7 +126,7 @@ export const AdminSettingsJobsPage = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Jobs" description="Refreshing each server's users and libraries. Edit how often a job runs, or run it now." />
+      <PageHeader title="Jobs" description="Refreshing each server's users and libraries, and each Plex server's Auto Languages check. Edit how a job runs, or run it now." />
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -130,7 +155,7 @@ export const AdminSettingsJobsPage = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {!loading && !error && tasks.length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">No jobs yet. Add a media server to refresh its users and libraries.</TableCell></TableRow>}
+                {!loading && !error && tasks.length === 0 && (languages.data ?? []).length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">No jobs yet. Add a media server to refresh its users and libraries.</TableCell></TableRow>}
                 {tasks.map(task => {
                   const running = isTaskRunning(task);
                   const busy = running || starting === task.id;
@@ -155,11 +180,42 @@ export const AdminSettingsJobsPage = () => {
                     </TableRow>
                   );
                 })}
+                {(languages.data ?? []).map(job => {
+                  const state = autoLanguageJobState(job);
+                  const running = state === 'running' || state === 'recovering';
+                  const id = `auto-languages-${job.server_id}`;
+                  const chip = { provider: 'plex', server_id: job.server_id, server_name: job.server_name };
+                  return (
+                    <TableRow key={id} className="cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setLanguagesOf(job)}>
+                      <TableCell className="font-medium"><div className="flex flex-wrap items-center gap-2"><span>Auto Languages check</span><ServerChip task={chip} /></div></TableCell>
+                      <TableCell>{running ? <span className="inline-flex items-center gap-1 text-xs text-emerald-600"><Spinner className="size-3" />{AUTO_LANGUAGE_STATES[state]}</span> : <TaskState state={scheduledTaskState(state === 'off' ? 'disabled' : state)} label={AUTO_LANGUAGE_STATES[state]} />}</TableCell>
+                      <TableCell>{job.nightly ? `Daily at ${job.nightly_time}` : 'Run now only'}</TableCell>
+                      <NextRunCells value={job.enabled ? job.next_run_at : null} display={displaySettings?.display} empty="Not scheduled" dueLabel="Waiting to start"
+                        status={state === 'running' ? 'Running now' : state === 'recovering' ? 'Finishing an earlier run' : undefined} />
+                      <TableCell className="text-right">
+                        <div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Edit Auto Languages for ${job.server_name}`} title="Edit" onClick={() => setLanguagesOf(job)}>
+                            <FontAwesomeIcon icon={faPen} />
+                          </Button>
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Run the Auto Languages check for ${job.server_name} now`} title={!job.enabled ? 'Turn Auto Languages on to run it' : running ? 'Running' : 'Run now'}
+                            disabled={!job.enabled || running || starting !== null} onClick={() => void runLanguages(job)}>
+                            {running || starting === id ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faPlay} />}
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
         </CardContent>
       </Card>
+
+      {languagesOf ? (
+        <AutoLanguagesDialog server={{ id: languagesOf.server_id, server_nickname: languagesOf.server_name }} open
+          onOpenChange={open => { if (!open) setLanguagesOf(null); }} onSaved={() => void languages.mutate().catch(() => undefined)} />
+      ) : null}
 
       <ResponsiveDialog open={editing !== null} onOpenChange={open => { if (!open && !saving) setEditing(null); }}
         title={editing ? `Edit ${editing.task.name.toLowerCase()}` : 'Edit job'} description={editing?.task.server_name}

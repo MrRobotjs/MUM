@@ -164,6 +164,9 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 				if reader, ok := live.(libraryChangeReader); ok {
 					if changes, changeErr := reader.LiveLibraryChanges(data); changeErr == nil {
 						a.noteLibraryChanges(server.ID, changes)
+						if server.Type == "plex" {
+							a.noteAutoLanguageEpisodes(server.ID, changes)
+						}
 					}
 				}
 				// Playback state changes keep their arrival time for the next
@@ -172,6 +175,9 @@ func (a *App) runProviderSocket(ctx context.Context, w *providerSocketWorker, se
 				if reader, ok := live.(playbackEventReader); ok && hint != "" {
 					if events, playbackErr := reader.LivePlayback(data); playbackErr == nil {
 						a.playback.record(server.ID, events, received)
+						if server.Type == "plex" {
+							a.noteAutoLanguagePlayback(server.ID, events)
+						}
 						for _, event := range events {
 							if !event.Barrier {
 								a.logSocketPlaybackEvent(server.ID, server.Type, event)

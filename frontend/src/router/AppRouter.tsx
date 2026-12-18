@@ -57,7 +57,8 @@ import AdminSettingsArrServersPage from '../pages/AdminSettingsArrServersPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
 import AdminSettingsDestinationsPage from '../pages/AdminSettingsDestinationsPage';
 import AdminSettingsDiscoverPage from '../pages/AdminSettingsDiscoverPage';
-import AdminSettingsAdvancedPage from '../pages/AdminSettingsAdvancedPage';
+import AdminSettingsJobsPage from '../pages/AdminSettingsJobsPage';
+import AdminSettingsCachePage from '../pages/AdminSettingsCachePage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
 import AdminSettingsPage from '../pages/AdminSettingsPage';
@@ -282,9 +283,15 @@ const adminSettingsInfo = createRoute({
   getParentRoute: () => adminRoute,
   path: 'settings/info',
   component: AdminSettingsInfoPage,
-  // task: a scheduled task to open, from the top bar's Activity menu.
+})
+const adminSettingsJobs = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'settings/jobs',
+  component: AdminSettingsJobsPage,
+  // task: a job to open, from the top bar's Activity menu.
   validateSearch: (search): { task?: string } => ({ task: typeof search.task === 'string' && /^provider-sync-\d+-(users|libraries)$/.test(search.task) ? search.task : undefined }),
 })
+const adminSettingsCache = createRoute({ getParentRoute: () => adminRoute, path: 'settings/cache', component: AdminSettingsCachePage })
 const adminRoles = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles', component: RolesPage })
 const adminRoleCreate = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/new', component: RoleCreatePage })
 const adminRoleEveryone = createRoute({ getParentRoute: () => adminRoute, path: 'settings/roles/everyone', component: RoleEveryonePage })
@@ -300,7 +307,6 @@ const adminDestinations = createRoute({ getParentRoute: () => adminRoute, path: 
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
 // Radarr and Sonarr; the page answers any other value with a notice.
 const adminArrServers = createRoute({ getParentRoute: () => adminRoute, path: 'settings/discover/$kind', component: AdminSettingsArrServersPage })
-const adminAdvanced = createRoute({ getParentRoute: () => adminRoute, path: 'settings/advanced', component: AdminSettingsAdvancedPage })
 const adminApiDebug = createRoute({ getParentRoute: () => adminRoute, path: 'settings/api-debug', component: AdminSettingsApiDebugPage })
 const adminUsersGeneral = createRoute({ getParentRoute: () => adminRoute, path: 'settings/users/general', component: AdminSettingsUserGeneralPage })
 // API Docs is a standalone administrator page.
@@ -382,6 +388,8 @@ const routeTree = rootRoute.addChildren([
     adminSettings,
     adminSettingsGeneral,
     adminSettingsInfo,
+    adminSettingsJobs,
+    adminSettingsCache,
     adminRoles,
     adminRoleCreate,
     adminRoleEveryone,
@@ -396,7 +404,6 @@ const routeTree = rootRoute.addChildren([
     adminDestinations,
     adminDiscord,
     adminArrServers,
-    adminAdvanced,
     adminApiDebug,
     adminUsersGeneral,
   ]),

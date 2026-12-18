@@ -6,7 +6,7 @@ import {
   faShield,
   faTags,
   faServer,
-  faShieldHalved,
+  faClock,
   faCode,
   faChevronRight,
   faCircleInfo,
@@ -127,12 +127,12 @@ export const AdminSettingsPage = () => {
           href={appPaths.destinations}
         />
 
-        {/* Advanced Settings */}
+        {/* Jobs & Cache */}
         <SettingsCategory
-          title="Advanced"
-          description="Advanced configuration, scheduled tasks, and system information"
-          icon={<FontAwesomeIcon icon={faShieldHalved} className="size-6" />}
-          href="/admin/settings/advanced"
+          title="Jobs & Cache"
+          description="Refresh jobs for each server, and the images kept on disk"
+          icon={<FontAwesomeIcon icon={faClock} className="size-6" />}
+          href="/admin/settings/jobs"
         />
 
         {/* API Debug */}

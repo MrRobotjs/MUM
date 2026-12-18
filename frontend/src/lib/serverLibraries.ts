@@ -60,7 +60,7 @@ export async function fetchServerLibraries(server: number, records: TimelineReco
 export async function startLibrariesRefresh(server: number, includeEpisodesAndTracks: boolean): Promise<void> {
   if (!Number.isSafeInteger(server) || server < 1) throw new Error('Invalid server');
   const { data } = await requestJson<{ data?: Record<string, unknown> }>(`/api/servers/${server}/refresh-libraries`, { method: 'POST', body: JSON.stringify({ include_episodes_and_tracks: includeEpisodesAndTracks }) });
-  if (!data || data.server_id !== server || data.include_episodes_and_tracks !== includeEpisodesAndTracks) throw new Error('The sync could not be confirmed. Check Scheduled Tasks before starting another.');
+  if (!data || data.server_id !== server || data.include_episodes_and_tracks !== includeEpisodesAndTracks) throw new Error('The sync could not be confirmed. Check Jobs before starting another.');
 }
 
 // Syncs one library in the background: its items and, when asked, its
@@ -69,5 +69,5 @@ export async function startLibrariesRefresh(server: number, includeEpisodesAndTr
 export async function startLibraryRefresh(library: number, includeEpisodesAndTracks: boolean): Promise<void> {
   if (!Number.isSafeInteger(library) || library < 1) throw new Error('Invalid library');
   const { data } = await requestJson<{ data?: Record<string, unknown> }>(`/api/libraries/${library}/refresh`, { method: 'POST', body: JSON.stringify({ include_episodes_and_tracks: includeEpisodesAndTracks }) });
-  if (!data || data.library_id !== library || data.include_episodes_and_tracks !== includeEpisodesAndTracks) throw new Error('The sync could not be confirmed. Check Scheduled Tasks before starting another.');
+  if (!data || data.library_id !== library || data.include_episodes_and_tracks !== includeEpisodesAndTracks) throw new Error('The sync could not be confirmed. Check Jobs before starting another.');
 }

@@ -4,9 +4,7 @@ import { serverNicknameIssue } from '../lib/serverNickname';
 import { connectionFieldsKey } from '../lib/serverConnection';
 import { useServerRoutes } from '../lib/serverRoutes';
 import { useState, useMemo, useEffect } from 'react';
-import {ServerRefreshSettings} from '../components/settings/ServerRefreshSettings';
-import {ImageCacheSettings} from '../components/settings/ImageCacheSettings';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faWifi, faCheck, faXmark, faCircleExclamation, faPaintbrush } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
@@ -22,7 +20,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SERVICE_TYPES, getServiceIcon, getServicePalette } from '@/config/mediaServiceMetadata';
@@ -53,7 +50,6 @@ type ServerFormValues = {
   overseerr_api_key?: string;
   overseerr_enabled?: boolean;
   is_active: boolean;
-  cache_images: boolean;
   color: string;
   websocket_refresh_interval?: number;
 };
@@ -69,7 +65,6 @@ const normalizeServerPayload = (
     url: values.url,
     public_url: values.public_url || '',
     is_active: values.is_active,
-    cache_images: values.cache_images,
     color: values.color,
     overseerr_enabled: values.overseerr_enabled ?? false,
     overseerr_url: values.overseerr_url || null
@@ -136,7 +131,6 @@ export const AdminSettingsMediaServerEditPage = () => {
     overseerr_api_key: '',
     overseerr_enabled: false,
     is_active: true,
-    cache_images: true,
     color: '',
     websocket_refresh_interval: 30,
   });
@@ -145,8 +139,6 @@ export const AdminSettingsMediaServerEditPage = () => {
   const [baseline, setBaseline] = useState<ServerFormValues | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [clearingImages, setClearingImages] = useState(false);
-  const [imageCacheRefresh, setImageCacheRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [nicknameError, setNicknameError] = useState('');
   // A result belongs to the connection fields it tested, so it holds until one
@@ -170,7 +162,6 @@ export const AdminSettingsMediaServerEditPage = () => {
         overseerr_api_key: '',
         overseerr_enabled: server.overseerr_enabled ?? false,
         is_active: server.is_active,
-        cache_images: server.cache_images,
         color: server.color || '',
         websocket_refresh_interval:
           supportsWebsocketRefreshInterval
@@ -471,15 +462,9 @@ export const AdminSettingsMediaServerEditPage = () => {
                     <div className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">Preview</span><span style={serverColorStyle(values.service_type, values.color)}><ServerBadge color={getServicePalette(values.service_type).avatar} icon={getServiceIcon(values.service_type, 'size-3')} hover={false}>{values.server_nickname || 'Server'}</ServerBadge></span></div>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Checkbox id="cache_images" checked={values.cache_images} onCheckedChange={checked => setValues({...values, cache_images: checked === true})}/>
-                      <Label htmlFor="cache_images">Cache images</Label>
-                    </div>
-                    <p className="text-xs text-muted-foreground">Keep images on disk to reduce requests and retain them after MUM restarts.</p>
-                    <Button type="button" variant="outline" disabled={clearingImages} onClick={async()=>{setClearingImages(true); try {await requestJson(`/api/servers/${numericServerId}/image-cache/clear`,{method:'POST',retryAuthentication:false});setImageCacheRefresh(n=>n+1);success('Image cache cleared');} catch {showError('Could not clear the image cache.');} finally {setClearingImages(false);}}}>{clearingImages ? 'Clearing...' : 'Clear image cache'}</Button>
-                    {numericServerId && <ImageCacheSettings serverId={numericServerId} refreshKey={imageCacheRefresh} />}
-                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    Image caching for this server is set on <Link to="/admin/settings/cache" className="text-primary hover:underline">Cache</Link>, and how often its users and libraries refresh on <Link to="/admin/settings/jobs" className="text-primary hover:underline">Jobs</Link>.
+                  </p>
 
                   <FormField id="service_type" label="Service Type" required>
                     <div className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs md:text-sm">
@@ -685,7 +670,6 @@ export const AdminSettingsMediaServerEditPage = () => {
 
         <UnsavedChangesBar dirty={dirty} saving={submitting} onReset={() => baseline && setValues(baseline)} formId="server-edit-form" />
       </form>
-      <ServerRefreshSettings serverId={numericServerId!} />
     </div>
   );
 };

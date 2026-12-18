@@ -29,7 +29,7 @@ export const ActivityDropdown = () => {
   if (!actor) return null;
   const running = tasks.filter(isTaskRunning);
 
-  const openTask = (task?: string) => navigate({ to: '/admin/settings/info', search: task ? { task } : {} });
+  const openTask = (task?: string) => navigate({ to: '/admin/settings/jobs', search: task ? { task } : {} });
 
   return (
     <DropdownMenu>
@@ -76,7 +76,7 @@ export const ActivityDropdown = () => {
         <DropdownMenuSeparator />
         <DropdownMenuItem onClick={() => openTask()}>
           <FontAwesomeIcon icon={faClockRotateLeft} className="mr-2" />
-          Open Scheduled Tasks
+          Open Jobs
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

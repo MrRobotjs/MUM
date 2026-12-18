@@ -13,7 +13,7 @@ import (
 
 func TestDiskImageCachePersistsAndEnforcesLimits(t *testing.T) {
 	dir := t.TempDir()
-	policy := diskCachePolicy{mode: "shared", sharedBytes: 1000, serverBytes: map[int64]int64{1: 700, 2: 700}}
+	policy := diskCachePolicy{sharedBytes: 1000, serverModes: map[int64]string{}, serverBytes: map[int64]int64{1: 700, 2: 700}}
 	c, err := openDiskImageCache(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -37,12 +37,28 @@ func TestDiskImageCachePersistsAndEnforcesLimits(t *testing.T) {
 	if _, _, ok := c.get(a, now.Add(2*time.Second)); ok {
 		t.Fatal("shared limit did not evict least recently used image")
 	}
-	policy.mode = "per_server"
-	if err := c.put(a, "plex", "Plex++", "image/png", bytes.Repeat([]byte("a"), 200), now.Add(3*time.Second), policy, c.generation(a.server)); err != nil {
+	// A server with its own limit is held to it and leaves the global limit
+	// to the others.
+	policy.serverModes[2] = "override"
+	policy.serverBytes[2] = 2000
+	if err := c.put(b, "jellyfin", "Jelly++", "image/png", bytes.Repeat([]byte("b"), 750), now.Add(3*time.Second), policy, c.generation(b.server)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, ok := c.get(b, now.Add(4*time.Second)); ok {
-		t.Fatal("per-server limit did not evict oversized server image")
+	if err := c.put(a, "plex", "Plex++", "image/png", bytes.Repeat([]byte("a"), 200), now.Add(4*time.Second), policy, c.generation(a.server)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := c.get(b, now.Add(5*time.Second)); !ok {
+		t.Fatal("an overridden server's images counted toward the global limit")
+	}
+	policy.serverBytes[2] = 700
+	if err := c.applyPolicy(policy); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := c.get(b, now.Add(6*time.Second)); ok {
+		t.Fatal("own limit did not evict oversized server image")
+	}
+	if _, _, ok := c.get(a, now.Add(6*time.Second)); !ok {
+		t.Fatal("own limit evicted another server's image")
 	}
 	if err := c.clear(1); err != nil {
 		t.Fatal(err)
@@ -88,7 +104,7 @@ func TestDiskImageCacheRenameAndInFlightClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := imageCacheKey{server: 7, revision: 1, purpose: "media-poster", external: "image"}
-	policy := diskCachePolicy{mode: "shared", sharedBytes: 1 << 20, serverBytes: map[int64]int64{}}
+	policy := diskCachePolicy{sharedBytes: 1 << 20, serverModes: map[int64]string{}, serverBytes: map[int64]int64{}}
 	now := time.Now()
 	version := c.generation(7)
 	if err := c.put(key, "plex", "Old Name", "image/png", []byte("image"), now, policy, version); err != nil {
@@ -151,7 +167,7 @@ func TestDiskImageCacheFindsHistoryPosterByMediaIdentity(t *testing.T) {
 	}
 	now := time.Now()
 	key := imageCacheKey{server: 1, revision: 1, purpose: "media-poster", external: "tagged"}
-	policy := diskCachePolicy{mode: "shared", sharedBytes: 1 << 20, serverBytes: map[int64]int64{}}
+	policy := diskCachePolicy{sharedBytes: 1 << 20, serverModes: map[int64]string{}, serverBytes: map[int64]int64{}}
 	if err := c.putMedia(key, "plex", "Plex++", "image/png", []byte("poster"), now, policy, c.generation(1), "media-identity"); err != nil {
 		t.Fatal(err)
 	}

@@ -22,13 +22,16 @@ const diskCacheHeaderMax = 4096
 const diskCacheObjectMax = 20 << 20
 
 // discoverCacheServer keys TMDB and TVDB artwork, which belongs to no media
-// server. It is kept in its own "TMDB" folder and counts toward the shared
-// limit, or toward a 1 GiB limit of its own when each server has a limit.
+// server. It is kept in its own "TMDB" folder and has a cache mode of its
+// own, like a server.
 const discoverCacheServer int64 = -1
 
+// diskCachePolicy holds the cache limits. Servers (and TMDB artwork) with
+// "override" in serverModes are held to their serverBytes; the rest share
+// sharedBytes.
 type diskCachePolicy struct {
-	mode        string
 	sharedBytes int64
+	serverModes map[int64]string
 	serverBytes map[int64]int64
 	revision    int64
 }
@@ -199,6 +202,14 @@ func (c *diskImageCache) getWithAge(key imageCacheKey, now time.Time) (string, [
 	_ = root.Chtimes(e.path, now, now)
 	return h.Kind, body, time.Unix(h.Stored, 0), true
 }
+
+// keeps reports whether images of this server (or TMDB artwork) are kept on
+// disk under the current limits.
+func (c *diskImageCache) keeps(server int64) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.policy.serverModes[server] != "disabled"
+}
 func (c *diskImageCache) generation(server int64) uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -315,20 +326,23 @@ func (c *diskImageCache) applyPolicy(policy diskCachePolicy) error {
 }
 func (c *diskImageCache) enforceLocked(root *os.Root, policy diskCachePolicy) error {
 	entries := make([]diskCacheEntry, 0, len(c.entries))
-	var total int64
+	var global int64
 	per := map[int64]int64{}
 	for _, e := range c.entries {
 		entries = append(entries, e)
-		total += e.size
 		per[e.header.Server] += e.size
+		if policy.serverModes[e.header.Server] != "override" {
+			global += e.size
+		}
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].used.Before(entries[j].used) })
 	for _, e := range entries {
-		limit := policy.serverBytes[e.header.Server]
-		if limit <= 0 {
-			limit = 1 << 30
+		server := e.header.Server
+		own := policy.serverModes[server] == "override"
+		over := global > policy.sharedBytes
+		if own {
+			over = per[server] > policy.serverBytes[server]
 		}
-		over := policy.mode == "shared" && total > policy.sharedBytes || policy.mode == "per_server" && per[e.header.Server] > limit
 		if !over {
 			continue
 		}
@@ -336,8 +350,10 @@ func (c *diskImageCache) enforceLocked(root *os.Root, policy diskCachePolicy) er
 			return err
 		}
 		delete(c.entries, diskCacheKey(e.header))
-		total -= e.size
-		per[e.header.Server] -= e.size
+		per[server] -= e.size
+		if !own {
+			global -= e.size
+		}
 	}
 	return nil
 }

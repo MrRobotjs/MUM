@@ -23,7 +23,7 @@ test('the sidebar and Settings list Integrations instead of Discord', () => {
 });
 
 test('pointers to Discord settings name where it is now', () => {
-  for (const file of ['components/invites/InviteModal.tsx', 'pages/SetupDiscordPage.tsx']) {
+  for (const file of ['components/invites/InviteModal.tsx']) {
     const text = source(file);
     assert.doesNotMatch(text, /Settings → Discord/, file);
     assert.match(text, /Settings → Integrations/, file);

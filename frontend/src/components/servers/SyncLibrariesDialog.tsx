@@ -7,8 +7,8 @@ import { useAlerts } from '../../contexts/AlertContext';
 import { useScheduledTasks } from '../../hooks/useScheduledTasks';
 import { startLibrariesRefresh } from '../../lib/serverLibraries';
 
-// Sync libraries starts the server's libraries refresh, the run Scheduled
-// Tasks shows; its state and progress come from the task list. onFinished
+// Sync libraries starts the server's libraries refresh, the run Jobs
+// shows; its state and progress come from the task list. onFinished
 // runs when a run on this server ends, so the page can read its data again.
 export function useLibrariesSync(serverId: number, onFinished?: () => void) {
   const { success, error: showError } = useAlerts();
@@ -76,7 +76,7 @@ export function SyncLibrariesDialog({ open, onOpenChange, serverName, episodesAn
           <h4 className="font-medium flex items-center gap-2"><FontAwesomeIcon icon={faTv} className="h-4 w-4" />Sync All + {childrenLabel}</h4>
           <p className="text-sm text-muted-foreground">{childrenLabel === 'Books' ? 'Also reads every series\u2019 books.' : childrenLabel === 'Episodes' ? 'Also reads every podcast\u2019s episodes.' : 'Also reads every TV show\u2019s episodes and every album\u2019s tracks.'} This takes much longer.</p>
         </div>}
-        <p className="text-sm text-muted-foreground">The sync runs in the background; you can leave this page. Its progress shows on the Libraries page and in the Activity menu, and its log in Scheduled Tasks.</p>
+        <p className="text-sm text-muted-foreground">The sync runs in the background; you can leave this page. Its progress shows on the Libraries page and in the Activity menu, and its log in Jobs.</p>
       </div>
     </ResponsiveDialog>
   );

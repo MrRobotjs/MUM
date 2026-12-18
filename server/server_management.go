@@ -234,7 +234,6 @@ type serverInput struct {
 	APIKey       *string `json:"api_key"`
 	PublicURL    *string `json:"public_url"`
 	Active       *bool   `json:"is_active"`
-	CacheImages  *bool   `json:"cache_images"`
 	Color        *string `json:"color"`
 	Revision     *int64  `json:"revision"`
 	Overseerr    *bool   `json:"overseerr_enabled"`
@@ -335,9 +334,6 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Active != nil {
 		s.Active = *input.Active
-	}
-	if input.CacheImages != nil {
-		s.CacheImages = *input.CacheImages
 	}
 	if input.Color != nil {
 		s.Color = strings.ToLower(*input.Color)
@@ -455,7 +451,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else {
-			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,overseerr_enabled=?,overseerr_url=nullif(?,''),overseerr_api_key=nullif(?,''),cache_images=?,color=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.CacheImages, s.Color, now, s.ID, s.Revision)
+			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,overseerr_enabled=?,overseerr_url=nullif(?,''),overseerr_api_key=nullif(?,''),color=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.Color, now, s.ID, s.Revision)
 			if err != nil {
 				return err
 			}

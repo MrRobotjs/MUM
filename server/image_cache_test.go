@@ -31,7 +31,9 @@ func TestImageCacheBoundsExpiryAndClear(t *testing.T) {
 	}
 }
 
-func TestServerImageCacheSettingDefaultAndUpdate(t *testing.T) {
+// A server's image caching is set on the Cache page; the server form
+// leaves it as it is.
+func TestServerFormLeavesImageCachingAlone(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	server := createManagedServer(t, a, token, "plex", "http://127.0.0.1:1")
@@ -40,16 +42,12 @@ func TestServerImageCacheSettingDefaultAndUpdate(t *testing.T) {
 	if view.Code != 200 || responseData(t, view)["cache_images"] != true {
 		t.Fatal(view.Code, view.Body.String())
 	}
-	update := apiRequest(a, http.MethodPatch, path, token, map[string]any{"cache_images": false}, nil)
-	if update.Code != 200 {
+	activityExec(t, s, "UPDATE media_servers SET cache_images=0 WHERE id=?", server)
+	if update := apiRequest(a, http.MethodPatch, path, token, map[string]any{"cache_images": true, "server_nickname": "Renamed"}, nil); update.Code != 200 {
 		t.Fatal(update.Code, update.Body.String())
 	}
 	var enabled bool
 	if err := s.reader.QueryRow("SELECT cache_images FROM media_servers WHERE id=?", server).Scan(&enabled); err != nil || enabled {
-		t.Fatal(enabled, err)
-	}
-	view = apiRequest(a, http.MethodGet, path, token, nil, nil)
-	if view.Code != 200 || responseData(t, view)["cache_images"] != false {
-		t.Fatal(view.Code, view.Body.String())
+		t.Fatal("server form changed image caching", enabled, err)
 	}
 }

@@ -1146,7 +1146,8 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 			// TMDB and TVDB artwork never changes at a path, so a copy on
 			// disk is served for as long as the cache keeps it.
 			var diskVersion uint64
-			if a.diskImages != nil {
+			disk := a.diskImages != nil && a.diskImages.keeps(discoverCacheServer)
+			if disk {
 				if kind, body, ok := a.diskImages.get(key, time.Now()); ok {
 					return kind, body, nil
 				}
@@ -1160,7 +1161,7 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 			upstreamCtx, cancel := context.WithTimeout(fetchCtx, 10*time.Second)
 			defer cancel()
 			kind, body, err := a.fetchDiscoverImage(upstreamCtx, ref)
-			if err == nil && a.diskImages != nil {
+			if err == nil && disk {
 				a.keepDiscoverImage(fetchCtx, key, kind, body, diskVersion)
 			}
 			return kind, body, err

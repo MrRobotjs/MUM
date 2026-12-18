@@ -11,7 +11,9 @@ import {
   faTags,
   faServer,
   faCode,
-  faGauge,
+  faClock,
+  faClockRotateLeft,
+  faHardDrive,
   faChevronRight,
   faBook,
   faCircleInfo,
@@ -149,10 +151,22 @@ export function NavSettings() {
       permission: 'manage_discord_settings',
     },
     {
-      title: 'Advanced',
-      url: '/admin/settings/advanced',
-      icon: faGauge,
-      permission: 'manage_advanced_settings',
+      title: 'Jobs & Cache',
+      icon: faClock,
+      items: [
+        {
+          title: 'Jobs',
+          url: '/admin/settings/jobs',
+          icon: faClockRotateLeft,
+          permission: 'manage_advanced_settings',
+        },
+        {
+          title: 'Cache',
+          url: '/admin/settings/cache',
+          icon: faHardDrive,
+          permission: 'manage_advanced_settings',
+        },
+      ],
     },
     {
       title: 'API Debug',

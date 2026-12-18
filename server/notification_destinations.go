@@ -187,7 +187,7 @@ func queueChannelNotice(ctx context.Context, tx *sql.Tx, request int64, kind str
 	if public := publicAddressTx(ctx, tx); public != "" {
 		ev.URL = public + "/discover/" + mediaType + "/" + strconv.FormatInt(tmdbID, 10)
 		if kind == noticeRequestPending || kind == noticeRequestFailed {
-			ev.URL = public + "/admin/requests"
+			ev.URL = public + "/requests"
 		}
 		ev.Values["link"] = ev.URL
 	}

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// requestPerson names an account on the admin Requests page.
+// requestPerson names an account on the Requests page.
 type requestPerson struct {
 	UUID      string  `json:"uuid"`
 	Name      string  `json:"name"`

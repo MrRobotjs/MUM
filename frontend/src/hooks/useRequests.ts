@@ -1,12 +1,35 @@
+import { useSyncExternalStore } from 'react'
 import { useSWRConfig } from 'swr'
 import useSWRInfinite from 'swr/infinite'
+import { useAuth } from '../contexts/AuthContext'
+import { getAuthSnapshot, subscribeToAuthStore } from '../store/authStore'
 import { fetchRequestPage, myRequestsPath, type RequestPage } from '../lib/requests'
+
+type RequestCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, manage: boolean, administrator: boolean]
+
+export function useRequestCacheKey() {
+  const { user, canViewRequests, canManageRequests, isAdministrator } = useAuth()
+  const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot)
+  return (path: string | null): RequestCacheKey | null => path && user && auth.status === 'authenticated'
+    ? [path, user.uuid, auth.generation, canViewRequests, canManageRequests, isAdministrator]
+    : null
+}
+
+export function readRequestData<Result>(read: (path: string) => Promise<Result>) {
+  return async ([path, , generation]: RequestCacheKey) => {
+    if (getAuthSnapshot().generation !== generation) throw Error('Sign-in changed')
+    const result = await read(path)
+    if (getAuthSnapshot().generation !== generation) throw Error('Sign-in changed')
+    return result
+  }
+}
 
 /** Your requests, newest first, a page at a time. */
 export const useMyRequests = () => {
+  const key = useRequestCacheKey()
   const { data, error, isLoading, size, setSize, mutate } = useSWRInfinite(
-    (index: number, previous: RequestPage | null) => (index === 0 ? myRequestsPath() : previous?.next_before ? myRequestsPath(previous.next_before) : null),
-    fetchRequestPage, { revalidateOnFocus: false },
+    (index: number, previous: RequestPage | null) => key(index === 0 ? myRequestsPath() : previous?.next_before ? myRequestsPath(previous.next_before) : null),
+    readRequestData(fetchRequestPage), { revalidateOnFocus: false },
   )
   return {
     requests: data?.flatMap((page) => page.requests),
@@ -21,5 +44,11 @@ export const useMyRequests = () => {
 /** After a request changes: refresh the request lists, the pending count and the Discover titles that show request badges. */
 export const useRefreshRequests = () => {
   const { mutate } = useSWRConfig()
-  return () => mutate((key) => typeof key === 'string' && (key.startsWith('/api/discover/') || key.includes('/api/requests') || key.includes('/api/admin-requests')))
+  return () => mutate((key) => {
+    if (Array.isArray(key)) {
+      return key[2] === getAuthSnapshot().generation && typeof key[0] === 'string' &&
+        (key[0].startsWith('/api/requests') || key[0].startsWith('/api/admin-requests'))
+    }
+    return typeof key === 'string' && (key.startsWith('/api/discover/') || key.includes('/api/requests') || key.includes('/api/admin-requests'))
+  })
 }

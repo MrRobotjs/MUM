@@ -67,13 +67,13 @@ test('Discover follows its switches across the app', async () => {
   assert.match(router, /path: 'settings\/discover', component: AdminSettingsDiscoverPage/);
   assert.match(router, /<AppShell discoverOnly \/>/);
   assert.match(shell, /<DiscoverGate>/);
-  assert.match(router, /<DiscoverGate><AdminRequestsPage \/><\/DiscoverGate>/);
+  assert.match(router, /path: 'requests', component: \(\) => <SignedInGuard><AppShell discoverOnly \/><\/SignedInGuard>/);
   assert.match(nav, /title: 'Discover',\s+url: '\/admin\/settings\/discover'/);
   assert.match(settings, /href="\/admin\/settings\/discover"/);
   assert.match(sidebar, /useDiscoverFeature\(\)/);
-  assert.match(sidebar, /requests \|\| waitingRequests/);
+  assert.match(sidebar, /discover && !isFocusedRoute/);
   assert.match(titleRequest, /allows\(title!\.media_type, fourK\)/);
-  assert.match(discover, /\{feature\.discover \? \(\s*<TabsList>/);
+  assert.doesNotMatch(discover, /MyRequests|My requests/);
   assert.match(account, /requests \? <RequestNotificationsCard/);
   assert.match(discord, /Turn on requests in Settings → Discover to get these/);
   assert.match(page, /disabled=\{saving \|\| !form\.enabled \|\| \(!form\.movies && !saved\.radarrReady\)\}/);

@@ -33,6 +33,7 @@ export const safeNextPath = (next: unknown): string | null => {
 };
 export const postLoginPath = (next: unknown, hasAdminAccess: boolean): string => {
   const path = safeNextPath(next);
+  if (path && canonicalPath(path)?.pathname === '/admin/requests') return appPaths.requests;
   return path && (hasAdminAccess || !isAdminPath(path)) ? path : HOME_PATH;
 };
 export type GuardDecision = 'loading' | 'login' | 'home' | 'error' | 'allow';
@@ -44,22 +45,3 @@ export const guardDecision = (state: { loading: boolean; unauthorized: boolean; 
   if (require === 'admin' && !state.hasAdminAccess) return 'home';
   return 'allow';
 };
-
-
-
-/**
- * The Admin pages someone who isn't an administrator may open, each with the
- * role permission that opens it and the pages under it. The server checks the
- * same permission on every request those pages make.
- */
-export const DELEGATED_ADMIN_PAGES: readonly { path: string; permission: string }[] = [
-  { path: appPaths.requests, permission: 'view_requests' },
-];
-
-/** The delegated Admin pages these permissions open. */
-export const delegatedAdminPages = (permissions: readonly string[]) =>
-  DELEGATED_ADMIN_PAGES.filter((page) => permissions.includes(page.permission));
-
-/** Whether an Admin page may open: administrators see them all; others the pages their permissions open. */
-export const adminPageAllowed = (access: { hasAdminAccess: boolean; permissions: readonly string[] }, pathname: string) =>
-  access.hasAdminAccess || delegatedAdminPages(access.permissions).some((page) => pathname === page.path || pathname.startsWith(`${page.path}/`));

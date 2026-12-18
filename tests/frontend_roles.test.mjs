@@ -136,8 +136,8 @@ test('a group checkbox switches only what members request, never Manage Requests
   assert.deepEqual(p.groupToggle(issues, []).ids, issues);
 });
 
-test('View Requests holders see Admin → Requests without decision buttons', () => {
-  const page = source('pages/AdminRequestsPage.tsx');
+test('View Requests holders see Requests without decision buttons', () => {
+  const page = source('pages/RequestsPage.tsx');
   assert.match(page, /decisions=\{canManageRequests \? decisions : null\}/);
   assert.match(page, /actions=\{decisions && /);
   const auth = source('contexts/AuthContext.tsx');

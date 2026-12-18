@@ -135,7 +135,7 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		}
 		if request {
 			item.Title, item.Message = requestNoticeText(item.Kind, title, year, asker, reason)
-			link := "/admin/requests"
+			link := "/requests"
 			if item.Kind != noticeRequestPending && item.Kind != noticeRequestFailed {
 				link = "/discover/" + mediaType + "/" + strconv.FormatInt(tmdb, 10)
 			}

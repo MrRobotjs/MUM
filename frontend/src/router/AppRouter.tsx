@@ -56,13 +56,12 @@ import AdminSettingsArrServersPage from '../pages/AdminSettingsArrServersPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
 import AdminSettingsDestinationsPage from '../pages/AdminSettingsDestinationsPage';
 import AdminSettingsDiscoverPage from '../pages/AdminSettingsDiscoverPage';
-import { DiscoverGate } from '../components/discover/DiscoverOffPage';
 import AdminSettingsAdvancedPage from '../pages/AdminSettingsAdvancedPage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
 import AdminSettingsPage from '../pages/AdminSettingsPage';
 import AdminNotificationsPage from '../pages/AdminNotificationsPage';
-import AdminRequestsPage from '../pages/AdminRequestsPage';
+import RequestsPage from '../pages/RequestsPage';
 const ApiDocsPage = lazy(() => import('../pages/ApiDocsPage'));
 import AccountPage from '../pages/AccountPage';
 import SetupAccountPage from '../pages/SetupAccountPage';
@@ -167,7 +166,9 @@ const discoverTitle = createRoute({
   validateSearch: tvdbSearch,
 })
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
-const adminRequests = createRoute({ getParentRoute: () => adminRoute, path: 'requests', component: () => <DiscoverGate><AdminRequestsPage /></DiscoverGate> })
+const requestsRoute = createRoute({ getParentRoute: () => rootRoute, path: 'requests', component: () => <SignedInGuard><AppShell discoverOnly /></SignedInGuard> })
+const requestsIndex = createRoute({ getParentRoute: () => requestsRoute, path: '/', component: RequestsPage })
+const previousRequestsRoute = createRoute({ getParentRoute: () => rootRoute, path: 'admin/requests', component: () => <Navigate to="/requests" replace /> })
 const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'preferences', 'notifications'] as const
 type AdminAccountTab = typeof adminAccountTabs[number]
 const accountRoute = createRoute({
@@ -349,6 +350,8 @@ const routeTree = rootRoute.addChildren([
   homeRoute.addChildren([homeIndex]),
   discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),
+  requestsRoute.addChildren([requestsIndex]),
+  previousRequestsRoute,
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,
@@ -356,7 +359,6 @@ const routeTree = rootRoute.addChildren([
     adminDashboard,
     adminGraphs,
     adminNotifications,
-    adminRequests,
     adminStreaming,
     adminHistory,
     adminUsers,

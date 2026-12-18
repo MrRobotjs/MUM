@@ -1,4 +1,4 @@
-import { HOME_PATH, adminPageAllowed } from '@/router/routePaths'
+import { HOME_PATH } from '@/router/routePaths'
 import { appPaths } from '@/router/appLinks'
 "use client"
 
@@ -48,8 +48,8 @@ import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, isOwner, hasAdminAccess, hasAnyPermission, canViewRequests, permissions } = useAuth()
-  const { discover, requests } = useDiscoverFeature()
+  const { isAdministrator, hasAdminAccess, hasAnyPermission, canViewRequests } = useAuth()
+  const { discover } = useDiscoverFeature()
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
   const { syncStatus } = useSyncStatus({ enabled: hasAdminAccess })
@@ -193,16 +193,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       isActive: isNavItemActive(appPaths.issues),
       count: openIssues ? <SidebarCount value={openIssues} singular="open issue" plural="open issues" /> : null,
     }] : []),
+    ...(discover && !isFocusedRoute ? [{
+      title: 'Requests',
+      url: appPaths.requests,
+      icon: faInbox,
+      isActive: isNavItemActive(appPaths.requests),
+      count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request" plural="pending requests" /> : null,
+    }] : []),
   ]
-
-  // Requests shows while a type can be requested or requests still wait.
-  const requestsItems = discover && (requests || waitingRequests) ? [{
-    title: 'Requests',
-    url: appPaths.requests,
-    icon: faInbox,
-    isActive: isNavItemActive(appPaths.requests),
-    count: waitingRequests ? <SidebarCount value={waitingRequests} singular="pending request" plural="pending requests" /> : null,
-  }] : []
 
   const dashboardItem = {
     title: 'Dashboard',
@@ -236,7 +234,6 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       icon: faTicket,
       isActive: isNavItemActive('/admin/invites'),
     },
-    ...requestsItems,
     {
       title: 'Streaming',
       url: '/admin/streaming',
@@ -257,11 +254,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       isActive: isNavItemActive('/admin/graphs'),
     },
   ]
-  // Administrators (owner or users with admin roles) see every page; anyone
-  // else the pages their permissions open (DELEGATED_ADMIN_PAGES).
-  const navMainItems = isAdministrator
-    ? (isFocusedRoute ? [dashboardItem] : adminItems)
-    : isFocusedRoute ? [] : adminItems.filter((item) => adminPageAllowed({ hasAdminAccess: false, permissions }, item.url))
+  const navMainItems = isAdministrator ? (isFocusedRoute ? [dashboardItem] : adminItems) : []
 
   return (
     <Sidebar collapsible="icon" {...props}>

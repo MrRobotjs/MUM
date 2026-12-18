@@ -33,7 +33,7 @@ export const appPaths = {
   discoverList: '/discover/list/$listId',
   discoverPerson: '/discover/person/$personId',
   discoverCredits: '/discover/$mediaType/$tmdbId/$part',
-  requests: '/admin/requests',
+  requests: '/requests',
 } as const;
 
 type ID = string | number;

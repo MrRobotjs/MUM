@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faRotateRight, faSliders, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
 import { RequestCard } from '../components/discover/RequestCard'
+import { MyRequests } from '../components/discover/MyRequests'
 import { useRequestDecisions, type RequestDecisions } from '../components/discover/RequestDecisions'
 import { StuckDownloadsList } from '../components/discover/StuckDownloadsList'
 import { BlocklistList } from '../components/discover/BlocklistList'
@@ -44,8 +45,8 @@ const ReviewItem = ({ request, decisions }: { request: ReviewRequest; decisions:
 
 /** Requests with one status, with Show more and the Decline dialog. */
 const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) => {
-  const { requests, error, loading, hasMore, loadMore } = useReviewRequests(status)
-  const decisions = useRequestDecisions()
+  const { requests, error, loading, hasMore, loadMore, refresh } = useReviewRequests(status)
+  const decisions = useRequestDecisions(refresh)
   const { canManageRequests } = useAuth()
 
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
@@ -64,7 +65,7 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
 }
 
 /**
- * Requests (admin): the pending queue to approve or decline, and every
+ * Requests: personal requests, the pending queue to approve or decline, and every
  * request with its status. Approved requests are sent to the default Radarr
  * or Sonarr server of their quality (standard or 4K), or to the server,
  * profile, folder and tags chosen with Approve with options; a failed one
@@ -74,40 +75,50 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
  * Radarr and Sonarr are stuck on and what was removed lately. Blocklist lists
  * the titles nobody can request.
  */
-export const AdminRequestsPage = () => {
+type RequestsTab = 'mine' | 'pending' | 'all' | 'stuck' | 'blocklist'
+
+export const RequestsPage = () => {
   // Stuck downloads and the Blocklist are administrators' only.
-  const { isAdministrator, canManageRequests } = useAuth()
-  const [tab, setTab] = useState<'pending' | 'all' | 'stuck' | 'blocklist'>('pending')
+  const { isAdministrator, canManageRequests, canViewRequests } = useAuth()
+  const tabs: RequestsTab[] = ['mine']
+  if (canViewRequests) tabs.push('pending', 'all')
+  if (isAdministrator) tabs.push('stuck', 'blocklist')
+  const [selectedTab, setTab] = useState<RequestsTab | null>(null)
+  const tab = selectedTab && tabs.includes(selectedTab) ? selectedTab : canManageRequests ? 'pending' : 'mine'
   const [filter, setFilter] = useState<ReviewFilter>('all')
   return (
     <div className="space-y-6">
-      <PageHeader title="Requests" description={canManageRequests ? 'Approve or decline what people asked for, and see every request.' : 'Every request people made, and what happened to it.'} />
-      <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="space-y-6">
-        <TabsList>
-          <TabsTrigger value="pending">Pending</TabsTrigger>
-          <TabsTrigger value="all">All requests</TabsTrigger>
+      <PageHeader title="Requests" description={canManageRequests ? 'Track your requests, approve or decline requests and see what happened to them.' : canViewRequests ? 'Track your requests and see requests from other people.' : 'Track the movies and shows you’ve requested or follow.'} />
+      <Tabs value={tab} onValueChange={(next) => setTab(next as RequestsTab)} className="space-y-6">
+        <TabsList className="max-w-full justify-start overflow-x-auto">
+          <TabsTrigger value="mine">My requests</TabsTrigger>
+          {canViewRequests ? <TabsTrigger value="pending">Pending</TabsTrigger> : null}
+          {canViewRequests ? <TabsTrigger value="all">All requests</TabsTrigger> : null}
           {isAdministrator ? <TabsTrigger value="stuck">Stuck downloads</TabsTrigger> : null}
           {isAdministrator ? <TabsTrigger value="blocklist">Blocklist</TabsTrigger> : null}
         </TabsList>
-        <TabsContent value="pending" className="space-y-4">
-          {tab === 'pending' ? <ReviewList status="pending" empty="Nothing is waiting for approval." /> : null}
+        <TabsContent value="mine">
+          {tab === 'mine' ? <MyRequests /> : null}
         </TabsContent>
-        <TabsContent value="all" className="space-y-4">
+        {canViewRequests ? <TabsContent value="pending" className="space-y-4">
+          {tab === 'pending' ? <ReviewList status="pending" empty="Nothing is waiting for approval." /> : null}
+        </TabsContent> : null}
+        {canViewRequests ? <TabsContent value="all" className="space-y-4">
           <Select value={filter} onValueChange={(next) => setFilter(next as ReviewFilter)}>
             <SelectTrigger className="w-auto" aria-label="Status"><SelectValue /></SelectTrigger>
             <SelectContent>{REVIEW_FILTERS.map((f) => <SelectItem key={f} value={f}>{FILTER_LABELS[f]}</SelectItem>)}</SelectContent>
           </Select>
           {tab === 'all' ? <ReviewList key={filter} status={filter} empty="No requests yet." /> : null}
-        </TabsContent>
-        <TabsContent value="stuck" className="space-y-4">
-          {tab === 'stuck' && isAdministrator ? <StuckDownloadsList /> : null}
-        </TabsContent>
-        <TabsContent value="blocklist" className="space-y-4">
-          {tab === 'blocklist' && isAdministrator ? <BlocklistList /> : null}
-        </TabsContent>
+        </TabsContent> : null}
+        {isAdministrator ? <TabsContent value="stuck" className="space-y-4">
+          {tab === 'stuck' ? <StuckDownloadsList /> : null}
+        </TabsContent> : null}
+        {isAdministrator ? <TabsContent value="blocklist" className="space-y-4">
+          {tab === 'blocklist' ? <BlocklistList /> : null}
+        </TabsContent> : null}
       </Tabs>
     </div>
   )
 }
 
-export default AdminRequestsPage
+export default RequestsPage

@@ -19,8 +19,8 @@ export type RequestDecisions = {
   dialogs: ReactNode
 }
 
-/** Approve, Retry, Decline and Approve with options for requests, shared by Admin → Requests and a title's Manage panel. */
-export const useRequestDecisions = (): RequestDecisions => {
+/** Approve, Retry, Decline and Approve with options for requests, shared by Requests and a title's Manage panel. */
+export const useRequestDecisions = (onChanged?: () => Promise<unknown>): RequestDecisions => {
   const { success, error } = useAlerts()
   const refresh = useRefreshRequests()
   const [sending, setSending] = useState<ReadonlySet<number>>(new Set())
@@ -33,7 +33,7 @@ export const useRequestDecisions = (): RequestDecisions => {
     try {
       await send()
       success(`${request.title} ${done}.`)
-      await refresh()
+      await Promise.all([refresh(), onChanged?.()])
       return true
     } catch (e) {
       error((e as Error).message)

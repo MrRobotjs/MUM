@@ -30,7 +30,7 @@ func TestRequestNoticesFollowTheRequest(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	pending := notices(t, a, owner, noticeRequestPending)
-	if len(pending) != 1 || pending[0]["read"] != false || pending[0]["link"] != "/admin/requests" ||
+	if len(pending) != 1 || pending[0]["read"] != false || pending[0]["link"] != "/requests" ||
 		!strings.Contains(pending[0]["message"].(string), `member asked for "The Matrix" (1999)`) {
 		t.Fatal(pending)
 	}
@@ -73,7 +73,7 @@ func TestRequestNoticesFollowTheRequest(t *testing.T) {
 	// The hand-off fails: administrators hear about it.
 	failHandoffNow(t, a, int64(view["id"].(float64)))
 	failed := notices(t, a, owner, noticeRequestFailed)
-	if len(failed) != 1 || failed[0]["read"] != false || failed[0]["link"] != "/admin/requests" {
+	if len(failed) != 1 || failed[0]["read"] != false || failed[0]["link"] != "/requests" {
 		t.Fatal(failed)
 	}
 	id := int64(view["id"].(float64))

@@ -1,7 +1,7 @@
 import { requestJson } from '../util/apiClient'
 import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestServerChoice, type RequestedOptions } from './requests'
 
-/** An account on the admin Requests page. */
+/** An account on the Requests page. */
 export type RequestPerson = { uuid: string; name: string; avatar_url: string | null }
 
 /** How Keep searching has looked for a request that was sent and hasn't arrived yet. */

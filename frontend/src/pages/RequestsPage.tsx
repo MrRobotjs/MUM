@@ -5,7 +5,6 @@ import { PageHeader } from '../components'
 import { RequestCard } from '../components/discover/RequestCard'
 import { MyRequests } from '../components/discover/MyRequests'
 import { useRequestDecisions, type RequestDecisions } from '../components/discover/RequestDecisions'
-import { StuckDownloadsList } from '../components/discover/StuckDownloadsList'
 import { BlocklistList } from '../components/discover/BlocklistList'
 import { useAuth } from '../contexts/AuthContext'
 import { useReviewRequests } from '../hooks/useRequestReview'
@@ -71,18 +70,17 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
  * profile, folder and tags chosen with Approve with options; a failed one
  * says why and can be retried or declined. A
  * sent request shows how Keep searching has looked for it, and is flagged
- * when it still hasn't arrived after 14 days. Stuck downloads lists what
- * Radarr and Sonarr are stuck on and what was removed lately. Blocklist lists
- * the titles nobody can request.
+ * when it still hasn't arrived after 14 days. Blocklist lists the titles
+ * nobody can request.
  */
-type RequestsTab = 'mine' | 'pending' | 'all' | 'stuck' | 'blocklist'
+type RequestsTab = 'mine' | 'pending' | 'all' | 'blocklist'
 
 export const RequestsPage = () => {
-  // Stuck downloads and the Blocklist are administrators' only.
+  // The Blocklist is administrators' only.
   const { isAdministrator, canManageRequests, canViewRequests } = useAuth()
   const tabs: RequestsTab[] = ['mine']
   if (canViewRequests) tabs.push('pending', 'all')
-  if (isAdministrator) tabs.push('stuck', 'blocklist')
+  if (isAdministrator) tabs.push('blocklist')
   const [selectedTab, setTab] = useState<RequestsTab | null>(null)
   const tab = selectedTab && tabs.includes(selectedTab) ? selectedTab : canManageRequests ? 'pending' : 'mine'
   const [filter, setFilter] = useState<ReviewFilter>('all')
@@ -94,7 +92,6 @@ export const RequestsPage = () => {
           <TabsTrigger value="mine">My requests</TabsTrigger>
           {canViewRequests ? <TabsTrigger value="pending">Pending</TabsTrigger> : null}
           {canViewRequests ? <TabsTrigger value="all">All requests</TabsTrigger> : null}
-          {isAdministrator ? <TabsTrigger value="stuck">Stuck downloads</TabsTrigger> : null}
           {isAdministrator ? <TabsTrigger value="blocklist">Blocklist</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="mine">
@@ -109,9 +106,6 @@ export const RequestsPage = () => {
             <SelectContent>{REVIEW_FILTERS.map((f) => <SelectItem key={f} value={f}>{FILTER_LABELS[f]}</SelectItem>)}</SelectContent>
           </Select>
           {tab === 'all' ? <ReviewList key={filter} status={filter} empty="No requests yet." /> : null}
-        </TabsContent> : null}
-        {isAdministrator ? <TabsContent value="stuck" className="space-y-4">
-          {tab === 'stuck' ? <StuckDownloadsList /> : null}
         </TabsContent> : null}
         {isAdministrator ? <TabsContent value="blocklist" className="space-y-4">
           {tab === 'blocklist' ? <BlocklistList /> : null}

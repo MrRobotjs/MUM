@@ -13,6 +13,7 @@ import {
   faTowerBroadcast,
   faChartPie,
   faClockRotateLeft,
+  faDownload,
   faDesktop,
   faRotate,
   faCheck,
@@ -41,6 +42,8 @@ import { USER_TOTAL_KEY_PREFIX, useUserTotal } from "@/hooks/useUserTotal"
 import { SidebarCount } from "@/components/layout/SidebarCount"
 import { useWaitingRequestCount } from "@/hooks/useRequestReview"
 import { useOpenIssueCount } from "@/hooks/useIssues"
+import { useStuckDownloads } from "@/hooks/useStuckDownloads"
+import { stuckAttentionCount } from "@/lib/stuckDownloads"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -50,6 +53,8 @@ import { NavDiscover } from "@/components/layout/NavDiscover"
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, hasAdminAccess, hasAnyPermission, canViewRequests } = useAuth()
   const { discover } = useDiscoverFeature()
+  const { stuck } = useStuckDownloads(isAdministrator && discover)
+  const stuckCount = stuckAttentionCount(stuck)
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
   const { syncStatus } = useSyncStatus({ enabled: hasAdminAccess })
@@ -253,6 +258,14 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       icon: faChartPie,
       isActive: isNavItemActive('/admin/graphs'),
     },
+    // Stuck downloads on Radarr and Sonarr, which requests are sent to.
+    ...(discover ? [{
+      title: 'Downloads',
+      url: '/admin/downloads',
+      icon: faDownload,
+      isActive: isNavItemActive('/admin/downloads'),
+      count: stuckCount ? <SidebarCount value={stuckCount} singular="download needs attention" plural="downloads need attention" /> : null,
+    }] : []),
   ]
   const navMainItems = isAdministrator ? (isFocusedRoute ? [dashboardItem] : adminItems) : []
 

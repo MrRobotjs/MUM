@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -19,6 +20,7 @@ type queueFixture struct {
 	mu      sync.Mutex
 	queue   []map[string]any
 	removed []string
+	query   string
 }
 
 func newQueueFixture(t *testing.T) *queueFixture {
@@ -42,6 +44,7 @@ func newQueueFixture(t *testing.T) *queueFixture {
 		case r.URL.Path == "/api/v3/tag":
 			w.Write([]byte(`[]`))
 		case r.URL.Path == "/api/v3/queue" && r.Method == "GET":
+			f.query = r.URL.RawQuery
 			json.NewEncoder(w).Encode(map[string]any{"page": 1, "pageSize": 200, "totalRecords": len(f.queue), "records": f.queue})
 		case strings.HasPrefix(r.URL.Path, "/api/v3/queue/") && r.Method == "DELETE":
 			id, _ := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/v3/queue/"), 10, 64)
@@ -66,6 +69,12 @@ func (f *queueFixture) set(items ...map[string]any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.queue = items
+}
+
+func (f *queueFixture) lastQuery() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.query
 }
 
 func (f *queueFixture) removals() []string {
@@ -324,5 +333,123 @@ func TestStuckDownloadsMigrate(t *testing.T) {
 	var enabled, dryRun bool
 	if err := s.reader.QueryRow("SELECT enabled,dry_run FROM arr_stuck_settings").Scan(&enabled, &dryRun); err != nil || enabled || !dryRun {
 		t.Fatal("stuck downloads start off and in dry run", err, enabled, dryRun)
+	}
+}
+
+// A stuck download and its removal are shown with the movie's name, year and
+// poster, as Radarr reports them with the queue.
+func TestStuckDownloadsShowTheMovie(t *testing.T) {
+	a, _, owner, f, id := stuckSetup(t)
+	movie := map[string]any{"title": "Fountain of Youth", "year": 2025, "images": []map[string]any{
+		{"coverType": "fanart", "remoteUrl": "https://image.tmdb.org/t/p/original/fanart1.jpg"},
+		{"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/poster1.jpg"},
+	}}
+	f.set(download(1, "aaa", map[string]any{"status": "warning", "errorMessage": "The download is stalled", "movie": movie}),
+		download(2, "bbb", map[string]any{"status": "warning", "errorMessage": "The download is stalled", "movie": map[string]any{"title": "Elsewhere", "images": []map[string]any{{"coverType": "poster", "remoteUrl": "https://example.com/x.jpg"}}}}))
+	saveStuck(t, a, owner, id, stuckBody(0, map[string]any{"strikes": 2}))
+	runStuck(t, a, owner, id)
+	if !strings.Contains(f.lastQuery(), "includeMovie=true") {
+		t.Fatal("the queue was read without its movies", f.lastQuery())
+	}
+	items := stuckServer(t, a, owner, id)["items"].([]any)
+	if len(items) != 2 {
+		t.Fatal(items)
+	}
+	byTitle := map[string]map[string]any{}
+	for _, item := range items {
+		byTitle[item.(map[string]any)["title"].(string)] = item.(map[string]any)
+	}
+	first := byTitle["Release aaa"]
+	if first["name"] != "Fountain of Youth" || first["detail"] != "2025" || !strings.HasPrefix(first["poster_url"].(string), "/api/discover/images?") || !strings.Contains(first["poster_url"].(string), "poster1.jpg") {
+		t.Fatal("movie not shown", first)
+	}
+	second := byTitle["Release bbb"]
+	if second["name"] != "Elsewhere" || second["detail"] != "" || second["poster_url"] != nil {
+		t.Fatal("a picture off the fixed image hosts was offered", second)
+	}
+	runStuck(t, a, owner, id)
+	removals := stuckServer(t, a, owner, id)["removals"].([]any)
+	if len(removals) != 2 {
+		t.Fatal(removals)
+	}
+	for _, r := range removals {
+		if r := r.(map[string]any); r["title"] == "Release aaa" && (r["name"] != "Fountain of Youth" || r["poster_url"] == nil) {
+			t.Fatal("removal lost the movie", r)
+		}
+	}
+}
+
+func TestStuckMediaReadsSeriesAndEpisodes(t *testing.T) {
+	var rec arrQueueRecord
+	if err := json.Unmarshal([]byte(`{"title":"The.Bear.S03E04.1080p","series":{"title":"The Bear","year":2022,"images":[{"coverType":"poster","remoteUrl":"https://artworks.thetvdb.com/banners/v4/series/1/posters/abc.jpg"}]},"episode":{"seasonNumber":3,"episodeNumber":4}}`), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if m := stuckMediaOf(rec); m.Name != "The Bear" || m.Detail != "S03E04" || m.Poster != "tvdb/banners/v4/series/1/posters/abc.jpg" {
+		t.Fatal(m)
+	}
+	rec.Episode = nil
+	season := 2
+	rec.SeasonNumber = &season
+	if m := stuckMediaOf(rec); m.Detail != "S02" {
+		t.Fatal("a season pack", m)
+	}
+	if m := stuckMediaOf(arrQueueRecord{Title: "Unknown.Release"}); m != (stuckMedia{}) {
+		t.Fatal("a download with no movie or series", m)
+	}
+}
+
+func TestStuckReleaseGuess(t *testing.T) {
+	for _, c := range []struct {
+		title string
+		want  stuckRelease
+	}{
+		{"Diary of a Wimpy Kid Dog Days 2012 1080p HMAX WEB-DL DDP5 1 H 264-BLOOM", stuckRelease{Name: "Diary of a Wimpy Kid Dog Days", Year: 2012}},
+		{"Fountain.of.Youth.2025.1080p.ATVP.WEB-DL.H.264-EniaHD", stuckRelease{Name: "Fountain of Youth", Year: 2025}},
+		{"Blade.Runner.2049.2017.2160p.UHD.BluRay", stuckRelease{Name: "Blade Runner 2049", Year: 2017}},
+		{"2012.2009.1080p.BluRay", stuckRelease{Name: "2012", Year: 2009}},
+		{"The.Bear.S03E04.1080p.WEB.h264-ETHEL", stuckRelease{Name: "The Bear", TV: true, Season: 3, Episode: 4}},
+		{"Silo 2023 S03E08 1080p WEB", stuckRelease{Name: "Silo", Year: 2023, TV: true, Season: 3, Episode: 8}},
+		{"Severance.S02.2160p.ATVP.WEB-DL", stuckRelease{Name: "Severance", TV: true, Season: 2}},
+		{"Some.Release.1080p", stuckRelease{}},
+	} {
+		if got := stuckReleaseGuess(c.title); got != c.want {
+			t.Errorf("%q: got %+v, want %+v", c.title, got, c.want)
+		}
+	}
+}
+
+// A download Radarr or Sonarr didn't describe, including one saved before
+// titles were kept, is matched on TMDB by its release name.
+func TestStuckDownloadsLookUpUnknownTitlesOnTMDB(t *testing.T) {
+	a, _, owner, f, id := stuckSetup(t)
+	tmdb := newTMDBFixture(t, a)
+	f.set(download(1, "aaa", map[string]any{"title": "The.Matrix.1999.1080p.BluRay.x264", "status": "warning", "errorMessage": "The download is stalled"}),
+		download(2, "bbb", map[string]any{"title": "Nothing.Like.It.2001.1080p", "status": "warning", "errorMessage": "The download is stalled"}))
+	saveStuck(t, a, owner, id, stuckBody(0, map[string]any{"strikes": 2}))
+	runStuck(t, a, owner, id)
+	activityExec(t, a.store, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at) VALUES(?,'old','Thrones.S01E02.720p.HDTV','no_progress','would_remove',3,?)", id, utcTimestamp(time.Now()))
+	v := stuckServer(t, a, owner, id)
+	byTitle := map[string]map[string]any{}
+	for _, item := range append(v["items"].([]any), v["removals"].([]any)...) {
+		byTitle[item.(map[string]any)["title"].(string)] = item.(map[string]any)
+	}
+	matrix := byTitle["The.Matrix.1999.1080p.BluRay.x264"]
+	if matrix["name"] != "The Matrix" || matrix["detail"] != "1999" || !strings.Contains(fmt.Sprint(matrix["poster_url"]), "poster.jpg") {
+		t.Fatal("movie not matched", matrix)
+	}
+	if q := tmdb.query("/search/movie"); q.Get("year") == "" {
+		t.Fatal("the movie search left out the year", q)
+	}
+	thrones := byTitle["Thrones.S01E02.720p.HDTV"]
+	if thrones["name"] != "Thrones" || thrones["detail"] != "S01E02" || !strings.Contains(fmt.Sprint(thrones["poster_url"]), "thrones.jpg") {
+		t.Fatal("episode not matched", thrones)
+	}
+	if none := byTitle["Nothing.Like.It.2001.1080p"]; none["name"] != "" || none["poster_url"] != nil {
+		t.Fatal("a title TMDB doesn't know was given a match", none)
+	}
+	searches := tmdb.hits("/search/movie") + tmdb.hits("/search/tv")
+	stuckServer(t, a, owner, id)
+	if again := tmdb.hits("/search/movie") + tmdb.hits("/search/tv"); again != searches {
+		t.Fatal("the list searched TMDB again instead of using the cache", searches, again)
 	}
 }

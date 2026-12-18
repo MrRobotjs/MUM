@@ -5,8 +5,9 @@ import {loadFrontend} from './frontendLoader.mjs';
 const load = () => loadFrontend("export * from './src/lib/stuckDownloads';");
 const settings = (extra = {}) => ({enabled: true, dry_run: true, strikes: 3, max_size_gb: 25, max_download_minutes: 120, search_again: true, remove_failed_imports: false, interval_minutes: 10, ...extra});
 const run = (extra = {}) => ({started_at: '2026-12-10T10:00:00.123456789Z', finished_at: '2026-12-10T10:00:01.5Z', checked: 4, struck: 1, removed: 0, failed_imports: 1, code: 'checked', message: '', ...extra});
-const item = (extra = {}) => ({title: 'Some.Release.1080p', strikes: 2, failed_import: false, ...extra});
-const removal = (extra = {}) => ({title: 'Old.Release.720p', reason: 'stalled', outcome: 'would_remove', strikes: 3, occurred_at: '2026-12-10T09:50:00Z', ...extra});
+const media = {name: '', detail: '', poster_url: null};
+const item = (extra = {}) => ({title: 'Some.Release.1080p', strikes: 2, failed_import: false, ...media, ...extra});
+const removal = (extra = {}) => ({title: 'Old.Release.720p', reason: 'stalled', outcome: 'would_remove', strikes: 3, occurred_at: '2026-12-10T09:50:00Z', ...media, ...extra});
 const view = (extra = {}) => ({...settings(), server_id: 3, revision: 2, state: 'scheduled', next_run_at: '2026-12-10T10:10:00Z', last_finished_at: '2026-12-10T10:00:01.5Z',
   runs: [run()], items: [item()], removals: [removal()], ...extra});
 
@@ -52,5 +53,44 @@ test('Stuck downloads adapters', async t => {
     assert.equal(a.describeStuckDownloads(settings({dry_run: false, strikes: 1, interval_minutes: 60})), 'Removes downloads stuck for 1 check, every hour, and searches again');
     assert.equal(a.describeStuckDownloads(settings({dry_run: false, search_again: false, remove_failed_imports: true})),
       'Removes downloads stuck for 3 checks in a row and failed imports, every 10 minutes');
+  });
+
+  await t.test('release names read as the title and year', () => {
+    assert.deepEqual(a.releaseName('Diary of a Wimpy Kid Dog Days 2012 1080p HMAX WEB-DL DDP5 1 H 264-BLOOM'), {name: 'Diary of a Wimpy Kid Dog Days', detail: '2012'});
+    assert.deepEqual(a.releaseName('Fountain.of.Youth.2025.1080p.ATVP.WEB-DL.H.264-EniaHD'), {name: 'Fountain of Youth', detail: '2025'});
+    assert.deepEqual(a.releaseName('Thunderbolts.2025.1080p.WEBRip.x264.Dual.YG⭐'), {name: 'Thunderbolts', detail: '2025'});
+    assert.deepEqual(a.releaseName('Blade.Runner.2049.2017.2160p.UHD.BluRay'), {name: 'Blade Runner 2049', detail: '2017'});
+    assert.deepEqual(a.releaseName('The.Bear.S03E04.1080p.WEB.h264-ETHEL'), {name: 'The Bear', detail: 'S03E04'});
+    assert.deepEqual(a.releaseName('Severance.S02.2160p.ATVP.WEB-DL'), {name: 'Severance', detail: 'S02'});
+    assert.deepEqual(a.releaseName('Some.Release.1080p'), {name: 'Some.Release.1080p', detail: ''});
+    assert.deepEqual(a.releaseName('2012.2009.1080p.BluRay'), {name: '2012', detail: '2009'});
+  });
+
+  await t.test('recent actions from every server, newest first', () => {
+    const one = a.parseStuckDownloads(view({removals: [removal({title: 'A', occurred_at: '2026-12-10T09:00:00Z'}), removal({title: 'C', occurred_at: '2026-12-08T09:00:00Z'})]}));
+    const two = a.parseStuckDownloads(view({server_id: 4, removals: [removal({title: 'B', occurred_at: '2026-12-09T09:00:00+02:00'})]}));
+    assert.deepEqual(a.recentStuckActions([one, two]).map(r => [r.title, r.server_id]), [['A', 3], ['B', 4], ['C', 3]]);
+    assert.deepEqual(a.recentStuckActions([]), []);
+  });
+
+  await t.test('the movie or series comes with each download', () => {
+    const poster = '/api/discover/images?p=tmdb%2Fw342%2Fa.jpg&s=x&e=1&g=y';
+    const parsed = a.parseStuckDownloads(view({items: [item({name: 'Reacher', detail: 'S04E08', poster_url: poster})], removals: [removal({name: 'Weapons', detail: '2025'})]}));
+    assert.deepEqual(parsed.items[0], {title: 'Some.Release.1080p', strikes: 2, failed_import: false, name: 'Reacher', detail: 'S04E08', poster_url: poster});
+    assert.equal(parsed.removals[0].poster_url, null);
+    for (const bad of [item({poster_url: 'https://evil.example/a.jpg'}), item({name: 'x'.repeat(301)}), item({detail: 'x'.repeat(21)}), item({name: undefined})])
+      assert.throws(() => a.parseStuckDownloads(view({items: [bad]})));
+  });
+
+  await t.test('shown names fall back to the release name', () => {
+    assert.deepEqual(a.stuckShownTitle(item({name: 'Reacher', detail: 'S04E08'})), {name: 'Reacher', detail: 'S04E08'});
+    assert.deepEqual(a.stuckShownTitle(item({title: 'Weapons.2025.1080p.WEB-DL'})), {name: 'Weapons', detail: '2025'});
+  });
+
+  await t.test('the sidebar counts every download that needs attention', () => {
+    const one = a.parseStuckDownloads(view({items: [item(), item({failed_import: true, strikes: 0})]}));
+    const two = a.parseStuckDownloads(view({server_id: 4, items: [item()]}));
+    assert.equal(a.stuckAttentionCount([one, two]), 3);
+    assert.equal(a.stuckAttentionCount([]), 0);
   });
 });

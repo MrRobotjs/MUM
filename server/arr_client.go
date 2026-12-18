@@ -355,6 +355,25 @@ type arrQueueRecord struct {
 	SeriesID              int64   `json:"seriesId"`
 	SeasonNumber          *int    `json:"seasonNumber"`
 	EstimatedCompletion   *string `json:"estimatedCompletionTime"`
+	// The movie (Radarr) or series and episode (Sonarr) the download is for,
+	// when the queue is read with them.
+	Movie   *arrQueueTitle   `json:"movie"`
+	Series  *arrQueueTitle   `json:"series"`
+	Episode *arrQueueEpisode `json:"episode"`
+}
+
+type arrQueueTitle struct {
+	Title  string `json:"title"`
+	Year   int    `json:"year"`
+	Images []struct {
+		CoverType string `json:"coverType"`
+		RemoteURL string `json:"remoteUrl"`
+	} `json:"images"`
+}
+
+type arrQueueEpisode struct {
+	SeasonNumber  int `json:"seasonNumber"`
+	EpisodeNumber int `json:"episodeNumber"`
 }
 
 const (
@@ -362,16 +381,21 @@ const (
 	arrQueuePages    = 5
 )
 
-// queue reads the download queue, up to 1,000 downloads. More reports
-// whether the queue holds more than were read.
+// queue reads the download queue, up to 1,000 downloads, with the movie or
+// series and episode each is for. More reports whether the queue holds more
+// than were read.
 func (c *arrClient) queue(ctx context.Context) (records []arrQueueRecord, more bool, err error) {
 	records = []arrQueueRecord{}
+	include := "&includeMovie=true"
+	if c.kind == "sonarr" {
+		include = "&includeSeries=true&includeEpisode=true"
+	}
 	for page := 1; page <= arrQueuePages; page++ {
 		var result struct {
 			TotalRecords *int             `json:"totalRecords"`
 			Records      []arrQueueRecord `json:"records"`
 		}
-		if err := c.get(ctx, fmt.Sprintf("/api/v3/queue?page=%d&pageSize=%d", page, arrQueuePageSize), &result); err != nil {
+		if err := c.get(ctx, fmt.Sprintf("/api/v3/queue?page=%d&pageSize=%d", page, arrQueuePageSize)+include, &result); err != nil {
 			return nil, false, err
 		}
 		if result.TotalRecords == nil || *result.TotalRecords < 0 || result.Records == nil {

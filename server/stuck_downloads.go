@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -68,9 +69,48 @@ type stuckMemory struct {
 // was some.
 const stuckCheckGap = 5 * time.Minute
 
+// stuckMedia is the movie or series a download is for: its name, the year
+// or episode (S03E04, or S03 for a season), and a poster reference on one of
+// the fixed image hosts. Empty fields are unknown.
+type stuckMedia struct {
+	Name, Detail, Poster string
+}
+
+func stuckMediaOf(rec arrQueueRecord) stuckMedia {
+	title := rec.Movie
+	if title == nil {
+		title = rec.Series
+	}
+	if title == nil {
+		return stuckMedia{}
+	}
+	m := stuckMedia{Name: strings.TrimSpace(stuckTitle(title.Title))}
+	switch {
+	case rec.Series != nil && rec.Episode != nil && rec.Episode.SeasonNumber >= 0 && rec.Episode.SeasonNumber < 1000 && rec.Episode.EpisodeNumber > 0 && rec.Episode.EpisodeNumber < 10000:
+		m.Detail = fmt.Sprintf("S%02dE%02d", rec.Episode.SeasonNumber, rec.Episode.EpisodeNumber)
+	case rec.Series != nil && rec.SeasonNumber != nil && *rec.SeasonNumber >= 0 && *rec.SeasonNumber < 1000:
+		m.Detail = fmt.Sprintf("S%02d", *rec.SeasonNumber)
+	case rec.Movie != nil && title.Year >= 1800 && title.Year <= 9999:
+		m.Detail = strconv.Itoa(title.Year)
+	}
+	for _, image := range title.Images {
+		if image.CoverType == "poster" {
+			if ref := remoteImage(image.RemoteURL, "w342"); ref != "" && len(ref) <= 300 {
+				m.Poster = ref
+				break
+			}
+		}
+	}
+	if m.Name == "" {
+		m.Detail = ""
+	}
+	return m
+}
+
 // stuckDecision is what a run does with one download.
 type stuckDecision struct {
 	Key, Title   string
+	Media        stuckMedia
 	QueueID      int64
 	SizeLeft     int64
 	Strikes      int       // after this run
@@ -99,7 +139,7 @@ func stuckTitle(title string) string {
 // the last run didn't see; returned is true for a release removed within
 // the last 7 days.
 func stuckDecide(rec arrQueueRecord, prev *stuckMemory, returned bool, s stuckSettings, now time.Time) stuckDecision {
-	d := stuckDecision{Key: stuckKey(rec), Title: stuckTitle(rec.Title), QueueID: rec.ID, SizeLeft: int64(max(rec.SizeLeft, 0)), SeenAt: now}
+	d := stuckDecision{Key: stuckKey(rec), Title: stuckTitle(rec.Title), Media: stuckMediaOf(rec), QueueID: rec.ID, SizeLeft: int64(max(rec.SizeLeft, 0)), SeenAt: now}
 	if prev != nil {
 		d.Strikes = prev.Strikes
 	}
@@ -175,10 +215,20 @@ type stuckRunView struct {
 	Message       string `json:"message"`
 }
 
+// stuckTitleView is the movie or series a download is for, when Radarr or
+// Sonarr reported it: Name and Detail are empty, and PosterURL nil, otherwise.
+type stuckTitleView struct {
+	Name      string  `json:"name"`
+	Detail    string  `json:"detail"`
+	PosterURL *string `json:"poster_url"`
+	poster    string
+}
+
 type stuckItemView struct {
 	Title        string `json:"title"`
 	Strikes      int    `json:"strikes"`
 	FailedImport bool   `json:"failed_import"`
+	stuckTitleView
 }
 
 type stuckRemovalView struct {
@@ -187,6 +237,7 @@ type stuckRemovalView struct {
 	Outcome    string `json:"outcome"`
 	Strikes    int    `json:"strikes"`
 	OccurredAt string `json:"occurred_at"`
+	stuckTitleView
 }
 
 // stuckView is one server's Stuck downloads settings and activity. Revision 0
@@ -218,6 +269,25 @@ func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		domainError(w, err)
 		return
+	}
+	// The read ends before TMDB is asked about titles Radarr or Sonarr
+	// didn't describe.
+	tx.Rollback()
+	a.matchStuckTitles(r.Context(), views)
+	// Posters are signed for this session, as on the Discover pages.
+	session, err := a.sessionID(r)
+	if err != nil {
+		fail(w, 401, "UNAUTHENTICATED", "Sign in required")
+		return
+	}
+	now := time.Now()
+	for i := range views {
+		for j := range views[i].Items {
+			views[i].Items[j].PosterURL = a.discoverImageURL(session, views[i].Items[j].poster, now)
+		}
+		for j := range views[i].Removals {
+			views[i].Removals[j].PosterURL = a.discoverImageURL(session, views[i].Removals[j].poster, now)
+		}
 	}
 	respond(w, 200, map[string]any{"servers": views})
 }
@@ -274,13 +344,13 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		if err := errors.Join(runs.Err(), runs.Close()); err != nil {
 			return nil, err
 		}
-		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
+		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
 		if err != nil {
 			return nil, err
 		}
 		for items.Next() {
 			var item stuckItemView
-			if err := items.Scan(&item.Title, &item.Strikes, &item.FailedImport); err != nil {
+			if err := items.Scan(&item.Title, &item.Strikes, &item.FailedImport, &item.Name, &item.Detail, &item.poster); err != nil {
 				items.Close()
 				return nil, err
 			}
@@ -289,13 +359,13 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		if err := errors.Join(items.Err(), items.Close()); err != nil {
 			return nil, err
 		}
-		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 20", v.ServerID)
+		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 20", v.ServerID)
 		if err != nil {
 			return nil, err
 		}
 		for removals.Next() {
 			var removal stuckRemovalView
-			if err := removals.Scan(&removal.Title, &removal.Reason, &removal.Outcome, &removal.Strikes, &removal.OccurredAt); err != nil {
+			if err := removals.Scan(&removal.Title, &removal.Reason, &removal.Outcome, &removal.Strikes, &removal.OccurredAt, &removal.Name, &removal.Detail, &removal.poster); err != nil {
 				removals.Close()
 				return nil, err
 			}
@@ -661,8 +731,8 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 				if outcome == "removed" {
 					removed++
 				}
-				if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at) VALUES(?,?,?,?,?,?,?)",
-					job.ServerID, d.Key, d.Title, d.Reason, outcome, d.Strikes, stamp); err != nil {
+				if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''))",
+					job.ServerID, d.Key, d.Title, d.Reason, outcome, d.Strikes, stamp, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
 					return err
 				}
 				if outcome != "would_remove" {
@@ -682,9 +752,10 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 			if m, ok := job.Memory[d.Key]; ok {
 				first = m.FirstSeen
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO arr_stuck_items(server_id,download_key,title,size_left,strikes,failed_import,first_seen_at,seen_at) VALUES(?,?,?,?,?,?,?,?)
-			 ON CONFLICT(server_id,download_key) DO UPDATE SET title=excluded.title,size_left=excluded.size_left,strikes=excluded.strikes,failed_import=excluded.failed_import,seen_at=excluded.seen_at`,
-				job.ServerID, d.Key, d.Title, d.SizeLeft, strikes, d.FailedImport, utcTimestamp(first), utcTimestamp(d.SeenAt)); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO arr_stuck_items(server_id,download_key,title,size_left,strikes,failed_import,first_seen_at,seen_at,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''))
+			 ON CONFLICT(server_id,download_key) DO UPDATE SET title=excluded.title,size_left=excluded.size_left,strikes=excluded.strikes,failed_import=excluded.failed_import,seen_at=excluded.seen_at,
+			 media_name=excluded.media_name,media_detail=excluded.media_detail,poster=excluded.poster`,
+				job.ServerID, d.Key, d.Title, d.SizeLeft, strikes, d.FailedImport, utcTimestamp(first), utcTimestamp(d.SeenAt), d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
 				return err
 			}
 		}

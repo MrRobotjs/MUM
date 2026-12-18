@@ -1139,10 +1139,19 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "IMAGE_LINK_INVALID", "This image link is invalid or expired")
 		return
 	}
-	key := imageCacheKey{server: -1, purpose: "discover", external: ref}
+	key := imageCacheKey{server: discoverCacheServer, purpose: "discover", external: ref}
 	kind, body, hit := a.imageCache.get(key, now)
 	if !hit {
 		kind, body, err = a.imageCache.coalesce(r.Context(), key, now, func(fetchCtx context.Context) (string, []byte, error) {
+			// TMDB and TVDB artwork never changes at a path, so a copy on
+			// disk is served for as long as the cache keeps it.
+			var diskVersion uint64
+			if a.diskImages != nil {
+				if kind, body, ok := a.diskImages.get(key, time.Now()); ok {
+					return kind, body, nil
+				}
+				diskVersion = a.diskImages.generation(discoverCacheServer)
+			}
 			release, slotErr := a.acquireImageSlot(fetchCtx, imageSlotWait)
 			if slotErr != nil {
 				return "", nil, slotErr
@@ -1150,7 +1159,11 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 			defer release()
 			upstreamCtx, cancel := context.WithTimeout(fetchCtx, 10*time.Second)
 			defer cancel()
-			return a.fetchDiscoverImage(upstreamCtx, ref)
+			kind, body, err := a.fetchDiscoverImage(upstreamCtx, ref)
+			if err == nil && a.diskImages != nil {
+				a.keepDiscoverImage(fetchCtx, key, kind, body, diskVersion)
+			}
+			return kind, body, err
 		})
 		if err != nil {
 			if r.Context().Err() != nil {
@@ -1170,6 +1183,18 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", kind)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Write(body)
+}
+
+// keepDiscoverImage writes TMDB or TVDB artwork to the disk image cache
+// under the current cache limits. A failed write only costs a later fetch.
+func (a *App) keepDiscoverImage(ctx context.Context, key imageCacheKey, kind string, body []byte, version uint64) {
+	policy, err := a.imageCachePolicy(ctx)
+	if err == nil {
+		err = a.diskImages.put(key, "", "", kind, body, time.Now(), policy, version)
+	}
+	if err != nil {
+		a.logger.Warn("Image cache write failed", "purpose", "discover", "error", err)
+	}
 }
 
 func (a *App) fetchDiscoverImage(ctx context.Context, ref string) (string, []byte, error) {

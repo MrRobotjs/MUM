@@ -32,6 +32,7 @@ import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
 import HistoryPage from '../pages/HistoryPage';
+import DownloadsPage from '../pages/DownloadsPage';
 import InvitesPage from '../pages/InvitesPage';
 import InviteWizardPage from '../pages/InviteWizardPage';
 import InviteLandingPage from '../pages/InviteLandingPage';
@@ -185,6 +186,7 @@ const accountRoute = createRoute({
 })
 const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'streaming', component: StreamingPage })
 const adminHistory = createRoute({ getParentRoute: () => adminRoute, path: 'history', component: HistoryPage })
+const adminDownloads = createRoute({ getParentRoute: () => adminRoute, path: 'downloads', component: DownloadsPage })
 const adminUsers = createRoute({
   getParentRoute: () => adminRoute,
   path: 'users',
@@ -361,6 +363,7 @@ const routeTree = rootRoute.addChildren([
     adminNotifications,
     adminStreaming,
     adminHistory,
+    adminDownloads,
     adminUsers,
     adminUserByUuid,
     adminInvites,

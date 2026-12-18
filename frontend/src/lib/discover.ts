@@ -87,7 +87,9 @@ export const MEDIA_TYPE_LABELS: Record<DiscoverMediaType, string> = { movie: 'Mo
 const id = (v: unknown, max = 2147483648): v is number => Number.isSafeInteger(v) && (v as number) > 0 && (v as number) <= max
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 // Image links come from MUM's own picture route only.
-const image = (v: unknown): v is string | null => v === null || (typeof v === 'string' && v.length <= 1024 && v.startsWith('/api/discover/images?'))
+/** A signed Discover picture link, as the server makes them. */
+export const isDiscoverImage = (v: unknown): v is string => typeof v === 'string' && v.length <= 1024 && v.startsWith('/api/discover/images?')
+const image = (v: unknown): v is string | null => v === null || isDiscoverImage(v)
 const personId = (v: unknown) => v === 0 || id(v)
 const keyword = (k: DiscoverKeyword) => Boolean(k) && id(k.id) && text(k.name, 60) && k.name !== ''
 const year = (v: unknown) => v === null || (Number.isSafeInteger(v) && (v as number) >= 1870 && (v as number) <= 2200)

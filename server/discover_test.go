@@ -124,6 +124,18 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			w.Write([]byte(`{"results":[{"provider_id":9,"provider_name":"Prime Video","logo_path":"/prime.png","display_priorities":{"US":2}},{"provider_id":8,"provider_name":"Netflix","logo_path":"/nf.png","display_priorities":{"US":1}},{"provider_id":0,"provider_name":"Bad"}]}`))
 		case "/watch/providers/regions":
 			w.Write([]byte(`{"results":[{"iso_3166_1":"GB","english_name":"United Kingdom"},{"iso_3166_1":"US","english_name":"United States of America"},{"iso_3166_1":"usa","english_name":"Bad"},{"iso_3166_1":"DE","english_name":"Germany"}]}`))
+		case "/search/movie":
+			results := []map[string]any{}
+			if r.URL.Query().Get("query") == "The Matrix" {
+				results = append(results, map[string]any{"id": 603, "title": "The Matrix", "release_date": "1999-03-31", "poster_path": "/poster.jpg"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 1, "results": results})
+		case "/search/tv":
+			results := []map[string]any{}
+			if r.URL.Query().Get("query") == "Thrones" {
+				results = append(results, map[string]any{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17", "poster_path": "/thrones.jpg"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 1, "results": results})
 		case "/search/company":
 			w.Write([]byte(`{"page":1,"results":[{"id":420,"name":"Marvel Studios"},{"id":0,"name":"Bad"}]}`))
 		case "/search/keyword":

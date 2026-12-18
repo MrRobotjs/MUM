@@ -93,3 +93,54 @@ func TestDiscoverImageCoalescesAndQueuesBursts(t *testing.T) {
 		}
 	}
 }
+
+// TMDB artwork is kept in the disk image cache, so a restart serves it
+// without asking TMDB again, and clearing the cache removes it.
+func TestDiscoverImagesAreKeptOnDisk(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	p, err := s.Authenticate(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := s.issueSession(t.Context(), p.UUID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessionID string
+	if err := s.reader.QueryRowContext(t.Context(), "SELECT session_id FROM session_access_tokens WHERE token_hash=?", tokenHash(sess.Access)).Scan(&sessionID); err != nil {
+		t.Fatal(err)
+	}
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write([]byte("jpeg-" + r.URL.Path))
+	}))
+	defer upstream.Close()
+	a.tmdb.images["tmdb"] = upstream.URL
+	link := *a.discoverImageURL(sessionID, "tmdb/w342/kept.jpg", time.Now())
+	if w := apiRequest(a, "GET", link, "", nil, nil); w.Code != 200 || w.Body.String() != "jpeg-/w342/kept.jpg" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+
+	// A restart: the memory cache is empty and the disk cache is read again.
+	a.imageCache.clear(0)
+	if a.diskImages, err = openDiskImageCache(s.dataDir); err != nil {
+		t.Fatal(err)
+	}
+	if w := apiRequest(a, "GET", link, "", nil, nil); w.Code != 200 || w.Body.String() != "jpeg-/w342/kept.jpg" || hits.Load() != 1 {
+		t.Fatal("disk cache missed", w.Code, hits.Load())
+	}
+	if total, _ := a.diskImages.usage(); total == 0 {
+		t.Fatal("no disk usage counted for TMDB artwork")
+	}
+
+	a.imageCache.clear(0)
+	if err := a.diskImages.clear(0); err != nil {
+		t.Fatal(err)
+	}
+	if w := apiRequest(a, "GET", link, "", nil, nil); w.Code != 200 || hits.Load() != 2 {
+		t.Fatal("cleared cache still served the picture", w.Code, hits.Load())
+	}
+}

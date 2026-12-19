@@ -142,25 +142,6 @@ const ServerLibraryBadges = ({ server, max }: { server: ColoredServer & { librar
   );
 };
 
-/** Libraries grouped by server, one line each; a single server needs no label. */
-export const PersonLibraries = ({ servers }: { servers: readonly PersonServer[] }) => {
-  const colorFor = useServerColor();
-  if (servers.length === 1) return <span style={colorFor(servers[0])}><ServerLibraries server={servers[0]} max={6} /></span>;
-  return (
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1.5">
-      {servers.map((server) => (
-        <div key={server.uuid} className="contents" style={colorFor(server)}>
-          <span className="flex max-w-28 items-center gap-1.5 truncate pt-0.5 text-[11px] font-semibold" title={server.server_nickname}>
-            <span className={cn('size-2 shrink-0 rounded-full', getServicePalette(server.service_type).avatar)} />
-            <span className="truncate">{server.server_nickname}</span>
-          </span>
-          <ServerLibraries server={server} max={3} />
-        </div>
-      ))}
-    </div>
-  );
-};
-
 /**
  * A person's server accounts as full user cards, loaded when the panel opens,
  * in the order their own card lists them.

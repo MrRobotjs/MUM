@@ -17,7 +17,7 @@ import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { UserAvatar } from './UserAvatar';
-import { PersonLibraries, PersonServersPanel, ServerStack } from './PersonServers';
+import { PersonServersPanel, ServerStack } from './PersonServers';
 import { personSummary } from '@/lib/personServers';
 import { accessStateLabel, accessStateTitle } from '../../lib/accessState';
 import { requestJson } from '@/util/apiClient';
@@ -93,17 +93,16 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const navigate = useNavigate();
   const { success, error } = useAlerts();
   const isService = user.user_type.toLowerCase() === 'service';
-  // A MUM account carries its server accounts (people view). With one, the
-  // card looks like that server's card; with several it lists them.
+  // A MUM account carries its server accounts (people view) and lists them in
+  // a stack that opens their server cards; the card itself keeps MUM's look.
   const personServers = !isService ? user.servers ?? [] : [];
-  const singleServer = personServers.length === 1 ? personServers[0] : null;
   const severalServers = personServers.length > 1;
   const summary = personSummary(personServers);
   const [serversOpen, setServersOpen] = useState(false);
-  const serviceType = (user.service_type || singleServer?.service_type)?.toLowerCase();
+  const serviceType = user.service_type?.toLowerCase();
   const palette = getServicePalette(serviceType);
   const { servers } = useServers();
-  const server = servers.find(item => item.id === (user.server_id ?? singleServer?.server_id));
+  const server = servers.find(item => item.id === user.server_id);
   const colorStyle = serverColorStyle(serviceType, server?.color);
 
   const [showAllLibraries, setShowAllLibraries] = useState(false);
@@ -281,8 +280,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
     );
   };
 
+  // A person's card keeps MUM's look; a server account takes its service's.
   const cardGradient = () => {
-    if (!isService && !singleServer) {
+    if (!isService) {
       return 'bg-linear-to-br from-surface to-primary/20';
     }
     switch (serviceType) {
@@ -401,9 +401,6 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                 <Badge color="bg-amber-500" icon={faCrown} hover={false}>Owner</Badge>
               ) : (
                 <>
-                  {singleServer && (
-                    <Badge color={palette.avatar} icon={<ServiceIcon serviceType={serviceType} />} maxLabelWidth="120px" hover={false}>{singleServer.server_nickname}</Badge>
-                  )}
                   <Badge color="bg-primary" icon={faUser} hover={false}>MUM account</Badge>
                   {user.no_server_access && (
                     <Badge color="bg-amber-600" icon={faUserClock} hover={false} title="Removed from every server they were on">No server access</Badge>
@@ -492,7 +489,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         {/* Linked Accounts - Redesigned */}
         {showLinkedSection ? (
           <div className="space-y-1">
-            {severalServers && (
+            {personServers.length > 0 && (
               <div>
                 <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
                   <FontAwesomeIcon icon={faServer} className="h-3 w-3 text-blue-400" />
@@ -678,16 +675,6 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           </div>
         )}
 
-        {!isService && personServers.length > 0 && settings.show_libraries_section && (
-          <div>
-            <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
-              <FontAwesomeIcon icon={faBook} className="h-3 w-3 text-blue-400" />
-              Libraries <span className="text-muted-foreground/60 font-normal">({singleServer?.has_all_libraries ? 'All' : summary.libraryCount})</span>
-            </div>
-            <PersonLibraries servers={personServers} />
-          </div>
-        )}
-
         {settings.show_roles_section && user.roles.length > 0 && (
           <div>
             <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
@@ -702,7 +689,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           </div>
         )}
 
-        {settings.show_roles_section && (user.badges ?? []).length > 0 && (
+        {isService && settings.show_roles_section && (user.badges ?? []).length > 0 && (
           <div>
             <div className="text-[10px] uppercase tracking-wider font-semibold mb-2 flex items-center gap-1.5">
               <FontAwesomeIcon icon={faTags} className="h-3 w-3 text-muted-foreground" />

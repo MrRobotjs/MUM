@@ -6,15 +6,19 @@ import {loadFrontend} from './frontendLoader.mjs';
 // One card (and one table row) per person, with their servers inside.
 const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
 
-test('a person with several servers shows them as one stack that opens the servers panel', () => {
+test('a person shows their servers as one stack that opens the servers panel', () => {
   const card = source('components/users/UserCard.tsx');
-  assert.match(card, /<ServerStack servers=\{personServers\} more=\{moreServers\}/);
+  assert.match(card, /\{personServers\.length > 0 && \(\s*<div>[\s\S]{0,400}?<ServerStack servers=\{personServers\} more=\{moreServers\}/, 'one server gets the stack too');
   assert.doesNotMatch(card, /PersonServerChips|isMobile/, 'the same stack on every screen size');
-  assert.doesNotMatch(source('components/users/PersonServers.tsx'), /PersonServerChips/);
-  assert.match(card, /<PersonLibraries servers=\{personServers\} \/>/);
-  // One server: the card takes that server's look and names it beside "MUM account".
-  assert.match(card, /const serviceType = \(user\.service_type \|\| singleServer\?\.service_type\)/);
-  assert.match(card, /if \(!isService && !singleServer\)/);
+  assert.doesNotMatch(source('components/users/PersonServers.tsx'), /PersonServerChips|PersonLibraries/);
+  // Libraries and badges live on the server cards the stack opens, keeping a person's card short.
+  assert.doesNotMatch(card, /PersonLibraries|singleServer/);
+  assert.match(card, /\{isService && settings\.show_libraries_section && \(/);
+  assert.match(card, /\{isService && settings\.show_roles_section && \(user\.badges \?\? \[\]\)\.length > 0 && \(/);
+  // A person's card keeps MUM's gradient; server accounts keep their service's.
+  assert.match(card, /const serviceType = user\.service_type\?\.toLowerCase\(\);/);
+  assert.match(card, /if \(!isService\) \{\s*return 'bg-linear-to-br from-surface to-primary\/20';/);
+  assert.match(card, /case 'plex':\s*return 'bg-linear-to-br from-surface to-plex\/20';/);
   assert.match(card, />MUM account<\/Badge>/);
   assert.doesNotMatch(card, /Linked Services|Local User/);
   // The panel sits outside the card so its clicks never select or open the card.

@@ -30,7 +30,7 @@ import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { UserAvatar } from './UserAvatar';
 import { ServerBadge, ServerChip } from './PersonServers';
 import { Badge } from '../common/Badge';
-import { cn } from '@/lib/utils';
+import { cn, listNames } from '@/lib/utils';
 import { ServiceIcon } from '../services/ServiceIcon';
 import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -59,6 +59,8 @@ import {
   faUsersGear,
 } from '@fortawesome/free-solid-svg-icons';
 import { InfoButton } from '../common/InfoButton';
+import { peopleLosingLastServerAccount } from '../../lib/lastServerAccounts';
+import { LastServerAccountChoice } from './LastServerAccountChoice';
 interface EditUsersModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -79,6 +81,10 @@ type AccessAccount = {
   avatarUrl: string | null;
   /** The MUM account a server account belongs to. */
   owner: string | null;
+  ownerUuid: string | null;
+  /** The owner's other server accounts still on their servers. */
+  others: string[];
+  othersComplete: boolean;
 };
 
 type AccessDetail = {
@@ -90,11 +96,10 @@ type AccessDetail = {
   server_nickname?: string | null;
   service_type?: string | null;
   avatar_url?: string | null;
-  linked_local_user?: { display_name?: string | null; username?: string | null } | null;
+  linked_local_user?: { uuid?: string; display_name?: string | null; username?: string | null } | null;
+  linked_accounts?: { uuid?: string }[] | null;
 };
 
-/** "A", "A and B", "A, B and C". */
-const listNames = (names: readonly string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 interface LibraryChecks {
@@ -216,7 +221,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const [accessAccounts, setAccessAccounts] = useState<AccessAccount[] | null>(null);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [leftOutServers, setLeftOutServers] = useState<Set<number>>(new Set());
-  const [deleteScope, setDeleteScope] = useState<'everything' | 'servers' | 'mum'>('everything');
+  const [deleteScope, setDeleteScope] = useState<'everything' | 'servers'>('everything');
+  // What happens to the MUM accounts of people a delete leaves without server accounts.
+  const [lastAccountChoice, setLastAccountChoice] = useState<'keep' | 'delete' | null>(null);
   const [reviewSearch, setReviewSearch] = useState('');
   const [openReviewGroups, setOpenReviewGroups] = useState<Set<string>>(new Set());
   // Delete runs on its own, so it waits until other changes are applied or reset.
@@ -282,6 +289,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       setServerAccess('unchanged');
       setLeftOutServers(new Set());
       setDeleteScope('everything');
+      setLastAccountChoice(null);
       setReviewSearch('');
       setOpenReviewGroups(new Set());
       setLinkRows(null);
@@ -643,6 +651,10 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           uuid, mum, name: detail.display_name || detail.username || uuid,
           serverId: mum ? null : detail.server_id ?? null, serverName: mum ? '' : detail.server_nickname || 'Unknown server', serviceType: mum ? '' : detail.service_type || '',
           avatarUrl: detail.avatar_url ?? null, owner: detail.linked_local_user ? detail.linked_local_user.display_name || detail.linked_local_user.username || null : null,
+          ownerUuid: mum ? null : detail.linked_local_user?.uuid ?? null,
+          others: (detail.linked_accounts ?? []).flatMap(account => account.uuid ? [account.uuid] : []),
+          // The server lists at most 20 others; with that many, more may exist.
+          othersComplete: (detail.linked_accounts ?? []).length < 20,
         };
       }
     };
@@ -663,11 +675,18 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     else accessServers.push({ id: account.serverId, name: account.serverName, serviceType: account.serviceType, count: 1 });
   }
   const accessMum = (accessAccounts ?? []).filter(account => account.mum);
-  const accessService = (accessAccounts ?? []).filter(account => !account.mum && (account.serverId === null || !leftOutServers.has(account.serverId)));
-  const reachedServers = accessServers.filter(server => !leftOutServers.has(server.id));
-  const keptServers = accessServers.filter(server => leftOutServers.has(server.id));
-  const deleteTargets = deleteScope === 'servers' ? accessService : deleteScope === 'mum' ? accessMum : [...accessMum, ...accessService];
-  const accessIds = serverAccess === 'delete' ? deleteTargets.map(account => account.uuid) : accessService.map(account => account.uuid);
+  // Deleting people deletes all of their server accounts: a MUM account is
+  // never deleted while it keeps server accounts.
+  const choosesServers = !(serverAccess === 'delete' && deleteScope === 'everything');
+  const accessService = (accessAccounts ?? []).filter(account => !account.mum && (account.serverId === null || !choosesServers || !leftOutServers.has(account.serverId)));
+  const reachedServers = accessServers.filter(server => !choosesServers || !leftOutServers.has(server.id));
+  const keptServers = accessServers.filter(server => choosesServers && leftOutServers.has(server.id));
+  const deleteTargets = deleteScope === 'servers' ? accessService : [...accessMum, ...accessService];
+  const losingAccess = serverAccess === 'delete' ? peopleLosingLastServerAccount(
+    accessService.map(account => ({ uuid: account.uuid, owner: account.ownerUuid, ownerName: account.owner ?? '', others: account.others, othersComplete: account.othersComplete })),
+    new Set(accessService.map(account => account.uuid)), new Set(deleteScope === 'everything' ? accessMum.map(account => account.uuid) : [])) : [];
+  const alsoDeleted = lastAccountChoice === 'delete' ? losingAccess.map(person => person.uuid) : [];
+  const accessIds = serverAccess === 'delete' ? [...deleteTargets.map(account => account.uuid), ...alsoDeleted] : accessService.map(account => account.uuid);
   const toggleServer = (id: number) => setLeftOutServers(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   const renderActionContent = () => {
@@ -1041,8 +1060,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 <legend className="mb-2 text-sm font-medium">What to delete</legend>
                 {([
                   ['everything', 'MUM accounts and their server accounts', 'The person is gone: they can no longer sign in, and their accounts are removed from their servers.'],
-                  ['servers', 'Server accounts only', 'Removes them from their servers. Their MUM accounts stay and can still sign in.'],
-                  ['mum', 'MUM accounts only', 'They can no longer sign in. Their server accounts stay on their servers, no longer linked.'],
+                  ['servers', 'Server accounts only', 'Removes them from the servers you choose. Their MUM accounts stay.'],
                 ] as const).map(([value, title, text]) => (
                   <label key={value} className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3', deleteScope === value ? 'border-destructive bg-destructive/10' : 'border-border bg-surface')}>
                     <input type="radio" name="delete-scope" value={value} checked={deleteScope === value} onChange={() => setDeleteScope(value)} className="mt-0.5 size-4 shrink-0 accent-destructive" />
@@ -1054,7 +1072,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 ))}
               </fieldset>
             )}
-            {serverAccess !== 'unchanged' && accessAccounts && accessServers.length > 0 && !(serverAccess === 'delete' && deleteScope === 'mum') && (
+            {serverAccess !== 'unchanged' && accessAccounts && accessServers.length > 0 && choosesServers && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="text-sm font-medium">On these servers</span>
@@ -1082,20 +1100,19 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 )}
               </div>
             )}
+            {serverAccess === 'delete' && accessAccounts && <LastServerAccountChoice people={losingAccess} value={lastAccountChoice} onChange={setLastAccountChoice} />}
             {serverAccess === 'delete' && accessAccounts && (
               <Alert variant="destructive">
                 <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
                 <AlertTitle>
-                  {deleteTargets.length === 0
+                  {accessIds.length === 0
                     ? 'Nothing to delete with these choices.'
-                    : deleteScope === 'servers'
+                    : accessMum.length * Number(deleteScope === 'everything') + alsoDeleted.length === 0
                       ? `Removes ${plural(accessService.length, 'server account')} from ${plural(reachedServers.length, 'server')}.`
-                      : deleteScope === 'mum'
-                        ? `Deletes ${plural(accessMum.length, 'MUM account')}.`
-                        : `Deletes ${plural(accessMum.length, 'MUM account')} and removes ${plural(accessService.length, 'server account')} from ${plural(reachedServers.length, 'server')}.`}
+                      : `Deletes ${plural(accessMum.length * Number(deleteScope === 'everything') + alsoDeleted.length, 'MUM account')} and removes ${plural(accessService.length, 'server account')} from ${plural(reachedServers.length, 'server')}.`}
                 </AlertTitle>
                 <AlertDescription>
-                  {deleteScope !== 'mum' && keptServers.length > 0 && `Accounts on ${listNames(keptServers.map(server => server.name))} stay on their servers. `}
+                  {keptServers.length > 0 && `Accounts on ${listNames(keptServers.map(server => server.name))} stay on their servers. `}
                   This can't be undone. You'll see every account in Review before anything is deleted.
                 </AlertDescription>
               </Alert>
@@ -1192,6 +1209,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         if (!accessAccounts) throw Error(accessError ?? 'Account details are not ready.');
         if (serverAccess === 'delete' && dirty.length > 1) throw Error('Delete runs on its own. Reset the other changes first.');
         if (!accessIds.length) throw Error(serverAccess === 'delete' ? 'Nothing to delete with these choices.' : 'No server accounts to change.');
+        if (serverAccess === 'delete' && losingAccess.length > 0 && lastAccountChoice === null) throw Error('Choose whether to keep the MUM accounts of people left without server accounts.');
         const label = serverAccess === 'delete' ? 'Delete users' : serverAccess === 'disable' ? 'Disable access' : 'Re-enable access';
         requests.push({label, ids: accessIds, intent: {action: serverAccess === 'delete' ? 'delete_users' : serverAccess === 'disable' ? 'disable_access' : 'enable_access'}});
       }
@@ -1242,7 +1260,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       case 'unlink_local': return 'Unlink selected service accounts.';
       case 'disable_access': return 'Take away their access to the server. Their MUM account, links and history stay.';
       case 'enable_access': return 'Give back the access they had when they were disabled.';
-      case 'delete_users': return deleteScope === 'servers' ? 'Removed from their servers. Their MUM accounts stay.' : deleteScope === 'mum' ? 'MUM accounts are deleted and can no longer sign in. Their server accounts stay, no longer linked.' : 'MUM accounts are deleted and server accounts are removed from their servers.';
+      case 'delete_users': return deleteScope === 'servers'
+        ? alsoDeleted.length > 0 ? 'Removed from their servers. People left with no server accounts lose their MUM accounts too.' : 'Removed from their servers. Their MUM accounts stay.'
+        : 'MUM accounts are deleted and server accounts are removed from their servers.';
       default: return request.label;
     }
   };
@@ -1256,8 +1276,11 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const reviewGroups = (ids: readonly string[]) => {
     const groups: { key: string; label: string; serverId: number | null; serviceType: string; accounts: AccessAccount[] }[] = [];
     for (const uuid of ids) {
+      // People whose MUM accounts go with their last server account are not
+      // among the loaded accounts.
+      const losing = losingAccess.find(person => person.uuid === uuid);
       const account = accessAccounts?.find(item => item.uuid === uuid)
-        ?? { uuid, name: accountLabel(uuid), mum: false, serverId: null, serverName: '', serviceType: '', avatarUrl: null, owner: null };
+        ?? { uuid, name: losing?.name || accountLabel(uuid), mum: Boolean(losing), serverId: null, serverName: '', serviceType: '', avatarUrl: null, owner: null, ownerUuid: null, others: [], othersComplete: true };
       const key = account.mum ? 'mum' : account.serverId !== null ? `server-${account.serverId}` : 'accounts';
       let group = groups.find(item => item.key === key);
       if (!group) {

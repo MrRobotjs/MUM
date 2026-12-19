@@ -15,21 +15,17 @@ type serverAccountsPage struct {
 	TotalItems int    `json:"total_items"`
 	TotalPages int    `json:"total_pages"`
 	Items      []struct {
-		UUID              string  `json:"uuid"`
-		Username          string  `json:"username"`
-		DuplicateUsername bool    `json:"duplicate_username"`
-		Active            bool    `json:"is_active"`
-		CreatedAt         string  `json:"created_at"`
-		ServiceJoinDate   *string `json:"service_join_date"`
-		MumLastLoginAt    *string `json:"mum_last_login_at"`
-		UserRoles         []struct {
-			Name string `json:"name"`
-		} `json:"roles"`
-		LinkedAccounts []struct {
-			Username string `json:"username"`
-		} `json:"linked_accounts"`
-		LastStreamed *string `json:"last_streamed_at"`
-		LastPlayed   *struct {
+		UUID              string          `json:"uuid"`
+		Username          string          `json:"username"`
+		DuplicateUsername bool            `json:"duplicate_username"`
+		Active            bool            `json:"is_active"`
+		CreatedAt         string          `json:"created_at"`
+		ServiceJoinDate   *string         `json:"service_join_date"`
+		MumLastLoginAt    *string         `json:"mum_last_login_at"`
+		UserRoles         json.RawMessage `json:"roles"`
+		LinkedAccounts    json.RawMessage `json:"linked_accounts"`
+		LastStreamed      *string         `json:"last_streamed_at"`
+		LastPlayed        *struct {
 			Title     string `json:"title"`
 			Source    string `json:"source"`
 			PosterURL string `json:"poster_url"`
@@ -63,7 +59,12 @@ func TestServerAccountsCardDetails(t *testing.T) {
 		t.Fatalf("page: %d %+v", code, page)
 	}
 	item := page.Items[0]
-	if item.CreatedAt != "2026-01-01T00:00:00Z" || item.ServiceJoinDate == nil || *item.ServiceJoinDate != "2025-01-01T00:00:00Z" || item.MumLastLoginAt == nil || *item.MumLastLoginAt != "2026-01-02T00:00:00Z" || len(item.UserRoles) != 1 || item.UserRoles[0].Name != "Friend" || len(item.LinkedAccounts) != 1 || item.LinkedAccounts[0].Username != "synced" {
+	if item.CreatedAt != "2026-01-01T00:00:00Z" || item.ServiceJoinDate == nil || *item.ServiceJoinDate != "2025-01-01T00:00:00Z" || item.MumLastLoginAt == nil || *item.MumLastLoginAt != "2026-01-02T00:00:00Z" {
+		t.Fatalf("card details: %+v", item)
+	}
+	// A server's Users page shows only that server: no MUM roles and no
+	// accounts on the person's other servers.
+	if item.UserRoles != nil || item.LinkedAccounts != nil {
 		t.Fatalf("card details: %+v", item)
 	}
 }

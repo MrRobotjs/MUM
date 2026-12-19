@@ -162,6 +162,9 @@ func newABSProvisionFixture(t *testing.T, mode string) *absProvisionFixture {
 				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"user": f.snapshot()})
+		case "GET /proxy/api/me":
+			// The key belongs to an account the fixture does not list.
+			http.NotFound(w, r)
 		default:
 			t.Error("unexpected Audiobookshelf request", r.Method, r.URL.Path)
 			http.NotFound(w, r)

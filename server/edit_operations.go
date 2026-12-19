@@ -364,6 +364,19 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 					result.Outcome = target.Local.Outcome
 					result.Reason = target.Local.Reason
 				}
+				// Every server account belongs to a MUM account: a person is
+				// deleted only together with all of their server accounts.
+				if result.Outcome == "pending" && stored.Action == "delete_users" {
+					keeps, e := keepsServerAccounts(r.Context(), tx, id, input.UUIDs)
+					if e != nil {
+						domainError(w, e)
+						return
+					}
+					if keeps {
+						result.Outcome = "skipped"
+						result.Reason = "keeps_server_accounts"
+					}
+				}
 			}
 		}
 		stored.Targets = append(stored.Targets, target)

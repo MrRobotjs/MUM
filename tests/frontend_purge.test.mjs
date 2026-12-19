@@ -12,12 +12,28 @@ async function load() {
 const rule = {inactive_days: 90, exclude_sharers: true, exclude_whitelisted: false, ignore_creation_date: true};
 const row = (extra = {}) => ({uuid: 'u-1', username: 'reader', email: null, server_id: 3, server_name: 'Plex++', service_type: 'plex', avatar_url: null,
   created_at: '2024-01-01T00:00:00Z', last_streamed_at: '2026-03-12T20:00:00Z', last_play_source: 'plex_history', last_login_at: null,
-  days_since_activity: 248, is_sharer: false, is_whitelisted: false, ...extra});
+  days_since_activity: 248, is_sharer: false, is_whitelisted: false,
+  owner_uuid: null, owner_name: '', owner_other_accounts: [], owner_others_complete: true, ...extra});
 
 test('purge adapter', async t => {
   const before = {fetch: globalThis.fetch, window: globalThis.window};
   t.after(() => { globalThis.fetch = before.fetch; globalThis.window = before.window; });
   globalThis.window = {location: {origin: 'http://mum.test'}};
+
+  await t.test('names the person each candidate belongs to', async () => {
+    const m = await load(); m.setAccessToken('session');
+    const owned = row({owner_uuid: '11111111-1111-4111-8111-111111111111', owner_name: 'alex', owner_other_accounts: ['22222222-2222-4222-8222-222222222222'], owner_others_complete: false});
+    globalThis.fetch = async () => Response.json({data: {users: [owned]}});
+    const [user] = await m.readPurgeCandidates(rule);
+    assert.equal(user.owner_uuid, owned.owner_uuid);
+    assert.equal(user.owner_name, 'alex');
+    assert.deepEqual(user.owner_other_accounts, owned.owner_other_accounts);
+    assert.equal(user.owner_others_complete, false);
+    for (const bad of [{owner_uuid: 7}, {owner_other_accounts: 'x'}, {owner_other_accounts: [1]}, {owner_others_complete: 'yes'}, {owner_name: null}]) {
+      globalThis.fetch = async () => Response.json({data: {users: [row(bad)]}});
+      await assert.rejects(m.readPurgeCandidates(rule));
+    }
+  });
 
   await t.test('limits candidates to one server when asked', async () => {
     const m = await load(); m.setAccessToken('session');
@@ -90,5 +106,24 @@ test('purge adapter', async t => {
     assert.equal(requests[1].path, '/api/edit-operations/op-1/execute');
     assert.equal(requests.length, 2);
     await assert.rejects(m.purgeUsers(new m.EditOperationsClient(), [], rule));
+  });
+
+  await t.test('deletes the MUM accounts of people the purge left without server accounts', async () => {
+    const m = await load(); m.setAccessToken('session');
+    const requests = [];
+    const receipt = (state, summary) => ({id: 'op-2', revision: '1', state, action: 'delete_users', results: [{uuid: 'p-1', outcome: state === 'completed' ? 'deleted' : 'pending', reason: ''}],
+      summary: {updated: 0, deleted: 0, unchanged: 0, skipped: 0, failed: 0, unknown: 0, pending: 0, ...summary}, warnings: [], effects: []});
+    globalThis.fetch = async req => {
+      const body = req.method === 'POST' ? await req.json() : null;
+      requests.push({path: new URL(req.url).pathname, body});
+      if (requests.length === 1) return Response.json({data: receipt('prepared', {pending: 1})}, {status: 201});
+      return Response.json({data: receipt('completed', {deleted: 1})});
+    };
+    const done = await m.deletePeopleLeftWithoutAccess(new m.EditOperationsClient(), ['p-1']);
+    assert.equal(done.summary.deleted, 1);
+    // A plain delete of MUM accounts: no purge rule.
+    assert.deepEqual(requests[0].body.user_uuids, ['p-1']);
+    assert.deepEqual(requests[0].body.operation, {action: 'delete_users'});
+    await assert.rejects(m.deletePeopleLeftWithoutAccess(new m.EditOperationsClient(), []));
   });
 });

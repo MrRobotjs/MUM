@@ -18,6 +18,10 @@ func TestUsersRequireCompleteAuthorizedSnapshot(t *testing.T) {
 			fmt.Fprint(w, `{"grants":[],"invites":[],"total":0}`)
 			return
 		}
+		if r.URL.Path == "/proxy/api/v1/users/me" { // whose key MUM uses
+			fmt.Fprint(w, `{"id":"01234567-89ab-4cde-8fab-0123456789ab"}`)
+			return
+		}
 		if r.URL.Path != "/proxy/api/v1/users" || r.Header.Get("Authorization") != "Bearer fixture-key" {
 			t.Errorf("unexpected request")
 		}

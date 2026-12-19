@@ -9,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"app/server/providers/provider"
 )
 
 type rommPermissionFixture struct {
@@ -144,6 +146,12 @@ func newRomMPermissionFixture(t *testing.T, variant string) *rommPermissionFixtu
 				}
 				body = rows
 			}
+		case "/proxy/api/users/me": // whose token MUM uses; RomM may refuse without the me.read scope
+			if v != "token-holder" && v != "admin" {
+				http.Error(w, "forbidden", 403)
+				return
+			}
+			body = map[string]any{"id": 2, "username": "fixture"}
 		case "/proxy/api/permissions/catalog":
 			body = catalog
 		case "/proxy/api/permissions/groups":
@@ -307,5 +315,29 @@ func TestSyncDistinguishesKnownAndUnknownDownloadPolicy(t *testing.T) {
 				t.Fatal("known download fact or unknown-policy preservation mismatch", err, count, expected)
 			}
 		})
+	}
+}
+
+// RomM admins are reported; the user MUM's token belongs to holds the key
+// when RomM says so, and no one does when it refuses.
+func TestRomMReportsStanding(t *testing.T) {
+	for variant, want := range map[string]string{"": "", "token-holder": provider.StandingKeyHolder} {
+		f := newRomMPermissionFixture(t, variant)
+		p, err := newServerConnection(ProviderConfig{"romm", f.server.URL + "/proxy", "fixture-secret"}, f.server.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		users, err := p.Users(t.Context())
+		if err != nil || len(users) != 1 || users[0].Standing != want {
+			t.Fatalf("variant %q: %v %v", variant, users, err)
+		}
+	}
+	f := newRomMPermissionFixture(t, "admin")
+	p, err := newServerConnection(ProviderConfig{"romm", f.server.URL + "/proxy", "fixture-secret"}, f.server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if users, err := p.Users(t.Context()); err != nil || users[0].Standing != provider.StandingKeyHolder {
+		t.Fatal("an administrator holding the token is the key holder", users, err)
 	}
 }

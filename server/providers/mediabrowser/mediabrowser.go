@@ -104,6 +104,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		Name            string
 		PrimaryImageTag string
 		Policy          *struct {
+			IsAdministrator          bool
 			IsDisabled               *bool
 			EnableAllFolders         *bool
 			EnabledFolders           []string
@@ -136,7 +137,13 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		if ValidToken(r.PrimaryImageTag) {
 			profile.AvatarURL = r.PrimaryImageTag
 		}
-		result = append(result, provider.User{ID: r.ID, Name: r.Name, Active: !*r.Policy.IsDisabled, AllLibraries: *r.Policy.EnableAllFolders, LibraryIDs: libraries, Access: access, Profile: profile})
+		item := provider.User{ID: r.ID, Name: r.Name, Active: !*r.Policy.IsDisabled, AllLibraries: *r.Policy.EnableAllFolders, LibraryIDs: libraries, Access: access, Profile: profile}
+		// MUM's API key belongs to no user, so administrators are all that
+		// can be told apart.
+		if r.Policy.IsAdministrator {
+			item.Standing = provider.StandingAdministrator
+		}
+		result = append(result, item)
 	}
 	return result, nil
 }

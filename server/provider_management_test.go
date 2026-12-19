@@ -96,10 +96,6 @@ func TestCompiledProviderAdaptersAndSyncIdentityPreservation(t *testing.T) {
 			upstream, mode := providerFixture(t, kind)
 			a, s := testApp(t)
 			token, _ := bootstrapOwner(t, a)
-			owner, err := s.Authenticate(t.Context(), token)
-			if err != nil {
-				t.Fatal(err)
-			}
 			id := createManagedServer(t, a, token, kind, upstream.URL)
 			w := apiRequest(a, "POST", fmt.Sprintf("/api/servers/%d/test-connection", id), token, nil, nil)
 			if w.Code != 200 {
@@ -119,8 +115,9 @@ func TestCompiledProviderAdaptersAndSyncIdentityPreservation(t *testing.T) {
 			if err := s.reader.QueryRow("SELECT a.uuid,i.id FROM service_accounts a JOIN identities i ON i.uuid=a.uuid WHERE a.server_id=?", id).Scan(&serviceUUID, &publicID); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.LinkServiceAccounts(t.Context(), owner.UUID, owner.UUID, []string{serviceUUID}); err != nil {
-				t.Fatal(err)
+			// The sync gave the account a MUM account; later syncs keep it.
+			if ownerOf(t, s, serviceUUID) == "" {
+				t.Fatal("synced account has no MUM account")
 			}
 			w = apiRequest(a, "POST", path, token, nil, nil)
 			if w.Code != 200 {

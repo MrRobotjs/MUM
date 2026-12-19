@@ -274,14 +274,14 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
               {data.items.map(account => <UserCard key={account.uuid} user={{
                 uuid: account.uuid, username: account.username, external_email: account.email ?? undefined,
                 user_type: 'service', is_active: account.is_active, access_state: account.access_state, avatar_url: account.avatar_url,
-                roles: [...account.roles], badges: [...account.badges], linked_service_count: 0,
+                roles: [], badges: [...account.badges], linked_service_count: 0,
                 server_id: serverId, server_nickname: data.server_name, service_type: serviceType,
                 libraries: [...account.libraries], has_all_libraries: account.has_all_libraries,
                 library_policy_known: account.library_policy_known, access_expires_at: account.access_expires_at,
                 last_streamed_at: account.last_streamed_at, created_at: account.created_at, service_join_date: account.service_join_date,
-                mum_last_login_at: account.mum_last_login_at, notes: account.notes, linked_accounts: [...account.linked_accounts],
+                mum_last_login_at: account.mum_last_login_at, notes: account.notes,
                 linked_local_user: account.linked_profile ? { uuid: account.linked_profile.uuid, username: account.linked_profile.name, display_name: account.linked_profile.display_name } : null,
-              }} isSelected={selected.has(account.uuid)} onToggleSelection={toggle} nowPlaying={nowPlaying.get(account.uuid) ?? null} onEdit={id => { setEditUser(id); setEditing(true); }} onLibraryChanged={() => void mutate()} onOpenProfile={() => {
+              }} showMumSignIn={false} isSelected={selected.has(account.uuid)} onToggleSelection={toggle} nowPlaying={nowPlaying.get(account.uuid) ?? null} onEdit={id => { setEditUser(id); setEditing(true); }} onLibraryChanged={() => void mutate()} onOpenProfile={() => {
                 if (account.username && account.username !== '.' && account.username !== '..') {
                   void navigate({ ...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? { id: account.uuid } : {} });
                 } else void navigate(appLinks.user(account.uuid));

@@ -7,12 +7,12 @@ type UserTotalResponse = { meta?: { pagination?: { total_items?: number } } };
 export const USER_TOTAL_KEY_PREFIX = '/api/users?page=1&page_size=1';
 
 /**
- * How many users a users page lists, for the sidebar count badges: all users
+ * How many users a users page lists, for the sidebar count badges: people
  * (the Users page with no filters) or one server's service accounts (that
  * server's Users page). Reads one row and the reported total.
  */
 export const useUserTotal = ({ serverId, enabled = true }: { serverId?: number; enabled?: boolean } = {}) => {
-  const filter = serverId ? `&server_id=${serverId}&user_type=service` : '';
+  const filter = serverId ? `&server_id=${serverId}&user_type=service` : '&people=true';
   const { data } = useSWR<UserTotalResponse>(
     enabled ? `${USER_TOTAL_KEY_PREFIX}${filter}` : null,
     (url: string) => requestJson<UserTotalResponse>(url)

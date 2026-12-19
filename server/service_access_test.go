@@ -103,6 +103,7 @@ func TestDisabledAccountStaysDisabledThroughSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, service := range []string{disabled, other} {
+		activityExec(t, s, "DELETE FROM service_links WHERE service_uuid=?", service)
 		activityExec(t, s, "INSERT INTO service_links(user_uuid,service_uuid,link_kind,created_at) VALUES(?,?,'owner',?)", user, service, utcTimestamp(time.Now()))
 	}
 	suspendForTest(t, s, disabled, "disabled", accessShareRemoved)

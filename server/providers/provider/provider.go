@@ -121,6 +121,28 @@ type User struct {
 	Access       *UserAccess
 	Profile      *UserProfile
 	Relationship *UserRelationship
+	// Standing is how the account stands on its server: StandingOwner,
+	// StandingKeyHolder, StandingAdministrator, or empty for none or unknown.
+	Standing string
+}
+
+// How an account stands on its server, strongest first. The owner owns the
+// server (Plex's owner, Audiobookshelf's root). The key holder is the account
+// whose key MUM connects with. An administrator can manage the server.
+const (
+	StandingOwner         = "owner"
+	StandingKeyHolder     = "key"
+	StandingAdministrator = "admin"
+)
+
+// MarkKeyHolder marks the user with ID id as holding MUM's key, unless it
+// owns the server. An empty id (unknown) marks no one.
+func MarkKeyHolder(users []User, id string) {
+	for i := range users {
+		if id != "" && users[i].ID == id && users[i].Standing != StandingOwner {
+			users[i].Standing = StandingKeyHolder
+		}
+	}
 }
 
 // UserRelationship is how a user relates to the server owner, for services

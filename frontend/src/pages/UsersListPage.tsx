@@ -6,6 +6,7 @@ import { UserDisplaySettingsModal } from '../components/users/UserDisplaySetting
 import { EditUsersModal } from '../components/users/EditUsersModal';
 import { nextUserSelection } from '../lib/userSelection';
 import { AddUserDialog } from '../components/users/AddUserDialog';
+import { UsersReviewButton, UsersReviewDialog } from '../components/users/UsersReview';
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../lib/editOperations';
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
 import { useServerOptions } from '../hooks/useServerOptions';
@@ -67,6 +68,7 @@ import {
   faFilter,
   faSort,
   faListOl,
+  faListCheck,
   faServer,
   faUsers,
   faUserTag,
@@ -105,6 +107,7 @@ export const UsersListPage = () => {
   const [preferredView, setPreferredView] = useState<'table' | 'cards'>(getPreferredView);
   const [view, setView] = useState<'table' | 'cards'>(preferredView);
   const [showPurgeModal, setShowPurgeModal] = useState(false);
+  const [showReview, setShowReview] = useState(false);
   const [showDisplaySettingsModal, setShowDisplaySettingsModal] = useState(false);
   const [showAddUser, setShowAddUser] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -309,6 +312,7 @@ export const UsersListPage = () => {
 
   const headerActions = (
     <>
+    {hasPermission('administrator') && <UsersReviewButton onOpen={() => setShowReview(true)} />}
     {hasPermission('administrator') && (
       <Button size="sm" onClick={() => setShowAddUser(true)}>
         <FontAwesomeIcon icon={faUserPlus} />Add User
@@ -412,6 +416,12 @@ export const UsersListPage = () => {
                 {isAnySyncing ? 'Syncing...' : 'Sync All Users'}
               </DropdownMenuItem>
             )
+          )}
+          {hasPermission('administrator') && (
+            <DropdownMenuItem onSelect={() => setShowReview(true)}>
+              <FontAwesomeIcon icon={faListCheck} fixedWidth className="mr-2" />
+              Review…
+            </DropdownMenuItem>
           )}
           {hasPermission('administrator') && (
             <DropdownMenuItem
@@ -657,6 +667,7 @@ export const UsersListPage = () => {
         </Card>
       )}
 
+
       {/* Search, sort, page size and the filter panel */}
       <Card className="mb-6">
         <CardContent className="flex flex-col gap-2 sm:flex-row">
@@ -807,6 +818,7 @@ export const UsersListPage = () => {
         />
       )}
 
+      {showReview && <UsersReviewDialog onOpenChange={setShowReview} onChanged={() => void mutate()} />}
       {showPurgeModal && (
         <PurgeUsersModal
           onClose={() => setShowPurgeModal(false)}

@@ -148,6 +148,9 @@ func newKomgaProvisionFixture(t *testing.T, mode string) *komgaProvisionFixture 
 				return
 			}
 			w.WriteHeader(204)
+		case "GET /proxy/api/v2/users/me":
+			// The key belongs to an account the fixture does not list.
+			http.NotFound(w, r)
 		default:
 			t.Error("unexpected Komga endpoint", r.Method, r.URL.Path)
 			http.NotFound(w, r)

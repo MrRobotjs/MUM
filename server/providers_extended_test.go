@@ -102,6 +102,9 @@ func extendedProviderFixture(t *testing.T, kind string) (*httptest.Server, *http
 				return
 			}
 			fmt.Fprint(w, `<MediaContainer><SharedServer userID="2" allLibraries="0" accessToken="never-persist"><Section key="shelf" shared="1"/><Section key="private" shared="0"/></SharedServer></MediaContainer>`)
+		case "/proxy/api/me", "/proxy/api/v2/users/me", "/proxy/api/users/me":
+			// The key belongs to an account the fixture does not list.
+			http.NotFound(w, r)
 		default:
 			t.Errorf("unexpected provider endpoint %s", r.URL.Path)
 			http.NotFound(w, r)

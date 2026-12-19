@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"app/server/providers/provider"
 )
 
 // Every URL, including fixed cloud hosts, is intercepted. No real service is used.
@@ -221,7 +223,7 @@ func TestPlexSyncRejectsUnknownAcceptanceAndAmbiguousLibraryPolicy(t *testing.T)
 	p, _ := plexShareFixture(t, nil)
 	users, err := p.plexServer().Users(t.Context())
 	// The server owner comes first as local account 1 with every library.
-	if err != nil || len(users) != 2 || users[0].ID != "1" || !users[0].AllLibraries || users[0].Name != "ServerOwner" || users[1].ID != "42" || !users[1].Active {
+	if err != nil || len(users) != 2 || users[0].ID != "1" || users[0].Standing != provider.StandingOwner || users[1].Standing != "" || !users[0].AllLibraries || users[0].Name != "ServerOwner" || users[1].ID != "42" || !users[1].Active {
 		t.Fatal(users, err)
 	}
 }

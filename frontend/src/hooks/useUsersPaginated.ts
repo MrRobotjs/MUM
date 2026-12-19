@@ -84,6 +84,8 @@ type UsersResponse = {
     notes?: string | null;
     /** A person's server accounts (people view only). */
     servers?: PersonServer[];
+    /** Removed from every server they were on (people view only). */
+    no_server_access?: boolean;
   }>;
   meta: {
     pagination: {

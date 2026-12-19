@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -305,6 +307,51 @@ func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
 		users = append(users, map[string]any{"uuid": p.UUID, "username": p.Name, "email": emailValue, "server_id": p.ServerID, "server_name": p.ServerName,
 			"service_type": "plex", "avatar_url": avatarValue, "created_at": p.Joined.UTC().Format(time.RFC3339), "last_streamed_at": lastValue, "last_play_source": sourceValue,
 			"last_login_at": nil, "days_since_activity": int(now.Sub(p.since).Hours() / 24), "is_sharer": p.SharesBack, "is_whitelisted": p.Protected})
+		owner, err := readPurgeOwner(r.Context(), tx, p.UUID)
+		if err != nil {
+			domainError(w, err)
+			return
+		}
+		maps.Copy(users[len(users)-1], owner)
 	}
 	respond(w, 200, map[string]any{"users": users, "criteria": rule})
+}
+
+// purgeOwnerLimit caps the other accounts listed for a candidate's person.
+const purgeOwnerLimit = 100
+
+// readPurgeOwner names the MUM account that owns a candidate and that person's
+// other server accounts still on a server, so the purge can ask about people
+// it would leave with none.
+func readPurgeOwner(ctx context.Context, tx *sql.Tx, service string) (map[string]any, error) {
+	out := map[string]any{"owner_uuid": nil, "owner_name": "", "owner_other_accounts": []string{}, "owner_others_complete": true}
+	var owner, name string
+	err := tx.QueryRowContext(ctx, "SELECT u.uuid,coalesce("+humanNameSQL("u")+",'') FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=? AND l.link_kind='owner' AND u.deleted_at IS NULL", service).Scan(&owner, &name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT sa.uuid FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid
+	 WHERE l.user_uuid=? AND l.link_kind='owner' AND sa.removed_at IS NULL AND sa.uuid<>? ORDER BY sa.uuid LIMIT ?`, owner, service, purgeOwnerLimit+1)
+	if err != nil {
+		return nil, err
+	}
+	others := []string{}
+	for rows.Next() {
+		var other string
+		if err := rows.Scan(&other); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		others = append(others, other)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	out["owner_uuid"], out["owner_name"] = owner, name
+	out["owner_others_complete"] = len(others) <= purgeOwnerLimit
+	out["owner_other_accounts"] = others[:min(len(others), purgeOwnerLimit)]
+	return out, nil
 }

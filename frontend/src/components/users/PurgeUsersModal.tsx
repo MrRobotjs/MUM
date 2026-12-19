@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faTrash, faTriangleExclamation, faCircleInfo, faClockRotateLeft, faClock, faFilter, faUsers, faUserSlash, faCheck } from '@fortawesome/free-solid-svg-icons';
-import { readPurgeCandidates, purgeUsers, lastPlayLabel, type PurgeCandidate } from '../../lib/purge';
+import { readPurgeCandidates, purgeUsers, deletePeopleLeftWithoutAccess, lastPlayLabel, type PurgeCandidate } from '../../lib/purge';
+import { peopleLosingLastServerAccount } from '../../lib/lastServerAccounts';
+import { LastServerAccountChoice, type LastServerAccountDecision } from './LastServerAccountChoice';
 import { EditOperationsClient, editOutcomeMessage } from '../../lib/editOperations';
 import { readPlayHistory, startPlayHistoryImport, playHistoryNotice, type PlayHistoryStatus } from '../../lib/playHistory';
 import { useServers } from '../../hooks/useServers';
@@ -101,6 +103,8 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
   const [step, setStep] = useState<'criteria' | 'preview' | 'confirm'>('criteria');
   const [loading, setLoading] = useState(false);
   const [purging, setPurging] = useState(false);
+  // What happens to the MUM accounts of people the purge leaves without server accounts.
+  const [lastAccountChoice, setLastAccountChoice] = useState<LastServerAccountDecision | null>(null);
   const { current: display } = useAccountDisplay();
   const { success, error } = useAlerts();
   const { servers: plexServers } = useServers({ serviceType: 'plex' });
@@ -181,6 +185,19 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
       } else {
         error(`Purged ${deleted} user${deleted !== 1 ? 's' : ''}: ${problems}`);
       }
+      // Only after the purge: anyone whose removal failed still has a server
+      // account, and the server keeps their MUM account.
+      if (lastAccountChoice === 'delete' && losingAccess.length > 0) {
+        try {
+          const people = await deletePeopleLeftWithoutAccess(new EditOperationsClient(), losingAccess.map(person => person.uuid));
+          const removed = people.summary.deleted;
+          const kept = editOutcomeMessage([people]);
+          if (kept === null) success(`Deleted ${removed} MUM account${removed !== 1 ? 's' : ''}.`);
+          else error(`Deleted ${removed} MUM account${removed !== 1 ? 's' : ''}: ${kept}`);
+        } catch (err) {
+          error(`Couldn't delete their MUM accounts: ${err instanceof Error ? err.message : 'Unknown error'}`);
+        }
+      }
 
       onPurgeComplete?.();
       onClose();
@@ -193,6 +210,9 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
 
   const serverColor = (id: number) => plexServers.find(server => server.id === id)?.color;
   const selectedUsers = eligibleUsers.filter(user => selectedUserUuids.has(user.uuid));
+  const losingAccess = peopleLosingLastServerAccount(
+    selectedUsers.map(user => ({ uuid: user.uuid, owner: user.owner_uuid, ownerName: user.owner_name, others: user.owner_other_accounts, othersComplete: user.owner_others_complete })),
+    selectedUserUuids, new Set());
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   // One titled section: a heading with its hint over a bordered card.
@@ -343,6 +363,8 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
           </div>
         ))}
 
+        <LastServerAccountChoice people={losingAccess} value={lastAccountChoice} onChange={setLastAccountChoice} />
+
         {section(faFilter, 'Purge criteria', 'Each user is checked against these again just before Plex is asked.', (
           <dl className="grid gap-3 text-sm sm:grid-cols-3">
             <div><dt className="text-xs text-muted-foreground">Inactive for</dt><dd className="font-medium">{plural(inactiveDays, 'day')}</dd></div>
@@ -356,7 +378,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
       <Button key="back" onClick={() => setStep('preview')} variant="outline" type="button">
         Back
       </Button>,
-      <Button key="purge" onClick={handlePurge} variant="destructive" disabled={purging} type="button">
+      <Button key="purge" onClick={handlePurge} variant="destructive" disabled={purging || (losingAccess.length > 0 && lastAccountChoice === null)} type="button">
         {purging ? <><Spinner className="mr-2 size-3" />Purging...</> : <><FontAwesomeIcon icon={faTrash} className="mr-2" />Purge {plural(selectedUserUuids.size, 'user')}</>}
       </Button>,
     ],

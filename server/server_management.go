@@ -902,6 +902,19 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 						return err
 					}
 				}
+				// How the account stands on its server is read fresh each sync; it
+				// says nothing about the account's details, so it is not a change.
+				if _, err := tx.ExecContext(ctx, "UPDATE service_accounts SET server_standing=nullif(?1,'') WHERE server_id=?2 AND external_user_id=?3 AND server_standing IS NOT nullif(?1,'')", account.Standing, s.ID, account.ID); err != nil {
+					return err
+				}
+				// A removed account that is back on the server returns to its person;
+				// the log says why someone without access is active again.
+				if !isNew && stored.Removed {
+					details, _ := json.Marshal(map[string]any{"server_id": s.ID, "service_uuid": uuid})
+					if _, err := tx.ExecContext(ctx, `INSERT INTO audit_events(actor_uuid,action,details,occurred_at) SELECT nullif(?,''),'account.access.regained',?,? WHERE EXISTS(SELECT 1 FROM service_links WHERE service_uuid=? AND link_kind='owner')`, actor, string(details), now, uuid); err != nil {
+						return err
+					}
+				}
 				if listOnlyLibraries(s.Type) && !isNew {
 					if err := releaseKeptAllLibraries(ctx, tx, s.ID, uuid, stored.Libraries, account.LibraryIDs); err != nil {
 						return err
@@ -923,6 +936,9 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 				return err
 			}
 			if err := reconcileAccessSuspensions(ctx, tx, actor, s.ID, accounts, now); err != nil {
+				return err
+			}
+			if _, err := adoptServerAccounts(ctx, tx, actor, s.ID, now); err != nil {
 				return err
 			}
 			// A complete member list replaces a "full" answer from the server:

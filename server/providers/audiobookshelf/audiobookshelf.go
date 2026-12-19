@@ -113,6 +113,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		Users *[]struct {
 			ID          string   `json:"id"`
 			Name        string   `json:"username"`
+			Type        string   `json:"type"`
 			Active      *bool    `json:"isActive"`
 			Locked      bool     `json:"isLocked"`
 			Libraries   []string `json:"librariesAccessible"`
@@ -142,8 +143,26 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			access.DownloadsKnown = true
 			access.AllowDownloads = *u.Permissions.Download
 		}
-		result = append(result, provider.User{ID: u.ID, Name: u.Name, Active: *u.Active && !u.Locked, AllLibraries: *u.Permissions.All, LibraryIDs: ids, Access: access})
+		item := provider.User{ID: u.ID, Name: u.Name, Active: *u.Active && !u.Locked, AllLibraries: *u.Permissions.All, LibraryIDs: ids, Access: access}
+		// The root user is created with the server and is the only one.
+		switch u.Type {
+		case "root":
+			item.Standing = provider.StandingOwner
+		case "admin":
+			item.Standing = provider.StandingAdministrator
+		}
+		result = append(result, item)
 	}
+	var me struct {
+		ID string `json:"id"`
+	}
+	if err := s.api(ctx, http.MethodGet, "/me", nil, &me); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		me.ID = ""
+	}
+	provider.MarkKeyHolder(result, me.ID)
 	return result, nil
 }
 

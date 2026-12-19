@@ -154,12 +154,33 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		// Active means the user can read something: an admin, or any library
 		// access together with a reading role.
 		active := slices.Contains(roles, "ADMIN") || (*u.All || len(ids) > 0) && (slices.Contains(roles, "PAGE_STREAMING") || slices.Contains(roles, "FILE_DOWNLOAD") || slices.Contains(roles, "KOBO_SYNC") || slices.Contains(roles, "KOREADER_SYNC"))
-		result = append(result, provider.User{
+		item := provider.User{
 			ID: u.ID, Name: u.Email, Email: u.Email, Active: active, AllLibraries: *u.All, LibraryIDs: ids,
 			Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: slices.Contains(roles, "FILE_DOWNLOAD")},
-		})
+		}
+		if slices.Contains(roles, "ADMIN") {
+			item.Standing = provider.StandingAdministrator
+		}
+		result = append(result, item)
 	}
+	holder, err := s.keyHolder(ctx)
+	if err != nil {
+		return nil, err
+	}
+	provider.MarkKeyHolder(result, holder)
 	return result, nil
+}
+
+// keyHolder is the ID of the user MUM's key belongs to, or empty when Komga
+// does not say.
+func (s *Server) keyHolder(ctx context.Context) (string, error) {
+	var me struct {
+		ID string `json:"id"`
+	}
+	if err := s.get(ctx, "/api/v2/users/me", &me); err != nil {
+		return "", ctx.Err()
+	}
+	return me.ID, nil
 }
 
 // Recorded accounts.

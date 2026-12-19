@@ -342,6 +342,11 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 			domainError(w, err)
 			return
 		}
+		lost, err := peopleWithoutServerAccess(r.Context(), tx, persons)
+		if err != nil {
+			domainError(w, err)
+			return
+		}
 		for _, item := range items {
 			if kind := item["user_type"]; kind == "owner" || kind == "local" {
 				list := servers[item["uuid"].(string)]
@@ -349,6 +354,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 					list = []map[string]any{}
 				}
 				item["servers"] = list
+				item["no_server_access"] = lost[item["uuid"].(string)]
 			}
 		}
 		avatarRows = append(avatarRows, pictures...)

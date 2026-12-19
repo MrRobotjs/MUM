@@ -173,6 +173,9 @@ func newKavitaProvisionFixture(t *testing.T, mode string) *kavitaProvisionFixtur
 				return
 			}
 			w.WriteHeader(204)
+		case "GET /api/Account":
+			// The key belongs to an account the fixture does not list.
+			http.NotFound(w, r)
 		default:
 			t.Error("unexpected Kavita request", r.Method, r.URL.String())
 			http.NotFound(w, r)

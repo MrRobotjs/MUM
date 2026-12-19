@@ -81,6 +81,9 @@ func newTofaAccessFixture(t *testing.T) *tofaAccessFixture {
 			}
 			f.invited = true
 			fmt.Fprint(w, `{"id":"280992c9-0000-4000-8000-000000000005","email":"reader@example.invalid","state":"invited"}`)
+		case "GET /api/v1/users/me":
+			// The key belongs to an account the fixture does not list.
+			w.WriteHeader(404)
 		default:
 			t.Errorf("unexpected Tofa request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(500)

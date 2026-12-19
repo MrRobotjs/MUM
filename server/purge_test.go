@@ -41,16 +41,19 @@ func TestPurgeDecision(t *testing.T) {
 }
 
 type purgeListed struct {
-	UUID              string  `json:"uuid"`
-	Username          string  `json:"username"`
-	ServerName        string  `json:"server_name"`
-	ServiceType       string  `json:"service_type"`
-	LastStreamedAt    *string `json:"last_streamed_at"`
-	LastPlaySource    *string `json:"last_play_source"`
-	DaysSinceActivity *int    `json:"days_since_activity"`
-	IsWhitelisted     bool    `json:"is_whitelisted"`
-	IsSharer          bool    `json:"is_sharer"`
-	AvatarURL         *string `json:"avatar_url"`
+	UUID              string   `json:"uuid"`
+	Username          string   `json:"username"`
+	ServerName        string   `json:"server_name"`
+	ServiceType       string   `json:"service_type"`
+	LastStreamedAt    *string  `json:"last_streamed_at"`
+	LastPlaySource    *string  `json:"last_play_source"`
+	DaysSinceActivity *int     `json:"days_since_activity"`
+	IsWhitelisted     bool     `json:"is_whitelisted"`
+	IsSharer          bool     `json:"is_sharer"`
+	AvatarURL         *string  `json:"avatar_url"`
+	OwnerUUID         *string  `json:"owner_uuid"`
+	OwnerName         string   `json:"owner_name"`
+	OwnerOthers       []string `json:"owner_other_accounts"`
 }
 
 func listPurge(t *testing.T, a *App, token string, query url.Values) (int, []purgeListed) {
@@ -365,6 +368,41 @@ func TestEligibleForPurgeCanBeLimitedToOneServer(t *testing.T) {
 	for _, bad := range []string{"", "x", "0", "-1"} {
 		if code, _ := listPurge(t, a, token, rule(url.Values{"server_id": {bad}})); code != 400 {
 			t.Errorf("server_id %q: %d, want 400", bad, code)
+		}
+	}
+}
+
+// Each candidate names the MUM account that owns it and that person's other
+// server accounts still on a server, so the purge can ask about people it
+// would leave with none.
+func TestPurgeCandidatesNameTheirPerson(t *testing.T) {
+	a, s := testApp(t)
+	token, _ := bootstrapOwner(t, a)
+	activityExec(t, s, `INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES('Plex A','plex','http://a.test','fixture-secret')`)
+	var plex int64
+	_ = s.reader.QueryRow("SELECT id FROM media_servers WHERE server_nickname='Plex A'").Scan(&plex)
+	jelly := seedServer(t, s)
+	old := utcTimestamp(time.Now().AddDate(-1, 0, 0))
+	inactive, unowned := seedExternalService(t, s, plex, "500"), seedExternalService(t, s, plex, "600")
+	activityExec(t, s, "UPDATE service_accounts SET created_at=? WHERE server_id=?", old, plex)
+	other, removed := seedExternalService(t, s, jelly, "j1"), seedExternalService(t, s, jelly, "j2")
+	activityExec(t, s, "UPDATE service_accounts SET removed_at=? WHERE uuid=?", old, removed)
+	person := newPerson(t, s, inactive, other, removed)
+	activityExec(t, s, "UPDATE user_accounts SET local_username='alex' WHERE uuid=?", person)
+	code, users := listPurge(t, a, token, url.Values{"inactive_days": {"30"}, "exclude_sharers": {"true"}, "exclude_whitelisted": {"true"}, "ignore_creation_date": {"false"}})
+	if code != 200 || len(users) != 2 {
+		t.Fatalf("%d %+v", code, users)
+	}
+	for _, user := range users {
+		switch user.UUID {
+		case inactive:
+			if user.OwnerUUID == nil || *user.OwnerUUID != person || user.OwnerName != "alex" || len(user.OwnerOthers) != 1 || user.OwnerOthers[0] != other {
+				t.Fatalf("owned candidate: %+v", user)
+			}
+		case unowned:
+			if user.OwnerUUID != nil || len(user.OwnerOthers) != 0 {
+				t.Fatalf("unowned candidate: %+v", user)
+			}
 		}
 	}
 }

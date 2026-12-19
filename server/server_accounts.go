@@ -13,12 +13,13 @@ import (
 	"time"
 )
 
-// A server's Users page: one page of the server's
-// accounts with their activity on this server only, for the chosen records:
-// all plays, MUM's recorded plays or the server's imported history. Counts and
-// the newest play are worked out in SQL, so sorting by plays or last streamed
-// covers every page. IP, platform, player and watch time come only from MUM's
-// recordings; IP, platform and player are the newest ones known.
+// A server's Users page: one page of the server's accounts with their activity
+// on this server only, for the chosen records: all plays, MUM's recorded plays
+// or the server's imported history. Counts and the newest play are worked out
+// in SQL, so sorting by plays or last streamed covers every page. IP, platform, player and watch time come only from MUM's
+// recordings; IP, platform and player are the newest ones known. MUM roles and
+// the person's accounts on other servers are left out: they belong on the
+// Users page and the person's profile, not on one server's list.
 
 var serverAccountSorts = map[string]string{
 	"username_asc":       "lower(coalesce(a.external_username,'')),a.uuid",
@@ -175,11 +176,7 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 	query := `SELECT a.uuid,i.id,coalesce(a.external_username,''),coalesce(a.external_email,''),a.is_active,coalesce(a.allowed_library_ids,'[]'),` + accountSettingsSQL + `,
  a.access_expires_at,coalesce(a.external_user_id,''),coalesce(a.external_avatar_url,''),coalesce(parent.uuid,''),coalesce(parent.local_username,''),
  a.created_at,a.service_join_date,parent.last_login_at,coalesce(a.notes,''),coalesce(` + humanNameSQL("parent") + `,''),
- ` + accountRolesSQL("a.uuid") + `,
  ` + accountBadgesSQL("a.uuid") + `,
- (SELECT json_group_array(json_object('uuid',x.uuid,'service_type',x.service_type,'server_nickname',x.server_nickname,'username',x.external_username)) FROM (
-  SELECT sa.uuid,ms.service_type,ms.server_nickname,coalesce(sa.external_username,'') external_username FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers ms ON ms.id=sa.server_id
-  WHERE l.user_uuid=owner.user_uuid AND l.link_kind='owner' AND sa.uuid<>a.uuid AND sa.removed_at IS NULL ORDER BY l.created_at,sa.uuid LIMIT 20) x),
  EXISTS(SELECT 1 FROM service_accounts dup WHERE dup.server_id=a.server_id AND dup.removed_at IS NULL AND dup.external_username=a.external_username AND dup.uuid<>a.uuid),
  coalesce(m.plays,0)+coalesce(h.plays,0) AS plays,CASE WHEN ? THEN coalesce(m.secs,0) END AS watch,
  CASE WHEN m.last IS NULL THEN h.last WHEN h.last IS NULL OR m.last>=h.last THEN m.last ELSE h.last END AS last_streamed` +
@@ -200,19 +197,19 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 	var listed []row
 	for rows.Next() {
 		var r row
-		var username, email, libraries, settings, parentUUID, parentName, parentDisplay, created, notes, rolesJSON, badgesJSON, linkedJSON string
+		var username, email, libraries, settings, parentUUID, parentName, parentDisplay, created, notes, badgesJSON string
 		var active, duplicateUsername bool
 		var expires, last, joined, signedIn sql.NullString
 		var plays int
 		var watch sql.NullInt64
-		if err := rows.Scan(&r.uuid, &r.identity, &username, &email, &active, &libraries, &settings, &expires, &r.external, &r.avatar, &parentUUID, &parentName, &created, &joined, &signedIn, &notes, &parentDisplay, &rolesJSON, &badgesJSON, &linkedJSON, &duplicateUsername, &plays, &watch, &last); err != nil {
+		if err := rows.Scan(&r.uuid, &r.identity, &username, &email, &active, &libraries, &settings, &expires, &r.external, &r.avatar, &parentUUID, &parentName, &created, &joined, &signedIn, &notes, &parentDisplay, &badgesJSON, &duplicateUsername, &plays, &watch, &last); err != nil {
 			rows.Close()
 			domainError(w, err)
 			return
 		}
 		var policy map[string]any
-		var roles, badges, linked []map[string]any
-		if json.Unmarshal([]byte(libraries), &r.libraryIDs) != nil || json.Unmarshal([]byte(settings), &policy) != nil || json.Unmarshal([]byte(rolesJSON), &roles) != nil || json.Unmarshal([]byte(badgesJSON), &badges) != nil || json.Unmarshal([]byte(linkedJSON), &linked) != nil {
+		var badges []map[string]any
+		if json.Unmarshal([]byte(libraries), &r.libraryIDs) != nil || json.Unmarshal([]byte(settings), &policy) != nil || json.Unmarshal([]byte(badgesJSON), &badges) != nil {
 			rows.Close()
 			domainError(w, errors.New("invalid stored account policy"))
 			return
@@ -222,7 +219,7 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 		item := map[string]any{"uuid": r.uuid, "username": username, "duplicate_username": duplicateUsername, "email": nullableText(email), "is_active": active, "access_expires_at": nullableString(expires),
 			"plays": plays, "watch_seconds": nil, "last_streamed_at": nullableString(last), "last_played": nil, "last_ip": nil, "last_platform": nil, "last_player": nil,
 			"linked_profile": nil, "libraries": []string{}, "has_all_libraries": r.allLibraries, "library_policy_known": policy["library_policy_known"] == true,
-			"created_at": created, "service_join_date": nullableString(joined), "mum_last_login_at": nullableString(signedIn), "notes": nullableText(notes), "roles": roles, "badges": badges, "linked_accounts": linked}
+			"created_at": created, "service_join_date": nullableString(joined), "mum_last_login_at": nullableString(signedIn), "notes": nullableText(notes), "badges": badges}
 		if watch.Valid {
 			item["watch_seconds"] = watch.Int64
 		}

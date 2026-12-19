@@ -17,9 +17,8 @@ import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { UserAvatar } from './UserAvatar';
-import { PersonLibraries, PersonServerChips, PersonServersPanel, ServerStack } from './PersonServers';
+import { PersonLibraries, PersonServersPanel, ServerStack } from './PersonServers';
 import { personSummary } from '@/lib/personServers';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { accessStateLabel, accessStateTitle } from '../../lib/accessState';
 import { requestJson } from '@/util/apiClient';
 import { EditOperationsClient, editOutcomeMessage, libraryIdsWithout, runEditOperation } from '@/lib/editOperations';
@@ -32,6 +31,7 @@ import {
   faCircleInfo,
   faClock,
   faBan,
+  faUserClock,
   faCrown,
   faEnvelope,
   faFolder,
@@ -72,6 +72,8 @@ interface UserCardProps {
   onLibraryChanged?: () => void;
   onEdit?: (userId: string) => void;
   onOpenProfile?: () => void;
+  /** Show when the person last signed in to MUM; a server's Users page leaves it out. */
+  showMumSignIn?: boolean;
 }
 
 interface UserDisplaySettings {
@@ -86,7 +88,7 @@ interface UserDisplaySettings {
 }
 
 
-export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlaying, onLibraryChanged, onEdit, onOpenProfile }: UserCardProps) => {
+export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlaying, onLibraryChanged, onEdit, onOpenProfile, showMumSignIn = true }: UserCardProps) => {
   const { formatTimestamp, current: displaySettings } = useAccountDisplay();
   const navigate = useNavigate();
   const { success, error } = useAlerts();
@@ -97,7 +99,6 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const singleServer = personServers.length === 1 ? personServers[0] : null;
   const severalServers = personServers.length > 1;
   const summary = personSummary(personServers);
-  const isMobile = useIsMobile();
   const [serversOpen, setServersOpen] = useState(false);
   const serviceType = (user.service_type || singleServer?.service_type)?.toLowerCase();
   const palette = getServicePalette(serviceType);
@@ -404,6 +405,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                     <Badge color={palette.avatar} icon={<ServiceIcon serviceType={serviceType} />} maxLabelWidth="120px" hover={false}>{singleServer.server_nickname}</Badge>
                   )}
                   <Badge color="bg-primary" icon={faUser} hover={false}>MUM account</Badge>
+                  {user.no_server_access && (
+                    <Badge color="bg-amber-600" icon={faUserClock} hover={false} title="Removed from every server they were on">No server access</Badge>
+                  )}
                 </>
               )}
             </div>
@@ -458,7 +462,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                 <span className="truncate">{formatTimestamp(joinedAt, 'date')}</span>
               </div>
             )}
-            {user.mum_last_login_at && (
+            {showMumSignIn && user.mum_last_login_at && (
               <div className="flex items-center gap-1.5 overflow-hidden" title={`Last Sign-in: ${formatTimestamp(user.mum_last_login_at)}`}>
                 <FontAwesomeIcon icon={faRightToBracket} className="h-3 w-3 shrink-0 text-blue-400" />
                 <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Signed in:</span>
@@ -494,9 +498,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                   <FontAwesomeIcon icon={faServer} className="h-3 w-3 text-blue-400" />
                   Servers <span className="text-muted-foreground/60 font-normal">({personServers.length + moreServers})</span>
                 </div>
-                {isMobile
-                  ? <ServerStack servers={personServers} label={`Show ${displayName}'s ${personServers.length} servers`} onOpen={() => setServersOpen(true)} />
-                  : <PersonServerChips servers={personServers} more={moreServers} />}
+                <ServerStack servers={personServers} more={moreServers} label={`Show ${displayName}'s ${personServers.length + moreServers} servers`} onOpen={() => setServersOpen(true)} />
               </div>
             )}
 

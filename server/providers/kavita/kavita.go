@@ -255,14 +255,39 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			libraries = append(libraries, strconv.FormatInt(l.ID, 10))
 		}
 		roles := *r.Roles
-		result = append(result, provider.User{
+		item := provider.User{
 			ID: strconv.FormatInt(*r.ID, 10), Name: r.Username, Email: r.Email,
 			Active:     !*r.IsPending && (slices.Contains(roles, "Login") || slices.Contains(roles, "Admin")),
 			LibraryIDs: libraries,
 			Access:     &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: slices.Contains(roles, "Download") || slices.Contains(roles, "Admin")},
-		})
+		}
+		if slices.Contains(roles, "Admin") {
+			item.Standing = provider.StandingAdministrator
+		}
+		result = append(result, item)
 	}
+	holder, err := s.keyHolder(ctx)
+	if err != nil {
+		return nil, err
+	}
+	provider.MarkKeyHolder(result, holder)
 	return result, nil
+}
+
+// keyHolder is the ID of the user MUM's key belongs to, or empty when Kavita
+// does not say. The response also carries that user's keys; only the ID is
+// decoded.
+func (s *Server) keyHolder(ctx context.Context) (string, error) {
+	var me struct {
+		ID *int64 `json:"id"`
+	}
+	if err := s.api(ctx, http.MethodGet, "/Account", nil, &me); err != nil {
+		return "", ctx.Err()
+	}
+	if me.ID == nil || *me.ID < 1 {
+		return "", nil
+	}
+	return strconv.FormatInt(*me.ID, 10), nil
 }
 
 // Recorded accounts.

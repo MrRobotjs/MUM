@@ -2,14 +2,12 @@ import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFolder, faLayerGroup } from '@fortawesome/free-solid-svg-icons';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { Button } from '../ui/button';
-import { Badge, ServiceBadge, badgeTintClasses, badgeTintVariables } from '../common/Badge';
+import { Badge, badgeTintClasses, badgeTintVariables } from '../common/Badge';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
 import { useServers } from '@/hooks/useServers';
-import { useAccountDisplay } from '@/hooks/useAccountDisplay';
 import { serverColorStyle } from '@/lib/serverColor';
 import { buildUserProfilePath } from '../../router/appLinks';
 import { cn } from '@/lib/utils';
@@ -65,60 +63,12 @@ export const ServerChip = ({ server, label, count, on, onToggle }: { server: Col
   );
 };
 
-/** One server account's details: their name there, dates and badges. */
-export const PersonServerDetails = ({ server }: { server: PersonServer }) => {
-  const { formatTimestamp } = useAccountDisplay();
-  const navigate = useNavigate();
-  const row = (label: string, value: string) => (
-    <div className="flex items-center gap-1.5 text-xs">
-      <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">{label}:</span>
-      <span className="truncate">{value}</span>
-    </div>
-  );
-  return (
-    <div className="flex flex-col gap-2" onClick={stop}>
-      <div className="flex items-center gap-2 text-sm font-semibold">
-        <ServerBadge server={server} label={server.server_nickname} />
-      </div>
-      {row('Username', server.username || '—')}
-      {row('Joined', server.service_join_date ? formatTimestamp(server.service_join_date, 'date') : '—')}
-      {row('Seen', server.last_streamed_at ? formatTimestamp(server.last_streamed_at, 'date') : 'Never')}
-      {server.access_expires_at && row('Expires', formatTimestamp(server.access_expires_at, 'date'))}
-      {server.badges.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {server.badges.map((badge) => <ServiceBadge key={badge.badge} badge={badge} />)}
-        </div>
-      )}
-      <Button variant="link" size="sm" className="h-auto justify-start p-0" onClick={() => navigate({ to: buildUserProfilePath({ uuid: server.uuid }) })}>
-        Open server account
-      </Button>
-    </div>
-  );
-};
-
-/** One chip per server; each opens that server's details. */
-export const PersonServerChips = ({ servers, more = 0 }: { servers: readonly PersonServer[]; more?: number }) => (
-  <div className="flex flex-wrap items-center gap-1.5">
-    {servers.map((server) => (
-      <Popover key={server.uuid}>
-        <PopoverTrigger asChild>
-          <button type="button" className="inline-flex rounded-md" onClick={stop} title={`${server.username || 'Account'} on ${server.server_nickname}`}>
-            <ServerBadge server={server} label={server.server_nickname} />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-64 p-3" onClick={stop}>
-          <PersonServerDetails server={server} />
-        </PopoverContent>
-      </Popover>
-    ))}
-    {more > 0 && <Badge color="bg-muted" hover={false}>+{more} more</Badge>}
-  </div>
-);
-
-/** Overlapping service circles, for narrow places; opens the servers panel. */
-export const ServerStack = ({ servers, label, onOpen }: { servers: readonly PersonServer[]; label: string; onOpen: () => void }) => {
+/** Overlapping service circles that open the servers panel. more counts the
+ * servers past those listed. */
+export const ServerStack = ({ servers, more = 0, label, onOpen }: { servers: readonly PersonServer[]; more?: number; label: string; onOpen: () => void }) => {
   const colorFor = useServerColor();
   const shown = servers.slice(0, 4);
+  const total = servers.length + more;
   return (
     <button
       type="button"
@@ -140,11 +90,11 @@ export const ServerStack = ({ servers, label, onOpen }: { servers: readonly Pers
             </span>
           </span>
         ))}
-        {servers.length > shown.length && (
-          <span className="-ml-2 flex size-7 items-center justify-center rounded-full border-2 border-surface bg-muted text-[10px]">+{servers.length - shown.length}</span>
+        {total > shown.length && (
+          <span className="-ml-2 flex size-7 items-center justify-center rounded-full border-2 border-surface bg-muted text-[10px]">+{total - shown.length}</span>
         )}
       </span>
-      {servers.length === 1 ? servers[0].server_nickname : `${servers.length} servers`}
+      {total === 1 ? servers[0].server_nickname : `${total} servers`}
     </button>
   );
 };

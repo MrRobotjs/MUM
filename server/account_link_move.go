@@ -28,13 +28,19 @@ func readMoveCheck(ctx context.Context, tx *sql.Tx, actor, owner, service string
 	if err != nil {
 		return out, err
 	}
+	// A placeholder never signed in, so it has no sign-in to lose.
+	placeholder, err := isPlaceholderPerson(ctx, tx, owner)
+	if err != nil {
+		return out, err
+	}
 	out.allowed = true
-	out.lastSignIn = !other
+	out.lastSignIn = !other && !placeholder
 	return out, nil
 }
 
 // moveServiceOwner hands one server account from one MUM account to another:
-// the owner link and the plays recorded under the old owner. Signing in with
+// the owner link and the plays recorded under the old owner. An unused
+// placeholder left with no server accounts is retired. Signing in with
 // the account (Plex included) follows the owner link. Requests, issues and
 // roles stay with the MUM account.
 func moveServiceOwner(ctx context.Context, tx *sql.Tx, actor, service, from, to string) error {
@@ -51,7 +57,10 @@ func moveServiceOwner(ctx context.Context, tx *sql.Tx, actor, service, from, to 
 	if _, err := tx.ExecContext(ctx, "UPDATE media_activity_history SET owner_uuid=? WHERE service_uuid=? AND owner_uuid=?", to, service, from); err != nil {
 		return err
 	}
-	return auditDetails(ctx, tx, actor, "service.move", map[string]any{"service_uuid": service, "from": from, "to": to})
+	if err := auditDetails(ctx, tx, actor, "service.move", map[string]any{"service_uuid": service, "from": from, "to": to}); err != nil {
+		return err
+	}
+	return retireEmptyPlaceholder(ctx, tx, actor, from, now)
 }
 
 func (a *App) moveAccountLink(w http.ResponseWriter, r *http.Request) {

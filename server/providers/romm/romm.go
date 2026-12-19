@@ -299,7 +299,7 @@ func (s *Server) UsersWithLibraries(ctx context.Context, platforms []provider.Li
 	}
 	for _, user := range users {
 		if user.Role == "admin" {
-			result = append(result, provider.User{ID: strconv.FormatInt(*user.ID, 10), Name: user.Name, Email: user.Email, Active: *user.Enabled, AllLibraries: true, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: true}})
+			result = append(result, provider.User{ID: strconv.FormatInt(*user.ID, 10), Name: user.Name, Email: user.Email, Active: *user.Enabled, AllLibraries: true, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: true}, Standing: provider.StandingAdministrator})
 			continue
 		}
 		var policy UserPermissions
@@ -379,6 +379,18 @@ func (s *Server) UsersWithLibraries(ctx context.Context, platforms []provider.Li
 			}
 		}
 		result = append(result, provider.User{ID: strconv.FormatInt(*user.ID, 10), Name: user.Name, Email: user.Email, Active: *user.Enabled, AllLibraries: all, LibraryIDs: allowed, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: grants["roms.read"], ContentRestricted: contentRestricted}})
+	}
+	// Whose token MUM uses: RomM answers only when the token may read its
+	// own user, so a refusal leaves the key holder unknown.
+	var me struct {
+		ID *int64 `json:"id"`
+	}
+	if err := s.get(ctx, "/api/users/me", &me); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	} else if me.ID != nil && *me.ID > 0 {
+		provider.MarkKeyHolder(result, strconv.FormatInt(*me.ID, 10))
 	}
 	return result, nil
 }

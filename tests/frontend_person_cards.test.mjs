@@ -6,10 +6,11 @@ import {loadFrontend} from './frontendLoader.mjs';
 // One card (and one table row) per person, with their servers inside.
 const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
 
-test('a person with several servers lists them as chips, or a stack on a phone', () => {
+test('a person with several servers shows them as one stack that opens the servers panel', () => {
   const card = source('components/users/UserCard.tsx');
-  assert.match(card, /isMobile\s*\n?\s*\? <ServerStack /);
-  assert.match(card, /: <PersonServerChips servers=\{personServers\}/);
+  assert.match(card, /<ServerStack servers=\{personServers\} more=\{moreServers\}/);
+  assert.doesNotMatch(card, /PersonServerChips|isMobile/, 'the same stack on every screen size');
+  assert.doesNotMatch(source('components/users/PersonServers.tsx'), /PersonServerChips/);
   assert.match(card, /<PersonLibraries servers=\{personServers\} \/>/);
   // One server: the card takes that server's look and names it beside "MUM account".
   assert.match(card, /const serviceType = \(user\.service_type \|\| singleServer\?\.service_type\)/);
@@ -20,13 +21,10 @@ test('a person with several servers lists them as chips, or a stack on a phone',
   assert.ok(card.indexOf('<PersonServersPanel') > card.indexOf('</Card>'));
 });
 
-test('server details open from a chip, and the phone panel slides up', () => {
+test('the servers panel slides up on a phone', () => {
   const pieces = source('components/users/PersonServers.tsx');
-  assert.match(pieces, /<PopoverContent[^>]*>\s*<PersonServerDetails server=\{server\} \/>/);
   assert.match(pieces, /<ResponsiveDialog[\s\S]*sheetSide="bottom"/);
   assert.match(pieces, /aria-label=\{label\}\s*className="inline-flex min-h-11/);
-  // Reused badges keep their own colours and styles.
-  assert.match(pieces, /<ServiceBadge key=\{badge\.badge\} badge=\{badge\} \/>/);
   // Stack circles are tinted and outlined like badges, not solid fills.
   assert.match(pieces, /badgeTintVariables\(getServicePalette\(server\.service_type\)\.avatar\)/);
   assert.match(source('components/common/Badge.tsx'), /\.\.\.badgeTintVariables\(color, hexColor\)/);
@@ -68,7 +66,15 @@ test('bulk edits act on each account a ticked person stands for, with no tick li
   assert.match(modal, /<ServerChip key=\{server\.id\}/);
   assert.match(modal, /'MUM accounts and their server accounts'/);
   assert.match(modal, /'Server accounts only'/);
-  assert.match(modal, /'MUM accounts only'/);
+  // Every server account belongs to a MUM account, so a MUM account is never
+  // deleted on its own while it has server accounts; deleting someone's last
+  // server account asks about their MUM account instead.
+  assert.doesNotMatch(modal, /'MUM accounts only'/);
+  assert.match(modal, /peopleLosingLastServerAccount\(/);
+  assert.match(modal, /<LastServerAccountChoice people=\{losingAccess\}/);
+  const choice = source('components/users/LastServerAccountChoice.tsx');
+  assert.match(choice, /'Keep their MUM accounts'/);
+  assert.match(choice, /'Delete their MUM accounts too'/);
 });
 
 test('the users search is kept in the address so a refresh keeps it', () => {
@@ -122,4 +128,9 @@ test('the users table puts Servers after User, drops Type and lines opened rows 
   assert.doesNotMatch(table, /colSpan=\{visibleColumns\.length \|\| 1\}>\s*<div className="flex flex-wrap items-center gap-x-6/);
   const page = source('pages/UsersListPage.tsx');
   assert.doesNotMatch(page, /key: 'type'|\btype: true/);
+});
+
+test('the sidebar counts people, like the Users page header', () => {
+  const hook = source('hooks/useUserTotal.ts');
+  assert.match(hook, /serverId \? `&server_id=\$\{serverId\}&user_type=service` : '&people=true'/);
 });

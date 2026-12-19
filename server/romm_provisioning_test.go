@@ -100,6 +100,8 @@ func newRomMProvisionFixture(t *testing.T, mode string) *rommProvisionFixture {
 				rows = append(rows, user())
 			}
 			json.NewEncoder(w).Encode(rows)
+		case "GET /proxy/api/users/me": // a token without the me.read scope
+			http.Error(w, "forbidden", http.StatusForbidden)
 		case "GET /proxy/api/permissions/catalog":
 			entities := romm.PermissionEntities
 			if f.mode == "catalog" {

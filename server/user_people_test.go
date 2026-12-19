@@ -143,39 +143,35 @@ func TestUsersListUnchangedWithoutPeople(t *testing.T) {
 	}
 }
 
-// A linked server account shows the roles of the person who owns it on its
-// server's users list; an unlinked one shows the roles waiting on it.
-func TestLinkedServerAccountShowsPersonRoles(t *testing.T) {
+// Roles are MUM's, so they show on the Users page (a linked account under its
+// person, an unlinked one on its own) but never on a server's Users list.
+func TestRolesShowOnUsersPageNotServerList(t *testing.T) {
 	f := newPeopleFixture(t)
 	p, _ := f.s.Authenticate(t.Context(), f.owner)
 	body := membershipBody(p.UUID, roleRevision(t, f.s), "assign", adminRoleTarget{f.person, 1}, adminRoleTarget{f.unlinked, 1})
 	if w := apiRequest(f.a, "POST", "/api/admin-roles/low/memberships", f.owner, body, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	found, _ := f.list(t, "?people=true&page_size=100")
+	for _, uuid := range []string{f.person, f.unlinked} {
+		roles, _ := found[uuid]["roles"].([]any)
+		if len(roles) != 1 || roles[0].(map[string]any)["id"] != "low" {
+			t.Fatalf("Users page roles for %s: %v", uuid, found[uuid]["roles"])
+		}
+	}
 	w := apiRequest(f.a, "GET", "/api/servers/"+jsonNumber(f.first)+"/accounts", f.owner, nil, nil)
 	var out struct {
 		Data struct {
-			Items []struct {
-				UUID  string `json:"uuid"`
-				Roles []struct {
-					ID string `json:"id"`
-				} `json:"roles"`
-			} `json:"items"`
+			Items []map[string]any `json:"items"`
 		} `json:"data"`
 	}
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Data.Items) == 0 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	roles := map[string]int{}
 	for _, item := range out.Data.Items {
-		for _, role := range item.Roles {
-			if role.ID == "low" {
-				roles[item.UUID]++
-			}
+		if _, has := item["roles"]; has {
+			t.Fatalf("roles on the server's Users list: %v", item)
 		}
-	}
-	if roles[f.jellyAccount] != 1 || roles[f.unlinked] != 1 {
-		t.Fatal("roles on the server's users list", roles)
 	}
 }
 

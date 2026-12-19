@@ -163,6 +163,9 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		}
 		active := !*u.Disabled && !u.Removed && (u.Admin || email == "" || granted[email])
 		item := provider.User{ID: id, Name: u.Username, Active: active, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: false}}
+		if u.Admin {
+			item.Standing = provider.StandingAdministrator
+		}
 		switch {
 		case u.Admin:
 			// Administrators see every library.
@@ -187,5 +190,15 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		}
 		result = append(result, item)
 	}
+	var me struct {
+		ID string `json:"id"`
+	}
+	if err := s.get(ctx, "/api/v1/users/me", &me); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		me.ID = ""
+	}
+	provider.MarkKeyHolder(result, strings.ToLower(me.ID))
 	return result, nil
 }

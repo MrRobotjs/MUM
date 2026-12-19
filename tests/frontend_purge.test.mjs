@@ -19,6 +19,17 @@ test('purge adapter', async t => {
   t.after(() => { globalThis.fetch = before.fetch; globalThis.window = before.window; });
   globalThis.window = {location: {origin: 'http://mum.test'}};
 
+  await t.test('limits candidates to one server when asked', async () => {
+    const m = await load(); m.setAccessToken('session');
+    const calls = [];
+    globalThis.fetch = async req => { calls.push(req); return Response.json({data: {users: [row()], criteria: rule}}); };
+    assert.deepEqual((await m.readPurgeCandidates(rule, 3)).map(u => u.uuid), ['u-1']);
+    assert.equal(new URL(calls[0].url).searchParams.get('server_id'), '3');
+    // A row from another server is not trusted as part of this server's list.
+    globalThis.fetch = async () => Response.json({data: {users: [row({server_id: 4})], criteria: rule}});
+    await assert.rejects(m.readPurgeCandidates(rule, 3), /Invalid purge/);
+  });
+
   await t.test('reads candidates with the rule in the query', async () => {
     const m = await load(); m.setAccessToken('session');
     const calls = [];

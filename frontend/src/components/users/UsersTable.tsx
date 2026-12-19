@@ -231,12 +231,7 @@ export const UsersTable = ({
   const columnDefs: Array<{ id: UserColumnId; header: ReactNode; headClassName?: string; cellClassName?: string; title?: (user: UserRow) => string | undefined; skeleton: ReactNode; cell: (user: UserRow) => ReactNode; child?: (server: PersonServer) => ReactNode }> = [
     { id: 'select', headClassName: 'w-12', skeleton: <Skeleton className="h-4 w-4" />,
       header: <Checkbox
-        checked={selectAllState === 'all'}
-        ref={(input) => {
-          if (input) {
-            (input as unknown as HTMLInputElement).indeterminate = selectAllState === 'some';
-          }
-        }}
+        checked={selectAllState === 'all' ? true : selectAllState === 'some' ? 'indeterminate' : false}
         onCheckedChange={onToggleSelectAll}
         title={selectAllState === 'all' ? 'Deselect All' : 'Select All'}
       />,

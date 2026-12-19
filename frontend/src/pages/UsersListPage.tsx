@@ -4,6 +4,7 @@ import { expandPersonSelection } from '../lib/personServers';
 import { UsersTable, UserCardsGrid, PurgeUsersModal, PageHeader } from '../components';
 import { UserDisplaySettingsModal } from '../components/users/UserDisplaySettingsModal';
 import { EditUsersModal } from '../components/users/EditUsersModal';
+import { nextUserSelection } from '../lib/userSelection';
 import { AddUserDialog } from '../components/users/AddUserDialog';
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../lib/editOperations';
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
@@ -212,41 +213,8 @@ export const UsersListPage = () => {
 
   // Selection handlers
   const toggleUserSelection = (userId: string, modifiers?: SelectionModifiers) => {
-    const isShift = Boolean(modifiers?.shiftKey);
-    const isToggleModifier = Boolean(modifiers?.ctrlKey || modifiers?.metaKey);
-    const source = modifiers?.source ?? 'row';
-
-    setSelectedUserIds((prev) => {
-      if (isShift && selectionAnchorUserId) {
-        const anchorIndex = users.findIndex((u) => u.uuid === selectionAnchorUserId);
-        const currentIndex = users.findIndex((u) => u.uuid === userId);
-
-        if (anchorIndex >= 0 && currentIndex >= 0) {
-          const [start, end] = anchorIndex < currentIndex
-            ? [anchorIndex, currentIndex]
-            : [currentIndex, anchorIndex];
-          const rangeIds = users.slice(start, end + 1).map((u) => u.uuid);
-          const next = new Set(prev);
-          rangeIds.forEach((id) => next.add(id));
-          return next;
-        }
-      }
-
-      // Default behavior is additive toggle:
-      // click adds to selection, clicking selected item removes it.
-      // Ctrl/Cmd keeps the same toggle behavior for consistency.
-      if (source === 'checkbox' || source === 'row' || source === 'card' || isToggleModifier) {
-        const next = new Set(prev);
-        if (next.has(userId)) {
-          next.delete(userId);
-        } else {
-          next.add(userId);
-        }
-        return next;
-      }
-
-      return prev;
-    });
+    const order = users.map((u) => u.uuid);
+    setSelectedUserIds((prev) => nextUserSelection(prev, userId, order, selectionAnchorUserId, Boolean(modifiers?.shiftKey)));
     setSelectionAnchorUserId(userId);
   };
 

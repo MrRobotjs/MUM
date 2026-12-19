@@ -51,7 +51,8 @@ test('server users table', async t => {
     globalThis.usersTable = {data: page()};
     const html = m.render();
     assert.match(html, /aria-label="Show cards"/);
-    assert.deepEqual(headers(html), ['User', 'Username', 'Email', 'Last Streamed', 'Last Played', 'Last Known IP', 'Last Platform', 'Last Player', 'Plays', 'Watch Time', 'Libraries', 'Access Expires']);
+    // The first column holds the select-this-page checkbox.
+    assert.deepEqual(headers(html), ['', 'User', 'Username', 'Email', 'Last Streamed', 'Last Played', 'Last Known IP', 'Last Platform', 'Last Player', 'Plays', 'Watch Time', 'Libraries', 'Access Expires']);
     assert.match(html, /<th[^>]*aria-sort="ascending"[^>]*>.*?User/);
     assert.match(html, /alpha@example\.test.*beta@example\.test/s);
     assert.match(html, /href="\/admin\/servers\/plex\/plex\+\+\/users\/alpha"/);
@@ -122,7 +123,7 @@ test('server users table', async t => {
     globalThis.usersTable = {data: page()};
     const shown = headers(m.render());
     assert.ok(!shown.includes('Email') && !shown.includes('Plays'));
-    assert.equal(shown[0], 'User');
+    assert.deepEqual(shown.slice(0, 2), ['', 'User']);
   });
 
   await t.test('pages from the server’s total', () => {

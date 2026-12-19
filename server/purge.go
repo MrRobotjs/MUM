@@ -11,12 +11,13 @@ import (
 	"time"
 )
 
-// The purge removes Plex server accounts that have not
-// played anything for a chosen number of days, so their places can go to
-// someone else. The list comes from GET /api/users/eligible-for-purge; the
-// removal is Edit's prepared delete with the purge rule attached, so Plex
-// removes the share and MUM checks it is gone before removing its record. Each
-// account is checked against the rule again just before Plex is asked.
+// The purge removes Plex server accounts that have not played anything for a
+// chosen number of days, so their places can go to someone else. The list
+// comes from GET /api/users/eligible-for-purge, for every Plex server or the
+// one named by server_id; the removal is Edit's prepared delete with the purge
+// rule attached, so Plex removes the share and MUM checks it is gone before
+// removing its record. Each account is checked against the rule again just
+// before Plex is asked.
 // The owner and full administrators may purge; the owner's and every
 // administrator's server accounts are never purged, whoever runs it.
 
@@ -90,7 +91,7 @@ var purgeAccountsSQL = `SELECT a.uuid,coalesce(a.external_username,''),coalesce(
  EXISTS(SELECT 1 FROM service_account_badges b WHERE b.service_uuid=a.uuid AND b.badge='shares_back'),
  EXISTS(SELECT 1 FROM service_account_badges b WHERE b.service_uuid=a.uuid AND b.badge='home_user'),
  EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=a.uuid AND (u.kind='owner' OR u.uuid=?
-  OR `+holdsAdministratorSQL("u.uuid")+`)),
+  OR ` + holdsAdministratorSQL("u.uuid") + `)),
  coalesce(a.external_avatar_url,''),coalesce((SELECT i.id FROM identities i WHERE i.uuid=a.uuid AND i.kind='service'),0)
  FROM service_accounts a JOIN media_servers s ON s.id=a.server_id
  WHERE s.service_type='plex' AND a.removed_at IS NULL AND a.external_user_id IS NOT NULL AND (?='' OR a.uuid=?) AND (?='' OR a.external_user_id=?)`
@@ -188,24 +189,35 @@ func recordPurge(ctx context.Context, tx *sql.Tx, b editStored) error {
 	return err
 }
 
-func parsePurgeQuery(values map[string][]string) (editPurgeRule, bool) {
+// parsePurgeQuery reads the rule and, when server_id is given, the one Plex
+// server whose accounts are listed (0 means every Plex server).
+func parsePurgeQuery(values map[string][]string) (editPurgeRule, int64, bool) {
 	rule := editPurgeRule{ExcludeSharers: true, ExcludeProtected: true}
+	var server int64
 	flags := map[string]*bool{"exclude_sharers": &rule.ExcludeSharers, "exclude_whitelisted": &rule.ExcludeProtected, "ignore_creation_date": &rule.IgnoreJoinDate}
 	for key, value := range values {
 		if len(value) != 1 {
-			return rule, false
+			return rule, 0, false
+		}
+		if key == "server_id" {
+			id, err := strconv.ParseInt(value[0], 10, 64)
+			if err != nil || id < 1 {
+				return rule, 0, false
+			}
+			server = id
+			continue
 		}
 		if key == "inactive_days" {
 			days, err := strconv.Atoi(value[0])
 			if err != nil {
-				return rule, false
+				return rule, 0, false
 			}
 			rule.InactiveDays = days
 			continue
 		}
 		flag, known := flags[key]
 		if !known {
-			return rule, false
+			return rule, 0, false
 		}
 		switch value[0] {
 		case "true":
@@ -213,10 +225,10 @@ func parsePurgeQuery(values map[string][]string) (editPurgeRule, bool) {
 		case "false":
 			*flag = false
 		default:
-			return rule, false
+			return rule, 0, false
 		}
 	}
-	return rule, validPurgeRule(rule)
+	return rule, server, validPurgeRule(rule)
 }
 
 func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
@@ -224,9 +236,9 @@ func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rule, valid := parsePurgeQuery(r.URL.Query())
+	rule, server, valid := parsePurgeQuery(r.URL.Query())
 	if !valid {
-		fail(w, 400, "INVALID_PURGE_RULE", "Choose at least 1 day of inactivity and true or false for each option")
+		fail(w, 400, "INVALID_PURGE_RULE", "Choose at least 1 day of inactivity, true or false for each option and a valid server")
 		return
 	}
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
@@ -246,7 +258,7 @@ func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	// A person is listed only when all of their Plex accounts meet the rule
-	// (see purgeTargetReason).
+	// (see purgeTargetReason), also when the list is limited to one server.
 	kept := map[string]bool{}
 	for _, p := range accounts {
 		if purgeDecision(p, rule, now) != "" {
@@ -259,7 +271,7 @@ func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
 	}
 	var eligible []listed
 	for _, p := range accounts {
-		if !p.ServerActive || kept[p.External] {
+		if !p.ServerActive || kept[p.External] || (server != 0 && p.ServerID != server) {
 			continue
 		}
 		since := p.Joined

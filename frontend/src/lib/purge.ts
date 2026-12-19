@@ -40,14 +40,18 @@ function candidate(value: unknown, seen: Set<string>): PurgeCandidate {
     days_since_activity: v.days_since_activity as number, is_sharer: v.is_sharer as boolean, is_whitelisted: v.is_whitelisted as boolean };
 }
 
-export async function readPurgeCandidates(rule: PurgeRule): Promise<PurgeCandidate[]> {
+// Every Plex server's candidates, or only one server's when serverId is given.
+export async function readPurgeCandidates(rule: PurgeRule, serverId?: number): Promise<PurgeCandidate[]> {
   if (!validRule(rule)) throw new Error('Inactive for must be a whole number of days from 1 to 36500');
   const query = new URLSearchParams({ inactive_days: String(rule.inactive_days), exclude_sharers: String(rule.exclude_sharers),
     exclude_whitelisted: String(rule.exclude_whitelisted), ignore_creation_date: String(rule.ignore_creation_date) });
+  if (serverId !== undefined) query.set('server_id', String(serverId));
   const { data } = await requestJson<{ data?: { users?: unknown } }>(`/api/users/eligible-for-purge?${query}`);
   if (!Array.isArray(data?.users)) throw new Error('Invalid purge candidates');
   const seen = new Set<string>();
-  return data.users.map(user => candidate(user, seen));
+  const users = data.users.map(user => candidate(user, seen));
+  if (serverId !== undefined && users.some(user => user.server_id !== serverId)) throw new Error('Invalid purge candidates');
+  return users;
 }
 
 // "Last played Mar 12, 2026 (Plex history)", the day in the account's

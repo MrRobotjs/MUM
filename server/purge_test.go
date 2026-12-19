@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -334,5 +335,36 @@ func TestPurgeKeepsFriendActiveOnAnotherServer(t *testing.T) {
 	activityExec(t, s, "DELETE FROM media_activity_history WHERE service_uuid=?", other)
 	if _, users := listPurge(t, a, token, url.Values{"inactive_days": {"30"}}); len(users) != 2 {
 		t.Fatal("inactive everywhere", users)
+	}
+}
+
+func TestEligibleForPurgeCanBeLimitedToOneServer(t *testing.T) {
+	a, s := testApp(t)
+	token, _ := bootstrapOwner(t, a)
+	activityExec(t, s, `INSERT INTO media_servers(server_nickname,service_type,url,api_key) VALUES('Plex A','plex','http://a.test','fixture-secret'),('Plex B','plex','http://b.test','fixture-secret')`)
+	var first, second int64
+	_ = s.reader.QueryRow("SELECT id FROM media_servers WHERE server_nickname='Plex A'").Scan(&first)
+	_ = s.reader.QueryRow("SELECT id FROM media_servers WHERE server_nickname='Plex B'").Scan(&second)
+	old := utcTimestamp(time.Now().AddDate(-1, 0, 0))
+	for server, name := range map[int64]string{first: "on-a", second: "on-b"} {
+		id := seedExternalService(t, s, server, name)
+		activityExec(t, s, "UPDATE service_accounts SET external_username=?,created_at=? WHERE uuid=?", name, old, id)
+	}
+	rule := func(extra url.Values) url.Values {
+		q := url.Values{"inactive_days": {"30"}, "exclude_sharers": {"true"}, "exclude_whitelisted": {"true"}, "ignore_creation_date": {"false"}}
+		maps.Copy(q, extra)
+		return q
+	}
+	if code, users := listPurge(t, a, token, rule(nil)); code != 200 || len(users) != 2 {
+		t.Fatalf("every Plex server: %d %+v", code, users)
+	}
+	code, users := listPurge(t, a, token, rule(url.Values{"server_id": {fmt.Sprint(second)}}))
+	if code != 200 || len(users) != 1 || users[0].Username != "on-b" || users[0].ServerName != "Plex B" {
+		t.Fatalf("one server: %d %+v", code, users)
+	}
+	for _, bad := range []string{"", "x", "0", "-1"} {
+		if code, _ := listPurge(t, a, token, rule(url.Values{"server_id": {bad}})); code != 400 {
+			t.Errorf("server_id %q: %d, want 400", bad, code)
+		}
 	}
 }

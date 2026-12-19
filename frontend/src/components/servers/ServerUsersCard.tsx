@@ -4,11 +4,12 @@ import useSWR from 'swr';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUsers, faRotate, faFileImport, faMagnifyingGlass, faChevronLeft, faChevronRight, faTableCellsLarge, faTableList } from '@fortawesome/free-solid-svg-icons';
+import { faUsers, faRotate, faFileImport, faMagnifyingGlass, faChevronLeft, faChevronRight, faTableCellsLarge, faTableList, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAuth } from '../../contexts/AuthContext';
@@ -22,6 +23,9 @@ import { TabHeading } from '../users/AccountSettings';
 import { AvatarName } from '../users/AccountAvatar';
 import { UserCard } from '../users/UserCard';
 import { EditUsersModal } from '../users/EditUsersModal';
+import { PurgeUsersModal } from '../users/PurgeUsersModal';
+import type { SelectionModifiers } from '../users/UsersTable';
+import { nextUserSelection } from '../../lib/userSelection';
 import { useActivityCurrent } from '../../hooks/useActivityHistory';
 import { userNowPlaying } from '../../lib/userNowPlaying';
 import { LastPlayed } from './LastPlayed';
@@ -29,7 +33,9 @@ import { applyUpdater, createAppColumnHelper, useAppTable, useRememberedColumns 
 
 // A server's Users page: its accounts with their
 // activity on this server only, for the chosen records, with search, sorting,
-// paging, a column menu, user sync and history import. TanStack Table holds
+// paging, a column menu, user sync and history import. Users can be selected
+// and edited together; the selection stays while paging and searching. Plex servers
+// also have Purge, limited to this server. TanStack Table holds
 // the sorting, paging and column state; the server searches, sorts and pages.
 
 type Column = ServerAccountColumn;
@@ -68,7 +74,14 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
     catch { return 'cards'; }
   });
   const [editUser, setEditUser] = useState<string | null>(null);
-  const editUserIds = useMemo(() => new Set(editUser ? [editUser] : []), [editUser]);
+  const [editing, setEditing] = useState(false);
+  const [purging, setPurging] = useState(false);
+  // Selected users, kept across pages and searches, with the names they had
+  // when selected so the edit dialog can name users from other pages.
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const editUserIds = useMemo(() => editUser ? new Set([editUser]) : selected, [editUser, selected]);
   const activity = useActivityCurrent('all', undefined, undefined, view === 'cards' && isAdministrator);
   const [search, setSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'user', desc: false }]);
@@ -108,6 +121,30 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
     }, 2000);
     return () => window.clearInterval(timer);
   }, [importStatus?.state, serverId, mutate]);
+
+  const pageIds = useMemo(() => (data?.items ?? []).map(account => account.uuid), [data]);
+  const remember = (ids: readonly string[]) => setNames(current => {
+    const next = { ...current };
+    for (const account of data?.items ?? []) if (ids.includes(account.uuid)) next[account.uuid] = account.username;
+    return next;
+  });
+  const toggle = (id: string, modifiers?: SelectionModifiers) => {
+    setSelected(current => nextUserSelection(current, id, pageIds, anchor, Boolean(modifiers?.shiftKey)));
+    setAnchor(id);
+    remember(pageIds);
+  };
+  const pageSelected = pageIds.filter(id => selected.has(id)).length;
+  const pageState: boolean | 'indeterminate' = pageIds.length > 0 && pageSelected === pageIds.length ? true : pageSelected > 0 ? 'indeterminate' : false;
+  const togglePage = () => {
+    setSelected(current => {
+      const next = new Set(current);
+      if (pageState === true) for (const id of pageIds) next.delete(id);
+      else for (const id of pageIds) next.add(id);
+      return next;
+    });
+    remember(pageIds);
+  };
+  const clearSelection = () => { setSelected(new Set()); setAnchor(null); };
 
   const live = data?.live ?? ['plex', 'jellyfin', 'emby', 'tofa'].includes(serviceType);
   // Columns the chosen records can't fill are left out of the table.
@@ -185,6 +222,9 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
             {importsHistory(serviceType) && <Button variant="outline" size="sm" onClick={() => void startImport()} disabled={importing || importStatus?.state === 'running'}>
               {importStatus?.state === 'running' ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faFileImport} />}Import history
             </Button>}
+            {serviceType === 'plex' && <Button variant="outline" size="sm" className="text-amber-600 dark:text-amber-400" onClick={() => setPurging(true)} disabled={!data}>
+              <FontAwesomeIcon icon={faUserClock} />Purge
+            </Button>}
             {view === 'table' && <table.AppTable><table.ColumnsMenu /></table.AppTable>}
           </div>
         </div>
@@ -216,6 +256,17 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
         </Select>}
         {importStatus && importsHistory(serviceType) && <p className="text-sm text-muted-foreground" role="status">{playHistorySummary(importStatus, serviceType, display?.display)}</p>}
         {importError && <p className="text-sm text-destructive" role="status">{importError}</p>}
+        {selected.size > 0 && <div className="sticky top-0 z-1 flex flex-wrap items-center gap-2 rounded-lg border bg-surface-raised p-3">
+          <Button onClick={() => { setEditUser(null); setEditing(true); }}>
+            <FontAwesomeIcon icon={faPenToSquare} />Edit ({selected.size} selected)
+          </Button>
+          <Button variant="secondary" onClick={togglePage} disabled={pageIds.length === 0}>
+            {pageState === true ? 'Deselect this page' : 'Select this page'}
+          </Button>
+          <Button variant="ghost" onClick={clearSelection}>
+            <FontAwesomeIcon icon={faXmark} />Clear
+          </Button>
+        </div>}
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">Failed to load users for this server.</div>
           : isLoading && !data ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-4 w-4" />Loading users...</div>
           : data && data.items.length > 0 ? <>
@@ -230,7 +281,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
                 last_streamed_at: account.last_streamed_at, created_at: account.created_at, service_join_date: account.service_join_date,
                 mum_last_login_at: account.mum_last_login_at, notes: account.notes, linked_accounts: [...account.linked_accounts],
                 linked_local_user: account.linked_profile ? { uuid: account.linked_profile.uuid, username: account.linked_profile.name, display_name: account.linked_profile.display_name } : null,
-              }} nowPlaying={nowPlaying.get(account.uuid) ?? null} onEdit={setEditUser} onLibraryChanged={() => void mutate()} onOpenProfile={() => {
+              }} isSelected={selected.has(account.uuid)} onToggleSelection={toggle} nowPlaying={nowPlaying.get(account.uuid) ?? null} onEdit={id => { setEditUser(id); setEditing(true); }} onLibraryChanged={() => void mutate()} onOpenProfile={() => {
                 if (account.username && account.username !== '.' && account.username !== '..') {
                   void navigate({ ...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? { id: account.uuid } : {} });
                 } else void navigate(appLinks.user(account.uuid));
@@ -239,6 +290,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
               <Table>
                 <TableHeader>
                   {table.getHeaderGroups().map(group => <TableRow key={group.id}>
+                    <TableHead className="w-12"><Checkbox checked={pageState} onCheckedChange={togglePage} aria-label={pageState === true ? 'Deselect this page' : 'Select this page'} /></TableHead>
                     {group.headers.map(h => <table.AppHeader key={h.id} header={h}>{header => {
                       const sorted = header.column.getIsSorted();
                       return <TableHead className="whitespace-nowrap" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}><header.SortButton /></TableHead>;
@@ -246,7 +298,9 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
                   </TableRow>)}
                 </TableHeader>
                 <TableBody>
-                  {table.getRowModel().rows.map(row => <TableRow key={row.id}>
+                  {table.getRowModel().rows.map(row => <TableRow key={row.id} data-state={selected.has(row.id) ? 'selected' : undefined}>
+                    <TableCell className="w-12"><Checkbox checked={selected.has(row.id)} aria-label={`Select ${row.original.username || 'this user'}`}
+                      onClick={e => { e.preventDefault(); toggle(row.id, { shiftKey: e.shiftKey, source: 'checkbox' }); }} /></TableCell>
                     {row.getVisibleCells().map(cell => <TableCell key={cell.id} className={cell.column.columnDef.meta?.cellClassName}>
                       <table.FlexRender cell={cell} />
                     </TableCell>)}
@@ -272,7 +326,10 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
           </>
           : <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{search ? 'No users match this search.' : 'No service users found for this server.'}</div>}
       </CardContent>
-      {editUser && <EditUsersModal isOpen onClose={() => setEditUser(null)} selectedUserIds={editUserIds} userNames={Object.fromEntries((data?.items ?? []).map(account => [account.uuid, account.username]))} onComplete={() => void mutate()} />}
+      {editing && <EditUsersModal isOpen onClose={() => { setEditing(false); setEditUser(null); }} selectedUserIds={editUserIds}
+        userNames={{ ...names, ...Object.fromEntries((data?.items ?? []).map(account => [account.uuid, account.username])) }} onComplete={() => void mutate()} />}
+      {purging && data && <PurgeUsersModal server={{ id: serverId, name: data.server_name }} onClose={() => setPurging(false)}
+        onPurgeComplete={() => { clearSelection(); void mutate(); }} />}
     </Card>
   );
 }

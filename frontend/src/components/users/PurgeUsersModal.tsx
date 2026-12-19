@@ -22,14 +22,14 @@ import { UserAvatar } from './UserAvatar';
 // For each active Plex server whose play history has not been imported, a
 // notice explaining why it matters, with its own import button. Preview is
 // never blocked: someone who has run MUM for a long time may not need it.
-const PlexHistoryNotices = () => {
+const PlexHistoryNotices = ({ serverId }: { serverId?: number }) => {
   const { servers } = useServers({ serviceType: 'plex' });
   const { current: display } = useAccountDisplay();
   const { success, error } = useAlerts();
   const [statuses, setStatuses] = useState<Record<number, PlayHistoryStatus>>({});
   const [starting, setStarting] = useState<number | null>(null);
   const [run, setRun] = useState(0);
-  const active = servers.filter(server => server.service_type.toLowerCase() === 'plex' && server.effective_active !== false && server.is_active);
+  const active = servers.filter(server => server.service_type.toLowerCase() === 'plex' && server.effective_active !== false && server.is_active && (serverId === undefined || server.id === serverId));
   const ids = active.map(server => server.id).join(',');
 
   useEffect(() => {
@@ -92,9 +92,12 @@ const PlexHistoryNotices = () => {
 interface PurgeUsersModalProps {
   onClose: () => void;
   onPurgeComplete?: () => void;
+  /** Only this Plex server's users; every Plex server when left out. */
+  server?: { id: number; name: string };
 }
 
-export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalProps) => {
+export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsersModalProps) => {
+  const where = server ? server.name : 'your Plex server';
   const [step, setStep] = useState<'criteria' | 'preview' | 'confirm'>('criteria');
   const [loading, setLoading] = useState(false);
   const [purging, setPurging] = useState(false);
@@ -122,7 +125,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
   const handlePreview = async () => {
     setLoading(true);
     try {
-      const users = await readPurgeCandidates(rule());
+      const users = await readPurgeCandidates(rule(), server?.id);
       setEligibleUsers(users);
 
       // Select all users by default
@@ -216,11 +219,11 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
         <Alert variant="warning">
           <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
           <AlertDescription>
-            This removes the selected users from your Plex server and deletes their server accounts and play history from MUM. This action cannot be undone.
+            This removes the selected users from {where} and deletes their server accounts and play history from MUM. This action cannot be undone.
           </AlertDescription>
         </Alert>
 
-        <PlexHistoryNotices />
+        <PlexHistoryNotices serverId={server?.id} />
 
         {section(faClock, 'Inactivity', 'Users who haven’t played anything in this many days.', (
           <div className="space-y-2">
@@ -320,11 +323,11 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
           <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
           <AlertTitle>Final confirmation</AlertTitle>
           <AlertDescription>
-            You are about to remove {plural(selectedUserUuids.size, 'user')} from your Plex server. This action cannot be undone.
+            You are about to remove {plural(selectedUserUuids.size, 'user')} from {where}. This action cannot be undone.
           </AlertDescription>
         </Alert>
 
-        {section(faUsers, 'Selected users', 'These users lose access to your Plex server.', (
+        {section(faUsers, 'Selected users', `These users lose access to ${where}.`, (
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex -space-x-2">
               {selectedUsers.slice(0, shownAvatars).map(user => (
@@ -374,7 +377,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete }: PurgeUsersModalPro
 
   const stepDescriptions = {
     criteria: 'Configure the criteria for selecting users to purge based on inactivity and other factors.',
-    preview: 'Review and select which users you want to remove from your Plex server.',
+    preview: `Review and select which users you want to remove from ${where}.`,
     confirm: 'Final confirmation before removing the selected users.'
   };
 

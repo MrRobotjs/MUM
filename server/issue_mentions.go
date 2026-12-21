@@ -78,7 +78,7 @@ func issueMentionEvents(ctx context.Context, tx *sql.Tx, viewer issueViewer, iss
 	 LEFT JOIN user_accounts u ON u.uuid=p.author_uuid CROSS JOIN viewer v
 	 LEFT JOIN media_issues d ON d.id=i.id AND (v.staff OR i.reported_by=v.uuid OR (i.visibility='public' AND v.may_view))
 	 WHERE m.issue_id=? AND (d.id IS NOT NULL OR (i.visibility='private' AND target.visibility='public'))`,
-		viewer.UUID, viewer.Staff, viewer.View, reporter, hideReporter, issueID)
+		viewer.UUID, viewer.Moderator, viewer.View, reporter, hideReporter, issueID)
 	if err != nil {
 		return nil, err
 	}

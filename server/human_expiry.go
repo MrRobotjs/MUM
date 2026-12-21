@@ -58,7 +58,7 @@ func sameHumanExpiry(a, b *string) bool {
 }
 
 func (a *App) humanExpiry(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

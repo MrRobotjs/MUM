@@ -33,9 +33,9 @@ export const IssueStatusPill = ({ status, progress = 'backlog', duplicateOf = nu
   </span>
 )
 
-/** Marks a private issue: only its reporter and administrators see it. */
+/** Marks a private issue: only its reporter and people who manage issues see it. */
 export const PrivateMark = () => (
-  <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Only the reporter and administrators can see this issue">
+  <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Only the reporter and people who manage issues can see this issue">
     <FontAwesomeIcon icon={faLock} className="size-3" />Private
   </span>
 )
@@ -55,7 +55,7 @@ export const IssueAbout = ({ issue }: { issue: Issue }) => {
 
 /**
  * "Me too": someone with the same problem follows the issue, may reply in it
- * and hears when an administrator replies or changes it. Pressed again, they
+ * and hears when someone replies or changes it. Pressed again, they
  * stop following. Shows nothing to people who can't follow the issue.
  */
 export const MeTooButton = ({ issue, size }: { issue: Issue; size?: 'sm' }) => {
@@ -71,7 +71,7 @@ export const MeTooButton = ({ issue, size }: { issue: Issue; size?: 'sm' }) => {
         success('You won’t hear about this issue any more.')
       } else {
         await followIssue(issue.id)
-        success('You’ll hear when an administrator replies or changes it, and you can reply in its thread.')
+        success('You’ll hear when someone replies or changes it, and you can reply in its thread.')
       }
     } catch (e) {
       showError((e as Error).message)

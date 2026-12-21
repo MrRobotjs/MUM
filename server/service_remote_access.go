@@ -259,7 +259,7 @@ type serviceRemoteInput struct {
 }
 
 func (a *App) serviceRemoteAccess(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -297,7 +297,7 @@ func (a *App) deleteServiceRemoteAccess(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) serviceRemoteOperation(w http.ResponseWriter, r *http.Request, kind string) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -531,7 +531,7 @@ type serviceRemotePlan struct {
 const serviceRemotePlanLimit = 200
 
 func (a *App) profileRemoteAccess(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

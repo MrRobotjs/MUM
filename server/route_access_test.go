@@ -19,6 +19,11 @@ var routeAccess = map[string]string{
 	"DELETE /api/account/service-links/{service}":           routeForMembers,
 	"DELETE /api/account/sessions/{session}":                routeForMembers,
 	"DELETE /api/issues/{issue}/follow":                     routeForMembers,
+	"GET /api/issues/summary":                               "manage_issues",
+	"POST /api/issues/bulk-status":                          "manage_issues",
+	"DELETE /api/issues/{issue}":                            "manage_issues",
+	"PUT /api/issues/{issue}/progress":                      "manage_issues",
+	"PUT /api/issues/{issue}/conversation-lock":             "manage_issues",
 	"DELETE /api/requests/{request}":                        routeForMembers,
 	"GET /api/account/discord":                              routeForMembers,
 	"GET /api/account/display":                              routeForMembers,
@@ -132,7 +137,7 @@ func TestRoutesNeedAdministratorUnlessListed(t *testing.T) {
 	owner, _ := bootstrapOwner(t, a)
 	newTMDBFixture(t, a)
 	everything := []string{}
-	for _, p := range rolePermissions {
+	for _, p := range permissionCatalogue {
 		if p.ID != "admin" {
 			everything = append(everything, p.ID)
 		}

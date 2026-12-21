@@ -73,13 +73,6 @@ func holdsAdministratorSQL(uuid string) string {
 	 JOIN admin_permissions perm ON perm.id=rp.permission_id WHERE ap.user_uuid=` + uuid + ` AND perm.name='administrator')`
 }
 
-// administratorAccountSQL is true when the account whose uuid column is given
-// is an administrator: it holds the Administrator permission and has a MUM
-// password, since permissions that manage MUM work only with one.
-func administratorAccountSQL(uuid string) string {
-	return `(` + holdsAdministratorSQL(uuid) + ` AND coalesce((SELECT password_hash FROM user_accounts pw WHERE pw.uuid=` + uuid + `),'')<>'')`
-}
-
 // sessionOriginAllowed decides whether a session signed in through origin may
 // be used by p now. Password sessions are governed by loadPrincipal alone; a
 // media server session (Plex included) needs its server account, the
@@ -130,7 +123,7 @@ func (a *App) signInSettingsBody(ctx context.Context) (map[string]any, error) {
 }
 
 func (a *App) signInSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -147,7 +140,7 @@ func (a *App) signInSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) saveSignInSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -198,7 +191,7 @@ func (a *App) saveSignInSettings(w http.ResponseWriter, r *http.Request) {
 // with whether it is an administrator, the media servers it signs in with and
 // the first of those accounts' pictures.
 func (a *App) passwordlessAccounts(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

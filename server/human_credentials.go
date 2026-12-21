@@ -233,7 +233,7 @@ func commitHumanCredentials(ctx context.Context, tx *sql.Tx, p preparedHumanCred
 	return current, err
 }
 func (a *App) humanCredentials(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

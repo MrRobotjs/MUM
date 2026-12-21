@@ -63,7 +63,7 @@ func readAccountPreferences(ctx context.Context, tx *sql.Tx, user string) (accou
 	return p, nil
 }
 func (a *App) accountPreferences(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -118,7 +118,7 @@ func commitAccountPreferences(ctx context.Context, tx *sql.Tx, user, access stri
 	return p, nil
 }
 func (a *App) saveAccountPreferences(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

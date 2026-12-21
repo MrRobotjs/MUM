@@ -68,7 +68,7 @@ func commitAccountPassword(ctx context.Context, tx *sql.Tx, p preparedAccountPas
 }
 
 func (a *App) changeAccountPassword(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

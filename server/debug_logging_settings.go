@@ -30,7 +30,7 @@ type debugLogStream struct {
 // requireAdministratorRead checks the signed-in administrator in a read-only
 // transaction.
 func (a *App) requireAdministratorRead(w http.ResponseWriter, r *http.Request) (Principal, bool) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return p, false
 	}
@@ -114,7 +114,7 @@ func (a *App) getDebugLogging(w http.ResponseWriter, r *http.Request) {
 
 // saveDebugLogging switches one stream on for the logging window, or off.
 func (a *App) saveDebugLogging(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

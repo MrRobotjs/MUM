@@ -46,7 +46,7 @@ const ReviewItem = ({ request, decisions }: { request: ReviewRequest; decisions:
 const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) => {
   const { requests, error, loading, hasMore, loadMore, refresh } = useReviewRequests(status)
   const decisions = useRequestDecisions(refresh)
-  const { canManageRequests } = useAuth()
+  const canManageRequests = useAuth().hasPermission('manage_requests')
 
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
   if (loading || !requests) return <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}</div>
@@ -77,7 +77,9 @@ type RequestsTab = 'mine' | 'pending' | 'all' | 'blocklist'
 
 export const RequestsPage = () => {
   // The Blocklist is administrators' only.
-  const { isAdministrator, canManageRequests, canViewRequests } = useAuth()
+  const { isAdministrator, hasPermission } = useAuth()
+  const canManageRequests = hasPermission('manage_requests')
+  const canViewRequests = hasPermission('view_requests')
   const tabs: RequestsTab[] = ['mine']
   if (canViewRequests) tabs.push('pending', 'all')
   if (isAdministrator) tabs.push('blocklist')

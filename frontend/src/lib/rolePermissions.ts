@@ -5,6 +5,7 @@ export const ROLE_PERMISSIONS = [
   { id: 'auto_approve_4k_series', name: 'auto_approve_4k_series' },
   { id: 'auto_approve_movies', name: 'auto_approve_movies' },
   { id: 'auto_approve_series', name: 'auto_approve_series' },
+  { id: 'manage_issues', name: 'manage_issues' },
   { id: 'manage_requests', name: 'manage_requests' },
   { id: 'report_issues', name: 'report_issues' },
   { id: 'request_4k_movies', name: 'request_4k_movies' },
@@ -40,27 +41,39 @@ export const REQUEST_PERMISSIONS = [
   { id: 'request_for_others', label: 'Request for Others', description: 'Can request titles for anyone who could request them.' },
 ] as const
 
-/** The permissions Manage Requests holders have too. */
-export const MANAGE_REQUESTS_INCLUDES = ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series'] as const
+/** What each managing permission gives its holders too, as the server has it. */
+export const PERMISSION_INCLUDES = {
+  manage_requests: ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series'],
+  manage_issues: ['view_issues', 'report_issues'],
+} as const satisfies Record<string, readonly string[]>
 
-/** Whether holding these permissions already gives id through Manage Requests. */
-export const includedByManageRequests = (held: readonly string[], id: string) =>
-  held.includes('manage_requests') && (MANAGE_REQUESTS_INCLUDES as readonly string[]).includes(id)
+const MANAGING_LABELS: Record<keyof typeof PERMISSION_INCLUDES, string> = { manage_requests: 'Manage Requests', manage_issues: 'Manage Issues' }
+
+/** The managing permission, by label, through which held already gives id. */
+export function includedBy(held: readonly string[], id: string): string | undefined {
+  const parent = (Object.keys(PERMISSION_INCLUDES) as (keyof typeof PERMISSION_INCLUDES)[])
+    .find((p) => held.includes(p) && (PERMISSION_INCLUDES[p] as readonly string[]).includes(id))
+  return parent ? MANAGING_LABELS[parent] : undefined
+}
 
 /**
- * A permission group's "all" checkbox: the permissions it switches (never
- * Manage Requests or what it includes, which are given one by one) and
- * whether all of them are on.
+ * A permission group's "all" checkbox: the permissions it switches (never a
+ * managing permission, or what Manage Requests includes, which are given one
+ * by one) and whether all of them are on.
  */
 export function groupToggle(groupIds: readonly string[], held: readonly string[]) {
-  const ids = groupIds.filter((id) => id !== 'manage_requests' && !(MANAGE_REQUESTS_INCLUDES as readonly string[]).includes(id))
+  const ids = groupIds.filter((id) => !(id in PERMISSION_INCLUDES) && !(PERMISSION_INCLUDES.manage_requests as readonly string[]).includes(id))
   return { ids, all: ids.every((id) => held.includes(id)) }
 }
 
-/** The Issues category on the role editor. */
+/**
+ * The Issues category on the role editor. What Manage Issues includes has it
+ * as parent and is shown indented under it.
+ */
 export const ISSUE_PERMISSIONS = [
-  { id: 'report_issues', label: 'Report Issues', description: 'Can report issues and reply to their own.' },
-  { id: 'view_issues', label: 'View Issues', description: 'Can read other people’s public issues.' },
+  { id: 'manage_issues', label: 'Manage Issues', description: 'Can see, answer, change and delete every issue, and see who reported anonymous ones.' },
+  { id: 'report_issues', label: 'Report Issues', description: 'Can report issues and reply to their own.', parent: 'manage_issues' },
+  { id: 'view_issues', label: 'View Issues', description: 'Can read other people’s public issues.', parent: 'manage_issues' },
 ] as const
 
 /** The permissions below Administrator, by category, in the order the role editor lists them. */

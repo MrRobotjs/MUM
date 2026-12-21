@@ -14,7 +14,7 @@ const userDebugAccountLimit = 100
 // read: upstream responses can carry tokens, so only sanitized fields that sync
 // recorded and the parsed access policy are returned.
 func (a *App) userDebug(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

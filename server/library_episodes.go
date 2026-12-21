@@ -153,7 +153,7 @@ func decodeEpisodeRevision(w http.ResponseWriter, r *http.Request) (*int64, bool
 }
 
 func (a *App) syncChildCatalogue(w http.ResponseWriter, r *http.Request, c childCatalogue) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -346,7 +346,7 @@ func (a *App) syncChildrenForRefresh(ctx context.Context, c childCatalogue, acto
 }
 
 func (a *App) purgeChildCatalogue(w http.ResponseWriter, r *http.Request, c childCatalogue) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -415,7 +415,7 @@ func (a *App) purgeChildCatalogue(w http.ResponseWriter, r *http.Request, c chil
 // catalogueEpisodeItem returns one saved episode of a show for its page,
 // with the show it belongs to.
 func (a *App) catalogueEpisodeItem(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -520,7 +520,7 @@ var episodeSorts = map[string]string{
 const episodeStreamCount = "(SELECT count(*) FROM media_activity_history h WHERE h.server_id=i.server_id AND h.item_id=i.external_id)"
 
 func (a *App) listChildCatalogue(w http.ResponseWriter, r *http.Request, c childCatalogue) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

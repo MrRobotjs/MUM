@@ -8,7 +8,7 @@ import (
 )
 
 func (a *App) executeEdit(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -487,7 +487,7 @@ func (a *App) finishEdit(id, token string) {
 }
 
 func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

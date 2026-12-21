@@ -18,7 +18,7 @@ var errRefreshRunning = errors.New("library refresh already running")
 // within a second, after any libraries refresh already under way, and the next
 // scheduled run moves to one interval after it.
 func (a *App) startLibrariesRefresh(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

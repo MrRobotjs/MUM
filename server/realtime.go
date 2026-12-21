@@ -332,7 +332,7 @@ func (h *realtimeHub) publish(channel, eventType string, payload map[string]any)
 }
 
 func (a *App) postChat(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -369,7 +369,7 @@ func (a *App) postChat(w http.ResponseWriter, r *http.Request) {
 	respond(w, 201, data)
 }
 func (a *App) getChat(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, false); !ok {
+	if _, ok := a.principal(w, r); !ok {
 		return
 	}
 	before := int64(1<<63 - 1)

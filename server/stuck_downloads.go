@@ -255,7 +255,7 @@ type stuckView struct {
 }
 
 func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -382,7 +382,7 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 // Saving with removal on (enabled and not a dry run) makes the saving
 // administrator the account removals act for.
 func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -451,7 +451,7 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 
 // runStuckDownloadsNow moves the next run of an enabled, idle server to now.
 func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

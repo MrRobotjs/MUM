@@ -73,13 +73,13 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           <Label>{request.following ? 'Following since' : 'Requested'}</Label>
           <span>{formatRelative(request.created_at)}</span>
-          {requestedBy ? <>by <AvatarName key={requestedBy.uuid} url={requestedBy.avatar_url} name={requestedBy.name} /></> : null}
+          {requestedBy ? <>by <AvatarName key={requestedBy.uuid} url={null} name={requestedBy.name} /></> : null}
         </div>
         {decided ? (
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
             <Label>{request.status === 'declined' ? 'Declined' : 'Approved'}</Label>
             <span>{formatRelative(decided.at)}</span>
-            by <AvatarName key={decided.by.uuid} url={decided.by.avatar_url} name={decided.by.name} />
+            by <AvatarName key={decided.by.uuid} url={null} name={decided.by.name} />
           </div>
         ) : null}
         {request.followers ? <div className="text-muted-foreground">{request.followers === 1 ? '1 more person wants it' : `${request.followers} more people want it`}</div> : null}

@@ -102,7 +102,7 @@ func scanArrSearchSettings(dest *arrSearchSettings, tags *string) []any {
 func arrHour(t time.Time) string { return t.UTC().Format("2006-01-02T15") }
 
 func (a *App) listKeepSearching(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -228,7 +228,7 @@ func arrPathServer(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -312,7 +312,7 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 
 // runKeepSearchingNow moves the next run of an enabled, idle server to now.
 func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

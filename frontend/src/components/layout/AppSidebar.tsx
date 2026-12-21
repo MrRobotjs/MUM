@@ -51,7 +51,7 @@ import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, hasAdminAccess, hasAnyPermission, canViewRequests } = useAuth()
+  const { isAdministrator, hasAdminAccess, hasPermission, hasAnyPermission } = useAuth()
   const { discover } = useDiscoverFeature()
   const { stuck } = useStuckDownloads(isAdministrator && discover)
   const stuckCount = stuckAttentionCount(stuck)
@@ -64,10 +64,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
-  const waitingRequests = useWaitingRequestCount(canViewRequests && discover)
-  // Issues shows for anyone who may report or read them; administrators see the open count.
+  const waitingRequests = useWaitingRequestCount(hasPermission('view_requests') && discover)
+  // Issues shows for anyone who may report or read them; Manage Issues holders see the open count.
   const issues = hasAnyPermission('view_issues', 'report_issues')
-  const openIssues = useOpenIssueCount(isAdministrator)
+  const openIssues = useOpenIssueCount(hasPermission('manage_issues'))
   // A finished user sync refreshes every sidebar user count.
   const { mutate } = useSWRConfig()
   const refreshUserTotals = React.useCallback(() => {

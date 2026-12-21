@@ -38,7 +38,7 @@ type accountLinkAccountsRecord struct {
 // Both lists and their authority/revisions come from one query-only snapshot.
 // Oversized selectors fail rather than presenting a silently truncated list.
 func (a *App) accountLinkAccounts(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -157,7 +157,7 @@ type accountLeftover struct {
 }
 
 func (a *App) accountLinkLeftover(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

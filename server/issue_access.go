@@ -8,7 +8,7 @@ import (
 )
 
 func (a *App) setIssueConversationLock(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "manage_issues")
 	if !ok {
 		return
 	}
@@ -32,7 +32,7 @@ func (a *App) setIssueConversationLock(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if !st.Staff {
+		if !st.Moderator {
 			return ErrForbidden
 		}
 		if st.Revision != in.Revision || st.ConversationLocked == *in.Locked {
@@ -104,13 +104,13 @@ func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer i
 	  CASE WHEN s.state='open' THEN 'open' WHEN s.closure_reason='done' THEN 'fixed'
 	   WHEN s.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,s.progress,
 	  p.created_at,`+humanNameSQL("u")+`,coalesce(p.author_uuid=v.uuid,0),
-	  coalesce(p.author_uuid=v.reporter,0),coalesce(u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`,0),
+	  coalesce(p.author_uuid=v.reporter,0),coalesce(u.kind='owner',0),`+topRoleSQL("p.author_uuid")+`,
 	  coalesce((v.hide_reporter AND p.author_uuid=v.reporter) OR
 	   (p.author_uuid=s.reported_by AND (s.visibility='private' OR s.anonymous=1) AND NOT v.staff AND p.author_uuid<>v.uuid),0)
 	 FROM events e JOIN media_issue_posts p ON p.id=e.post_id JOIN media_issues s ON s.id=p.issue_id
 	 LEFT JOIN user_accounts u ON u.uuid=p.author_uuid CROSS JOIN viewer v
 	 LEFT JOIN media_issues d ON d.id=s.id AND (v.staff OR s.reported_by=v.uuid OR (s.visibility='public' AND v.may_view))`,
-		viewer.UUID, viewer.Staff, viewer.View, reporter, hideReporter, issue, issue)
+		viewer.UUID, viewer.Moderator, viewer.View, reporter, hideReporter, issue, issue)
 	if err != nil {
 		return nil, err
 	}
@@ -119,16 +119,20 @@ func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer i
 	for rows.Next() {
 		source := issueReferenceSource{}
 		post := issuePostView{DuplicateSource: &source}
-		var subject, author sql.NullString
+		var subject, author, role sql.NullString
 		var hideAuthor bool
-		if err := rows.Scan(&post.ID, &post.Kind, &source.ID, &source.Visibility, &subject, &source.Status, &source.Progress, &post.CreatedAt, &author, &post.Mine, &post.Reporter, &post.Staff, &hideAuthor); err != nil {
+		if err := rows.Scan(&post.ID, &post.Kind, &source.ID, &source.Visibility, &subject, &source.Status, &source.Progress, &post.CreatedAt, &author, &post.Mine, &post.Reporter, &post.Owner, &role, &hideAuthor); err != nil {
+			return nil, err
+		}
+		var err error
+		if post.Role, err = readRoleLook(role); err != nil {
 			return nil, err
 		}
 		source.Subject = nullText(subject)
 		post.Author = nullText(author)
 		if hideAuthor {
 			name := anonymousName
-			post.Author, post.Staff, post.Reporter = &name, false, false
+			post.Author, post.Owner, post.Role, post.Reporter = &name, false, nil, false
 		}
 		posts = append(posts, post)
 	}

@@ -173,7 +173,7 @@ func (a *App) startTofaLogin(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	owner := ""
 	if input.Link {
-		p, ok := a.principal(w, r, false)
+		p, ok := a.principal(w, r)
 		if !ok {
 			return
 		}
@@ -292,7 +292,7 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if attempt.owner != "" {
-		p, ok := a.principal(w, r, false)
+		p, ok := a.principal(w, r)
 		if !ok {
 			a.tofaLogin.remove(id)
 			return

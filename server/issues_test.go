@@ -351,16 +351,13 @@ func TestAnonymousIssuesHideTheReporterFromMembers(t *testing.T) {
 		if len(people) != 2 || people[0].(map[string]any)["name"] != "viewer" || people[1].(map[string]any)["name"] != "owner" {
 			t.Fatal("participant identities", people)
 		}
-		avatar, _ := people[0].(map[string]any)["avatar_url"].(string)
-		if !strings.HasPrefix(avatar, "/api/service-avatars/") {
-			t.Fatal("reporter avatar missing", people[0])
-		}
-		if image := apiRequest(a, "GET", avatar, "", nil, nil); image.Code != 200 || image.Header().Get("Content-Type") != "image/png" {
-			t.Fatalf("authorized reporter avatar: %d", image.Code)
+		// MUM accounts show their own avatar, never a linked service's picture.
+		if avatar := people[0].(map[string]any)["avatar_url"]; avatar != nil {
+			t.Fatal("a service picture stands in for a MUM account", people[0])
 		}
 		for _, item := range thread["posts"].([]any)[:2] {
 			p := item.(map[string]any)
-			if p["author"] != "viewer" || p["reporter"] != true || p["mine"] != (token == member) || p["author_avatar_url"] != avatar {
+			if p["author"] != "viewer" || p["reporter"] != true || p["mine"] != (token == member) || p["author_avatar_url"] != nil {
 				t.Fatal("reporter post identity", p)
 			}
 		}
@@ -417,8 +414,8 @@ func TestIssueStatusChangesAppearInTheThread(t *testing.T) {
 	if thread["issue"].(map[string]any)["status"] != "fixed" || postKinds(thread) != "message,message,fixed" {
 		t.Fatal(thread)
 	}
-	if author := thread["posts"].([]any)[2].(map[string]any); author["author"] == nil || author["staff"] != true || author["mine"] != false {
-		t.Fatal("the status line doesn't say an administrator changed it", author)
+	if author := thread["posts"].([]any)[2].(map[string]any); author["author"] == nil || author["role"] != nil || author["mine"] != false {
+		t.Fatal("the status line doesn't name who changed it", author)
 	}
 
 	// The reporter can reply while the issue stays closed.

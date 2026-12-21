@@ -75,26 +75,6 @@ func (s *Store) CreateAccount(ctx context.Context, actor, username, passwordHash
 	return uuid, nil
 }
 
-// requirePermission always resolves current grants inside the same write
-// transaction as a mutation. Role names and cosmetic roles grant no authority.
-func requirePermission(ctx context.Context, tx *sql.Tx, user, permission string) error {
-	var allowed bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
-		AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))
-		AND (u.kind='owner' OR (coalesce(u.password_hash,'')<>'' AND EXISTS (
-		 SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON a.role_id=rp.role_id
-		 JOIN admin_permissions p ON p.id=rp.permission_id
-		 WHERE a.user_uuid=u.uuid AND p.name IN (?, 'administrator')))))`, user, permission).Scan(&allowed)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return ErrForbidden
-	}
-	return nil
-}
-
 func auditAction(ctx context.Context, tx *sql.Tx, actor, action string) error {
 	_, err := tx.ExecContext(ctx, "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(nullif(?,''),?,'{}',?)", actor, action, utcTimestamp(time.Now()))
 	return err

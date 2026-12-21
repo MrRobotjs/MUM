@@ -23,9 +23,9 @@ function IssuePeople({ people, anonymousCount = 0 }: { people: IssueParticipant[
   if (people.length === 0 && anonymousCount === 0) return null
   return (
     <ul className="flex flex-wrap gap-2">
-      {people.map(({ name, avatar_url }, index) => (
+      {people.map(({ name }, index) => (
         <li key={index} className="flex min-w-0 items-center gap-1.5" title={name}>
-          <AccountAvatar key={avatar_url?.split('?')[0] ?? name} url={avatar_url ?? null} name={name} />
+          <AccountAvatar url={null} name={name} />
           <span className="truncate">{name}</span>
         </li>
       ))}

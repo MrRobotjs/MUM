@@ -55,7 +55,7 @@ func notificationAuthority(ctx context.Context, tx *sql.Tx, actor, access string
 	return requirePermission(ctx, tx, actor, "administrator")
 }
 func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -300,7 +300,7 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 	return result, err
 }
 func (a *App) notificationState(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

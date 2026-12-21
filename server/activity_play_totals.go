@@ -77,7 +77,7 @@ const (
 const mumWatchedSeconds = `max(0,min(CAST(round((julianday(h.last_seen_at)-julianday(h.first_seen_at))*86400) AS INTEGER)-coalesce(h.paused_seconds,0),coalesce(h.duration_ticks/10000000,9223372036854775807)))`
 
 func (a *App) identityPlayTotals(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

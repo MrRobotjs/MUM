@@ -97,7 +97,7 @@ func commitAccountEmail(ctx context.Context, tx *sql.Tx, p preparedAccountEmail)
 	return auditAction(ctx, tx, p.user, "account.email.change")
 }
 func (a *App) changeAccountEmail(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

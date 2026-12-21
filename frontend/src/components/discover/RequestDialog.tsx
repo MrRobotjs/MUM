@@ -146,7 +146,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
             <Popover open={listOpen} onOpenChange={setListOpen}>
               <PopoverTrigger asChild>
                 <Button variant="outline" className="h-auto w-full justify-between py-1.5 font-normal" aria-label="Request as">
-                  {person ? <AvatarName url={person.avatar_url} name={person.name} /> : you}
+                  {person ? <AvatarName url={null} name={person.name} /> : you}
                   <FontAwesomeIcon icon={faChevronDown} className="text-muted-foreground" />
                 </Button>
               </PopoverTrigger>
@@ -159,7 +159,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
                   {people?.map((p) => (
                     <li key={p.uuid}>
                       <button type="button" role="option" aria-selected={person?.uuid === p.uuid} onClick={() => choose(p)} className={pickerRow(person?.uuid === p.uuid)}>
-                        <AvatarName url={p.avatar_url} name={p.name} />
+                        <AvatarName url={null} name={p.name} />
                       </button>
                     </li>
                   ))}

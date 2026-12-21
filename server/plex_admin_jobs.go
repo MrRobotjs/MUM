@@ -48,7 +48,7 @@ func auditPlexJobAdministrator(ctx context.Context, tx *sql.Tx, admin *plexJobAd
 	return auditReview(ctx, tx, admin.actor, job, action, map[string]any{"reason": admin.reason, "verification_scope": plexLibraryVerificationScope})
 }
 func (a *App) plexAdministratorJobAction(w http.ResponseWriter, r *http.Request) {
-	principal, ok := a.principal(w, r, true)
+	principal, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -105,7 +105,7 @@ func (a *App) plexAdministratorJobAction(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	receipt, err := a.loadRedemption(r.Context(), job)

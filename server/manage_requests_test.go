@@ -191,7 +191,7 @@ func TestViewersReadRequestsOnly(t *testing.T) {
 
 // Manage Requests includes View Requests.
 func TestManageRequestsIncludesViewRequests(t *testing.T) {
-	if !slices.Contains(manageRequestsIncludes, "view_requests") {
-		t.Fatal(manageRequestsIncludes)
+	if !slices.Contains(permissionByName("manage_requests").Includes, "view_requests") {
+		t.Fatal(permissionByName("manage_requests").Includes)
 	}
 }

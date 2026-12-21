@@ -40,7 +40,7 @@ func (a *App) resolveIssueTitle(w http.ResponseWriter, r *http.Request, actor Pr
 var errIssueCategory = errors.New("issue category requires a different attachment")
 
 func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -200,20 +200,14 @@ func readIssueDetailsSnapshot(ctx context.Context, tx *sql.Tx, id int64) (sql.Nu
 
 type issueDetailsEditView struct {
 	issuePostEditView
-	AvatarURL string          `json:"avatar_url,omitempty"`
 	First     bool            `json:"first"`
 	Before    json.RawMessage `json:"before"`
 	After     json.RawMessage `json:"after"`
 }
 
 func (a *App) issueDetailsEdits(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
-		return
-	}
-	session, err := a.sessionID(r)
-	if err != nil {
-		fail(w, 401, "UNAUTHENTICATED", "Sign in required")
 		return
 	}
 	id, ok := issueID(w, r)
@@ -232,61 +226,39 @@ func (a *App) issueDetailsEdits(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	const pageSize = 20
 	edits := make([]issueDetailsEditView, 0, pageSize+1)
-	err = a.readOnly(ctx, func(tx *sql.Tx) error {
+	err := a.readOnly(ctx, func(tx *sql.Tx) error {
 		viewer, st, err := issueAccess(ctx, tx, actor.UUID, bearer(r), id)
 		if err != nil {
 			return err
 		}
-		authorized := viewer.Staff || viewer.UUID == st.Reporter
+		authorized := viewer.Moderator || viewer.UUID == st.Reporter
 		rows, err := tx.QueryContext(ctx, `SELECT e.revision,
 		 CASE WHEN i.anonymous AND NOT ? AND e.edited_by=i.reported_by THEN ? ELSE `+humanNameSQL("u")+` END,
 		 e.edited_at,e.before_details,e.after_details,
-		 e.revision=(SELECT min(revision) FROM media_issue_details_edits WHERE issue_id=e.issue_id),
-		 CASE WHEN ? OR u.uuid=? THEN u.uuid END
+		 e.revision=(SELECT min(revision) FROM media_issue_details_edits WHERE issue_id=e.issue_id)
 		 FROM media_issue_details_edits e JOIN media_issues i ON i.id=e.issue_id
 		 LEFT JOIN user_accounts u ON u.uuid=e.edited_by
 		 WHERE e.issue_id=? AND (? OR e.public) AND (?=0 OR e.revision<?)
-		 ORDER BY e.revision DESC LIMIT ?`, authorized, anonymousName, viewer.Staff, viewer.UUID, id, authorized, before, before, pageSize+1)
+		 ORDER BY e.revision DESC LIMIT ?`, authorized, anonymousName, id, authorized, before, before, pageSize+1)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		editorIDs := make([]sql.NullString, 0, pageSize)
 		for rows.Next() {
 			var edit issueDetailsEditView
-			var editor, editorID sql.NullString
+			var editor sql.NullString
 			var previous, current string
-			if err := rows.Scan(&edit.Revision, &editor, &edit.EditedAt, &previous, &current, &edit.First, &editorID); err != nil {
+			if err := rows.Scan(&edit.Revision, &editor, &edit.EditedAt, &previous, &current, &edit.First); err != nil {
 				return err
 			}
 			edit.Editor = nullText(editor)
 			edit.Before, edit.After = json.RawMessage(previous), json.RawMessage(current)
 			edits = append(edits, edit)
-			editorIDs = append(editorIDs, editorID)
 		}
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-		now := time.Now()
-		avatars := make(map[string]string)
-		for index, editor := range editorIDs[:min(len(editorIDs), pageSize)] {
-			if !editor.Valid {
-				continue
-			}
-			url, ok := avatars[editor.String]
-			if !ok {
-				url, err = a.accountServiceAvatar(ctx, tx, editor.String, session, now)
-				if err != nil {
-					return err
-				}
-				avatars[editor.String] = url
-			}
-			edits[index].AvatarURL = url
-		}
-		return nil
+		return rows.Close()
 	})
 	if err != nil {
 		issueError(w, err)

@@ -148,7 +148,7 @@ func TestFollowersHearAboutTheIssue(t *testing.T) {
 
 	reply(a, owner, id, "Looking at it")
 	updated := notices(t, a, other, noticeIssueUpdated)
-	if len(updated) != 1 || !strings.Contains(updated[0]["message"].(string), `An administrator replied about "The Matrix" (1999).`) {
+	if len(updated) != 1 || !strings.Contains(updated[0]["message"].(string), `There's a new reply about "The Matrix" (1999).`) {
 		t.Fatal(updated)
 	}
 	if mine := notices(t, a, member, noticeIssueUpdated); len(mine) != 1 || !strings.Contains(mine[0]["message"].(string), "your report") {
@@ -211,7 +211,7 @@ func TestDuplicateIssues(t *testing.T) {
 	if issue["status"] != "duplicate" || issue["duplicate_of"] != float64(original) || postKinds(thread) != "message,duplicate" {
 		t.Fatal(thread)
 	}
-	if post := thread["posts"].([]any)[1].(map[string]any); post["duplicate_of"] != float64(original) || post["staff"] != true {
+	if post := thread["posts"].([]any)[1].(map[string]any); post["duplicate_of"] != float64(original) || post["role"] != nil {
 		t.Fatal(post)
 	}
 	// The duplicate's reporter and followers now follow the original.

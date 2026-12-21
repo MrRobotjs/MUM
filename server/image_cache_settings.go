@@ -91,7 +91,7 @@ func (a *App) reconcileImageCacheFolders(ctx context.Context) error {
 	return nil
 }
 func (a *App) getImageCacheSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -128,7 +128,7 @@ func (a *App) getImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 // and limit of each listed server and of TMDB artwork. Servers left out keep
 // their settings. Turning a server or TMDB off clears its cached images.
 func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -237,7 +237,7 @@ func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 
 // clearTMDBImageCache removes the TMDB artwork kept on disk.
 func (a *App) clearTMDBImageCache(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -278,7 +278,7 @@ func (a *App) applyImageCachePolicy() error {
 	return a.diskImages.applyPolicy(policy)
 }
 func (a *App) clearAllImageCache(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

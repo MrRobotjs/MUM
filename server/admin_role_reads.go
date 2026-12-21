@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
-	"slices"
 )
 
 type adminPermissionRecord struct {
@@ -55,37 +54,6 @@ type adminRoleReadMeta struct {
 	NextAfter *string `json:"next_after,omitempty"`
 	Role      string  `json:"role_id,omitempty"`
 	Total     *int    `json:"total,omitempty"`
-}
-
-// rolePermissions are the permissions a role can hold, by ID and stored name,
-// in their canonical (sorted) order. "admin" is full access; the request
-// permissions let members ask for movies or series, and in 4K, for someone
-// else, with chosen server settings, or approved straight away; View and
-// Manage Requests show or decide everyone's requests; the issue permissions
-// let them report issues and read other people's public ones.
-var rolePermissions = []struct{ ID, Name string }{
-	{"admin", "administrator"},
-	{"auto_approve_4k_movies", "auto_approve_4k_movies"},
-	{"auto_approve_4k_series", "auto_approve_4k_series"},
-	{"auto_approve_movies", "auto_approve_movies"},
-	{"auto_approve_series", "auto_approve_series"},
-	{"manage_requests", "manage_requests"},
-	{"report_issues", "report_issues"},
-	{"request_4k_movies", "request_4k_movies"},
-	{"request_4k_series", "request_4k_series"},
-	{"request_advanced", "request_advanced"},
-	{"request_for_others", "request_for_others"},
-	{"request_movies", "request_movies"},
-	{"request_series", "request_series"},
-	{"view_issues", "view_issues"},
-	{"view_requests", "view_requests"},
-}
-
-// permissionImplemented reports whether MUM supports a stored permission.
-// Both the ID and the name must match, so a renamed or unknown row is never
-// treated as supported.
-func permissionImplemented(id, name string) bool {
-	return slices.ContainsFunc(rolePermissions, func(p struct{ ID, Name string }) bool { return p.ID == id && p.Name == name })
 }
 
 func validAdminRoleID(value string) bool {
@@ -299,7 +267,7 @@ func roleCreationCapability(hierarchy adminRoleHierarchyActor, count int) adminR
 }
 
 func (a *App) adminRolesRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -345,7 +313,7 @@ func (a *App) adminRolesRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) adminPermissionsRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -375,7 +343,7 @@ func (a *App) adminPermissionsRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

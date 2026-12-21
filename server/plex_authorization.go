@@ -94,7 +94,7 @@ func plexAuthorizationError(w http.ResponseWriter, err error) {
 	}
 }
 func (a *App) startPlexAuthorization(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.principal(w, r, false)
+	owner, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -199,7 +199,7 @@ func (a *App) startPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 	respond(w, 201, view)
 }
 func (a *App) pollPlexAuthorization(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.principal(w, r, false)
+	owner, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -349,7 +349,7 @@ func (a *App) pollPlexAuthorization(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, plexAuthorizationView(row))
 }
 func (a *App) confirmPlexAuthorization(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.principal(w, r, false)
+	owner, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

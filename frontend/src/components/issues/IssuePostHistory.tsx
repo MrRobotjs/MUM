@@ -10,14 +10,14 @@ import { Button } from '@/components/ui/button'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-type RevisionEntry = { revision: number; name: string; timestamp: string; avatar?: string }
-type IssuePostHistoryProps = { issue: number; post: number; revision: number; author: string; authorAvatar?: string; createdAt: string; lastEditor: string }
+type RevisionEntry = { revision: number; name: string; timestamp: string }
+type IssuePostHistoryProps = { issue: number; post: number; revision: number; author: string; createdAt: string; lastEditor: string }
 
 export function IssuePostHistory(props: IssuePostHistoryProps) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<RevisionEntry | null>(null)
-  const original = { revision: 1, name: props.author, timestamp: props.createdAt, avatar: props.authorAvatar }
+  const original = { revision: 1, name: props.author, timestamp: props.createdAt }
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -71,7 +71,7 @@ function IssuePostHistoryEntries({ issue, post, revision, original, onSelect }: 
 }
 
 function RevisionButton({ entry, onSelect }: { entry: RevisionEntry; onSelect: (entry: RevisionEntry) => void }) {
-  return <IssueHistoryEntry name={entry.name} avatar={entry.avatar} timestamp={entry.timestamp} created={entry.revision === 1} onSelect={() => onSelect(entry)} />
+  return <IssueHistoryEntry name={entry.name} timestamp={entry.timestamp} created={entry.revision === 1} onSelect={() => onSelect(entry)} />
 }
 
 function RevisionText({ issue, post, revision }: { issue: number; post: number; revision: number }) {

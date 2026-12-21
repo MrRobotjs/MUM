@@ -12,7 +12,7 @@ import (
 )
 
 func (st issueState) canEditPost(mine bool) bool {
-	return st.Staff || (mine && !st.ConversationLocked)
+	return st.Moderator || (mine && !st.ConversationLocked)
 }
 
 func issuePostID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -25,7 +25,7 @@ func issuePostID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 func (a *App) editIssuePost(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -95,7 +95,7 @@ func (a *App) editIssuePost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) issuePostRevision(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +163,7 @@ type issuePostEditView struct {
 }
 
 func (a *App) issuePostEdits(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -201,7 +201,7 @@ func (a *App) issuePostEdits(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		hideReporter := anonymous && !viewer.Staff && viewer.UUID != st.Reporter
+		hideReporter := anonymous && !viewer.Moderator && viewer.UUID != st.Reporter
 		rows, err := tx.QueryContext(ctx, `SELECT e.revision,CASE WHEN ? AND e.edited_by=? THEN ? ELSE `+humanNameSQL("u")+` END,e.edited_at
 		 FROM media_issue_post_edits e LEFT JOIN user_accounts u ON u.uuid=e.edited_by
 		 WHERE e.post_id=? AND (?=0 OR e.revision<?)

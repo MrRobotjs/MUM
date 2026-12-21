@@ -165,7 +165,7 @@ func readCatalogueAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 }
 
 func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -504,7 +504,7 @@ func (a *App) StopCatalogue() {
 func (a *App) CloseCatalogue() { a.StopCatalogue(); a.catalogueWG.Wait() }
 
 func (a *App) purgeLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -571,7 +571,7 @@ func (a *App) purgeLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) librarySyncStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	id, ok := pathID(w, r, "library")
@@ -662,7 +662,7 @@ func scanCatalogueItem(row rowScanner, summary bool) (catalogueItemRow, bool, er
 const catalogueItemColumns = "i.id,i.external_id,i.title,coalesce(i.sort_title,i.title),i.item_type,i.year,i.rating,i.duration,i.summary,i.thumb_path,coalesce(i.added_at,''),coalesce(i.last_synced,'')," + itemStreamCount + " AS stream_count"
 
 func (a *App) libraryCatalogueItems(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -760,7 +760,7 @@ func (a *App) libraryCatalogueItems(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) libraryCatalogueItem(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

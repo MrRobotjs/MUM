@@ -11,8 +11,8 @@ import (
 // everyonePermissionIDs are the permissions @everyone can hold: every role
 // permission except Administrator, which only the owner gives to a role.
 var everyonePermissionIDs = func() []string {
-	ids := make([]string, 0, len(rolePermissions))
-	for _, p := range rolePermissions {
+	ids := make([]string, 0, len(permissionCatalogue))
+	for _, p := range permissionCatalogue {
 		if p.ID != "admin" {
 			ids = append(ids, p.ID)
 		}
@@ -50,7 +50,7 @@ func readEveryonePermissions(ctx context.Context, q interface {
 
 // everyonePermissionsRead serves GET /api/admin-roles/everyone to administrators.
 func (a *App) everyonePermissionsRead(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
@@ -71,7 +71,7 @@ func (a *App) everyonePermissionsRead(w http.ResponseWriter, r *http.Request) {
 // administrator may change it, since @everyone ranks below every role; the
 // role revision guards against saving over someone else's change.
 func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

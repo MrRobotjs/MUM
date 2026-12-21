@@ -16,7 +16,7 @@ type serverRefreshSettingsDTO struct {
 }
 
 func (a *App) serverRefreshSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

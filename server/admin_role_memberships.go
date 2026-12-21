@@ -123,7 +123,7 @@ func commitAdminRoleMembership(ctx context.Context, tx *sql.Tx, p adminRoleMembe
 }
 
 func (a *App) changeAdminRoleMembership(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -161,7 +161,7 @@ func (a *App) changeAdminRoleMembership(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) adminRoleCandidatesRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

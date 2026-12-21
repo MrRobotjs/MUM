@@ -32,7 +32,8 @@ const bulkOptions = [
 ] as const
 
 export const IssuesPage = () => {
-  const { user, isAdministrator, hasPermission } = useAuth()
+  const { user, hasPermission } = useAuth()
+  const isModerator = hasPermission('manage_issues')
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshIssues()
   const [selected, setSelected] = useState<(typeof filters)[number]>(filters[0])
@@ -51,12 +52,12 @@ export const IssuesPage = () => {
   const empty = search ? 'No matching issues.' : selected.empty
   const result = useIssueList(filter)
   const issues = result.issues ?? []
-  const canSelect = isAdministrator && view === 'list'
+  const canSelect = isModerator && view === 'list'
   const chosen = canSelect ? issues.filter(issue => checked.has(issue.id)) : []
   const count = chosen.length
   const clear = () => setChecked(new Set())
 
-  useEffect(() => { setChecked(new Set()) }, [user?.uuid, isAdministrator])
+  useEffect(() => { setChecked(new Set()) }, [user?.uuid, isModerator])
 
   const toggleIssue = (id: number, value: boolean) => setChecked(current => {
     const next = new Set(current)
@@ -83,7 +84,7 @@ export const IssuesPage = () => {
   return (
     <div className="space-y-6">
       <PageHeader title="Issues"
-        description={isAdministrator ? 'Problems people reported with titles, servers and anything else. Reply, and mark them fixed.' : 'Report a problem with a title, a server or anything else, and follow what happens.'}
+        description={isModerator ? 'Problems people reported with titles, servers and anything else. Reply, and mark them fixed.' : 'Report a problem with a title, a server or anything else, and follow what happens.'}
         actions={hasPermission('report_issues') ? <Button asChild><Link {...appLinks.newIssue()}><FontAwesomeIcon icon={faPlus} />New issue</Link></Button> : null} />
       <form aria-label="Search issues" role="search" className="flex items-center gap-2 rounded-lg border bg-surface p-1" onSubmit={event => {
         event.preventDefault()

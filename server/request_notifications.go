@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 )
 
 // Request notices are written in the same transaction as the change they
@@ -66,19 +66,20 @@ func resolveRequestNotices(ctx context.Context, tx *sql.Tx, request int64, kinds
 }
 
 // notificationViewer is who reads the inbox: administrators see the shared
-// notices and their own; Manage Requests holders see the shared request
-// notices too; everyone else sees only their own request notices.
+// notices and their own; Manage Requests and Manage Issues holders see the
+// shared request or issue notices too; everyone else sees only their own.
 type notificationViewer struct {
 	UUID       string
 	Admin      bool
 	Manager    bool // manages requests
+	Moderator  bool // manages issues
 	Requests   bool // request and issue notices are on
 	ViewIssues bool
 }
 
 // notificationFrom limits notices to the viewer's; use it with viewer.args().
 const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
- WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL)
+ WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL OR ? AND n.issue_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL)
  AND ((n.request_id IS NULL AND n.issue_id IS NULL) OR ?) AND coalesce(r.dismissed,0)=0
  AND (n.issue_id IS NULL OR n.audience='administrators' OR EXISTS (
   SELECT 1 FROM media_issues i WHERE i.id=n.issue_id AND (i.reported_by=n.recipient_uuid OR (i.visibility='public' AND ? AND EXISTS (
@@ -87,7 +88,7 @@ const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notificati
  ))`
 
 func (v notificationViewer) args(extra ...any) []any {
-	return append([]any{v.UUID, v.Admin, v.Manager, v.UUID, v.Admin, v.Requests, v.ViewIssues}, extra...)
+	return append([]any{v.UUID, v.Admin, v.Manager, v.Moderator, v.UUID, v.Admin, v.Requests, v.ViewIssues}, extra...)
 }
 
 // loadNotificationViewer checks the session and reads what the account may see.
@@ -96,23 +97,12 @@ func loadNotificationViewer(ctx context.Context, tx *sql.Tx, actor, access strin
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return v, err
 	}
-	switch err := requirePermission(ctx, tx, actor, "administrator"); {
-	case err == nil:
-		v.Admin = true
-	case !errors.Is(err, ErrForbidden):
-		return v, err
-	}
-	manager, err := isRequestManager(ctx, tx, actor)
+	held, err := heldPermissions(ctx, tx, actor)
 	if err != nil {
 		return v, err
 	}
-	v.Manager = manager
-	switch err := requirePermissionName(ctx, tx, actor, "view_issues"); {
-	case err == nil:
-		v.ViewIssues = true
-	case !errors.Is(err, ErrForbidden):
-		return v, err
-	}
+	v.Admin, v.Manager, v.Moderator = slices.Contains(held, "administrator"), slices.Contains(held, "manage_requests"), slices.Contains(held, "manage_issues")
+	v.ViewIssues = slices.Contains(held, "view_issues")
 	err = tx.QueryRowContext(ctx, "SELECT request_notifications FROM user_accounts WHERE uuid=?", actor).Scan(&v.Requests)
 	return v, err
 }
@@ -143,7 +133,7 @@ func requestNoticeText(kind, title string, year *int64, who, reason string) (str
 // requestNotificationSetting serves GET and PUT /api/account/request-notifications:
 // whether the signed-in account gets request notices. A change applies at once.
 func (a *App) requestNotificationSetting(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}

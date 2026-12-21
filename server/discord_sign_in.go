@@ -125,7 +125,7 @@ func (a *App) currentSessionID(ctx context.Context, r *http.Request) (string, er
 
 // startDiscordLink begins linking a Discord account to the signed-in account.
 func (a *App) startDiscordLink(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -146,7 +146,7 @@ func (a *App) startDiscordLink(w http.ResponseWriter, r *http.Request) {
 // accountDiscord reports whether Discord can be linked, what is linked, and
 // whether this account may sign in with it.
 func (a *App) accountDiscord(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -178,7 +178,7 @@ func (a *App) accountDiscord(w http.ResponseWriter, r *http.Request) {
 // unlinkDiscord removes the account's Discord link and ends the sessions it
 // signed in with Discord.
 func (a *App) unlinkDiscord(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

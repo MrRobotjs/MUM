@@ -32,7 +32,7 @@ const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisi
   return (
     <li className="space-y-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <AvatarName key={request.requested_by.uuid} url={request.requested_by.avatar_url} name={request.requested_by.name} />
+        <AvatarName key={request.requested_by.uuid} url={null} name={request.requested_by.name} />
         <div className="flex items-center gap-1.5">{request.is_4k ? <FourKBadge /> : null}<RequestStatusPill status={request.status} /></div>
       </div>
       <div className="text-muted-foreground">{['Requested ' + formatRelative(request.created_at), seasons].filter(Boolean).join(' · ')}</div>
@@ -122,7 +122,7 @@ export const ManageTitleButtons = ({ title, showsIssues, children }: {
   showsIssues: boolean
   children: ReactNode
 }) => {
-  const { canManageRequests } = useAuth()
+  const canManageRequests = useAuth().hasPermission('manage_requests')
   const requests = useTitleRequests(title, canManageRequests)
   const { issues } = useIssueList(canManageRequests && showsIssues ? { media_type: title.media_type, tmdb_id: title.tmdb_id, status: 'open' } : null)
   const decisions = useRequestDecisions()

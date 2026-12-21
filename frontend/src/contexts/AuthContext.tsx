@@ -40,10 +40,6 @@ export type AuthContextValue = {
   isOwner: boolean;
   isAdministrator: boolean;
   hasAdminAccess: boolean;
-  /** Administrators and Manage Requests holders (the server applies the MUM password rule). */
-  canManageRequests: boolean;
-  /** Request managers and View Requests holders: they see every request. */
-  canViewRequests: boolean;
   refresh: () => Promise<void>;
 };
 
@@ -59,9 +55,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   // Check if user has administrator access (owner or user with admin roles)
   const hasAdminAccess = user?.has_admin_access ?? false;
-  const isAdministrator = isOwner || permissions.includes('administrator');
-  const canManageRequests = isAdministrator || permissions.includes('manage_requests');
-  const canViewRequests = canManageRequests || permissions.includes('view_requests');
+  // The server sends every permission the account holds now, with what
+  // Administrator and other permissions include already added.
+  const isAdministrator = permissions.includes('administrator');
   const prefetchedForUserRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -83,22 +79,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     void prefetchMediaServices();
   }, [loading, isAuthenticated, user, hasAdminAccess]);
 
-  const hasPermission = (permission: Permission): boolean => {
-    // Owner and administrators have all permissions
-    if (isAdministrator) return true;
-    // The Go API returns effective permission keys.
-    return permissions.includes(permission);
-  };
-
-  const hasAnyPermission = (...requiredPermissions: Permission[]): boolean => {
-    if (isAdministrator) return true;
-    return requiredPermissions.some((perm) => permissions.includes(perm));
-  };
-
-  const hasAllPermissions = (...requiredPermissions: Permission[]): boolean => {
-    if (isAdministrator) return true;
-    return requiredPermissions.every((perm) => permissions.includes(perm));
-  };
+  const hasPermission = (permission: Permission): boolean => permissions.includes(permission);
+  const hasAnyPermission = (...requiredPermissions: Permission[]): boolean => requiredPermissions.some(hasPermission);
+  const hasAllPermissions = (...requiredPermissions: Permission[]): boolean => requiredPermissions.every(hasPermission);
 
   const value: AuthContextValue = {
     session,
@@ -113,8 +96,6 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     isOwner,
     isAdministrator,
     hasAdminAccess,
-    canManageRequests,
-    canViewRequests,
     refresh: async () => {
       await refresh();
     },

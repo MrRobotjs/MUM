@@ -75,7 +75,7 @@ func personImportTarget(ctx context.Context, tx *sql.Tx, actor, person string, s
 }
 
 func (a *App) personHistoryImportStatus(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -138,7 +138,7 @@ func (a *App) personHistoryImportStatus(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) startPersonHistoryImport(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

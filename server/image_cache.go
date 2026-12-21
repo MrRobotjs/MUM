@@ -178,7 +178,7 @@ func (a *App) imageCacheEnabled(ctx context.Context, server int64) (bool, error)
 }
 
 func (a *App) clearServerImageCache(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

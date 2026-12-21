@@ -8,10 +8,10 @@ import { fetchRequestPage, myRequestsPath, type RequestPage } from '../lib/reque
 type RequestCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, manage: boolean, administrator: boolean]
 
 export function useRequestCacheKey() {
-  const { user, canViewRequests, canManageRequests, isAdministrator } = useAuth()
+  const { user, hasPermission, isAdministrator } = useAuth()
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot)
   return (path: string | null): RequestCacheKey | null => path && user && auth.status === 'authenticated'
-    ? [path, user.uuid, auth.generation, canViewRequests, canManageRequests, isAdministrator]
+    ? [path, user.uuid, auth.generation, hasPermission('view_requests'), hasPermission('manage_requests'), isAdministrator]
     : null
 }
 

@@ -10,7 +10,7 @@ import (
 // Edit dialog can say whether extending or clearing applies to them before
 // anything is prepared. It reads only; Apply rechecks everything.
 func (a *App) editExpiry(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

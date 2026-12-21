@@ -87,7 +87,7 @@ type activitySection struct {
 }
 
 func (a *App) activityStatistics(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

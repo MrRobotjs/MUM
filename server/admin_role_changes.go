@@ -88,11 +88,11 @@ func validAdminRoleValues(v adminRoleValues) bool {
 	// Each permission at most once and only ones a role can hold; the handler
 	// sorts them so the stored order and change detection never depend on the
 	// order the editor sent.
-	if len(v.Permissions) > len(rolePermissions) {
+	if len(v.Permissions) > len(permissionCatalogue) {
 		return false
 	}
 	for i, id := range v.Permissions {
-		if slices.Contains(v.Permissions[:i], id) || !slices.ContainsFunc(rolePermissions, func(p struct{ ID, Name string }) bool { return p.ID == id }) {
+		if slices.Contains(v.Permissions[:i], id) || !slices.ContainsFunc(permissionCatalogue, func(p permission) bool { return p.ID == id }) {
 			return false
 		}
 	}
@@ -339,7 +339,7 @@ func commitAdminRoleChange(ctx context.Context, tx *sql.Tx, p adminRoleChange) (
 }
 
 func (a *App) changeAdminRole(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

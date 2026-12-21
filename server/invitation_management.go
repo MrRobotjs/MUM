@@ -10,7 +10,7 @@ import (
 )
 
 func (a *App) getInvitation(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	id, ok := pathID(w, r, "invitation")
@@ -40,7 +40,7 @@ func (a *App) getInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) invitationShareLink(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -136,7 +136,7 @@ type invitationUpdate struct {
 }
 
 func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -203,7 +203,7 @@ func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) invitationActions(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

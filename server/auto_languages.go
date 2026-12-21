@@ -120,7 +120,7 @@ func (a *App) readAutoLanguages(ctx context.Context, tx *sql.Tx, server int64) (
 const autoLanguageHistory = 50
 
 func (a *App) getAutoLanguages(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -147,7 +147,7 @@ func (a *App) getAutoLanguages(w http.ResponseWriter, r *http.Request) {
 
 // listAutoLanguages lists every Plex server's nightly check for the Jobs page.
 func (a *App) listAutoLanguages(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -192,7 +192,7 @@ func (a *App) listAutoLanguages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) saveAutoLanguages(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -259,7 +259,7 @@ func (a *App) saveAutoLanguages(w http.ResponseWriter, r *http.Request) {
 
 // runAutoLanguagesNow moves the nightly check of an enabled, idle server to now.
 func (a *App) runAutoLanguagesNow(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

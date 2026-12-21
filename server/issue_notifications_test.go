@@ -25,7 +25,7 @@ func TestIssueNoticesFollowTheThread(t *testing.T) {
 		t.Fatal("the new-issue notice is still waiting after a reply", opened)
 	}
 	updated := notices(t, a, member, noticeIssueUpdated)
-	if len(updated) != 1 || updated[0]["link"] != thread || !strings.Contains(updated[0]["message"].(string), `An administrator replied about your report on "The Matrix" (1999).`) {
+	if len(updated) != 1 || updated[0]["link"] != thread || !strings.Contains(updated[0]["message"].(string), `There's a new reply about your report on "The Matrix" (1999).`) {
 		t.Fatal(updated)
 	}
 

@@ -222,7 +222,7 @@ export const autoApproves = (hasPermission: (name: string) => boolean, kind: Dis
   hasPermission(`auto_approve_${fourK ? '4k_' : ''}${kind === 'movie' ? 'movies' : 'series'}`)
 
 /** Someone you can request for: they could request the title themselves. */
-export type Requester = { uuid: string; name: string; avatar_url: string | null; allowance: RequestAllowance }
+export type Requester = { uuid: string; name: string; allowance: RequestAllowance }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_REQUESTERS = 20
@@ -232,10 +232,8 @@ export function parseRequesters(value: unknown): Requester[] {
   if (!Array.isArray(people) || people.length > MAX_REQUESTERS) throw Error('Invalid people')
   return people.map((raw) => {
     const p = raw as Requester
-    if (!p || typeof p.uuid !== 'string' || !UUID.test(p.uuid) || !text(p.name, 300) || p.name === '' ||
-      (p.avatar_url !== null && !(text(p.avatar_url, 1024) && p.avatar_url.startsWith('/api/'))))
-      throw Error('Invalid person')
-    return { uuid: p.uuid, name: p.name, avatar_url: p.avatar_url, allowance: parseAllowance(p.allowance) }
+    if (!p || typeof p.uuid !== 'string' || !UUID.test(p.uuid) || !text(p.name, 300) || p.name === '') throw Error('Invalid person')
+    return { uuid: p.uuid, name: p.name, allowance: parseAllowance(p.allowance) }
   })
 }
 

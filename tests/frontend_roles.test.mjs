@@ -78,9 +78,9 @@ test('@everyone offers every permission a role can get except Administrator', as
 
 test('the role editor knows every permission the server implements', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
-  const go = readFileSync(new URL('../server/admin_role_reads.go', import.meta.url), 'utf8');
-  const list = go.slice(go.indexOf('var rolePermissions'), go.indexOf('\n}', go.indexOf('var rolePermissions')));
-  const server = [...list.matchAll(/\{"([a-z0-9_]+)", "([a-z0-9_]+)"\}/g)].map(([, id, name]) => ({id, name}));
+  const go = readFileSync(new URL('../server/permissions.go', import.meta.url), 'utf8');
+  const list = go.slice(go.indexOf('var permissionCatalogue'), go.indexOf('\n}', go.indexOf('var permissionCatalogue')));
+  const server = [...list.matchAll(/\{ID: "([a-z0-9_]+)", Name: "([a-z0-9_]+)"/g)].map(([, id, name]) => ({id, name}));
   assert.ok(server.length > 0);
   // A permission the server calls implemented but the editor doesn't know makes the whole list unreadable.
   assert.deepEqual([...p.ROLE_PERMISSIONS].map((x) => ({...x})), server);
@@ -112,15 +112,15 @@ test('Manage Requests leads the Request card with its children indented under it
   assert.equal(p.REQUEST_PERMISSIONS[0].label, 'Manage Requests');
   assert.equal(p.REQUEST_PERMISSIONS[1].label, 'View Requests');
   // Every child of Manage Requests says so, and only they do.
-  for (const x of p.REQUEST_PERMISSIONS) assert.equal(x.parent === 'manage_requests', p.MANAGE_REQUESTS_INCLUDES.includes(x.id), x.id);
-  assert.deepEqual([...p.MANAGE_REQUESTS_INCLUDES], ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
+  for (const x of p.REQUEST_PERMISSIONS) assert.equal(x.parent === 'manage_requests', p.PERMISSION_INCLUDES.manage_requests.includes(x.id), x.id);
+  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_requests], ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
   assert.ok(!p.MEMBER_PERMISSION_GROUPS.some(g => g.key === 'autoApprove'), 'Auto-Approve is no longer its own card');
-  assert.equal(p.includedByManageRequests(['manage_requests'], 'view_requests'), true);
-  assert.equal(p.includedByManageRequests(['manage_requests'], 'request_movies'), false);
-  assert.equal(p.includedByManageRequests([], 'request_advanced'), false);
+  assert.equal(p.includedBy(['manage_requests'], 'view_requests'), 'Manage Requests');
+  assert.equal(p.includedBy(['manage_requests'], 'request_movies'), undefined);
+  assert.equal(p.includedBy([], 'request_advanced'), undefined);
   const fields = source('components/roles/RolePermissionFields.tsx');
   // Included switches show on and locked; the password note and the @everyone warning are shown.
-  assert.match(fields, /includedByManageRequests\(memberPermissions, permission\.id\)/);
+  assert.match(fields, /includedBy\(memberPermissions, permission\.id\)/);
   assert.match(fields, /Needs a MUM password/);
   assert.match(fields, /every account could approve or decline every request/);
 });
@@ -133,13 +133,29 @@ test('a group checkbox switches only what members request, never Manage Requests
   assert.equal(none.all, false);
   assert.equal(p.groupToggle(request, none.ids).all, true);
   const issues = p.ISSUE_PERMISSIONS.map(x => x.id);
-  assert.deepEqual(p.groupToggle(issues, []).ids, issues);
+  assert.deepEqual(p.groupToggle(issues, []).ids, ['report_issues', 'view_issues']);
+});
+
+test('Manage Issues leads the Issues card with View and Report Issues under it', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  assert.deepEqual(p.ISSUE_PERMISSIONS.map(x => [x.id, x.parent ?? null]), [['manage_issues', null], ['report_issues', 'manage_issues'], ['view_issues', 'manage_issues']]);
+  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_issues], ['view_issues', 'report_issues']);
+  assert.equal(p.includedBy(['manage_issues'], 'view_issues'), 'Manage Issues');
+  const fields = source('components/roles/RolePermissionFields.tsx');
+  assert.match(fields, /can manage issues once they set one/);
+  assert.match(fields, /every account could read, change and delete every issue/);
 });
 
 test('View Requests holders see Requests without decision buttons', () => {
   const page = source('pages/RequestsPage.tsx');
   assert.match(page, /decisions=\{canManageRequests \? decisions : null\}/);
   assert.match(page, /actions=\{decisions && /);
+  assert.match(page, /canManageRequests = hasPermission\('manage_requests'\)/);
+});
+
+test('the app reads permissions from the list the server expands', () => {
   const auth = source('contexts/AuthContext.tsx');
-  assert.match(auth, /canViewRequests = canManageRequests \|\| permissions\.includes\('view_requests'\)/);
+  assert.match(auth, /hasPermission = \(permission: Permission\): boolean => permissions\.includes\(permission\)/);
+  assert.match(auth, /isAdministrator = permissions\.includes\('administrator'\)/);
+  assert.doesNotMatch(auth, /canViewRequests|canManageRequests/);
 });

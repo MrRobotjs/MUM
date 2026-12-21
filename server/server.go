@@ -585,14 +585,12 @@ func bearer(r *http.Request) string {
 	}
 	return token
 }
-func (a *App) principal(w http.ResponseWriter, r *http.Request, admin bool) (Principal, bool) {
+
+// principal admits any signed-in account; require also checks a permission.
+func (a *App) principal(w http.ResponseWriter, r *http.Request) (Principal, bool) {
 	p, err := a.store.Authenticate(r.Context(), bearer(r))
 	if err != nil {
 		fail(w, 401, "UNAUTHENTICATED", "Sign in required")
-		return p, false
-	}
-	if admin && !p.Admin {
-		fail(w, 403, "FORBIDDEN", "Administrator permission required")
 		return p, false
 	}
 	return p, true
@@ -773,7 +771,7 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"success": true})
 }
 func (a *App) session(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -822,7 +820,7 @@ func (a *App) setupStatus(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"account_complete": account, "app_complete": configured, "media_servers_complete": providersConfigured, "discord_complete": false, "setup_complete": complete, "completed_steps": steps})
 }
 func (a *App) setupConfig(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -868,7 +866,7 @@ func (a *App) setupConfig(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"app_name": input.Name})
 }
 func (a *App) setupComplete(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -899,7 +897,7 @@ func (a *App) health(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"status": "ok"})
 }
 func (a *App) ingestEvents(w http.ResponseWriter, r *http.Request) {
-	_, ok := a.principal(w, r, true)
+	_, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

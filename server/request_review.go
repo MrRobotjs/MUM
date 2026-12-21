@@ -12,11 +12,11 @@ import (
 	"time"
 )
 
-// requestPerson names an account on the Requests page.
+// requestPerson names an account on the Requests page. MUM accounts show
+// their own avatar, never a picture from a linked server account.
 type requestPerson struct {
-	UUID      string  `json:"uuid"`
-	Name      string  `json:"name"`
-	AvatarURL *string `json:"avatar_url"`
+	UUID string `json:"uuid"`
+	Name string `json:"name"`
 }
 
 // reviewRequestView is a request as administrators see it: who asked and who
@@ -66,7 +66,7 @@ func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
-	manager, err := isRequestManager(ctx, tx, actor)
+	manager, err := hasPermission(ctx, tx, actor, "manage_requests")
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 // optionally media_type=&tmdb_id= for one title) to administrators and
 // View Requests holders, newest first, 25 a page.
 func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.requestViewer(w, r)
+	actor, ok := a.require(w, r, "view_requests")
 	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}
@@ -135,25 +135,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		next = views[page-1].ID
 	}
 	out := make([]reviewRequestView, len(views))
-	avatars := map[string]*string{}
 	now := time.Now()
-	person := func(uuid, name string) (requestPerson, error) {
-		// Pictures come through the administrators' avatar link only.
-		if _, seen := avatars[uuid]; !seen && !actor.Admin {
-			avatars[uuid] = nil
-		}
-		if _, seen := avatars[uuid]; !seen {
-			link, err := a.accountServiceAvatar(r.Context(), tx, uuid, session, now)
-			if err != nil {
-				return requestPerson{}, err
-			}
-			avatars[uuid] = nil
-			if link != "" {
-				avatars[uuid] = &link
-			}
-		}
-		return requestPerson{UUID: uuid, Name: name, AvatarURL: avatars[uuid]}, nil
-	}
 	for i, v := range views {
 		out[i].mediaRequestView = v
 		var requester, requesterName string
@@ -180,17 +162,9 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 			}
 			out[i].Options = o
 		}
-		if out[i].RequestedBy, err = person(requester, requesterName); err != nil {
-			domainError(w, err)
-			return
-		}
+		out[i].RequestedBy = requestPerson{UUID: requester, Name: requesterName}
 		if decider.Valid {
-			p, err := person(decider.String, deciderName.String)
-			if err != nil {
-				domainError(w, err)
-				return
-			}
-			out[i].DecidedBy = &p
+			out[i].DecidedBy = &requestPerson{UUID: decider.String, Name: deciderName.String}
 		}
 		if decidedAt.Valid {
 			out[i].DecidedAt = &decidedAt.String
@@ -220,7 +194,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 // requestReviewSummary serves GET /api/admin-requests/summary: the pending
 // count for the sidebar.
 func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requestViewer(w, r); !ok || !a.discoverAvailable(w, r) {
+	if _, ok := a.require(w, r, "view_requests"); !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	var pending int
@@ -236,7 +210,7 @@ func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
 // can be decided; a decline may carry a reason shown to the requester.
 func (a *App) decideRequest(decision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := a.requestManager(w, r)
+		actor, ok := a.require(w, r, "manage_requests")
 		if !ok || !a.discoverAvailable(w, r) {
 			return
 		}

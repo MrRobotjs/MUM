@@ -36,7 +36,7 @@ type libraryActivityRequest struct {
 
 func (a *App) beginLibraryActivity(w http.ResponseWriter, r *http.Request) (libraryActivityRequest, bool) {
 	var q libraryActivityRequest
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return q, false
 	}

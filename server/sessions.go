@@ -110,7 +110,7 @@ type accountSession struct {
 
 // accountSessions lists the signed-in devices of the person asking.
 func (a *App) accountSessions(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -175,7 +175,7 @@ func (a *App) accountSessions(w http.ResponseWriter, r *http.Request) {
 // endAccountSessions signs out one of the asker's devices (DELETE with an id),
 // or every device but the one asking (POST .../sign-out-others).
 func (a *App) endAccountSessions(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -238,7 +238,7 @@ func (a *App) endAccountSessions(w http.ResponseWriter, r *http.Request) {
 // same rules as deactivating them: never the owner or themselves, another
 // administrator only by the owner, and only below the actor's rank.
 func (a *App) endUserSessions(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

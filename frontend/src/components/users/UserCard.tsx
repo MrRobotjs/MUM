@@ -11,7 +11,7 @@ import { Button } from '../ui/button';
 import { Card, CardContent, CardFooter } from '../ui/card';
 import { ServerDataDialog } from './ServerDataDialog';
 import { cn } from '@/lib/utils';
-import { Badge, RoleBadge, ServiceBadge } from '../common/Badge';
+import { Badge, OwnerBadge, RoleBadge, ServiceBadge } from '../common/Badge';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
@@ -32,7 +32,6 @@ import {
   faClock,
   faBan,
   faUserClock,
-  faCrown,
   faEnvelope,
   faFolder,
   faLayerGroup,
@@ -398,7 +397,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                   <Badge color="bg-amber-600" icon={faBan} hover={false} title={accessStateTitle[user.access_state]}>{accessStateLabel[user.access_state]}</Badge>
                 )}
               </>) : user.user_type.toLowerCase() === 'owner' ? (
-                <Badge color="bg-amber-500" icon={faCrown} hover={false}>Owner</Badge>
+                <OwnerBadge />
               ) : (
                 <>
                   <Badge color="bg-primary" icon={faUser} hover={false}>MUM account</Badge>

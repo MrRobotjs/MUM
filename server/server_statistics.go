@@ -18,7 +18,7 @@ import (
 // statisticsSource checks the administrator and the server, then returns the
 // server's module when supports accepts it; done releases its request slot.
 func (a *App) statisticsSource(w http.ResponseWriter, r *http.Request, supports func(any) bool) (any, int64, func(), bool) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return nil, 0, nil, false
 	}
 	id, ok := pathID(w, r, "server")

@@ -88,7 +88,7 @@ func yourAccountCandidates(ctx context.Context, tx *sql.Tx, owner, service strin
 }
 
 func (a *App) listYourAccounts(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -114,7 +114,7 @@ func (a *App) listYourAccounts(w http.ResponseWriter, r *http.Request) {
 // restores a dismissed one.
 func (a *App) answerYourAccount(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := a.principal(w, r, true)
+		actor, ok := a.require(w, r, "administrator")
 		if !ok {
 			return
 		}

@@ -91,7 +91,7 @@ func arrWriteAuthority(ctx context.Context, tx *sql.Tx, actor Principal, access 
 }
 
 func (a *App) listArrServers(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -157,7 +157,7 @@ func arrFailure(w http.ResponseWriter, kind string, err error) {
 }
 
 func (a *App) testArrServer(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -264,7 +264,7 @@ func (a *App) createArrServer(w http.ResponseWriter, r *http.Request) {
 func (a *App) updateArrServer(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("server"), 10, 64)
 	if err != nil || id < 1 {
-		if _, ok := a.principal(w, r, true); ok {
+		if _, ok := a.require(w, r, "administrator"); ok {
 			fail(w, 404, "NOT_FOUND", "Resource not found")
 		}
 		return
@@ -276,7 +276,7 @@ func (a *App) updateArrServer(w http.ResponseWriter, r *http.Request) {
 // real server, then stores them in one short transaction guarded by the
 // revision the form was loaded with.
 func (a *App) saveArrServer(w http.ResponseWriter, r *http.Request, id int64) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -401,7 +401,7 @@ func ensureArrDefault(ctx context.Context, tx *sql.Tx, kind, now string) error {
 }
 
 func (a *App) deleteArrServer(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

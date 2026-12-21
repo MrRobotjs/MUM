@@ -20,14 +20,13 @@ const (
 type requesterView struct {
 	UUID      string         `json:"uuid"`
 	Name      string         `json:"name"`
-	AvatarURL *string        `json:"avatar_url"`
 	Allowance map[string]any `json:"allowance"`
 }
 
 // readAllowance is a person's request limits and what they've used; null for
 // no limit, and exempt for staff, who have none.
 func readAllowance(ctx context.Context, q queryRower, user string) (map[string]any, error) {
-	exempt, err := staffAccount(ctx, q, user)
+	exempt, err := hasPermission(ctx, q, user, "administrator")
 	if err != nil {
 		return nil, err
 	}
@@ -52,31 +51,6 @@ func readAllowance(ctx context.Context, q queryRower, user string) (map[string]a
 	return out, nil
 }
 
-// personAvatar is the identity of the first of a person's own server accounts
-// with a picture, or 0.
-func personAvatar(ctx context.Context, tx *sql.Tx, user string) (int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT i.id,s.service_type,coalesce(a.external_user_id,''),coalesce(a.external_avatar_url,'')
-	 FROM service_links l JOIN service_accounts a ON a.uuid=l.service_uuid JOIN identities i ON i.uuid=a.uuid JOIN media_servers s ON s.id=a.server_id
-	 WHERE l.user_uuid=? AND l.link_kind='owner' AND a.is_active=1 AND s.is_active=1 AND s.service_type IN (`+sqlList(avatarKinds())+`)
-	  AND EXISTS(SELECT 1 FROM provider_settings p WHERE p.provider_id=s.service_type AND p.enabled=1)
-	 ORDER BY l.created_at,a.uuid`, user)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var kind, external, avatar string
-		if err := rows.Scan(&id, &kind, &external, &avatar); err != nil {
-			return 0, err
-		}
-		if serviceHasAvatar(kind, external, avatar) {
-			return id, nil
-		}
-	}
-	return 0, rows.Err()
-}
-
 // requesters serves GET /api/requests/requesters: people whose name matches
 // search who could request this kind of title (in 4K with is_4k=1), each with
 // their allowance. Pictures are shown to administrators, who may open them.
@@ -98,7 +72,7 @@ func (a *App) requesters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := requirePermissionName(r.Context(), tx, actor.UUID, "request_for_others"); err != nil {
+	if err := requirePermission(r.Context(), tx, actor.UUID, "request_for_others"); err != nil {
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request for someone else")
 		return
 	}
@@ -125,14 +99,6 @@ func (a *App) requesters(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	var session string
-	if actor.Admin {
-		if session, err = readCatalogueAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
-			domainError(w, err)
-			return
-		}
-	}
-	now := time.Now()
 	people := []requesterView{}
 	for _, v := range candidates {
 		if len(people) == maxRequesters {
@@ -148,17 +114,6 @@ func (a *App) requesters(w http.ResponseWriter, r *http.Request) {
 		if v.Allowance, err = readAllowance(r.Context(), tx, v.UUID); err != nil {
 			domainError(w, err)
 			return
-		}
-		if session != "" {
-			id, err := personAvatar(r.Context(), tx, v.UUID)
-			if err != nil {
-				domainError(w, err)
-				return
-			}
-			if id > 0 {
-				url := a.signedImageURL("user-avatar", "/api/user-avatars", session, id, now)
-				v.AvatarURL = &url
-			}
 		}
 		people = append(people, v)
 	}

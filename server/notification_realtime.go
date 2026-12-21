@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"slices"
 	"time"
 )
 
@@ -39,18 +38,12 @@ func (h *realtimeHub) notificationUpdate(ctx context.Context, c *liveClient, las
 	if !h.canSubscribe(ctx, p, channel) {
 		return false
 	}
-	// Request managers share the administrators' request notices.
-	shared := p.Admin
-	if !shared {
-		if shared, err = isRequestManager(ctx, h.store.reader, c.owner); err != nil {
-			return false
-		}
-	}
-	signal, err := h.store.notificationSignal(ctx, c.owner, shared)
+	// Request managers and issue moderators share the administrators' notices.
+	signal, err := h.store.notificationSignal(ctx, c.owner, p.can("manage_requests") || p.can("manage_issues"))
 	if err != nil {
 		return false
 	} // Close/reconnect rather than silently lose invalidations.
-	signal.admin, signal.viewIssues = p.Admin, p.Admin || slices.Contains(p.Permissions, "view_issues")
+	signal.admin, signal.viewIssues = p.Admin, p.can("view_issues")
 	if signal == *last && epoch == *generation {
 		return true
 	}

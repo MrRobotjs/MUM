@@ -229,7 +229,7 @@ type refreshRun struct {
 // serverRefreshRuns lists a refresh task's recent runs, newest first, for the
 // administrators who can see the scheduled tasks.
 func (a *App) serverRefreshRuns(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

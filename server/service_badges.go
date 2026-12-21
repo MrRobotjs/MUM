@@ -145,7 +145,7 @@ func readServerBadges(ctx context.Context, tx *sql.Tx) ([]serverBadges, error) {
 // serviceBadges is the Badges page: what each server reports and what it
 // means. Badges are given and removed only by server sync.
 func (a *App) serviceBadges(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})

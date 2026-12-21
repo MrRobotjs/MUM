@@ -43,7 +43,7 @@ type accessReviewPerson struct {
 }
 
 func (a *App) listAccessReviews(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -93,7 +93,7 @@ func (a *App) listAccessReviews(w http.ResponseWriter, r *http.Request) {
 // needs a decision (deleted, kept already, or back on a server) is left as it
 // is and not counted.
 func (a *App) keepAccessReviews(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -141,7 +141,7 @@ func (a *App) keepAccessReviews(w http.ResponseWriter, r *http.Request) {
 // restoreAccessReviews puts kept people back to waiting for a decision and
 // returns how many were kept.
 func (a *App) restoreAccessReviews(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

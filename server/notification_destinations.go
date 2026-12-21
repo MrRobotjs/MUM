@@ -372,7 +372,7 @@ func (a *App) runDueDelivery(ctx context.Context) (bool, error) {
 // notificationDestinations serves GET /api/settings/destinations: the destinations,
 // the triggers they can post and the details conditions can test.
 func (a *App) notificationDestinations(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -596,7 +596,7 @@ func nullIfEmpty(s string) any {
 // saveNotificationDestination serves POST /api/settings/destinations (add)
 // and PUT /api/settings/destinations/{destination} (replace, revision-guarded).
 func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -704,7 +704,7 @@ func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request
 // off) and DELETE .../destinations/{destination}?revision= (remove with its waiting
 // messages).
 func (a *App) changeNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -788,7 +788,7 @@ var sampleValues = map[string]string{
 // one sample message for a trigger, with the form's text and look, to the
 // webhook typed in or the saved destination's.
 func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

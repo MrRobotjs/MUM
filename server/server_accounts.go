@@ -84,7 +84,7 @@ type serverAccountLink struct {
 }
 
 func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -370,7 +370,7 @@ func (a *App) finishServerPlay(ctx context.Context, tx *sql.Tx, server int64, pl
 }
 
 func (a *App) lookupServerAccount(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

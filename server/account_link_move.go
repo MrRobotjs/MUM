@@ -64,7 +64,7 @@ func moveServiceOwner(ctx context.Context, tx *sql.Tx, actor, service, from, to 
 }
 
 func (a *App) moveAccountLink(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

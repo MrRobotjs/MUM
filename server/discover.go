@@ -252,7 +252,7 @@ func (a *App) sessionID(r *http.Request) (string, error) {
 // discoverPrincipal signs the caller in, applies the per-account limit and
 // returns the session the image links are signed for.
 func (a *App) discoverPrincipal(w http.ResponseWriter, r *http.Request) (Principal, string, bool) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok || !a.discoverAvailable(w, r) {
 		return actor, "", false
 	}

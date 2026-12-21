@@ -32,7 +32,7 @@ type accountUsernameRecord struct {
 }
 
 func (a *App) accountUsername(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -126,7 +126,7 @@ func commitAccountUsername(ctx context.Context, tx *sql.Tx, p preparedAccountUse
 }
 
 func (a *App) changeAccountUsername(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

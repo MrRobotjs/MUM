@@ -6,7 +6,7 @@ import (
 )
 
 func (a *App) bulkMarkIssues(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "manage_issues")
 	if !ok {
 		return
 	}
@@ -46,7 +46,7 @@ func (a *App) bulkMarkIssues(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if !st.Staff {
+			if !st.Moderator {
 				return ErrForbidden
 			}
 			if st.Revision != issue.Revision {

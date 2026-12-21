@@ -223,7 +223,7 @@ func validateInvitationGrant(ctx context.Context, tx *sql.Tx, g InvitationGrant)
 }
 
 func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -338,7 +338,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listInvitations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	before, ok := invitationCursor(w, r)
@@ -439,7 +439,7 @@ func loadInvitationGrants(ctx context.Context, q grantQuerier, id int64) ([]Invi
 }
 
 func (a *App) revokeInvitation(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -1272,7 +1272,7 @@ func (a *App) recoverProvisioning(ctx context.Context) error {
 }
 
 func (a *App) getProvisioningJob(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	job, err := a.loadRedemption(r.Context(), r.PathValue("job"))
@@ -1288,7 +1288,7 @@ func (a *App) getProvisioningJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listProvisioningJobs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	before, ok := invitationCursor(w, r)

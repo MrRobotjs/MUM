@@ -154,7 +154,7 @@ func parseTimelineCursor(value string) (timelineCursor, bool) {
 }
 
 func (a *App) identityTimeline(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

@@ -436,7 +436,7 @@ func TestEveryoneCanHoldEveryRolePermission(t *testing.T) {
 	ownerToken, _ := bootstrapOwner(t, a)
 	user, _ := s.Authenticate(t.Context(), ownerToken)
 	var all []string
-	for _, p := range rolePermissions {
+	for _, p := range permissionCatalogue {
 		if p.ID != "admin" {
 			all = append(all, p.ID)
 		}

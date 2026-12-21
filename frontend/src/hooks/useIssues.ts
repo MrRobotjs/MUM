@@ -11,10 +11,10 @@ import {
 type IssueCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, report: boolean, administrator: boolean]
 
 function useIssueCacheKey() {
-  const { user, hasPermission, isAdministrator } = useAuth()
+  const { user, hasPermission } = useAuth()
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot)
   return (path: string | null): IssueCacheKey | null => path && user && auth.status === 'authenticated'
-    ? [path, user.uuid, auth.generation, hasPermission('view_issues'), hasPermission('report_issues'), isAdministrator]
+    ? [path, user.uuid, auth.generation, hasPermission('view_issues'), hasPermission('report_issues'), hasPermission('manage_issues')]
     : null
 }
 
@@ -104,7 +104,7 @@ export const useIssueServers = () => {
   return useSWR(key(ISSUE_SERVERS_PATH), readIssueData(fetchIssueServers), { revalidateOnFocus: false })
 }
 
-/** Open issues, for administrators' sidebar badge. */
+/** Open issues, for the sidebar badge of Manage Issues holders. */
 export const useOpenIssueCount = (enabled: boolean) => {
   const key = useIssueCacheKey()
   const { data } = useSWR(key(enabled ? ISSUE_SUMMARY_PATH : null), readIssueData(fetchOpenIssueCount), { refreshInterval: 60_000 })

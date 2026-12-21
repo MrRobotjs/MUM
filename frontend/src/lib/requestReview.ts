@@ -2,7 +2,7 @@ import { requestJson } from '../util/apiClient'
 import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestServerChoice, type RequestedOptions } from './requests'
 
 /** An account on the Requests page. */
-export type RequestPerson = { uuid: string; name: string; avatar_url: string | null }
+export type RequestPerson = { uuid: string; name: string }
 
 /** How Keep searching has looked for a request that was sent and hasn't arrived yet. */
 export type RequestSearching = { sent_at: string; searches: number; last_searched_at: string | null
@@ -31,10 +31,9 @@ export type ReviewFilter = typeof REVIEW_FILTERS[number]
 
 function parsePerson(value: unknown): RequestPerson {
   const v = value as RequestPerson
-  if (!v || typeof v.uuid !== 'string' || !/^[0-9a-f-]{36}$/.test(v.uuid) || typeof v.name !== 'string' || v.name.length > 300 ||
-    (v.avatar_url !== null && !(typeof v.avatar_url === 'string' && v.avatar_url.startsWith('/api/') && v.avatar_url.length <= 2048)))
+  if (!v || typeof v.uuid !== 'string' || !/^[0-9a-f-]{36}$/.test(v.uuid) || typeof v.name !== 'string' || v.name.length > 300)
     throw Error('Invalid account')
-  return { uuid: v.uuid, name: v.name, avatar_url: v.avatar_url }
+  return { uuid: v.uuid, name: v.name }
 }
 
 const time = (v: unknown) => typeof v === 'string' && v.length <= 64 && Number.isFinite(Date.parse(v))

@@ -48,7 +48,7 @@ func (a *App) deleteServerTimelinePlays(w http.ResponseWriter, r *http.Request) 
 // zero, on the server named in the path. The caller's session is checked
 // before anything in the request.
 func (a *App) deletePlays(w http.ResponseWriter, r *http.Request, target string, server int64) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

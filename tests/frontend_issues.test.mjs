@@ -11,7 +11,7 @@ const issue = (extra = {}) => ({
   followers: 0, following: false, can_follow: false, posts: 3, last_post_at: '2026-12-10T10:00:00.000000000Z', revision: 2, created_at: '2026-12-09T10:00:00.000000000Z', updated_at: '2026-12-10T10:00:00.000000000Z', ...extra,
 });
 const general = (extra = {}) => issue({subject: 'Can’t connect', kind: 'connection', media_type: null, tmdb_id: null, title: null, year: null, poster_url: null, season: null, episode: null, ...extra});
-const post = (extra = {}) => ({id: 1, kind: 'message', body: 'No sound', duplicate_of: null, author: 'member', staff: false, reporter: true, actor_run: 1, mine: true, created_at: '2026-12-09T10:00:00.000000000Z', ...extra});
+const post = (extra = {}) => ({id: 1, kind: 'message', body: 'No sound', duplicate_of: null, author: 'member', owner: false, role: null, reporter: true, actor_run: 1, mine: true, created_at: '2026-12-09T10:00:00.000000000Z', ...extra});
 
 test('Issue adapters', async t => {
   const a = await load();
@@ -38,10 +38,16 @@ test('Issue adapters', async t => {
   });
 
   await t.test('threads keep posts in order and check each post', () => {
-    const thread = a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post(), post({id: 2, kind: 'fixed', body: null, author: 'admin', staff: true, mine: false})]});
+    const thread = a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post(), post({id: 2, kind: 'fixed', body: null, author: 'admin', role: {name: 'Moderators', color: '#ff0000', icon: null, badge_style: 'fill'}, mine: false})]});
     assert.deepEqual(thread.posts.map(p => p.kind), ['message', 'fixed']);
+    // A post shows its author's highest role, drawn like every other role badge.
+    assert.deepEqual(thread.posts[1].role, {name: 'Moderators', color: '#ff0000', icon: null, badge_style: 'fill'});
+    assert.equal(thread.posts[0].role, null);
+    assert.equal(a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post({owner: true})]}).posts[0].owner, true);
+    assert.throws(() => a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post({owner: 'yes'})]}));
+    assert.throws(() => a.parseIssueThread({issue: issue(), can_reopen: false, participants: [{name:'member'}], posts: [post({role: {color: '#fff'}})]}));
     assert.equal(thread.posts[1].author, 'admin');
-    assert.deepEqual(thread.participants, [{name:'member',avatar_url:undefined}]);
+    assert.deepEqual(thread.participants, [{name:'member'}]);
     const withFollowers = {...thread, issue: issue({followers: 2}), follower_names: ['Public follower'], anonymous_followers: 1};
     assert.equal(a.parseIssueThread(withFollowers).anonymous_followers, 1);
     assert.throws(() => a.parseIssueThread({...withFollowers, anonymous_followers: 2}));

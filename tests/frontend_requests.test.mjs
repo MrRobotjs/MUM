@@ -39,10 +39,10 @@ test('Request adapters', async t => {
   await t.test('people you can request for', () => {
     const uuid = '0123abcd-0123-4abc-8abc-0123456789ab';
     const allowance = {exempt: false, movies: {limit: 3, days: 7, used: 1}, seasons: null};
-    const person = (extra = {}) => ({uuid, name: 'Sam', avatar_url: '/api/user-avatars/1?s=x', allowance, email: 'secret', ...extra});
-    assert.deepEqual(a.parseRequesters({people: [person(), person({avatar_url: null})]}), [
-      {uuid, name: 'Sam', avatar_url: '/api/user-avatars/1?s=x', allowance}, {uuid, name: 'Sam', avatar_url: null, allowance}]);
-    for (const bad of [{people: [person({uuid: 'x'})]}, {people: [person({name: ''})]}, {people: [person({avatar_url: 'https://evil.example/a.png'})]},
+    // People show their MUM avatar: no picture comes with them, and nothing else they carry is kept.
+    const person = (extra = {}) => ({uuid, name: 'Sam', allowance, email: 'secret', ...extra});
+    assert.deepEqual(a.parseRequesters({people: [person(), person({avatar_url: '/api/user-avatars/1?s=x'})]}), [{uuid, name: 'Sam', allowance}, {uuid, name: 'Sam', allowance}]);
+    for (const bad of [{people: [person({uuid: 'x'})]}, {people: [person({name: ''})]},
       {people: [person({allowance: {}})]}, {people: Array(21).fill(person())}, {}])
       assert.throws(() => a.parseRequesters(bad));
     assert.equal(a.requestersPath('movie', false, ' sam smith '), '/api/requests/requesters?media_type=movie&is_4k=0&search=sam+smith');

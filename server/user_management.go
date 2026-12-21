@@ -76,7 +76,7 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  LEFT JOIN user_accounts parent ON parent.uuid=owner.user_uuid`
 
 func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -391,7 +391,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) syncAllUsers(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

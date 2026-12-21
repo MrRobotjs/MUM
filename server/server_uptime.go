@@ -65,7 +65,7 @@ type uptimeCheck struct {
 }
 
 func (a *App) serverUptime(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	id, ok := pathID(w, r, "server")
@@ -419,7 +419,7 @@ const uptimeSummaryHours = 24
 // serversUptimeSummary returns every server's hourly checks for the last day,
 // for the dashboard's mini uptime bars, in one read.
 func (a *App) serversUptimeSummary(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	now := time.Now().UTC()

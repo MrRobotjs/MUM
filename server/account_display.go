@@ -108,7 +108,7 @@ func (a *App) ownDisplaySnapshot(ctx context.Context, user, access string) (acco
 }
 
 func (a *App) accountDisplay(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -159,7 +159,7 @@ func commitAccountDisplay(ctx context.Context, tx *sql.Tx, access string, prepar
 }
 
 func (a *App) saveAccountDisplay(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

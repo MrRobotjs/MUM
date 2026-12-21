@@ -70,14 +70,6 @@ func effectiveLimits(ctx context.Context, q queryRower, user string) (requestLim
 	return l, err
 }
 
-// staffAccount is true for the owner and administrators: they have no request
-// limits and look after issue reports.
-func staffAccount(ctx context.Context, q queryRower, user string) (bool, error) {
-	var exempt bool
-	err := q.QueryRowContext(ctx, "SELECT u.kind='owner' OR "+administratorAccountSQL("u.uuid")+" FROM user_accounts u WHERE u.uuid=?", user).Scan(&exempt)
-	return exempt, err
-}
-
 // requestUsage counts a person's movies and seasons requested within the
 // given days that weren't declined.
 func requestUsage(ctx context.Context, q queryRower, user string, l requestLimits, now time.Time) (movies, seasons int, err error) {
@@ -173,7 +165,7 @@ func badLimits(w http.ResponseWriter) {
 
 // defaultLimitsView serves GET /api/settings/request-limits.
 func (a *App) defaultLimitsView(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -197,7 +189,7 @@ func (a *App) defaultLimitsView(w http.ResponseWriter, r *http.Request) {
 
 // saveDefaultLimits serves PUT /api/settings/request-limits.
 func (a *App) saveDefaultLimits(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -242,7 +234,7 @@ func limitsSaved(w http.ResponseWriter, err error) {
 // userLimitsView serves GET /api/users/{user}/request-limits: the person's
 // own limits, the default, and what they've used.
 func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -280,7 +272,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 	if custom {
 		effective = own
 	}
-	exempt, err := staffAccount(r.Context(), tx, user)
+	exempt, err := hasPermission(r.Context(), tx, user, "administrator")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -302,7 +294,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 // removes the person's own limits so the default applies. Revision is 0
 // while they have none.
 func (a *App) saveUserLimits(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

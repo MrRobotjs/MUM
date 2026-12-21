@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-export function IssueDetailsHistory({ issue, reporterAvatar }: { issue: Issue; reporterAvatar?: string }) {
+export function IssueDetailsHistory({ issue }: { issue: Issue }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const [selected, setSelected] = useState<{ edit: IssueDetailsEdit; baseline: boolean } | null>(null)
@@ -21,7 +21,6 @@ export function IssueDetailsHistory({ issue, reporterAvatar }: { issue: Issue; r
     setOpen(false)
   }
   const selectedName = selected?.baseline ? issue.reporter : selected?.edit.editor ?? 'Someone'
-  const selectedAvatar = selected?.baseline ? reporterAvatar : selected?.edit.avatar_url
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -38,12 +37,12 @@ export function IssueDetailsHistory({ issue, reporterAvatar }: { issue: Issue; r
           <ul className="max-h-60 space-y-2 overflow-y-auto">
             {edits.map(edit => (
               <li key={edit.revision}>
-                <IssueHistoryEntry name={edit.editor ?? 'Someone'} avatar={edit.avatar_url} timestamp={edit.edited_at} onSelect={() => select(edit)} />
+                <IssueHistoryEntry name={edit.editor ?? 'Someone'} timestamp={edit.edited_at} onSelect={() => select(edit)} />
               </li>
             ))}
           </ul>
           {hasMore && !error ? <Button type="button" variant="outline" size="sm" disabled={isValidating} onClick={() => void loadMore()}>Load older edits</Button> : null}
-          {first ? <IssueHistoryEntry name={issue.reporter} avatar={reporterAvatar} timestamp={issue.created_at} created onSelect={() => select(first, true)} /> : null}
+          {first ? <IssueHistoryEntry name={issue.reporter} timestamp={issue.created_at} created onSelect={() => select(first, true)} /> : null}
         </PopoverContent>
       </Popover>
       <ResponsiveDialog size="md" open={selected !== null} onOpenChange={value => { if (!value) setSelected(null) }}
@@ -55,7 +54,7 @@ export function IssueDetailsHistory({ issue, reporterAvatar }: { issue: Issue; r
         onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }}>
           {selected ? <>
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-raised px-4 py-3 text-sm">
-              <AccountAvatar key={selectedAvatar ?? selectedName} url={selectedAvatar ?? null} name={selectedName} />
+              <AccountAvatar url={null} name={selectedName} />
               <span className="font-semibold wrap-anywhere">{selectedName}</span>
               <span className="text-muted-foreground">{selected.baseline ? 'created' : 'edited'} <IssueTimestamp value={selected.baseline ? issue.created_at : selected.edit.edited_at} /></span>
             </div>

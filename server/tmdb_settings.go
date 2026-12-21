@@ -39,7 +39,7 @@ func (a *App) tmdbSettingsView(ctx context.Context, actor Principal) (map[string
 }
 
 func (a *App) getTMDBSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -71,7 +71,7 @@ func tmdbOwnerAuthority(ctx context.Context, tx *sql.Tx, actor Principal, access
 }
 
 func (a *App) tmdbOwner(w http.ResponseWriter, r *http.Request) (Principal, bool) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return actor, false
 	}

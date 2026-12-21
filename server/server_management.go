@@ -90,7 +90,7 @@ func domainError(w http.ResponseWriter, err error) {
 }
 
 func (a *App) providers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	items := []map[string]any{}
@@ -124,7 +124,7 @@ func (a *App) providers(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, items)
 }
 func (a *App) setProviderEnabled(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -158,7 +158,7 @@ func (a *App) setProviderEnabled(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listServers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	where := " WHERE 1=1"
@@ -207,7 +207,7 @@ func (a *App) listServers(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, items)
 }
 func (a *App) getServer(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	id, ok := pathID(w, r, "server")
@@ -283,7 +283,7 @@ func validPublicURL(raw string) bool {
 	return err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil && u.Fragment == ""
 }
 func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -512,7 +512,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	respond(w, status, saved)
 }
 func (a *App) deleteServer(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -560,7 +560,7 @@ func (a *App) deleteServer(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]bool{"success": true})
 }
 func (a *App) testProviderConnection(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	var input struct {
@@ -600,7 +600,7 @@ func (a *App) testProviderConnection(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, result)
 }
 func (a *App) testSavedServer(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -1006,7 +1006,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 }
 
 func (a *App) syncServerEndpoint(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -1091,7 +1091,7 @@ func (a *App) setSyncProgress(active bool, p Principal, current, total int, name
 	a.hub.publish("system.sync_status", "TaskProgress", state)
 }
 func (a *App) getSyncStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	a.syncMu.Lock()
@@ -1104,7 +1104,7 @@ func (a *App) getSyncStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listLibraries(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.principal(w, r, true); !ok {
+	if _, ok := a.require(w, r, "administrator"); !ok {
 		return
 	}
 	where := " WHERE l.is_available=1"

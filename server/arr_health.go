@@ -233,7 +233,7 @@ func (a *App) integrationHealthViews(targets []integrationHealthTarget, hours ma
 }
 
 func (a *App) readIntegrationHealth(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -257,7 +257,7 @@ func (a *App) readIntegrationHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) refreshIntegrationHealth(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

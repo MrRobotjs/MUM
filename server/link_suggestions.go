@@ -177,7 +177,7 @@ func mayLinkSuggestion(ctx context.Context, tx *sql.Tx, actor string, s linkSugg
 }
 
 func (a *App) listLinkSuggestions(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -214,7 +214,7 @@ func (a *App) listLinkSuggestions(w http.ResponseWriter, r *http.Request) {
 // account to the person), dismisses it, or restores a dismissed one.
 func (a *App) answerLinkSuggestion(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := a.principal(w, r, true)
+		actor, ok := a.require(w, r, "administrator")
 		if !ok {
 			return
 		}

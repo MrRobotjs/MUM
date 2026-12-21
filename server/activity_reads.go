@@ -315,7 +315,7 @@ func (s *Store) checkActivityDelivery(ctx context.Context, actor, access string,
 	return tx.Commit()
 }
 func (a *App) activityRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

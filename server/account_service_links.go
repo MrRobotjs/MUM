@@ -66,7 +66,7 @@ func otherSignInMethod(ctx context.Context, db queryRower, user string, exceptSe
 	  WHERE l.user_uuid=? AND l.link_kind='owner' AND l.service_uuid NOT IN (SELECT value FROM json_each(?)) AND ((sa.is_active=1 AND sa.removed_at IS NULL) OR m.service_type='plex')
 	  AND m.is_active=1 AND p.enabled=1 AND m.service_type IN `+serviceSignInTypesSQL+`)
 	 OR EXISTS(SELECT 1 FROM user_accounts u JOIN discord_settings d ON d.singleton=1 WHERE u.uuid=? AND u.discord_user_id IS NOT NULL
-	  AND d.oauth_enabled=1 AND d.sign_in_enabled=1 AND (d.sign_in_admins=1 OR u.kind<>'owner' AND NOT `+administratorAccountSQL("u.uuid")+`))`,
+	  AND d.oauth_enabled=1 AND d.sign_in_enabled=1 AND (d.sign_in_admins=1 OR u.kind<>'owner' AND NOT `+holdsPermissionSQL("u.uuid", "administrator")+`))`,
 		user, servers, user, string(except), user).Scan(&found)
 	return found, err
 }
@@ -81,7 +81,7 @@ func serviceLinkManaged(ctx context.Context, db queryRower, service string) (boo
 }
 
 func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -167,7 +167,7 @@ func (a *App) accountServiceLinks(w http.ResponseWriter, r *http.Request) {
 
 // linkAccountService links the server account the caller just signed in to.
 func (a *App) linkAccountService(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -243,7 +243,7 @@ func (a *App) linkAccountService(w http.ResponseWriter, r *http.Request) {
 // unlinkAccountService removes one of the caller's own links, keeping at least
 // one way to sign in. Sessions signed in through it end with the link.
 func (a *App) unlinkAccountService(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}
@@ -289,7 +289,7 @@ func (a *App) unlinkAccountService(w http.ResponseWriter, r *http.Request) {
 // request; an account whose only logins are Plex may instead use a session
 // signed in through Plex or Tofa within the last five minutes.
 func (a *App) setInitialCredentials(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, false)
+	p, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

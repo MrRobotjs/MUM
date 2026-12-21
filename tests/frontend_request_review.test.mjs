@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/requestReview';");
-const person = (extra = {}) => ({uuid: '0123abcd-0123-4abc-8abc-0123456789ab', name: 'member', avatar_url: null, ...extra});
+const person = (extra = {}) => ({uuid: '0123abcd-0123-4abc-8abc-0123456789ab', name: 'member', ...extra});
 const item = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], is_4k: false, status: 'pending', decline_reason: null,
   mine: false, following: false, followers: 1, revision: 2, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z',
   download: null, requested_by: person(), decided_by: null, decided_at: null, failure: null, searching: null, arr: null, options: null, ...extra});
@@ -13,9 +13,9 @@ test('Request review adapters', async t => {
 
   await t.test('requests carry who asked and who decided', () => {
     assert.deepEqual(a.parseReviewRequest(item()), item());
-    const decided = item({status: 'declined', decided_by: person({name: 'admin', avatar_url: '/api/avatars/1?s=x'}), decided_at: '2026-12-06T11:00:00Z', decline_reason: 'No'});
+    const decided = item({status: 'declined', decided_by: person({name: 'admin'}), decided_at: '2026-12-06T11:00:00Z', decline_reason: 'No'});
     assert.deepEqual(a.parseReviewRequest(decided), decided);
-    for (const bad of [item({requested_by: null}), item({requested_by: person({uuid: 'x'})}), item({decided_by: person({avatar_url: 'https://evil.example/a.png'})}), item({status: 'lost'}), item({failure: 'x'.repeat(201)}), item({failure: undefined})])
+    for (const bad of [item({requested_by: null}), item({requested_by: person({uuid: 'x'})}), item({decided_by: person({name: 7})}), item({status: 'lost'}), item({failure: 'x'.repeat(201)}), item({failure: undefined})])
       assert.throws(() => a.parseReviewRequest(bad));
     const failed = item({status: 'failed', failure: 'The server could not be reached'});
     assert.deepEqual(a.parseReviewRequest(failed), failed);

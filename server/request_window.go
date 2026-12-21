@@ -43,14 +43,14 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_REQUEST", "Choose movies or shows")
 		return
 	}
-	if err := requirePermissionName(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
+	if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
 		return
 	}
 	// Request managers approve every kind of request, including ones made
 	// before requests of that kind or quality were turned off, so they see
 	// every server; others only those for requests they could make.
-	manager, err := isRequestManager(r.Context(), a.store.reader, actor.UUID)
+	manager, err := hasPermission(r.Context(), a.store.reader, actor.UUID, "manage_requests")
 	if err != nil {
 		domainError(w, err)
 		return

@@ -36,7 +36,7 @@ func mapSettingsDTO(c streamingMapConfig) map[string]any {
 	return map[string]any{"revision": c.Revision, "configured": c.Key != ""}
 }
 func (a *App) streamingMapSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -96,7 +96,7 @@ func (a *App) streamingMapSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) streamingMapTile(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

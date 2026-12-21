@@ -27,7 +27,7 @@ type runtimeInformation struct {
 // Filesystem locations are visible to the owner and full administrators
 // (beginAdminRoleRead requires the Administrator permission; 2026-11-16).
 func (a *App) runtimeInfo(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

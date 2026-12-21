@@ -36,7 +36,7 @@ func auditEventMessage(action string) string {
 // recentAuditEvents lists the newest audit events as action, time and a fixed
 // message only, for the dashboard's recent-activity card.
 func (a *App) recentAuditEvents(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

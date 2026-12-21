@@ -201,7 +201,7 @@ func (a *App) discordSettingsDTO(ctx context.Context, s discordSettings) map[str
 }
 
 func (a *App) getDiscordSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -261,7 +261,7 @@ func validRedirectURI(raw string) bool {
 }
 
 func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -397,7 +397,7 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) testDiscordSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

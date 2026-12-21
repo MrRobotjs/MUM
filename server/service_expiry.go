@@ -84,7 +84,7 @@ func servicePendingWork(ctx context.Context, tx *sql.Tx, server int64) (bool, er
 }
 
 func (a *App) serviceExpiry(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

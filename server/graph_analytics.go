@@ -260,7 +260,7 @@ func readGraphWatchTime(ctx context.Context, tx *sql.Tx, q graphQuery, since str
 func graphMinutes(seconds float64) float64 { return math.Round(seconds/60*10) / 10 }
 
 func (a *App) graphAnalytics(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

@@ -125,7 +125,7 @@ func (a *App) discoverAvailable(w http.ResponseWriter, r *http.Request) bool {
 
 // discoverSettingsView serves GET /api/settings/discover.
 func (a *App) discoverSettingsView(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -151,7 +151,7 @@ func (a *App) discoverSettingsView(w http.ResponseWriter, r *http.Request) {
 // saveDiscoverSettings serves PUT /api/settings/discover. A media type's
 // requests can only be turned on while its Radarr or Sonarr is connected.
 func (a *App) saveDiscoverSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

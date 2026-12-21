@@ -41,7 +41,7 @@ func (a *App) publicAddress(ctx context.Context) string {
 // long sign-ins last (sessions.go). Cookie security is decided by HTTPS
 // detection and the --secure-cookies option, not here.
 func (a *App) saveGeneralSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

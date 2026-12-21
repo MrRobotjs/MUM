@@ -35,7 +35,7 @@ type serverLibraryActivity struct {
 }
 
 func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

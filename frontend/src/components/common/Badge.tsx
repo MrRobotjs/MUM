@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, isValidElement, useEffect, useRef, useState } from 'react';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
+import { faCrown } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { cn } from '@/lib/utils';
 import { useResolvedIconDefinition } from '@/hooks/useResolvedIconDefinition';
@@ -299,6 +300,11 @@ export const RoleBadge = ({ role, kind, size = 'sm' }: { role: RoleBadgeRole; ki
   >
     {role.name}
   </Badge>
+);
+
+/** Marks the owner of MUM. */
+export const OwnerBadge = ({ size }: { size?: BadgeSize }) => (
+  <Badge color="bg-amber-500" icon={faCrown} size={size} hover={false}>Owner</Badge>
 );
 
 /** A badge a server reported, in its own colour or else its server's. */

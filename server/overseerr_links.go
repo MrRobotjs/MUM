@@ -133,7 +133,7 @@ const overseerrProfileLinkLimit = 10
 // or for every Plex account a human primarily owns, on Overseerr-enabled
 // servers. Recent requests are fetched after the read snapshot is released.
 func (a *App) profileOverseerr(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

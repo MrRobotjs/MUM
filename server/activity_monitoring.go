@@ -199,7 +199,7 @@ func (a *App) runOneActivityMonitor(parent context.Context) error {
 }
 
 func (a *App) activityMonitorSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -266,7 +266,7 @@ func (a *App) activityMonitorSettings(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"actor_uuid": actor.UUID, "configuration_available": actor.Kind == "owner", "runtime_available": running, "checkpoint_error": checkpointError, "tasks": tasks})
 }
 func (a *App) configureActivityMonitor(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

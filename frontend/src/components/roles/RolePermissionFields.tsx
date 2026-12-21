@@ -18,7 +18,7 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, groupToggle, includedByManageRequests } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, groupToggle, includedBy } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -155,26 +155,30 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
     onMemberPermissionsChange?.(MEMBER_PERMISSION_IDS.filter((p) => (ids.includes(p) ? on : memberPermissions.includes(p))))
   const setPermission = (id: string, on: boolean) => setGroup([id], on)
   const row = (permission: { id: string; label: string; description: string }) => {
-    // While Manage Requests is on, what it includes shows on and can't be switched.
-    const included = includedByManageRequests(memberPermissions, permission.id)
+    // While a managing permission is on, what it includes shows on and can't be switched.
+    const included = includedBy(memberPermissions, permission.id)
     return (
       <Label
         key={permission.id}
-        className={memberEditable && !included ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
+        className={memberEditable && included === undefined ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
       >
         <Switch
-          checked={included || memberPermissions.includes(permission.id)}
+          checked={included !== undefined || memberPermissions.includes(permission.id)}
           onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
           className="mt-1"
-          disabled={!memberEditable || included}
+          disabled={!memberEditable || included !== undefined}
         />
         <div className="flex-1">
           <span className="block text-sm font-medium">{permission.label}</span>
-          <p className="mt-1 text-xs text-muted-foreground">{included ? 'Included with Manage Requests.' : permission.description}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{included ? `Included with ${included}.` : permission.description}</p>
           {permission.id === 'manage_requests' ? (
             showAdministrator
               ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage requests once they set one.</p>
               : <p className="mt-1 text-xs text-status-warning">On @everyone, every account could approve or decline every request.</p>
+          ) : permission.id === 'manage_issues' ? (
+            showAdministrator
+              ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage issues once they set one.</p>
+              : <p className="mt-1 text-xs text-status-warning">On @everyone, every account could read, change and delete every issue, and see who reported anonymous ones.</p>
           ) : null}
         </div>
       </Label>

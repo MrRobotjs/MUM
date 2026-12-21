@@ -73,7 +73,7 @@ type blockedTitle struct {
 
 // listBlocklist serves GET /api/admin-requests/blocklist, newest first.
 func (a *App) listBlocklist(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -122,7 +122,7 @@ func (a *App) listBlocklist(w http.ResponseWriter, r *http.Request) {
 // Pending requests for the title are declined and their requesters told;
 // approved and finished ones are left alone.
 func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
@@ -212,7 +212,7 @@ func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
 // unblockTitle serves DELETE /api/admin-requests/blocklist/{kind}/{tmdb}.
 // Requests it declined stay declined.
 func (a *App) unblockTitle(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

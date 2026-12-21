@@ -1,3 +1,4 @@
+import type { RoleBadgeRole } from '@/components/common/Badge'
 import { requestJson } from '../util/apiClient'
 
 export type TitleIssueKind = 'video' | 'audio' | 'subtitles' | 'other'
@@ -58,7 +59,7 @@ export type Issue = {
   reporter: string
   /** The signed-in person reported it. */
   mine: boolean
-  /** The signed-in person may reply: its reporter, an administrator, or a follower of a public issue. */
+  /** The signed-in person may reply: its reporter, a Manage Issues holder, or a follower of a public issue. */
   can_post: boolean
   conversation_locked: boolean
   /** People who said they have the problem too. */
@@ -104,9 +105,10 @@ export type IssuePost = {
   mentioned_issues?: number[]
   /** Null once the author's account is gone. */
   author: string | null
-  author_avatar_url?: string
-  /** Written by an administrator. */
-  staff: boolean
+  /** Written by the owner of MUM; hidden with an anonymous reporter. */
+  owner: boolean
+  /** The author's highest role, if they have one; hidden with an anonymous reporter. */
+  role: RoleBadgeRole | null
   reporter: boolean
   /** Identifies consecutive posts by the same account within this thread. */
   actor_run: number | null
@@ -117,7 +119,7 @@ export type IssuePost = {
   created_at: string
 }
 
-export type IssueParticipant = { name: string; avatar_url?: string }
+export type IssueParticipant = { name: string }
 export type IssuePostEdit = { revision: number; editor: string | null; edited_at: string }
 export type IssuePostEdits = { edits: IssuePostEdit[]; next_before: number | null }
 export type IssuePostRevision = { body: string | null; previous_body: string | null }
@@ -132,7 +134,6 @@ const filled = (v: unknown, max: number): v is string => text(v, max) && v !== '
 const stamp = (v: unknown): v is string => filled(v, 40)
 const has = (map: object, v: unknown): boolean => typeof v === 'string' && Object.keys(map).includes(v)
 const bool = (v: unknown): v is boolean => typeof v === 'boolean'
-const issueAvatar = (v: unknown): v is string | undefined => v === undefined || (text(v, 1024) && v.startsWith('/api/service-avatars/'))
 
 /** Whether the title fields are a valid title, or all empty for an issue without one. */
 function validTitle(v: Issue): boolean {
@@ -180,11 +181,17 @@ function parseIssueReference(source: IssueReferenceSource | undefined): IssueRef
   return { id: source.id, visibility: source.visibility, subject: source.subject, status: source.status, progress: source.progress }
 }
 
+const optionalText = (v: unknown, max: number) => v === null || text(v, max)
+
+/** A role as the server sends it on a post: a name and its badge look. */
+const postRole = (v: unknown) => v === null || (typeof v === 'object' && v !== null && filled((v as RoleBadgeRole).name, 100) &&
+  optionalText((v as RoleBadgeRole).color, 32) && optionalText((v as RoleBadgeRole).icon, 128) && optionalText((v as RoleBadgeRole).badge_style, 32))
+
 function parsePost(value: unknown): IssuePost {
   const p = value as IssuePost
   if (!p || !id(p.id) || !has(POST_KINDS, p.kind) || (p.body !== null && !filled(p.body, ISSUE_MESSAGE_MAX)) ||
-    (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && p.body !== 'open' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.staff) ||
-    !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at) || !issueAvatar(p.author_avatar_url) ||
+    (p.kind === 'message' && p.body === null) || (p.kind === 'progress' && p.body !== 'open' && !has(ISSUE_PROGRESS, p.body)) || (p.duplicate_of !== null && (p.kind !== 'duplicate' || !id(p.duplicate_of))) || (p.author !== null && !text(p.author, 300)) || !bool(p.owner) || !postRole(p.role) ||
+    !bool(p.reporter) || (p.actor_run !== null && !id(p.actor_run)) || !bool(p.mine) || !stamp(p.created_at) ||
     (p.duplicate_private !== undefined && (!bool(p.duplicate_private) || (p.duplicate_private && (p.duplicate_of === null || p.duplicate_subject != null)))) ||
     (p.duplicate_subject != null && (!filled(p.duplicate_subject, ISSUE_SUBJECT_MAX) || p.kind !== 'duplicate' || p.duplicate_of === null || !has(ISSUE_STATUS, p.duplicate_status) || !has(ISSUE_PROGRESS, p.duplicate_progress))) ||
     ((p.duplicate_status != null || p.duplicate_progress != null) &&
@@ -199,8 +206,7 @@ function parsePost(value: unknown): IssuePost {
     (p.can_edit !== undefined && (p.kind !== 'message' || !id(p.revision) || !bool(p.can_edit))) ||
     (p.last_editor !== undefined && (p.kind !== 'message' || !text(p.last_editor, 300))))
     throw Error('Invalid issue post revision')
-  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_private: p.duplicate_private ?? false, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, staff: p.staff, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at,
-    author_avatar_url: p.author_avatar_url,
+  return { id: p.id, kind: p.kind, body: p.body, duplicate_of: p.duplicate_of, duplicate_private: p.duplicate_private ?? false, duplicate_subject: p.duplicate_subject ?? null, duplicate_status: p.duplicate_status ?? null, duplicate_progress: p.duplicate_progress ?? null, author: p.author, owner: p.owner, role: p.role, reporter: p.reporter, actor_run: p.actor_run, mine: p.mine, created_at: p.created_at,
     duplicate_source: duplicateEvent ? parseIssueReference(p.duplicate_source) : undefined,
     mention_source: p.kind === 'mentioned' ? parseIssueReference(p.mention_source) : undefined,
     mentioned_issues: mentionedIssues, revision: p.revision, can_edit: p.can_edit, last_editor: p.last_editor }
@@ -233,14 +239,14 @@ export function groupIssueTimeline(posts: IssuePost[]): IssueTimelineItem[] {
 
 export function parseIssueThread(value: unknown): IssueThread {
   const v = value as IssueThread
-  if (!v || !bool(v.can_reopen) || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(person => person && filled(person.name, 300) && issueAvatar(person.avatar_url)) ||
+  if (!v || !bool(v.can_reopen) || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(person => person && filled(person.name, 300)) ||
     (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
     throw Error('Invalid issue')
   const issue = parseIssue(v.issue)
   const followerNames = v.follower_names ?? []
   const anonymousFollowers = v.anonymous_followers === undefined ? 0 : v.anonymous_followers
   if (!count(anonymousFollowers, 0, issue.followers - followerNames.length)) throw Error('Invalid issue followers')
-  const participants = v.participants.map(({ name, avatar_url }) => ({ name, avatar_url }))
+  const participants = v.participants.map(({ name }) => ({ name }))
   return { issue, can_reopen: v.can_reopen, posts: v.posts.map(parsePost), participants, follower_names: followerNames, anonymous_followers: anonymousFollowers }
 }
 
@@ -279,15 +285,15 @@ export function postLine(post: IssuePost): string {
 /** How many others have the problem too, or null when nobody said so. */
 export const meTooLine = (followers: number) => (followers === 0 ? null : followers === 1 ? '1 person has this too' : `${followers} people have this too`)
 
-export function statusActions(issue: Issue, administrator: boolean, canReopen = false): Exclude<IssueStatus, 'duplicate'>[] {
-  if (issue.status !== 'open') return administrator || canReopen ? ['open'] : []
-  if (administrator) return ['fixed', 'not_planned']
+export function statusActions(issue: Issue, moderator: boolean, canReopen = false): Exclude<IssueStatus, 'duplicate'>[] {
+  if (issue.status !== 'open') return moderator || canReopen ? ['open'] : []
+  if (moderator) return ['fixed', 'not_planned']
   return issue.mine ? ['fixed'] : []
 }
 
 /** Whether the person may make the issue public or private; account issues stay private. */
-export const canEditIssue = (issue: Issue, administrator = false) => issue.mine || administrator
-export const canChangeVisibility = (issue: Issue, administrator = false) => canEditIssue(issue, administrator) && issue.kind !== 'account'
+export const canEditIssue = (issue: Issue, moderator = false) => issue.mine || moderator
+export const canChangeVisibility = (issue: Issue, moderator = false) => canEditIssue(issue, moderator) && issue.kind !== 'account'
 
 /** Administrators may close an open issue as a duplicate of another. */
 export const canCloseAsDuplicate = (issue: Issue, staff: boolean) => staff && issue.status === 'open'
@@ -359,7 +365,6 @@ export type IssueDetailsSnapshot = Pick<Issue, 'subject' | 'kind' | 'title' | 'y
 export type IssueDetailsEdit = {
   revision: number
   editor: string | null
-  avatar_url?: string
   edited_at: string
   first: boolean
   before: IssueDetailsSnapshot
@@ -376,7 +381,7 @@ export async function fetchIssueDetailsEdits(path: string): Promise<IssueDetails
     (snapshot.media_type === null || snapshot.media_type === 'movie' || snapshot.media_type === 'tv')
   if (!data || !Array.isArray(data.edits) || data.edits.length > 20 ||
     !data.edits.every(edit => edit && id(edit.revision) && edit.revision > 1 && bool(edit.first) &&
-      (edit.editor === null || text(edit.editor, 300)) && issueAvatar(edit.avatar_url) && stamp(edit.edited_at) && validSnapshot(edit.before) && validSnapshot(edit.after)) ||
+      (edit.editor === null || text(edit.editor, 300)) && stamp(edit.edited_at) && validSnapshot(edit.before) && validSnapshot(edit.after)) ||
     (data.next_before !== null && (!id(data.next_before) || data.next_before !== data.edits[data.edits.length - 1]?.revision))) {
     throw Error('Invalid issue edit history')
   }
@@ -465,7 +470,7 @@ export async function fetchSimilarIssues(path: string): Promise<Issue[]> {
   return parseSimilarIssues(data)
 }
 
-/** The number of open issues, for administrators' sidebar badge. */
+/** The number of open issues, for the sidebar badge of Manage Issues holders. */
 export async function fetchOpenIssueCount(path: string): Promise<number> {
   const { data } = await requestJson<{ data?: { open?: unknown } }>(path)
   if (!count(data?.open, 0, Number.MAX_SAFE_INTEGER)) throw Error('Invalid summary')

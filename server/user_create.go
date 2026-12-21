@@ -18,7 +18,7 @@ import (
 // apply: only roles below the actor's rank, only implemented permissions, and
 // only the owner hands out Administrator.
 func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

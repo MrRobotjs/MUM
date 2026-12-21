@@ -2,7 +2,6 @@ package main
 
 import (
 	"net/http"
-	"strings"
 	"testing"
 )
 
@@ -42,8 +41,7 @@ func TestIssueDetailsHistoryRespectsVisibilityAndAnonymity(t *testing.T) {
 			}
 			for _, token := range []string{owner, author} {
 				entry := history(token)[0].(map[string]any)
-				avatar, _ := entry["avatar_url"].(string)
-				if entry["editor"] != "viewer" || !strings.HasPrefix(avatar, "/api/service-avatars/") {
+				if entry["editor"] != "viewer" || entry["avatar_url"] != nil {
 					t.Fatal("reporter identity is missing from an authorized view")
 				}
 			}

@@ -144,6 +144,9 @@ type Principal struct {
 	// AdminWaiting: the account holds an administrator role that starts
 	// working once it has a MUM password.
 	AdminWaiting bool `json:"admin_access_waiting"`
+	// held is every permission the account holds now; Permissions is what
+	// the screens are shown.
+	held []string
 }
 
 type queryRower interface {
@@ -153,23 +156,21 @@ type queryRower interface {
 func loadPrincipal(ctx context.Context, db queryRower, uuid string) (Principal, error) {
 	p := Principal{Permissions: []string{}}
 	err := db.QueryRowContext(ctx, `SELECT i.id,u.uuid,coalesce(u.local_username,''),coalesce(`+humanNameSQL("u")+`,''),u.kind,u.is_active,u.created_at,
-	 (u.kind='owner' OR `+administratorAccountSQL("u.uuid")+`),
 	 (u.kind='local' AND coalesce(u.password_hash,'')='' AND `+holdsAdministratorSQL("u.uuid")+`)
 	 FROM user_accounts u JOIN identities i ON i.uuid=u.uuid WHERE u.uuid=? AND u.is_active=1
-	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))`, uuid).Scan(&p.ID, &p.UUID, &p.Username, &p.DisplayName, &p.Kind, &p.Active, &p.CreatedAt, &p.Admin, &p.AdminWaiting)
+	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))`, uuid).Scan(&p.ID, &p.UUID, &p.Username, &p.DisplayName, &p.Kind, &p.Active, &p.CreatedAt, &p.AdminWaiting)
 	if err != nil {
 		return p, ErrForbidden
 	}
-	if p.Admin {
-		p.Permissions = []string{"administrator"}
-		return p, nil
-	}
-	// Request and issue permissions come from roles even without a MUM password.
-	if p.Permissions, err = requestPermissions(ctx, db, uuid); err != nil {
+	if p.held, err = heldPermissions(ctx, db, uuid); err != nil {
 		return p, err
 	}
-	issues, err := issuePermissions(ctx, db, uuid)
-	p.Permissions = append(p.Permissions, issues...)
+	p.Admin = p.can("administrator")
+	if p.Admin {
+		p.Permissions = p.held
+		return p, nil
+	}
+	p.Permissions, err = shownPermissions(ctx, db, p.held)
 	return p, err
 }
 

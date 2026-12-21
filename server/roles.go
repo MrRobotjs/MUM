@@ -1,5 +1,10 @@
 package main
 
+import (
+	"database/sql"
+	"encoding/json"
+)
+
 // roleIDsSQL lists the role IDs an account holds: a MUM account's roles, or
 // for a server account the roles waiting on it plus those of the MUM account
 // that owns it.
@@ -15,6 +20,33 @@ func accountRolesSQL(identity string) string {
 	return `(SELECT json_group_array(json_object('id',r.id,'name',r.name,'color',r.color,'icon',r.icon,'badge_style',r.badge_style,'description',r.description,
   'administrator',json(CASE WHEN EXISTS(SELECT 1 FROM admin_role_permissions rp WHERE rp.role_id=r.id AND rp.permission_id='admin') THEN 'true' ELSE 'false' END))) FROM (
   SELECT r.* FROM admin_roles r WHERE r.id IN (` + roleIDsSQL(identity) + `) ORDER BY r.position DESC,r.id) r)`
+}
+
+// topRoleSQL is the name and look of the highest role of the person in the
+// identity column, as a JSON object, or NULL when they have none.
+func topRoleSQL(identity string) string {
+	return `(SELECT json_object('name',r.name,'color',r.color,'icon',r.icon,'badge_style',r.badge_style) FROM admin_roles r
+  WHERE r.id IN (` + roleIDsSQL(identity) + `) ORDER BY r.position DESC,r.id LIMIT 1)`
+}
+
+// roleLook is a role as a badge shows it.
+type roleLook struct {
+	Name       string  `json:"name"`
+	Color      *string `json:"color"`
+	Icon       *string `json:"icon"`
+	BadgeStyle *string `json:"badge_style"`
+}
+
+// readRoleLook decodes topRoleSQL's value; nil when there is no role.
+func readRoleLook(value sql.NullString) (*roleLook, error) {
+	if !value.Valid {
+		return nil, nil
+	}
+	var role roleLook
+	if err := json.Unmarshal([]byte(value.String), &role); err != nil {
+		return nil, err
+	}
+	return &role, nil
 }
 
 // A person in role member and candidate lists: a MUM account or a server

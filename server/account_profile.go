@@ -8,7 +8,7 @@ import (
 // Current personal view exposes protected password and contact-email capabilities.
 // Bulk profile/preferences editing remains unavailable until its own handlers exist.
 func (a *App) accountProfile(w http.ResponseWriter, r *http.Request) {
-	owner, ok := a.principal(w, r, false)
+	owner, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

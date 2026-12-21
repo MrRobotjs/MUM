@@ -234,7 +234,7 @@ func parsePurgeQuery(values map[string][]string) (editPurgeRule, int64, bool) {
 }
 
 func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

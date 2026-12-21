@@ -35,54 +35,36 @@ var (
 	errNo4KServer       = errors.New("no default 4K server")
 )
 
-// requestPermissions lists the request permissions an account holds through
-// its roles now. Administrators and the owner hold them through full access.
-func requestPermissions(ctx context.Context, db queryRower, uuid string) ([]string, error) {
-	var names string
-	err := db.QueryRowContext(ctx, `SELECT coalesce(group_concat(name),'') FROM (SELECT DISTINCT p.name FROM admin_permissions p
-	 WHERE p.name IN ('view_requests','request_for_others','request_advanced','auto_approve_movies','auto_approve_series','auto_approve_4k_movies','auto_approve_4k_series','request_movies','request_series','request_4k_movies','request_4k_series') AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
-	  OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=? AND rp.permission_id=p.id))
-	 ORDER BY p.name)`, uuid).Scan(&names)
-	if err != nil {
-		return []string{}, err
-	}
-	// Manage Requests counts only with a MUM password, and brings the
-	// permissions it includes.
-	manager, err := isRequestManager(ctx, db, uuid)
-	if err != nil {
-		return nil, err
-	}
-	candidates := []string{}
-	if names != "" {
-		candidates = strings.Split(names, ",")
-	}
-	if manager {
-		candidates = append(candidates, "manage_requests")
-		for _, name := range manageRequestsIncludes {
-			if !slices.Contains(candidates, name) {
-				candidates = append(candidates, name)
-			}
-		}
-	}
-	if len(candidates) == 0 {
+// shownPermissions leaves out request permissions for kinds of request
+// Discover doesn't take now, so members aren't offered what they can't use.
+func shownPermissions(ctx context.Context, db queryRower, held []string) ([]string, error) {
+	if len(held) == 0 {
 		return []string{}, nil
 	}
 	feature, err := readDiscoverSettings(ctx, db)
 	if err != nil {
 		return nil, err
 	}
-	held := []string{}
-	for _, name := range candidates {
-		switch {
-		case name == "request_movies" && feature.allows("movie"), name == "request_series" && feature.allows("tv"),
-			name == "request_4k_movies" && feature.allows4K("movie"), name == "request_4k_series" && feature.allows4K("tv"),
-			name == "auto_approve_movies" && feature.allows("movie"), name == "auto_approve_series" && feature.allows("tv"),
-			name == "auto_approve_4k_movies" && feature.allows4K("movie"), name == "auto_approve_4k_series" && feature.allows4K("tv"),
-			(name == "request_for_others" || name == "request_advanced" || name == "manage_requests" || name == "view_requests") && (feature.allows("movie") || feature.allows("tv")):
-			held = append(held, name)
+	shown := []string{}
+	for _, name := range held {
+		offered := true
+		switch name {
+		case "request_movies", "auto_approve_movies":
+			offered = feature.allows("movie")
+		case "request_series", "auto_approve_series":
+			offered = feature.allows("tv")
+		case "request_4k_movies", "auto_approve_4k_movies":
+			offered = feature.allows4K("movie")
+		case "request_4k_series", "auto_approve_4k_series":
+			offered = feature.allows4K("tv")
+		case "request_for_others", "request_advanced", "manage_requests", "view_requests":
+			offered = feature.allows("movie") || feature.allows("tv")
+		}
+		if offered {
+			shown = append(shown, name)
 		}
 	}
-	return held, nil
+	return shown, nil
 }
 
 // requireRequestPermission checks, from current grants (its roles' and
@@ -101,29 +83,10 @@ func requireRequestPermission(ctx context.Context, db queryRower, user, kind str
 	if fourK && !feature.allows4K(kind) {
 		return errNo4KServer
 	}
-	if err := requirePermissionName(ctx, db, user, requestPermissionFor[kind]); err != nil || !fourK {
+	if err := requirePermission(ctx, db, user, requestPermissionFor[kind]); err != nil || !fourK {
 		return err
 	}
-	return requirePermissionName(ctx, db, user, request4KPermissionFor[kind])
-}
-
-// requirePermissionName checks one request permission for an active account.
-// Manage Requests holders have the permissions it includes.
-func requirePermissionName(ctx context.Context, db queryRower, user, permission string) error {
-	var allowed bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=? AND u.is_active=1
-	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))
-	 AND (u.kind='owner' OR `+administratorAccountSQL("u.uuid")+` OR (? AND `+requestManagerSQL("u.uuid")+`) OR EXISTS(SELECT 1 FROM admin_permissions p WHERE p.name=?
-	  AND (EXISTS(SELECT 1 FROM everyone_permissions e WHERE e.permission_id=p.id)
-	   OR EXISTS(SELECT 1 FROM admin_privileges a JOIN admin_role_permissions rp ON rp.role_id=a.role_id WHERE a.user_uuid=u.uuid AND rp.permission_id=p.id)))))`,
-		user, includedByManageRequests(permission), permission).Scan(&allowed)
-	if err != nil {
-		return err
-	}
-	if !allowed {
-		return ErrForbidden
-	}
-	return nil
+	return requirePermission(ctx, db, user, request4KPermissionFor[kind])
 }
 
 // catalogueSeasons counts the episodes each season of a show has across the
@@ -269,7 +232,7 @@ func autoApproves(ctx context.Context, tx *sql.Tx, actor string, in requestInput
 	if in.Is4K {
 		permission = autoApprove4KPermissionFor[in.MediaType]
 	}
-	switch err := requirePermissionName(ctx, tx, actor, permission); {
+	switch err := requirePermission(ctx, tx, actor, permission); {
 	case errors.Is(err, ErrForbidden):
 		return false, nil
 	case err != nil:
@@ -364,7 +327,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	// Refuse early, before TMDB or Radarr/Sonarr is asked; the write checks again.
 	requester := actor.UUID
 	if in.OnBehalfOf != nil && *in.OnBehalfOf != actor.UUID {
-		if err := requirePermissionName(r.Context(), a.store.reader, actor.UUID, "request_for_others"); err != nil {
+		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_for_others"); err != nil {
 			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request for someone else")
 			return
 		}
@@ -395,7 +358,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Options != nil {
-		if err := requirePermissionName(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
+		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
 			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
 			return
 		}
@@ -465,7 +428,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		var optionTags any
 		if o := in.Options; o != nil {
-			if err := requirePermissionName(r.Context(), tx, actor.UUID, "request_advanced"); err != nil {
+			if err := requirePermission(r.Context(), tx, actor.UUID, "request_advanced"); err != nil {
 				return err
 			}
 			var fits bool
@@ -482,7 +445,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			optionTags = string(tags)
 		}
 		if requester != actor.UUID {
-			if err := requirePermissionName(r.Context(), tx, actor.UUID, "request_for_others"); err != nil {
+			if err := requirePermission(r.Context(), tx, actor.UUID, "request_for_others"); err != nil {
 				return err
 			}
 			if err := requireActiveAccount(r.Context(), tx, requester); err != nil {
@@ -542,7 +505,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		// The limit is the person's the request is for, whoever makes it;
 		// administrators have none and may let a request past someone's.
 		if !in.IgnoreLimit {
-			exempt, err := staffAccount(r.Context(), tx, requester)
+			exempt, err := hasPermission(r.Context(), tx, requester, "administrator")
 			if err != nil {
 				return err
 			}
@@ -733,7 +696,7 @@ func (a *App) listRequests(w http.ResponseWriter, r *http.Request) {
 // never makes a request anyone's but the maker's. A follower stops following.
 // Anyone else gets 404, so request IDs reveal nothing.
 func (a *App) cancelRequest(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, false)
+	actor, ok := a.principal(w, r)
 	if !ok {
 		return
 	}

@@ -60,7 +60,7 @@ func (c *overseerrClient) post(ctx context.Context, path string) error {
 // made by a user MUM has linked on that server. It inspects first, writes at
 // most once, verifies the resulting status and never replays a lost write.
 func (a *App) overseerrRequestAction(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.principal(w, r, true)
+	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

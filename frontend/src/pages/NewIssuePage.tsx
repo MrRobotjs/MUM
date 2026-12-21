@@ -119,7 +119,7 @@ export const NewIssuePage = () => {
     setSending(true)
     try {
       const issue = await reportIssue(input)
-      success('Issue reported. An administrator will reply in its thread.')
+      success('Issue reported. You’ll get a reply in its thread.')
       await refresh()
       void navigate({ ...appLinks.issue(issue), replace: true })
     } catch (e) {
@@ -132,7 +132,7 @@ export const NewIssuePage = () => {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <Button variant="ghost" size="sm" onClick={() => router.history.back()}><FontAwesomeIcon icon={faArrowLeft} />Back</Button>
-      <PageHeader title="New issue" description="Tell administrators what’s wrong. You can follow it and reply in its thread." />
+      <PageHeader title="New issue" description="Tell us what’s wrong. You can follow it and reply in its thread." />
       <Card>
         <CardContent className="space-y-5">
           <div className="space-y-2">
@@ -187,8 +187,8 @@ export const NewIssuePage = () => {
               <SelectContent>{(Object.keys(ISSUE_VISIBILITY) as IssueVisibility[]).map((v) => <SelectItem key={v} value={v}>{ISSUE_VISIBILITY[v]}</SelectItem>)}</SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              {accountIssue ? 'Account and sign-in issues are always private: only you and administrators see them.'
-                : visibility === 'public' ? 'Anyone who can view issues can read it. You, people who have this too and administrators can reply.' : 'Only you and administrators can see it.'}
+              {accountIssue ? 'Account and sign-in issues are always private: only you and people who manage issues see them.'
+                : visibility === 'public' ? 'Anyone who can view issues can read it. You, people who have this too and people who manage issues can reply.' : 'Only you and people who manage issues can see it.'}
             </p>
           </div>
 

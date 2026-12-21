@@ -9,15 +9,15 @@ test('issue detail shows the opening report in a separate card and artwork only 
   const app = await loadFrontend(`import React from 'react'; import {renderToStaticMarkup} from 'react-dom/server'; import {IssuePage} from './src/pages/IssuePage'; export const render=()=>renderToStaticMarkup(React.createElement(IssuePage));`, { mock: {
     filter: s => s === '@tanstack/react-router' || /contexts\/(AuthContext|AlertContext)$|hooks\/(useIssues|useAccountDisplay)$|components\/issues\/IssueCard$/.test(s),
     module: s => s === '@tanstack/react-router' ? `import React from 'react'; export const Link=p=>React.createElement('a',{href:'#'},p.children); export const useParams=()=>({issueId:'4'}); export const useRouter=()=>({history:{back(){}}}); export const useNavigate=()=>()=>{};`
-      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView});'
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView,hasPermission:p=>p==="manage_issues"&&!globalThis.memberIssueView});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({timeZone:'America/Denver'});"
       : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};export const useIssueList=()=>({issues:[]});export const useIssuePostEdits=()=>({edits:[]});export const useIssuePostRevision=()=>({});export const useIssueDetailsEdits=()=>({edits:[]});'
       : `import React from 'react';export const IssuePicture=()=>React.createElement('span',{'data-picture':true},'artwork');export const IssueAbout=()=>null;export const IssueServerBadge=()=>null;export const IssueStatusPill=()=>null;export const MeTooButton=()=>null;export const PrivateMark=()=>null;`,
   }});
   const issue = {id:4,subject:'Report title',status:'open',visibility:'public',created_at:'2026-01-01',mine:true,anonymous:false,reporter:'admin',followers:0,can_follow:false,following:false,can_post:true,media_type:null,tmdb_id:null,title:null};
-  const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,staff:true,reporter:true,actor_run:1,created_at:'2026-12-14T05:46:00Z'});
-  globalThis.issueFixture = {follower_names:['Follower','Another follower'],participants:[{name:'Report author'},{name:'Reply author'}],issue:{...issue,followers:2},posts:[post(1,'Opening description'),post(2,'Later reply')]};
+  const post = (id, body) => ({id,kind:'message',body,author:'admin',mine:true,owner:false,role:null,reporter:true,actor_run:1,created_at:'2026-12-14T05:46:00Z'});
+  globalThis.issueFixture = {follower_names:['Follower','Another follower'],participants:[{name:'Report author'},{name:'Reply author'}],issue:{...issue,followers:2},posts:[{...post(1,'Opening description'),role:{name:'Moderators',color:'#ff0000',icon:null,badge_style:'fill'}},{...post(2,'Later reply'),owner:true}]};
   let html = app.render();
   assert.doesNotMatch(html, /data-picture/);
   assert.equal((html.match(/Opening description/g) ?? []).length, 1);
@@ -49,7 +49,11 @@ test('issue detail shows the opening report in a separate card and artwork only 
   for (const article of html.match(/<article[^>]*>/g) ?? []) {
     assert.match(article, /border-primary\/30/);
   }
-  assert.match(html, /<span[^>]*title="You are a MUM administrator\."[^>]*>Admin<\/span>/);
+  // The author's highest role shows as its own badge; nobody gets a permission badge.
+  assert.equal((html.match(/>Moderators</g) ?? []).length, 1);
+  assert.doesNotMatch(html, />Admin</);
+  // The owner of MUM is marked as such, like on the Users page.
+  assert.equal((html.match(/>Owner</g) ?? []).length, 1);
   assert.match(html, /<span[^>]*title="You reported this issue\."[^>]*>Author<\/span>/);
   assert.doesNotMatch(html, /data-slot="tooltip-trigger"/);
   assert.equal((html.match(/<time [^>]*title="Dec 13, 2026, 10:46 PM MST"/g) ?? []).length, 2);
@@ -88,9 +92,9 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.equal((html.match(/data-issue-event/g) ?? []).length, 4);
   globalThis.memberIssueView = true;
   globalThis.issueFixture = {follower_names:[],participants:[{name:'reporter'},{name:'member'}],issue:{...issue,mine:false},posts:[
-    {...post(1,'Someone else’s report'),author:'reporter',mine:false,staff:false,revision:2,last_editor:'Anonymous'},
-    {...post(2,'My reply'),author:'member',staff:false,reporter:false,revision:1,can_edit:true},
-    {...post(3,'Someone else’s reply'),author:'guest',mine:false,staff:false,reporter:false},
+    {...post(1,'Someone else’s report'),author:'reporter',mine:false,role:null,revision:2,last_editor:'Anonymous'},
+    {...post(2,'My reply'),author:'member',role:null,reporter:false,revision:1,can_edit:true},
+    {...post(3,'Someone else’s reply'),author:'guest',mine:false,role:null,reporter:false},
   ]};
   html = app.render();
   assert.doesNotMatch(html, /aria-label="Opening post actions"/);
@@ -168,12 +172,13 @@ test('issue detail shows the opening report in a separate card and artwork only 
   assert.match(html, /Mentioned in<span[^>]*>1<\/span>/);
   assert.match(html, /mentioned this in <svg[^>]*data-icon="circle-dot"[\s\S]*?<\/svg> <span>Private Issue #10<\/span>/);
   const reporterAvatar = '/api/service-avatars/12?s=fixture';
-  const reporterPost = {author:'Reporter',mine:true,staff:false,reporter:true,author_avatar_url:reporterAvatar};
+  const reporterPost = {author:'Reporter',mine:true,role:null,reporter:true,author_avatar_url:reporterAvatar};
   globalThis.issueFixture = {follower_names:[],participants:[{name:'Reporter',avatar_url:reporterAvatar},{name:'admin'}],
     issue:{...issue,anonymous:true,mine:true},posts:[{...post(1,'Opening description'),...reporterPost},{...post(2,'Reporter reply'),...reporterPost},{...post(3,'Admin reply'),mine:false,reporter:false}]};
   html = app.render();
   assert.equal((html.match(/name hidden from members/g) ?? []).length, 2);
-  assert.equal((html.match(/<img[^>]*src="\/api\/service-avatars\/12\?s=fixture"/g) ?? []).length, 3);
+  // MUM accounts show their own avatar, never a picture from a linked server account.
+  assert.doesNotMatch(html, /\/api\/service-avatars\//);
   const memberPosts = globalThis.issueFixture.posts.map(entry => entry.reporter ? {...entry,author:'Anonymous',author_avatar_url:undefined,mine:false} : entry);
   globalThis.issueFixture = {...globalThis.issueFixture, issue:{...issue,anonymous:true,mine:false}, participants:[{name:'Anonymous'},{name:'admin'}], posts:memberPosts};
   html = app.render();

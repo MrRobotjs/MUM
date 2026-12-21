@@ -75,7 +75,7 @@ func validTerminateMessage(message string) bool {
 }
 
 func (a *App) terminateStream(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.principal(w, r, true)
+	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}

@@ -2,7 +2,8 @@ import { ServerAccountChoices } from '../components/users/ServerAccountChoices';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { appLinks } from '@/router/appLinks';
 import { useAlerts } from '../contexts/AlertContext';
 import { useUserDetail, UserDetail } from '../hooks/useUserDetail';
 import {useIdentityCurrent} from '../hooks/useIdentityHistory';
@@ -38,11 +39,9 @@ import {HumanExpiryCard} from '../components/users/HumanExpiryCard';
 import {UserRequestLimitsCard} from '../components/users/UserRequestLimitsCard';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
-import { Badge, RoleBadge, ServiceBadge } from '@/components/common/Badge';
+import { Badge, RoleBadge, ServiceBadge, badgeLinkClass } from '@/components/common/Badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
-import type { UnifiedSession } from '@/types/realtime';
-import type { UserNowPlaying } from '@/components/users/UserCard';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
@@ -63,7 +62,6 @@ import {
   faCalendarWeek,
   faCalendarDays,
   faInfinity,
-  faLayerGroup,
   faTv,
   faPlay,
   faClockRotateLeft,
@@ -89,18 +87,6 @@ import { Spinner } from '@/components/ui/spinner'
 import { UserAvatar } from '../components/users/UserAvatar';
 
 type TabKey = 'profile' | 'history' | 'settings' | 'linked-accounts' | 'overseerr' | 'security';
-
-const formatDuration = (value?: string | null) => value || '0m';
-const formatNumber = (value?: number | null) => (typeof value === 'number' ? value.toLocaleString() : '0');
-
-const getSessionPriority = (state?: string) => {
-  const normalized = state?.toLowerCase();
-  if (normalized === 'playing' || normalized === 'listening' || normalized === 'active') return 4;
-  if (normalized === 'buffering') return 3;
-  if (normalized === 'paused') return 2;
-  if (normalized) return 1;
-  return 0;
-};
 
 const getPlaybackInfo = (state?: string) => {
   const s = state?.toLowerCase() || '';
@@ -752,9 +738,9 @@ export const UserDetailPage = () => {
                     {links.page?.linked_accounts.map((serviceAccount) => {
                       const serviceTheme = getServiceMeta(serviceAccount.service_type);
                       return (
-                        <span key={serviceAccount.uuid} style={serverColorStyle(serviceAccount.service_type, serviceAccount.server_color)}><Badge color={serviceTheme.palette?.avatar ?? 'bg-primary'} icon={serviceTheme.icon} size="md" hover={false}>
+                        <Link key={serviceAccount.uuid} {...appLinks.user(serviceAccount.uuid)} className={badgeLinkClass} title={`Open ${serviceAccount.external_username || 'this account'} on ${serviceAccount.server_name}`} style={serverColorStyle(serviceAccount.service_type, serviceAccount.server_color)}><Badge color={serviceTheme.palette?.avatar ?? 'bg-primary'} icon={serviceTheme.icon} size="md" hover="fill">
                           {serviceAccount.external_username || 'Service Account'}
-                        </Badge></span>
+                        </Badge></Link>
                       );
                     })}
                   </>
@@ -766,9 +752,11 @@ export const UserDetailPage = () => {
 
                     {/* Show linked local user badge if this service user is linked to a local account */}
                     {user.linked_local_user && (
-                      <Badge color="bg-primary" icon={faLink} size="md" hover={false}>
-                        {user.linked_local_user.display_name ?? user.linked_local_user.username ?? 'Local account'}
-                      </Badge>
+                      <Link {...appLinks.user(user.linked_local_user.uuid)} className={badgeLinkClass} title={`Open ${user.linked_local_user.display_name ?? user.linked_local_user.username ?? 'their'} MUM profile`}>
+                        <Badge color="bg-primary" icon={faLink} size="md" hover="fill">
+                          {user.linked_local_user.display_name ?? user.linked_local_user.username ?? 'Local account'}
+                        </Badge>
+                      </Link>
                     )}
                   </>
                 )}

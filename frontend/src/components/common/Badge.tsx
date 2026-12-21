@@ -219,7 +219,11 @@ export const Badge = ({
     textShadow: '0 1px 1px rgba(0,0,0,0.2)',
     backgroundColor: style === 'fill' ? 'var(--badge-color)' : style === 'outline' ? 'transparent' : tint('bg'),
     borderColor: style === 'fill' ? 'var(--badge-color)' : tint('border'),
-    color: style === 'fill' ? (hexColor || hover === 'fill' ? readableTextColor(hexColor) : 'var(--badge-text)') : tint('text'),
+    color: style !== 'fill' ? tint('text')
+      : hexColor ? readableTextColor(hexColor)
+      // Solid on hover: black on a light colour, white on a dark one.
+      : hover === 'fill' ? 'oklch(from var(--badge-color) clamp(0, (0.65 - l) * 1000, 1) 0 0)'
+      : 'var(--badge-text)',
   };
 
   return (
@@ -258,8 +262,9 @@ export const Badge = ({
           // Font Awesome's runtime stylesheet is not in a cascade layer, so it
           // outranks utilities: its icons are sized through its own rules
           // instead (1em of the slot's font size, display block, no nudge).
+          // A solid hover draws a coloured icon (a service's) in the text colour.
           <span
-            className="mr-(--badge-gap) inline-block h-(--badge-icon) overflow-hidden align-baseline [font-size:var(--badge-icon)] [--fa-display:block] [&_svg]:h-full [&_svg]:w-auto [&_img]:h-full [&_img]:w-auto"
+            className={cn('mr-(--badge-gap) inline-block h-(--badge-icon) overflow-hidden align-baseline [font-size:var(--badge-icon)] [--fa-display:block] [&_svg]:h-full [&_svg]:w-auto [&_img]:h-full [&_img]:w-auto', hover === 'fill' && hovered && '[&_svg]:text-current')}
             style={glyph ? { width: `${glyph.width * fit}em` } : undefined}
           >
             {/* A flex box, so an icon inside a button (the removable library
@@ -278,6 +283,10 @@ export const Badge = ({
     </span>
   );
 };
+
+/** A link wrapped around a badge (with hover="fill"): keeps the badge's
+ * shape and shows the focus ring around it. */
+export const badgeLinkClass = 'inline-flex max-w-full rounded-[0.5em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
 /** A user or admin role, drawn from its saved name, colour, icon and style. */
 export interface RoleBadgeRole {

@@ -11,7 +11,7 @@ import { Button } from '../ui/button';
 import { Card, CardContent, CardFooter } from '../ui/card';
 import { ServerDataDialog } from './ServerDataDialog';
 import { cn } from '@/lib/utils';
-import { Badge, OwnerBadge, RoleBadge, ServiceBadge } from '../common/Badge';
+import { Badge, OwnerBadge, RoleBadge, ServiceBadge, badgeLinkClass } from '../common/Badge';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
@@ -391,7 +391,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                   {user.server_nickname || 'Service Account'}
                 </Badge>
                 {linkedOwner ? (
-                  <Link {...appLinks.user(linkedOwner.uuid)} className="inline-flex max-w-full rounded-[0.5em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" title={`Open ${linkedOwner.username}'s MUM profile`}>
+                  <Link {...appLinks.user(linkedOwner.uuid)} className={badgeLinkClass} title={`Open ${linkedOwner.username}'s MUM profile`}>
                     <Badge color="bg-primary" icon={faUser} maxLabelWidth="120px" hover="fill">{linkedOwner.username}</Badge>
                   </Link>
                 ) : user.mum_last_login_at && (

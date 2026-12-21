@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faBan, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons'
-import { DISCOVER_ROW_ITEM, DiscoverRowItem, MediaTypeBadge, PersonCard, StatusPill } from '../components/discover/DiscoverPosters'
+import { DISCOVER_ROW_ITEM, DiscoverRowItem, PersonCard } from '../components/discover/DiscoverPosters'
+import { MediaTypeBadge, StatusPill } from '../components/discover/StatusBadges'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestDialog } from '../components/discover/RequestDialog'
@@ -175,7 +176,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const crew = featuredCrew(details.crew)
   const credits = (part: 'crew' | 'cast') => appLinks.discoverCredits(details, part)
   const isShow = details.media_type === 'tv'
-  // Both buttons open the request window.
+  // Both buttons open the request window. With nothing left to ask for yourself,
+  // they only add someone else to the request, and say so.
   const heroRequest = (fourK: boolean) => setPicking(fourK ? '4k' : 'standard')
   // Both buttons share one allowance; with none left there's nothing to open.
   const limit = request.canRequest ? request.limit : request4K.canRequest ? request4K.limit : null
@@ -200,7 +202,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           <Poster url={details.poster_url} title={details.title} className="aspect-2/3 w-40 shrink-0 shadow-lg sm:w-48" />
           <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
             <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-              <MediaTypeBadge kind={details.media_type} className="px-3 py-1 text-sm" />
+              <MediaTypeBadge kind={details.media_type} size="md" />
               {titleStatuses(details).map((s) => <StatusPill key={s.label} status={s.status} label={s.label} />)}
             </div>
             <h1 className="text-3xl font-bold wrap-break-word sm:text-4xl">
@@ -219,12 +221,12 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               ) : null}
               {request.offered ? (
                 <Button onClick={() => heroRequest(false)} disabled={noneLeft}>
-                  <FontAwesomeIcon icon={faDownload} />Request
+                  <FontAwesomeIcon icon={faDownload} />{request.canRequest ? 'Request' : 'Request for someone'}
                 </Button>
               ) : null}
               {request4K.offered ? (
                 <Button variant={request.offered ? 'outline' : 'default'} onClick={() => heroRequest(true)} disabled={noneLeft}>
-                  <FontAwesomeIcon icon={faDownload} />Request in 4K
+                  <FontAwesomeIcon icon={faDownload} />{request4K.canRequest ? 'Request in 4K' : 'Request 4K for someone'}
                 </Button>
               ) : null}
               {canReport ? (

@@ -132,16 +132,8 @@ export async function declineRequest(request: Pick<ReviewRequest, 'id' | 'revisi
     body: JSON.stringify(reason ? { revision: request.revision, reason } : { revision: request.revision }) })
 }
 
-/** A title's pending requests, standard before 4K, for View Request's menu. */
-export const pendingRequests = (requests: ReviewRequest[]) =>
-  requests.filter((r) => r.status === 'pending').sort((x, y) => Number(x.is_4k) - Number(y.is_4k))
-
 /** A title's requests that Radarr or Sonarr reports a download for. */
 export const titleDownloads = (requests: ReviewRequest[]) => requests.filter((r) => r.download !== null)
-
-/** "Approve Request"; with both a standard and a 4K request pending, which one. */
-export const decisionLabel = (verb: 'Approve' | 'Decline', request: Pick<ReviewRequest, 'is_4k'>, both: boolean) =>
-  both ? `${verb} ${request.is_4k ? '4K' : 'Standard'} Request` : `${verb} Request`
 
 /** The seasons a show's request asks for, as a line; null for a movie or none. */
 export function requestedSeasons(seasons: number[]): string | null {

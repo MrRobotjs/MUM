@@ -4,14 +4,14 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faGear, faPen, faRotateRight, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { AvatarName } from '../users/AccountAvatar'
 import { IssueAbout, IssueStatusPill } from '../issues/IssueCard'
-import { DownloadProgress, FourKBadge, RequestStatusPill } from './RequestCard'
+import { DownloadProgress } from './RequestCard'
+import { FourKBadge, RequestStatusPill } from './StatusBadges'
 import { useRequestDecisions, type RequestDecisions } from './RequestDecisions'
-import { ViewRequestButton } from './ViewRequestButton'
 import { useAuth } from '../../contexts/AuthContext'
 import { useIssueList } from '../../hooks/useIssues'
 import { useTitleRequests } from '../../hooks/useRequestReview'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
-import { pendingRequests, requestedSeasons, titleDownloads, type ReviewRequest } from '../../lib/requestReview'
+import { requestedSeasons, titleDownloads, type ReviewRequest } from '../../lib/requestReview'
 import type { Issue } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
@@ -40,7 +40,7 @@ const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisi
       {request.failure ? <div className="text-destructive">{request.failure}</div> : null}
       {request.status === 'pending' ? (
         <div className="flex gap-2">
-          <Button size="icon" className="bg-green-600 text-white hover:bg-green-700" onClick={() => decisions.approve(request)} disabled={busy} aria-label="Approve" title="Approve"><FontAwesomeIcon icon={faCheck} /></Button>
+          <Button size="icon" onClick={() => decisions.approve(request)} disabled={busy} aria-label="Approve" title="Approve"><FontAwesomeIcon icon={faCheck} /></Button>
           <Button size="icon" variant="outline" onClick={() => decisions.approveWithOptions(request)} disabled={busy} aria-label="Approve with options" title="Approve with options"><FontAwesomeIcon icon={faPen} /></Button>
           <Button size="icon" variant="destructive" onClick={() => decisions.decline(request)} disabled={busy} aria-label="Decline" title="Decline"><FontAwesomeIcon icon={faXmark} /></Button>
         </div>
@@ -113,8 +113,9 @@ export const ManageTitlePanel = ({ title, requests, issues, decisions, open, onO
 }
 
 /**
- * Place View Request before the title actions and the Manage cog after them
- * for people who can manage requests and have requests or open issues to review.
+ * Place the Manage cog after the title actions for people who can manage
+ * requests and have requests or open issues to review; the panel it opens
+ * holds the request decisions.
  */
 export const ManageTitleButtons = ({ title, showsIssues, children }: {
   title: { media_type: 'movie' | 'tv'; tmdb_id: number; title: string }
@@ -126,13 +127,11 @@ export const ManageTitleButtons = ({ title, showsIssues, children }: {
   const { issues } = useIssueList(canManageRequests && showsIssues ? { media_type: title.media_type, tmdb_id: title.tmdb_id, status: 'open' } : null)
   const decisions = useRequestDecisions()
   const [open, setOpen] = useState(false)
-  const pending = pendingRequests(requests)
   const openIssues = issues ?? []
   if (!canManageRequests || (requests.length === 0 && openIssues.length === 0)) return <>{children}</>
   const what = title.media_type === 'tv' ? 'series' : 'movie'
   return (
     <>
-      {pending.length ? <ViewRequestButton pending={pending} decisions={decisions} onView={() => setOpen(true)} /> : null}
       {children}
       <Button variant="outline" size="icon" onClick={() => setOpen(true)} aria-label={`Manage ${what}`} title={`Manage ${what}`}><FontAwesomeIcon icon={faGear} /></Button>
       <ManageTitlePanel title={title} requests={requests} issues={openIssues} decisions={decisions} open={open} onOpenChange={setOpen} />

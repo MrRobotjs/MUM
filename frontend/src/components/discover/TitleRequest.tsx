@@ -16,6 +16,7 @@ import { Badge as TintBadge } from '../common/Badge'
 import { ServiceIcon } from '../services/ServiceIcon'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
+import { SeasonStatusBadge } from './StatusBadges'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
@@ -70,12 +71,6 @@ export const RequestState = ({ title, fourK = false }: { title: DiscoverTitle; f
   )
 }
 
-const SEASON_STATES = {
-  open: { label: 'Not requested', className: 'bg-primary text-primary-foreground' },
-  requested: { label: 'Requested', className: 'bg-yellow-500 text-white' },
-  available: { label: 'Available', className: 'bg-green-500 text-white' },
-} as const
-
 /**
  * A show's seasons with their episodes and state. Seasons for which pickable
  * is true have a switch; the header switch picks every pickable one. Others
@@ -113,7 +108,7 @@ export const SeasonTable = ({ choices, selected, setSelected, pickable }: {
               <TableCell className="font-medium">{c.name}</TableCell>
               <TableCell>{c.episode_count || '—'}</TableCell>
               <TableCell>
-                <span className={cn('inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold', SEASON_STATES[c.state].className)}>{SEASON_STATES[c.state].label}</span>
+                <SeasonStatusBadge state={c.state} />
               </TableCell>
             </TableRow>
           ))}

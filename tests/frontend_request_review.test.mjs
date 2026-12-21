@@ -87,19 +87,10 @@ test('Request review adapters', async t => {
     assert.equal(sent.length, 2);
   });
 
-  await t.test('the Manage panel lists the pending requests standard first, and what is downloading', () => {
+  await t.test('the Manage panel lists what is downloading', () => {
     const download = {state: 'downloading', percent: 40, eta: null, downloads: 1};
     const requests = [item({id: 5, is_4k: true}), item({id: 4, status: 'approved', download}), item({id: 3}), item({id: 2, status: 'declined'})];
-    assert.deepEqual(a.pendingRequests(requests).map(r => r.id), [3, 5]);
     assert.deepEqual(a.titleDownloads(requests).map(r => r.id), [4]);
-    assert.deepEqual(a.pendingRequests([]), []);
-  });
-
-  await t.test('View Request names the 4K request only when both are pending', () => {
-    assert.equal(a.decisionLabel('Approve', item(), false), 'Approve Request');
-    assert.equal(a.decisionLabel('Decline', item({is_4k: true}), false), 'Decline Request');
-    assert.equal(a.decisionLabel('Approve', item({is_4k: true}), true), 'Approve 4K Request');
-    assert.equal(a.decisionLabel('Approve', item(), true), 'Approve Standard Request');
   });
 
   await t.test('requested seasons read as a line', () => {

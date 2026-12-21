@@ -27,7 +27,7 @@ export const useWaitingRequestCount = (enabled: boolean) => {
   return data ?? null
 }
 
-/** Every request for one title, newest first, for its Manage panel and View Request; nothing unless enabled. */
+/** Every request for one title, newest first, for its Manage panel; nothing unless enabled. */
 export const useTitleRequests = (title: { media_type: 'movie' | 'tv'; tmdb_id: number }, enabled: boolean): ReviewRequest[] => {
   const key = useRequestCacheKey()
   const { data } = useSWR(key(enabled ? titleReviewPath(title) : null), readRequestData(fetchReviewPage), { revalidateOnFocus: true })

@@ -106,5 +106,10 @@ test('Discover title places the icon-only report link before Block requests and 
   ]);
   assert.match(page, /<ManageTitleButtons [^>]*>[\s\S]*aria-label="Report a problem"[\s\S]*aria-label="Block requests"[\s\S]*<\/ManageTitleButtons>/);
   assert.match(page, /<Button variant="outline" size="icon" asChild>\s*<Link [^>]*aria-label="Report a problem"[^>]*><FontAwesomeIcon[^>]*\/>\s*<\/Link>/);
-  assert.match(management, /<ViewRequestButton[\s\S]*\{children\}[\s\S]*icon=\{faGear\}/);
+  // The cog is the one way into the Manage panel; it holds the request decisions.
+  assert.match(management, /\{children\}[\s\S]*icon=\{faGear\}/);
+  assert.doesNotMatch(management, /ViewRequestButton/);
+  // With nothing left to ask for yourself, Request only adds someone else, and says so.
+  assert.match(page, /\{request\.canRequest \? 'Request' : 'Request for someone'\}/);
+  assert.match(page, /\{request4K\.canRequest \? 'Request in 4K' : 'Request 4K for someone'\}/);
 });

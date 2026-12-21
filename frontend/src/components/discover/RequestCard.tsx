@@ -8,22 +8,7 @@ import type { RequestArr, RequestPerson, RequestSearching } from '../../lib/requ
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Progress } from '@/components/ui/progress'
-
-/** The short status a request card shows, coloured like the posters' status marks. */
-const STATUS_PILLS: Record<RequestStatus, { label: string; className: string }> = {
-  pending: { label: 'Pending', className: 'bg-yellow-500 ring-yellow-300' },
-  approved: { label: 'Approved', className: 'bg-indigo-500 ring-indigo-300' },
-  processing: { label: 'Processing', className: 'bg-indigo-500 ring-indigo-300' },
-  completed: { label: 'Available', className: 'bg-green-500 ring-green-300' },
-  declined: { label: 'Declined', className: 'bg-red-500 ring-red-300' },
-  failed: { label: 'Failed', className: 'bg-red-500 ring-red-300' },
-}
-
-export const RequestStatusPill = ({ status }: { status: RequestStatus }) => (
-  <span className={cn('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold text-white shadow-sm ring-1', STATUS_PILLS[status].className)}>
-    {STATUS_PILLS[status].label}
-  </span>
-)
+import { FourKBadge, RequestStatusPill } from './StatusBadges'
 
 const Label = ({ children }: { children: ReactNode }) => <span className="font-semibold text-muted-foreground">{children}</span>
 
@@ -38,7 +23,6 @@ export const DownloadProgress = ({ download }: { download: RequestDownload }) =>
 )
 
 /** Marks a 4K request. */
-export const FourKBadge = () => <span className="inline-flex items-center rounded-full bg-primary px-2.5 py-0.5 text-xs font-semibold text-primary-foreground">4K</span>
 
 /**
  * One request as a card: poster, year, title and the seasons asked for; its

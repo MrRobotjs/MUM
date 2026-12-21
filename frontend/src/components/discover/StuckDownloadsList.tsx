@@ -11,6 +11,7 @@ import { ArrIcon } from './RequestServers'
 import { Poster } from '../library/LibraryOverview'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { PosterStatusBadge } from './StatusBadges'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -99,7 +100,7 @@ export const StuckDownloadsList = () => {
                     <li key={n} className="space-y-2.5">
                       <div className="relative">
                         <Poster url={r.poster_url} title={name} className="aspect-2/3 w-full rounded-lg shadow-md" />
-                        <PosterBadge tone={r.outcome === 'removed' ? 'info' : r.outcome === 'failed' || r.outcome === 'unconfirmed' ? 'error' : 'warning'}>{STUCK_OUTCOMES[r.outcome]}</PosterBadge>
+                        <PosterStatusBadge className="absolute top-2 left-2" tone={r.outcome === 'removed' ? 'info' : r.outcome === 'failed' || r.outcome === 'unconfirmed' ? 'danger' : 'warning'}>{STUCK_OUTCOMES[r.outcome]}</PosterStatusBadge>
                       </div>
                       <PosterCaption name={name} detail={detail} release={r.title}
                         line={`${STUCK_REASONS[r.reason]} · ${formatRelative(r.occurred_at)}${shown.length > 1 ? ` · ${serverName(r.server_id)}` : ''}`} />
@@ -160,7 +161,7 @@ const AttentionPoster = ({ item, view, server }: { item: StuckItem; view: StuckD
     <li className="space-y-2.5">
       <div className="relative overflow-hidden rounded-lg shadow-md">
         <Poster url={item.poster_url} title={name} className="aspect-2/3 w-full" />
-        <PosterBadge tone={item.failed_import ? 'error' : 'warning'}>{item.failed_import ? 'Import failed' : 'Stuck'}</PosterBadge>
+        <PosterStatusBadge className="absolute top-2 left-2" tone={item.failed_import ? 'danger' : 'warning'}>{item.failed_import ? 'Import failed' : 'Stuck'}</PosterStatusBadge>
         <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-background/85 px-3 py-2">
           {counted ? (
             <>
@@ -194,15 +195,3 @@ const Empty = ({ children }: { children: React.ReactNode }) => (
 )
 
 export default StuckDownloadsList
-
-// Badges laid over a poster are solid so the artwork can't show through;
-// each fill keeps white text above 4.5:1 contrast in both themes.
-const POSTER_BADGE_TONES = {
-  warning: 'bg-amber-700',
-  error: 'bg-red-700',
-  info: 'bg-blue-700',
-} as const
-
-function PosterBadge({ tone, children }: { tone: keyof typeof POSTER_BADGE_TONES; children: ReactNode }) {
-  return <Badge className={cn('absolute top-2 left-2 rounded-md border-transparent text-white shadow-sm', POSTER_BADGE_TONES[tone])}>{children}</Badge>
-}

@@ -31,7 +31,7 @@ const ReviewItem = ({ request, decisions }: { request: ReviewRequest; decisions:
       actions={decisions && (request.status === 'pending' || request.status === 'failed') ? (
         <>
           {request.status === 'pending'
-            ? <Button className="bg-green-600 text-white hover:bg-green-700" onClick={() => decisions.approve(request)} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
+            ? <Button onClick={() => decisions.approve(request)} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
             : <Button onClick={() => decisions.retry(request)} disabled={busy}><FontAwesomeIcon icon={faRotateRight} />Retry</Button>}
           <Button variant="destructive" onClick={() => decisions.decline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
           {request.status === 'pending'

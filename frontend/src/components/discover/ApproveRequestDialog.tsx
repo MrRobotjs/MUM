@@ -66,7 +66,7 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button className="bg-green-600 text-white hover:bg-green-700" onClick={() => void approve()} disabled={!ready || busy}>
+          <Button onClick={() => void approve()} disabled={!ready || busy}>
             {busy ? <Spinner className="size-4" /> : null}Approve
           </Button>
         </>

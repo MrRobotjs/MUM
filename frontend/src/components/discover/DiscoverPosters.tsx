@@ -1,58 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDown, faBan, faCheck, faClock, faFilm, faMinus, faUser } from '@fortawesome/free-solid-svg-icons'
+import { faFilm, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
 import { requestBadge } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { useAuth } from '../../contexts/AuthContext'
 import { PosterBlockButton, PosterRequestButton } from './PosterActions'
+import { MediaTypeBadge, StatusIcon } from './StatusBadges'
 import { cn } from '@/lib/utils'
 
 /** Poster widths: 9rem, 11rem from medium screens up, in rows and grids alike. */
 export const DISCOVER_ROW_ITEM = 'w-36 flex-none snap-start md:w-44'
 export const DISCOVER_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-4 md:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]'
-
-const TYPE_COLORS: Record<DiscoverMediaType, string> = { movie: 'bg-blue-500/90', tv: 'bg-purple-600/90' }
-
-/** "Movie" in blue or "Show" in purple, on posters and the title page. */
-export const MediaTypeBadge = ({ kind, className }: { kind: DiscoverMediaType; className?: string }) => (
-  <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-white shadow-sm', TYPE_COLORS[kind], className)}>
-    {MEDIA_TYPE_LABELS[kind]}
-  </span>
-)
-
-const STATUS_ICONS = {
-  available: { icon: faCheck, className: 'bg-green-500 ring-green-300' },
-  partial: { icon: faMinus, className: 'bg-green-500 ring-green-300' },
-  pending: { icon: faClock, className: 'bg-yellow-500 ring-yellow-300' },
-  approved: { icon: faArrowDown, className: 'bg-indigo-500 ring-indigo-300' },
-  blocked: { icon: faBan, className: 'bg-red-500 ring-red-300' },
-} as const
-
-export type TitleStatus = keyof typeof STATUS_ICONS
-
-/** A round status mark: a tick when a media server has it, a minus for some
- * seasons, a yellow clock while a request waits, an arrow once approved and a
- * red ban, which only administrators see, when it's blocked from requests. */
-export const StatusIcon = ({ status, label, className }: { status: TitleStatus; label: string; className?: string }) => {
-  const { icon, className: colors } = STATUS_ICONS[status]
-  return (
-    <span role="img" aria-label={label} title={label} className={cn('flex size-5 items-center justify-center rounded-full text-white shadow-sm ring-1 md:size-6', colors, className)}>
-      <FontAwesomeIcon icon={icon} className="size-3.5 md:size-4" />
-    </span>
-  )
-}
-
-/** A status as a coloured pill with its icon, for the title page's hero. */
-export const StatusPill = ({ status, label }: { status: TitleStatus; label: string }) => {
-  const { icon, className: colors } = STATUS_ICONS[status]
-  return (
-    <span className={cn('inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold text-white shadow-sm ring-1', colors)}>
-      <FontAwesomeIcon icon={icon} className="size-3.5" />{label}
-    </span>
-  )
-}
 
 const POSTER_RETRY_DELAYS = [600, 1500, 3000]
 
@@ -142,7 +102,7 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
           {title.overview ? <span className="mt-1 line-clamp-5 text-xs leading-snug text-white/80">{title.overview}</span> : null}
           {active ? <PosterRequestButton title={title} /> : null}
         </div>
-        <MediaTypeBadge kind={title.media_type} className="pointer-events-none absolute left-2 top-2" />
+        <MediaTypeBadge kind={title.media_type} className="pointer-events-none absolute left-2 top-2 shadow-sm" />
         {status ? <StatusIcon status={status} label={statusLabel} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
         {isAdministrator && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
       </div>

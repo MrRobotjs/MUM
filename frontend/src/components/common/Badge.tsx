@@ -113,14 +113,20 @@ const readableTextColor = (hex?: string | null) => {
   return (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b) / 255 > 0.6 ? '#111827' : '#ffffff';
 };
 
-const colorVariable = (bgClass: string): string => {
+// Status colours are mapped with `@theme inline`, so they exist only as
+// their own variable (--status-success, --destructive), not as --color-*.
+const STATUS_COLOR = /^(status-[\w-]+|destructive)$/;
+
+// The CSS colour for a colour class, falling back to the primary colour.
+const colorValue = (bgClass: string): string => {
   const shade = bgClass.match(/^bg-([\w-]+)-(\d{2,3})$/);
-  if (shade) return `--color-${shade[1]}-${shade[2]}`;
+  if (shade) return `var(--color-${shade[1]}-${shade[2]}, var(--primary))`;
   const opacity = bgClass.match(/^bg-([\w-]+)\/\d+$/);
-  if (opacity) return `--${opacity[1]}`;
+  if (opacity) return `var(--${opacity[1]}, var(--primary))`;
   const simple = bgClass.match(/^bg-([\w-]+)$/);
-  if (simple) return `--color-${simple[1]}`;
-  return '--primary';
+  if (simple && STATUS_COLOR.test(simple[1])) return `var(--${simple[1]}, var(--primary))`;
+  if (simple) return `var(--color-${simple[1]}, var(--primary))`;
+  return 'var(--primary)';
 };
 
 /**
@@ -130,7 +136,7 @@ const colorVariable = (bgClass: string): string => {
  * `badgeTintClasses`, reading `--badge-bg`, `--badge-border` and `--badge-text`.
  */
 export const badgeTintVariables = (color: string, hexColor?: string | null): BadgeStyle => ({
-  '--badge-color': hexColor || `var(${colorVariable(color)}, var(--primary))`,
+  '--badge-color': hexColor || colorValue(color),
   '--badge-bg-light': 'color-mix(in oklch, var(--badge-color) 14%, white 86%)',
   '--badge-border-light': 'color-mix(in oklch, var(--badge-color) 55%, white 20%)',
   '--badge-text-light': 'color-mix(in oklch, var(--badge-color) 75%, black 15%)',

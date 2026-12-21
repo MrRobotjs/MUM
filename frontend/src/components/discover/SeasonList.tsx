@@ -8,10 +8,8 @@ import { formatCalendarDate } from '../../util/calendarDates'
 import { cn } from '@/lib/utils'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
+import { SeasonStatusBadge } from './StatusBadges'
 
-const Pill = ({ className, children }: { className: string; children: string }) => (
-  <span className={cn('inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold text-white', className)}>{children}</span>
-)
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -24,7 +22,7 @@ const Episode = ({ episode }: { episode: DiscoverEpisode }) => {
           <h4 className="font-semibold">{episode.episode_number} - {episode.name || `Episode ${episode.episode_number}`}</h4>
           {episode.air_date ? <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{formatCalendarDate(episode.air_date, 'full')}</span> : null}
           {episode.runtime ? <span className="text-xs text-muted-foreground">{episode.runtime} min</span> : null}
-          {episode.available ? <Pill className="bg-green-500">Available</Pill> : null}
+          {episode.available ? <SeasonStatusBadge state="available" /> : null}
         </div>
         {episode.overview ? <p className="text-sm leading-relaxed text-muted-foreground">{episode.overview}</p> : null}
       </div>
@@ -64,7 +62,7 @@ export const SeasonList = ({ details }: { details: DiscoverDetails }) => {
               <CollapsibleTrigger className="flex w-full items-center gap-3 bg-muted/40 px-4 py-3 text-left transition-colors hover:bg-muted/70" disabled={details.source !== 'tmdb'}>
                 <span className="min-w-0 flex-1 truncate font-semibold">{c.name}</span>
                 {c.episode_count ? <span className="text-sm text-muted-foreground">{plural(c.episode_count, 'episode')}</span> : null}
-                {c.state === 'available' ? <Pill className="bg-green-500">Available</Pill> : c.state === 'requested' ? <Pill className="bg-yellow-500">Requested</Pill> : null}
+                {c.state === 'available' || c.state === 'requested' ? <SeasonStatusBadge state={c.state} /> : null}
                 {details.source === 'tmdb' ? <FontAwesomeIcon icon={faChevronDown} className={cn('size-3.5 text-muted-foreground transition-transform', expanded && 'rotate-180')} /> : null}
               </CollapsibleTrigger>
               <CollapsibleContent className="px-4">

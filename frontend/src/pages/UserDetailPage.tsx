@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { cn } from '@/lib/utils';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { appLinks } from '@/router/appLinks';
-import { useAlerts } from '../contexts/AlertContext';
 import { useUserDetail, UserDetail } from '../hooks/useUserDetail';
 import {useIdentityCurrent} from '../hooks/useIdentityHistory';
 import {useIdentityTimeline} from '../hooks/useIdentityTimeline';
@@ -22,7 +21,6 @@ import {useIdentityPlayTotals} from '../hooks/useIdentityPlayTotals';
 import {nowPlaying,recentPlayText,watchTime,type PlayPeriod} from '../lib/identityPlayTotals';
 import {playerLogo} from '../lib/playerPlatforms';
 import {Progress} from '@/components/ui/progress';
-import { requestJson } from '../util/apiClient';
 import {
   OverseerrCard
 } from '../components/users';
@@ -67,10 +65,8 @@ import {
   faClockRotateLeft,
   faChevronLeft,
   faChevronRight,
-  faUserClock,
-  faLock,
-  faUnlock,
-  faKey,
+  faRightToBracket,
+  faHourglassHalf,
   faFingerprint,
   faUser,
   faMusic,
@@ -81,7 +77,8 @@ import {
   faBan,
 } from '@fortawesome/free-solid-svg-icons';
 import { accessStateLabel, accessStateTitle } from '../lib/accessState';
-import { SettingInfo, TabHeading } from '../components/users/AccountSettings';
+import { SettingIcon, SettingInfo, TabHeading } from '../components/users/AccountSettings';
+import '../components/dashboard/ServerHealth.css';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { Spinner } from '@/components/ui/spinner'
 import { UserAvatar } from '../components/users/UserAvatar';
@@ -458,16 +455,14 @@ const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise
   const {isAdministrator}=useAuth();
   return (
   <div className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-  <TabHeading icon={faSliders} title="Settings" description={user.user_type==='service'?'Notes, expiry and access for this service account':'Notes, sign-in, access and roles for this person'} />
+  <TabHeading icon={faSliders} title="Settings" description={user.user_type==='service'?'Notes, expiry and access for this service account':'Notes, activation, expiry and access for this person'} />
   <div className="account-settings-panels">
     <ProfileNotesCard target={user.uuid} refreshUser={refreshUser}/>
     {user.user_type!=='service'&&<HumanActivationCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type!=='service'&&<AdminSessionsCard target={user.uuid} name={user.username || 'this person'} owner={user.user_type==='owner'}/>}
     {user.user_type==='service'&&<ServiceExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type==='service'&&<ServiceRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<HumanExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type!=='service'&&<HumanCredentialsCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&isAdministrator&&<UserRequestLimitsCard target={user.uuid}/>}
   </div>
   </div>
@@ -484,109 +479,36 @@ const LinkedAccountsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>P
   </div>
 );
 
-type SecurityTabProps = {
-  user: UserDetail;
-};
-
-const SecurityTab = ({ user }: SecurityTabProps) => {
-  const { formatTimestamp: formatDateTime } = useAccountDisplay();
+// Sign-in at a glance, in the server Overview's tiles, then the password and
+// sessions panel laid out like Settings.
+const SecurityTab = ({ user, refreshUser }: { user: UserDetail; refreshUser: () => Promise<unknown> }) => {
+  const { formatTimestamp } = useAccountDisplay();
+  const tiles = [
+    { label: 'Last sign-in', icon: faRightToBracket, value: user.last_login_at ? formatTimestamp(user.last_login_at) : 'Never' },
+    { label: 'Account created', icon: faCalendarPlus, value: formatTimestamp(user.created_at) },
+    { label: 'Access expires', icon: faHourglassHalf, value: user.access_expires_at ? formatTimestamp(user.access_expires_at) : 'Never' },
+  ];
   return (
-  <div className="space-y-6">
-    <section className="rounded-lg border border-border bg-background shadow-sm">
-      <div className="p-6 space-y-4">
-        <header className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold">Login Activity</h3>
-            <p className="text-sm text-muted-foreground">Recent access details for this local account.</p>
-          </div>
-          <span className="inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold bg-muted text-muted-foreground">
-            <FontAwesomeIcon icon={faUserClock} className="mr-1" />
-            {user.is_active ? 'Active' : 'Inactive'}
-          </span>
-        </header>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-lg border border-border bg-muted/40 p-4">
-            <div className="text-xs uppercase text-muted-foreground/60">Last Login</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">{formatDateTime(user.last_login_at)}</div>
-          </div>
-          <div className="rounded-lg border border-border bg-muted/40 p-4">
-            <div className="text-xs uppercase text-muted-foreground/60">Last Activity</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">{formatDateTime(user.last_activity_at)}</div>
-          </div>
-          <div className="rounded-lg border border-border bg-muted/40 p-4">
-            <div className="text-xs uppercase text-muted-foreground/60">Account Created</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">{formatDateTime(user.created_at)}</div>
-          </div>
-          <div className="rounded-lg border border-border bg-muted/40 p-4">
-            <div className="text-xs uppercase text-muted-foreground/60">Access Expires</div>
-            <div className="mt-1 text-lg font-semibold text-foreground">
-              {user.access_expires_at ? formatDateTime(user.access_expires_at) : user.user_type==='service'?'Unknown':'No local expiry'}
+    <div className="space-y-6">
+      <div className="dashboard-overview-grid">
+        {tiles.map(tile => (
+          <div key={tile.label} className="dashboard-health-tile dashboard-overview-tile">
+            <SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={tile.icon} className="h-4 w-4" /></SettingIcon>
+            <div className="dashboard-health-body">
+              <p className="text-xs uppercase tracking-wide text-muted-foreground">{tile.label}</p>
+              <p className="text-lg font-semibold">{tile.value}</p>
             </div>
           </div>
+        ))}
+      </div>
+      <div className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+        <TabHeading icon={faShieldHalved} title="Security" description="Password and signed-in devices for this person" />
+        <div className="account-settings-panels">
+          <HumanCredentialsCard target={user.uuid} refreshUser={refreshUser}/>
+          <AdminSessionsCard target={user.uuid} name={user.username || 'this person'} owner={user.user_type==='owner'}/>
         </div>
       </div>
-    </section>
-
-    <section className="rounded-lg border border-border bg-background shadow-sm">
-      <div className="p-6 space-y-4">
-        <header className="flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-semibold">Password & Account Security</h3>
-            <p className="text-sm text-muted-foreground">Enforce password resets and review security posture.</p>
-          </div>
-          {user.has_password===null?<span className="text-sm text-muted-foreground">Password state unknown</span>:user.has_password ? (
-            <span className="inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold bg-green-100 text-green-700 dark:bg-green-900/20 dark:text-green-300 gap-2">
-              <FontAwesomeIcon icon={faLock} />
-              Password Protected
-            </span>
-          ) : (
-            <span className="inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300 gap-2">
-              <FontAwesomeIcon icon={faUnlock} />
-              No Password Set
-            </span>
-          )}
-        </header>
-
-        <div className="rounded-lg border border-border bg-muted/30 p-4">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <div className="font-semibold text-foreground">Force Password Change</div>
-              <p className="text-sm text-muted-foreground">
-                Forced-change sign-in is unavailable. Supported owner password replacement is in Settings.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="inline-flex items-center justify-center rounded-md text-sm font-medium border border-amber-300 bg-transparent text-amber-700 hover:bg-amber-50 h-9 px-4 py-2 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900/20"
-              disabled
-            >
-              <FontAwesomeIcon icon={faKey} className="mr-2" />
-              Unavailable
-            </button>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div className="rounded border border-border bg-muted/30 p-4 text-sm">
-            <div className="text-muted-foreground">Invite Usage</div>
-            <div className="mt-1 text-base font-semibold text-foreground">
-              {user.used_invite===null?'Unknown':user.used_invite?'Linked to invite code':'No invite usage recorded'}
-            </div>
-          </div>
-          <div className="rounded border border-border bg-muted/30 p-4 text-sm">
-            <div className="text-muted-foreground">Download Permissions</div>
-            <div className="mt-1 text-base font-semibold text-foreground">
-              {user.allow_downloads===null?'Download policy unknown':user.allow_downloads?'Downloads enabled':'Downloads disabled'}
-            </div>
-            <div className="text-xs text-muted-foreground/60">
-              4K transcode {user.allow_4k_transcode===null?'policy unknown':user.allow_4k_transcode?'permitted':'blocked'}.
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  </div>
+    </div>
   );
 };
 
@@ -611,9 +533,7 @@ export const UserDetailPage = () => {
   const effectiveUuid = username ? lookup.uuid : uuidParam ?? stateUuid ?? undefined;
 
   const activeTab: TabKey = search.tab ?? 'profile';
-  const [resyncing, setResyncing] = useState(false);
 
-  const { success, error: showError } = useAlerts();
   const { user, loading, error, refresh: refreshUser } = useUserDetail(effectiveUuid);
   const links=useProfileAccountSnapshot(user?.user_type!=='service'?user?.uuid:undefined,Boolean(user)&&user?.user_type!=='service');
   const {isAdministrator}=useAuth();
@@ -694,23 +614,6 @@ export const UserDetailPage = () => {
     { key: 'overseerr', label: 'Overseerr', hidden: !user.capabilities.overseerr||!showOverseerrTab },
     { key: 'security', label: 'Security', hidden: !showSecurityTab }
   ];
-
-  const handleResync = async () => {
-    if(!user.capabilities.resync)throw Error('This profile action is unavailable.');
-    if (resyncing) return;
-    setResyncing(true);
-    try {
-      await requestJson(`/api/users/${user.uuid}/sync`, {
-        method: 'POST'
-      });
-      await refreshUser();
-      success('Linked service accounts are being refreshed.');
-    } catch (err) {
-      showError('Sync failed: ' + String(err));
-    } finally {
-      setResyncing(false);
-    }
-  };
 
   return (
     <div className="space-y-6" style={serverColorStyle(user.service_type, routes.servers.find(server => server.id === user.server_id)?.color)}>
@@ -809,7 +712,7 @@ export const UserDetailPage = () => {
           </TabsContent>
 
           <TabsContent value="security" className="pt-5">
-            <SecurityTab user={user} />
+            <SecurityTab user={user} refreshUser={refreshUser} />
           </TabsContent>
         </Tabs>
       </section>

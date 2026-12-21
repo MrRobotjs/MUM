@@ -4,7 +4,7 @@ import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
 import {parseAccountBadges,type AccountBadge} from './serviceBadges';
 import {parseAccountRoles,type AccountRole} from './accountRoles';
-export type ProfileCapabilities={resetPassword:false;editSettings:false;resync:false;manageLinks:false;overseerr:boolean};
+export type ProfileCapabilities={resetPassword:false;editSettings:false;manageLinks:false;overseerr:boolean};
 export type UserDetail = {
   uuid: string;
   username?: string | null;
@@ -17,8 +17,8 @@ export type UserDetail = {
   external_user_id?: string | null;
   external_user_alt_id?: string | null;
   created_at?: string | null;
-  last_login_at?: string | null;
-  last_activity_at?: string | null;
+  /** When the MUM account last signed in (a server account: its owner). */
+  last_login_at: string | null;
   service_join_date?: string | null;
   access_expires_at?: string | null;
   is_active: boolean;
@@ -43,7 +43,6 @@ export type UserDetail = {
   libraries: string[];
   has_all_libraries: boolean;
   library_policy_known: boolean;
-  allow_downloads: boolean | null;
   allow_4k_transcode: boolean | null;
   is_purge_whitelisted: boolean | null;
   /** A server account whose access MUM disabled: disabled, re-invited and waiting (reenable_pending), or needing review. */
@@ -51,9 +50,6 @@ export type UserDetail = {
   is_discord_bot_whitelisted: boolean | null;
   is_home_user: boolean | null;
   shares_back: boolean | null;
-  has_password: boolean | null;
-  used_invite: boolean | null;
-  force_password_change: boolean | null;
   /** Their roles, highest first. */
   roles: AccountRole[];
   /** They hold an administrator role that starts working once they set a MUM password. */
@@ -86,6 +82,7 @@ export async function fetchProfileMetadata(actor:string,target:string,signal?:Ab
   const service=p.user_type==='service';
   // Human rows carry local account expiry; service rows carry their own service expiry.
   if(!validSavedExpiry(p.access_expires_at))throw Error('Invalid account expiry');
+  if(!(p.mum_last_login_at===null||typeof p.mum_last_login_at==='string'&&Number.isFinite(Date.parse(p.mum_last_login_at))))throw Error('Invalid last sign-in');
   // 4K transcoding policy: Plex, Jellyfin and Emby server accounts only.
   if(!(p.allow_4k_transcode===null||service&&typeof p.allow_4k_transcode==='boolean'))throw Error('Invalid 4K transcoding policy');
   if(!(service?typeof p.is_purge_whitelisted==='boolean':p.is_purge_whitelisted===null))throw Error('Invalid purge protection');
@@ -101,8 +98,8 @@ export async function fetchProfileMetadata(actor:string,target:string,signal?:Ab
   return {uuid:target,user_type:p.user_type as string,username:p.username||null,display_name:p.display_name||null,email:p.email||null,is_active:p.is_active,created_at:p.created_at,notes:p.notes,
    local_username:service?null:p.username||null,external_username:service?p.username||null:null,external_email:service?p.email||null:null,external_user_id:externalUserId,external_user_alt_id:externalUserAltId,avatar_url:(p.avatar_url as string|null|undefined)??null,service_type:service?p.service_type:null,server_id:service?p.server_id as number:null,server_nickname:service?p.server_nickname:null,service_types:service?[p.service_type]:[],server_names:service&&p.server_nickname?[p.server_nickname]:[],linked_local_user:parent,libraries:p.libraries,has_all_libraries:p.has_all_libraries,library_policy_known:p.library_policy_known,
    linked_service_count:p.linked_service_count as number,roles:parseAccountRoles(p.roles),admin_access_waiting:p.admin_access_waiting===true,badges:parseAccountBadges(p.badges),
-   allow_downloads:null,allow_4k_transcode:p.allow_4k_transcode as boolean|null,is_purge_whitelisted:p.is_purge_whitelisted as boolean|null,access_state:service?accessState(p.access_state):null,is_discord_bot_whitelisted:null,is_home_user:null,shares_back:null,has_password:null,used_invite:null,force_password_change:null,
-   last_login_at:null,last_activity_at:null,access_expires_at:p.access_expires_at,capabilities:{resetPassword:false,editSettings:false,resync:false,manageLinks:false,overseerr:service&&p.service_type==='plex'}};
+   allow_4k_transcode:p.allow_4k_transcode as boolean|null,is_purge_whitelisted:p.is_purge_whitelisted as boolean|null,access_state:service?accessState(p.access_state):null,is_discord_bot_whitelisted:null,is_home_user:null,shares_back:null,
+   last_login_at:p.mum_last_login_at,access_expires_at:p.access_expires_at,capabilities:{resetPassword:false,editSettings:false,manageLinks:false,overseerr:service&&p.service_type==='plex'}};
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 

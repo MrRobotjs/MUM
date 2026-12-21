@@ -27,6 +27,7 @@ import { useDiscoverFeature } from '../hooks/useDiscoverFeature';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { faBell, faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
 import './AccountPage.css';
+import { UserAvatar } from '../components/users/UserAvatar';
 
 type AccountUser = {
   uuid: string;
@@ -292,12 +293,11 @@ const AccountPage = () => {
 
   const displayName = account.user.display_name || account.user.username || 'MUM User';
   const accountRole = isOwner ? 'Owner' : hasAdminAccess ? 'Administrator' : 'User';
-  const initials = displayName.trim().split(/\s+/).slice(0, 2).map(part => part.charAt(0)).join('').toUpperCase();
 
   return (
     <div className="account-settings mx-auto w-full max-w-6xl space-y-8">
       <header className="flex min-w-0 items-center gap-4 py-4 sm:gap-6">
-        <div aria-hidden="true" className="flex size-16 shrink-0 items-center justify-center rounded-full bg-primary/15 text-2xl font-semibold text-primary sm:size-20 sm:text-3xl">{initials}</div>
+        <UserAvatar user={{ display_name: displayName, user_type: 'local' }} className="size-16 text-3xl sm:size-20 sm:text-4xl" />
         <div className="min-w-0 space-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="max-w-full wrap-break-word text-xl font-semibold text-primary sm:text-2xl">{displayName}</h1>

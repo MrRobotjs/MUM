@@ -9,7 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { UserAvatar } from '../users/UserAvatar'
 import { Badge } from '@/components/ui/badge'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -194,12 +194,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
                     className="flex items-center justify-between rounded-lg border border-border bg-background p-4 transition-colors hover:bg-accent/50"
                   >
                     <div className="flex items-center gap-4">
-                      <Avatar className="size-12">
-                        <AvatarImage src="" alt={member.username} />
-                        <AvatarFallback>
-                          {(member.username || member.uuid).charAt(0).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
+                      <UserAvatar user={{ username: member.username, user_type: member.user_type, service_type: member.service_type }} size="md" />
                       <div>
                         <div className="font-semibold">{member.username || member.uuid}</div>
                         {memberIsOwner && <Badge className="mt-1">Owner</Badge>}
@@ -281,12 +276,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
                         onCheckedChange={() => toggleUserSelection(user.uuid)}
                       />
                       <Label htmlFor={checkboxId} className="flex flex-1 cursor-pointer items-center gap-3">
-                        <Avatar className="size-10">
-                          <AvatarImage src="" alt={user.display_name} />
-                          <AvatarFallback>
-                            {(user.display_name || '?').charAt(0).toUpperCase()}
-                          </AvatarFallback>
-                        </Avatar>
+                        <UserAvatar user={{ display_name: user.display_name, user_type: user.user_type, service_type: user.service_type }} className="size-10 text-2xl" />
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
                             <div className="font-medium">{user.display_name || 'Unnamed account'}</div>

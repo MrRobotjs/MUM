@@ -86,6 +86,7 @@ import { accessStateLabel, accessStateTitle } from '../lib/accessState';
 import { SettingInfo, TabHeading } from '../components/users/AccountSettings';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { Spinner } from '@/components/ui/spinner'
+import { UserAvatar } from '../components/users/UserAvatar';
 
 type TabKey = 'profile' | 'history' | 'settings' | 'linked-accounts' | 'overseerr' | 'security';
 
@@ -698,7 +699,6 @@ export const UserDetailPage = () => {
 
   const heroTheme = getServiceMeta(user.service_type ?? user.service_types?.[0]);
   const effectiveAvatar = user.avatar_url ?? user.discord_avatar_url;
-  const initials = (user.display_name ?? user.username ?? 'U')[0]?.toUpperCase() ?? 'U';
 
   const tabs: Array<{ key: TabKey; label: string; hidden?: boolean }> = [
     { key: 'profile', label: 'Profile' },
@@ -734,24 +734,7 @@ export const UserDetailPage = () => {
             {/* Avatar */}
             <div className="avatar">
               <div className="w-24 h-24 rounded-full ring-4 ring-primary/30 ring-offset-4 ring-offset-background">
-                {effectiveAvatar ? (
-                  <img
-                    src={effectiveAvatar}
-                    alt={user.display_name ?? user.username ?? 'User avatar'}
-                    className="w-24 h-24 rounded-full object-cover"
-                  />
-                ) : (
-                  <div
-                    className="w-24 h-24 rounded-full flex items-center justify-center text-3xl font-normal text-white"
-                    style={{
-                      backgroundColor: isServiceUser
-                        ? `var(--color-${user.service_type?.toLowerCase() ?? 'primary'}, #3b82f6)`
-                        : 'var(--color-primary, #3b82f6)'
-                    }}
-                  >
-                    {initials}
-                  </div>
-                )}
+                <UserAvatar user={{ avatar_url: effectiveAvatar, display_name: user.display_name, username: user.username, user_type: isServiceUser ? 'service' : 'local', service_type: user.service_type }} className="size-24 text-5xl ring-0 shadow-none" />
               </div>
             </div>
 

@@ -13,11 +13,7 @@ import {
   faDesktop,
 } from "@fortawesome/free-solid-svg-icons"
 
-import {
-  Avatar,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar"
+import { UserAvatar } from "@/components/users/UserAvatar"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,15 +53,6 @@ export function NavUser({
     }
   }
 
-  const getInitials = (name: string) => {
-    return name
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2)
-  }
-
   return (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -76,12 +63,7 @@ export function NavUser({
               title="Account menu"
               className="rounded-full data-[state=open]:bg-accent"
             >
-              <Avatar className="size-8 rounded-full">
-                <AvatarImage src={user.avatar} alt={user.name} />
-                <AvatarFallback className="rounded-full bg-primary/20 text-primary">
-                  {getInitials(user.name || 'U')}
-                </AvatarFallback>
-              </Avatar>
+              <UserAvatar user={{ avatar_url: user.avatar || null, display_name: user.name, user_type: 'local' }} />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -93,12 +75,7 @@ export function NavUser({
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex flex-col items-center gap-2 rounded-md bg-muted/50 px-4 py-5 text-center text-sm">
-                <Avatar className="size-20 rounded-full">
-                  <AvatarImage src={user.avatar} alt={user.name} />
-                  <AvatarFallback className="rounded-full bg-primary/20 text-2xl text-primary">
-                    {getInitials(user.name || 'U')}
-                  </AvatarFallback>
-                </Avatar>
+                <UserAvatar user={{ avatar_url: user.avatar || null, display_name: user.name, user_type: 'local' }} className="size-20 text-4xl" />
                 <div className="grid w-full gap-1 leading-tight">
                   <span className="truncate font-semibold">{user.name}</span>
                 </div>

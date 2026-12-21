@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'reac
 import { Button } from '../ui/button';
 import { Label } from '../ui/label';
 import { Input } from '../ui/input';
-import { Checkbox } from '../ui/checkbox';
 import { Alert, AlertDescription, AlertTitle } from '../ui/alert';
 import {
   Select,
@@ -36,6 +35,8 @@ import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
 import { ChangedMark } from '@/components/common/ChangedMark';
+import { LibraryAccessPicker } from '@/components/common/LibraryAccessPicker';
+import { Switch } from '../ui/switch';
 import { Spinner } from '@/components/ui/spinner'
 import {
   faArrowRight,
@@ -44,7 +45,6 @@ import {
   faCalendarPlus,
   faCheck,
   faChevronRight,
-  faCircleInfo,
   faFilm,
   faFolder,
   faInfinity,
@@ -599,19 +599,13 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     [librarySelectionsByServer]
   );
 
-  const handleToggleServerLibrary = (serverId: string, libraryId: string) => {
+  // Ticks (or unticks) libraries on one server.
+  const setServerLibraries = (serverId: string, libraryIds: string[], checked: boolean) => {
       const selection = librarySelectionsByServer[serverId];
       if (!selection) return;
-      const next = {
-        ...librarySelectionsByServer,
-        [serverId]: {
-          ...selection,
-          libraryChecks: {
-            ...selection.libraryChecks,
-            [libraryId]: !selection.libraryChecks[libraryId],
-          },
-        },
-      };
+      const libraryChecks = { ...selection.libraryChecks };
+      for (const id of libraryIds) libraryChecks[id] = checked;
+      const next = { ...librarySelectionsByServer, [serverId]: { ...selection, libraryChecks } };
       change('modify_libraries', JSON.stringify(next) !== JSON.stringify(libraryBaseline.current));
       setLibrarySelectionsByServer(next);
   };
@@ -730,94 +724,60 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                   const grantChanged = Boolean(base) && base.grantAllLibraries !== selection.grantAllLibraries;
                   const libraryChanged = (id: string) => Boolean(base) && Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]);
                   const serverChanged = grantChanged || (!selection.grantAllLibraries && selection.libraries.some(library => libraryChanged(getLibraryIdentifier(library, selection.serviceType))));
+                  const names = selection.users.map((serviceUser) => serviceUser.displayName);
                   return (
-                  <div key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} className="space-y-3 rounded-lg border border-border p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="flex items-center gap-2 text-sm font-semibold">
-                          <ServiceIcon serviceType={selection.serviceType} className="h-4 w-4 shrink-0" />
-                          {selection.serverNickname}
-                          <span className="ml-1 text-xs font-normal text-muted-foreground">
-                            ({selection.serviceType})
-                          </span>
-                          {serverChanged && <ChangedMark />}
-                        </p>
+                  <div key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} className="rounded-md border bg-background/60">
+                    <div className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary text-primary">
+                          <ServiceIcon serviceType={selection.serviceType} className={selection.serviceType === 'plex' ? 'text-sm w-4 h-4' : 'text-sm'} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-2 font-semibold leading-tight">{selection.serverNickname}{serverChanged && <ChangedMark />}</p>
+                          <p className="text-xs text-muted-foreground capitalize">{selection.serviceType}</p>
+                        </div>
+                      </div>
+                      <span className="min-w-0 truncate text-xs text-muted-foreground" title={names.join(', ')}>
+                        {names.length === 1 ? names[0] : `${names.length} accounts`}
+                      </span>
+                    </div>
+
+                    <div className="space-y-3 border-t bg-background/80 px-4 py-3">
+                      {names.length > 1 && (
                         <p className="text-xs text-muted-foreground">
-                          Applies to {selection.users.length} selected service user{selection.users.length !== 1 ? 's' : ''}.
+                          {names.slice(0, 4).join(', ')}{names.length > 4 ? ` +${names.length - 4} more` : ''}. Ticked libraries are the ones they all share.
                         </p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {selection.users
-                            .slice(0, 4)
-                            .map((serviceUser) => serviceUser.displayName)
-                            .join(', ')}
-                          {selection.users.length > 4 ? ` +${selection.users.length - 4} more` : ''}
-                        </p>
+                      )}
+
+                      <div className="rounded-md border bg-background px-3 py-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <Label htmlFor={`grant-all-${serverId}`} className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+                            <FontAwesomeIcon icon={faUnlock} className="text-blue-400" />
+                            All libraries on this server
+                            {grantChanged && <ChangedMark />}
+                          </Label>
+                          <Switch
+                            id={`grant-all-${serverId}`}
+                            checked={selection.grantAllLibraries}
+                            onCheckedChange={(checked) => handleToggleServerGrantAll(serverId, checked === true)}
+                          />
+                        </div>
                       </div>
+
+                      {selection.error ? (
+                        <p className="text-sm text-destructive">{selection.error}</p>
+                      ) : !selection.grantAllLibraries ? (
+                        <LibraryAccessPicker
+                          libraries={selection.libraries.map((library) => ({ id: getLibraryIdentifier(library, selection.serviceType), name: library.name }))}
+                          isSelected={(id) => Boolean(selection.libraryChecks[id])}
+                          onToggle={(id) => setServerLibraries(serverId, [id], !selection.libraryChecks[id])}
+                          onAll={() => setServerLibraries(serverId, selection.libraries.map((library) => getLibraryIdentifier(library, selection.serviceType)), true)}
+                          onNone={() => setServerLibraries(serverId, selection.libraries.map((library) => getLibraryIdentifier(library, selection.serviceType)), false)}
+                          changed={libraryChanged}
+                          fill={desktop}
+                        />
+                      ) : null}
                     </div>
-
-                    {selection.users.length > 1 && (
-                      <p className="text-xs text-muted-foreground">
-                        Preselected libraries are the shared intersection across selected users on this server.
-                      </p>
-                    )}
-
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id={`grant-all-${serverId}`}
-                        checked={selection.grantAllLibraries}
-                        onCheckedChange={(checked) =>
-                          handleToggleServerGrantAll(serverId, checked === true)
-                        }
-                      />
-                      <Label htmlFor={`grant-all-${serverId}`} className="cursor-pointer">
-                        <FontAwesomeIcon icon={faUnlock} className="mr-2" />
-                        Grant access to all libraries on this server
-                      </Label>
-                      {grantChanged && <ChangedMark />}
-                    </div>
-
-                    {selection.error ? (
-                      <p className="text-sm text-destructive">{selection.error}</p>
-                    ) : !selection.grantAllLibraries ? (
-                      <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg border p-3">
-                        {selection.libraries.length === 0 ? (
-                          <p className="py-3 text-center text-sm text-muted-foreground">
-                            No libraries found for this server.
-                          </p>
-                        ) : (
-                          selection.libraries.map((library) => {
-                            const libraryId = getLibraryIdentifier(
-                              library,
-                              selection.serviceType
-                            );
-                            return (
-                              <label
-                                key={`${serverId}-${libraryId}`}
-                                className="flex cursor-pointer items-center gap-3 rounded p-2 hover:bg-muted"
-                              >
-                                <Checkbox
-                                  checked={Boolean(selection.libraryChecks[libraryId])}
-                                  onCheckedChange={() =>
-                                    handleToggleServerLibrary(serverId, libraryId)
-                                  }
-                                />
-                                <div className="min-w-0 flex-1">
-                                  <div className="truncate text-sm font-medium">
-                                    {library.name}
-                                  </div>
-                                  {library.library_type && (
-                                    <div className="text-xs text-muted-foreground">
-                                      {library.library_type}
-                                    </div>
-                                  )}
-                                </div>
-                                {libraryChanged(libraryId) && <ChangedMark />}
-                              </label>
-                            );
-                          })
-                        )}
-                      </div>
-                    ) : null}
                   </div>
                   );
                 })}

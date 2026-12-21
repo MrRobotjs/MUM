@@ -3,7 +3,6 @@ import { invitationPayload, transcodePolicyServiceTypes } from '../../lib/invita
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { requestJson } from '../../util/apiClient';
 import { Input } from '../ui/input';
-import { Checkbox } from '../ui/checkbox';
 import { Switch } from '../ui/switch';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible';
 import { Button } from '@/components/ui/button';
@@ -40,6 +39,7 @@ import { capacityTone, homeCapacityLabel, memberCapacityLabel, readMemberCapacit
 import { serverColorStyle } from '@/lib/serverColor';
 import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
 import { ChangedMark } from '@/components/common/ChangedMark';
+import { LibraryAccessPicker } from '@/components/common/LibraryAccessPicker';
 
 export type InviteFormValues = {
 	all_library_server_ids?: number[];
@@ -195,7 +195,6 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [section, setSection] = useState('servers');
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const [librarySearch, setLibrarySearch] = useState<Record<number, string>>({});
   const editingMode = isEditing ?? Boolean(initialValues);
   const baseline = useRef<InviteDraft | null>(null);
   const current: InviteDraft = { form, serverIds: [...selectedServerIds], libraries: [...selectedLibraries], features: serverFeatures };
@@ -297,7 +296,6 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       setSelectedLibraries(new Set());
       setAdvancedOpen(false);
       setServerFeatures({});
-      setLibrarySearch({});
     }
   }, [initialValues, open]);
 
@@ -540,10 +538,6 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
     });
   };
 
-  const handleLibrarySearchChange = (serverId: number, value: string) => {
-    setLibrarySearch((prev) => ({ ...prev, [serverId]: value }));
-  };
-
   const getServerFeature = (serverId: number): ServerFeatureState => ({
     allow_downloads: form.allow_downloads ?? false,
     invite_to_plex_home: form.invite_to_plex_home ?? false,
@@ -733,11 +727,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                   const isAvailable = isServerEffectivelyActive(server);
                   const supportsLibraryAccess = supportsPerLibraryAccess(server);
                   const librariesUnavailable = server.librariesUnavailable || !isAvailable;
-                  const searchTerm = (librarySearch[server.id] || '').toLowerCase().trim();
                   const allLibraries = server.libraries || [];
-                  const filteredLibraries = searchTerm
-                    ? allLibraries.filter((lib) => (lib.name || '').toLowerCase().includes(searchTerm))
-                    : allLibraries;
                   const selectedCountForServer = supportsLibraryAccess
                     ? allLibraries.reduce((acc, lib) => {
                         const id = getLibraryId(lib);
@@ -796,30 +786,16 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                             </div>
                           ) : supportsLibraryAccess ? (
                             <>
-                              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                                <span>{server.service_type.toLowerCase() === 'kavita' ? 'Selected libraries only; future libraries are not included' : 'Library Access'}</span>
-                                <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-[11px]">
-                                  {selectedCountForServer}/{allLibraries.length || 0} selected
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <div className="flex items-center gap-1 text-xs">
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => selectAllLibraries(server.id)}
-                                  >
-                                    All
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => deselectAllLibraries(server.id)}
-                                  >
-                                    None
-                                  </Button>
+                              <LibraryAccessPicker
+                                label={server.service_type.toLowerCase() === 'kavita' ? 'Selected libraries only; future libraries are not included' : 'Library Access'}
+                                libraries={allLibraries.flatMap(library => { const id = getLibraryId(library); return id ? [{ id, name: library.name || id }] : []; })}
+                                isSelected={id => isLibrarySelectedForServer(server.id, id)}
+                                onToggle={id => toggleLibrary(server.id, id)}
+                                onAll={() => selectAllLibraries(server.id)}
+                                onNone={() => deselectAllLibraries(server.id)}
+                                changed={id => libraryChanged(server.id, id)}
+                                fill={desktop}
+                                actions={
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -834,16 +810,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                   >
                                     <FontAwesomeIcon icon={faRotate} />
                                   </Button>
-                                </div>
-                                <Input
-                                  className="h-9 w-full md:w-64"
-                                  placeholder="Search libraries..."
-                                  value={librarySearch[server.id] || ''}
-                                  onChange={(e) => handleLibrarySearchChange(server.id, e.target.value)}
-                                />
-                              </div>
-                              <div className={desktop ? 'rounded-md border bg-background/60 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2' : 'max-h-44 overflow-y-auto rounded-md border bg-background/60 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2'}>
-                                {server.loadingLibraries ? (
+                                }
+                                status={server.loadingLibraries ? (
                                   <div className="col-span-2 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                                     <Spinner className="h-4 w-4 text-primary" />
                                     Loading libraries...
@@ -852,30 +820,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                   <div className="col-span-2 text-center text-xs text-muted-foreground">
                                     Libraries are unavailable while this server or its media service is disabled.
                                   </div>
-                                ) : filteredLibraries.length === 0 ? (
-                                  <div className="col-span-2 text-center text-xs text-muted-foreground">
-                                    {allLibraries.length === 0 ? 'No libraries found' : 'No matches'}
-                                  </div>
-                                ) : (
-                                  filteredLibraries.map((library) => {
-                                    const libId = getLibraryId(library);
-                                    return (
-                                      <label key={libId || `${server.id}-${library.name}`} className="flex items-center gap-2 rounded-md border px-2 py-1 text-sm hover:border-primary/50 cursor-pointer">
-                                        <Checkbox
-                                          checked={Boolean(libId && isLibrarySelectedForServer(server.id, libId))}
-                                          onCheckedChange={() => {
-                                            if (libId) toggleLibrary(server.id, libId);
-                                          }}
-                                        />
-                                        <span className="truncate" title={library.name}>
-                                          {library.name}
-                                        </span>
-                                        {libId && libraryChanged(server.id, libId) && <span className="ml-auto"><ChangedMark /></span>}
-                                      </label>
-                                    );
-                                  })
-                                )}
-                              </div>
+                                ) : undefined}
+                              />
                             </>
                           ) : (
                             <div className="rounded-md border border-dashed bg-muted/30 px-3 py-2 text-xs text-muted-foreground">

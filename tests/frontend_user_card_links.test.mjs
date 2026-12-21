@@ -3,15 +3,15 @@ import test from 'node:test';
 import {loadFrontend} from './frontendLoader.mjs';
 
 // A server account card shows when its owner last signed in to MUM and the
-// owner's other server accounts; "Linked to" names the owner only when the
-// owner has its own card (a MUM username).
+// owner's other server accounts. When the owner has its own card (a MUM
+// username), the owner's badge links to that profile.
 async function load() {
   return loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {UserCard} from './src/components/users/UserCard';
 export const render=(user,onEdit)=>renderToString(React.createElement(UserCard,{user,onEdit}));
 `, {mock: {
     filter: s => /hooks\/useAccountDisplay$/.test(s) || s === '@tanstack/react-router' || /contexts(\/AlertContext)?$/.test(s),
-    module: s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>()=>{};'
+    module: s => s === '@tanstack/react-router' ? "import React from 'react';export const useNavigate=()=>()=>{};export const Link=({to,params,children,...rest})=>React.createElement('a',{...rest,href:to.replace('$uuid',params.uuid)},children);"
       : /contexts/.test(s) ?'export const useAlerts=()=>({success(){},error(){}});'
       : "export const useAccountDisplay=()=>({current:null,formatTimestamp:(v,style)=>style==='date'?'DATE:'+v.slice(0,10):'FULL:'+v});",
   }});
@@ -67,15 +67,15 @@ test('server account cards show MUM sign-in and linked accounts', async t => {
     assert.match(html, /on Plex\+\+/);
     assert.doesNotMatch(html, /Linked to/, 'an owner without its own card is not named');
   });
-  await t.test('owner with a MUM username is named', () => {
+  await t.test('owner with a MUM username gets a badge that opens their profile', () => {
     const html = m.render({...base, linked_local_user: {uuid: '22222222-2222-4222-8222-222222222222', username: 'jelly-mum', display_name: 'jelly-mum'}, linked_accounts: []});
-    assert.match(html, /Linked to/);
-    assert.match(html, />jelly-mum</);
-    assert.doesNotMatch(html, /MUM account|Signed in:/);
+    assert.match(html, /<a [^>]*title="Open jelly-mum&#x27;s MUM profile"[^>]*href="\/admin\/users\/22222222-2222-4222-8222-222222222222"[^>]*>[\s\S]*?jelly-mum<\/span>[\s\S]*?<\/a>/);
+    assert.doesNotMatch(html, /Linked to|MUM account|Signed in:/);
   });
-  await t.test('signed-in badge uses the MUM username, not display name', () => {
+  await t.test('profile badge uses the MUM username, not display name', () => {
     const html = m.render({...base, mum_last_login_at: '2026-11-15T10:00:00Z', linked_local_user: {uuid: '22222222-2222-4222-8222-222222222222', username: 'admin', display_name: 'Administrator'}});
-    assert.match(html, /title="This person has signed in to MUM"[^>]*>[\s\S]*?admin<\/span>/);
+    assert.match(html, /title="Open admin&#x27;s MUM profile"[^>]*>[\s\S]*?admin<\/span>/);
+    assert.doesNotMatch(html, /Administrator/);
   });
   await t.test('unowned account has neither', () => {
     const html = m.render({...base, linked_local_user: null, mum_last_login_at: null, linked_accounts: []});

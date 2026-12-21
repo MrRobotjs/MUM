@@ -37,8 +37,9 @@ export interface BadgeProps {
   /** Longest label width before it is cut with an ellipsis, e.g. '120px'. */
   maxLabelWidth?: string;
   title?: string;
-  /** Hover tint. If undefined, it turns on when the badge is inside a link. */
-  hover?: boolean;
+  /** Hover tint, or 'fill' to turn solid on hover. If undefined, the tint
+   * turns on when the badge is inside a link. */
+  hover?: boolean | 'fill';
 }
 
 // Each size is a set of whole-pixel measurements. Whole pixels matter: a badge
@@ -182,7 +183,7 @@ export const Badge = ({
   useEffect(() => {
     if (hover === undefined && ref.current) setInsideLink(Boolean(ref.current.closest('a, [role="link"]')));
   }, [hover]);
-  const hoverable = hover ?? insideLink;
+  const hoverable = Boolean(hover ?? insideLink);
   const hovered = hoverable && hovering;
 
   const resolvedIconDefinition = useResolvedIconDefinition(iconClass);
@@ -211,14 +212,14 @@ export const Badge = ({
   // box is as wide as the drawing, so the gap starts at the visible edge.
   const fit = glyph ? 1 / glyph.height : 1;
 
-  const style = resolveVariant(variant);
+  const style = hover === 'fill' && hovered ? 'fill' : resolveVariant(variant);
   const tint = (state: string) => (hovered ? `var(--badge-${state}-hover)` : `var(--badge-${state})`);
   const inlineStyle: BadgeStyle = {
     ...badgeTintVariables(color, hexColor),
     textShadow: '0 1px 1px rgba(0,0,0,0.2)',
     backgroundColor: style === 'fill' ? 'var(--badge-color)' : style === 'outline' ? 'transparent' : tint('bg'),
     borderColor: style === 'fill' ? 'var(--badge-color)' : tint('border'),
-    color: style === 'fill' ? (hexColor ? readableTextColor(hexColor) : 'var(--badge-text)') : tint('text'),
+    color: style === 'fill' ? (hexColor || hover === 'fill' ? readableTextColor(hexColor) : 'var(--badge-text)') : tint('text'),
   };
 
   return (
@@ -237,7 +238,7 @@ export const Badge = ({
         // Font Awesome 7 gives every icon a 1.25em-wide box; badges use each
         // icon's own width so the gap to the label is always the same.
         '[--fa-width:auto]',
-        'transition-[border-color] duration-150 ease-out',
+        hover === 'fill' ? 'transition-colors duration-150 ease-out' : 'transition-[border-color] duration-150 ease-out',
         badgeTintClasses
       )}
     >

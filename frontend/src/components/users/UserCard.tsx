@@ -3,8 +3,8 @@ import { displayExpirationInfo } from '../../lib/accountDisplay';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from '@tanstack/react-router';
-import { buildUserProfilePath } from '../../router/appLinks';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { appLinks, buildUserProfilePath } from '../../router/appLinks';
 import type { UserRow, SelectionModifiers } from './UsersTable';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
@@ -321,7 +321,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   // itself when it has its own card (a MUM username).
   const linkedAccounts = isService ? user.linked_accounts ?? [] : [];
   const linkedOwner = isService && user.linked_local_user?.username ? user.linked_local_user : null;
-  const showLinkedSection = !isService || Boolean(linkedOwner) || linkedAccounts.length > 0;
+  const showLinkedSection = !isService || linkedAccounts.length > 0;
   // A person's own expiry, else the soonest of their servers', naming it.
   const expiresAt = user.access_expires_at ?? summary.soonestExpiry?.at ?? null;
   const expiresServer = !user.access_expires_at && severalServers ? summary.soonestExpiry?.server : undefined;
@@ -390,8 +390,12 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                 <Badge color={palette.avatar} icon={<ServiceIcon serviceType={serviceType} />} maxLabelWidth="120px" hover={false}>
                   {user.server_nickname || 'Service Account'}
                 </Badge>
-                {user.mum_last_login_at && (
-                  <Badge color="bg-primary" icon={faUser} hover={false} title="This person has signed in to MUM">{user.linked_local_user?.username || user.linked_local_user?.display_name || 'MUM account'}</Badge>
+                {linkedOwner ? (
+                  <Link {...appLinks.user(linkedOwner.uuid)} className="inline-flex max-w-full rounded-[0.5em] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" title={`Open ${linkedOwner.username}'s MUM profile`}>
+                    <Badge color="bg-primary" icon={faUser} maxLabelWidth="120px" hover="fill">{linkedOwner.username}</Badge>
+                  </Link>
+                ) : user.mum_last_login_at && (
+                  <Badge color="bg-primary" icon={faUser} hover={false} title="This person has signed in to MUM">{user.linked_local_user?.display_name || 'MUM account'}</Badge>
                 )}
                 {user.access_state && (
                   <Badge color="bg-amber-600" icon={faBan} hover={false} title={accessStateTitle[user.access_state]}>{accessStateLabel[user.access_state]}</Badge>
@@ -510,18 +514,6 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                 )}>
                   {user.linked_service_count}
                 </span>
-              </div>
-            )}
-
-            {linkedOwner && (
-              <div className="flex items-center gap-2 rounded-md bg-primary/5 px-2 py-1.5 border border-primary/10">
-                <FontAwesomeIcon icon={faLink} className="h-3 w-3 text-primary shrink-0" />
-                <div className="flex flex-col min-w-0">
-                  <span className="text-[10px] font-medium leading-none text-muted-foreground mb-0.5">Linked to</span>
-                  <span className="text-xs font-semibold leading-none truncate text-primary" title={linkedOwner.display_name || linkedOwner.username || undefined}>
-                    {linkedOwner.display_name || linkedOwner.username}
-                  </span>
-                </div>
               </div>
             )}
 

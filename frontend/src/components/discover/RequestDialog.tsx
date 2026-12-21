@@ -10,7 +10,7 @@ import type { DiscoverDetails } from '../../lib/discover'
 import { formatBytes } from '../../lib/plexResources'
 import { allowanceFor } from '../../lib/requestLimits'
 import {
-  advancedChoices, autoApproves, behalfCost, behalfInput, behalfSeasons, createRequest, optionsStart, seasonChoices,
+  advancedChoices, autoApproves, behalfInput, createRequest, optionsStart, seasonChoices,
   type RequestedOptions, type Requester,
 } from '../../lib/requests'
 import { AvatarName } from '../users/AccountAvatar'
@@ -92,8 +92,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   const theirLimit = person ? allowanceFor(person.allowance, kind) : null
   const limit = person ? theirLimit : self.limit
   const picked = person ? seasons : self.selected
-  // For someone else only new requests count; following an open one is free.
-  const cost = person ? behalfCost(details, seasons, fourK) : isShow ? picked.length : 1
+  const cost = isShow ? picked.length : 1
   const over = limit !== null && !ignoreLimit && cost > limit.left
   const auto = autoApproves(hasPermission, details.media_type, fourK)
   const base = person && !over ? behalfInput(details, seasons, person.uuid, { fourK, ignoreLimit }) : forYou ? self.input : null
@@ -181,7 +180,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
         {isShow ? (
           person ? (
             <SeasonTable choices={seasonChoices(details, fourK)} selected={seasons} setSelected={setSeasons}
-              pickable={(c) => behalfSeasons(details, fourK).includes(c.season_number)} />
+              pickable={(c) => c.state === 'open'} />
           ) : (
             <SeasonTable choices={seasonChoices(details, fourK)} selected={self.selected} setSelected={self.setSelected} pickable={(c) => c.state === 'open'} />
           )

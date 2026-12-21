@@ -248,16 +248,9 @@ export async function fetchRequesters(path: string): Promise<Requester[]> {
   return parseRequesters(data)
 }
 
-/** Seasons you can ask for on someone's behalf: any not on a media server yet (in 4K, not in 4K). Requested ones are joined. */
-export const behalfSeasons = (details: Pick<DiscoverDetails, 'seasons' | 'request' | 'request_4k'>, fourK = false) =>
-  seasonChoices(details, fourK).filter((c) => c.state !== 'available').map((c) => c.season_number)
-
-/** What a request for someone takes from their limit: following an open request costs nothing. */
-export function behalfCost(title: Pick<DiscoverTitle, 'media_type' | 'request' | 'request_4k'>, seasons: number[], fourK = false): number {
-  const open = fourK ? title.request_4k : title.request
-  if (title.media_type === 'movie') return open ? 0 : 1
-  return seasons.filter((n) => !open?.seasons.includes(n)).length
-}
+/** Seasons nobody has on a media server or has asked for yet (in 4K, not in 4K): what a new request can ask for. */
+export const openSeasons = (details: Pick<DiscoverDetails, 'seasons' | 'request' | 'request_4k'>, fourK = false) =>
+  seasonChoices(details, fourK).filter((c) => c.state === 'open').map((c) => c.season_number)
 
 /** The request you send for someone else; null until a show has seasons picked. ignoreLimit is for administrators. */
 export function behalfInput(title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id' | 'tvdb_id'>, seasons: number[], user: string,

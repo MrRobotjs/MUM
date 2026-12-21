@@ -92,14 +92,11 @@ test('Request adapters', async t => {
   await t.test('requests for someone else', () => {
     const details = {seasons: [{season_number: 1, name: 'Season 1', episode_count: 10, available: true, available_4k: false}, {season_number: 2, name: 'Season 2', episode_count: 8, available: false, available_4k: false}],
       request: {status: 'pending', mine: false, seasons: [2]}, request_4k: null};
-    assert.deepEqual(a.behalfSeasons(details), [2], 'requested seasons can be joined; available ones cannot');
-    assert.deepEqual(a.behalfSeasons(details, true), [1, 2], 'in 4K only 4K copies count');
-    // Joining an open request costs nothing against the person's limit.
-    assert.equal(a.behalfCost({media_type: 'tv', ...details}, [1, 2]), 1);
-    assert.equal(a.behalfCost({media_type: 'tv', ...details}, [2]), 0);
-    assert.equal(a.behalfCost({media_type: 'movie', request: null, request_4k: null}, []), 1);
-    assert.equal(a.behalfCost({media_type: 'movie', request: {status: 'pending', mine: false, seasons: []}, request_4k: null}, []), 0);
-    assert.equal(a.behalfCost({media_type: 'movie', request: {status: 'pending', mine: false, seasons: []}, request_4k: null}, [], true), 1);
+    // Only seasons nobody has or has asked for can be requested, for anyone.
+    assert.deepEqual(a.openSeasons(details), [], 'requested and available seasons are not open');
+    assert.deepEqual(a.openSeasons(details, true), [1, 2], 'in 4K only 4K copies and 4K requests count');
+    assert.equal(a.behalfSeasons, undefined);
+    assert.equal(a.behalfCost, undefined);
     assert.deepEqual(a.behalfInput({media_type: 'movie', tmdb_id: 603, tvdb_id: null}, [], 'u', {fourK: true, ignoreLimit: true}),
       {media_type: 'movie', tmdb_id: 603, on_behalf_of: 'u', is_4k: true, ignore_limit: true});
     assert.deepEqual(a.behalfInput({media_type: 'movie', tmdb_id: 603, tvdb_id: null}, [], 'u'), {media_type: 'movie', tmdb_id: 603, on_behalf_of: 'u'});

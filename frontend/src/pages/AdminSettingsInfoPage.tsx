@@ -27,6 +27,7 @@ import { Spinner } from '@/components/ui/spinner'
 import {
   faShield,
   faClock,
+  faPlug
 } from '@fortawesome/free-solid-svg-icons';
 
 export const AdminSettingsInfoPage = () => {
@@ -157,7 +158,7 @@ export const AdminSettingsInfoPage = () => {
         </CardContent>
       </Card>
 
-      <ResponsiveDialog open={socketSelection!==null} onOpenChange={open=>{if(!open)setSocketSelection(null)}} title="WebSocket details" description="Provider connection and session notifications" footer={<Button variant="outline" onClick={()=>setSocketSelection(null)}>Close</Button>}>
+      <ResponsiveDialog icon={faPlug} open={socketSelection!==null} onOpenChange={open=>{if(!open)setSocketSelection(null)}} title="WebSocket details" description="Provider connection and session notifications" footer={<Button variant="outline" onClick={()=>setSocketSelection(null)}>Close</Button>}>
         {socketTask ? <div className="space-y-4">
           <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
             <p className="font-semibold">{socketTask.server_name} ({socketTask.provider})</p>

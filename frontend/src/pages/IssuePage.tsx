@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { Link, useParams, useRouter } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faArrowUpRightFromSquare, faLock, faPen } from '@fortawesome/free-solid-svg-icons'
+import { faCheck, faChevronDown, faCircleExclamation, faEllipsis, faRotate, faArrowDownShortWide, faArrowUpShortWide, faArrowsUpDown, faArrowUpRightFromSquare, faLock, faPen, faClone, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
@@ -245,7 +245,7 @@ const DuplicateDialog = ({ issue, open, onOpenChange, onDone }: { issue: Issue; 
     }
   }
   return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={`Close #${issue.id} as a duplicate`} bodyClassName="-m-1 p-1"
+    <ResponsiveDialog icon={faClone} open={open} onOpenChange={onOpenChange} title={`Close #${issue.id} as a duplicate`} bodyClassName="-m-1 p-1"
       description="The reporter and everyone who has this too will follow the other issue instead."
       footer={
         <>
@@ -440,7 +440,7 @@ export const IssuePage = () => {
           } : undefined} />
       </div>
       <DuplicateDialog issue={issue} open={duplicating} onOpenChange={setDuplicating} onDone={refresh} />
-      <ResponsiveDialog open={deleting} onOpenChange={setDeleting} title={`Delete issue #${issue.id}?`}
+      <ResponsiveDialog icon={faTrash} tone="destructive" open={deleting} onOpenChange={setDeleting} title={`Delete issue #${issue.id}?`}
         description="This permanently deletes the issue, its comments, and associated notifications. This cannot be undone."
         footer={<><Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? <Spinner className="size-4" /> : null}Delete issue</Button></>}><p>Duplicate issues will remain, but their links to this issue will be removed.</p></ResponsiveDialog>
     </div>

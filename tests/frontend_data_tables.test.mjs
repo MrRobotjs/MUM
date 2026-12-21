@@ -17,9 +17,9 @@ export const users=props=>renderToString(React.createElement(UsersTable,props));
 export const activity=props=>renderToString(React.createElement(ActivityTable,props));
 export const remembered=(key,scope,fixed,change)=>{let out,handler;const Probe=()=>{const [state,onChange]=useRememberedColumns(key,scope,fixed);out=state;handler=onChange;return null;};renderToString(React.createElement(Probe));if(change)handler(change);return out;};
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /hooks\/useAccountDisplay$|users\/UserDebugModal$|users\/UserAvatar$|contexts(\/AlertContext)?$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /hooks\/useAccountDisplay$|users\/ServerDataDialog$|users\/UserAvatar$|contexts(\/AlertContext)?$/.test(s),
     module: s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>()=>{};export const Link=p=>p.children;'
-      : /UserDebugModal$/.test(s) ? 'export const UserDebugModal=()=>null;'
+      : /ServerDataDialog$/.test(s) ? 'export const ServerDataDialog=()=>null;'
       : /contexts(\/AlertContext)?$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /UserAvatar$/.test(s) ? "import React from 'react';export const UserAvatar=p=>React.createElement('span',{className:'avatar'},p.user.uuid);"
       : "export const useAccountDisplay=()=>({formatTimestamp:(v,style,fallback)=>v?'AT:'+v:(fallback??'')});",

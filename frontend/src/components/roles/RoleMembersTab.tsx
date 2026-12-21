@@ -225,7 +225,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
       </Card>
 
       {/* Add Member Modal */}
-      <ResponsiveDialog size="md"
+      <ResponsiveDialog icon={faUserPlus} size="md"
         open={addModalOpen}
         onOpenChange={open=>{if(!submitting)setAddModalOpen(open)}}
         title="Add People to Role"

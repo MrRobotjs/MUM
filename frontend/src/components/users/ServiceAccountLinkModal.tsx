@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { pickerAccounts, pickerServers } from '../../lib/serviceAccountPicker';
 import { ServiceSettingIcon } from './AccountSettings';
 import { serverColorStyle } from '@/lib/serverColor';
+import { faLink } from '@fortawesome/free-solid-svg-icons';
 
 export type AvailableServiceAccount = {
   uuid: string;
@@ -118,7 +119,7 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
   );
 
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faLink}
       open={open}
       onOpenChange={value => { if (!value && !submitting) onClose(); }}
       title="Add a server account"

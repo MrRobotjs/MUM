@@ -28,7 +28,8 @@ import {
   faCrown,
   faLock,
   faServer,
-  faUserShield
+  faUserShield,
+  faCircleQuestion
 } from '@fortawesome/free-solid-svg-icons';
 
 type LocationState = {
@@ -587,7 +588,7 @@ const LoginPage = () => {
               )}
             </form>
 
-            <ResponsiveDialog
+            <ResponsiveDialog icon={faCircleQuestion}
               open={showInactivityInfo}
               onOpenChange={setShowInactivityInfo}
               title="Why did this happen?"

@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { Skeleton } from '../ui/skeleton';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
-import { UserDebugModal } from './UserDebugModal';
+import { ServerDataDialog } from './ServerDataDialog';
 import { Badge, RoleBadge, ServiceBadge } from '../common/Badge';
 import type { AccountBadge } from '@/lib/serviceBadges';
 import type { AccountRole } from '@/lib/accountRoles';
@@ -151,7 +151,7 @@ export const UsersTable = ({
 }: UsersTableProps) => {
   const { formatTimestamp } = useAccountDisplay();
   const navigate = useNavigate();
-  const [debugUserUuid, setDebugUserUuid] = useState<string | null>(null);
+  const [serverDataUuid, setServerDataUuid] = useState<string | null>(null);
   // People whose rows are open to one line per server, and whose servers panel is open.
   const [expandedPeople, setExpandedPeople] = useState<Set<string>>(new Set());
   const [panelPerson, setPanelPerson] = useState<UserRow | null>(null);
@@ -316,10 +316,10 @@ export const UsersTable = ({
         <Button
           variant="ghost"
           size="icon-sm"
-          title="Show Raw User Data"
+          title="Show Server Data"
           onClick={(e) => {
             e.stopPropagation();
-            setDebugUserUuid(user.uuid);
+            setServerDataUuid(user.uuid);
           }}
         >
           <FontAwesomeIcon icon={faCircleInfo} />
@@ -421,10 +421,10 @@ export const UsersTable = ({
       {panelPerson && (
         <PersonServersPanel person={panelPerson.uuid} name={personName(panelPerson)} servers={panelPerson.servers ?? []} open onOpenChange={(open) => { if (!open) setPanelPerson(null); }} />
       )}
-      <UserDebugModal
-        open={Boolean(debugUserUuid)}
-        onClose={() => setDebugUserUuid(null)}
-        userUuid={debugUserUuid}
+      <ServerDataDialog
+        open={Boolean(serverDataUuid)}
+        onClose={() => setServerDataUuid(null)}
+        userUuid={serverDataUuid}
       />
     </div>
   );

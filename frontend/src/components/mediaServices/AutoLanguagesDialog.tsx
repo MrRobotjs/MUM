@@ -235,14 +235,8 @@ export const AutoLanguagesDialog = ({ server, open, onOpenChange, onSaved }: Pro
       size="lg"
       open={open}
       onOpenChange={close}
-      title={
-        <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-full bg-primary/20">
-            <FontAwesomeIcon icon={faLanguage} className="text-primary" />
-          </div>
-          <span>Auto Languages · {server.server_nickname}</span>
-        </div>
-      }
+      icon={faLanguage}
+      title={`Auto Languages · ${server.server_nickname}`}
       description="When someone picks an audio or subtitle track in Plex, MUM picks the same for them on the show’s other episodes. It changes only that person’s choice."
       footer={[
         <Button key="cancel" variant="outline" onClick={() => close(false)} disabled={saving}>
@@ -254,8 +248,7 @@ export const AutoLanguagesDialog = ({ server, open, onOpenChange, onSaved }: Pro
         </Button>,
       ]}
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface-raised px-6 py-3"
+      hideDescription
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}

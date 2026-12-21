@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
+import { faBan } from '@fortawesome/free-solid-svg-icons'
 
 /** Lets a blocked title be requested again, for the title page and posters. */
 export function useUnblockTitle() {
@@ -56,7 +57,7 @@ export const BlockTitleDialog = ({ title, open, onOpenChange }: { title: Discove
     }
   }
   return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={`Block ${title.title}?`}
+    <ResponsiveDialog icon={faBan} tone="destructive" open={open} onOpenChange={onOpenChange} title={`Block ${title.title}?`}
       description="Nobody can request it and members won’t see it in Discover. Pending requests for it are declined."
       footer={
         <>

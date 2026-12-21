@@ -186,10 +186,8 @@ export function UsersReviewDialog({ onOpenChange, onChanged }: { onOpenChange: (
 
   return (
     <ResponsiveDialog size="lg" open onOpenChange={onOpenChange}
-      title={<div className="flex items-center gap-3">
-        <div className="flex size-9 items-center justify-center rounded-full bg-primary/10"><FontAwesomeIcon icon={faListCheck} className="text-primary" /></div>
-        <span>Review</span>
-      </div>}
+      icon={faListCheck}
+      title="Review"
       description="Decisions waiting on the Users page. Nothing changes until you choose."
       footer={<Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>}>
       <Tabs value={tab} onValueChange={next => setTab(next as Tab)} className="space-y-3">

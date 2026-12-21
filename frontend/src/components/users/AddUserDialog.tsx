@@ -75,7 +75,7 @@ export const AddUserDialog = ({ open, onOpenChange, onAdded }: { open: boolean; 
   }
 
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faUserPlus}
       size="sm"
       open={open}
       onOpenChange={close}

@@ -36,13 +36,9 @@ const PasswordlessAccountsDialog = ({ open, adminsOnly, onClose }: { open: boole
   const shown = accounts?.filter((account) => !adminsOnly || account.isAdmin) ?? [];
   return (
     <ResponsiveDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} size="md"
-      title={<div className="flex items-center gap-3">
-        <div className="flex size-9 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faUserLock} className="text-primary" /></div>
-        <span>{adminsOnly ? 'Administrators without a MUM password' : 'Accounts without a MUM password'}</span>
-      </div>}
+      icon={faUserLock}
+      title={adminsOnly ? 'Administrators without a MUM password' : 'Accounts without a MUM password'}
       description="They sign in only with their media server login. Set a MUM password on a user's page to keep them signing in."
-      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface-raised px-6 py-3"
       footer={<Button type="button" onClick={onClose}>Done</Button>}>
       {error ? <p className="text-sm text-destructive">Failed to load the accounts: {error}</p>
         : accounts === null ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading accounts...</div>

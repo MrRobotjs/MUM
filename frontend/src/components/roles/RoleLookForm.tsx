@@ -1,6 +1,6 @@
 import { useState, lazy, Suspense, type ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCog, faPalette, faXmark, faPaintbrush, faGrip, faCheck } from '@fortawesome/free-solid-svg-icons'
+import { faCog, faPalette, faXmark, faPaintbrush, faGrip, faCheck, faIcons } from '@fortawesome/free-solid-svg-icons'
 import { Button } from '@/components/ui/button'
 import { UnsavedChangesBar } from '@/components/common/UnsavedChangesBar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -276,7 +276,7 @@ export const RoleLookFields = ({ text, values: formValues, onChange: setFormValu
                     </Button>
                     <Suspense
                       fallback={(
-                        <ResponsiveDialog size="lg"
+                        <ResponsiveDialog icon={faIcons} size="lg"
                           open={iconBrowseOpen}
                           onOpenChange={setIconBrowseOpen}
                           title="Browse icons"

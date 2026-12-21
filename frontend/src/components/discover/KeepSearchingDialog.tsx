@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFloppyDisk } from '@fortawesome/free-solid-svg-icons'
+import { faFloppyDisk, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
 import { ARR_APPS, arrValuesFromServer, testArrConnection, type ArrKind, type ArrServer } from '../../lib/arrServers'
 import {
@@ -120,7 +120,7 @@ export const KeepSearchingDialog = ({ kind, server, search, open, onOpenChange, 
   const tagList = tags ?? values.skip_tags.map((id) => ({ id, label: `Tag ${id}` }))
 
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faMagnifyingGlass}
       size="md"
       open={open}
       onOpenChange={close}

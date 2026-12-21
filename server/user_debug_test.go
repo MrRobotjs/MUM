@@ -36,6 +36,12 @@ func TestUserDebugShowsStoredRecordsWithoutRawPayloads(t *testing.T) {
 			t.Fatal(payload.Data.Info)
 		}
 	}
+	// A MUM account without a username of its own is named as everywhere else:
+	// by the earliest server account it owns.
+	activityExec(t, f.store, "UPDATE user_accounts SET local_username=NULL WHERE uuid=?", f.user)
+	if _, body := read(f.user, f.ownerToken); !strings.Contains(body, `"username":"remote-viewer"`) {
+		t.Fatal("unnamed MUM account", body)
+	}
 	if code, _ := read(newUUID(), f.ownerToken); code != 404 {
 		t.Fatal("unknown identity", code)
 	}

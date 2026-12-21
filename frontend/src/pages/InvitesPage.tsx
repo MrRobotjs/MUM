@@ -628,7 +628,7 @@ export const InvitesPage = () => {
         openEditModal(invite);
       }} />
 
-      <ResponsiveDialog
+      <ResponsiveDialog icon={faTrash} tone="destructive"
         open={purgeConfirmOpen}
         onOpenChange={(open) => { if (!purging) setPurgeConfirmOpen(open); }}
         title={selectedIds.size === 1 ? 'Permanently delete this invite?' : `Permanently delete ${selectedIds.size} invites?`}
@@ -662,7 +662,7 @@ export const InvitesPage = () => {
         </div>
       </ResponsiveDialog>
 
-      <ResponsiveDialog
+      <ResponsiveDialog icon={faSliders}
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         title="Invite Settings"

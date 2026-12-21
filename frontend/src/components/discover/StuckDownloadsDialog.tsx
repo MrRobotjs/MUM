@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFloppyDisk } from '@fortawesome/free-solid-svg-icons'
+import { faFloppyDisk, faHourglassHalf } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
 import { ARR_APPS, type ArrKind, type ArrServer } from '../../lib/arrServers'
 import {
@@ -103,7 +103,7 @@ export const StuckDownloadsDialog = ({ kind, server, stuck, open, onOpenChange, 
 
   return (
     <>
-      <ResponsiveDialog
+      <ResponsiveDialog icon={faHourglassHalf}
         size="md"
         open={open && !confirming}
         onOpenChange={close}

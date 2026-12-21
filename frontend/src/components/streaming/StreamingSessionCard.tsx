@@ -40,12 +40,13 @@ import {
   faMessage,
   faPaperPlane,
   faPause,
-  faPlay
+  faPlay,
+  faGaugeHigh
 } from '@fortawesome/free-solid-svg-icons';
 
 const StreamInfoDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
   return (
-    <ResponsiveDialog size="md"
+    <ResponsiveDialog icon={faCircleInfo} size="md"
       open={open}
       onOpenChange={onOpenChange}
       title="Stream Details"
@@ -102,7 +103,7 @@ const StreamInfoDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange:
 
 const BandwidthInfoDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faGaugeHigh}
       open={open}
       onOpenChange={onOpenChange}
       title="Bandwidth and Measured"
@@ -158,7 +159,7 @@ const PayloadDialog = ({
 }) => {
   const formattedPayload = formatRawPayload(payload);
   return (
-    <ResponsiveDialog size="lg"
+    <ResponsiveDialog icon={faCode} size="lg"
       open={open}
       onOpenChange={onOpenChange}
       title="Raw Stream Payload"
@@ -695,7 +696,7 @@ export const StreamingSessionCard = ({
           />
         </div>
 
-        <ResponsiveDialog
+        <ResponsiveDialog icon={faMessage}
           open={showSendMessage}
           onOpenChange={(value) => {
             if (!value) setShowSendMessage(false);
@@ -924,7 +925,7 @@ export const StreamingSessionCard = ({
           </div>
         </div>
 
-        <ResponsiveDialog
+        <ResponsiveDialog icon={faMessage}
           open={showSendMessage}
           onOpenChange={(value) => {
             if (!value) setShowSendMessage(false);

@@ -9,7 +9,7 @@ import type { UserRow, SelectionModifiers } from './UsersTable';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardFooter } from '../ui/card';
-import { UserDebugModal } from './UserDebugModal';
+import { ServerDataDialog } from './ServerDataDialog';
 import { cn } from '@/lib/utils';
 import { Badge, RoleBadge, ServiceBadge } from '../common/Badge';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
@@ -112,8 +112,8 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const [displayLibraries, setDisplayLibraries] = useState<string[]>(user.libraries ?? []);
   const [displayHasAllLibraries, setDisplayHasAllLibraries] = useState(Boolean(user.has_all_libraries));
 
-  // Debug modal state
-  const [debugModalOpen, setDebugModalOpen] = useState(false);
+  // Server Data dialog
+  const [serverDataOpen, setServerDataOpen] = useState(false);
 
   // Load display settings from localStorage
   const [settings, setSettings] = useState<UserDisplaySettings>({
@@ -711,9 +711,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           size="sm"
           onClick={(e) => {
             e.stopPropagation();
-            setDebugModalOpen(true);
+            setServerDataOpen(true);
           }}
-          title="Show Raw User Data"
+          title="Show Server Data"
         >
           <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
         </Button>
@@ -739,9 +739,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         </Button>
       </CardFooter>
 
-      <UserDebugModal
-        open={debugModalOpen}
-        onClose={() => setDebugModalOpen(false)}
+      <ServerDataDialog
+        open={serverDataOpen}
+        onClose={() => setServerDataOpen(false)}
         userUuid={user.uuid}
       />
     </Card>

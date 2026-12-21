@@ -5,6 +5,7 @@ import { Checkbox } from '../ui/checkbox';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
 import { PlexJobReviewController, plexJobCanVerify, type PlexJobReviewState } from '../../lib/plexJobReview';
+import { faClipboardCheck } from '@fortawesome/free-solid-svg-icons';
 
 const phases: Record<string,string> = {not_started:'Not started',awaiting_acceptance:'Awaiting Plex acceptance',verification_required:'Accepted access needs verification',outcome_uncertain:'Share outcome uncertain',cleanup_uncertain:'Cleanup outcome uncertain',cleanup_recorded:'Cleanup recorded',review_required:'Review required',completed:'Local provisioning completed',cancelled:'Cancelled'};
 const states: Record<string,string> = {prepared:'Not sent',send_uncertain:'Send outcome uncertain',awaiting_acceptance:'Awaiting acceptance',access_observed:'Accepted cloud access observed',cancel_uncertain:'Cleanup outcome uncertain',cancelled:'Cleanup recorded'};
@@ -30,7 +31,7 @@ export function PlexProvisioningDialog({jobId,onClose,onChanged}:{jobId:string;o
   await operation;
   if(!controller.state.busy)try{await onChanged();}catch{/* Receipt state remains independent from the invitation list. */}
  };
- return <ResponsiveDialog size="lg" open onOpenChange={open=>{if(!open && !state.busy)onClose();}} title="Review Plex Provisioning" description="Review accepted library access before activating the recipient's local profile."
+ return <ResponsiveDialog icon={faClipboardCheck} size="lg" open onOpenChange={open=>{if(!open && !state.busy)onClose();}} title="Review Plex Provisioning" description="Review accepted library access before activating the recipient's local profile."
   footer={<>
    <Button variant="outline" onClick={onClose} disabled={state.busy}>Close</Button>
    <Button variant="outline" onClick={()=>{setRisk(false);setActivation(false);void controller?.reload();}} disabled={state.busy}>Refresh Receipt</Button>

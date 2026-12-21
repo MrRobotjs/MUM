@@ -34,7 +34,7 @@ func (a *App) userDebug(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var kind, name string
-	err = tx.QueryRowContext(r.Context(), `SELECT i.kind,coalesce(u.local_username,a.external_username,'') FROM identities i LEFT JOIN user_accounts u ON u.uuid=i.uuid LEFT JOIN service_accounts a ON a.uuid=i.uuid WHERE i.uuid=?`, target).Scan(&kind, &name)
+	err = tx.QueryRowContext(r.Context(), `SELECT i.kind,coalesce(`+humanNameSQL("u")+`,a.external_username,'') FROM identities i LEFT JOIN user_accounts u ON u.uuid=i.uuid LEFT JOIN service_accounts a ON a.uuid=i.uuid WHERE i.uuid=?`, target).Scan(&kind, &name)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

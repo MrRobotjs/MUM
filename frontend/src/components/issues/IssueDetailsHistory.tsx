@@ -7,7 +7,7 @@ import { IssueTimestamp } from './IssueTimestamp'
 import { IssueHistoryEntry } from './IssueHistoryEntry'
 import { AccountAvatar } from '../users/AccountAvatar'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 export function IssueDetailsHistory({ issue, reporterAvatar }: { issue: Issue; reporterAvatar?: string }) {
@@ -46,23 +46,22 @@ export function IssueDetailsHistory({ issue, reporterAvatar }: { issue: Issue; r
           {first ? <IssueHistoryEntry name={issue.reporter} avatar={reporterAvatar} timestamp={issue.created_at} created onSelect={() => select(first, true)} /> : null}
         </PopoverContent>
       </Popover>
-      <Dialog open={selected !== null} onOpenChange={value => { if (!value) setSelected(null) }}>
-        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-2xl"
-          onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }}>
+      <ResponsiveDialog size="md" open={selected !== null} onOpenChange={value => { if (!value) setSelected(null) }}
+        icon={faClockRotateLeft}
+        title={selected?.baseline ? 'Starting issue details' : 'Viewing issue edit'}
+        description="Issue details at this revision"
+        hideDescription
+        bodyClassName="space-y-4"
+        onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }}>
           {selected ? <>
-            <DialogHeader className="border-b px-5 py-4 pr-12">
-              <DialogTitle>{selected.baseline ? 'Starting issue details' : 'Viewing issue edit'}</DialogTitle>
-              <DialogDescription className="sr-only">Issue details at this revision</DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-wrap items-center gap-2 border-b bg-surface-raised px-5 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-raised px-4 py-3 text-sm">
               <AccountAvatar key={selectedAvatar ?? selectedName} url={selectedAvatar ?? null} name={selectedName} />
               <span className="font-semibold wrap-anywhere">{selectedName}</span>
               <span className="text-muted-foreground">{selected.baseline ? 'created' : 'edited'} <IssueTimestamp value={selected.baseline ? issue.created_at : selected.edit.edited_at} /></span>
             </div>
             <IssueDetailsChanges edit={selected.edit} baseline={selected.baseline} />
           </> : null}
-        </DialogContent>
-      </Dialog>
+      </ResponsiveDialog>
     </>
   )
 }
@@ -83,7 +82,7 @@ function IssueDetailsChanges({ edit: { before, after }, baseline }: { edit: Issu
   ]
   const attachmentChanged = before.media_type !== after.media_type || before.tmdb_id !== after.tmdb_id
   return (
-    <dl className="max-h-[55dvh] space-y-3 overflow-y-auto p-5 text-sm">
+    <dl className="space-y-3 text-sm">
       {fields.filter(field => baseline || field.previous !== field.current || (field.label === 'Attached content' && attachmentChanged)).map(field => (
         <div key={field.label} className="space-y-1">
           <dt className="font-semibold">{field.label}</dt>

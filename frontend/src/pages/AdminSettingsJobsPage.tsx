@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faClock, faPen, faPlay } from '@fortawesome/free-solid-svg-icons';
+import { faClock, faPen, faPlay, faCircleInfo } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { NextRunCells, TaskState } from '../components/settings/NextRunCells';
 import { RefreshRunLog } from '../components/settings/RefreshRunLog';
@@ -217,7 +217,7 @@ export const AdminSettingsJobsPage = () => {
           onOpenChange={open => { if (!open) setLanguagesOf(null); }} onSaved={() => void languages.mutate().catch(() => undefined)} />
       ) : null}
 
-      <ResponsiveDialog open={editing !== null} onOpenChange={open => { if (!open && !saving) setEditing(null); }}
+      <ResponsiveDialog icon={faClock} open={editing !== null} onOpenChange={open => { if (!open && !saving) setEditing(null); }}
         title={editing ? `Edit ${editing.task.name.toLowerCase()}` : 'Edit job'} description={editing?.task.server_name}
         footer={<><Button variant="outline" disabled={saving} onClick={() => setEditing(null)}>Cancel</Button><Button disabled={saving || !editing || !validIntervalHours(editing.draft.interval_hours)} onClick={() => void save()}>{saving ? 'Saving...' : 'Save'}</Button></>}>
         {editing && (
@@ -244,7 +244,7 @@ export const AdminSettingsJobsPage = () => {
         )}
       </ResponsiveDialog>
 
-      <ResponsiveDialog size="md" open={details !== null} onOpenChange={open => { if (!open) setDetailsId(null); }}
+      <ResponsiveDialog icon={faCircleInfo} size="md" open={details !== null} onOpenChange={open => { if (!open) setDetailsId(null); }}
         title={details ? details.name : 'Job details'} description={details?.server_name}
         footer={<Button variant="outline" onClick={() => setDetailsId(null)}>Close</Button>}>
         {details && (

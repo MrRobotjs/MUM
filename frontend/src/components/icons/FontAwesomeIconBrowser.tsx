@@ -5,7 +5,8 @@ import { IconAt, IconSearch, IconSquareDashed, IconSquareFilled } from '@tabler/
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
-import { Spinner } from '@/components/ui/spinner'
+import { Spinner } from '@/components/ui/spinner'
+import { faIcons } from '@fortawesome/free-solid-svg-icons'
 
 type IconSetType = 'solid' | 'regular' | 'brands';
 export type FontAwesomeBrowserIcon = {
@@ -161,7 +162,7 @@ export const FontAwesomeIconBrowser = ({
   };
 
   return (
-    <ResponsiveDialog size="lg"
+    <ResponsiveDialog icon={faIcons} size="lg"
       open={open}
       onOpenChange={onOpenChange}
       title={title}

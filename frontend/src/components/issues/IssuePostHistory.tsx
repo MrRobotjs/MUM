@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
+import { faChevronDown, faClockRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useIssuePostEdits, useIssuePostRevision } from '../../hooks/useIssues'
 import { IssueHistoryEntry } from './IssueHistoryEntry'
 import { issueRevisionDiff } from './issueRevisionDiff'
 import { IssueTimestamp } from './IssueTimestamp'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 type RevisionEntry = { revision: number; name: string; timestamp: string; avatar?: string }
@@ -32,23 +32,22 @@ export function IssuePostHistory(props: IssuePostHistoryProps) {
           <IssuePostHistoryEntries {...props} original={original} onSelect={entry => { setOpen(false); setSelected(entry) }} />
         </PopoverContent>
       </Popover>
-      <Dialog open={selected !== null} onOpenChange={value => { if (!value) setSelected(null) }}>
-        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-2xl"
-          onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }}>
+      <ResponsiveDialog size="md" open={selected !== null} onOpenChange={value => { if (!value) setSelected(null) }}
+        icon={faClockRotateLeft}
+        title={selected?.revision === 1 ? 'Original message' : 'Viewing edit'}
+        description="Message revision and author details"
+        hideDescription
+        bodyClassName="space-y-4"
+        onCloseAutoFocus={event => { event.preventDefault(); trigger.current?.focus() }}>
           {selected ? <>
-            <DialogHeader className="border-b px-5 py-4 pr-12">
-              <DialogTitle>{selected.revision === 1 ? 'Original message' : 'Viewing edit'}</DialogTitle>
-              <DialogDescription className="sr-only">Message revision and author details</DialogDescription>
-            </DialogHeader>
-            <div className="flex flex-wrap items-center gap-2 border-b bg-surface-raised px-5 py-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface-raised px-4 py-3 text-sm">
               <span className="font-semibold wrap-anywhere">{selected.name}</span>
               <span className="text-muted-foreground">{selected.revision === 1 ? 'created' : 'edited'} <IssueTimestamp value={selected.timestamp} /></span>
               {selected.revision === props.revision ? <Badge variant="outline">Most recent</Badge> : null}
             </div>
             <RevisionText issue={props.issue} post={props.post} revision={selected.revision} />
           </> : null}
-        </DialogContent>
-      </Dialog>
+      </ResponsiveDialog>
     </>
   )
 }
@@ -77,11 +76,11 @@ function RevisionButton({ entry, onSelect }: { entry: RevisionEntry; onSelect: (
 
 function RevisionText({ issue, post, revision }: { issue: number; post: number; revision: number }) {
   const { data, error } = useIssuePostRevision(issue, post, revision)
-  if (error) return <p role="alert" className="p-5 text-sm text-destructive">Couldn’t load this message version.</p>
-  if (!data) return <p role="status" className="p-5 text-sm text-muted-foreground">Loading message…</p>
-  if (data.body === null) return <p className="p-5 text-sm text-muted-foreground">The text for this version wasn’t saved.</p>
+  if (error) return <p role="alert" className="text-sm text-destructive">Couldn’t load this message version.</p>
+  if (!data) return <p role="status" className="text-sm text-muted-foreground">Loading message…</p>
+  if (data.body === null) return <p className="text-sm text-muted-foreground">The text for this version wasn’t saved.</p>
   const diff = data.previous_body === null ? null : issueRevisionDiff(data.previous_body, data.body)
-  return <div className="max-h-[55dvh] space-y-3 overflow-y-auto p-5 text-sm">
+  return <div className="space-y-3 text-sm">
     {revision > 1 && diff === null ? <p className="text-muted-foreground">The previous version wasn’t saved.</p> : null}
     <p className="border-l-2 border-border pl-3 wrap-anywhere whitespace-pre-wrap">
       {diff ? diff.map((part, index) => part.kind === 'added'

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFolder, faLayerGroup } from '@fortawesome/free-solid-svg-icons';
+import { faFolder, faLayerGroup, faServer } from '@fortawesome/free-solid-svg-icons';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { Button } from '../ui/button';
 import { Badge, badgeTintClasses, badgeTintVariables } from '../common/Badge';
@@ -159,7 +159,7 @@ const PersonServerCards = ({ person, servers, onChanged }: { person: string; ser
 export const PersonServersPanel = ({ person, name, servers, open, onOpenChange, onChanged }: { person: string; name: string; servers: readonly PersonServer[]; open: boolean; onOpenChange: (open: boolean) => void; onChanged?: () => void }) => {
   const navigate = useNavigate();
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faServer}
       open={open}
       onOpenChange={onOpenChange}
       sheetSide="bottom"

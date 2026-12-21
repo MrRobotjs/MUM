@@ -3,7 +3,7 @@ import { ActiveSession } from '@/types/streaming';
 import { Button } from '@/components/ui/button';
 import { useAlerts } from '@/contexts/AlertContext';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCopy } from '@fortawesome/free-solid-svg-icons';
+import { faCircleInfo, faCopy } from '@fortawesome/free-solid-svg-icons';
 
 interface MediaDetailsDialogProps {
     open: boolean;
@@ -133,13 +133,10 @@ export function MediaDetailsDialog({ open, onOpenChange, session }: MediaDetails
         <ResponsiveDialog size="md"
             open={open}
             onOpenChange={onOpenChange}
-            title={<span className="text-base font-bold tracking-wide uppercase">MEDIA DETAILS</span>}
-            contentClassName="p-0 gap-0 overflow-hidden"
-            headerClassName="px-6 py-4 border-b border-border bg-surface-raised"
-            bodyClassName="p-0"
+            icon={faCircleInfo}
+            title="Media Details"
         >
-            <div className="max-h-[80vh] overflow-y-auto">
-                <div className="p-6 space-y-6">
+                <div className="space-y-6">
 
                     {/* Path Section */}
                     <div className="rounded-lg border border-border bg-surface p-4 flex items-center justify-between group">
@@ -185,7 +182,6 @@ export function MediaDetailsDialog({ open, onOpenChange, session }: MediaDetails
                     </div>
 
                 </div>
-            </div>
         </ResponsiveDialog>
     );
 }

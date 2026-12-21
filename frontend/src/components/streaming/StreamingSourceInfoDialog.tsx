@@ -1,4 +1,5 @@
-import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
+import { faCircleInfo } from '@fortawesome/free-solid-svg-icons';
 
 type StreamingSourceInfoDialogProps = {
   open: boolean;
@@ -9,7 +10,7 @@ export const StreamingSourceInfoDialog = ({
   open,
   onOpenChange,
 }: StreamingSourceInfoDialogProps) => (
-  <ResponsiveDialog
+  <ResponsiveDialog icon={faCircleInfo}
     open={open}
     onOpenChange={onOpenChange}
     title="Streaming Source Badges"

@@ -6,7 +6,7 @@ async function load(){
  return loadFrontend("export {MediaDetailsDialog} from './src/components/streaming/MediaDetailsDialog';",{mock:{filter:/^react\/jsx-runtime$|\/ui\/(responsive-dialog|button)$|contexts\/AlertContext$|@fortawesome/,module:path=>(a=>{
   const p=a.path;if(p==='react/jsx-runtime')return{contents:'export const jsx=(type,props,key)=>typeof type==="function"?type(props):({type,props,key});export const jsxs=jsx;'};
   if(p.endsWith('AlertContext'))return{contents:'export const useAlerts=()=>({success(){},error(){}});'};
-  if(p.includes('free-solid'))return{contents:'export const faCopy={};'};
+  if(p.includes('free-solid'))return{contents:'export const faCopy={},faCircleInfo={};'};
   if(p.includes('react-fontawesome'))return{contents:'export const FontAwesomeIcon="icon";'};
   return{contents:p.endsWith('button')?'export const Button="button";':'export const ResponsiveDialog="dialog";'};
  })({path}).contents}});

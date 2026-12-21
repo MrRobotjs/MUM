@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCompactDisc, faFilm, faLayerGroup, faMusic, faTv } from '@fortawesome/free-solid-svg-icons';
+import { faCompactDisc, faFilm, faLayerGroup, faMusic, faTv, faRotate } from '@fortawesome/free-solid-svg-icons';
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 import { Button } from '@/components/ui/button';
 import { useAlerts } from '../../contexts/AlertContext';
@@ -54,7 +54,7 @@ export function SyncLibrariesDialog({ open, onOpenChange, serverName, episodesAn
 }) {
   const choose = (include: boolean) => { onOpenChange(false); onStart(include); };
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faRotate}
       open={open}
       onOpenChange={onOpenChange}
       title="Sync Libraries"
@@ -95,7 +95,7 @@ export function SyncLibraryDialog({ library, childItems, libraryType, onOpenChan
     : { parents: 'TV shows', Parents: 'TV Shows', entry: 'TV show', Children: 'Episodes', kind: 'TV show' };
   const choose = (include: boolean) => { onOpenChange(false); onStart(include); };
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faRotate}
       open={library !== null}
       onOpenChange={onOpenChange}
       title={`Sync ${library ?? 'Library'}`}

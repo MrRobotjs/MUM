@@ -6,6 +6,7 @@ import {Spinner} from '../ui/spinner';
 import {ResponsiveDialog} from '../ui/responsive-dialog';
 import {AvatarName} from './AccountAvatar';
 import {fetchMUMAccounts, type MUMAccountOption} from '../../lib/mumAccounts';
+import { faArrowRightArrowLeft } from '@fortawesome/free-solid-svg-icons';
 
 // Choosing the MUM account a server account moves to. The account it belongs
 // to now is not offered.
@@ -29,7 +30,7 @@ export function MoveDestinationDialog({open, accountName, exclude, onClose, onCh
     return (accounts ?? []).filter(a => a.uuid !== exclude && (!words || [a.displayName, a.username, a.email].some(v => v?.toLowerCase().includes(words))));
   }, [accounts, exclude, query]);
   const choice = shown.find(a => a.uuid === selected);
-  return <ResponsiveDialog open={open} onOpenChange={value => { if (!value) onClose(); }}
+  return <ResponsiveDialog icon={faArrowRightArrowLeft} open={open} onOpenChange={value => { if (!value) onClose(); }}
     title="Move to another account"
     description={`Choose the MUM account ${accountName} moves to. You'll see the move before anything changes.`}
     footer={[

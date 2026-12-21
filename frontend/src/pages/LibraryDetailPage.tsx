@@ -1382,7 +1382,7 @@ const LibraryDetailPageView = () => {
       </Tabs>
 
       {/* TV Library Sync Options Dialog */}
-      <ResponsiveDialog
+      <ResponsiveDialog icon={faRotate}
         open={showSyncDialog}
         onOpenChange={setShowSyncDialog}
         title={`Sync ${words.title} Library`}

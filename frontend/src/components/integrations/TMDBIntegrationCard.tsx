@@ -43,7 +43,7 @@ const TMDBKeyDialog = ({ settings, open, onOpenChange, onSaved }: { settings: TM
   }
 
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faKey}
       size="md"
       open={open}
       onOpenChange={close}

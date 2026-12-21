@@ -9,4 +9,4 @@ export * from './UserCard';
 export * from './UserAvatar';
 export * from './UserCardsGrid';
 export * from './PurgeUsersModal';
-export * from './UserDebugModal';
+export * from './ServerDataDialog';

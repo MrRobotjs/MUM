@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import useSWR from 'swr';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faDownload, faEye, faTrash, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faDownload, faEye, faTrash, faTriangleExclamation, faFileLines } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card';
 import { InfoButton } from '../common/InfoButton';
 import { Button } from '../ui/button';
@@ -40,7 +40,7 @@ function RecordsDialog({ stream, onClose }: { stream: DebugStream | null; onClos
   const { data, error, isLoading } = useSWR(stream ? ['debug-records', stream.provider, stream.transport] as const : null,
     ([, provider, transport]) => fetchDebugRecords(provider, transport, 50), { refreshInterval: 5000 });
   return (
-    <ResponsiveDialog size="lg" open={stream !== null} onOpenChange={open => { if (!open) onClose(); }}
+    <ResponsiveDialog icon={faFileLines} size="lg" open={stream !== null} onOpenChange={open => { if (!open) onClose(); }}
       title={stream ? `${stream.provider_name} ${transportLabel[stream.transport]} log` : ''}
       description="The newest 50 records, newest first. Credentials are removed."
       footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
@@ -179,7 +179,7 @@ export function DebugLoggingCard() {
       </CardContent>
 
       <RecordsDialog stream={viewing} onClose={() => setViewing(null)} />
-      <ResponsiveDialog open={confirmClear} onOpenChange={setConfirmClear} title="Clear debug logs?" description="This can’t be undone."
+      <ResponsiveDialog icon={faTrash} tone="destructive" open={confirmClear} onOpenChange={setConfirmClear} title="Clear debug logs?" description="This can’t be undone."
         footer={<><Button variant="outline" onClick={() => setConfirmClear(false)}>Cancel</Button><Button variant="destructive" disabled={busy === 'clear'} onClick={() => void clear()}>Clear logs</Button></>}>
         <p className="text-sm">Every debug log file is deleted. Logging that is on keeps recording into new files.</p>
       </ResponsiveDialog>

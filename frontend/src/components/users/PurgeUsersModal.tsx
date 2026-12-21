@@ -423,7 +423,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
       title={<div className="flex flex-wrap items-center gap-3">
         <div className="flex size-9 items-center justify-center rounded-full bg-destructive/15"><FontAwesomeIcon icon={faUserSlash} className="text-destructive" /></div>
         <span>{stepTitles[step]}</span>
-        <ol aria-label="Purge steps" className="flex items-center gap-2 text-xs font-normal sm:mr-8 sm:ml-auto">
+        <ol aria-label="Purge steps" className="flex items-center gap-2 text-xs font-normal sm:ml-auto">
           {steps.map((item, index) => (
             <li key={item.id} aria-current={index === stepIndex ? 'step' : undefined}
               className={`flex items-center gap-1.5 ${index === stepIndex ? 'text-foreground' : 'text-muted-foreground'}`}>
@@ -438,9 +438,8 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
       </div>}
       description={stepDescriptions[step]}
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-      headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
-      footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface-raised px-6 py-3"
-      bodyClassName={step === 'preview' ? 'min-h-0 max-h-none flex-1 overflow-hidden pt-2' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
+      hideDescription
+            bodyClassName={step === 'preview' ? 'min-h-0 max-h-none flex-1 overflow-hidden pt-2' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
       footer={footer}
     >
       {body}

@@ -316,8 +316,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         </div>}
         description={detail ? `${detail.servers.length} ${detail.servers.length === 1 ? 'server' : 'servers'} · ${detail.current_uses} ${detail.current_uses === 1 ? 'use' : 'uses'}` : 'Invite details'}
         contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
-        headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
-        footerClassName="-mx-6 -mb-6 rounded-b-lg border-t border-border bg-surface-raised px-6 py-3"
+        hideDescription
         bodyClassName={desktop && detail ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
         footer={actions}>
         {loading && !detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading invite…</div>
@@ -325,7 +324,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
           : !detail ? null
           : desktop ? sidebarBody : stackedBody}
       </ResponsiveDialog>
-      <ResponsiveDialog open={confirmArchive} onOpenChange={setConfirmArchive} title="Archive this invite?" description="The link stops working."
+      <ResponsiveDialog icon={faBoxArchive} open={confirmArchive} onOpenChange={setConfirmArchive} title="Archive this invite?" description="The link stops working."
         footer={<><Button variant="outline" onClick={() => setConfirmArchive(false)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void act('delete')}>Archive</Button></>}>
         <p className="text-sm">Archived invites keep their history and can be found under the Archived filter.</p>
       </ResponsiveDialog>

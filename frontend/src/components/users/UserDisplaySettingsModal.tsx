@@ -18,6 +18,7 @@ import {
   faEye,
   faSync,
   faSave,
+  faSliders
 } from '@fortawesome/free-solid-svg-icons';
 
 interface UserDisplaySettings {
@@ -286,7 +287,7 @@ export const UserDisplaySettingsModal = ({ isOpen, onClose }: UserDisplaySetting
   );
 
   return (
-    <ResponsiveDialog size="md"
+    <ResponsiveDialog icon={faSliders} size="md"
       open={isOpen}
       onOpenChange={handleOpenChange}
       title="User Display Settings"

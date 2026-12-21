@@ -3,7 +3,7 @@ import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import type { ActiveSession } from '@/types/streaming';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBan, faMessage, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faBan, faMessage, faTriangleExclamation, faCircleStop } from '@fortawesome/free-solid-svg-icons';
 
 type TerminateSession = Pick<
   ActiveSession,
@@ -31,7 +31,7 @@ export const TerminateSessionModal = ({
   const supportsTerminationMessage = serviceType !== 'audiobookshelf' && serviceType !== 'tofa';
 
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faCircleStop} tone="destructive"
       open={open && Boolean(session)}
       onOpenChange={(value) => {
         if (!value) onClose();

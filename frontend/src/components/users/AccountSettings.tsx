@@ -1,6 +1,6 @@
 import { cloneElement, useState, type ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCircleInfo, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
+import { faCircleInfo, faCircleQuestion, faTriangleExclamation, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
@@ -19,7 +19,7 @@ export function SettingInfo({ title, children }: { title: string; children: Reac
     <button type="button" className="account-info text-muted-foreground" aria-label={`About ${title}`} title={`About ${title}`} onClick={() => setOpen(true)}>
       <FontAwesomeIcon icon={faCircleInfo} aria-hidden="true" />
     </button>
-    <ResponsiveDialog open={open} onOpenChange={setOpen} title={title} footer={<Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>}>
+    <ResponsiveDialog icon={faCircleInfo} open={open} onOpenChange={setOpen} title={title} footer={<Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button>}>
       <div className="account-info-body text-sm text-muted-foreground">{children}</div>
     </ResponsiveDialog>
   </>;
@@ -46,7 +46,7 @@ export function ConfirmAction({ open, onOpenChange, title, children, confirmLabe
   // Holds Confirm until fields inside the dialog (such as an audited reason) are valid.
   confirmDisabled?: boolean;
 }) {
-  return <ResponsiveDialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }} title={title} footer={[
+  return <ResponsiveDialog open={open} onOpenChange={value => { if (!busy) onOpenChange(value); }} icon={destructive ? faTriangleExclamation : faCircleQuestion} tone={destructive ? 'destructive' : 'default'} title={title} footer={[
     <Button key="cancel" type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Cancel</Button>,
     <Button key="confirm" type="button" variant={destructive ? 'destructive' : 'default'} disabled={busy || confirmDisabled} onClick={onConfirm}>{confirmLabel}</Button>,
   ]}>

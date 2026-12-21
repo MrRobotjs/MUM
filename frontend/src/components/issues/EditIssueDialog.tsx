@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { faPenToSquare } from '@fortawesome/free-solid-svg-icons'
 
 export const EditIssueDialog = ({ issue, onClose, onSaved }: { issue: Issue; onClose: () => void; onSaved: () => void }) => {
   const id = useId()
@@ -59,7 +60,7 @@ export const EditIssueDialog = ({ issue, onClose, onSaved }: { issue: Issue; onC
   }
 
   return (
-    <ResponsiveDialog open onOpenChange={open => { if (!open && !saving) onClose() }} title="Edit issue"
+    <ResponsiveDialog icon={faPenToSquare} open onOpenChange={open => { if (!open && !saving) onClose() }} title="Edit issue"
       bodyClassName="space-y-4" footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>

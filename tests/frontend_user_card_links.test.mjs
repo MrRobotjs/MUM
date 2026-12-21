@@ -34,7 +34,7 @@ test('server account cards show MUM sign-in and linked accounts', async t => {
   });
   await t.test('only service cards expose editing between info and profile', () => {
     const html = m.render(base, () => {});
-    assert.match(html, /title="Show Raw User Data"[\s\S]*title="Edit User"[\s\S]*title="View User Profile"/);
+    assert.match(html, /title="Show Server Data"[\s\S]*title="Edit User"[\s\S]*title="View User Profile"/);
     assert.doesNotMatch(m.render({...base, user_type: 'local'}, () => {}), /title="Edit User"/);
     assert.doesNotMatch(m.render(base), /title="Edit User"/);
   });

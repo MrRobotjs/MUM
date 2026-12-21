@@ -8,7 +8,8 @@ import { useAlerts } from '../../contexts/AlertContext';
 import { fetchProvisioningReceipt, fetchProvisioningReview, submitProvisioningReview, submitProvisioningResume, type ProvisioningReviewJob } from '../../lib/provisioningReview';
 import type { PlexReviewJob } from '../../lib/plexJobReview';
 import { PlexProvisioningDialog } from './PlexProvisioningDialog';
-import {passwordLimitText,plainCharacters} from '../../lib/textLimits';
+import {passwordLimitText,plainCharacters} from '../../lib/textLimits';
+import { faClipboardCheck } from '@fortawesome/free-solid-svg-icons';
 
 const cleanupLabels: Record<string, string> = { pending: 'Not checked', running: 'Checking', disabled: 'Disabled (verified)', absent: 'Absent (verified)', not_started: 'Not started', manual: 'Resolved externally by administrator', failed: 'Verification failed', unknown: 'Needs external review' };
 const resumeLabels: Record<string, string> = { pending: '', running: 'Resumption in progress', completed: 'Resumption verified', failed: 'Resumption failed', unknown: 'Resumption outcome needs review' };
@@ -64,7 +65,7 @@ export function ProvisioningReviewDialog({ jobId, onClose, onChanged }: { jobId:
   const available = job?.status === 'failed' && job.reservation_held && !job.review_in_progress;
   if (plexJob && plexJob.id === jobId) return <PlexProvisioningDialog key={jobId} jobId={plexJob.id} onClose={onClose} onChanged={onChanged} />;
 
-  return <ResponsiveDialog size="lg" open={Boolean(jobId)} onOpenChange={open => { if (!open && !busy) onClose(); }} title="Review Provisioning" description="Reconcile upstream access before releasing this invitation reservation."
+  return <ResponsiveDialog icon={faClipboardCheck} size="lg" open={Boolean(jobId)} onOpenChange={open => { if (!open && !busy) onClose(); }} title="Review Provisioning" description="Reconcile upstream access before releasing this invitation reservation."
     footer={<>
       <Button variant="outline" onClick={onClose} disabled={busy}>Close</Button>
       <Button variant="outline" onClick={() => void run('disable-accounts')} disabled={!available || busy || !acknowledge}>{job?.steps.some(step => step.cleanup_scope === 'media') ? 'Revoke Recorded Access' : 'Disable Recorded Accounts'}</Button>

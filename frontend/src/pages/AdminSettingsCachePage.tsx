@@ -170,7 +170,7 @@ export const AdminSettingsCachePage = () => {
         </form>
       )}
 
-      <ResponsiveDialog open={clearing !== null} onOpenChange={open => { if (!open && !clearBusy) setClearing(null); }}
+      <ResponsiveDialog icon={faTrash} tone="destructive" open={clearing !== null} onOpenChange={open => { if (!open && !clearBusy) setClearing(null); }}
         title="Clear cached images?" description={clearing ? `${clearing.label} will be removed from disk and downloaded again when next shown.` : undefined}
         footer={<><Button variant="outline" disabled={clearBusy} onClick={() => setClearing(null)}>Cancel</Button><Button variant="destructive" disabled={clearBusy} onClick={() => void clear()}>{clearBusy ? 'Clearing...' : 'Clear'}</Button></>}>
         <p className="text-sm text-muted-foreground">This frees the space now; it doesn't change any limit.</p>

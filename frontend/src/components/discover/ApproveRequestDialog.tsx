@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { faCircleCheck } from '@fortawesome/free-solid-svg-icons'
 
 const serverLabel = (s: RequestServerChoice, fourK: boolean) => (s.is_default ? `${s.name} · ${fourK ? '4K default' : 'Default'}` : s.name)
 
@@ -59,7 +60,7 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
 
   const quality = request?.is_4k ? '4K' : 'standard'
   return (
-    <ResponsiveDialog open={request !== null} onOpenChange={onOpenChange} size="md"
+    <ResponsiveDialog icon={faCircleCheck} open={request !== null} onOpenChange={onOpenChange} size="md"
       title={request ? `Approve ${request.title}${request.is_4k ? ' in 4K' : ''}?` : 'Approve'}
       description={request ? `Requested by ${request.requested_by.name || 'someone'}${request.is_4k ? ' · 4K' : ''}` : undefined}
       footer={

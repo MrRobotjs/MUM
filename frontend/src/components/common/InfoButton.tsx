@@ -20,7 +20,7 @@ export function InfoButton({ title, label, children }: { title: string; label?: 
       >
         <FontAwesomeIcon icon={faCircleInfo} className="text-sm" />
       </button>
-      <ResponsiveDialog open={open} onOpenChange={setOpen} title={title}
+      <ResponsiveDialog icon={faCircleInfo} open={open} onOpenChange={setOpen} title={title}
         footer={<Button variant="outline" onClick={() => setOpen(false)}>Close</Button>}>
         <div className="space-y-3 text-sm leading-relaxed">{children}</div>
       </ResponsiveDialog>

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { TofaKeyNote } from './TofaKeyNote';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faWifi, faCheck, faXmark, faCircleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faWifi, faCheck, faXmark, faCircleExclamation, faServer } from '@fortawesome/free-solid-svg-icons';
 import { FormField } from '../';
 import type { Server } from '../../hooks/useServers';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
@@ -345,7 +345,7 @@ export const ServerModal = ({
   const isRomm = values.service_type === 'romm';
 
   return (
-    <ResponsiveDialog size="md"
+    <ResponsiveDialog icon={faServer} size="md"
       open={open}
       onOpenChange={handleOpenChange}
       title={initialValues ? 'Edit Server' : 'Add Server'}

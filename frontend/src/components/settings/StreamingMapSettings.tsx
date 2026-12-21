@@ -8,6 +8,7 @@ import {Input} from '../ui/input';
 import {Label} from '../ui/label';
 import {Card, CardContent, CardHeader, CardTitle} from '../ui/card';
 import {ResponsiveDialog} from '../ui/responsive-dialog';
+import { faMapLocationDot } from '@fortawesome/free-solid-svg-icons';
 
 export type MapSettings = {revision: number; configured: boolean};
 export function useStreamingMapSettings() {
@@ -58,7 +59,7 @@ export function StreamingMapSettings() {
  </CardContent></Card>;
 }
 export function StreamingMapKeyDialog({open,onClose}:{open:boolean;onClose:()=>void}) {
- return <ResponsiveDialog open={open} onOpenChange={value=>{if(!value)onClose();}} title="Set up Live User Map" description="Add your installation’s CARTO basemap key."  footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+ return <ResponsiveDialog icon={faMapLocationDot} open={open} onOpenChange={value=>{if(!value)onClose();}} title="Set up Live User Map" description="Add your installation’s CARTO basemap key."  footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
   {open&&<StreamingMapSettings/>}
  </ResponsiveDialog>;
 }

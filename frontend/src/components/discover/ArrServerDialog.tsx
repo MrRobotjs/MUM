@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFlask, faFloppyDisk } from '@fortawesome/free-solid-svg-icons'
+import { faFlask, faFloppyDisk, faServer } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
 import {
   ARR_APPS,
@@ -144,7 +144,7 @@ export const ArrServerDialog = ({ kind, open, onOpenChange, server, others, onSa
   const toggleTag = (id: number) => set('tags', values.tags.includes(id) ? values.tags.filter((t) => t !== id) : [...values.tags, id])
 
   return (
-    <ResponsiveDialog
+    <ResponsiveDialog icon={faServer}
       size="md"
       open={open}
       onOpenChange={close}

@@ -43,7 +43,8 @@ import {
   faRotate,
   faServer,
   faTableCellsLarge,
-  faTowerBroadcast
+  faTowerBroadcast,
+  faSliders
 } from '@fortawesome/free-solid-svg-icons';
 import { Spinner } from '@/components/ui/spinner'
 
@@ -293,7 +294,7 @@ export const ActiveStreamsCard = ({
   return (
     <Card className="pt-0 gap-0 overflow-hidden border border-border/60 shadow-md">
       <StreamingSourceInfoDialog open={showSourceInfo} onOpenChange={setShowSourceInfo} />
-      <ResponsiveDialog
+      <ResponsiveDialog icon={faSliders}
         open={showDisplaySettings}
         onOpenChange={setShowDisplaySettings}
         title="Stream Display Settings"

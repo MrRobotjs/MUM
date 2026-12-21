@@ -7,7 +7,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; delete globalThis.issueFixture; delete globalThis.memberIssueView; for (const channel of channels) { channel.port1.close(); channel.port2.close(); } });
   const app = await loadFrontend(`import React from 'react'; import {renderToStaticMarkup} from 'react-dom/server'; import {IssuePage} from './src/pages/IssuePage'; export const render=()=>renderToStaticMarkup(React.createElement(IssuePage));`, { mock: {
-    filter: s => s === '@tanstack/react-router' || /contexts\/(AuthContext|AlertContext)$|hooks\/(useIssues|useAccountDisplay)$|components\/issues\/IssueCard$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /contexts\/(AuthContext|AlertContext)$|hooks\/(useIssues|useAccountDisplay)$|(components\/issues|^\.)\/IssueCard$/.test(s),
     module: s => s === '@tanstack/react-router' ? `import React from 'react'; export const Link=p=>React.createElement('a',{href:'#'},p.children); export const useParams=()=>({issueId:'4'}); export const useRouter=()=>({history:{back(){}}}); export const useNavigate=()=>()=>{};`
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView,hasPermission:p=>p==="manage_issues"&&!globalThis.memberIssueView});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'

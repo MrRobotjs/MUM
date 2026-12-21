@@ -9,7 +9,8 @@ export type DiscoverLink = { server_id: number; library_id: number; media_id: nu
 export type DiscoverAvailability = { server: string; service_type: string; color: string; library: string; link: DiscoverLink | null; is_4k: boolean }
 
 /** An open request for the title: its furthest status, the seasons asked for and whether you asked. Requesters' names are never shown. */
-export type DiscoverRequestState = { status: Extract<RequestStatus, 'pending' | 'approved' | 'processing'>; seasons: number[]; mine: boolean }
+/** An open request for a title: mine when you made it, following when you follow someone else's. */
+export type DiscoverRequestState = { status: Extract<RequestStatus, 'pending' | 'approved' | 'processing'>; seasons: number[]; mine: boolean; following: boolean }
 
 export type DiscoverTitle = {
   media_type: DiscoverMediaType
@@ -107,10 +108,10 @@ function parseAvailability(value: unknown): DiscoverAvailability {
 function parseRequestState(value: unknown): DiscoverRequestState | null {
   if (value === null || value === undefined) return null
   const v = value as DiscoverRequestState
-  if ((v.status !== 'pending' && v.status !== 'approved' && v.status !== 'processing') || typeof v.mine !== 'boolean' ||
+  if ((v.status !== 'pending' && v.status !== 'approved' && v.status !== 'processing') || typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' ||
     !Array.isArray(v.seasons) || v.seasons.length > 100 || !v.seasons.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 1000))
     throw Error('Invalid request state')
-  return { status: v.status, seasons: [...v.seasons], mine: v.mine }
+  return { status: v.status, seasons: [...v.seasons], mine: v.mine, following: v.following }
 }
 
 export function parseDiscoverTitle(value: unknown): DiscoverTitle {

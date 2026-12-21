@@ -13,9 +13,11 @@ import (
 )
 
 // Requests: a signed-in account with Request Movies or Request Series asks for
-// a title. A title already on a media server is refused; asking for a movie or
-// season someone already asked for follows their request instead of making a
-// second one. Members only ever see their own requests, never who else asked.
+// a title. A title already on a media server is refused, and so is a movie or
+// season someone already asked for. Anyone who could request it may follow an
+// open request instead: they get its notices and see it with their own
+// requests, but it stays the maker's. Members only ever see their own
+// requests, never who else asked.
 
 const requestAccountLimit = 30 // new requests per account per hour
 
@@ -452,10 +454,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var created int64
-	var joined []int64
-	var autoApproved bool
+	var autoApproved, takenByOthers bool
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		autoApproved = false
+		autoApproved, takenByOthers = false, false
 		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
@@ -498,28 +499,22 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		// Open requests of the same quality for this title, and the seasons
-		// each one covers.
-		rows, err := tx.QueryContext(r.Context(), `SELECT r.id,r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
-		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses+` ORDER BY r.id`, requester, requester, titleID, in.Is4K)
+		// The seasons (-1 for a movie) open requests of the same quality
+		// already cover, and whether the person asked for each.
+		rows, err := tx.QueryContext(r.Context(), `SELECT r.requested_by=?,coalesce(s.season_number,-1)
+		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses, requester, titleID, in.Is4K)
 		if err != nil {
 			return err
 		}
-		type openRequest struct {
-			id   int64
-			mine bool
-		}
-		covering := map[int]openRequest{} // season (-1 for a movie) → request
+		covered := map[int]bool{} // season → asked for by the person
 		for rows.Next() {
-			var o openRequest
+			var mine bool
 			var season int
-			if err := rows.Scan(&o.id, &o.mine, &season); err != nil {
+			if err := rows.Scan(&mine, &season); err != nil {
 				rows.Close()
 				return err
 			}
-			if _, seen := covering[season]; !seen {
-				covering[season] = o
-			}
+			covered[season] = covered[season] || mine
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
@@ -530,30 +525,23 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if in.MediaType == "movie" {
 			wanted = []int{-1}
 		}
+		// Only what nobody asked for yet is requested; the rest is left alone.
 		var fresh []int
-		follow := map[int64]bool{}
 		for _, season := range wanted {
-			o, open := covering[season]
+			mine, open := covered[season]
 			switch {
 			case !open:
 				fresh = append(fresh, season)
-			case !o.mine:
-				follow[o.id] = true
+			case !mine:
+				takenByOthers = true
 			}
 		}
-		if len(fresh) == 0 && len(follow) == 0 {
+		if len(fresh) == 0 {
 			return ErrConflict
 		}
-		for id := range follow {
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_request_followers(request_id,user_uuid,created_at) VALUES(?,?,?) ON CONFLICT DO NOTHING", id, requester, now); err != nil {
-				return err
-			}
-			joined = append(joined, id)
-		}
-		slices.Sort(joined)
 		// The limit is the person's the request is for, whoever makes it;
 		// administrators have none and may let a request past someone's.
-		if len(fresh) > 0 && !in.IgnoreLimit {
+		if !in.IgnoreLimit {
 			exempt, err := staffAccount(r.Context(), tx, requester)
 			if err != nil {
 				return err
@@ -568,7 +556,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		if len(fresh) > 0 {
+		{
 			approves, err := autoApproves(r.Context(), tx, actor.UUID, in)
 			if err != nil {
 				return err
@@ -604,12 +592,11 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		audit := map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "followed": joined, "seasons": fresh, "is_4k": in.Is4K}
+		audit := map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "seasons": fresh, "is_4k": in.Is4K}
 		if autoApproved {
 			audit["auto_approved"] = true
 		}
-		// Options only apply to a new request; following one keeps its choices.
-		if in.Options != nil && created != 0 {
+		if in.Options != nil {
 			audit["options"] = in.Options
 		}
 		if requester != actor.UUID {
@@ -618,6 +605,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return auditDetails(r.Context(), tx, actor.UUID, "request.create", audit)
 	})
 	switch {
+	case errors.Is(err, ErrConflict) && takenByOthers:
+		fail(w, 409, "ALREADY_REQUESTED", "Someone has already requested this")
+		return
 	case errors.Is(err, ErrConflict) && requester != actor.UUID:
 		fail(w, 409, "ALREADY_REQUESTED", "They've already requested this")
 		return
@@ -646,21 +636,12 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	if autoApproved {
 		a.wakeHandoffs()
 	}
-	ids := append([]int64{}, joined...)
-	if created > 0 {
-		ids = append(ids, created)
-	}
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-	args := make([]any, len(ids))
-	for i, id := range ids {
-		args[i] = id
-	}
-	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, len(args), "r.id IN ("+placeholders+")", args...)
+	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, 1, "r.id=?", created)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
-	respond(w, 201, map[string]any{"requests": views, "created": created > 0})
+	respond(w, 201, map[string]any{"requests": views})
 }
 
 var errNoRequestAccount = errors.New("no such active account")
@@ -748,9 +729,9 @@ func (a *App) listRequests(w http.ResponseWriter, r *http.Request) {
 }
 
 // cancelRequest serves DELETE /api/requests/{id}. The account that made a
-// pending request cancels it; if others follow it, the earliest of them takes
-// it over so their request stays. A follower stops following. Anyone else
-// gets 404, so request IDs reveal nothing.
+// pending request cancels it, which ends it for its followers too: following
+// never makes a request anyone's but the maker's. A follower stops following.
+// Anyone else gets 404, so request IDs reveal nothing.
 func (a *App) cancelRequest(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r, false)
 	if !ok {
@@ -776,7 +757,6 @@ func (a *App) cancelRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			return err
 		}
-		now := utcTimestamp(time.Now())
 		if owner != actor.UUID {
 			result, err := tx.ExecContext(r.Context(), "DELETE FROM media_request_followers WHERE request_id=? AND user_uuid=?", id, actor.UUID)
 			if err != nil {
@@ -790,25 +770,10 @@ func (a *App) cancelRequest(w http.ResponseWriter, r *http.Request) {
 			if status != "pending" {
 				return ErrConflict
 			}
-			var next string
-			err := tx.QueryRowContext(r.Context(), "SELECT user_uuid FROM media_request_followers WHERE request_id=? ORDER BY created_at,user_uuid LIMIT 1", id).Scan(&next)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-				if _, err := tx.ExecContext(r.Context(), "DELETE FROM media_requests WHERE id=?", id); err != nil {
-					return err
-				}
-				outcome = "cancelled"
-			case err != nil:
+			if _, err := tx.ExecContext(r.Context(), "DELETE FROM media_requests WHERE id=?", id); err != nil {
 				return err
-			default:
-				if _, err := tx.ExecContext(r.Context(), "DELETE FROM media_request_followers WHERE request_id=? AND user_uuid=?", id, next); err != nil {
-					return err
-				}
-				if _, err := tx.ExecContext(r.Context(), "UPDATE media_requests SET requested_by=?,revision=revision+1,updated_at=? WHERE id=?", next, now, id); err != nil {
-					return err
-				}
-				outcome = "handed_over"
 			}
+			outcome = "cancelled"
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "request.cancel", map[string]any{"request_id": id, "outcome": outcome})
 	})

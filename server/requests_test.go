@@ -40,6 +40,15 @@ func request(a *App, token string, body map[string]any) *httptest.ResponseRecord
 
 var movieRequest = map[string]any{"media_type": "movie", "tmdb_id": 603}
 
+// follow and unfollow follow or leave the open requests for a title.
+func follow(a *App, token string, body map[string]any) *httptest.ResponseRecorder {
+	return apiRequest(a, "POST", "/api/requests/follow", token, body, nil)
+}
+
+func unfollow(a *App, token string, body map[string]any) *httptest.ResponseRecorder {
+	return apiRequest(a, "POST", "/api/requests/unfollow", token, body, nil)
+}
+
 func myRequests(t *testing.T, a *App, token string) []any {
 	t.Helper()
 	return responseData(t, apiRequest(a, "GET", "/api/requests?scope=mine", token, nil, nil))["requests"].([]any)
@@ -76,7 +85,7 @@ func TestRequestsFollowCurrentPermissions(t *testing.T) {
 	}
 	created := responseData(t, w)
 	views := created["requests"].([]any)
-	if created["created"] != true || len(views) != 1 || views[0].(map[string]any)["status"] != "pending" || views[0].(map[string]any)["mine"] != true || views[0].(map[string]any)["title"] != "The Matrix" || views[0].(map[string]any)["poster_url"] == nil {
+	if len(views) != 1 || views[0].(map[string]any)["status"] != "pending" || views[0].(map[string]any)["mine"] != true || views[0].(map[string]any)["title"] != "The Matrix" || views[0].(map[string]any)["poster_url"] == nil {
 		t.Fatal(created)
 	}
 	if countRows(t, s, "SELECT count(*) FROM audit_events WHERE action='request.create'") != 1 {
@@ -94,65 +103,95 @@ func TestRequestsFollowCurrentPermissions(t *testing.T) {
 	}
 }
 
-func TestRequestsJoinInsteadOfDuplicating(t *testing.T) {
+func TestRequestsAreNotDuplicatedAndCanBeFollowed(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	newTMDBFixture(t, a)
-	first, firstUUID := requestMember(t, a, s, owner, "first", "request_movies")
-	second, secondUUID := requestMember(t, a, s, owner, "second", "request_movies")
+	first, _ := requestMember(t, a, s, owner, "first", "request_movies")
+	second, _ := requestMember(t, a, s, owner, "second", "request_movies")
 	third, _ := requestMember(t, a, s, owner, "third", "request_movies")
+	showsOnly, _ := requestMember(t, a, s, owner, "shows", "request_series")
 
-	if w := request(a, first, movieRequest); w.Code != 201 {
+	if w := follow(a, second, movieRequest); w.Code != 409 {
+		t.Fatal("followed a title nobody requested", w.Code, w.Body.String())
+	}
+	w := request(a, first, movieRequest)
+	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+	id := int64(responseData(t, w)["requests"].([]any)[0].(map[string]any)["id"].(float64))
 	if w := request(a, first, movieRequest); w.Code != 409 {
 		t.Fatal("asking twice", w.Code)
 	}
-	w := request(a, second, movieRequest)
-	joined := responseData(t, w)
-	view := joined["requests"].([]any)[0].(map[string]any)
-	if w.Code != 201 || joined["created"] != false || view["following"] != true || view["mine"] != false || view["followers"] != float64(1) {
-		t.Fatal("the second request follows the first", joined)
+	// Asking for what someone else asked for is refused, not turned into a follow.
+	if w := request(a, second, movieRequest); w.Code != 409 || !strings.Contains(w.Body.String(), "Someone has already requested this") {
+		t.Fatal("a second request", w.Code, w.Body.String())
 	}
-	if countRows(t, s, "SELECT count(*) FROM media_requests") != 1 {
-		t.Fatal("duplicate request")
+	if countRows(t, s, "SELECT count(*) FROM media_requests") != 1 || countRows(t, s, "SELECT count(*) FROM media_request_followers") != 0 {
+		t.Fatal("a second request was made or followed")
 	}
-	// Discover shows the request without saying who made it.
-	result := search(t, a, third, "matrix")["results"].([]any)[0].(map[string]any)
-	if state := result["request"].(map[string]any); state["status"] != "pending" || state["mine"] != false {
-		t.Fatal(result)
+	// Following needs permission to request that kind of title.
+	if w := follow(a, showsOnly, movieRequest); w.Code != 403 {
+		t.Fatal("followed without permission", w.Code)
 	}
-	if state := search(t, a, second, "matrix")["results"].([]any)[0].(map[string]any)["request"].(map[string]any); state["mine"] != true {
-		t.Fatal("a follower sees the request as theirs", state)
+	// The maker has nothing to follow.
+	if w := follow(a, first, movieRequest); w.Code != 409 {
+		t.Fatal("the maker followed their own request", w.Code)
 	}
+	w = follow(a, second, movieRequest)
+	followed := responseData(t, w)["requests"].([]any)
+	if w.Code != 200 || len(followed) != 1 || followed[0].(map[string]any)["following"] != true || followed[0].(map[string]any)["mine"] != false || followed[0].(map[string]any)["followers"] != float64(1) {
+		t.Fatal("follow", w.Code, w.Body.String())
+	}
+	if w := follow(a, second, movieRequest); w.Code != 200 || countRows(t, s, "SELECT count(*) FROM media_request_followers") != 1 {
+		t.Fatal("following twice", w.Code)
+	}
+	if countRows(t, s, "SELECT count(*) FROM media_requests WHERE status='pending'") != 1 {
+		t.Fatal("following changed the request")
+	}
+	// Discover tells the maker, a follower and anyone else apart, without saying who asked.
+	state := func(token string) map[string]any {
+		return search(t, a, token, "matrix")["results"].([]any)[0].(map[string]any)["request"].(map[string]any)
+	}
+	if v := state(third); v["status"] != "pending" || v["mine"] != false || v["following"] != false {
+		t.Fatal(v)
+	}
+	if v := state(first); v["mine"] != true || v["following"] != false {
+		t.Fatal(v)
+	}
+	if v := state(second); v["mine"] != false || v["following"] != true {
+		t.Fatal(v)
+	}
+	// Leaving stops the follow; there's nothing left to leave after that.
+	if w := unfollow(a, second, movieRequest); w.Code != 200 || len(myRequests(t, a, second)) != 0 {
+		t.Fatal("unfollow", w.Code, w.Body.String())
+	}
+	if w := unfollow(a, second, movieRequest); w.Code != 404 {
+		t.Fatal("left twice", w.Code)
+	}
+	follow(a, second, movieRequest)
 
-	id := int64(view["id"].(float64))
 	path := "/api/requests/" + itoa(id)
 	if w := apiRequest(a, "DELETE", path, third, nil, nil); w.Code != 404 {
 		t.Fatal("a stranger cancelled a request", w.Code)
 	}
-	// The maker cancels; the follower takes the request over.
-	if w := apiRequest(a, "DELETE", path, first, nil, nil); w.Code != 200 || responseData(t, w)["outcome"] != "handed_over" {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	var owner2 string
-	s.reader.QueryRow("SELECT requested_by FROM media_requests WHERE id=?", id).Scan(&owner2)
-	if owner2 != secondUUID || owner2 == firstUUID || len(myRequests(t, a, first)) != 0 || myRequests(t, a, second)[0].(map[string]any)["mine"] != true {
-		t.Fatal("not handed over")
-	}
 	// Once an administrator has acted, the maker can no longer cancel.
 	activityExec(t, s, "UPDATE media_requests SET status='approved' WHERE id=?", id)
-	if w := apiRequest(a, "DELETE", path, second, nil, nil); w.Code != 409 {
+	if w := apiRequest(a, "DELETE", path, first, nil, nil); w.Code != 409 {
 		t.Fatal("cancelled an approved request", w.Code)
 	}
 	activityExec(t, s, "UPDATE media_requests SET status='pending' WHERE id=?", id)
-	if w := apiRequest(a, "DELETE", path, second, nil, nil); w.Code != 200 || responseData(t, w)["outcome"] != "cancelled" {
+	// The maker cancels: the request ends for its followers too; nobody takes it over.
+	if w := apiRequest(a, "DELETE", path, first, nil, nil); w.Code != 200 || responseData(t, w)["outcome"] != "cancelled" {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	if countRows(t, s, "SELECT count(*) FROM media_requests") != 0 || len(myRequests(t, a, second)) != 0 {
+		t.Fatal("a follower took the request over")
 	}
 	// A declined request does not block asking again.
 	request(a, first, movieRequest)
 	activityExec(t, s, "UPDATE media_requests SET status='declined'")
-	if w := request(a, second, movieRequest); w.Code != 201 || responseData(t, w)["created"] != true {
+	if w := request(a, second, movieRequest); w.Code != 201 {
 		t.Fatal("declined request blocked a new one", w.Code)
 	}
 
@@ -202,12 +241,26 @@ func TestShowRequestsCoverMissingSeasons(t *testing.T) {
 	if seasons := responseData(t, w)["requests"].([]any)[0].(map[string]any)["seasons"].([]any); len(seasons) != 1 || seasons[0] != float64(1) {
 		t.Fatal(seasons)
 	}
-	// Asking for specials and season 1 follows season 1 and requests specials.
+	// Asking for specials and season 1 requests only specials; season 1 is already asked for.
 	w = request(a, other, map[string]any{"media_type": "tv", "tmdb_id": 1399, "seasons": []int{0, 1}})
 	views := responseData(t, w)["requests"].([]any)
-	// Newest first: the new request, then the one now followed.
-	if w.Code != 201 || len(views) != 2 || views[0].(map[string]any)["mine"] != true || views[1].(map[string]any)["following"] != true {
+	if w.Code != 201 || len(views) != 1 || views[0].(map[string]any)["mine"] != true || views[0].(map[string]any)["following"] != false {
 		t.Fatal(views)
+	}
+	if countRows(t, s, "SELECT count(*) FROM media_request_followers") != 0 {
+		t.Fatal("asking for a requested season followed it")
+	}
+	// Only requested seasons left: refused.
+	if w := request(a, other, map[string]any{"media_type": "tv", "tmdb_id": 1399, "seasons": []int{1}}); w.Code != 409 {
+		t.Fatal("asked again for a requested season", w.Code)
+	}
+	// Following a show follows every open request for it that isn't yours.
+	third, _ := requestMember(t, a, s, owner, "third", "request_series")
+	if w := follow(a, third, map[string]any{"media_type": "tv", "tmdb_id": 1399}); w.Code != 200 || len(responseData(t, w)["requests"].([]any)) != 2 {
+		t.Fatal("follow a show", w.Code, w.Body.String())
+	}
+	if w := follow(a, other, map[string]any{"media_type": "tv", "tmdb_id": 1399}); w.Code != 200 || len(responseData(t, w)["requests"].([]any)) != 1 {
+		t.Fatal("follow the other part of a show", w.Code, w.Body.String())
 	}
 	if seasons := views[0].(map[string]any)["seasons"].([]any); len(seasons) != 1 || seasons[0] != float64(0) {
 		t.Fatal("the new request holds only the season nobody asked for", seasons)

@@ -115,10 +115,10 @@ test('Discover adapters', async t => {
   });
 
   await t.test('request state never names who asked', () => {
-    const state = {status: 'pending', seasons: [1, 2], mine: false};
+    const state = {status: 'pending', seasons: [1, 2], mine: false, following: true};
     assert.deepEqual(a.parseDiscoverTitle(title({request: {...state, requested_by: 'someone'}})).request, state);
     assert.equal(a.parseDiscoverTitle({...title(), request: undefined}).request, null);
-    for (const bad of [{...state, status: 'declined'}, {...state, mine: 1}, {...state, seasons: [-1]}, 'pending'])
+    for (const bad of [{...state, status: 'declined'}, {...state, mine: 1}, {...state, following: undefined}, {...state, seasons: [-1]}, 'pending'])
       assert.throws(() => a.parseDiscoverTitle(title({request: bad})));
   });
 

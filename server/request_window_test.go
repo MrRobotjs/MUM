@@ -200,7 +200,7 @@ func TestAutoApproveDoesNotApproveFollowedRequests(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	// Following someone's pending request leaves it for review.
-	if w := request(a, trusted, movieRequest); w.Code != 201 {
+	if w := follow(a, trusted, movieRequest); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if countRows(t, s, "SELECT count(*) FROM media_requests WHERE status='pending'") != 1 || countRows(t, s, "SELECT count(*) FROM request_handoffs") != 0 {

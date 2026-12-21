@@ -112,4 +112,6 @@ test('Discover title places the icon-only report link before Block requests and 
   // With nothing left to ask for yourself, Request only adds someone else, and says so.
   assert.match(page, /\{request\.canRequest \? 'Request' : 'Request for someone'\}/);
   assert.match(page, /\{request4K\.canRequest \? 'Request in 4K' : 'Request 4K for someone'\}/);
+  // Someone else's open request can be followed, in either quality.
+  assert.match(page, /<FollowRequestButton title=\{details\} allowed=\{request\.allowed\} \/>\s*<FollowRequestButton title=\{details\} allowed=\{request4K\.allowed\} fourK \/>/);
 });

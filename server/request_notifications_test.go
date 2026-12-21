@@ -41,10 +41,12 @@ func TestRequestNoticesFollowTheRequest(t *testing.T) {
 	if w := apiRequest(a, "POST", "/api/notifications/state", member, inboxBody(inboxSnapshot(t, a, member), "read", int64(pending[0]["id"].(float64))), nil); w.Code != 403 {
 		t.Fatal("a member changed an administrators' notice", w.Code)
 	}
-	// Joining an open request doesn't notify again.
-	request(a, follower, movieRequest)
+	// Following an open request doesn't notify again.
+	if w := follow(a, follower, movieRequest); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
 	if countRows(t, s, "SELECT count(*) FROM admin_notifications WHERE notification_type='REQUEST_PENDING'") != 1 {
-		t.Fatal("joining notified administrators again")
+		t.Fatal("following notified administrators again")
 	}
 
 	view := reviewList(t, a, owner, "pending")[0].(map[string]any)

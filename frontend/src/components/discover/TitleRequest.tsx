@@ -66,7 +66,7 @@ export const RequestState = ({ title, fourK = false }: { title: DiscoverTitle; f
   return (
     <p className="text-sm">
       <Badge variant="secondary" className="mr-2">{fourK ? `4K · ${REQUEST_STATUS_LABELS[state.status]}` : REQUEST_STATUS_LABELS[state.status]}</Badge>
-      {state.mine ? 'You requested this' : 'Someone has requested this'}{fourK ? ' in 4K' : ''}{seasons ? ` · ${seasons}` : ''}.
+      {state.mine ? 'You requested this' : state.following ? 'You’re following this request' : 'Someone has requested this'}{fourK ? ' in 4K' : ''}{seasons ? ` · ${seasons}` : ''}.
     </p>
   )
 }

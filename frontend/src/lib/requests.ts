@@ -1,5 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import type { DiscoverDetails, DiscoverMediaType, DiscoverTitle } from './discover'
+import type { DiscoverDetails, DiscoverMediaType, DiscoverRequestState, DiscoverTitle } from './discover'
 import { parseAllowance, type RequestAllowance } from './requestLimits'
 
 export type RequestStatus = 'pending' | 'approved' | 'declined' | 'processing' | 'failed' | 'completed'
@@ -262,18 +262,33 @@ export function behalfInput(title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id' 
 }
 
 /** Requests a title. Created is false when the request joined one someone else made. */
-export async function createRequest(input: RequestInput): Promise<{ requests: MediaRequest[]; created: boolean }> {
-  const { data } = await requestJson<{ data?: { requests?: unknown; created?: unknown } }>('/api/requests', { method: 'POST', retryAuthentication: false, body: JSON.stringify(input) })
-  if (!data || !Array.isArray(data.requests) || data.requests.length === 0 || typeof data.created !== 'boolean') throw Error('Invalid response')
-  return { requests: data.requests.map(parseMediaRequest), created: data.created }
+export async function createRequest(input: RequestInput): Promise<MediaRequest[]> {
+  const { data } = await requestJson<{ data?: { requests?: unknown } }>('/api/requests', { method: 'POST', retryAuthentication: false, body: JSON.stringify(input) })
+  if (!data || !Array.isArray(data.requests) || data.requests.length === 0) throw Error('Invalid response')
+  return data.requests.map(parseMediaRequest)
 }
 
-export type CancelOutcome = 'cancelled' | 'handed_over' | 'unfollowed'
+/** A title and quality whose open requests you follow or leave. */
+export type FollowInput = { media_type: DiscoverMediaType; tmdb_id: number; is_4k: boolean }
+
+/** Follow someone else's open requests for a title: their notices, without making a request. */
+export async function followRequest(input: FollowInput): Promise<void> {
+  await requestJson('/api/requests/follow', { method: 'POST', retryAuthentication: false, body: JSON.stringify(input) })
+}
+
+export async function unfollowRequest(input: FollowInput): Promise<void> {
+  await requestJson('/api/requests/unfollow', { method: 'POST', retryAuthentication: false, body: JSON.stringify(input) })
+}
+
+/** Follow is offered on someone else's open request, to people who could request the title. */
+export const canFollow = (state: DiscoverRequestState | null, allowed: boolean) => Boolean(state) && allowed && !state!.mine && !state!.following
+
+export type CancelOutcome = 'cancelled' | 'unfollowed'
 
 export async function cancelRequest(request: Pick<MediaRequest, 'id'>): Promise<CancelOutcome> {
   const { data } = await requestJson<{ data?: { outcome?: unknown } }>(`/api/requests/${request.id}`, { method: 'DELETE', retryAuthentication: false })
   const outcome = data?.outcome
-  if (outcome !== 'cancelled' && outcome !== 'handed_over' && outcome !== 'unfollowed') throw Error('Invalid response')
+  if (outcome !== 'cancelled' && outcome !== 'unfollowed') throw Error('Invalid response')
   return outcome
 }
 
@@ -283,7 +298,6 @@ export const canWithdraw = (request: Pick<MediaRequest, 'following' | 'status'>)
 /** What the confirmation says after Cancel or Leave. */
 export const CANCEL_MESSAGES: Record<CancelOutcome, string> = {
   cancelled: 'Request cancelled.',
-  handed_over: 'Request cancelled. Others still want it, so it stays for them.',
   unfollowed: 'You left the request.',
 }
 

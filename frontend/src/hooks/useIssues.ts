@@ -101,13 +101,13 @@ export const useSimilarIssues = (path: string | null) => {
 /** The servers the person may name on an issue. */
 export const useIssueServers = () => {
   const key = useIssueCacheKey()
-  return useSWR(key(ISSUE_SERVERS_PATH), fetchIssueServers, { revalidateOnFocus: false })
+  return useSWR(key(ISSUE_SERVERS_PATH), readIssueData(fetchIssueServers), { revalidateOnFocus: false })
 }
 
 /** Open issues, for administrators' sidebar badge. */
 export const useOpenIssueCount = (enabled: boolean) => {
   const key = useIssueCacheKey()
-  const { data } = useSWR(key(enabled ? ISSUE_SUMMARY_PATH : null), fetchOpenIssueCount, { refreshInterval: 60_000 })
+  const { data } = useSWR(key(enabled ? ISSUE_SUMMARY_PATH : null), readIssueData(fetchOpenIssueCount), { refreshInterval: 60_000 })
   return data ?? 0
 }
 

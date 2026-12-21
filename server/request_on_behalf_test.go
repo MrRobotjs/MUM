@@ -38,17 +38,16 @@ func TestAdministratorsRequestOnBehalfOfSomeone(t *testing.T) {
 		t.Fatal("the audit doesn't say who asked for whom", actor, details)
 	}
 
-	// The same title again for the same person is already requested; for
-	// another person it's followed.
+	// The same title again is already requested, for that person or anyone else.
 	if w := request(a, owner, onBehalf(movieRequest, memberID)); w.Code != 409 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	other, otherID := requestMember(t, a, s, owner, "other", "request_movies")
-	if w := request(a, owner, onBehalf(movieRequest, otherID)); w.Code != 201 {
+	if w := request(a, owner, onBehalf(movieRequest, otherID)); w.Code != 409 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if mine := myRequests(t, a, other); len(mine) != 1 || mine[0].(map[string]any)["following"] != true {
-		t.Fatal(mine)
+	if mine := myRequests(t, a, other); len(mine) != 0 {
+		t.Fatal("a request for someone else became a follow", mine)
 	}
 }
 

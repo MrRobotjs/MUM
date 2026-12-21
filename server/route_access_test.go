@@ -83,6 +83,8 @@ var routeAccess = map[string]string{
 	"GET /api/issues/{issue}/posts/{post}/edits/{revision}": routeForMembers,
 	"POST /api/plex/authorizations":                         routeForMembers,
 	"POST /api/requests":                                    routeForMembers,
+	"POST /api/requests/follow":                             routeForMembers,
+	"POST /api/requests/unfollow":                           routeForMembers,
 	"PUT /api/account/display":                              routeForMembers,
 	"PUT /api/account/preferences":                          routeForMembers,
 	"PUT /api/account/request-notifications":                routeForMembers,

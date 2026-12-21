@@ -109,8 +109,8 @@ func TestAdministratorsSkipLimitsAndFollowingIsFree(t *testing.T) {
 	if used := allowance(t, a, member)["movies"].(map[string]any)["used"]; used != float64(1) {
 		t.Fatal(used)
 	}
-	// Joining someone's request costs nothing.
-	if w := request(a, other, movieRequest); w.Code != 201 {
+	// Following someone's request costs nothing.
+	if w := follow(a, other, movieRequest); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if used := allowance(t, a, other)["movies"].(map[string]any)["used"]; used != float64(0) {

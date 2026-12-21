@@ -69,10 +69,13 @@ type discoverTitle struct {
 	poster        string
 }
 
+// Mine says the viewer made one of the open requests; Following that they
+// follow one someone else made.
 type discoverRequestState struct {
-	Status  string `json:"status"`
-	Seasons []int  `json:"seasons"`
-	Mine    bool   `json:"mine"`
+	Status    string `json:"status"`
+	Seasons   []int  `json:"seasons"`
+	Mine      bool   `json:"mine"`
+	Following bool   `json:"following"`
 }
 
 // A person's ID is 0 when the title came from Radarr or Sonarr, which
@@ -364,7 +367,7 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 		args = append(args, t.MediaType, t.TMDBID)
 	}
 	rows, err := a.store.reader.QueryContext(ctx, `SELECT t.media_type,t.tmdb_id,r.status,r.is_4k,
-	 r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
+	 r.requested_by=?,EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
 	 FROM request_titles t JOIN media_requests r ON r.title_id=t.id LEFT JOIN media_request_seasons s ON s.request_id=r.id
 	 WHERE r.status IN `+openRequestStatuses+` AND (`+strings.Join(pairs, " OR ")+`) LIMIT 5000`, args...)
 	if err != nil {
@@ -375,9 +378,9 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 	for rows.Next() {
 		var kind, status string
 		var tmdb int64
-		var mine, fourK bool
+		var mine, following, fourK bool
 		var season int
-		if err := rows.Scan(&kind, &tmdb, &status, &fourK, &mine, &season); err != nil {
+		if err := rows.Scan(&kind, &tmdb, &status, &fourK, &mine, &following, &season); err != nil {
 			return err
 		}
 		for _, t := range titles {
@@ -396,6 +399,7 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 				request.Status = status
 			}
 			request.Mine = request.Mine || mine
+			request.Following = request.Following || following
 			if season >= 0 && !slices.Contains(request.Seasons, season) {
 				request.Seasons = append(request.Seasons, season)
 				slices.Sort(request.Seasons)

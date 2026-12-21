@@ -9,6 +9,7 @@ import { AvailabilityList, RequestState, useTitleRequest } from '../components/d
 import { RequestDialog } from '../components/discover/RequestDialog'
 import { BlockTitleDialog, useUnblockTitle } from '../components/discover/BlockTitleDialog'
 import { ManageTitleButtons } from '../components/discover/ManageTitlePanel'
+import { FollowRequestButton } from '../components/discover/FollowRequestButton'
 import { IssueList } from '../components/issues/IssueList'
 import { useAuth } from '../contexts/AuthContext'
 import { SeasonList } from '../components/discover/SeasonList'
@@ -229,6 +230,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
                   <FontAwesomeIcon icon={faDownload} />{request4K.canRequest ? 'Request in 4K' : 'Request 4K for someone'}
                 </Button>
               ) : null}
+              <FollowRequestButton title={details} allowed={request.allowed} />
+              <FollowRequestButton title={details} allowed={request4K.allowed} fourK />
               {canReport ? (
                 <Button variant="outline" size="icon" asChild>
                   <Link {...appLinks.newIssue(details)} aria-label="Report a problem" title="Report a problem"><FontAwesomeIcon icon={faTriangleExclamation} /></Link>

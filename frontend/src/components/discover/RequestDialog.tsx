@@ -103,11 +103,10 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
     if (!input) return
     setSending(true)
     try {
-      const { created } = await createRequest(input)
+      await createRequest(input)
       const name = fourK ? `${details.title} in 4K` : details.title
-      const made = created && auto ? 'requested and approved' : 'requested'
-      success(person ? (created ? `${name} ${made} for ${person.name}.` : `${person.name} now follows the request for ${name}.`)
-        : created ? `${name} ${made}.` : `Someone already asked for ${name}; you’ll follow their request.`)
+      const made = auto ? 'requested and approved' : 'requested'
+      success(person ? `${name} ${made} for ${person.name}.` : `${name} ${made}.`)
       await refresh()
       onOpenChange(false)
     } catch (e) {

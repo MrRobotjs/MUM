@@ -113,6 +113,15 @@ test('Request adapters', async t => {
     assert.equal(a.canWithdraw(request()), true);
     assert.equal(a.canWithdraw(request({status: 'approved'})), false);
     assert.equal(a.canWithdraw(request({status: 'approved', mine: false, following: true})), true);
+    // A follow is only ever left; nobody takes a cancelled request over.
+    assert.deepEqual(Object.keys(a.CANCEL_MESSAGES).sort(), ['cancelled', 'unfollowed']);
+    // Follow is offered on someone else's open request, to people who could request it.
+    const open = {status: 'pending', seasons: [], mine: false, following: false};
+    assert.equal(a.canFollow(open, true), true);
+    assert.equal(a.canFollow(open, false), false, 'needs permission to request it');
+    assert.equal(a.canFollow({...open, mine: true}, true), false, 'your own request');
+    assert.equal(a.canFollow({...open, following: true}, true), false, 'already following');
+    assert.equal(a.canFollow(null, true), false, 'nothing requested');
   });
 
   await t.test('seasons and badges', () => {

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -208,11 +209,11 @@ func TestIssueAuthorCanReopenOnlyTheirOwnClosure(t *testing.T) {
 	if got := setIssueStatus(a, author, id, "fixed", 1); got != 200 {
 		t.Fatalf("author close: %d", got)
 	}
-	if thread := issueThread(t, a, author, id); thread["can_reopen"] != true {
-		t.Fatalf("author reopen capability: %v", thread["can_reopen"])
+	if got := canStatuses(issueCan(t, a, author, id)); !slices.Equal(got, []string{"open"}) {
+		t.Fatalf("author reopen capability: %v", got)
 	}
-	if thread := issueThread(t, a, follower, id); thread["can_reopen"] != false {
-		t.Fatalf("other member reopen capability: %v", thread["can_reopen"])
+	if got := canStatuses(issueCan(t, a, follower, id)); len(got) != 0 {
+		t.Fatalf("other member reopen capability: %v", got)
 	}
 	if got := reply(a, author, id, "The problem came back"); got != 201 {
 		t.Fatalf("author reply: %d", got)
@@ -239,8 +240,8 @@ func TestIssueAuthorCanReopenOnlyTheirOwnClosure(t *testing.T) {
 	if got := setIssueStatus(a, admin, id, "fixed", 3); got != 200 {
 		t.Fatalf("administrator close: %d", got)
 	}
-	if thread := issueThread(t, a, author, id); thread["can_reopen"] != false {
-		t.Fatalf("reopen after administrator closure: %v", thread["can_reopen"])
+	if got := canStatuses(issueCan(t, a, author, id)); len(got) != 0 {
+		t.Fatalf("reopen after administrator closure: %v", got)
 	}
 	if got := setIssueStatus(a, author, id, "open", 4); got != 403 {
 		t.Fatalf("author reopened an administrator closure: %d", got)

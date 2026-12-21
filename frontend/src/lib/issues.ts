@@ -123,7 +123,21 @@ export type IssueParticipant = { name: string }
 export type IssuePostEdit = { revision: number; editor: string | null; edited_at: string }
 export type IssuePostEdits = { edits: IssuePostEdit[]; next_before: number | null }
 export type IssuePostRevision = { body: string | null; previous_body: string | null }
-export type IssueThread = { issue: Issue; can_reopen: boolean; posts: IssuePost[]; participants: IssueParticipant[]; follower_names: string[]; anonymous_followers: number }
+/** What the signed-in person may do to an issue, as the server works it out. */
+export type IssueAbilities = {
+  /** The statuses they may set: another closure reason, reopening, or pointing a duplicate elsewhere. */
+  statuses: IssueStatus[]
+  edit: boolean
+  change_visibility: boolean
+  close_as_duplicate: boolean
+  change_progress: boolean
+  lock: boolean
+  delete: boolean
+  /** They may see who reported an anonymous issue. */
+  see_anonymous_reporter: boolean
+}
+export type ThreadIssue = Issue & { can: IssueAbilities }
+export type IssueThread = { issue: ThreadIssue; posts: IssuePost[]; participants: IssueParticipant[]; follower_names: string[]; anonymous_followers: number }
 export type IssuePage = { issues: Issue[]; next_before: number | null }
 export type IssueServer = { id: number; name: string; service_type: string }
 
@@ -237,17 +251,28 @@ export function groupIssueTimeline(posts: IssuePost[]): IssueTimelineItem[] {
   return result
 }
 
+const ABILITY_FLAGS = ['edit', 'change_visibility', 'close_as_duplicate', 'change_progress', 'lock', 'delete', 'see_anonymous_reporter'] as const
+
+function parseAbilities(value: unknown): IssueAbilities {
+  const v = value as IssueAbilities
+  if (!v || !Array.isArray(v.statuses) || v.statuses.length > 4 || !v.statuses.every(status => has(ISSUE_STATUS, status)) || new Set(v.statuses).size !== v.statuses.length ||
+    !ABILITY_FLAGS.every(flag => bool(v[flag])))
+    throw Error('Invalid issue')
+  return { statuses: [...v.statuses], edit: v.edit, change_visibility: v.change_visibility, close_as_duplicate: v.close_as_duplicate, change_progress: v.change_progress,
+    lock: v.lock, delete: v.delete, see_anonymous_reporter: v.see_anonymous_reporter }
+}
+
 export function parseIssueThread(value: unknown): IssueThread {
   const v = value as IssueThread
-  if (!v || !bool(v.can_reopen) || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(person => person && filled(person.name, 300)) ||
+  if (!v || !Array.isArray(v.posts) || !Array.isArray(v.participants) || !v.participants.every(person => person && filled(person.name, 300)) ||
     (v.follower_names !== undefined && (!Array.isArray(v.follower_names) || !v.follower_names.every(name => filled(name, 300)))))
     throw Error('Invalid issue')
-  const issue = parseIssue(v.issue)
+  const issue = { ...parseIssue(v.issue), can: parseAbilities(v.issue?.can) }
   const followerNames = v.follower_names ?? []
   const anonymousFollowers = v.anonymous_followers === undefined ? 0 : v.anonymous_followers
   if (!count(anonymousFollowers, 0, issue.followers - followerNames.length)) throw Error('Invalid issue followers')
   const participants = v.participants.map(({ name }) => ({ name }))
-  return { issue, can_reopen: v.can_reopen, posts: v.posts.map(parsePost), participants, follower_names: followerNames, anonymous_followers: anonymousFollowers }
+  return { issue, posts: v.posts.map(parsePost), participants, follower_names: followerNames, anonymous_followers: anonymousFollowers }
 }
 
 export function parseIssueServers(value: unknown): IssueServer[] {
@@ -284,19 +309,6 @@ export function postLine(post: IssuePost): string {
 
 /** How many others have the problem too, or null when nobody said so. */
 export const meTooLine = (followers: number) => (followers === 0 ? null : followers === 1 ? '1 person has this too' : `${followers} people have this too`)
-
-export function statusActions(issue: Issue, moderator: boolean, canReopen = false): Exclude<IssueStatus, 'duplicate'>[] {
-  if (issue.status !== 'open') return moderator || canReopen ? ['open'] : []
-  if (moderator) return ['fixed', 'not_planned']
-  return issue.mine ? ['fixed'] : []
-}
-
-/** Whether the person may make the issue public or private; account issues stay private. */
-export const canEditIssue = (issue: Issue, moderator = false) => issue.mine || moderator
-export const canChangeVisibility = (issue: Issue, moderator = false) => canEditIssue(issue, moderator) && issue.kind !== 'account'
-
-/** Administrators may close an open issue as a duplicate of another. */
-export const canCloseAsDuplicate = (issue: Issue, staff: boolean) => staff && issue.status === 'open'
 
 /** The issue number someone typed, with or without "#"; null if it isn't one. */
 export function issueNumber(value: string): number | null {

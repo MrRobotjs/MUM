@@ -200,9 +200,9 @@ func readIssueDetailsSnapshot(ctx context.Context, tx *sql.Tx, id int64) (sql.Nu
 
 type issueDetailsEditView struct {
 	issuePostEditView
-	First     bool            `json:"first"`
-	Before    json.RawMessage `json:"before"`
-	After     json.RawMessage `json:"after"`
+	First  bool            `json:"first"`
+	Before json.RawMessage `json:"before"`
+	After  json.RawMessage `json:"after"`
 }
 
 func (a *App) issueDetailsEdits(w http.ResponseWriter, r *http.Request) {

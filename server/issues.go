@@ -346,8 +346,10 @@ type issueView struct {
 	LastPostAt         string  `json:"last_post_at"`
 	Revision           int64   `json:"revision"`
 	HasDetailsEdits    bool    `json:"has_details_edits,omitempty"`
-	CreatedAt          string  `json:"created_at"`
-	UpdatedAt          string  `json:"updated_at"`
+	// Can is sent with the thread: what the viewer may do to the issue.
+	Can       *issueAbilities `json:"can,omitempty"`
+	CreatedAt string          `json:"created_at"`
+	UpdatedAt string          `json:"updated_at"`
 }
 
 // anonymousName stands in for a reporter who asked not to be named.
@@ -715,6 +717,55 @@ type issueState struct {
 	Moderator, Owns, Replies bool
 }
 
+// issueAbilities is what the viewer may do to an issue, worked out from the
+// same rules the handlers enforce.
+type issueAbilities struct {
+	Statuses             []string `json:"statuses"`
+	Edit                 bool     `json:"edit"`
+	ChangeVisibility     bool     `json:"change_visibility"`
+	CloseAsDuplicate     bool     `json:"close_as_duplicate"`
+	ChangeProgress       bool     `json:"change_progress"`
+	Lock                 bool     `json:"lock"`
+	Delete               bool     `json:"delete"`
+	SeeAnonymousReporter bool     `json:"see_anonymous_reporter"`
+}
+
+// abilities lists the statuses the viewer may set, in the order open, fixed,
+// not planned, duplicate, and the other changes they may make. A moderator may
+// set any other status, and point a duplicate at a different issue; a
+// reporter may mark their open issue fixed, or reopen it if they closed it.
+func (st issueState) abilities(ctx context.Context, tx *sql.Tx, id int64) (issueAbilities, error) {
+	can := issueAbilities{
+		Statuses:             []string{},
+		Edit:                 st.Owns,
+		ChangeVisibility:     st.Owns && st.Kind != "account",
+		ChangeProgress:       st.Moderator,
+		Lock:                 st.Moderator,
+		Delete:               st.Moderator,
+		SeeAnonymousReporter: st.Owns,
+	}
+	switch {
+	case st.Moderator:
+		for _, status := range []string{"open", "fixed", "not_planned", "duplicate"} {
+			if status != st.Status || status == "duplicate" {
+				can.Statuses = append(can.Statuses, status)
+			}
+		}
+	case st.Owns && st.Status == "open":
+		can.Statuses = append(can.Statuses, "fixed")
+	default:
+		reopen, err := st.canReopen(ctx, tx, id)
+		if err != nil {
+			return can, err
+		}
+		if reopen {
+			can.Statuses = append(can.Statuses, "open")
+		}
+	}
+	can.CloseAsDuplicate = slices.Contains(can.Statuses, "duplicate")
+	return can, nil
+}
+
 func (st issueState) canReopen(ctx context.Context, tx *sql.Tx, id int64) (bool, error) {
 	if st.Moderator {
 		return st.Status != "open", nil
@@ -876,7 +927,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var issue issueView
-	var canReopen bool
+	var can issueAbilities
 	posts := []issuePostView{}
 	var participants []issueParticipant
 	var followerNames []string
@@ -886,7 +937,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		canReopen, err = st.canReopen(r.Context(), tx, id)
+		can, err = st.abilities(r.Context(), tx, id)
 		if err != nil {
 			return err
 		}
@@ -898,6 +949,7 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 			return ErrNotFound
 		}
 		issue = views[0]
+		issue.Can = &can
 		if err := tx.QueryRowContext(r.Context(), `SELECT EXISTS(
 		 SELECT 1 FROM media_issue_details_edits WHERE issue_id=? AND (? OR public))`, id, viewer.Moderator || issue.Mine).
 			Scan(&issue.HasDetailsEdits); err != nil {
@@ -1007,12 +1059,11 @@ func (a *App) issueThread(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, struct {
 		Issue              issueView          `json:"issue"`
-		CanReopen          bool               `json:"can_reopen"`
 		Posts              []issuePostView    `json:"posts"`
 		Participants       []issueParticipant `json:"participants"`
 		FollowerNames      []string           `json:"follower_names,omitempty"`
 		AnonymousFollowers int                `json:"anonymous_followers,omitempty"`
-	}{issue, canReopen, posts, participants, followerNames, anonymousFollowers})
+	}{issue, posts, participants, followerNames, anonymousFollowers})
 }
 
 // reopenIssue opens a closed issue again; a duplicate becomes an issue of its own.
@@ -1107,17 +1158,11 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if !st.Moderator {
-			switch {
-			case in.Status == "open" && in.Progress == "":
-				canReopen, err := st.canReopen(r.Context(), tx, id)
-				if err != nil {
-					return err
-				}
-				if !canReopen {
-					return errIssueStatus
-				}
-			case st.Owns && st.Status == "open" && in.Status == "fixed":
-			default:
+			can, err := st.abilities(r.Context(), tx, id)
+			if err != nil {
+				return err
+			}
+			if in.Progress != "" || !slices.Contains(can.Statuses, in.Status) {
 				return errIssueStatus
 			}
 		}

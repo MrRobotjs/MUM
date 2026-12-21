@@ -7,8 +7,8 @@ import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useIssueThread, useRefreshIssues } from '../hooks/useIssues'
 import {
-  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, canChangeVisibility, canCloseAsDuplicate, closeAsDuplicate, deleteIssue, editIssuePost, issueNumber, issueReferenceLabel, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
-  canEditIssue, statusActions, type Issue, type IssuePost, type IssueReferenceSource, type IssueStatus, type IssueProgress, type IssueCloseReason,
+  ISSUE_KINDS, ISSUE_PROGRESS, ISSUE_MENTION_PATTERN, issueWhere, issueCloseLabel, groupIssueTimeline, setIssueProgress, closeAsDuplicate, deleteIssue, editIssuePost, issueNumber, issueReferenceLabel, postLine, replyToIssue, setIssueStatus, setIssueVisibility, setIssueConversationLock,
+  type Issue, type ThreadIssue, type IssuePost, type IssueReferenceSource, type IssueStatus, type IssueProgress, type IssueCloseReason,
 } from '../lib/issues'
 import { EditIssueDialog } from '../components/issues/EditIssueDialog'
 import { IssueDetailsHistory } from '../components/issues/IssueDetailsHistory'
@@ -47,7 +47,7 @@ const TimelineIcon = ({ icon, className }: { icon: IconDefinition; className?: s
 }
 
 /** A message in the thread, or a line saying who changed the status. */
-const Post = ({ post, issue, connected }: { post: IssuePost; issue: Issue; connected: boolean }) => {
+const Post = ({ post, issue, connected }: { post: IssuePost; issue: ThreadIssue; connected: boolean }) => {
   return <li className="relative">
     {connected ? <span aria-hidden="true" className="absolute -top-3 left-3.5 h-3 border-l border-border" /> : null}
     {post.kind !== 'message' ? <IssueEvent post={post} /> : <IssueMessage post={post} issue={issue} />}
@@ -88,7 +88,7 @@ const IssueEvent = ({ post }: { post: IssuePost }) => {
   </div>
 }
 
-const CollapsedEvents = ({ posts, issue }: { posts: IssuePost[]; issue: Issue }) => {
+const CollapsedEvents = ({ posts, issue }: { posts: IssuePost[]; issue: ThreadIssue }) => {
   const [expanded, setExpanded] = useState(false)
   if (expanded) return <>{posts.map(post => <Post key={post.id} post={post} issue={issue} connected />)}</>
   const name = posts[0].author ?? 'Someone'
@@ -149,8 +149,7 @@ function issueMessageBody(post: IssuePost) {
   return parts
 }
 
-const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: Issue; opening?: boolean }) => {
-  const isModerator = useAuth().hasPermission('manage_issues')
+const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue: ThreadIssue; opening?: boolean }) => {
   const { error: showError } = useAlerts()
   const refresh = useRefreshIssues()
   const menu = useRef<HTMLButtonElement>(null)
@@ -189,7 +188,7 @@ const IssueMessage = ({ post, issue, opening = false }: { post: IssuePost; issue
       {post.owner ? <OwnerBadge size="xs" /> : null}
       {post.role ? <RoleBadge role={post.role} kind="user" size="xs" /> : null}
       {post.reporter ? <IssueRoleBadge description={post.mine ? 'You reported this issue.' : 'This person reported this issue.'}>Author</IssueRoleBadge> : null}
-      <span>{opening ? 'reported ' : ''}<IssueTimestamp value={post.created_at} />{post.reporter && issue.anonymous && (issue.mine || isModerator) ? ' (name hidden from members)' : ''}</span>
+      <span>{opening ? 'reported ' : ''}<IssueTimestamp value={post.created_at} />{post.reporter && issue.anonymous && issue.can.see_anonymous_reporter ? ' (name hidden from members)' : ''}</span>
       {post.can_edit || (post.revision ?? 1) > 1 ? <div className="ml-auto flex items-center gap-1">
         {post.revision && post.revision > 1 ? <IssuePostHistory issue={issue.id} post={post.id} revision={post.revision}
           author={name} createdAt={post.created_at} lastEditor={post.last_editor ?? 'Someone'} /> : null}
@@ -298,10 +297,13 @@ export const IssuePage = () => {
     )
   }
 
-  const { issue, posts, participants, can_reopen: canReopen, follower_names: followerNames, anonymous_followers: anonymousFollowers } = data
+  const { issue, posts, participants, follower_names: followerNames, anonymous_followers: anonymousFollowers } = data
+  const { can } = issue
   const opening = posts[0]?.kind === 'message' ? posts[0] : null
   const replies = opening ? posts.slice(1) : posts
-  const actions = statusActions(issue, isModerator, canReopen)
+  const open = issue.status === 'open'
+  const closes = open && can.statuses.includes('fixed')
+  const reopens = !open && can.statuses.includes('open')
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true)
@@ -345,18 +347,18 @@ export const IssuePage = () => {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 lg:max-w-5xl">
-      <IssueHeader issue={issue} menu={canEditIssue(issue, isModerator) ? (
+      <IssueHeader issue={issue} menu={can.edit ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" disabled={busy} aria-label="More issue actions"><FontAwesomeIcon icon={faEllipsis} /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={() => setEditingDetails(true)}><FontAwesomeIcon icon={faPen} />Edit issue</DropdownMenuItem>
-            {canChangeVisibility(issue, isModerator) ? <DropdownMenuItem onSelect={() => void changeVisibility()}>
+            {can.change_visibility ? <DropdownMenuItem onSelect={() => void changeVisibility()}>
               {flip === 'private' ? 'Make private' : 'Make public'}
             </DropdownMenuItem> : null}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null} />
-      {editingDetails && canEditIssue(issue, isModerator) ? (
+      {editingDetails && can.edit ? (
         <EditIssueDialog key={issue.id} issue={issue} onClose={() => setEditingDetails(false)} onSaved={() => {
           setEditingDetails(false)
           success('Issue updated.')
@@ -383,7 +385,7 @@ export const IssuePage = () => {
           {issue.conversation_locked ? <p className="text-center text-sm text-muted-foreground">
             <FontAwesomeIcon icon={faLock} className="mr-2" />Conversation locked. Only people who manage issues can reply.
           </p> : null}
-          {issue.can_post || actions.length > 0 ? <div className="space-y-3">
+          {issue.can_post || can.statuses.length > 0 ? <div className="space-y-3">
             {issue.can_post ? <Card>
               <CardContent className="space-y-3">
                 <IssueReplyInput key={issue.id} issueID={issue.id} value={message} disabled={busy} onChange={setMessage}
@@ -391,38 +393,38 @@ export const IssuePage = () => {
               </CardContent>
             </Card> : null}
             <CardActions className="flex-row flex-wrap justify-end">
-              {!isModerator && actions.includes('fixed') ? (
+              {closes && !can.change_progress ? (
                 <Button variant="outline" disabled={busy} onClick={() => void change('fixed')}>
                   <FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />
                   Close issue
                 </Button>
-              ) : !isModerator && actions.includes('open') ? (
+              ) : reopens && !can.change_progress ? (
                 <Button variant="outline" disabled={busy} onClick={() => void change('open')}>
                   <FontAwesomeIcon icon={faRotate} className="text-status-success" />
                   Reopen issue
                 </Button>
-              ) : actions.includes('fixed') ? <div className="flex">
-                <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => closeReason === 'duplicate' && canCloseAsDuplicate(issue, isModerator) ? setDuplicating(true) : void change(closeReason === 'not_planned' && actions.includes('not_planned') ? 'not_planned' : 'fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS[closeReason ?? 'fixed']} className={closeReason === null || closeReason === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'} />{issueCloseLabel(closeReason)}</Button>
-                {actions.includes('not_planned') || canCloseAsDuplicate(issue, isModerator) ? <DropdownMenu>
+              ) : closes ? <div className="flex">
+                <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => closeReason === 'duplicate' && can.close_as_duplicate ? setDuplicating(true) : void change(closeReason === 'not_planned' && can.statuses.includes('not_planned') ? 'not_planned' : 'fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS[closeReason ?? 'fixed']} className={closeReason === null || closeReason === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'} />{issueCloseLabel(closeReason)}</Button>
+                {can.statuses.includes('not_planned') || can.close_as_duplicate ? <DropdownMenu>
                   <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose closure reason"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
                   <DropdownMenuContent align="end" side="top">
-                    {isModerator ? <>{(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} className={issue.progress === progress ? "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" : undefined} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}</DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
+                    {can.change_progress ? <>{(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} className={issue.progress === progress ? "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" : undefined} disabled={busy || issue.progress === progress} onSelect={() => void run(() => setIssueProgress(issue, progress), `Issue marked ${ISSUE_PROGRESS[progress]}.`)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}</DropdownMenuItem>)}<DropdownMenuSeparator /></> : null}
                     <DropdownMenuLabel>Close issue as</DropdownMenuLabel>
                     <DropdownMenuItem onSelect={() => setCloseReason('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done{(closeReason === null || closeReason === 'fixed') ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>
-                    {actions.includes('not_planned') ? <DropdownMenuItem onSelect={() => setCloseReason('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned{closeReason === 'not_planned' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
-                    {canCloseAsDuplicate(issue, isModerator) ? <DropdownMenuItem onSelect={() => setCloseReason('duplicate')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate{closeReason === 'duplicate' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
+                    {can.statuses.includes('not_planned') ? <DropdownMenuItem onSelect={() => setCloseReason('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned{closeReason === 'not_planned' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
+                    {can.close_as_duplicate ? <DropdownMenuItem onSelect={() => setCloseReason('duplicate')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate{closeReason === 'duplicate' ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem> : null}
                   </DropdownMenuContent>
                 </DropdownMenu> : null}
-              </div> : actions.includes('open') ? <div className="flex">
+              </div> : reopens ? <div className="flex">
                 <Button variant="outline" className="rounded-r-none" disabled={busy} onClick={() => void change('open', reopenProgress)}><FontAwesomeIcon icon={faRotate} className="text-status-success" />{reopenProgress === 'backlog' ? 'Reopen issue' : `Reopen as ${ISSUE_PROGRESS[reopenProgress]}`}</Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild><Button variant="outline" size="icon" className="rounded-l-none border-l-0" disabled={busy} aria-label="Choose reopen status"><FontAwesomeIcon icon={faChevronDown} /></Button></DropdownMenuTrigger>
                   <DropdownMenuContent align="end" side="top"><DropdownMenuLabel>Reopen issue as</DropdownMenuLabel>
                     {(Object.keys(ISSUE_PROGRESS) as IssueProgress[]).map(progress => <DropdownMenuItem key={progress} onSelect={() => setReopenProgress(progress)}><FontAwesomeIcon icon={ISSUE_PROGRESS_ICONS[progress]} className="text-status-success" />{ISSUE_PROGRESS[progress]}{reopenProgress === progress ? <FontAwesomeIcon icon={faCheck} className="ml-auto" /> : null}</DropdownMenuItem>)}
-                    {isModerator ? <><DropdownMenuSeparator />
-                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'fixed'} onSelect={() => void change('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done</DropdownMenuItem>
-                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'not_planned'} onSelect={() => void change('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned</DropdownMenuItem>
-                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || issue.status === 'duplicate'} onSelect={() => setDuplicating(true)}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate</DropdownMenuItem>
+                    {can.statuses.some(status => status !== 'open') ? <><DropdownMenuSeparator />
+                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || !can.statuses.includes('fixed')} onSelect={() => void change('fixed')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.fixed} className="text-purple-500" />Done</DropdownMenuItem>
+                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || !can.statuses.includes('not_planned')} onSelect={() => void change('not_planned')}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.not_planned} className="text-muted-foreground" />Not planned</DropdownMenuItem>
+                      <DropdownMenuItem className="data-disabled:pointer-events-auto data-disabled:cursor-not-allowed" disabled={busy || !can.close_as_duplicate} onSelect={() => setDuplicating(true)}><FontAwesomeIcon icon={ISSUE_CLOSE_ICONS.duplicate} className="text-muted-foreground" />Duplicate</DropdownMenuItem>
                     </> : null}
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -435,10 +437,10 @@ export const IssuePage = () => {
           </p> : null}
         </div>
         <IssueSidebar issue={issue} participants={participants} followerNames={followerNames} anonymousFollowers={anonymousFollowers}
-          actions={isModerator ? {
+          actions={can.lock || can.delete ? {
             disabled: busy,
-            toggleConversationLock: () => void toggleConversationLock(),
-            deleteIssue: () => setDeleting(true),
+            toggleConversationLock: can.lock ? () => void toggleConversationLock() : undefined,
+            deleteIssue: can.delete ? () => setDeleting(true) : undefined,
           } : undefined} />
       </div>
       <DuplicateDialog issue={issue} open={duplicating} onOpenChange={setDuplicating} onDone={refresh} />

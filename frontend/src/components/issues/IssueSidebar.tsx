@@ -14,8 +14,8 @@ type IssueSidebarProps = {
   anonymousFollowers: number
   actions?: {
     disabled: boolean
-    toggleConversationLock: () => void
-    deleteIssue: () => void
+    toggleConversationLock?: () => void
+    deleteIssue?: () => void
   }
 }
 
@@ -59,14 +59,14 @@ export function IssueSidebar({ issue, participants, followerNames, anonymousFoll
         </section>
         {actions ? (
           <div className="space-y-1 py-4">
-            <Button type="button" variant="ghost" size="sm" className="w-full justify-start" disabled={actions.disabled} onClick={actions.toggleConversationLock}>
+            {actions.toggleConversationLock ? <Button type="button" variant="ghost" size="sm" className="w-full justify-start" disabled={actions.disabled} onClick={actions.toggleConversationLock}>
               <FontAwesomeIcon icon={issue.conversation_locked ? faLockOpen : faLock} className="text-muted-foreground" />
               {issue.conversation_locked ? 'Unlock conversation' : 'Lock conversation'}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" className="w-full justify-start text-destructive hover:text-destructive" disabled={actions.disabled} onClick={actions.deleteIssue}>
+            </Button> : null}
+            {actions.deleteIssue ? <Button type="button" variant="ghost" size="sm" className="w-full justify-start text-destructive hover:text-destructive" disabled={actions.disabled} onClick={actions.deleteIssue}>
               <FontAwesomeIcon icon={faTrashCan} />
               Delete issue
-            </Button>
+            </Button> : null}
           </div>
         ) : null}
       </aside>

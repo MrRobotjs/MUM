@@ -38,3 +38,14 @@ test('server forms keep a passed test and the edit page tests only changed conne
  for(const path of ['components/servers/ServerAddForm.tsx','pages/AdminSettingsMediaServerEditPage.tsx']){const view=file(path);assert.doesNotMatch(view,/setConnectionTestStatus\('idle'\)/,path);assert.match(view,/connectionTest\.key === connectionFieldsKey\(values\)/,path);}
  assert.match(file('pages/AdminSettingsMediaServerEditPage.tsx'),/disabled=\{!canTestConnection \|\|/);
 });
+
+// Editing a server shows neither its locked service type nor an on/off
+// switch (the Media Servers card has it), so saving never sends is_active and
+// cannot undo a switch flipped on the card. The connection test sits at the
+// bottom right of the card with its hint on the left.
+test('the server edit page leaves the switch to the card and puts the test at the bottom right',()=>{
+ const view=readFileSync(new URL('../frontend/src/pages/AdminSettingsMediaServerEditPage.tsx',import.meta.url),'utf8');
+ assert.doesNotMatch(view,/label="Service Type"/);
+ assert.doesNotMatch(view,/is_active/);
+ assert.match(view,/sm:justify-end sm:gap-3">\s*<span className="text-xs text-muted-foreground sm:text-right">\{connectionTestHint\}<\/span>\s*<Button/);
+});

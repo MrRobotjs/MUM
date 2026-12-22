@@ -20,9 +20,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SERVICE_TYPES, getServiceIcon, getServicePalette } from '@/config/mediaServiceMetadata';
+import { getServiceIcon, getServicePalette } from '@/config/mediaServiceMetadata';
 import { PRESET_ROLE_COLORS } from '@/components/roles/roleFormConstants';
 import { getReadableTextColor } from '@/lib/themeColors';
 import { useSWRConfig } from 'swr';
@@ -49,7 +48,6 @@ type ServerFormValues = {
   overseerr_url?: string;
   overseerr_api_key?: string;
   overseerr_enabled?: boolean;
-  is_active: boolean;
   color: string;
   websocket_refresh_interval?: number;
 };
@@ -64,7 +62,6 @@ const normalizeServerPayload = (
     service_type: serviceId,
     url: values.url,
     public_url: values.public_url || '',
-    is_active: values.is_active,
     color: values.color,
     overseerr_enabled: values.overseerr_enabled ?? false,
     overseerr_url: values.overseerr_url || null
@@ -112,7 +109,6 @@ export const AdminSettingsMediaServerEditPage = () => {
   const { server, loading: serverLoading, error: serverError } = useServerDetail(numericServerId);
 
   const service = useMemo(() => services.find((item) => item.id === serviceId), [services, serviceId]);
-  const isServiceEnabled = service?.enabled ?? server?.provider_enabled ?? true;
   const requiresUsernamePasswordAuth = hasCapability(serviceId, 'auth.username_password');
   const supportsWebsocketRefreshInterval = hasCapability(serviceId, 'sessions.websocket.refresh_interval');
   const supportsOwnerUserContext = hasCapability(serviceId, 'auth.owner_user_context');
@@ -130,7 +126,6 @@ export const AdminSettingsMediaServerEditPage = () => {
     overseerr_url: '',
     overseerr_api_key: '',
     overseerr_enabled: false,
-    is_active: true,
     color: '',
     websocket_refresh_interval: 30,
   });
@@ -161,7 +156,6 @@ export const AdminSettingsMediaServerEditPage = () => {
         overseerr_url: server.overseerr_url || '',
         overseerr_api_key: '',
         overseerr_enabled: server.overseerr_enabled ?? false,
-        is_active: server.is_active,
         color: server.color || '',
         websocket_refresh_interval:
           supportsWebsocketRefreshInterval
@@ -466,15 +460,6 @@ export const AdminSettingsMediaServerEditPage = () => {
                     Image caching for this server is set on <Link to="/admin/settings/cache" className="text-primary hover:underline">Cache</Link>, and how often its users and libraries refresh on <Link to="/admin/settings/jobs" className="text-primary hover:underline">Jobs</Link>.
                   </p>
 
-                  <FormField id="service_type" label="Service Type" required>
-                    <div className="flex h-9 w-full items-center justify-between rounded-md border border-input bg-transparent px-3 py-1 text-base shadow-xs md:text-sm">
-                      <span className="text-sm">
-                        {SERVICE_TYPES.find((type) => type.value === values.service_type)?.label ?? values.service_type}
-                      </span>
-                      <Badge variant="secondary">Locked</Badge>
-                    </div>
-                  </FormField>
-
                   <FormField id="url" label="Server URL" required>
                     <Input
                       id="url"
@@ -501,6 +486,7 @@ export const AdminSettingsMediaServerEditPage = () => {
                         <Input
                           id="password"
                           type="password"
+                          autoComplete="new-password"
                           value={values.password ?? ''}
                           onChange={(e) => handleFieldChange('password', e.target.value)}
                           placeholder="••••••••"
@@ -515,6 +501,7 @@ export const AdminSettingsMediaServerEditPage = () => {
                       <Input
                         id="api_key"
                         type="password"
+                        autoComplete="new-password"
                         value={values.api_key}
                         onChange={(e) => handleFieldChange('api_key', e.target.value)}
                         placeholder="••••••••"
@@ -576,39 +563,19 @@ export const AdminSettingsMediaServerEditPage = () => {
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                      variant={connectionTestStatus === 'success' ? 'default' : connectionTestStatus === 'error' ? 'destructive' : 'outline'}
-                      onClick={handleTestConnection}
-                      disabled={!canTestConnection || connectionTestStatus === 'testing' || submitting}
-                      type="button"
-                      size="sm"
-                    >
-                      {getTestButtonContent()}
-                    </Button>
-                    <span className="text-xs text-muted-foreground">{connectionTestHint}</span>
-                  </div>
-
-                  <FormField id="is_active" label="Status">
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-center gap-3">
-                        <Switch
-                          id="is_active"
-                          checked={values.is_active}
-                          onCheckedChange={(checked) => setValues({ ...values, is_active: checked })}
-                          disabled={!isServiceEnabled}
-                        />
-                        <Label htmlFor="is_active" className="cursor-pointer">
-                          Active
-                        </Label>
-                      </div>
-                      {!isServiceEnabled ? (
-                        <p className="text-xs text-muted-foreground">
-                          Enable this media service to change server status.
-                        </p>
-                      ) : null}
-                    </div>
-                  </FormField>
+                </div>
+                {/* The connection test acts on this card's fields: bottom right, its hint on the left. */}
+                <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end sm:gap-3">
+                  <span className="text-xs text-muted-foreground sm:text-right">{connectionTestHint}</span>
+                  <Button
+                    variant={connectionTestStatus === 'success' ? 'default' : connectionTestStatus === 'error' ? 'destructive' : 'outline'}
+                    onClick={handleTestConnection}
+                    disabled={!canTestConnection || connectionTestStatus === 'testing' || submitting}
+                    type="button"
+                    size="sm"
+                  >
+                    {getTestButtonContent()}
+                  </Button>
                 </div>
               </CardContent>
             </Card>
@@ -651,6 +618,7 @@ export const AdminSettingsMediaServerEditPage = () => {
                           <Input
                             id="overseerr_api_key"
                             type="password"
+                            autoComplete="new-password"
                             value={values.overseerr_api_key}
                             onChange={(e) => setValues({ ...values, overseerr_api_key: e.target.value })}
                             placeholder={server?.has_overseerr_api_key ? '••••••••' : 'Overseerr API key'}

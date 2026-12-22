@@ -202,7 +202,7 @@ func validateInvitationGrant(ctx context.Context, tx *sql.Tx, g InvitationGrant)
 	if rule, ok := moduleRules(s.Type).(grantRule); ok && !rule.ValidGrant(g) {
 		return s, ErrConflict
 	}
-	if !s.EffectiveActive || !supportsProvisioning(s.Type) || len(g.LibraryIDs) > 10000 || g.AllLibraries && len(g.LibraryIDs) != 0 || !g.AllLibraries && len(g.LibraryIDs) == 0 || g.InvitesToHome() && !sharesServer(s.Type) {
+	if !s.EffectiveActive || !supportsProvisioning(s.Type) || len(g.LibraryIDs) > 10000 || g.AllLibraries && len(g.LibraryIDs) != 0 || !g.AllLibraries && len(g.LibraryIDs) == 0 || g.InvitesToHome() && !sharesServer(s.Type) || g.AllowsLiveTV() && !hasLiveTV(s.Type) {
 		return s, ErrConflict
 	}
 	seen := map[string]bool{}
@@ -316,7 +316,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, g := range input.Grants {
 			ids, _ := json.Marshal(g.LibraryIDs)
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO invitation_grants(invite_id,server_id,all_libraries,library_ids,allow_downloads,allow_4k_transcode,purge_protected,invite_to_plex_home) VALUES(?,?,?,?,?,?,?,?)", id, g.ServerID, g.AllLibraries, string(ids), g.AllowDownloads, g.Allows4KTranscode(), g.Protected(), g.InvitesToHome()); err != nil {
+			if _, err := tx.ExecContext(r.Context(), "INSERT INTO invitation_grants(invite_id,server_id,all_libraries,library_ids,allow_downloads,allow_4k_transcode,purge_protected,invite_to_plex_home,allow_live_tv) VALUES(?,?,?,?,?,?,?,?,?)", id, g.ServerID, g.AllLibraries, string(ids), g.AllowDownloads, g.Allows4KTranscode(), g.Protected(), g.InvitesToHome(), g.AllowsLiveTV()); err != nil {
 				return err
 			}
 		}
@@ -412,7 +412,7 @@ type grantQuerier interface {
 }
 
 func loadInvitationGrants(ctx context.Context, q grantQuerier, id int64) ([]InvitationGrant, error) {
-	rows, err := q.QueryContext(ctx, "SELECT server_id,all_libraries,library_ids,allow_downloads,allow_4k_transcode,purge_protected,invite_to_plex_home FROM invitation_grants WHERE invite_id=? ORDER BY server_id", id)
+	rows, err := q.QueryContext(ctx, "SELECT server_id,all_libraries,library_ids,allow_downloads,allow_4k_transcode,purge_protected,invite_to_plex_home,allow_live_tv FROM invitation_grants WHERE invite_id=? ORDER BY server_id", id)
 	if err != nil {
 		return nil, err
 	}
@@ -421,14 +421,17 @@ func loadInvitationGrants(ctx context.Context, q grantQuerier, id int64) ([]Invi
 	for rows.Next() {
 		var g InvitationGrant
 		var ids string
-		var allow4K, protected, home bool
-		if err := rows.Scan(&g.ServerID, &g.AllLibraries, &ids, &g.AllowDownloads, &allow4K, &protected, &home); err != nil {
+		var allow4K, protected, home, liveTV bool
+		if err := rows.Scan(&g.ServerID, &g.AllLibraries, &ids, &g.AllowDownloads, &allow4K, &protected, &home, &liveTV); err != nil {
 			return nil, err
 		}
 		g.Allow4KTranscode = &allow4K
 		g.PurgeProtected = &protected
 		if home {
 			g.InviteToHome = &home
+		}
+		if liveTV {
+			g.AllowLiveTV = &liveTV
 		}
 		if err := json.Unmarshal([]byte(ids), &g.LibraryIDs); err != nil {
 			return nil, err

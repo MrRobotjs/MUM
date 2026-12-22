@@ -9,6 +9,12 @@ type editOperationInput struct {
 	TargetLocalUserUUID string   `json:"target_local_user_uuid,omitempty"`
 	Allow4KTranscode    *bool    `json:"allow_4k_transcode,omitempty"`
 	PurgeProtected      *bool    `json:"purge_protected,omitempty"`
+	// AllowDownloads and AllowLiveTV are an update_features edit's settings;
+	// nil leaves the setting as it is on the server.
+	AllowDownloads *bool `json:"allow_downloads,omitempty"`
+	AllowLiveTV    *bool `json:"allow_live_tv,omitempty"`
+	// PlexHome is a set_plex_home edit's choice: in or out of the Plex Home.
+	PlexHome *bool `json:"plex_home,omitempty"`
 	// Purge carries the purge dialog's rule on a delete_users edit (purge.go).
 	Purge *editPurgeRule `json:"purge,omitempty"`
 }

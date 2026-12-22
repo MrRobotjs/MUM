@@ -4,8 +4,18 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+
+	"app/server/providers/provider"
+)
+
+// A Features edit is refused for a setting the server cannot change, and for
+// one whose current value the server did not report.
+var (
+	errEditSettingUnsupported = errors.New("EDIT_SETTING_UNSUPPORTED")
+	errEditSettingUnknown     = errors.New("EDIT_SETTING_UNKNOWN")
 )
 
 type editProviderRequest struct {
@@ -18,6 +28,9 @@ type editProviderRequest struct {
 	// Key identifies the account's state when the operation was prepared,
 	// for idempotency keys sent to the server.
 	Key string
+	// AllowDownloads and AllowLiveTV are an update_features edit's settings
+	// (nil leaves one as it is); PlexHome is a set_plex_home edit's choice.
+	AllowDownloads, AllowLiveTV, PlexHome *bool
 }
 type editProviderSnapshot struct {
 	Revision, Group, PlexOwner, PlexRecipient string
@@ -27,6 +40,7 @@ type editProviderSnapshot struct {
 	Access json.RawMessage
 	user   remoteReview
 	plex   *editPlexState
+	home   *editPlexHomeState
 }
 type editProviderResult struct{ Outcome, Code string }
 
@@ -35,8 +49,17 @@ func (p *serverConnection) prepareEditUser(ctx context.Context, r editProviderRe
 	if editAccessAction(r.Action) {
 		return p.prepareEditAccess(ctx, r)
 	}
-	if r.Action != "delete_users" && r.Action != "update_libraries" {
+	if r.Action == "set_plex_home" {
+		return p.prepareEditPlexHome(ctx, r)
+	}
+	if r.Action != "delete_users" && r.Action != "update_libraries" && r.Action != "update_features" {
 		return editProviderSnapshot{}, ErrConflict
+	}
+	if r.Action == "update_features" && !sharesServer(p.config.Type) {
+		editor, ok := p.module().(accessSettingsEditor)
+		if !ok || r.AllowDownloads == nil && r.AllowLiveTV == nil || r.AllowDownloads != nil && !editor.SupportsDownloads() || r.AllowLiveTV != nil && !editor.SupportsLiveTV() {
+			return editProviderSnapshot{}, errEditSettingUnsupported
+		}
 	}
 	if r.Action == "update_libraries" {
 		// A module that cannot edit library access cannot take part. Plex edit
@@ -72,9 +95,36 @@ func (p *serverConnection) prepareEditUser(ctx context.Context, r editProviderRe
 	if err != nil {
 		return editProviderSnapshot{}, err
 	}
+	if r.Action == "update_features" && !u.Absent {
+		settings := p.module().(accessSettingsEditor).AccessSettings(u)
+		if r.AllowDownloads != nil && !settings.DownloadsKnown || r.AllowLiveTV != nil && !settings.LiveTVKnown {
+			return editProviderSnapshot{}, errEditSettingUnknown
+		}
+	}
 	s := editProviderSnapshot{Group: editHash([]string{p.config.Type, p.config.URL, r.ID}), Absent: u.Absent, user: u}
 	s.Revision = editHash(u)
 	return s, nil
+}
+
+// editSettingsMatch reports whether the account already has every setting
+// the Features edit sets; a setting left nil always matches.
+func (p *serverConnection) editSettingsMatch(r editProviderRequest, u remoteReview) bool {
+	editor, ok := p.module().(accessSettingsEditor)
+	if !ok {
+		return false
+	}
+	return settingsMatch(editor.AccessSettings(u), r.AllowDownloads, r.AllowLiveTV)
+}
+
+func settingsMatch(s provider.AccessSettings, downloads, liveTV *bool) bool {
+	return (downloads == nil || s.DownloadsKnown && s.AllowDownloads == *downloads) && (liveTV == nil || s.LiveTVKnown && s.AllowLiveTV == *liveTV)
+}
+
+// settingsNotApplied reports that the server still shows the old value of
+// every setting the edit changes. Settings are safe to send again, so such an
+// edit ends as not applied instead of waiting for review.
+func settingsNotApplied(s provider.AccessSettings, downloads, liveTV *bool) bool {
+	return (downloads != nil || liveTV != nil) && (downloads == nil || s.DownloadsKnown && s.AllowDownloads != *downloads) && (liveTV == nil || s.LiveTVKnown && s.AllowLiveTV != *liveTV)
 }
 func (p *serverConnection) editGrantMatches(ctx context.Context, r editProviderRequest, u remoteReview) bool {
 	if m, ok := p.module().(libraryGrantMatcher); ok {
@@ -98,6 +148,12 @@ func (p *serverConnection) editWriteGrant(ctx context.Context, r editProviderReq
 	if ids == nil {
 		ids = []string{}
 	}
+	if r.Action == "update_features" {
+		if m, ok := p.module().(accessSettingsEditor); ok {
+			return m.WriteFeatures(ctx, u, r.AllowDownloads, r.AllowLiveTV)
+		}
+		return ErrConflict
+	}
 	if m, ok := p.module().(libraryAccessEditor); ok {
 		return m.WriteLibraryAccess(ctx, u, r.AllLibraries, ids)
 	}
@@ -114,6 +170,9 @@ func (p *serverConnection) executeEditUser(ctx context.Context, r editProviderRe
 	if editAccessAction(r.Action) {
 		return p.executeEditAccess(ctx, r, fresh, checkpoint)
 	}
+	if r.Action == "set_plex_home" {
+		return p.executeEditPlexHome(ctx, r, fresh, checkpoint)
+	}
 	if sharesServer(p.config.Type) {
 		return p.executeEditPlex(ctx, r, fresh, checkpoint)
 	}
@@ -125,6 +184,9 @@ func (p *serverConnection) executeEditUser(ctx context.Context, r editProviderRe
 	}
 	if r.Action == "update_libraries" && p.editGrantMatches(ctx, r, fresh.user) {
 		return editProviderResult{"unchanged", "GRANT_UNCHANGED"}, nil
+	}
+	if r.Action == "update_features" && p.editSettingsMatch(r, fresh.user) {
+		return editProviderResult{"unchanged", "SETTINGS_UNCHANGED"}, nil
 	}
 	if checkpoint == nil {
 		return editProviderResult{"failed", "CHECKPOINT_REQUIRED"}, ErrConflict
@@ -164,12 +226,16 @@ func (p *serverConnection) executeEditUser(ctx context.Context, r editProviderRe
 	} else {
 		err = p.editWriteGrant(ctx, r, fresh.user)
 	}
-	if r.Action == "update_libraries" {
+	if r.Action == "update_libraries" || r.Action == "update_features" {
 		observed, inspectErr := p.inspectProvisionedUser(ctx, r.ID, r.Name)
 		if inspectErr != nil {
 			return editProviderResult{"unknown", "REMOTE_UNVERIFIED"}, nil
 		}
-		if observed.Absent || p.editGrantProtection(observed) != p.editGrantProtection(fresh.user) {
+		protect := p.editGrantProtection
+		if r.Action == "update_features" {
+			protect = func(u remoteReview) string { return p.editSettingsProtection(r, u) }
+		}
+		if observed.Absent || protect(observed) != protect(fresh.user) {
 			return editProviderResult{"unknown", "REMOTE_POLICY_CHANGED"}, nil
 		}
 	}
@@ -189,6 +255,9 @@ func (p *serverConnection) reconcileEditUser(ctx context.Context, r editProvider
 	if editAccessAction(r.Action) {
 		return p.reconcileEditAccess(ctx, r)
 	}
+	if r.Action == "set_plex_home" {
+		return p.reconcileEditPlexHomeNow(ctx, r)
+	}
 	s, err := p.prepareEditUser(ctx, r)
 	if err != nil {
 		return editProviderResult{"unknown", "REMOTE_INSPECTION_FAILED"}, err
@@ -202,7 +271,24 @@ func (p *serverConnection) reconcileEditUser(ctx context.Context, r editProvider
 	if r.Action == "update_libraries" && !s.Absent && p.editGrantMatches(ctx, r, s.user) {
 		return editProviderResult{"updated", "GRANT_VERIFIED"}, nil
 	}
+	if r.Action == "update_features" && !s.Absent {
+		if p.editSettingsMatch(r, s.user) {
+			return editProviderResult{"updated", "SETTINGS_VERIFIED"}, nil
+		}
+		if editor, ok := p.module().(accessSettingsEditor); ok && settingsNotApplied(editor.AccessSettings(s.user), r.AllowDownloads, r.AllowLiveTV) {
+			return editProviderResult{"failed", "REMOTE_NOT_APPLIED"}, nil
+		}
+	}
 	return editProviderResult{"unknown", "REMOTE_UNVERIFIED"}, nil
+}
+
+// editSettingsProtection excludes only the settings a Features edit changes
+// from the observed state.
+func (p *serverConnection) editSettingsProtection(r editProviderRequest, u remoteReview) string {
+	if m, ok := p.module().(accessSettingsEditor); ok {
+		u.Detail = m.StateWithoutSettings(u, r.AllowDownloads != nil, r.AllowLiveTV != nil)
+	}
+	return editHash(u)
 }
 
 // editGrantProtection excludes only the intended grant from the exact observed

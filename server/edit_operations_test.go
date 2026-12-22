@@ -482,3 +482,39 @@ func TestEditPrepareOwnerDeletesAdministratorServerAccounts(t *testing.T) {
 		t.Fatal("administrator's server account protected from the owner", reasons)
 	}
 }
+
+func TestEditInputCarriesAccessSettings(t *testing.T) {
+	on, off := true, false
+	valid := []editOperationInput{
+		{Action: "update_features", AllowDownloads: &on},
+		{Action: "update_features", AllowLiveTV: &off},
+		{Action: "update_features", AllowDownloads: &off, AllowLiveTV: &on},
+		{Action: "set_plex_home", PlexHome: &on},
+		{Action: "set_plex_home", PlexHome: &off},
+	}
+	for _, op := range valid {
+		if !validEditInput(op) {
+			t.Fatal("valid input refused", op.Action)
+		}
+	}
+	invalid := []editOperationInput{
+		{Action: "update_features"},
+		{Action: "update_features", AllowDownloads: &on, HasAllLibraries: true},
+		{Action: "update_features", AllowDownloads: &on, LibraryIDs: []string{"1"}},
+		{Action: "update_features", AllowDownloads: &on, PlexHome: &on},
+		{Action: "update_features", AllowDownloads: &on, Days: 3},
+		{Action: "update_libraries", HasAllLibraries: true, AllowDownloads: &on},
+		{Action: "update_libraries", HasAllLibraries: true, AllowLiveTV: &on},
+		{Action: "update_libraries", HasAllLibraries: true, PlexHome: &on},
+		{Action: "set_4k_transcode", Allow4KTranscode: &on, AllowDownloads: &on},
+		{Action: "set_plex_home"},
+		{Action: "set_plex_home", PlexHome: &on, AllowDownloads: &on},
+		{Action: "set_plex_home", PlexHome: &on, HasAllLibraries: true},
+		{Action: "delete_users", PlexHome: &off},
+	}
+	for i, op := range invalid {
+		if validEditInput(op) {
+			t.Fatal("invalid input accepted", i, op.Action)
+		}
+	}
+}

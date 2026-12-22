@@ -102,6 +102,17 @@ type UserAccess struct {
 	DownloadsKnown    bool
 	AllowDownloads    bool
 	ContentRestricted bool
+	// LiveTVKnown reports that the server said whether the account may watch
+	// Live TV (AllowLiveTV).
+	LiveTVKnown bool
+	AllowLiveTV bool
+}
+
+// AccessSettings are an account's Downloads and Live TV settings as its
+// server reports them; a Known flag is false when the server did not say.
+type AccessSettings struct {
+	DownloadsKnown, AllowDownloads bool
+	LiveTVKnown, AllowLiveTV       bool
 }
 
 type User struct {
@@ -179,7 +190,13 @@ type Grant struct {
 	// InviteToHome also invites a Plex invitee into the owner's Plex Home.
 	// Unset means not invited, and is left out of the encoding.
 	InviteToHome *bool `json:"invite_to_plex_home,omitempty"`
+	// AllowLiveTV gives Live TV on servers that have it (Plex, Jellyfin and
+	// Emby). Unset means no Live TV, and is left out of the encoding.
+	AllowLiveTV *bool `json:"allow_live_tv,omitempty"`
 }
+
+// AllowsLiveTV reports whether the grant gives Live TV.
+func (g Grant) AllowsLiveTV() bool { return g.AllowLiveTV != nil && *g.AllowLiveTV }
 
 // InvitesToHome reports whether the grant invites into Plex Home.
 func (g Grant) InvitesToHome() bool { return g.InviteToHome != nil && *g.InviteToHome }

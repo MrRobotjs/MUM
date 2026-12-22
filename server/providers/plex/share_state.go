@@ -225,6 +225,8 @@ type FriendState struct {
 	Owner string
 	// Friend reports that the account is in the owner's friend list.
 	Friend bool
+	// Username is the friend's plex.tv username.
+	Username string
 	// Attributes are the friend's attributes other than those checked, for
 	// detecting any change between two reads.
 	Attributes []xml.Attr
@@ -271,6 +273,7 @@ func (s *Server) FriendState(ctx context.Context, account, name string) (FriendS
 			return FriendState{}, provider.ErrConflict
 		}
 		state.Friend = true
+		state.Username = u.Attr("username")
 		state.Attributes = u.AttrsExcept("id", "username", "title", "restricted", "home")
 	}
 	return state, nil

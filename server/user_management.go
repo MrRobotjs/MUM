@@ -69,6 +69,7 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  coalesce(a.is_active=1 AND s.service_type IN (` + sqlList(avatarKinds()) + `) AND s.is_active=1 AND EXISTS(SELECT 1 FROM provider_settings p WHERE p.provider_id=s.service_type AND p.enabled=1),0),
  ` + lastStreamSQL + ` AS last_stream,
  CASE WHEN s.service_type IN (` + sqlList(transcodePolicyKinds()) + `) THEN a.allow_4k_transcode END,
+ CASE WHEN json_extract(a.service_settings,'$.download_policy_known')=1 THEN a.allow_downloads END,
  a.is_purge_whitelisted,coalesce(u.discord_user_id,''),coalesce(u.discord_username,''),coalesce(a.external_account_id,a.external_user_id,''),coalesce(a.external_user_alt_id,''),
  coalesce(u.kind='local' AND coalesce(u.password_hash,'')='' AND ` + holdsAdministratorSQL("u.uuid") + `,0)
  FROM identities i LEFT JOIN user_accounts u ON u.uuid=i.uuid LEFT JOIN service_accounts a ON a.uuid=i.uuid
@@ -224,10 +225,10 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		var server sql.NullInt64
 		var expiry, lastSeen, lastSignIn sql.NullString
 		var siblings string
-		var allow4K, purgeProtected sql.NullBool
+		var allow4K, allowDownloads, purgeProtected sql.NullBool
 		var discordID, discordName, externalID, externalAltID string
 		var adminWaiting bool
-		if err := rows.Scan(&id, &uuid, &kind, &name, &displayName, &email, &shownEmail, &active, &created, &notes, &server, &nickname, &provider, &linked, &roles, &badgesJSON, &libraries, &settings, &parent, &parentName, &parentDisplay, &expiry, &avatarTag, &joined, &lastSignIn, &siblings, &avatarServed, &lastSeen, &allow4K, &purgeProtected, &discordID, &discordName, &externalID, &externalAltID, &adminWaiting); err != nil {
+		if err := rows.Scan(&id, &uuid, &kind, &name, &displayName, &email, &shownEmail, &active, &created, &notes, &server, &nickname, &provider, &linked, &roles, &badgesJSON, &libraries, &settings, &parent, &parentName, &parentDisplay, &expiry, &avatarTag, &joined, &lastSignIn, &siblings, &avatarServed, &lastSeen, &allow4K, &allowDownloads, &purgeProtected, &discordID, &discordName, &externalID, &externalAltID, &adminWaiting); err != nil {
 			rows.Close()
 			domainError(w, err)
 			return
@@ -288,7 +289,21 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 			// 4K transcoding for Plex, Jellyfin and Emby server accounts; null elsewhere.
 			"allow_4k_transcode": nil,
 			// Purge protection of a server account; null for MUM accounts.
-			"is_purge_whitelisted": nil}
+			"is_purge_whitelisted": nil,
+			// Downloads, Live TV and Plex Home as the server last reported them;
+			// null when it did not say, and for MUM accounts.
+			"allow_downloads": nil, "allow_live_tv": nil, "plex_home": nil}
+		if allowDownloads.Valid {
+			item["allow_downloads"] = allowDownloads.Bool
+		}
+		if kind == "service" && policy["live_tv_known"] == true {
+			if value, ok := policy["allow_live_tv"].(bool); ok {
+				item["allow_live_tv"] = value
+			}
+		}
+		if value, ok := policy["plex_home"].(bool); ok && kind == "service" {
+			item["plex_home"] = value
+		}
 		if allow4K.Valid {
 			item["allow_4k_transcode"] = allow4K.Bool
 		}

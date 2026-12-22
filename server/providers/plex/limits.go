@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+
+	"app/server/providers/provider"
 )
 
 // Plex limits how many people one Plex account can share its servers with:
@@ -41,6 +43,15 @@ func (s *Server) InviteToHome(ctx context.Context, invited string) error {
 		return errors.New("Plex Home invitation needs a username")
 	}
 	return s.write(ctx, http.MethodPost, cloudAPI+"/home/users?"+url.Values{"invitedEmail": {invited}}.Encode(), nil)
+}
+
+// RemoveHomeUser removes a member from the owner's Plex Home. An invited
+// member stays a friend; shares are not part of this request.
+func (s *Server) RemoveHomeUser(ctx context.Context, id string) error {
+	if !NumericID(id) || id == OwnerAccountID {
+		return provider.ErrConflict
+	}
+	return s.write(ctx, http.MethodDelete, cloudAPI+"/home/users/"+url.PathEscape(id), nil)
 }
 
 // MemberCounts reads the account's members as plex.tv counts them for its

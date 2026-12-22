@@ -58,7 +58,13 @@ func validEditInput(op editOperationInput) bool {
 	if op.Purge != nil && (op.Action != "delete_users" || !validPurgeRule(*op.Purge)) {
 		return false
 	}
+	features := op.AllowDownloads != nil || op.AllowLiveTV != nil
+	if (op.Action == "update_features") != features || (op.Action == "set_plex_home") != (op.PlexHome != nil) {
+		return false
+	}
 	switch op.Action {
+	case "update_features", "set_plex_home":
+		return op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries && op.TargetLocalUserUUID == "" && op.Allow4KTranscode == nil && op.PurgeProtected == nil && (op.Action != "update_features" || op.PlexHome == nil)
 	case "set_4k_transcode", "set_purge_protection":
 		return op.Days == 0 && op.ExpiresAt == nil && len(op.LibraryIDs) == 0 && !op.HasAllLibraries && op.TargetLocalUserUUID == ""
 	case "delete_users", "unlink_local", "clear_expiration", editDisableAccess, editEnableAccess:
@@ -87,6 +93,12 @@ func validEditInput(op editOperationInput) bool {
 		return true
 	}
 	return false
+}
+
+// editServerAction reports whether an edit changes server accounts on their
+// server and leaves MUM accounts out.
+func editServerAction(action string) bool {
+	return action == "update_libraries" || action == "update_features" || action == "set_plex_home" || editAccessAction(action)
 }
 
 func editAuthorityTx(ctx context.Context, tx *sql.Tx, actor, access string) error {
@@ -300,7 +312,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 			result.Reason = "service_account_required"
 		}
 		if result.Outcome == "pending" {
-			if target.Kind == "service" && (stored.Action == "delete_users" || stored.Action == "update_libraries" || editAccessAction(stored.Action)) {
+			if target.Kind == "service" && (stored.Action == "delete_users" || editServerAction(stored.Action)) {
 				// Full administrators remove and update server accounts like the
 				// owner, except the protected ones below.
 				target, err = editServiceTarget(r.Context(), tx, id)
@@ -352,7 +364,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 						result.Reason = reason
 					}
 				}
-			} else if target.Kind != "service" && (stored.Action == "update_libraries" || editAccessAction(stored.Action)) {
+			} else if target.Kind != "service" && editServerAction(stored.Action) {
 				result.Outcome = "skipped"
 				result.Reason = "service_only"
 			} else {
@@ -450,6 +462,16 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	if stored.Action == "update_libraries" {
 		stored.Effects = append(stored.Effects, "Replace each eligible service account's library access with the explicitly selected set; an empty subset never means all libraries.")
+	}
+	if stored.Action == "set_plex_home" {
+		if *stored.Operation.PlexHome {
+			stored.Effects = append(stored.Effects, "Plex Home: each friend gets a Plex Home invitation, sent once, which they accept on plex.tv. Until then they are invited, not in the Home.")
+		} else {
+			stored.Effects = append(stored.Effects, "Plex Home: each member is taken out of the Plex Home. This changes their Plex account (their Home profile and PIN); they stay a friend with the same libraries. If Plex drops their share, the result says so.")
+		}
+	}
+	if stored.Action == "update_features" {
+		stored.Effects = append(stored.Effects, "Change Downloads and Live TV on each eligible server account. Settings left as they are stay unchanged, and so does everything else on the account, its libraries included.")
 	}
 	if stored.Action == "delete_users" {
 		stored.Effects = append(stored.Effects, "Retire local MUM accounts and unlink their services. Delete selected service accounts remotely before removing their MUM records and play history. A failed deletion can leave remote access disabled; unknown outcomes require read-only reconciliation before further changes.")
@@ -572,7 +594,7 @@ func (a *App) editPreparedAuthority(ctx context.Context, actor, access string, r
 }
 
 func (a *App) editProviderRequest(ctx context.Context, op editOperationInput, target editTarget) (editProviderRequest, error) {
-	out := editProviderRequest{Action: op.Action, ID: target.RemoteID, Name: target.Name, AllLibraries: op.HasAllLibraries, LibraryIDs: []string{}, Access: target.BeforeAccess, Key: target.Fingerprint}
+	out := editProviderRequest{Action: op.Action, ID: target.RemoteID, Name: target.Name, AllLibraries: op.HasAllLibraries, LibraryIDs: []string{}, Access: target.BeforeAccess, Key: target.Fingerprint, AllowDownloads: op.AllowDownloads, AllowLiveTV: op.AllowLiveTV, PlexHome: op.PlexHome}
 	if op.Action != "update_libraries" {
 		return out, nil
 	}

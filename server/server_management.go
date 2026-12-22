@@ -854,6 +854,10 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 					}
 					knownDownloads = account.Access.DownloadsKnown
 					allowDownloads = account.Access.AllowDownloads
+					policy["live_tv_known"] = account.Access.LiveTVKnown
+					if account.Access.LiveTVKnown {
+						policy["allow_live_tv"] = account.Access.AllowLiveTV
+					}
 				}
 				// Plex Home members count toward Plex's separate Home limit; only
 				// Plex reports relationships.

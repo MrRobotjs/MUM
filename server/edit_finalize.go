@@ -68,6 +68,26 @@ func finalizeEditProvider(ctx context.Context, tx *sql.Tx, b *editStored, index 
 			if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET allowed_library_ids=?,service_settings=json_set(coalesce(service_settings,'{}'),'$.all_libraries',json(?),'$.library_policy_known',json('true')),keeps_all_libraries=?,updated_at=? WHERE uuid=?`, string(ids), strconv.FormatBool(all), keeps, utcTimestamp(time.Now()), t.UUID); err != nil {
 				return err
 			}
+		case "update_features":
+			op := b.Operation
+			if op.AllowDownloads != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET allow_downloads=?,service_settings=json_set(coalesce(service_settings,'{}'),'$.download_policy_known',json('true')),updated_at=? WHERE uuid=?`, *op.AllowDownloads, utcTimestamp(time.Now()), t.UUID); err != nil {
+					return err
+				}
+			}
+			if op.AllowLiveTV != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET service_settings=json_set(coalesce(service_settings,'{}'),'$.allow_live_tv',json(?),'$.live_tv_known',json('true')),updated_at=? WHERE uuid=?`, strconv.FormatBool(*op.AllowLiveTV), utcTimestamp(time.Now()), t.UUID); err != nil {
+					return err
+				}
+			}
+		case "set_plex_home":
+			// Only a verified membership is recorded; an invitation is not.
+			member := reason == "PLEX_HOME_MEMBER"
+			if member || reason == "PLEX_HOME_REMOVED" {
+				if _, err := tx.ExecContext(ctx, `UPDATE service_accounts SET service_settings=json_set(coalesce(service_settings,'{}'),'$.plex_home',json(?)),updated_at=? WHERE uuid=?`, strconv.FormatBool(member), utcTimestamp(time.Now()), t.UUID); err != nil {
+					return err
+				}
+			}
 		case editDisableAccess, editEnableAccess:
 			if outcome != "updated" {
 				return ErrConflict

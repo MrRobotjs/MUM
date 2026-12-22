@@ -260,6 +260,12 @@ func editAccessRefusal(err error) string {
 	if errors.Is(err, errEditAccessUnsupported) {
 		return "access_unsupported"
 	}
+	if errors.Is(err, errEditSettingUnsupported) {
+		return "setting_unsupported"
+	}
+	if errors.Is(err, errEditSettingUnknown) {
+		return "setting_unknown"
+	}
 	return ""
 }
 

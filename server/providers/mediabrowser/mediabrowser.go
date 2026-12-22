@@ -109,6 +109,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			EnableAllFolders         *bool
 			EnabledFolders           []string
 			EnableContentDownloading *bool
+			EnableLiveTvAccess       *bool
 		}
 	}
 	if err := s.Request(ctx, http.MethodGet, "/Users", nil, &rows); err != nil {
@@ -130,6 +131,10 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		if r.Policy.EnableContentDownloading != nil {
 			access.DownloadsKnown = true
 			access.AllowDownloads = *r.Policy.EnableContentDownloading
+		}
+		if r.Policy.EnableLiveTvAccess != nil {
+			access.LiveTVKnown = true
+			access.AllowLiveTV = *r.Policy.EnableLiveTvAccess
 		}
 		// The picture tag changes whenever the user changes their picture;
 		// no tag means no picture.
@@ -216,7 +221,8 @@ func ApplyGrant(policy map[string]any, grant provider.Grant) {
 	policy["EnableContentDownloading"] = grant.AllowDownloads
 	policy["EnableSyncTranscoding"] = grant.AllowDownloads
 	policy["EnableMediaPlayback"] = true
-	for _, key := range []string{"EnableContentDeletion", "EnableLiveTvAccess", "EnableLiveTvManagement", "EnableRemoteControlOfOtherUsers", "EnableSharedDeviceControl"} {
+	policy["EnableLiveTvAccess"] = grant.AllowsLiveTV()
+	for _, key := range []string{"EnableContentDeletion", "EnableLiveTvManagement", "EnableRemoteControlOfOtherUsers", "EnableSharedDeviceControl"} {
 		policy[key] = false
 	}
 	policy["EnableContentDeletionFromFolders"] = []string{}
@@ -224,14 +230,14 @@ func ApplyGrant(policy map[string]any, grant provider.Grant) {
 
 // GrantMatches checks an observed (JSON-decoded) policy against a grant.
 func GrantMatches(policy map[string]any, grant provider.Grant, disabled bool) bool {
-	if policy["IsDisabled"] != disabled || policy["IsAdministrator"] != false || policy["IsHidden"] != true || policy["EnableAllFolders"] != grant.AllLibraries || policy["EnableContentDownloading"] != grant.AllowDownloads || policy["EnableSyncTranscoding"] != grant.AllowDownloads || policy["EnableMediaPlayback"] != true {
+	if policy["IsDisabled"] != disabled || policy["IsAdministrator"] != false || policy["IsHidden"] != true || policy["EnableAllFolders"] != grant.AllLibraries || policy["EnableLiveTvAccess"] != grant.AllowsLiveTV() || policy["EnableContentDownloading"] != grant.AllowDownloads || policy["EnableSyncTranscoding"] != grant.AllowDownloads || policy["EnableMediaPlayback"] != true {
 		return false
 	}
 	deletions, ok := policy["EnableContentDeletionFromFolders"].([]any)
 	if !ok || len(deletions) != 0 {
 		return false
 	}
-	for _, key := range []string{"EnableContentDeletion", "EnableLiveTvAccess", "EnableLiveTvManagement", "EnableRemoteControlOfOtherUsers", "EnableSharedDeviceControl"} {
+	for _, key := range []string{"EnableContentDeletion", "EnableLiveTvManagement", "EnableRemoteControlOfOtherUsers", "EnableSharedDeviceControl"} {
 		if policy[key] != false {
 			return false
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"app/server/providers/audiobookshelf"
@@ -138,6 +139,18 @@ type (
 		LibraryAccess(provider.Account) (all bool, ids []string, ok bool)
 		WriteLibraryAccess(ctx context.Context, user provider.Account, all bool, ids []string) error
 		StateWithoutLibraryAccess(provider.Account) any
+	}
+	// accessSettingsEditor changes an account's Downloads and Live TV settings
+	// (the Features edit). WriteFeatures writes the non-nil settings and keeps
+	// everything else, libraries included, as observed; StateWithoutSettings
+	// is the observed state minus the settings being changed, so MUM can check
+	// that nothing else changed.
+	accessSettingsEditor interface {
+		AccessSettings(provider.Account) provider.AccessSettings
+		SupportsDownloads() bool
+		SupportsLiveTV() bool
+		WriteFeatures(ctx context.Context, user provider.Account, downloads, liveTV *bool) error
+		StateWithoutSettings(user provider.Account, downloads, liveTV bool) any
 	}
 	// accessSuspender takes away an account's access to the server's content
 	// while its login keeps working, and gives it back. A module without it is
@@ -407,6 +420,12 @@ func moduleRecovers(m any) bool {
 
 // moduleCapabilities derives the advertised capabilities from what a module
 // implements.
+// hasLiveTV reports whether a service has Live TV MUM can give.
+func hasLiveTV(kind string) bool {
+	m, ok := findMediaModule(kind)
+	return ok && slices.Contains(moduleCapabilities(m), "users.live_tv.update")
+}
+
 func moduleCapabilities(m mediaModule) []string {
 	instance := m.New(provider.Config{})
 	capabilities := []string{"auth.api_key", "server.test"}
@@ -421,6 +440,17 @@ func moduleCapabilities(m mediaModule) []string {
 	plexSharing := m.Definition.Access == provider.AccessShare
 	if _, ok := instance.(libraryAccessEditor); ok || plexSharing {
 		capabilities = append(capabilities, "users.libraries.update")
+	}
+	if plexSharing {
+		// Plex Downloads and Live TV are friend settings the core changes.
+		capabilities = append(capabilities, "users.downloads.update", "users.live_tv.update", "users.plex_home.update")
+	} else if editor, ok := instance.(accessSettingsEditor); ok {
+		if editor.SupportsDownloads() {
+			capabilities = append(capabilities, "users.downloads.update")
+		}
+		if editor.SupportsLiveTV() {
+			capabilities = append(capabilities, "users.live_tv.update")
+		}
 	}
 	if _, ok := instance.(catalogueReader); ok {
 		capabilities = append(capabilities, "libraries.items.sync")

@@ -295,6 +295,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			}
 			access := &provider.UserAccess{LibrariesKnown: true}
 			access.AllowDownloads, access.DownloadsKnown = ExplicitBool(u.Attr("allowSync"))
+			access.AllowLiveTV, access.LiveTVKnown = ExplicitBool(u.Attr("allowTuners"))
 			result = append(result, provider.User{ID: id, AltID: AccountUUID(u.Attr("uuid"), u.Attr("thumb")), Name: name, Email: u.Attr("email"), Active: !pending, AllLibraries: grant.AllLibraries, LibraryIDs: grant.LibraryIDs, Access: access, Profile: profile, Relationship: friendRelationship(u)})
 		}
 	}

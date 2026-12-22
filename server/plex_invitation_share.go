@@ -76,6 +76,7 @@ type plexSharingSettings struct {
 	AllowSync         string `json:"allowSync"`
 	AllowCameraUpload string `json:"allowCameraUpload"`
 	AllowChannels     string `json:"allowChannels"`
+	AllowTuners       string `json:"allowTuners"`
 	FilterMovies      string `json:"filterMovies"`
 	FilterTelevision  string `json:"filterTelevision"`
 	FilterMusic       string `json:"filterMusic"`
@@ -161,12 +162,8 @@ func (p *serverConnection) sharePlexInvitation(ctx context.Context, account, use
 	if err := checkpoint("plex_invite_sending", account); err != nil {
 		return false, err
 	}
-	allow := "0"
-	if grant.AllowDownloads {
-		allow = "1"
-	}
 	body.Share.Invited = username
-	body.Settings = &plexSharingSettings{AllowSync: allow, AllowCameraUpload: "0", AllowChannels: "0"}
+	body.Settings = plexInviteSettings(grant)
 	if sendErr := p.plexServer().CreateShare(ctx, plan.Machine, body); sendErr != nil {
 		sent, err := p.plexSentInvitations(ctx)
 		if err != nil || !hasPlexSentInviteForServer(sent, account, plan.Machine) {
@@ -203,6 +200,12 @@ func (p *serverConnection) invitePlexHome(ctx context.Context, account, username
 		}
 	}
 	return nil
+}
+
+// plexInviteSettings are the friend settings a new share is sent with:
+// downloads (allowSync) and Live TV (allowTuners) from the grant.
+func plexInviteSettings(grant InvitationGrant) *plexSharingSettings {
+	return &plexSharingSettings{AllowSync: plexFlag(grant.AllowDownloads), AllowCameraUpload: "0", AllowChannels: "0", AllowTuners: plexFlag(grant.AllowsLiveTV())}
 }
 
 func hasPlexSentHomeInvite(invites []plexSentInvitation, account string) bool {

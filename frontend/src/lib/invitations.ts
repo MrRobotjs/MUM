@@ -10,9 +10,12 @@ export const INVITATIONS_CACHE_KEY = '/api/invitations';
 // allow_4k_transcode: false has MUM stop streams that transcode 4K (Plex, Jellyfin, Emby).
 // purge_protected: true keeps the created server account out of purges.
 // invite_to_plex_home: true also invites a Plex invitee into the owner's Plex Home.
-export type InvitationGrant = { server_id: number; all_libraries: boolean; library_ids: string[]; allow_downloads: boolean; allow_4k_transcode?: boolean; purge_protected?: boolean; invite_to_plex_home?: boolean };
+// allow_live_tv: true gives Live TV (Plex, Jellyfin, Emby).
+export type InvitationGrant = { server_id: number; all_libraries: boolean; library_ids: string[]; allow_downloads: boolean; allow_4k_transcode?: boolean; purge_protected?: boolean; invite_to_plex_home?: boolean; allow_live_tv?: boolean };
 // Server types whose 4K transcodes MUM can stop.
 export const transcodePolicyServiceTypes = ['plex', 'jellyfin', 'emby'];
+// Server types with Live TV.
+export const liveTVServiceTypes = ['plex', 'jellyfin', 'emby'];
 // Null expiry = never expires, null max_uses = unlimited, null membership = permanent.
 export type InvitationRecord = { id: number; revision: number; created_at: string; expires_at: string | null; max_uses: number | null; current_uses: number; reserved_uses: number; is_active: boolean; grants: InvitationGrant[]; require_discord_auth?: boolean; require_discord_guild_membership?: boolean; custom_path?: string | null; membership_duration_days?: number | null; token_prefix?: string; archived_at?: string | null };
 export type InvitationServer = { id: number; server_nickname: string; service_type: string; is_active: boolean; provider_enabled: boolean; effective_active: boolean; public_url?: string; member_capacity?: unknown };
@@ -79,7 +82,7 @@ export function invitationRow(record: InvitationRecord, catalog: InvitationCatal
     grant_library_ids: selected.map(l => `${l.server_id}::${l.external_id}`),
     libraries: selected.map(l => ({ server_id: l.server_id, id: `${l.server_id}::${l.external_id}`, name: l.name, server_name: servers.find(s => s.id === l.server_id)?.server_nickname ?? '', service_type: servers.find(s => s.id === l.server_id)?.service_type ?? '' })),
     allow_downloads: record.grants.some(g => g.allow_downloads), allow_4k_transcode: record.grants.every(g => g.allow_4k_transcode !== false),
-    server_features: record.grants.map(g => ({ server_id: g.server_id, allow_downloads: g.allow_downloads, allow_4k_transcode: g.allow_4k_transcode !== false, invite_to_plex_home: g.invite_to_plex_home === true })),
+    server_features: record.grants.map(g => ({ server_id: g.server_id, allow_downloads: g.allow_downloads, allow_4k_transcode: g.allow_4k_transcode !== false, invite_to_plex_home: g.invite_to_plex_home === true, allow_live_tv: g.allow_live_tv === true })),
     grant_purge_whitelist: record.grants.some(g => g.purge_protected === true),
     require_discord_auth: record.require_discord_auth === true, require_discord_guild_membership: record.require_discord_guild_membership === true,
   };
@@ -124,7 +127,7 @@ export function membershipDateFromDays(days: number | null | undefined): string 
 }
 
 export function invitationPayload(values: InviteFormValues, servers: { id: number; service_type: string }[] = []) {
-  if (values.grant_bot_whitelist || values.allow_live_tv || values.server_features?.some(f => f.allow_live_tv)) throw new Error('Live TV and the bot whitelist are not available yet');
+  if (values.grant_bot_whitelist) throw new Error('The bot whitelist is not available yet');
   const require_discord_guild_membership = values.require_discord_guild_membership === true;
   const require_discord_auth = values.require_discord_auth === true || require_discord_guild_membership;
   // Blank or 0 = unlimited uses; blank expiry = never expires.
@@ -160,7 +163,12 @@ export function invitationPayload(values: InviteFormValues, servers: { id: numbe
     // Plex Home is a Plex choice: the invitee is also invited into the owner's Home.
     const home = values.server_features?.find(f => f.server_id === server_id)?.invite_to_plex_home ?? false;
     if (home && server && server.service_type.toLowerCase() !== 'plex') throw new Error('Only Plex servers can invite into Plex Home');
-    return { server_id, all_libraries, library_ids, allow_downloads, allow_4k_transcode, purge_protected, ...(home ? { invite_to_plex_home: true } : {}) };
+    // Live TV is a Plex, Jellyfin or Emby choice, sent only when on.
+    const hasLiveTV = !server || liveTVServiceTypes.includes(server.service_type.toLowerCase());
+    const chosenLiveTV = values.server_features?.find(f => f.server_id === server_id)?.allow_live_tv;
+    if (chosenLiveTV && !hasLiveTV) throw new Error('Only Plex, Jellyfin and Emby servers have Live TV');
+    const liveTV = chosenLiveTV ?? (hasLiveTV && values.allow_live_tv === true);
+    return { server_id, all_libraries, library_ids, allow_downloads, allow_4k_transcode, purge_protected, ...(home ? { invite_to_plex_home: true } : {}), ...(liveTV ? { allow_live_tv: true } : {}) };
   });
   return { expires_at: expiresAt, max_uses: maxUses, is_active: values.is_active ?? true, grants, require_discord_auth, require_discord_guild_membership, custom_path: customPath, membership_duration_days: membershipDays };
 }
@@ -206,7 +214,7 @@ export async function invitationDetail(id: number) {
     const server = catalog.servers.find(s => s.id === g.server_id);
     return { ...server, id: g.server_id, service_type: server?.service_type ?? '', is_active: server?.is_active ?? false, effective_active: server?.effective_active ?? false, service_enabled: server?.provider_enabled ?? false,
       member_capacity: readMemberCapacity(server?.member_capacity), invite_to_plex_home: g.invite_to_plex_home === true,
-      all_libraries: g.all_libraries, allow_downloads: g.allow_downloads, allow_4k_transcode: g.allow_4k_transcode !== false,
+      all_libraries: g.all_libraries, allow_downloads: g.allow_downloads, allow_4k_transcode: g.allow_4k_transcode !== false, allow_live_tv: g.allow_live_tv === true,
       libraries: catalog.libraries.filter(l => l.server_id === g.server_id).map(l => ({ id: l.external_id, name: l.name, library_type: l.library_type, selected: g.all_libraries || g.library_ids.includes(l.external_id) })) };
   });
   return { ...row, is_expired: Boolean(row.is_expired), has_reached_max_uses: Boolean(row.has_reached_max_uses), is_usable: Boolean(row.is_usable), servers, disabled_servers: servers.filter(s => !s.effective_active), remaining_uses: record.max_uses === null ? null : Math.max(0, record.max_uses - record.current_uses - record.reserved_uses), library_selection_mode: row.grants_all_libraries ? 'all' as const : 'custom' as const,

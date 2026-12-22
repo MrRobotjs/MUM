@@ -9,6 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
+
+	"app/server/providers/provider"
 )
 
 // plex.tv sharing API: the server owner's friends, the server's shares,
@@ -215,6 +218,75 @@ func (s *Server) CreateShare(ctx context.Context, machine string, body any) erro
 // UpdateShare replaces the libraries of an existing share.
 func (s *Server) UpdateShare(ctx context.Context, machine, share string, body any) error {
 	return s.write(ctx, http.MethodPut, cloudAPI+"/servers/"+url.PathEscape(machine)+"/shared_servers/"+url.PathEscape(share), body)
+}
+
+// SharingSettings are a friend's sharing settings in the form plex.tv's
+// sharing settings request takes. plex.tv replaces all of them at once, so
+// each is sent with the value read from the friend list except those being
+// changed.
+type SharingSettings struct {
+	AllowChannels      bool    `json:"allowChannels"`
+	FilterMovies       string  `json:"filterMovies"`
+	FilterMusic        string  `json:"filterMusic"`
+	FilterPhotos       string  `json:"filterPhotos"`
+	FilterTelevision   string  `json:"filterTelevision"`
+	FilterAll          *string `json:"filterAll"`
+	AllowSync          bool    `json:"allowSync"`
+	AllowCameraUpload  bool    `json:"allowCameraUpload"`
+	AllowSubtitleAdmin bool    `json:"allowSubtitleAdmin"`
+	AllowTuners        int     `json:"allowTuners"`
+}
+
+// ReadSharingSettings reads a friend's sharing settings from their friend list
+// attributes. It reports false when any setting is missing or unreadable, so
+// a write never resets one MUM could not read.
+func ReadSharingSettings(attrs []xml.Attr) (SharingSettings, bool) {
+	values := map[string]string{}
+	for _, a := range attrs {
+		values[a.Name.Local] = a.Value
+	}
+	var out SharingSettings
+	flags := map[string]*bool{"allowChannels": &out.AllowChannels, "allowSync": &out.AllowSync, "allowCameraUpload": &out.AllowCameraUpload, "allowSubtitleAdmin": &out.AllowSubtitleAdmin}
+	for name, target := range flags {
+		value, ok := values[name]
+		if !ok {
+			return SharingSettings{}, false
+		}
+		if *target, ok = ExplicitBool(value); !ok {
+			return SharingSettings{}, false
+		}
+	}
+	filters := map[string]*string{"filterMovies": &out.FilterMovies, "filterMusic": &out.FilterMusic, "filterPhotos": &out.FilterPhotos, "filterTelevision": &out.FilterTelevision}
+	for name, target := range filters {
+		value, ok := values[name]
+		if !ok {
+			return SharingSettings{}, false
+		}
+		*target = value
+	}
+	all, ok := values["filterAll"]
+	if !ok {
+		return SharingSettings{}, false
+	}
+	if all != "" {
+		out.FilterAll = &all
+	}
+	tuners, err := strconv.Atoi(values["allowTuners"])
+	if err != nil || tuners < 0 {
+		return SharingSettings{}, false
+	}
+	out.AllowTuners = tuners
+	return out, true
+}
+
+// UpdateSharingSettings replaces a friend's sharing settings, such as
+// allowSync (downloads) and allowTuners (Live TV). plex.tv keeps them for the
+// friend, named by their plex.tv username.
+func (s *Server) UpdateSharingSettings(ctx context.Context, username string, settings SharingSettings) error {
+	if username == "" {
+		return provider.ErrConflict
+	}
+	return s.write(ctx, http.MethodPost, "https://clients.plex.tv/api/v2/sharing_settings", map[string]any{"settings": settings, "invitedEmail": username})
 }
 
 // DeleteShare removes a share of this server.

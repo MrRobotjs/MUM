@@ -1,5 +1,5 @@
 import { formatCalendarDate } from '../../util/calendarDates';
-import { invitationPayload, transcodePolicyServiceTypes } from '../../lib/invitations';
+import { invitationPayload, liveTVServiceTypes, transcodePolicyServiceTypes } from '../../lib/invitations';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { requestJson } from '../../util/apiClient';
 import { Input } from '../ui/input';
@@ -875,6 +875,11 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                     {server.member_capacity && <p className="text-[11px] text-muted-foreground mt-1">Also invites them into your Plex Home ({homeCapacityLabel(server.member_capacity)}).</p>}
                                     {featureState.invite_to_plex_home && server.member_capacity?.home_state === 'full' && <p className="text-[11px] text-destructive mt-1">Plex Home is full, so invitees can’t join this server while this is on.</p>}
                                   </div>
+                                </>
+                              ) : null}
+
+                              {liveTVServiceTypes.includes(server.service_type?.toLowerCase() ?? '') ? (
+                                <>
                                   <div className="rounded-md border bg-background px-3 py-2">
                                   <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2 text-sm font-medium">

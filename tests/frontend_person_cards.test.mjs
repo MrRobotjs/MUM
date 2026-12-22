@@ -105,12 +105,12 @@ test('the servers panel shows each server account as a full user card', () => {
 });
 
 test('review folds a change\'s accounts by MUM accounts and by server', () => {
-  const modal = source('components/users/EditUsersModal.tsx');
-  assert.match(modal, /label: account\.mum \? 'MUM accounts' : account\.serverId !== null \? account\.serverName : 'Accounts'/);
-  assert.match(modal, /<ServerBadge server=\{\{ service_type: group\.serviceType, server_id: group\.serverId \}\} label=\{group\.label\} \/>/);
-  assert.match(modal, /<UserAvatar user=\{\{ avatar_url: account\.avatarUrl/);
-  assert.match(modal, /Show \{shown\.length - reviewRowLimit\} more/);
-  assert.match(modal, /aria-label="Find an account"/);
+  const card = source('components/users/EditReviewCard.tsx');
+  assert.match(card, /label: person\.mum \? 'MUM accounts' : person\.serverId !== null \? person\.serverName : 'Accounts'/);
+  assert.match(card, /<ServerBadge server=\{\{ service_type: group\.serviceType, server_id: group\.serverId \}\} label=\{group\.label\} \/>/);
+  assert.match(card, /<UserAvatar user=\{\{ avatar_url: person\.avatarUrl/);
+  assert.match(card, /\+\{people\.length - chipLimit\} more/);
+  assert.match(source('components/users/EditUsersModal.tsx'), /aria-label="Find an account"/);
 });
 
 test('the table shows libraries in their server colour, and open rows like the cards', () => {

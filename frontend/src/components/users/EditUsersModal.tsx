@@ -27,10 +27,8 @@ import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { UserAvatar } from './UserAvatar';
-import { ServerBadge, ServerChip } from './PersonServers';
-import { Badge } from '../common/Badge';
+import { ServerChip } from './PersonServers';
 import { cn, listNames } from '@/lib/utils';
-import { ServiceIcon } from '../services/ServiceIcon';
 import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
@@ -43,24 +41,26 @@ import {
   faBan,
   faCalendar,
   faCalendarPlus,
-  faCheck,
-  faChevronRight,
-  faFilm,
   faFolder,
   faInfinity,
   faLink,
   faListCheck,
   faRotateLeft,
   faShieldHalved,
+  faSliders,
   faTrash,
   faTriangleExclamation,
   faUnlock,
-  faUser,
   faUsersGear,
 } from '@fortawesome/free-solid-svg-icons';
 import { InfoButton } from '../common/InfoButton';
 import { peopleLosingLastServerAccount } from '../../lib/lastServerAccounts';
 import { LastServerAccountChoice } from './LastServerAccountChoice';
+import { ServerAccessCard } from './ServerAccessCard';
+import { EditReviewCard, ResultBanner, type ReviewCardItem, type ReviewPerson } from './EditReviewCard';
+import { editActionLabels, reviewCardGroups } from '../../lib/editReview';
+import { EditFeaturesSection } from './EditFeaturesSection';
+import { chooseFeature, describeFeatureIntent, featureRequests, featureServers, readFeatureAccount, type FeatureAccount, type FeatureChoices, type FeatureServer } from '../../lib/editFeatures';
 interface EditUsersModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -210,8 +210,15 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const expiryNote = editExpiryNote(expiryOverview);
   const expirationChanged = (date: Date | undefined) => Boolean(date) && (!expiryOverview?.dates || expiryOverview.dates.some(value => !value || new Date(value).getTime() !== date!.getTime()));
 
-  // 4K transcoding state
-  const [allow4kTranscode, setAllow4kTranscode] = useState<'unchanged' | 'allow' | 'block'>('unchanged');
+  // Features state: each server's cards and the switches changed on them.
+  const [featureAccounts, setFeatureAccounts] = useState<(FeatureAccount | null)[] | null>(null);
+  const [featuresError, setFeaturesError] = useState<string | null>(null);
+  const [featureChoices, setFeatureChoices] = useState<FeatureChoices>({});
+  const chooseServerFeature = (server: FeatureServer, key: Parameters<typeof chooseFeature>[2], value: boolean | undefined) => {
+    const next = chooseFeature(featureChoices, server, key, value);
+    setFeatureChoices(next);
+    change('manage_features', Object.keys(next).length > 0);
+  };
 
   // Purge protection state
   const [purgeProtection, setPurgeProtection] = useState<'unchanged' | 'protect' | 'unprotect'>('unchanged');
@@ -225,7 +232,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   // What happens to the MUM accounts of people a delete leaves without server accounts.
   const [lastAccountChoice, setLastAccountChoice] = useState<'keep' | 'delete' | null>(null);
   const [reviewSearch, setReviewSearch] = useState('');
-  const [openReviewGroups, setOpenReviewGroups] = useState<Set<string>>(new Set());
+  const [showDetails, setShowDetails] = useState(false);
+  // Names, pictures and servers of the accounts the review and results list.
+  const [reviewPeople, setReviewPeople] = useState<Record<string, ReviewPerson>>({});
   // Delete runs on its own, so it waits until other changes are applied or reset.
   const otherChanges = dirty.some(item => item !== 'manage_server_access');
 
@@ -284,14 +293,16 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       setExpirationMode('set');
       setExpirationDate(undefined);
       setExtendDays(30);
-      setAllow4kTranscode('unchanged');
+      setFeatureAccounts(null);
+      setFeaturesError(null);
+      setFeatureChoices({});
       setPurgeProtection('unchanged');
       setServerAccess('unchanged');
       setLeftOutServers(new Set());
       setDeleteScope('everything');
       setLastAccountChoice(null);
       setReviewSearch('');
-      setOpenReviewGroups(new Set());
+      setShowDetails(false);
       setLinkRows(null);
       setLinkChoices({});
       setLinkError(null);
@@ -305,6 +316,13 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       return acc;
     }, {});
   }, [providerFeatures]);
+
+  // The cards follow the accounts read for Features and what each media service can change.
+  const featureCards = useMemo(() => {
+    if (!featureAccounts) return null;
+    const capabilities = Object.fromEntries(Object.entries(providerFeatures ?? {}).map(([type, value]) => [type.toLowerCase(), value.capabilities ?? []]));
+    return featureServers(featureAccounts, capabilities);
+  }, [featureAccounts, providerFeatures]);
 
   const getDisplayName = (data: {
     display_name?: string | null;
@@ -519,6 +537,29 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     };
   }, [action, isOpen, selectedUserIds, servers, libraryScopedSupportByService, auth.accessToken, draftEpoch]);
 
+  // Features reads every selected account for its current settings.
+  useEffect(() => {
+    if (!isOpen || action !== 'manage_features' || dirtyRef.current.includes('manage_features')) return;
+    let cancelled = false;
+    setFeatureAccounts(null);
+    setFeaturesError(null);
+    Promise.all([...selectedUserIds].map(async (uuid) => {
+      try {
+        return (await requestJson<{ data: unknown }>(`/api/users/${uuid}`))?.data ?? null;
+      } catch {
+        throw Error(`Could not load selected account ${uuid}. Nothing will be changed.`);
+      }
+    })).then(
+      details => {
+        if (cancelled || dirtyRef.current.includes('manage_features')) return;
+        setFeatureAccounts(details.map(readFeatureAccount));
+      },
+      err => { if (!cancelled) setFeaturesError(err instanceof Error ? err.message : 'Could not load the selected accounts.'); },
+    );
+    return () => { cancelled = true; };
+    // selectionKey stands for selectedUserIds.
+  }, [isOpen, action, selectionKey, auth.accessToken, draftEpoch]);
+
   useEffect(() => {
     if (!isOpen || action !== 'manage_local_link' || dirtyRef.current.includes('manage_local_link')) return;
     let cancelled = false;
@@ -660,6 +701,29 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     // selectionKey stands for selectedUserIds.
   }, [isOpen, action, selectionKey, auth.accessToken, draftEpoch]);
 
+  // The review and results read each listed account once for its name,
+  // picture and server. An account that cannot be read keeps its name.
+  const reviewIdsKey = [...new Set([...(review ?? []).flatMap(request => request.ids), ...(recovery?.receipts ?? []).flatMap(receipt => receipt.results.map(row => row.uuid))])].sort().join(',');
+  useEffect(() => {
+    if (!isOpen || !reviewIdsKey) return;
+    const ids = reviewIdsKey.split(',').filter(uuid => !reviewPeople[uuid]);
+    if (!ids.length) return;
+    let cancelled = false;
+    void Promise.all(ids.map(async (uuid): Promise<ReviewPerson | null> => {
+      try {
+        const detail = (await requestJson<{ data?: AccessDetail }>(`/api/users/${uuid}`))?.data;
+        if (!detail || detail.uuid !== uuid || !detail.user_type) return null;
+        const mum = detail.user_type !== 'service';
+        return { uuid, mum, name: detail.display_name || detail.username || accountLabel(uuid), avatarUrl: mum ? null : detail.avatar_url ?? null, serviceType: mum ? '' : detail.service_type || '', serverId: mum ? null : detail.server_id ?? null, serverName: mum ? '' : detail.server_nickname || '' };
+      } catch { return null; }
+    })).then(found => {
+      if (cancelled) return;
+      setReviewPeople(prev => ({ ...prev, ...Object.fromEntries(found.flatMap(person => person ? [[person.uuid, person]] : [])) }));
+    });
+    return () => { cancelled = true; };
+    // reviewIdsKey stands for the listed accounts.
+  }, [isOpen, reviewIdsKey, auth.accessToken]);
+
   // What Server access reaches with the current choices.
   const accessServers: { id: number; name: string; serviceType: string; count: number }[] = [];
   for (const account of accessAccounts ?? []) {
@@ -726,23 +790,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                   const serverChanged = grantChanged || (!selection.grantAllLibraries && selection.libraries.some(library => libraryChanged(getLibraryIdentifier(library, selection.serviceType))));
                   const names = selection.users.map((serviceUser) => serviceUser.displayName);
                   return (
-                  <div key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} className="rounded-md border bg-background/60">
-                    <div className="flex items-center justify-between gap-3 px-4 py-3">
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary text-primary">
-                          <ServiceIcon serviceType={selection.serviceType} className={selection.serviceType === 'plex' ? 'text-sm w-4 h-4' : 'text-sm'} />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="flex items-center gap-2 font-semibold leading-tight">{selection.serverNickname}{serverChanged && <ChangedMark />}</p>
-                          <p className="text-xs text-muted-foreground capitalize">{selection.serviceType}</p>
-                        </div>
-                      </div>
-                      <span className="min-w-0 truncate text-xs text-muted-foreground" title={names.join(', ')}>
-                        {names.length === 1 ? names[0] : `${names.length} accounts`}
-                      </span>
-                    </div>
-
-                    <div className="space-y-3 border-t bg-background/80 px-4 py-3">
+                  <ServerAccessCard key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} serviceType={selection.serviceType} serverName={selection.serverNickname} accountNames={names} changed={serverChanged}>
                       {names.length > 1 && (
                         <p className="text-xs text-muted-foreground">
                           {names.slice(0, 4).join(', ')}{names.length > 4 ? ` +${names.length - 4} more` : ''}. Ticked libraries are the ones they all share.
@@ -777,8 +825,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                           fill={desktop}
                         />
                       ) : null}
-                    </div>
-                  </div>
+                  </ServerAccessCard>
                   );
                 })}
               </div>
@@ -903,39 +950,15 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           </div>
         );
 
-      case 'manage_4k_transcode':
+      case 'manage_features':
         return (
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-1">
-                <Label htmlFor="transcode-4k-mode">4K Transcoding</Label>
-                {allow4kTranscode !== 'unchanged' && <ChangedMark />}
-                <InfoButton title="4K transcoding">
-                  <p>When 4K transcoding is blocked, MUM stops a stream once if the server transcodes a 4K video for that user, and shows them a message. Direct play of 4K is never stopped.</p>
-                  <p>Applies to Plex, Jellyfin and Emby server accounts; other selected users are skipped.</p>
-                </InfoButton>
-              </div>
-              <Select
-                value={allow4kTranscode}
-                onValueChange={(value: 'unchanged' | 'allow' | 'block') => { setAllow4kTranscode(value); change('manage_4k_transcode', value !== 'unchanged'); }}
-              >
-                <SelectTrigger id="transcode-4k-mode" className="h-11">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="unchanged">No change</SelectItem>
-                  <SelectItem value="block">
-                    <FontAwesomeIcon icon={faBan} className="mr-2" />
-                    Block 4K transcoding
-                  </SelectItem>
-                  <SelectItem value="allow">
-                    <FontAwesomeIcon icon={faCheck} className="mr-2" />
-                    Allow 4K transcoding
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+          <EditFeaturesSection
+            servers={featureCards}
+            error={featuresError}
+            choices={featureChoices}
+            onChoose={chooseServerFeature}
+            styleOf={(server) => serverColorStyle(server.serviceType, servers.find(item => item.id === server.serverId)?.color)}
+          />
         );
 
       case 'manage_purge_protection':
@@ -1153,7 +1176,16 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         if (loadingLibrarySelections || librarySelectionsError) throw Error('Library details are not ready.');
         for (const group of Object.values(librarySelectionsByServer)) {
           if (group.error) throw Error(group.error);
-          if (group.users.length) requests.push({label: `Library access · ${group.serverNickname}`, ids: group.users.map(user => user.uuid), intent: {action: 'update_libraries', has_all_libraries: group.grantAllLibraries, library_ids: group.grantAllLibraries ? [] : editLibraryExternalIds(group.libraries, group.libraryChecks)}});
+          if (!group.users.length) continue;
+          const chosen = group.libraries.filter(library => group.libraryChecks[String(library.id)]).map(library => library.name);
+          requests.push({
+            label: `Library access · ${group.serverNickname}`, ids: group.users.map(user => user.uuid),
+            intent: {action: 'update_libraries', has_all_libraries: group.grantAllLibraries, library_ids: group.grantAllLibraries ? [] : editLibraryExternalIds(group.libraries, group.libraryChecks)},
+            server: {id: group.serverId, name: group.serverNickname, serviceType: group.serviceType},
+            changes: [group.grantAllLibraries
+              ? {label: 'Library access', to: 'All libraries, including ones added later'}
+              : {label: 'Library access', to: `${chosen.length} of ${group.libraries.length} libraries`, chips: chosen}],
+          });
         }
         if (!requests.length) throw Error('No service users are available for library changes.');
       }
@@ -1163,7 +1195,12 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         const intent: EditIntent = expirationMode === 'set' ? {action: 'set_expiration', expires_at: expirationDate!.toISOString().replace(/\.\d{3}Z$/, 'Z')} : expirationMode === 'extend' ? {action: 'extend_access', days: extendDays} : {action: 'clear_expiration'};
         requests.push({label: 'Expiration', ids, intent});
       }
-      if (dirty.includes('manage_4k_transcode')) requests.push({label: '4K transcoding', ids, intent: {action: 'set_4k_transcode', allow_4k_transcode: allow4kTranscode === 'allow'}});
+      if (dirty.includes('manage_features')) {
+        if (!featureCards) throw Error(featuresError ?? 'Account details are not ready.');
+        const featureEdits = featureRequests(featureCards, featureChoices);
+        if (!featureEdits.length) throw Error('Change at least one switch.');
+        requests.push(...featureEdits);
+      }
       if (dirty.includes('manage_purge_protection')) requests.push({label: 'Purge protection', ids, intent: {action: 'set_purge_protection', purge_protected: purgeProtection === 'protect'}});
       if (dirty.includes('manage_server_access')) {
         if (!accessAccounts) throw Error(accessError ?? 'Account details are not ready.');
@@ -1201,6 +1238,19 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     } finally { busy.current = false; setSubmitting(false); }
   };
 
+  // Check again reads an unconfirmed result from its server; nothing is sent.
+  const checkResultAgain = async (index: number, receipt: EditReceipt) => {
+    setRecovering(true);
+    try {
+      const next = await client.current.reconcile(receipt);
+      const settled = next.state !== 'running' && next.summary.unknown === 0 && next.summary.pending === 0;
+      setResults(prev => prev && prev.map((item, i) => i === index ? { ...item, receipt: next, status: settled ? 'completed' : 'uncertain' } : item));
+      if (settled) saveEditIds(actor, savedEditIds(actor).filter(id => id !== next.id));
+    } catch (err) {
+      error(err instanceof Error ? err.message : 'Could not check the change.');
+    } finally { setRecovering(false); }
+  };
+
   const describeIntent = (request: ReviewedEdit) => {
     const intent = request.intent;
     switch (intent.action) {
@@ -1213,7 +1263,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       case 'set_expiration': return `Set expiration to ${expirationDate?.toLocaleDateString() ?? intent.expires_at}.`;
       case 'extend_access': return `Extend expiration by ${intent.days} days for users with an expiration.`;
       case 'clear_expiration': return 'Clear existing expiration dates.';
-      case 'set_4k_transcode': return `${intent.allow_4k_transcode ? 'Allow' : 'Block'} 4K transcoding.`;
+      case 'set_4k_transcode':
+      case 'update_features':
+      case 'set_plex_home': return describeFeatureIntent(intent) ?? request.label;
       case 'set_purge_protection': return intent.purge_protected ? 'Protect from inactivity purges.' : 'Remove purge protection.';
       case 'link_local': return `Link to ${mumName(intent.target_local_user_uuid ?? '')}.`;
       case 'move_local': return `Move to ${mumName(intent.target_local_user_uuid ?? '')}. Their watch history moves with them; requests and issues stay with the old MUM account.`;
@@ -1229,37 +1281,26 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const accountLabel = (uuid: string) => {
     const service = Object.values(librarySelectionsByServer).flatMap(group => group.users).find(user => user.uuid === uuid)
       ?? linkRows?.find(row => row.uuid === uuid);
-    return accessAccounts?.find(account => account.uuid === uuid)?.name || service?.displayName || userNames[uuid] || uuid;
+    const featured = featureCards?.flatMap(server => server.accounts).find(account => account.uuid === uuid);
+    return accessAccounts?.find(account => account.uuid === uuid)?.name || service?.displayName || featured?.name || userNames[uuid] || uuid;
   };
 
-  // Review lists a change's accounts folded by MUM accounts and by server.
-  const reviewGroups = (ids: readonly string[]) => {
-    const groups: { key: string; label: string; serverId: number | null; serviceType: string; accounts: AccessAccount[] }[] = [];
-    for (const uuid of ids) {
-      // People whose MUM accounts go with their last server account are not
-      // among the loaded accounts.
-      const losing = losingAccess.find(person => person.uuid === uuid);
-      const account = accessAccounts?.find(item => item.uuid === uuid)
-        ?? { uuid, name: losing?.name || accountLabel(uuid), mum: Boolean(losing), serverId: null, serverName: '', serviceType: '', avatarUrl: null, owner: null, ownerUuid: null, others: [], othersComplete: true };
-      const key = account.mum ? 'mum' : account.serverId !== null ? `server-${account.serverId}` : 'accounts';
-      let group = groups.find(item => item.key === key);
-      if (!group) {
-        group = { key, label: account.mum ? 'MUM accounts' : account.serverId !== null ? account.serverName : 'Accounts', serverId: account.serverId, serviceType: account.serviceType, accounts: [] };
-        groups.push(group);
-      }
-      group.accounts.push(account);
-    }
-    return groups;
+  // An account as the review and results show it: read for them, or from a
+  // tab that already loaded it.
+  const reviewPerson = (uuid: string): ReviewPerson => {
+    const known = reviewPeople[uuid] ?? accessAccounts?.find(item => item.uuid === uuid);
+    if (known) return { uuid, name: known.name, avatarUrl: known.mum ? null : known.avatarUrl, mum: known.mum, serviceType: known.serviceType, serverId: known.serverId, serverName: known.serverName };
+    const losing = losingAccess.find(person => person.uuid === uuid);
+    return { uuid, name: losing?.name || accountLabel(uuid), avatarUrl: null, mum: Boolean(losing), serviceType: '', serverId: null, serverName: '' };
   };
   const reviewQuery = reviewSearch.trim().toLowerCase();
-  const reviewRowLimit = 20;
 
   // The dropdown and the desktop sidebar list the same actions; Server access,
   // which also deletes users, is kept apart at the end.
   const actions = [
     { value: 'modify_libraries', label: 'Library access', icon: faFolder, hint: 'Choose which libraries they can see' },
     { value: 'manage_expiration', label: 'Expiration', icon: faCalendar, hint: 'Set, extend or clear access dates' },
-    { value: 'manage_4k_transcode', label: '4K transcoding', icon: faFilm, hint: 'Allow or block 4K transcodes' },
+    { value: 'manage_features', label: 'Features', icon: faSliders, hint: 'Downloads, Live TV, Plex Home and 4K transcoding' },
     { value: 'manage_purge_protection', label: 'Purge protection', icon: faShieldHalved, hint: 'Keep them out of inactivity purges' },
     { value: 'manage_local_link', label: 'Linked accounts', icon: faLink, hint: 'Which MUM account each server account belongs to' },
     { value: 'manage_server_access', label: 'Server access', icon: faBan, hint: 'Disable, re-enable or delete users' },
@@ -1276,7 +1317,8 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         </h4>
         <p className="text-sm text-muted-foreground">{selectedAction.hint}</p>
       </div>
-      <div className="rounded-lg border border-border bg-surface p-4">
+      {/* Tabs made of server cards need no box of their own. */}
+      <div className={action === 'modify_libraries' || action === 'manage_features' ? undefined : 'rounded-lg border border-border bg-surface p-4'}>
         {renderActionContent()}
       </div>
     </div>
@@ -1349,10 +1391,15 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     </div>
   );
 
+  const detailsButton = <Button key="details" variant="link" className="mr-auto h-11 px-0 text-muted-foreground" aria-expanded={showDetails} onClick={() => setShowDetails(value => !value)}>{showDetails ? 'Hide technical details' : 'Technical details'}</Button>;
+  const canContinue = recovery ? canFinishEditReview(recovery.receipts, recovery.missing, recovering) : false;
   const footer = recovery ? [
+    detailsButton,
     <Button key="refresh" variant="outline" disabled={recovering} onClick={() => void refreshRecovery()}>Refresh status</Button>,
-    <Button key="acknowledge" disabled={!canFinishEditReview(recovery.receipts, recovery.missing, recovering)} onClick={() => { saveEditIds(actor, []); setRecovery(null); }}>Acknowledge results</Button>,
+    !canContinue && <span key="hint" className="self-center text-xs text-muted-foreground">Available once every change is confirmed</span>,
+    <Button key="acknowledge" disabled={!canContinue} onClick={() => { saveEditIds(actor, []); setRecovery(null); }}>Continue</Button>,
   ] : results ? [
+    detailsButton,
     savedEditIds(actor).length > 0 && <Button key="refresh" variant="outline" onClick={() => void refreshRecovery()}>Refresh status</Button>,
     <Button key="close" onClick={() => { dirtyRef.current = []; setDirty([]); onClose(); }}>Close</Button>,
   ] : review ? [
@@ -1360,73 +1407,67 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     <Button key="back" variant="outline" disabled={submitting} onClick={() => setReview(null)}>Back</Button>,
     review.some(request => request.intent.action === 'delete_users')
       ? <Button key="apply" variant="destructive" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Deleting…' : `Delete ${plural(review.reduce((sum, request) => sum + request.ids.length, 0), 'account')}`}</Button>
-      : <Button key="apply" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Applying…' : 'Apply changes'}</Button>,
+      : <Button key="apply" disabled={submitting || selectionChanged} onClick={() => void applyReviewed()}>{submitting ? 'Applying…' : review.length === 1 ? 'Apply change' : `Apply ${review.length} changes`}</Button>,
   ] : [
     dirty.length > 0 && <span key="message" role="status" className={`mr-auto self-center text-sm font-medium ${closeWarning ? 'text-destructive' : ''}`}>{closeWarning ? 'Review or reset your changes before closing.' : 'Careful — you have unsaved changes!'}</span>,
     dirty.length > 0 && <Button key="reset" variant="ghost" disabled={submitting} onClick={() => { dirtyRef.current = []; setDirty([]); setDraftEpoch(value => value + 1); }}>Reset all</Button>,
     <Button key="review" disabled={dirty.length === 0 || submitting || selectionChanged || recovering} onClick={prepareReview}>Review changes</Button>,
   ];
 
+  // Technical details: each operation's reference and raw results, for
+  // troubleshooting.
+  const technicalDetails = (receipts: EditReceipt[]) => showDetails && receipts.length > 0 && (
+    <div className="space-y-2 rounded-md border bg-surface p-3 text-xs text-muted-foreground">
+      {receipts.map(receipt => <div key={receipt.id} className="break-all">
+        <div className="font-medium text-foreground">{receipt.action.replace(/_/g, ' ')} · {receipt.state.replace(/_/g, ' ')} · Reference {receipt.id}</div>
+        {receipt.results.map(row => <div key={row.uuid}>{reviewPerson(row.uuid).name}: {row.outcome}{row.reason ? ` (${row.reason})` : ''}</div>)}
+      </div>)}
+    </div>
+  );
+  const reviewServers = new Set((review ?? []).map(request => request.server?.id ?? 'all')).size;
   const reviewBody = review && <div className="space-y-4 overflow-y-auto">
-    <h3 className="text-lg font-semibold">{results ? 'Results' : 'Review changes'}</h3>
+    {results
+      ? <><h3 className="sr-only">Results</h3><ResultBanner results={results} /></>
+      : <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="text-lg font-semibold">Review changes</h3>
+          <span className="text-sm text-muted-foreground">{plural(review.length, 'change')}{reviewServers > 1 ? ` on ${reviewServers} servers` : ''}. Nothing changes until you press Apply.</span>
+        </div>}
     {dirty.includes('modify_libraries') && unsupportedLibraryServiceUsers.length > 0 && <p className="text-sm text-muted-foreground">Library access is unavailable for {unsupportedLibraryServiceUsers.map(user => user.displayName).join(', ')}; those accounts will be skipped for this action.</p>}
     {review.some(request => request.ids.length > 5) && (
-      <div className="flex items-center gap-3">
-        <Input type="search" aria-label="Find an account" placeholder="Find an account…" value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} className="h-11 flex-1" />
-      </div>
+      <Input type="search" aria-label="Find an account" placeholder="Find an account…" value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} className="h-11" />
     )}
-    {review.map((request, index) => {
-      const result = results?.[index];
-      return <div key={index} className="space-y-3 rounded-lg border bg-surface p-4 text-sm">
-        <div className="font-semibold">{request.label} · {plural(request.ids.length, 'account')}</div>
-        <div className="text-muted-foreground">{describeIntent(request)}</div>
-        <div className="space-y-2">
-          {reviewGroups(request.ids).map(group => {
-            const shown = reviewQuery ? group.accounts.filter(account => `${account.name} ${account.owner ?? ''}`.toLowerCase().includes(reviewQuery)) : group.accounts;
-            if (reviewQuery && shown.length === 0) return null;
-            const groupKey = `${index}-${group.key}`;
-            const open = Boolean(reviewQuery) || openReviewGroups.has(groupKey);
-            const all = openReviewGroups.has(`${groupKey}-all`);
-            return <div key={group.key} className="overflow-hidden rounded-lg border border-border bg-background/40">
-              <button type="button" aria-expanded={open} onClick={() => setOpenReviewGroups(prev => { const next = new Set(prev); if (next.has(groupKey)) next.delete(groupKey); else next.add(groupKey); return next; })} className="flex min-h-12 w-full items-center gap-3 px-3 text-left">
-                <FontAwesomeIcon icon={faChevronRight} className={cn('size-3 text-muted-foreground transition-transform', open && 'rotate-90')} />
-                {group.serverId !== null
-                  ? <ServerBadge server={{ service_type: group.serviceType, server_id: group.serverId }} label={group.label} />
-                  : <Badge color="bg-primary" icon={faUser} hover={false}>{group.label}</Badge>}
-                <span className="ml-auto font-semibold">{shown.length}</span>
-              </button>
-              {open && <div className="border-t border-border px-3 pb-2 pl-9">
-                {(all || reviewQuery ? shown : shown.slice(0, reviewRowLimit)).map(account => (
-                  <div key={account.uuid} className="flex min-h-11 items-center gap-3 border-b border-border/60 last:border-b-0">
-                    <UserAvatar user={{ avatar_url: account.avatarUrl, display_name: account.name, user_type: account.mum ? 'local' : 'service', service_type: account.serviceType }} />
-                    <span className="min-w-0 truncate font-medium">{account.name}</span>
-                    {account.owner && <span className="truncate text-muted-foreground">MUM account: {account.owner}</span>}
-                  </div>
-                ))}
-                {!all && !reviewQuery && shown.length > reviewRowLimit && (
-                  <Button type="button" variant="link" size="sm" className="h-11 px-0" onClick={() => setOpenReviewGroups(prev => new Set(prev).add(`${groupKey}-all`))}>Show {shown.length - reviewRowLimit} more</Button>
-                )}
-              </div>}
-            </div>;
-          })}
-        </div>
-        {result && <div role="status"><div>{result.status.replace('_', ' ')}{result.receipt ? ` · Reference ${result.receipt.id}` : ''}</div>
-          {result.message && <div>{result.message}</div>}
-          {result.receipt?.results.map(row => <div key={row.uuid} className="break-all text-xs">{accountLabel(row.uuid)}: {row.outcome}{row.reason ? ` (${row.reason.replace(/_/g, ' ')})` : ''}</div>)}
-        </div>}
-      </div>;
+    {reviewCardGroups(review).map(group => {
+      const items: ReviewCardItem[] = group.flatMap(index => {
+        const request = review[index];
+        const people = request.ids.map(reviewPerson).filter(person => !reviewQuery || person.name.toLowerCase().includes(reviewQuery));
+        if (reviewQuery && people.length === 0) return [];
+        return [{ key: String(index), request, people, result: results?.[index],
+          description: request.changes?.length && request.intent.action !== 'set_plex_home' ? '' : describeIntent(request),
+          onCheckAgain: (receipt: EditReceipt) => void checkResultAgain(index, receipt) }];
+      });
+      return items.length > 0 && <EditReviewCard key={group.join('-')} items={items} checking={recovering} />;
     })}
+    {results && technicalDetails(results.flatMap(item => item.receipt ? [item.receipt] : []))}
   </div>;
   const recoveryBody = recovery && <div className="space-y-4 overflow-y-auto">
-    <h3 className="text-lg font-semibold">Previous operation results</h3>
-    <p className="text-sm text-muted-foreground">Review these results before starting another change. Refresh status for operations still running or awaiting review.</p>
+    <div className="space-y-1">
+      <h3 className="text-lg font-semibold">{recovery.receipts.some(receipt => receipt.summary.unknown > 0 || receipt.state === 'running') ? "A change from last time isn't confirmed" : 'Changes from last time'}</h3>
+      <p className="text-sm text-muted-foreground">Check whether it went through before you make new changes, so the same account isn't changed twice.</p>
+    </div>
     {recovery.errors.map(message => <p key={message} role="alert" className="break-all text-sm text-destructive">{message}</p>)}
-    {recovery.receipts.map(receipt => <div key={receipt.id} className="space-y-1 rounded-lg border bg-surface p-4 text-sm">
-      <div className="font-semibold">{receipt.action.replace(/_/g, ' ')} · {receipt.state.replace(/_/g, ' ')}</div>
-      <div className="break-all text-xs text-muted-foreground">Reference {receipt.id}</div>
-      {receipt.results.map(row => <div key={row.uuid} className="break-all text-xs">{accountLabel(row.uuid)}: {row.outcome}{row.reason ? ` (${row.reason.replace(/_/g, ' ')})` : ''}</div>)}
-      {receipt.state === 'needs_review' && receipt.summary.unknown > 0 && <Button variant="outline" size="sm" disabled={recovering} onClick={() => void checkProviderResult(receipt)}>Check provider result</Button>}
-    </div>)}
+    {(() => {
+      const items = recovery.receipts.map((receipt): ReviewCardItem => {
+        const people = receipt.results.map(row => reviewPerson(row.uuid));
+        const first = people[0];
+        const oneServer = first && first.serverId !== null && people.every(person => person.serverId === first.serverId);
+        const request: ReviewedEdit = { label: editActionLabels[receipt.action] ?? receipt.action.replace(/_/g, ' '), ids: receipt.results.map(row => row.uuid), intent: { action: receipt.action }, server: oneServer ? { id: first.serverId!, name: first.serverName, serviceType: first.serviceType } : undefined };
+        const status = receipt.state === 'running' || receipt.summary.unknown > 0 || receipt.summary.pending > 0 ? 'uncertain' : 'completed';
+        return { key: receipt.id, request, people, description: '', result: { request, status, receipt },
+          onCheckAgain: receipt.state === 'needs_review' && receipt.summary.unknown > 0 ? item => void checkProviderResult(item) : undefined };
+      });
+      return reviewCardGroups(items.map(item => item.request)).map(group => <EditReviewCard key={group.join('-')} items={group.map(index => items[index])} checking={recovering} />);
+    })()}
+    {technicalDetails(recovery.receipts)}
   </div>;
 
   return (

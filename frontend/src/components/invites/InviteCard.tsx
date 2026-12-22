@@ -25,6 +25,7 @@ import { serverIsFullForInvite } from '../../lib/memberCapacity';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServerStack } from '@/components/users/PersonServers';
+import { DetailRow } from '@/components/common/DetailRow';
 
 /** An invite shows each server's box up to this many servers; more fold into a stack. */
 const BUNCH_AFTER = 2;
@@ -53,8 +54,11 @@ type InviteCardProps = {
   getServiceIcon: (serviceType: string, className?: string) => ReactNode;
 };
 
+const inviteIsExpired = (invite: InviteRow) =>
+  invite.is_expired ?? (invite.expires_at ? new Date(invite.expires_at).getTime() < Date.now() : false);
+
 const getInviteStatusMeta = (invite: InviteRow) => {
-  const isExpired = invite.is_expired ?? (invite.expires_at ? new Date(invite.expires_at).getTime() < Date.now() : false);
+  const isExpired = inviteIsExpired(invite);
   const uses = invite.uses_count ?? invite.current_uses ?? 0;
   const maxUses = invite.max_uses ?? null;
   const isMaxed =
@@ -118,6 +122,10 @@ export const InviteCard = ({
   const perServerFeatures = resolveServerFeatures(invite);
   const hasMembershipDuration = Boolean(invite.membership_duration_days);
   const statusMeta = getInviteStatusMeta(invite);
+  const expired = inviteIsExpired(invite);
+  const uses = invite.uses_count ?? invite.current_uses ?? 0;
+  const maxed = typeof invite.max_uses === 'number' && invite.max_uses > 0 && uses >= invite.max_uses;
+  const usesLabel = `${uses} / ${invite.max_uses ?? '\u221e'}`;
   const [showAll, setShowAll] = useState(false);
   const sortedServers = (invite.servers ?? [])
     .slice()
@@ -266,19 +274,22 @@ export const InviteCard = ({
 
       <CardContent className="relative z-10 flex h-full flex-col space-y-4">
         {/* Dates + Usage */}
-        <div className="space-y-2 text-xs text-muted-foreground">
-          <div>
-            <FontAwesomeIcon icon={faCalendarPlus} className="mr-1 h-3 w-3" />
-            {invite.created_at ? formatTimestamp(invite.created_at, 'date') : 'Created: N/A'}
-          </div>
-          <div className={invite.status === 'expired' ? 'text-destructive' : ''}>
-            <FontAwesomeIcon icon={faClock} className="mr-1 h-3 w-3" />
-            {invite.expires_at ? formatTimestamp(invite.expires_at, 'date') : 'Never expires'}
-          </div>
-          <div className="flex items-center gap-2 font-semibold bg-muted/40 border border-border px-2 py-1 rounded-full w-fit">
-            <FontAwesomeIcon icon={faUsers} className="h-3 w-3" />
-            <span>{invite.uses_count ?? invite.current_uses ?? 0} / {invite.max_uses ?? '\u221e'} uses</span>
-          </div>
+        <div className="flex flex-col gap-1.5 text-xs">
+          <DetailRow icon={faCalendarPlus} iconClassName="text-blue-400" label="Created:" title={`Created: ${invite.created_at ? formatTimestamp(invite.created_at) : 'Unknown'}`}>
+            {invite.created_at ? formatTimestamp(invite.created_at, 'date') : '—'}
+          </DetailRow>
+          <DetailRow
+            icon={faClock}
+            iconClassName={expired ? 'text-destructive' : invite.expires_at ? 'text-amber-500' : 'text-blue-400'}
+            label="Expiration:"
+            title={`Expiration: ${invite.expires_at ? formatTimestamp(invite.expires_at) : 'Never'}`}
+            valueClassName={expired ? 'text-destructive' : undefined}
+          >
+            {invite.expires_at ? formatTimestamp(invite.expires_at, 'date') : 'Never'}
+          </DetailRow>
+          <DetailRow icon={faUsers} iconClassName={maxed ? 'text-amber-500' : 'text-blue-400'} label="Uses:" title={`Uses: ${usesLabel}`}>
+            {usesLabel}
+          </DetailRow>
         </div>
 
         {/* Content: Servers, Libraries, Features */}

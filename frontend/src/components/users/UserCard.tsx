@@ -10,6 +10,7 @@ import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardFooter } from '../ui/card';
 import { ServerDataDialog } from './ServerDataDialog';
+import { DetailRow } from '@/components/common/DetailRow';
 import { cn } from '@/lib/utils';
 import { Badge, OwnerBadge, RoleBadge, ServiceBadge, badgeLinkClass } from '../common/Badge';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
@@ -421,62 +422,41 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
 
           <div className="flex flex-col gap-1.5">
             {settings.show_email_section && (
-              <div className="flex items-center gap-1.5 overflow-hidden" title={user.external_email ?? 'No email'}>
-                <FontAwesomeIcon icon={faEnvelope} className="h-3 w-3 shrink-0 text-blue-400" />
-                <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Email:</span>
-                <span className="truncate">{user.external_email ?? 'No email'}</span>
-              </div>
+              <DetailRow icon={faEnvelope} iconClassName="text-blue-400" label="Email:" title={user.external_email ?? 'No email'}>{user.external_email ?? 'No email'}</DetailRow>
             )}
             {settings.show_added_section && (
-              <div className="flex items-center gap-1.5 overflow-hidden" title={`Added: ${user.created_at ? formatTimestamp(user.created_at) : 'Unknown'}`}>
-                <FontAwesomeIcon icon={faCalendar} className="h-3 w-3 shrink-0 text-blue-400" />
-                <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Added:</span>
-                <span className="truncate">{user.created_at ? formatTimestamp(user.created_at, 'date') : '—'}</span>
-              </div>
+              <DetailRow icon={faCalendar} iconClassName="text-blue-400" label="Added:" title={`Added: ${user.created_at ? formatTimestamp(user.created_at) : 'Unknown'}`}>
+                {user.created_at ? formatTimestamp(user.created_at, 'date') : '—'}
+              </DetailRow>
             )}
             {expirationInfo && (
-              <div
-                className="flex items-center gap-1.5 overflow-hidden"
+              <DetailRow
+                icon={faCalendar}
+                iconClassName={expirationInfo.isExpired ? 'text-destructive' : 'text-amber-500'}
+                label="Expires:"
                 title={`Access Expires: ${expiresAt ? formatTimestamp(expiresAt) : 'Unknown'}${expiresServer ? ` (${expiresServer})` : ''}`}
+                valueClassName={expirationInfo.isExpired ? 'text-destructive' : undefined}
               >
-                <FontAwesomeIcon
-                  icon={faCalendar}
-                  className={cn(
-                    'h-3 w-3 shrink-0',
-                    expirationInfo.isExpired ? 'text-destructive' : 'text-amber-500'
-                  )}
-                />
-                <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Expires:</span>
-                <span
-                  className={cn(
-                    'truncate',
-                    expirationInfo.isExpired ? 'text-destructive' : undefined
-                  )}
-                >
-                  {expirationInfo.formattedDate} ({expirationInfo.relativeLabel}){expiresServer ? ` · ${expiresServer}` : ''}
-                </span>
-              </div>
+                {expirationInfo.formattedDate} ({expirationInfo.relativeLabel}){expiresServer ? ` · ${expiresServer}` : ''}
+              </DetailRow>
             )}
             {joinedAt && (
-              <div className="flex items-center gap-1.5 overflow-hidden" title={`Service Join: ${formatTimestamp(joinedAt)}`}>
-                <FontAwesomeIcon icon={faServer} className="h-3 w-3 shrink-0 text-blue-400" />
-                <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Joined:</span>
-                <span className="truncate">{formatTimestamp(joinedAt, 'date')}</span>
-              </div>
+              <DetailRow icon={faServer} iconClassName="text-blue-400" label="Joined:" title={`Service Join: ${formatTimestamp(joinedAt)}`}>{formatTimestamp(joinedAt, 'date')}</DetailRow>
             )}
             {showMumSignIn && user.mum_last_login_at && (
-              <div className="flex items-center gap-1.5 overflow-hidden" title={`Last Sign-in: ${formatTimestamp(user.mum_last_login_at)}`}>
-                <FontAwesomeIcon icon={faRightToBracket} className="h-3 w-3 shrink-0 text-blue-400" />
-                <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Signed in:</span>
-                <span className="truncate">{formatTimestamp(user.mum_last_login_at, 'date')}</span>
-              </div>
+              <DetailRow icon={faRightToBracket} iconClassName="text-blue-400" label="Signed in:" title={`Last Sign-in: ${formatTimestamp(user.mum_last_login_at)}`}>
+                {formatTimestamp(user.mum_last_login_at, 'date')}
+              </DetailRow>
             )}
             {settings.show_streamed_section && (
-              <div className="flex items-center gap-1.5 overflow-hidden" title={`Last Streamed: ${user.last_streamed_at ? formatTimestamp(user.last_streamed_at) : 'Never'}${user.last_streamed_source && user.last_streamed_source !== 'mum' ? ` (${historyServiceName[user.last_streamed_source]} history)` : ''}`}>
-                <FontAwesomeIcon icon={faClock} className={cn("h-3 w-3 shrink-0", user.last_streamed_at && "text-green-500")} />
-                <span className="text-[10px] font-semibold uppercase tracking-wider shrink-0">Seen:</span>
-                <span className="truncate">{user.last_streamed_at ? formatTimestamp(user.last_streamed_at, 'date') : 'Never'}{seenServer ? ` · ${seenServer}` : ''}</span>
-              </div>
+              <DetailRow
+                icon={faClock}
+                iconClassName={user.last_streamed_at ? 'text-green-500' : undefined}
+                label="Seen:"
+                title={`Last Streamed: ${user.last_streamed_at ? formatTimestamp(user.last_streamed_at) : 'Never'}${user.last_streamed_source && user.last_streamed_source !== 'mum' ? ` (${historyServiceName[user.last_streamed_source]} history)` : ''}`}
+              >
+                {user.last_streamed_at ? formatTimestamp(user.last_streamed_at, 'date') : 'Never'}{seenServer ? ` · ${seenServer}` : ''}
+              </DetailRow>
             )}
           </div>
         </div>

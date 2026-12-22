@@ -1,4 +1,5 @@
 import { requestJson } from '../util/apiClient'
+import { findServerBySettingsSlug, serverSettingsSlug } from './serverNickname'
 
 /** Radarr hands movies off, Sonarr series. */
 export type ArrKind = 'radarr' | 'sonarr'
@@ -191,3 +192,14 @@ export async function deleteArrServer(server: ArrServer): Promise<void> {
 
 /** The address people open the server at: its link address, or the one MUM uses. */
 export const arrOpenURL = (server: ArrServer) => server.link_url || server.url
+
+const asNamedServer = (app: ArrServer) => ({ id: app.id, server_nickname: app.name })
+
+/** An Arr app's part of its page address: its name, or ~id when the name can't be used or another app shares it. */
+export const arrAppSlug = (apps: readonly ArrServer[], app: ArrServer) => serverSettingsSlug(apps.map(asNamedServer), asNamedServer(app))
+
+/** The Arr app a page address names, if exactly one does. */
+export const findArrApp = (apps: readonly ArrServer[], slug: string): ArrServer | undefined => {
+  const found = findServerBySettingsSlug(apps.map(asNamedServer), slug)
+  return found ? apps.find((app) => app.id === found.id) : undefined
+}

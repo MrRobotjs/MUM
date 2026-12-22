@@ -37,6 +37,8 @@ export function NavMain({
     title: string
     url: string
     icon?: IconDefinition
+    /** A picture instead of an icon, such as an Arr app's logo. */
+    iconNode?: ReactNode
     isActive?: boolean
     /** A count shown right after the title, like a server's Libraries count. */
     count?: ReactNode
@@ -66,10 +68,10 @@ export function NavMain({
           {items.map((item) => {
             const hasActions = Boolean(item.actions && item.actions.length > 0)
             return (
-              <SidebarMenuItem key={item.title}>
+              <SidebarMenuItem key={item.url}>
                 <SidebarMenuButton asChild tooltip={item.title} isActive={item.isActive}>
                   <Link to={item.url} onClick={handleNavLinkClick}>
-                    {item.icon && <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />}
+                    {item.iconNode ?? (item.icon && <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />)}
                     <span>{item.title}</span>
                     {item.count && <span className="flex items-center justify-center">{item.count}</span>}
                   </Link>

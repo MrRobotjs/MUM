@@ -32,7 +32,8 @@ import UsersListPage from '../pages/UsersListPage';
 import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
 import HistoryPage from '../pages/HistoryPage';
-import DownloadsPage from '../pages/DownloadsPage';
+import ArrAppPage from '../pages/ArrAppPage';
+import DownloadsRedirect from '../pages/DownloadsRedirectPage';
 import InvitesPage from '../pages/InvitesPage';
 import InviteWizardPage from '../pages/InviteWizardPage';
 import InviteLandingPage from '../pages/InviteLandingPage';
@@ -187,7 +188,9 @@ const accountRoute = createRoute({
 })
 const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'streaming', component: StreamingPage })
 const adminHistory = createRoute({ getParentRoute: () => adminRoute, path: 'history', component: HistoryPage })
-const adminDownloads = createRoute({ getParentRoute: () => adminRoute, path: 'downloads', component: DownloadsPage })
+// Arr Apps: one page per Radarr or Sonarr app; the old Downloads address opens the first.
+const adminArrApp = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId', component: ArrAppPage })
+const adminDownloads = createRoute({ getParentRoute: () => adminRoute, path: 'downloads', component: DownloadsRedirect })
 const adminUsers = createRoute({
   getParentRoute: () => adminRoute,
   path: 'users',
@@ -370,6 +373,7 @@ const routeTree = rootRoute.addChildren([
     adminStreaming,
     adminHistory,
     adminDownloads,
+    adminArrApp,
     adminUsers,
     adminUserByUuid,
     adminInvites,

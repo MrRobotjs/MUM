@@ -1,8 +1,7 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleCheck, faGear, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
-import { useArrServers } from '../../hooks/useArrServers'
 import { useStuckDownloads } from '../../hooks/useStuckDownloads'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { ARR_APPS, type ArrServer } from '../../lib/arrServers'
@@ -32,91 +31,78 @@ const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-5 gap-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
- * Stuck downloads on every Radarr and Sonarr server: one status chip per
- * server, then what needs attention right now and what was removed (or would
- * be, in a dry run) lately, as posters, filtered by server.
+ * One Radarr or Sonarr app's stuck downloads: its status, then what needs
+ * attention right now and what was removed (or would be, in a dry run) lately,
+ * as posters.
  */
-export const StuckDownloadsList = () => {
-  const { servers, error: serversError } = useArrServers()
+export const StuckDownloadsList = ({ app }: { app: ArrServer }) => {
   const { stuck, loading, error } = useStuckDownloads()
   const { formatRelative } = useAccountDisplay()
   const [tab, setTab] = useState<'attention' | 'removed'>('attention')
-  const [server, setServer] = useState<number | null>(null)
   const [recentShown, setRecentShown] = useState(RECENT_PAGE)
 
-  if (error || serversError) return <Alert variant="destructive"><AlertDescription>{((error ?? serversError) as Error).message}</AlertDescription></Alert>
+  if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
   if (loading) return <div className="space-y-3">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}</div>
-  const shown = stuck.filter((s) => s.enabled || s.items.length || s.removals.length)
-  if (shown.length === 0) {
-    return <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">Stuck downloads is off on every server. Turn it on in Settings → Discover → Radarr or Sonarr.</div>
-  }
-  const serverOf = (id: number) => servers.find((s) => s.id === id)
-  const serverName = (id: number) => serverOf(id)?.name ?? `Server ${id}`
-  const picked = shown.filter((v) => server === null || v.server_id === server)
-  const attention = picked.flatMap((view) => view.items.map((item) => ({ item, view })))
-  const recent = recentStuckActions(picked)
+  const view = stuck.find((v) => v.server_id === app.id)
+  if (!view) return <Empty>{app.name} has no stuck downloads settings yet.</Empty>
+  const attention = view.items
+  const recent = recentStuckActions([view])
+  const off = !view.enabled && attention.length === 0 && recent.length === 0
 
   return (
     <div className="space-y-8">
-      <section aria-label="Servers" className="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] gap-3">
-        {shown.map((view) => <ServerChip key={view.server_id} view={view} server={serverOf(view.server_id)} />)}
+      <section aria-label={app.name} className="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] gap-3">
+        <ServerChip view={view} server={app} />
       </section>
 
-      <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {off ? (
+        <Empty>Stuck downloads is off for {app.name}. Turn it on in its settings.</Empty>
+      ) : (
+        <Tabs value={tab} onValueChange={(next) => setTab(next as typeof tab)} className="space-y-6">
           <TabsList className="max-w-full justify-start overflow-x-auto">
             <TabsTrigger value="attention">Needs attention <span className="text-muted-foreground">{attention.length}</span></TabsTrigger>
             <TabsTrigger value="removed">Removed lately <span className="text-muted-foreground">{recent.length}</span></TabsTrigger>
           </TabsList>
-          {shown.length > 1 ? (
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Server">
-              <FilterButton on={server === null} onClick={() => setServer(null)}>All servers</FilterButton>
-              {shown.map((v) => <FilterButton key={v.server_id} on={server === v.server_id} onClick={() => setServer(v.server_id)}>{serverName(v.server_id)}</FilterButton>)}
-            </div>
-          ) : null}
-        </div>
 
-        <TabsContent value="attention" className="space-y-4">
-          {attention.length === 0 ? (
-            <Empty>Nothing is stuck and no imports failed.</Empty>
-          ) : (
-            <ul className={GRID}>
-              {attention.map(({ item, view }, n) => (
-                <AttentionPoster key={n} item={item} view={view} server={serverName(view.server_id)} />
-              ))}
-            </ul>
-          )}
-        </TabsContent>
-
-        <TabsContent value="removed" className="space-y-4">
-          {recent.length === 0 ? (
-            <Empty>Nothing removed lately.</Empty>
-          ) : (
-            <>
+          <TabsContent value="attention" className="space-y-4">
+            {attention.length === 0 ? (
+              <Empty>Nothing is stuck and no imports failed.</Empty>
+            ) : (
               <ul className={GRID}>
-                {recent.slice(0, recentShown).map((r, n) => {
-                  const { name, detail } = stuckShownTitle(r)
-                  return (
-                    <li key={n} className="space-y-2.5">
-                      <div className="relative">
-                        <Poster url={r.poster_url} title={name} className="aspect-2/3 w-full rounded-lg shadow-md" />
-                        <PosterStatusBadge className="absolute top-2 left-2" tone={r.outcome === 'removed' ? 'info' : r.outcome === 'failed' || r.outcome === 'unconfirmed' ? 'danger' : 'warning'}>{STUCK_OUTCOMES[r.outcome]}</PosterStatusBadge>
-                      </div>
-                      <PosterCaption name={name} detail={detail} release={r.title}
-                        line={`${STUCK_REASONS[r.reason]} · ${formatRelative(r.occurred_at)}${shown.length > 1 ? ` · ${serverName(r.server_id)}` : ''}`} />
-                    </li>
-                  )
-                })}
+                {attention.map((item, n) => <AttentionPoster key={n} item={item} view={view} />)}
               </ul>
-              {recent.length > recentShown ? (
-                <div className="flex justify-center">
-                  <Button variant="outline" size="sm" onClick={() => setRecentShown((n) => n + 24)}>Show more</Button>
-                </div>
-              ) : null}
-            </>
-          )}
-        </TabsContent>
-      </Tabs>
+            )}
+          </TabsContent>
+
+          <TabsContent value="removed" className="space-y-4">
+            {recent.length === 0 ? (
+              <Empty>Nothing removed lately.</Empty>
+            ) : (
+              <>
+                <ul className={GRID}>
+                  {recent.slice(0, recentShown).map((r, n) => {
+                    const { name, detail } = stuckShownTitle(r)
+                    return (
+                      <li key={n} className="space-y-2.5">
+                        <div className="relative">
+                          <Poster url={r.poster_url} title={name} className="aspect-2/3 w-full rounded-lg shadow-md" />
+                          <PosterStatusBadge className="absolute top-2 left-2" tone={r.outcome === 'removed' ? 'info' : r.outcome === 'failed' || r.outcome === 'unconfirmed' ? 'danger' : 'warning'}>{STUCK_OUTCOMES[r.outcome]}</PosterStatusBadge>
+                        </div>
+                        <PosterCaption name={name} detail={detail} release={r.title} line={`${STUCK_REASONS[r.reason]} · ${formatRelative(r.occurred_at)}`} />
+                      </li>
+                    )
+                  })}
+                </ul>
+                {recent.length > recentShown ? (
+                  <div className="flex justify-center">
+                    <Button variant="outline" size="sm" onClick={() => setRecentShown((n) => n + 24)}>Show more</Button>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   )
 }
@@ -154,7 +140,7 @@ const ServerChip = ({ view, server }: { view: StuckDownloads; server: ArrServer 
 }
 
 /** A download that is stuck or failed to import, with how close it is to removal. */
-const AttentionPoster = ({ item, view, server }: { item: StuckItem; view: StuckDownloads; server: string }) => {
+const AttentionPoster = ({ item, view }: { item: StuckItem; view: StuckDownloads }) => {
   const { name, detail } = stuckShownTitle(item)
   const counted = !item.failed_import || view.remove_failed_imports
   return (
@@ -173,21 +159,17 @@ const AttentionPoster = ({ item, view, server }: { item: StuckItem; view: StuckD
           ) : <span className="text-xs">Listed only</span>}
         </div>
       </div>
-      <PosterCaption name={name} detail={detail} release={item.title} line={server} />
+      <PosterCaption name={name} detail={detail} release={item.title} />
     </li>
   )
 }
 
-/** The title and year or episode, then one line of detail; the release name on hover. */
-const PosterCaption = ({ name, detail, release, line }: { name: string; detail: string; release: string; line: string }) => (
+/** The title and year or episode, then an optional line of detail; the release name on hover. */
+const PosterCaption = ({ name, detail, release, line }: { name: string; detail: string; release: string; line?: string }) => (
   <div title={release}>
     <p className="font-medium leading-snug wrap-break-word">{name}{detail ? <span className="font-normal text-muted-foreground"> ({detail})</span> : null}</p>
-    <p className="text-xs text-muted-foreground">{line}</p>
+    {line ? <p className="text-xs text-muted-foreground">{line}</p> : null}
   </div>
-)
-
-const FilterButton = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) => (
-  <Button type="button" size="sm" variant="outline" aria-pressed={on} onClick={onClick} className={cn('rounded-full', on && 'border-primary text-foreground')}>{children}</Button>
 )
 
 const Empty = ({ children }: { children: React.ReactNode }) => (

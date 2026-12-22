@@ -36,6 +36,12 @@ export const generateBreadcrumbs = (pathname: string) => {
       return;
     }
 
+    // An Arr app's page is named by the app; Arr Apps has no page of its own.
+    if (paths[0] === 'arr-apps') {
+      if (index === 1) breadcrumbs.push({ label, href: currentPath });
+      return;
+    }
+
     // An issue is named by its number; the form is New issue.
     if (paths[0] === 'issues' && index === 1) {
       breadcrumbs.push({ label: segment === 'new' ? 'New issue' : `Issue #${segment}`, href: currentPath });

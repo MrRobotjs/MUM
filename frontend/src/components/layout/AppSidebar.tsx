@@ -13,7 +13,6 @@ import {
   faTowerBroadcast,
   faChartPie,
   faClockRotateLeft,
-  faDownload,
   faDesktop,
   faRotate,
   faCheck,
@@ -44,6 +43,9 @@ import { useWaitingRequestCount } from "@/hooks/useRequestReview"
 import { useOpenIssueCount } from "@/hooks/useIssues"
 import { useStuckDownloads } from "@/hooks/useStuckDownloads"
 import { stuckAttentionCount } from "@/lib/stuckDownloads"
+import { useArrServers } from "@/hooks/useArrServers"
+import { arrAppSlug } from "@/lib/arrServers"
+import { ARR_LOOK } from "@/components/discover/RequestServers"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -53,8 +55,8 @@ import { NavDiscover } from "@/components/layout/NavDiscover"
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, hasAdminAccess, hasPermission, hasAnyPermission } = useAuth()
   const { discover } = useDiscoverFeature()
-  const { stuck } = useStuckDownloads(isAdministrator && discover)
-  const stuckCount = stuckAttentionCount(stuck)
+  const { servers: arrApps } = useArrServers(isAdministrator)
+  const { stuck } = useStuckDownloads(isAdministrator && arrApps.length > 0)
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
   const { syncStatus } = useSyncStatus({ enabled: hasAdminAccess })
@@ -258,15 +260,19 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       icon: faChartPie,
       isActive: isNavItemActive('/admin/graphs'),
     },
-    // Stuck downloads on Radarr and Sonarr, which requests are sent to.
-    ...(discover ? [{
-      title: 'Downloads',
-      url: '/admin/downloads',
-      icon: faDownload,
-      isActive: isNavItemActive('/admin/downloads'),
-      count: stuckCount ? <SidebarCount value={stuckCount} singular="download needs attention" plural="downloads need attention" /> : null,
-    }] : []),
   ]
+  // Arr Apps: one link per Radarr or Sonarr app, with what needs attention on it.
+  const arrAppItems = [...arrApps].sort((a, b) => a.name.localeCompare(b.name)).map((app) => {
+    const url = `/admin/arr-apps/${arrAppSlug(arrApps, app)}`
+    const count = stuckAttentionCount(stuck.filter((view) => view.server_id === app.id))
+    return {
+      title: app.name,
+      url,
+      iconNode: <img src={ARR_LOOK[app.kind].image} alt="" className="size-4 object-contain" />,
+      isActive: location.pathname === url,
+      count: count ? <SidebarCount value={count} singular="download needs attention" plural="downloads need attention" /> : null,
+    }
+  })
   const navMainItems = isAdministrator ? (isFocusedRoute ? [dashboardItem] : adminItems) : []
 
   return (
@@ -292,6 +298,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         {homeItems.length > 0 && <NavMain items={homeItems}>{isFocusedRoute || !discover ? null : <NavDiscover />}</NavMain>}
         {(hasAdminAccess || navMainItems.length > 0) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
+        {isAdministrator && !isFocusedRoute && arrAppItems.length > 0 ? <NavMain items={arrAppItems} label="Arr Apps" /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
         {isAccountRoute ? <NavAccount /> : null}
       </SidebarContent>

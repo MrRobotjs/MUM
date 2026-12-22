@@ -33,7 +33,6 @@ import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
 import HistoryPage from '../pages/HistoryPage';
 import ArrAppPage from '../pages/ArrAppPage';
-import DownloadsRedirect from '../pages/DownloadsRedirectPage';
 import InvitesPage from '../pages/InvitesPage';
 import InviteWizardPage from '../pages/InviteWizardPage';
 import InviteLandingPage from '../pages/InviteLandingPage';
@@ -171,7 +170,6 @@ const discoverTitle = createRoute({
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
 const requestsRoute = createRoute({ getParentRoute: () => rootRoute, path: 'requests', component: () => <SignedInGuard><AppShell discoverOnly /></SignedInGuard> })
 const requestsIndex = createRoute({ getParentRoute: () => requestsRoute, path: '/', component: RequestsPage })
-const previousRequestsRoute = createRoute({ getParentRoute: () => rootRoute, path: 'admin/requests', component: () => <Navigate to="/requests" replace /> })
 const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'preferences', 'notifications'] as const
 type AdminAccountTab = typeof adminAccountTabs[number]
 const accountRoute = createRoute({
@@ -190,7 +188,6 @@ const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'st
 const adminHistory = createRoute({ getParentRoute: () => adminRoute, path: 'history', component: HistoryPage })
 // Arr Apps: one page per Radarr or Sonarr app; the old Downloads address opens the first.
 const adminArrApp = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId', component: ArrAppPage })
-const adminDownloads = createRoute({ getParentRoute: () => adminRoute, path: 'downloads', component: DownloadsRedirect })
 const adminUsers = createRoute({
   getParentRoute: () => adminRoute,
   path: 'users',
@@ -362,7 +359,6 @@ const routeTree = rootRoute.addChildren([
   discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),
   requestsRoute.addChildren([requestsIndex]),
-  previousRequestsRoute,
   accountRoute.addChildren([accountIndex]),
   adminRoute.addChildren([
     adminIndexRedirect,
@@ -372,7 +368,6 @@ const routeTree = rootRoute.addChildren([
     adminNotifications,
     adminStreaming,
     adminHistory,
-    adminDownloads,
     adminArrApp,
     adminUsers,
     adminUserByUuid,

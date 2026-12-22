@@ -21,13 +21,11 @@ test('canonical return paths and guard precedence', async()=>{
 
 
 
-test('Requests is a signed-in page and previous links reach it', async () => {
+test('Requests is a signed-in page', async () => {
   const m = await loadFrontend("export * from './src/router/routePaths'; export {appPaths} from './src/router/appLinks'");
   assert.equal(m.appPaths.requests, '/requests');
   assert.equal(m.isAdminPath('/requests'), false);
   assert.equal(m.postLoginPath('/requests', false), '/requests');
-  assert.equal(m.postLoginPath('/admin/requests', false), '/requests');
-  assert.equal(m.postLoginPath('/admin/requests', true), '/requests');
-  assert.equal(m.postLoginPath('/admin/requests/anything', false), '/home');
+  assert.equal(m.postLoginPath('/admin/requests', false), '/home', 'the old admin address is not forwarded');
   assert.equal(m.postLoginPath('/admin/users', false), '/home');
 });

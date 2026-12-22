@@ -36,10 +36,10 @@ test('the sidebar lists Arr Apps for administrators instead of Downloads', () =>
   assert.match(nav, /\{item\.iconNode \?\? \(item\.icon && <FontAwesomeIcon icon=\{item\.icon\} className="h-4 w-4" \/>\)\}/);
 });
 
-test('each arr app has its own page and the old Downloads address forwards', () => {
+test('each arr app has its own page', () => {
   const router = source('router/AppRouter.tsx');
   assert.match(router, /path: 'arr-apps\/\$appId', component: ArrAppPage/);
-  assert.match(router, /path: 'downloads', component: DownloadsRedirect/);
+  assert.doesNotMatch(router, /path: 'downloads'|path: 'admin\/requests'/, 'old addresses are not forwarded');
   const page = source('pages/ArrAppPage.tsx');
   assert.match(page, /if \(!isAdministrator\) return <Navigate to=\{HOME_PATH\} replace \/>/);
   assert.match(page, /<StuckDownloadsList app=\{app\} \/>/);

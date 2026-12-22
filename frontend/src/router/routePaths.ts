@@ -1,4 +1,4 @@
-import { LOGIN_PATH, HOME_PATH, appPaths } from './appLinks';
+import { LOGIN_PATH, HOME_PATH } from './appLinks';
 export { LOGIN_PATH, HOME_PATH, ACCOUNT_PATH } from './appLinks';
 
 function canonicalPath(input: unknown): { pathname: string; path: string } | null {
@@ -33,7 +33,6 @@ export const safeNextPath = (next: unknown): string | null => {
 };
 export const postLoginPath = (next: unknown, hasAdminAccess: boolean): string => {
   const path = safeNextPath(next);
-  if (path && canonicalPath(path)?.pathname === '/admin/requests') return appPaths.requests;
   return path && (hasAdminAccess || !isAdminPath(path)) ? path : HOME_PATH;
 };
 export type GuardDecision = 'loading' | 'login' | 'home' | 'error' | 'allow';

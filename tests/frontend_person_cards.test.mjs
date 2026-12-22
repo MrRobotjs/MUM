@@ -159,3 +159,10 @@ test('the sidebar counts people, like the Users page header', () => {
   const hook = source('hooks/useUserTotal.ts');
   assert.match(hook, /serverId \? `&server_id=\$\{serverId\}&user_type=service` : '&people=true'/);
 });
+
+test('a server account links to its MUM profile even when that profile has no username', () => {
+  const card = source('components/users/UserCard.tsx');
+  assert.match(card, /const linkedOwner = isService && user\.linked_local_user\?\.uuid \? user\.linked_local_user : null;/);
+  assert.match(card, /const linkedOwnerName = linkedOwner \? linkedOwner\.username \|\| linkedOwner\.display_name \|\| 'MUM account' : '';/);
+  assert.match(card, /title=\{`Open \$\{linkedOwnerName\}'s MUM profile`\}>\s*<Badge color="bg-primary" icon=\{faUser\} maxLabelWidth="120px" hover="fill">\{linkedOwnerName\}<\/Badge>/);
+});

@@ -320,7 +320,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   // A server account shows the owner's other server accounts, and the owner
   // itself when it has its own card (a MUM username).
   const linkedAccounts = isService ? user.linked_accounts ?? [] : [];
-  const linkedOwner = isService && user.linked_local_user?.username ? user.linked_local_user : null;
+  // Linked by id: a profile made without a password has no username, only a display name.
+  const linkedOwner = isService && user.linked_local_user?.uuid ? user.linked_local_user : null;
+  const linkedOwnerName = linkedOwner ? linkedOwner.username || linkedOwner.display_name || 'MUM account' : '';
   const showLinkedSection = !isService || linkedAccounts.length > 0;
   // A person's own expiry, else the soonest of their servers', naming it.
   const expiresAt = user.access_expires_at ?? summary.soonestExpiry?.at ?? null;
@@ -391,8 +393,8 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                   {user.server_nickname || 'Service Account'}
                 </Badge>
                 {linkedOwner ? (
-                  <Link {...appLinks.user(linkedOwner.uuid)} className={badgeLinkClass} title={`Open ${linkedOwner.username}'s MUM profile`}>
-                    <Badge color="bg-primary" icon={faUser} maxLabelWidth="120px" hover="fill">{linkedOwner.username}</Badge>
+                  <Link {...appLinks.user(linkedOwner.uuid)} className={badgeLinkClass} title={`Open ${linkedOwnerName}'s MUM profile`}>
+                    <Badge color="bg-primary" icon={faUser} maxLabelWidth="120px" hover="fill">{linkedOwnerName}</Badge>
                   </Link>
                 ) : user.mum_last_login_at && (
                   <Badge color="bg-primary" icon={faUser} hover={false} title="This person has signed in to MUM">{user.linked_local_user?.display_name || 'MUM account'}</Badge>

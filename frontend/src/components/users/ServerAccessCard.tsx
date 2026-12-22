@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { ServiceIcon } from '../services/ServiceIcon';
+import { ServerIcon } from './ServerIcon';
 import { ChangedMark } from '@/components/common/ChangedMark';
 import { AccountStack, type ChipAccount } from './AccountChips';
 
@@ -22,9 +22,7 @@ export function ServerAccessCard({ serviceType, serverName, subtitle, accounts, 
       {/* On a narrow screen the accounts wrap under the server instead of being cut off. */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-primary text-primary">
-            <ServiceIcon serviceType={serviceType} className={serviceType === 'plex' ? 'text-sm w-4 h-4' : 'text-sm'} />
-          </span>
+          <ServerIcon serviceType={serviceType} className="size-8 text-sm" iconClassName="size-4" />
           <div className="min-w-0">
             <p className="flex items-center gap-2 font-semibold leading-tight">{serverName}{changed && <ChangedMark />}</p>
             <p className={subtitle ? 'text-xs text-muted-foreground' : 'text-xs text-muted-foreground capitalize'}>{subtitle || serviceType}</p>

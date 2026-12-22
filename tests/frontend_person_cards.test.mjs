@@ -93,7 +93,19 @@ test('the users search is kept in the address so a refresh keeps it', () => {
 });
 
 test('stack circles size service icons that carry their own size', () => {
-  assert.match(source('components/users/PersonServers.tsx'), /<ServiceIcon serviceType=\{server\.service_type\} className="size-3" \/>/);
+  assert.match(source('components/users/PersonServers.tsx'), /<ServerIcon serviceType=\{server\.service_type\} className="size-full text-\[11px\]" iconClassName="size-3" \/>/);
+  assert.match(source('components/users/ServerIcon.tsx'), /<ServiceIcon serviceType=\{serviceType\} className=\{iconClassName\} \/>/);
+});
+
+// Edit Users and its review show each server in the same tinted, bordered
+// circle as the user cards' server stack, in the server's own colour.
+test('edit and review server cards use the stack\'s server circle', () => {
+  const card = source('components/users/ServerAccessCard.tsx');
+  assert.match(card, /<ServerIcon serviceType=\{serviceType\} className="size-8 text-sm" iconClassName="size-4" \/>/);
+  assert.doesNotMatch(card, /border-primary/);
+  assert.match(source('components/users/EditReviewCard.tsx'), /<ServerAccessCard style=\{styleOf\?\.\(server\)\}/);
+  const dialog = source('components/users/EditUsersModal.tsx');
+  assert.equal((dialog.match(/styleOf=\{reviewServerStyle\}/g) ?? []).length, 2);
 });
 
 test('the servers panel shows each server account as a full user card', () => {

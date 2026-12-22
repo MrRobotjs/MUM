@@ -15,6 +15,7 @@ import type { PersonServer } from '@/lib/personServers';
 import { useUsersPaginated } from '@/hooks/useUsersPaginated';
 import { UserCard } from './UserCard';
 import { UserCardSkeleton } from './UserCardsGrid';
+import { ServerIcon } from './ServerIcon';
 
 // A person's server accounts as their card, table row and phone panel show
 // them. Clicks stay inside: a card or row behind them never opens or selects.
@@ -81,13 +82,7 @@ export const ServerStack = ({ servers, more = 0, label, onOpen }: { servers: rea
           // Tinted like a badge; the surface behind keeps overlapping circles
           // apart, since the dark-theme tint lets what is under it show.
           <span key={server.uuid} style={colorFor(server)} className={cn('flex size-7 rounded-full border-2 border-surface bg-surface', index > 0 && '-ml-2')}>
-            <span
-              style={{ ...badgeTintVariables(getServicePalette(server.service_type).avatar), backgroundColor: 'var(--badge-bg)', borderColor: 'var(--badge-border)', color: 'var(--badge-text)' }}
-              className={cn('flex size-full items-center justify-center rounded-full border text-[11px]', badgeTintClasses)}
-            >
-              {/* Sized here: some service icons (Plex) carry their own large size. */}
-              <ServiceIcon serviceType={server.service_type} className="size-3" />
-            </span>
+            <ServerIcon serviceType={server.service_type} className="size-full text-[11px]" iconClassName="size-3" />
           </span>
         ))}
         {total > shown.length && (

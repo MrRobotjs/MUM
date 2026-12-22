@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faCheck, faDownload, faFilm, faFolder, faHouse, faSliders, faTriangleExclamation, faTv, faUser, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { Button } from '../ui/button';
@@ -197,7 +197,7 @@ const sameAccounts = (items: ReviewCardItem[]) => {
  * and who. With results, each account's outcome in plain words; accounts that
  * need a look get their own row.
  */
-export function EditReviewCard({ items, checking = false }: { items: ReviewCardItem[]; checking?: boolean }) {
+export function EditReviewCard({ items, checking = false, styleOf }: { items: ReviewCardItem[]; checking?: boolean; styleOf?: (server: { id: number; serviceType: string }) => CSSProperties | undefined }) {
   const [first] = items;
   const several = items.length > 1;
   const reviewing = items.every(item => !item.result);
@@ -223,7 +223,7 @@ export function EditReviewCard({ items, checking = false }: { items: ReviewCardI
     const server = first.request.server;
     const subtitle = !several && first.result ? first.request.changes?.map(change => `${change.label}: ${change.to}`).join(' · ') || first.request.label : undefined;
     return (
-      <ServerAccessCard serviceType={server.serviceType} serverName={server.name} subtitle={subtitle} accounts={[]} changed={false} aside={aside ?? accountTotal}>
+      <ServerAccessCard style={styleOf?.(server)} serviceType={server.serviceType} serverName={server.name} subtitle={subtitle} accounts={[]} changed={false} aside={aside ?? accountTotal}>
         {body}
       </ServerAccessCard>
     );

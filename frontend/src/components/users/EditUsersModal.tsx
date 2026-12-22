@@ -275,6 +275,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   }, [noneDated, expirationMode]);
 
   const { servers } = useServerOptions();
+  const reviewServerStyle = (server: { id: number; serviceType: string }) => serverColorStyle(server.serviceType, servers.find(item => item.id === server.id)?.color);
   const { data: providerFeatures } = useProviderFeatures();
 
   useEffect(() => {
@@ -1510,7 +1511,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
           description: request.changes?.length && request.intent.action !== 'set_plex_home' ? '' : describeIntent(request),
           onCheckAgain: (receipt: EditReceipt) => void checkResultAgain(index, receipt) }];
       });
-      return items.length > 0 && <EditReviewCard key={group.join('-')} items={items} checking={recovering} />;
+      return items.length > 0 && <EditReviewCard key={group.join('-')} items={items} checking={recovering} styleOf={reviewServerStyle} />;
     })}
     {results && technicalDetails(results.flatMap(item => item.receipt ? [item.receipt] : []))}
   </div>;
@@ -1530,7 +1531,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         return { key: receipt.id, request, people, description: '', result: { request, status, receipt },
           onCheckAgain: receipt.state === 'needs_review' && receipt.summary.unknown > 0 ? item => void checkProviderResult(item) : undefined };
       });
-      return reviewCardGroups(items.map(item => item.request)).map(group => <EditReviewCard key={group.join('-')} items={group.map(index => items[index])} checking={recovering} />);
+      return reviewCardGroups(items.map(item => item.request)).map(group => <EditReviewCard key={group.join('-')} items={group.map(index => items[index])} checking={recovering} styleOf={reviewServerStyle} />);
     })()}
     {technicalDetails(recovery.receipts)}
   </div>;

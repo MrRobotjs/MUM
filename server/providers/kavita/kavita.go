@@ -230,8 +230,8 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		Email     string    `json:"email"`
 		IsPending *bool     `json:"isPending"`
 		Roles     *[]string `json:"roles"`
-		Libraries []struct {
-			ID int64 `json:"id"`
+		Libraries []*struct {
+			ID *int64 `json:"id"`
 		} `json:"libraries"`
 	}
 	if err := s.api(ctx, http.MethodGet, "/Users", nil, &rows); err != nil {
@@ -250,9 +250,18 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 				return nil, errors.New("invalid Kavita role observation")
 			}
 		}
+		// A library without its real ID would be stored as access to nothing,
+		// so the whole read fails instead.
 		libraries := []string{}
 		for _, l := range r.Libraries {
-			libraries = append(libraries, strconv.FormatInt(l.ID, 10))
+			if l == nil || l.ID == nil || *l.ID < 1 || *l.ID > 2147483647 {
+				return nil, errors.New("user library is missing its ID")
+			}
+			id := strconv.FormatInt(*l.ID, 10)
+			if slices.Contains(libraries, id) {
+				return nil, errors.New("user library is listed twice")
+			}
+			libraries = append(libraries, id)
 		}
 		roles := *r.Roles
 		item := provider.User{

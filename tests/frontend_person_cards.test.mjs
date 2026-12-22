@@ -108,8 +108,17 @@ test('review folds a change\'s accounts by MUM accounts and by server', () => {
   const card = source('components/users/EditReviewCard.tsx');
   assert.match(card, /label: person\.mum \? 'MUM accounts' : person\.serverId !== null \? person\.serverName : 'Accounts'/);
   assert.match(card, /<ServerBadge server=\{\{ service_type: group\.serviceType, server_id: group\.serverId \}\} label=\{group\.label\} \/>/);
-  assert.match(card, /<UserAvatar user=\{\{ avatar_url: person\.avatarUrl/);
-  assert.match(card, /\+\{people\.length - chipLimit\} more/);
+  const chips = source('components/users/AccountChips.tsx');
+  assert.match(chips, /avatar_url: account\.mum \? null : account\.avatarUrl/, 'MUM accounts never borrow a picture');
+  assert.match(chips, /\+\{accounts\.length - limit\} more/);
+  assert.match(card, /accounts=\{\[\]\}/, 'the review lists accounts under Who, not again in the header');
+  const serverCard = source('components/users/ServerAccessCard.tsx');
+  assert.match(serverCard, /<AccountStack accounts=\{accounts\}/, 'edit-page cards stack the accounts in the header');
+  assert.match(chips, /const shown = accounts\.slice\(0, 3\);[\s\S]*?\+\{accounts\.length - shown\.length\}/, 'three pictures, then a +N circle');
+  assert.match(chips, /index === 2 \? 'hidden sm:flex' : 'flex'[\s\S]*?sm:hidden">\+\{accounts\.length - 2\}/, 'a phone shows two pictures and counts the rest');
+  assert.match(card, /accountCount > 1 \? <span[^>]*>\{accountCount\} accounts<\/span> : null/, 'the review keeps the total in the header');
+  assert.match(source('components/users/EditUsersModal.tsx'), /const reviewBody = review && <div className="h-full min-h-0 [^"]*overflow-y-auto/, 'the review scrolls inside the dialog');
+  assert.match(source('components/users/EditUsersModal.tsx'), /<span>Unsupported servers:<\/span>[\s\S]*?<ServerBadge key=\{server\.serverId\}/);
   assert.match(source('components/users/EditUsersModal.tsx'), /aria-label="Find an account"/);
 });
 

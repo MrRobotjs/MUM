@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRight, faCheck, faDownload, faFilm, faFolder, faHouse, faSliders, faTriangleExclamation, faTv, faUser, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { Button } from '../ui/button';
@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { Badge } from '@/components/common/Badge';
 import { ServerBadge } from './PersonServers';
 import { ServerAccessCard } from './ServerAccessCard';
-import { UserAvatar } from './UserAvatar';
+import { AccountAvatar, AccountChips } from './AccountChips';
 import type { EditReceipt } from '../../lib/editOperations';
 import { requestStatus, resultRows, resultSummary, type ResultTone } from '../../lib/editReview';
 import type { ReviewChange, ReviewedEdit, ReviewedEditResult } from '../../lib/reviewedEdits';
@@ -30,9 +30,7 @@ const Pill = ({ tone, children }: { tone: ResultTone | 'new'; children: ReactNod
   <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold', tone === 'new' ? 'bg-primary/20 text-primary' : toneClasses[tone])}>{children}</span>
 );
 
-const Avatar = ({ person, small = false }: { person: ReviewPerson; small?: boolean }) => (
-  <UserAvatar user={{ avatar_url: person.avatarUrl, display_name: person.name, user_type: person.mum ? 'local' : 'service', service_type: person.serviceType }} className={small ? 'size-6 text-sm' : undefined} />
-);
+
 
 function ChangeRow({ change }: { change: ReviewChange }) {
   return (
@@ -44,23 +42,6 @@ function ChangeRow({ change }: { change: ReviewChange }) {
         {change.chips?.map(chip => <Pill key={chip} tone="new">{chip}</Pill>)}
         {change.chips ? <span className="text-xs text-muted-foreground">{change.to}</span> : <Pill tone="new">{change.to}</Pill>}
       </span>
-    </div>
-  );
-}
-
-const chipLimit = 6;
-
-function PeopleChips({ people }: { people: ReviewPerson[] }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? people : people.slice(0, chipLimit);
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      {shown.map(person => (
-        <span key={person.uuid} title={person.serverName || undefined} className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 py-0.5 pr-2.5 pl-0.5 text-xs">
-          <Avatar person={person} small />{person.name}
-        </span>
-      ))}
-      {!all && people.length > chipLimit && <Button type="button" variant="outline" size="sm" className="h-7 rounded-full text-xs" onClick={() => setAll(true)}>+{people.length - chipLimit} more</Button>}
     </div>
   );
 }
@@ -80,7 +61,7 @@ function GroupedPeople({ people }: { people: ReviewPerson[] }) {
       {group.serverId !== null
         ? <ServerBadge server={{ service_type: group.serviceType, server_id: group.serverId }} label={group.label} />
         : <Badge color="bg-primary" icon={faUser} hover={false}>{group.label}</Badge>}
-      <PeopleChips people={group.people} />
+      <AccountChips accounts={group.people} />
     </div>)}
   </div>;
 }
@@ -120,7 +101,7 @@ function WhoRow({ request, people }: { request: ReviewedEdit; people: ReviewPers
   return (
     <div className="flex flex-wrap items-start gap-3">
       <span className="pt-1 text-xs text-muted-foreground">Who</span>
-      <div className="min-w-0 flex-1">{request.server ? <PeopleChips people={people} /> : <GroupedPeople people={people} />}</div>
+      <div className="min-w-0 flex-1">{request.server ? <AccountChips accounts={people} /> : <GroupedPeople people={people} />}</div>
     </div>
   );
 }
@@ -155,7 +136,7 @@ function ReviewSection({ item, showWho, showStatus, checking }: { item: ReviewCa
     {result.message && <p className="text-sm text-muted-foreground">{result.message}</p>}
     {attention.map(({ uuid, person: who, outcome }) => (
       <div key={uuid} className="flex flex-wrap items-start gap-3 border-b border-border/60 py-2 last:border-b-0">
-        {who && <Avatar person={who} />}
+        {who && <AccountAvatar account={who} />}
         <div className="min-w-0 flex-1 space-y-1">
           <p className="font-medium">{who?.name ?? 'Account'}</p>
           {outcome.sentence && <p className="text-sm text-muted-foreground">{outcome.sentence}</p>}
@@ -167,7 +148,7 @@ function ReviewSection({ item, showWho, showStatus, checking }: { item: ReviewCa
     ))}
     {showWho && fine.length > 0 && (
       <div className="flex flex-wrap items-center gap-3 py-1">
-        <span className="flex -space-x-2">{fine.slice(0, 3).map(({ uuid, person: who }) => who && <span key={uuid} className="rounded-full ring-2 ring-background"><Avatar person={who} /></span>)}</span>
+        <span className="flex -space-x-2">{fine.slice(0, 3).map(({ uuid, person: who }) => who && <span key={uuid} className="rounded-full ring-2 ring-background"><AccountAvatar account={who} /></span>)}</span>
         <span className="text-sm text-muted-foreground">{fine.length === 1 ? fine[0].person?.name ?? '1 account' : `${fine.slice(0, 2).map(entry => entry.person?.name ?? 'Account').join(', ')}${fine.length > 2 ? ` and ${fine.length - 2} more` : ''}`}</span>
         <span className="ml-auto text-sm text-status-success">{fine.every(entry => entry.outcome.tone === 'same') ? 'Already set' : 'Changed'}</span>
       </div>
@@ -195,7 +176,9 @@ export function EditReviewCard({ items, checking = false }: { items: ReviewCardI
   const statuses = items.flatMap(item => item.result ? [requestStatus(item.result, item.request.server?.name ?? '')] : []);
   const cardStatus = !several ? statuses[0] : statuses.length === items.length && statuses.every(status => status.tone === 'done') ? statuses[0] : undefined;
   const aside = cardStatus ? <StatusPill status={cardStatus} /> : null;
-  const accountNames = [...new Set(items.flatMap(item => item.people.map(person => person.name)))];
+  // The total stays in the header; one account is already named under Who.
+  const accountCount = new Set(items.flatMap(item => item.people.map(person => person.uuid))).size;
+  const accountTotal = accountCount > 1 ? <span className="text-xs text-muted-foreground">{accountCount} accounts</span> : null;
   const body = <>
     {items.map((item, index) => (
       <div key={item.key} className={cn(index > 0 && (reviewing || sharedWho ? 'pt-1' : 'border-t border-border/60 pt-3'))}>
@@ -209,7 +192,7 @@ export function EditReviewCard({ items, checking = false }: { items: ReviewCardI
     const server = first.request.server;
     const subtitle = !several && first.result ? first.request.changes?.map(change => `${change.label}: ${change.to}`).join(' · ') || first.request.label : undefined;
     return (
-      <ServerAccessCard serviceType={server.serviceType} serverName={server.name} subtitle={subtitle} accountNames={accountNames} changed={false} aside={aside}>
+      <ServerAccessCard serviceType={server.serviceType} serverName={server.name} subtitle={subtitle} accounts={[]} changed={false} aside={aside ?? accountTotal}>
         {body}
       </ServerAccessCard>
     );

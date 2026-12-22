@@ -10,7 +10,7 @@ export const featureKeys: readonly FeatureKey[] = ['allow_downloads', 'allow_liv
 // What a server's selected accounts have now: one value, different values
 // ('mixed'), or a value the server did not report for some of them.
 export type FeatureCurrent = boolean | 'mixed' | 'unknown';
-export type FeatureAccount = {uuid: string; name: string; serverId: number; serverName: string; serviceType: string; values: Record<FeatureKey, boolean | null>};
+export type FeatureAccount = {uuid: string; name: string; avatarUrl: string | null; serverId: number; serverName: string; serviceType: string; values: Record<FeatureKey, boolean | null>};
 export type FeatureServer = {serverId: number; serverName: string; serviceType: string; accounts: FeatureAccount[]; settings: FeatureKey[]; current: Record<FeatureKey, FeatureCurrent>};
 // The switches changed on each server, by server ID.
 export type FeatureChoices = Record<number, Partial<Record<FeatureKey, boolean>>>;
@@ -27,7 +27,7 @@ export function readFeatureAccount(detail: unknown): FeatureAccount | null {
   if (!d || d.user_type !== 'service' || typeof d.uuid !== 'string' || typeof d.server_id !== 'number') return null;
   const name = [d.display_name, d.username, d.external_username].find(v => typeof v === 'string' && v) as string | undefined;
   return {
-    uuid: d.uuid, name: name ?? d.uuid, serverId: d.server_id, serverName: typeof d.server_nickname === 'string' && d.server_nickname ? d.server_nickname : `Server ${d.server_id}`,
+    uuid: d.uuid, name: name ?? d.uuid, avatarUrl: typeof d.avatar_url === 'string' && d.avatar_url ? d.avatar_url : null, serverId: d.server_id, serverName: typeof d.server_nickname === 'string' && d.server_nickname ? d.server_nickname : `Server ${d.server_id}`,
     serviceType: typeof d.service_type === 'string' ? d.service_type.toLowerCase() : '',
     values: {allow_downloads: flag(d.allow_downloads), allow_live_tv: flag(d.allow_live_tv), plex_home: flag(d.plex_home), allow_4k_transcode: flag(d.allow_4k_transcode)},
   };

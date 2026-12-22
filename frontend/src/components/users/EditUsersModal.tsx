@@ -27,7 +27,7 @@ import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { UserAvatar } from './UserAvatar';
-import { ServerChip } from './PersonServers';
+import { ServerBadge, ServerChip } from './PersonServers';
 import { cn, listNames } from '@/lib/utils';
 import { serverColorStyle } from '@/lib/serverColor';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -109,6 +109,7 @@ interface LibraryChecks {
 interface SelectedServiceLibraryUser {
   uuid: string;
   displayName: string;
+  avatarUrl: string | null;
   serverId: number;
   serverNickname: string;
   serviceType: string;
@@ -365,6 +366,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             server_nickname?: string | null;
             service_type?: string | null;
             allowed_library_ids?: string[] | null;
+            avatar_url?: string | null;
             has_all_libraries?: boolean | null;
             display_name?: string | null;
             username?: string | null;
@@ -415,6 +417,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             return {
               uuid: detail.uuid,
               displayName: getDisplayName(detail),
+              avatarUrl: detail.avatar_url ?? null,
               serverId,
               serverNickname:
                 detail.server_nickname ??
@@ -599,30 +602,43 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     return () => { cancelled = true; };
   }, [isOpen, action, selectedUserIds, auth.accessToken, draftEpoch]);
 
-  const unsupportedLibraryServiceSummary = useMemo(() => {
-    if (unsupportedLibraryServiceUsers.length === 0) return '';
-
-    const counts = unsupportedLibraryServiceUsers.reduce<Record<string, number>>((acc, serviceUser) => {
-      const rawService = String(serviceUser.serviceType || 'Unknown').trim();
-      const normalized = rawService.toLowerCase();
-      const label =
-        normalized === 'romm'
-          ? 'RomM'
-          : rawService
-            ? rawService.charAt(0).toUpperCase() + rawService.slice(1)
-            : 'Unknown';
-      acc[label] = (acc[label] ?? 0) + 1;
-      return acc;
-    }, {});
-
-    return Object.entries(counts)
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([service, count]) => `${service} (${count})`)
-      .join(', ');
+  // Servers without per-user library controls, shown as badges; their
+  // accounts are skipped by Library access.
+  const unsupportedLibraryServers = useMemo(() => {
+    const byServer = new Map<number, { serverId: number; name: string; serviceType: string; count: number }>();
+    for (const serviceUser of unsupportedLibraryServiceUsers) {
+      const entry = byServer.get(serviceUser.serverId) ?? { serverId: serviceUser.serverId, name: serviceUser.serverNickname, serviceType: serviceUser.serviceType, count: 0 };
+      entry.count++;
+      byServer.set(serviceUser.serverId, entry);
+    }
+    return [...byServer.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [unsupportedLibraryServiceUsers]);
+  const unsupportedServersLine = unsupportedLibraryServers.length > 0 && (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" title="These servers have no per-user library controls, so their accounts are skipped.">
+      <FontAwesomeIcon icon={faTriangleExclamation} className="size-3.5 text-status-warning" />
+      <span>Unsupported servers:</span>
+      {unsupportedLibraryServers.map(server => (
+        <ServerBadge key={server.serverId} server={{ service_type: server.serviceType, server_id: server.serverId }} label={server.count > 1 ? `${server.name} · ${server.count}` : server.name} />
+      ))}
+    </div>
+  );
 
   const getLibraryIdentifier = (library: Library, _serviceTypeHint?: string): string => {
     return String(library.id);
+  };
+
+  // Whether a server's library choices differ from what was loaded. Only
+  // changed servers are sent: an untouched server with several accounts
+  // shows just the libraries they share, and sending that would cut each
+  // account down to it.
+  const libraryServerChanged = (serverId: string, selection: LibraryServerSelection) => {
+    const base = libraryBaseline.current[serverId];
+    if (!base) return false;
+    if (base.grantAllLibraries !== selection.grantAllLibraries) return true;
+    return !selection.grantAllLibraries && selection.libraries.some(library => {
+      const id = getLibraryIdentifier(library, selection.serviceType);
+      return Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]);
+    });
   };
 
   const libraryServerSelections = useMemo(
@@ -760,16 +776,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               </Alert>
             )}
 
-            {unsupportedLibraryServiceUsers.length > 0 && (
-              <Alert variant="warning">
-                <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
-                <AlertTitle>Some Services Do Not Support Library Management</AlertTitle>
-                <AlertDescription>
-                  {unsupportedLibraryServiceUsers.length} selected service user{unsupportedLibraryServiceUsers.length !== 1 ? 's' : ''} {unsupportedLibraryServiceUsers.length === 1 ? 'belongs' : 'belong'} to services without per-user library controls and will be skipped.
-                  {' '}Unsupported services: {unsupportedLibraryServiceSummary}.
-                </AlertDescription>
-              </Alert>
-            )}
+            {unsupportedServersLine}
 
             {loadingLibrarySelections ? (
               <div className="flex items-center justify-center py-6">
@@ -787,13 +794,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                   const base = libraryBaseline.current[serverId];
                   const grantChanged = Boolean(base) && base.grantAllLibraries !== selection.grantAllLibraries;
                   const libraryChanged = (id: string) => Boolean(base) && Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]);
-                  const serverChanged = grantChanged || (!selection.grantAllLibraries && selection.libraries.some(library => libraryChanged(getLibraryIdentifier(library, selection.serviceType))));
+                  const serverChanged = libraryServerChanged(serverId, selection);
                   const names = selection.users.map((serviceUser) => serviceUser.displayName);
+                  const accounts = selection.users.map(serviceUser => ({ uuid: serviceUser.uuid, name: serviceUser.displayName, avatarUrl: serviceUser.avatarUrl, serviceType: serviceUser.serviceType }));
                   return (
-                  <ServerAccessCard key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} serviceType={selection.serviceType} serverName={selection.serverNickname} accountNames={names} changed={serverChanged}>
+                  <ServerAccessCard key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} serviceType={selection.serviceType} serverName={selection.serverNickname} accounts={accounts} changed={serverChanged}>
                       {names.length > 1 && (
                         <p className="text-xs text-muted-foreground">
-                          {names.slice(0, 4).join(', ')}{names.length > 4 ? ` +${names.length - 4} more` : ''}. Ticked libraries are the ones they all share.
+                          Ticked libraries are the ones they all share.
                         </p>
                       )}
 
@@ -1174,9 +1182,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     try {
       if (dirty.includes('modify_libraries')) {
         if (loadingLibrarySelections || librarySelectionsError) throw Error('Library details are not ready.');
-        for (const group of Object.values(librarySelectionsByServer)) {
+        for (const [serverId, group] of Object.entries(librarySelectionsByServer)) {
           if (group.error) throw Error(group.error);
-          if (!group.users.length) continue;
+          if (!group.users.length || !libraryServerChanged(serverId, group)) continue;
           const chosen = group.libraries.filter(library => group.libraryChecks[String(library.id)]).map(library => library.name);
           requests.push({
             label: `Library access · ${group.serverNickname}`, ids: group.users.map(user => user.uuid),
@@ -1425,14 +1433,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     </div>
   );
   const reviewServers = new Set((review ?? []).map(request => request.server?.id ?? 'all')).size;
-  const reviewBody = review && <div className="space-y-4 overflow-y-auto">
+  const reviewBody = review && <div className="h-full min-h-0 space-y-4 overflow-y-auto pr-2">
     {results
       ? <><h3 className="sr-only">Results</h3><ResultBanner results={results} /></>
       : <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 className="text-lg font-semibold">Review changes</h3>
           <span className="text-sm text-muted-foreground">{plural(review.length, 'change')}{reviewServers > 1 ? ` on ${reviewServers} servers` : ''}. Nothing changes until you press Apply.</span>
         </div>}
-    {dirty.includes('modify_libraries') && unsupportedLibraryServiceUsers.length > 0 && <p className="text-sm text-muted-foreground">Library access is unavailable for {unsupportedLibraryServiceUsers.map(user => user.displayName).join(', ')}; those accounts will be skipped for this action.</p>}
+    {dirty.includes('modify_libraries') && unsupportedServersLine}
     {review.some(request => request.ids.length > 5) && (
       <Input type="search" aria-label="Find an account" placeholder="Find an account…" value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} className="h-11" />
     )}
@@ -1449,7 +1457,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     })}
     {results && technicalDetails(results.flatMap(item => item.receipt ? [item.receipt] : []))}
   </div>;
-  const recoveryBody = recovery && <div className="space-y-4 overflow-y-auto">
+  const recoveryBody = recovery && <div className="h-full min-h-0 space-y-4 overflow-y-auto pr-2">
     <div className="space-y-1">
       <h3 className="text-lg font-semibold">{recovery.receipts.some(receipt => receipt.summary.unknown > 0 || receipt.state === 'running') ? "A change from last time isn't confirmed" : 'Changes from last time'}</h3>
       <p className="text-sm text-muted-foreground">Check whether it went through before you make new changes, so the same account isn't changed twice.</p>

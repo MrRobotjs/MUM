@@ -47,11 +47,12 @@ export function EditFeaturesSection({ servers, error, choices, onChoose, styleOf
       {servers.map(server => {
         const chosen = choices[server.serverId] ?? {};
         const names = server.accounts.map(account => account.name);
+        const accounts = server.accounts.map(account => ({ uuid: account.uuid, name: account.name, avatarUrl: account.avatarUrl, serviceType: account.serviceType }));
         return (
-          <ServerAccessCard key={server.serverId} serviceType={server.serviceType} serverName={server.serverName} accountNames={names} changed={featureChanged(choices, server)} style={styleOf(server)}>
+          <ServerAccessCard key={server.serverId} serviceType={server.serviceType} serverName={server.serverName} accounts={accounts} changed={featureChanged(choices, server)} style={styleOf(server)}>
             {names.length > 1 && (
               <p className="text-xs text-muted-foreground">
-                {names.slice(0, 4).join(', ')}{names.length > 4 ? ` +${names.length - 4} more` : ''}. A switch marked Mixed differs between them and changes nobody unless you flip it.
+                A switch marked Mixed differs between them and changes nobody unless you flip it.
               </p>
             )}
             {server.settings.map(key => {

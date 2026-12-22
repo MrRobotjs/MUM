@@ -1,8 +1,7 @@
-import { appPaths, appLinks } from '../../router/appLinks';
-import { serverNicknameSlug } from '../../lib/serverNickname';
+import { appLinks } from '../../router/appLinks';
 import { useServerRoutes } from '../../lib/serverRoutes';
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { useNavigate } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUpRightFromSquare, faCircleExclamation, faLanguage, faPen, faPlus, faServer, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
@@ -22,6 +21,9 @@ import { Row } from '../library/LibraryOverview'
 import { MediaServiceFeatures } from './MediaServiceFeatures'
 import { ServerVersionNote } from './TestedVersion'
 import { AutoLanguagesDialog } from './AutoLanguagesDialog'
+import { ServerIcon } from '../users/ServerIcon'
+import { serverColorStyle } from '@/lib/serverColor'
+import { serverWebAddress } from '@/lib/serverWebAddress'
 
 export interface MediaServiceServersProps {
   service: MediaService
@@ -150,12 +152,18 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
             <div className="grid gap-4 lg:grid-cols-2">
               {serviceServers.map(server => {
                 const serverSwitch = `server-${server.id}-on`
+                const web = serverWebAddress(service.id, server)
                 return (
                   <div key={server.id} className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
                     <div className="flex items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <h3 className="truncate font-semibold">{server.server_nickname}</h3>
-                        <p className="truncate text-sm text-muted-foreground">{server.server_name || 'No name reported yet'}</p>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span style={serverColorStyle(service.id, server.color)}>
+                          <ServerIcon serviceType={service.id} className="size-10 text-base" iconClassName="size-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="truncate font-semibold">{server.server_nickname}</h3>
+                          <p className="truncate text-sm text-muted-foreground">{server.server_name || 'No name reported yet'}</p>
+                        </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <Label htmlFor={serverSwitch} className="text-sm text-muted-foreground">{server.is_active ? 'On' : 'Off'}</Label>
@@ -177,9 +185,11 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
                     <div className="flex flex-wrap gap-2">
                       {!setup ? (
                         <>
-                          <Button asChild size="sm" variant="outline">
-                            <Link {...appLinks.server(`${service.id}/${serverNicknameSlug(server.server_nickname)}`)}><FontAwesomeIcon icon={faArrowUpRightFromSquare} />Open server</Link>
-                          </Button>
+                          {web ? (
+                            <Button asChild size="sm" variant="outline">
+                              <a href={web} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faArrowUpRightFromSquare} />Open server</a>
+                            </Button>
+                          ) : null}
                           <Button size="sm" variant="outline" onClick={() => navigate(appLinks.serverEdit(service.id, routes.settingsSlug({...server, service_type: service.id})))}>
                             <FontAwesomeIcon icon={faPen} />Edit
                           </Button>

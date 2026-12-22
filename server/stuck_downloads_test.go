@@ -509,3 +509,20 @@ func TestStuckDownloadsShowWhy(t *testing.T) {
 		t.Fatal("a removal keeps its reason", removals)
 	}
 }
+
+func TestStuckDownloadsShowWhenSeen(t *testing.T) {
+	a, _, owner, f, id := stuckSetup(t)
+	f.set(download(2, "bbb", map[string]any{"status": "completed", "sizeleft": 0, "trackedDownloadState": "importBlocked", "trackedDownloadStatus": "warning"}))
+	saveStuck(t, a, owner, id, stuckBody(0, nil))
+	runStuck(t, a, owner, id)
+	items := stuckServer(t, a, owner, id)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatal("one stuck download", items)
+	}
+	item := items[0].(map[string]any)
+	first, _ := item["first_seen_at"].(string)
+	seen, _ := item["checked_at"].(string)
+	if first == "" || seen == "" || seen < first {
+		t.Fatal("a stuck download says when it was first seen and last checked", item)
+	}
+}

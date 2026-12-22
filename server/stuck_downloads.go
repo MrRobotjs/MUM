@@ -254,6 +254,8 @@ type stuckItemView struct {
 	Strikes      int    `json:"strikes"`
 	FailedImport bool   `json:"failed_import"`
 	Note         string `json:"note"`
+	FirstSeenAt  string `json:"first_seen_at"`
+	CheckedAt    string `json:"checked_at"`
 	stuckTitleView
 }
 
@@ -371,13 +373,13 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		if err := errors.Join(runs.Err(), runs.Close()); err != nil {
 			return nil, err
 		}
-		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(note,''),coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
+		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(note,''),first_seen_at,seen_at,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
 		if err != nil {
 			return nil, err
 		}
 		for items.Next() {
 			var item stuckItemView
-			if err := items.Scan(&item.Title, &item.Strikes, &item.FailedImport, &item.Note, &item.Name, &item.Detail, &item.poster); err != nil {
+			if err := items.Scan(&item.Title, &item.Strikes, &item.FailedImport, &item.Note, &item.FirstSeenAt, &item.CheckedAt, &item.Name, &item.Detail, &item.poster); err != nil {
 				items.Close()
 				return nil, err
 			}
@@ -775,7 +777,7 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 			if outcome == "would_remove" {
 				strikes = 0 // a dry run reports it again after another round of strikes
 			}
-			first := now
+			first := d.SeenAt // a new download was first seen at this check
 			if m, ok := job.Memory[d.Key]; ok {
 				first = m.FirstSeen
 			}

@@ -11,19 +11,19 @@ import { cn } from '@/lib/utils'
 
 /**
  * Each app's icon and colour, used in Discover settings, the sidebar and its
- * page. disc: the icon's dark outline needs a light disc behind it to show on
- * a dark theme; Sonarr's icon has its own.
+ * page. disc: in the dark theme the icon's dark outline needs a grey disc
+ * behind it to show; Sonarr's icon has its own.
  */
 export const ARR_LOOK: Record<ArrKind, { image: string; tint: string; disc: boolean }> = {
   radarr: { image: '/images/arr/radarr.png', tint: 'bg-amber-500/10 text-amber-500', disc: true },
   sonarr: { image: '/images/arr/sonarr.png', tint: 'bg-sky-500/10 text-sky-500', disc: false },
 }
 
-/** An app's own icon at the size className gives, the same in either theme. */
+/** An app's own icon at the size className gives. */
 export const ArrMark = ({ kind, className }: { kind: ArrKind; className?: string }) =>
   ARR_LOOK[kind].disc ? (
-    <span className={cn('inline-flex shrink-0 items-center justify-center rounded-full bg-[#ececec]', className)}>
-      <img src={ARR_LOOK[kind].image} alt="" className="size-3/4 object-contain" />
+    <span className={cn('inline-flex shrink-0 items-center justify-center rounded-full dark:bg-zinc-400', className)}>
+      <img src={ARR_LOOK[kind].image} alt="" className="size-full object-contain dark:size-3/4" />
     </span>
   ) : (
     <img src={ARR_LOOK[kind].image} alt="" className={cn('shrink-0 object-contain', className)} />

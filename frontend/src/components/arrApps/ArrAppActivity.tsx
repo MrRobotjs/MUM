@@ -6,12 +6,12 @@ import { useStuckDownloads } from '../../hooks/useStuckDownloads'
 import { useKeepSearching } from '../../hooks/useKeepSearching'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import type { ArrServer } from '../../lib/arrServers'
-import { STUCK_OUTCOMES, STUCK_REASONS, STUCK_STATES, describeStuckDownloads, groupByDay, recentStuckActions, stuckShownTitle, type StuckDownloads, type StuckItem, type StuckState } from '../../lib/stuckDownloads'
+import { STUCK_STATES, describeStuckDownloads, groupByDay, recentStuckActions, stuckShownTitle, type StuckDownloads, type StuckState } from '../../lib/stuckDownloads'
 import { KEEP_SEARCHING_STATES, RUN_OUTCOMES, describeKeepSearching, searchedTitleCount, type KeepSearching } from '../../lib/keepSearching'
 import { appLinks } from '../../router/appLinks'
 import { Poster } from '../library/LibraryOverview'
 import { PosterStatusBadge } from '../discover/StatusBadges'
-import { InfoButton } from '../common/InfoButton'
+import { StrikePips, StuckDetails, stuckBadge, type StuckDetailsSubject } from './StuckDetails'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -95,12 +95,12 @@ export const ArrAppActivity = ({ app }: { app: ArrServer }) => {
             <>
               {failed.length ? (
                 <PosterGroup title="Failed imports" count={failed.length} note={`Downloaded, but ${app.name} couldn’t import them`}>
-                  {failed.map((item, n) => <AttentionPoster key={n} item={item} view={view!} />)}
+                  {failed.map((item, n) => <DetailsPoster key={n} app={app} subject={{ kind: 'item', item, settings: view! }} />)}
                 </PosterGroup>
               ) : null}
               {struck.length ? (
                 <PosterGroup title="Stuck" count={struck.length} note="No progress at the last checks">
-                  {struck.map((item, n) => <AttentionPoster key={n} item={item} view={view!} />)}
+                  {struck.map((item, n) => <DetailsPoster key={n} app={app} subject={{ kind: 'item', item, settings: view! }} />)}
                 </PosterGroup>
               ) : null}
             </>
@@ -114,18 +114,7 @@ export const ArrAppActivity = ({ app }: { app: ArrServer }) => {
             <>
               {days.map((day) => (
                 <PosterGroup key={day.day} title={day.day} count={day.items.length}>
-                  {day.shown.map((r, n) => {
-                    const { name, detail } = stuckShownTitle(r)
-                    return (
-                      <li key={n} className="space-y-2.5">
-                        <div className="relative">
-                          <Poster url={r.poster_url} title={name} className="aspect-2/3 w-full rounded-lg shadow-md" />
-                          <PosterStatusBadge className="absolute top-2 left-2" tone={r.outcome === 'removed' ? 'info' : r.outcome === 'failed' || r.outcome === 'unconfirmed' ? 'danger' : 'warning'}>{STUCK_OUTCOMES[r.outcome]}</PosterStatusBadge>
-                        </div>
-                        <PosterCaption name={name} detail={detail} release={r.title} line={r.note ? `${STUCK_REASONS[r.reason]} · ${r.note}` : STUCK_REASONS[r.reason]} />
-                      </li>
-                    )
-                  })}
+                  {day.shown.map((r, n) => <DetailsPoster key={n} app={app} subject={{ kind: 'removal', removal: r }} />)}
                 </PosterGroup>
               ))}
               {recent.length > recentShown ? (
@@ -222,47 +211,32 @@ const PosterGroup = ({ title, count, note, children }: { title: string; count: n
   </section>
 )
 
-/** A download that is stuck or failed to import, with how close it is to removal. */
-const AttentionPoster = ({ item, view }: { item: StuckItem; view: StuckDownloads }) => {
-  const { name, detail } = stuckShownTitle(item)
-  const counted = !item.failed_import || view.remove_failed_imports
+/**
+ * A poster with its status and title; the whole card opens the details. A
+ * download that counts toward removal shows its checks in a row under the
+ * poster, so nothing covers the artwork.
+ */
+const DetailsPoster = ({ app, subject }: { app: ArrServer; subject: StuckDetailsSubject }) => {
+  const [open, setOpen] = useState(false)
+  const media = subject.kind === 'item' ? subject.item : subject.removal
+  const { name, detail } = stuckShownTitle(media)
+  const badge = stuckBadge(subject)
   return (
-    <li className="space-y-2.5">
-      <div className="relative overflow-hidden rounded-lg shadow-md">
-        <Poster url={item.poster_url} title={name} className="aspect-2/3 w-full" />
-        <PosterStatusBadge className="absolute top-2 left-2" tone={item.failed_import ? 'danger' : 'warning'}>{item.failed_import ? 'Import failed' : 'Stuck'}</PosterStatusBadge>
-        <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-background/85 px-3 py-2">
-          {counted ? (
-            <>
-              <div className="flex flex-1 gap-0.5" aria-hidden="true">
-                {Array.from({ length: view.strikes }, (_, i) => <div key={i} className={cn('h-1 flex-1 rounded-full', i < item.strikes ? 'bg-status-warning' : 'bg-muted')} />)}
-              </div>
-              <span className="text-xs whitespace-nowrap">{item.strikes} of {view.strikes}</span>
-            </>
-          ) : <span className="text-xs">Listed only</span>}
+    <li>
+      <button type="button" className="group w-full space-y-2.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setOpen(true)}>
+        <div className="relative overflow-hidden rounded-lg shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30">
+          <Poster url={media.poster_url} title={name} className="aspect-2/3 w-full" />
+          <PosterStatusBadge className="absolute top-2 left-2" tone={badge.tone}>{badge.label}</PosterStatusBadge>
         </div>
-      </div>
-      <PosterCaption name={name} detail={detail} release={item.title} line={item.note} />
+        {subject.kind === 'item' && (!subject.item.failed_import || subject.settings.remove_failed_imports)
+          ? <StrikePips strikes={subject.item.strikes} of={subject.settings.strikes} />
+          : null}
+        <p className="font-medium leading-snug wrap-break-word">{name}{detail ? <span className="font-normal text-muted-foreground"> ({detail})</span> : null}</p>
+      </button>
+      <StuckDetails app={app} subject={subject} open={open} onOpenChange={setOpen} />
     </li>
   )
 }
-
-/**
- * The title and year or episode, an (i) that shows the release name it was
- * read from, then an optional line saying why, cut to three lines.
- */
-const PosterCaption = ({ name, detail, release, line }: { name: string; detail: string; release: string; line?: string }) => (
-  <div className="space-y-0.5">
-    <div className="flex items-start gap-1">
-      <p className="min-w-0 flex-1 font-medium leading-snug wrap-break-word">{name}{detail ? <span className="font-normal text-muted-foreground"> ({detail})</span> : null}</p>
-      <InfoButton title="Release name" label={`Release name for ${name}`}>
-        <p>The download’s own name, as it appears in the queue. The title above is what Radarr or Sonarr matched it to, or, when they didn’t, what MUM read from this name.</p>
-        <p className="font-mono text-xs break-all">{release}</p>
-      </InfoButton>
-    </div>
-    {line ? <p className="line-clamp-3 text-xs text-muted-foreground" title={line}>{line}</p> : null}
-  </div>
-)
 
 const Empty = ({ children }: { children: ReactNode }) => (
   <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{children}</div>

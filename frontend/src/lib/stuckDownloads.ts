@@ -35,7 +35,7 @@ export type StuckRun = {
 export type StuckMedia = { name: string; detail: string; poster_url: string | null }
 
 /** A download with strikes, or one whose import failed; note: what Radarr or Sonarr said about it, or ''. */
-export type StuckItem = StuckMedia & { title: string; strikes: number; failed_import: boolean; note: string }
+export type StuckItem = StuckMedia & { title: string; strikes: number; failed_import: boolean; note: string; first_seen_at: string; checked_at: string }
 
 export type StuckRemoval = StuckMedia & {
   title: string
@@ -91,6 +91,15 @@ export const STUCK_OUTCOMES: Record<StuckRemoval['outcome'], string> = {
   unconfirmed: 'Not confirmed',
 }
 
+/** What each removal outcome means, for the details dialog. */
+export const STUCK_OUTCOME_NOTES: Record<StuckRemoval['outcome'], string> = {
+  removed: 'Removed from the queue and the download client.',
+  would_remove: 'A dry run: it would have been removed, but was only listed.',
+  gone: 'It had already left the queue when MUM went to remove it.',
+  failed: 'Removing it didn’t work, so it may still be in the queue.',
+  unconfirmed: 'MUM asked to remove it but lost the connection before hearing back. It isn’t asked again.',
+}
+
 export const STUCK_STATES: Record<StuckState, string> = {
   off: 'Off',
   running: 'Checking now',
@@ -130,8 +139,9 @@ function parseMedia(value: unknown): StuckMedia {
 
 function parseItem(value: unknown): StuckItem {
   const i = value as StuckItem
-  if (!i || !text(i.title, 300) || !whole(i.strikes, [0, 10]) || typeof i.failed_import !== 'boolean' || !text(i.note, 300)) throw Error('Invalid stuck download')
-  return { title: i.title, strikes: i.strikes, failed_import: i.failed_import, note: i.note, ...parseMedia(i) }
+  if (!i || !text(i.title, 300) || !whole(i.strikes, [0, 10]) || typeof i.failed_import !== 'boolean' || !text(i.note, 300) || !stamp(i.first_seen_at) || !stamp(i.checked_at))
+    throw Error('Invalid stuck download')
+  return { title: i.title, strikes: i.strikes, failed_import: i.failed_import, note: i.note, first_seen_at: i.first_seen_at, checked_at: i.checked_at, ...parseMedia(i) }
 }
 
 function parseRemoval(value: unknown): StuckRemoval {
@@ -191,6 +201,18 @@ export function describeStuckDownloads(s: StuckSettings) {
   const every = `every ${describeInterval(s.interval_minutes)}`
   if (s.dry_run) return `Lists ${stuck}, ${every}; nothing is removed`
   return `Removes ${stuck}${s.remove_failed_imports ? ' and failed imports' : ''}, ${every}${s.search_again ? ', and searches again' : ''}`
+}
+
+/** How close a download is to being removed, in a sentence or two, for the details dialog. */
+export function stuckProgress(item: StuckItem, s: StuckSettings, appName: string): string {
+  if (!s.enabled) return 'Nothing: Stuck downloads is off, so this is what the last check found and nothing is removed.'
+  if (item.failed_import && !s.remove_failed_imports)
+    return `Listed only: it stays in the queue until it’s sorted out in ${appName}, because Remove failed imports is off in settings.`
+  const left = Math.max(1, s.strikes - item.strikes)
+  const checks = `${item.strikes} of ${s.strikes} checks ${item.failed_import ? 'still not imported' : 'without progress'}.`
+  const next = left === 1 ? 'One more check' : `${left} more checks`
+  const then = s.dry_run ? 'it would be removed, but this is a dry run, so it’s only listed' : `it’s removed${s.search_again ? ', then a new copy is searched for' : ''}`
+  return `${checks} ${next} like this and ${then}.`
 }
 
 /** Tags that start the technical part of a release name. */

@@ -47,15 +47,23 @@ test('each arr app has its own page', () => {
   assert.match(source('components/layout/breadcrumbs.ts'), /paths\[0\] === 'arr-apps'/);
 });
 
-test('the page header shows the app, its health and version, and opens the app in a new tab', () => {
+test('the page header shows the app, its health and version, with Help and settings', () => {
   const page = source('pages/ArrAppPage.tsx');
   assert.match(page, /icon=\{<ArrMark kind=\{app\.kind\} className="size-9" \/>\}/);
-  assert.match(page, /href=\{arrOpenURL\(app\)\} target="_blank" rel="noopener noreferrer"/);
-  assert.match(page, />Open \{ARR_APPS\[app\.kind\]\.name\}</);
+  assert.match(page, /<ArrAppHelp app=\{app\} \/>/);
+  assert.doesNotMatch(page, /InfoButton|info=\{/, 'Help replaces the (i) beside the name');
+  assert.doesNotMatch(page, />Open \{ARR_APPS/, 'Help takes the place of the Open button');
   assert.match(page, /aria-label=\{`\$\{app\.name\} settings`\}/);
   assert.match(page, /app\.version \? `v\$\{app\.version\}` : ''/);
-  assert.doesNotMatch(page, /Downloads \$\{app\.name\} is stuck on/, 'the name is not repeated in a description');
   assert.match(source('components/common/PageHeader.tsx'), /icon\?: ReactNode/);
+});
+
+test('Help explains every part of the page', () => {
+  const help = source('components/arrApps/ArrAppHelp.tsx');
+  for (const part of ['Stuck downloads', 'Keep searching', 'Needs attention', 'Removed lately', 'Searched lately', 'Listed only', 'Dry run', 'Import failed'])
+    assert.ok(help.includes(part), part);
+  assert.match(help, /STUCK_OUTCOME_NOTES/, 'removal outcomes are explained from the same wording as the details');
+  assert.match(help, /RUN_OUTCOMES/);
 });
 
 test('arr health reads as connected, unreachable, off or not checked', async () => {
@@ -64,8 +72,11 @@ test('arr health reads as connected, unreachable, off or not checked', async () 
     {online: 'Connected', offline: 'Unreachable', disabled: 'Turned off', unchecked: 'Not checked yet'});
 });
 
-test('radarr sits on a light disc so its dark outline shows on a dark theme', () => {
+test('radarr sits sits on a grey disc in the dark theme only, so its dark outline shows', () => {
   const look = source('components/discover/RequestServers.tsx');
+  assert.match(look, /rounded-full dark:bg-zinc-400/);
+  assert.doesNotMatch(look, /bg-\[#ececec\]/, 'no white disc');
+  assert.match(look, /className="size-full object-contain dark:size-3\/4"/, 'full size in the light theme');
   assert.match(look, /radarr: \{ image: '\/images\/arr\/radarr\.png', tint: '[^']+', disc: true \}/);
   assert.match(look, /sonarr: \{ image: '\/images\/arr\/sonarr\.png', tint: '[^']+', disc: false \}/);
   assert.match(look, /export const ArrMark = /);
@@ -101,10 +112,17 @@ test('the activity shows status cards, a dry run notice and three tabs', () => {
   assert.match(list, /groupByDay\(recent, /, 'a day counts all its removals, not only those shown before Show more');
 });
 
-test('posters say why, and show the release name on request', () => {
+test('posters open a details dialog and keep their artwork clear', () => {
   const list = source('components/arrApps/ArrAppActivity.tsx');
-  assert.match(list, /<PosterCaption name=\{name\} detail=\{detail\} release=\{item\.title\} line=\{item\.note\} \/>/);
-  assert.match(list, /line=\{r\.note \? `\$\{STUCK_REASONS\[r\.reason\]\} · \$\{r\.note\}` : STUCK_REASONS\[r\.reason\]\}/);
-  assert.match(list, /<InfoButton title="Release name" label=\{`Release name for \$\{name\}`\}>/);
-  assert.match(list, /<p className="font-mono text-xs break-all">\{release\}<\/p>/);
+  assert.doesNotMatch(list, /InfoButton/, 'no (i) beside each title');
+  assert.doesNotMatch(list, /absolute inset-x-0 bottom-0/, 'nothing covers the bottom of a poster');
+  assert.doesNotMatch(list, />Listed only</, 'Listed only is explained in the details');
+  assert.match(list, /<StrikePips /);
+  assert.match(list, /<button type="button"[^>]*onClick=\{\(\) => setOpen\(true\)\}/);
+  const details = source('components/arrApps/StuckDetails.tsx');
+  assert.match(details, /stuckProgress\(/);
+  assert.match(details, /STUCK_OUTCOME_NOTES\[/);
+  assert.match(details, /font-mono/, 'the release name is shown as written');
+  assert.match(details, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(details, /arrOpenURL\(app\)/);
 });

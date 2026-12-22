@@ -6,7 +6,7 @@ const load = () => loadFrontend("export * from './src/lib/stuckDownloads';");
 const settings = (extra = {}) => ({enabled: true, dry_run: true, strikes: 3, max_size_gb: 25, max_download_minutes: 120, search_again: true, remove_failed_imports: false, interval_minutes: 10, ...extra});
 const run = (extra = {}) => ({started_at: '2026-12-10T10:00:00.123456789Z', finished_at: '2026-12-10T10:00:01.5Z', checked: 4, struck: 1, removed: 0, failed_imports: 1, code: 'checked', message: '', ...extra});
 const media = {name: '', detail: '', poster_url: null};
-const item = (extra = {}) => ({title: 'Some.Release.1080p', strikes: 2, failed_import: false, note: '', ...media, ...extra});
+const item = (extra = {}) => ({title: 'Some.Release.1080p', strikes: 2, failed_import: false, note: '', first_seen_at: '2026-12-10T09:00:00Z', checked_at: '2026-12-10T10:00:00Z', ...media, ...extra});
 const removal = (extra = {}) => ({title: 'Old.Release.720p', reason: 'stalled', outcome: 'would_remove', strikes: 3, occurred_at: '2026-12-10T09:50:00Z', note: '', ...media, ...extra});
 const view = (extra = {}) => ({...settings(), server_id: 3, revision: 2, state: 'scheduled', next_run_at: '2026-12-10T10:10:00Z', last_finished_at: '2026-12-10T10:00:01.5Z',
   runs: [run()], items: [item()], removals: [removal()], ...extra});
@@ -55,6 +55,25 @@ test('Stuck downloads adapters', async t => {
       'Removes downloads stuck for 3 checks in a row and failed imports, every 10 minutes');
   });
 
+  await t.test('stuck downloads say when they were first seen and last checked', () => {
+    for (const bad of [item({first_seen_at: 'soon'}), item({checked_at: undefined})])
+      assert.throws(() => a.parseStuckDownloads(view({items: [bad]})));
+  });
+
+  await t.test('a download says how close it is to being removed', () => {
+    const live = settings({dry_run: false, search_again: true, remove_failed_imports: true});
+    assert.equal(a.stuckProgress(item(), live, 'Sonarr'), '2 of 3 checks without progress. One more check like this and it’s removed, then a new copy is searched for.');
+    assert.equal(a.stuckProgress(item({strikes: 1}), {...live, search_again: false}, 'Sonarr'), '1 of 3 checks without progress. 2 more checks like this and it’s removed.');
+    assert.equal(a.stuckProgress(item({failed_import: true, strikes: 1}), live, 'Sonarr'), '1 of 3 checks still not imported. 2 more checks like this and it’s removed, then a new copy is searched for.');
+    assert.equal(a.stuckProgress(item(), settings(), 'Sonarr'), '2 of 3 checks without progress. One more check like this and it would be removed, but this is a dry run, so it’s only listed.');
+    assert.match(a.stuckProgress(item({failed_import: true, strikes: 0}), settings(), 'Sonarr'), /^Listed only: .*sorted out in Sonarr, .*Remove failed imports is off/);
+    assert.equal(a.stuckProgress(item(), settings({enabled: false}), 'Sonarr'), 'Nothing: Stuck downloads is off, so this is what the last check found and nothing is removed.');
+  });
+
+  await t.test('each removal outcome is explained', () => {
+    for (const outcome of ['removed', 'would_remove', 'gone', 'failed', 'unconfirmed']) assert.ok(a.STUCK_OUTCOME_NOTES[outcome]);
+  });
+
   await t.test('notes say why, and are kept', () => {
     const parsed = a.parseStuckDownloads(view({items: [item({note: 'Episode wasn’t matched'})], removals: [removal({note: 'The download is stalled'})]}));
     assert.equal(parsed.items[0].note, 'Episode wasn’t matched');
@@ -86,7 +105,7 @@ test('Stuck downloads adapters', async t => {
   await t.test('the movie or series comes with each download', () => {
     const poster = '/api/discover/images?p=tmdb%2Fw342%2Fa.jpg&s=x&e=1&g=y';
     const parsed = a.parseStuckDownloads(view({items: [item({name: 'Reacher', detail: 'S04E08', poster_url: poster})], removals: [removal({name: 'Weapons', detail: '2025'})]}));
-    assert.deepEqual(parsed.items[0], {title: 'Some.Release.1080p', strikes: 2, failed_import: false, note: '', name: 'Reacher', detail: 'S04E08', poster_url: poster});
+    assert.deepEqual(parsed.items[0], {title: 'Some.Release.1080p', strikes: 2, failed_import: false, note: '', first_seen_at: '2026-12-10T09:00:00Z', checked_at: '2026-12-10T10:00:00Z', name: 'Reacher', detail: 'S04E08', poster_url: poster});
     assert.equal(parsed.removals[0].poster_url, null);
     for (const bad of [item({poster_url: 'https://evil.example/a.jpg'}), item({name: 'x'.repeat(301)}), item({detail: 'x'.repeat(21)}), item({name: undefined})])
       assert.throws(() => a.parseStuckDownloads(view({items: [bad]})));

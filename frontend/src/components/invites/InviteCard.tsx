@@ -1,5 +1,5 @@
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
-import { type ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
@@ -24,6 +24,10 @@ import type { InviteRow, InviteServerFeature } from './InvitesTable';
 import { serverIsFullForInvite } from '../../lib/memberCapacity';
 import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
+import { ServerStack } from '@/components/users/PersonServers';
+
+/** An invite shows each server's box up to this many servers; more fold into a stack. */
+const BUNCH_AFTER = 2;
 
 type FeatureKey = 'allow_downloads' | 'invite_to_plex_home' | 'allow_live_tv' | 'allow_4k_transcode';
 
@@ -114,6 +118,101 @@ export const InviteCard = ({
   const perServerFeatures = resolveServerFeatures(invite);
   const hasMembershipDuration = Boolean(invite.membership_duration_days);
   const statusMeta = getInviteStatusMeta(invite);
+  const [showAll, setShowAll] = useState(false);
+  const sortedServers = (invite.servers ?? [])
+    .slice()
+    .sort((a, b) => (a.server_nickname || a.name || '').localeCompare(b.server_nickname || b.name || ''));
+  // Past BUNCH_AFTER servers the boxes fold into the stack the user cards use.
+  const bunched = sortedServers.length > BUNCH_AFTER;
+  const stackServers = sortedServers.map((server) => ({
+    uuid: String(server.id),
+    server_id: server.id,
+    server_nickname: server.server_nickname || server.name || 'Unnamed server',
+    service_type: server.service_type
+  }));
+  const unavailableServers = sortedServers.filter((server) => server.effective_active === false).length;
+  const serverBoxes = sortedServers.map((server) => {
+    const libs = (invite.libraries ?? []).filter(lib => lib.server_id === server.id);
+
+    const serverFeatures = perServerFeatures.find((sf) => sf.server_id === server.id);
+
+    const featureBadges = featureMeta
+      .filter((meta) => {
+        if (meta.onlyServices?.length && !meta.onlyServices.includes((server.service_type || '').toLowerCase())) {
+          return false;
+        }
+        return Boolean(serverFeatures?.[meta.key]);
+      })
+      .map((meta) => (
+        <span
+          key={`${server.id}-${meta.key}`}
+          className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold ${meta.className}`}
+        >
+          <FontAwesomeIcon icon={meta.icon} className="h-3 w-3" />
+          {meta.label}
+        </span>
+      ));
+
+    const serverUnavailable = server.effective_active === false;
+    const serverIsActive = server.is_active !== false;
+    const serviceEnabled = server.service_enabled !== false;
+    const overlayLabel = !serverIsActive
+      ? 'Server Disabled'
+      : !serviceEnabled
+        ? 'Service Disabled'
+        : null;
+    const showOverlay = serverUnavailable && overlayLabel;
+
+    return (
+      <div
+        key={server.id}
+        style={serverColorStyle(server.service_type, servers.find(item => item.id === server.id)?.color)}
+        className={`relative rounded-lg border border-border/60 bg-muted/40 px-3 py-2 space-y-2 ${serverUnavailable ? 'opacity-70' : ''}`}
+      >
+        {showOverlay ? (
+          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-slate-900/70 text-xs font-semibold uppercase tracking-wide text-white mb-0">
+            {overlayLabel}
+          </div>
+        ) : null}
+        <div className="flex items-center gap-2 pb-1 border-b border-border/40">
+          {getServiceIcon(server.service_type, 'w-4 h-4')}
+          <span className="text-sm font-semibold text-foreground">
+            {server.server_nickname || server.name || 'Unnamed server'}
+          </span>
+          {serverUnavailable && !showOverlay ? (
+            <span className="text-[10px] uppercase tracking-wider font-medium text-amber-600">
+              Unavailable
+            </span>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {invite.grants_all_libraries ? (
+            <span className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold bg-green-500/10 text-green-500 border-green-500/20">
+              <FontAwesomeIcon icon={faInfinity} className="h-3 w-3" />
+              All Libraries
+            </span>
+          ) : libs.length ? (
+            libs.map((library) => (
+              <span
+                key={`${server.id}-${library.id}-${library.name}`}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold ${getServiceBadgeClass(library.service_type)}`}
+                title={`${library.name} (${library.server_name})`}
+              >
+                <FontAwesomeIcon icon={faFolder} className="h-3 w-3" />
+                {library.name}
+              </span>
+            ))
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold bg-muted text-muted-foreground border-border">
+              <FontAwesomeIcon icon={faQuestion} className="h-3 w-3" />
+              No Libraries
+            </span>
+          )}
+          {featureBadges}
+        </div>
+      </div>
+    );
+  });
 
   return (
     <Card
@@ -190,94 +289,23 @@ export const InviteCard = ({
               <FontAwesomeIcon icon={faServer} className="h-3 w-3" /> Server Access
             </div>
             <div className="space-y-2">
-              {invite.servers?.length ? (
-                invite.servers
-                  .slice()
-                  .sort((a, b) => (a.server_nickname || a.name || '').localeCompare(b.server_nickname || b.name || ''))
-                  .map((server) => {
-                    const libs = (invite.libraries ?? []).filter(lib => lib.server_id === server.id);
-
-                    const serverFeatures = perServerFeatures.find((sf) => sf.server_id === server.id);
-
-                    const featureBadges = featureMeta
-                      .filter((meta) => {
-                        if (meta.onlyServices?.length && !meta.onlyServices.includes((server.service_type || '').toLowerCase())) {
-                          return false;
-                        }
-                        return Boolean((serverFeatures as any)?.[meta.key]);
-                      })
-                      .map((meta) => (
-                        <span
-                          key={`${server.id}-${meta.key}`}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold ${meta.className}`}
-                        >
-                          <FontAwesomeIcon icon={meta.icon} className="h-3 w-3" />
-                          {meta.label}
-                        </span>
-                      ));
-
-                    const serverUnavailable = server.effective_active === false;
-                    const serverIsActive = server.is_active !== false;
-                    const serviceEnabled = server.service_enabled !== false;
-                    const overlayLabel = !serverIsActive
-                      ? 'Server Disabled'
-                      : !serviceEnabled
-                        ? 'Service Disabled'
-                        : null;
-                    const showOverlay = serverUnavailable && overlayLabel;
-
-                    return (
-                      <div
-                        key={server.id}
-                        style={serverColorStyle(server.service_type, servers.find(item => item.id === server.id)?.color)}
-                        className={`relative rounded-lg border border-border/60 bg-muted/40 px-3 py-2 space-y-2 ${serverUnavailable ? 'opacity-70' : ''}`}
-                      >
-                        {showOverlay ? (
-                          <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-slate-900/70 text-xs font-semibold uppercase tracking-wide text-white mb-0">
-                            {overlayLabel}
-                          </div>
-                        ) : null}
-                        <div className="flex items-center gap-2 pb-1 border-b border-border/40">
-                          {getServiceIcon(server.service_type, 'w-4 h-4')}
-                          <span className="text-sm font-semibold text-foreground">
-                            {server.server_nickname || server.name || 'Unnamed server'}
-                          </span>
-                          {serverUnavailable && !showOverlay ? (
-                            <span className="text-[10px] uppercase tracking-wider font-medium text-amber-600">
-                              Unavailable
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {invite.grants_all_libraries ? (
-                            <span className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold bg-green-500/10 text-green-500 border-green-500/20">
-                              <FontAwesomeIcon icon={faInfinity} className="h-3 w-3" />
-                              All Libraries
-                            </span>
-                          ) : libs.length ? (
-                            libs.map((library) => (
-                              <span
-                                key={`${server.id}-${library.id}-${library.name}`}
-                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold ${getServiceBadgeClass(library.service_type)}`}
-                                title={`${library.name} (${library.server_name})`}
-                              >
-                                <FontAwesomeIcon icon={faFolder} className="h-3 w-3" />
-                                {library.name}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold bg-muted text-muted-foreground border-border">
-                              <FontAwesomeIcon icon={faQuestion} className="h-3 w-3" />
-                              No Libraries
-                            </span>
-                          )}
-                          {featureBadges}
-                        </div>
-                      </div>
-                    );
-                  })
-              ) : (
+              {sortedServers.length === 0 ? (
                 <span className="text-xs text-muted-foreground">No servers</span>
+              ) : bunched ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <ServerStack
+                      servers={stackServers}
+                      label={`${showAll ? 'Hide' : 'Show'} the ${sortedServers.length} servers`}
+                      expanded={showAll}
+                      onOpen={() => setShowAll((value) => !value)}
+                    />
+                    {unavailableServers > 0 ? <span className="text-xs text-amber-600">{unavailableServers} unavailable</span> : null}
+                  </div>
+                  {showAll && serverBoxes}
+                </>
+              ) : (
+                serverBoxes
               )}
             </div>
           </div>

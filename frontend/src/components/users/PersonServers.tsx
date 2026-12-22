@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFolder, faLayerGroup, faServer } from '@fortawesome/free-solid-svg-icons';
+import { faChevronDown, faFolder, faLayerGroup, faServer } from '@fortawesome/free-solid-svg-icons';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { Button } from '../ui/button';
 import { Badge, badgeTintClasses, badgeTintVariables } from '../common/Badge';
@@ -64,9 +64,13 @@ export const ServerChip = ({ server, label, count, on, onToggle }: { server: Col
   );
 };
 
+/** What the stack needs of a server: a key, its id for the colour, a name and its service. */
+type StackServer = Pick<PersonServer, 'uuid' | 'server_id' | 'server_nickname' | 'service_type'>;
+
 /** Overlapping service circles that open the servers panel. more counts the
- * servers past those listed. */
-export const ServerStack = ({ servers, more = 0, label, onOpen }: { servers: readonly PersonServer[]; more?: number; label: string; onOpen: () => void }) => {
+ * servers past those listed. expanded marks a stack that opens its servers in
+ * place, which shows a chevron. */
+export const ServerStack = ({ servers, more = 0, label, onOpen, expanded }: { servers: readonly StackServer[]; more?: number; label: string; onOpen: () => void; expanded?: boolean }) => {
   const colorFor = useServerColor();
   const shown = servers.slice(0, 4);
   const total = servers.length + more;
@@ -75,6 +79,7 @@ export const ServerStack = ({ servers, more = 0, label, onOpen }: { servers: rea
       type="button"
       onClick={(event) => { stop(event); onOpen(); }}
       aria-label={label}
+      aria-expanded={expanded}
       className="inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-muted/40 py-1 pr-3 pl-1 text-xs font-semibold"
     >
       <span className="flex">
@@ -90,6 +95,7 @@ export const ServerStack = ({ servers, more = 0, label, onOpen }: { servers: rea
         )}
       </span>
       {total === 1 ? servers[0].server_nickname : `${total} servers`}
+      {expanded !== undefined && <FontAwesomeIcon icon={faChevronDown} className={cn('size-3 transition-transform', expanded && 'rotate-180')} />}
     </button>
   );
 };

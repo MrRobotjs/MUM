@@ -28,7 +28,7 @@ test('a person shows their servers as one stack that opens the servers panel', (
 test('the servers panel slides up on a phone', () => {
   const pieces = source('components/users/PersonServers.tsx');
   assert.match(pieces, /<ResponsiveDialog[\s\S]*sheetSide="bottom"/);
-  assert.match(pieces, /aria-label=\{label\}\s*className="inline-flex min-h-11/);
+  assert.match(pieces, /aria-label=\{label\}\s*aria-expanded=\{expanded\}\s*className="inline-flex min-h-11/);
   // Stack circles are tinted and outlined like badges, not solid fills.
   assert.match(pieces, /badgeTintVariables\(getServicePalette\(server\.service_type\)\.avatar\)/);
   assert.match(source('components/common/Badge.tsx'), /\.\.\.badgeTintVariables\(color, hexColor\)/);

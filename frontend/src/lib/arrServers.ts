@@ -24,6 +24,14 @@ export const SERIES_TYPES = [
   { value: 'anime', label: 'Anime' },
 ] as const
 
+/** How each health check result reads on an app's page. */
+export const ARR_HEALTH: Record<'online' | 'offline' | 'disabled' | 'unchecked', { label: string; className: string }> = {
+  online: { label: 'Connected', className: 'text-status-success' },
+  offline: { label: 'Unreachable', className: 'text-destructive' },
+  disabled: { label: 'Turned off', className: 'text-muted-foreground' },
+  unchecked: { label: 'Not checked yet', className: 'text-muted-foreground' },
+}
+
 /** One Radarr or Sonarr server. The API key never reaches the browser. */
 export type ArrServer = {
   id: number

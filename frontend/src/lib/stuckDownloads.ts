@@ -34,8 +34,8 @@ export type StuckRun = {
  */
 export type StuckMedia = { name: string; detail: string; poster_url: string | null }
 
-/** A download with strikes, or one whose import failed. */
-export type StuckItem = StuckMedia & { title: string; strikes: number; failed_import: boolean }
+/** A download with strikes, or one whose import failed; note: what Radarr or Sonarr said about it, or ''. */
+export type StuckItem = StuckMedia & { title: string; strikes: number; failed_import: boolean; note: string }
 
 export type StuckRemoval = StuckMedia & {
   title: string
@@ -43,6 +43,8 @@ export type StuckRemoval = StuckMedia & {
   outcome: 'removed' | 'would_remove' | 'gone' | 'failed' | 'unconfirmed'
   strikes: number
   occurred_at: string
+  /** What Radarr or Sonarr said about it, or ''. */
+  note: string
 }
 
 export type StuckState = 'off' | 'running' | 'paused' | 'scheduled'
@@ -128,15 +130,15 @@ function parseMedia(value: unknown): StuckMedia {
 
 function parseItem(value: unknown): StuckItem {
   const i = value as StuckItem
-  if (!i || !text(i.title, 300) || !whole(i.strikes, [0, 10]) || typeof i.failed_import !== 'boolean') throw Error('Invalid stuck download')
-  return { title: i.title, strikes: i.strikes, failed_import: i.failed_import, ...parseMedia(i) }
+  if (!i || !text(i.title, 300) || !whole(i.strikes, [0, 10]) || typeof i.failed_import !== 'boolean' || !text(i.note, 300)) throw Error('Invalid stuck download')
+  return { title: i.title, strikes: i.strikes, failed_import: i.failed_import, note: i.note, ...parseMedia(i) }
 }
 
 function parseRemoval(value: unknown): StuckRemoval {
   const r = value as StuckRemoval
-  if (!r || !text(r.title, 300) || !Object.keys(STUCK_REASONS).includes(r.reason) || !Object.keys(STUCK_OUTCOMES).includes(r.outcome) || !whole(r.strikes, [0, 10]) || !stamp(r.occurred_at))
+  if (!r || !text(r.title, 300) || !Object.keys(STUCK_REASONS).includes(r.reason) || !Object.keys(STUCK_OUTCOMES).includes(r.outcome) || !whole(r.strikes, [0, 10]) || !stamp(r.occurred_at) || !text(r.note, 300))
     throw Error('Invalid stuck download removal')
-  return { title: r.title, reason: r.reason, outcome: r.outcome, strikes: r.strikes, occurred_at: r.occurred_at, ...parseMedia(r) }
+  return { title: r.title, reason: r.reason, outcome: r.outcome, strikes: r.strikes, occurred_at: r.occurred_at, note: r.note, ...parseMedia(r) }
 }
 
 export function parseStuckDownloads(value: unknown): StuckDownloads {
@@ -194,6 +196,9 @@ export function describeStuckDownloads(s: StuckSettings) {
 /** Tags that start the technical part of a release name. */
 const RELEASE_TAG = /\b(?:\d{3,4}p|4k|uhd|web(?:[ -]?dl|rip)?|blu[- ]?ray|bdrip|brrip|hdtv|dvdrip|remux|hdr|x26[45]|h ?26[45])\b/i
 
+/** Separators and an opened bracket left at the end of a title. */
+const TITLE_END = /[\s/:|([-]+$/
+
 /**
  * The readable part of a release name: the title with its year, or with its
  * season and episode. A name it can't read comes back whole, with no detail.
@@ -202,13 +207,16 @@ export function releaseName(title: string): { name: string; detail: string } {
   const text = title.replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim()
   const episode = /^(.+?) (S\d{1,2}(?:E\d{1,3})?)\b/i.exec(text)
   if (episode) return { name: episode[1], detail: episode[2].toUpperCase() }
+  // A season written out: "Show Season 2 Complete", "Show / Season: 3 / …".
+  const season = /^(.+?)[\s/:|-]+Season:? ?(\d{1,2})\b/i.exec(text)
+  if (season && season[1].replace(TITLE_END, '')) return { name: season[1].replace(TITLE_END, ''), detail: `S${season[2].padStart(2, '0')}` }
   const tag = RELEASE_TAG.exec(text)
   const head = tag ? text.slice(0, tag.index) : text
   // The last year with a title before it: "Blade Runner 2049 2017" is from 2017.
   const years = [...head.matchAll(/\b(?:19|20)\d{2}\b/g)].filter((m) => m.index > 0)
   const year = years[years.length - 1]
   if (!year) return { name: title, detail: '' }
-  return { name: text.slice(0, year.index).trim(), detail: year[0] }
+  return { name: text.slice(0, year.index).replace(TITLE_END, ''), detail: year[0] }
 }
 
 export type StuckAction = StuckRemoval & { server_id: number }
@@ -217,6 +225,18 @@ export type StuckAction = StuckRemoval & { server_id: number }
 export function recentStuckActions(views: StuckDownloads[]): StuckAction[] {
   const when = (r: StuckRemoval) => parseOffsetTimestamp(r.occurred_at)?.getTime() ?? 0
   return views.flatMap((v) => v.removals.map((r) => ({ ...r, server_id: v.server_id }))).sort((x, y) => when(y) - when(x))
+}
+
+/** Actions grouped by the day dayOf names for their time, in their order. */
+export function groupByDay(actions: readonly StuckAction[], dayOf: (occurredAt: string) => string): { day: string; items: StuckAction[] }[] {
+  const groups: { day: string; items: StuckAction[] }[] = []
+  for (const action of actions) {
+    const day = dayOf(action.occurred_at)
+    const last = groups[groups.length - 1]
+    if (last?.day === day) last.items.push(action)
+    else groups.push({ day, items: [action] })
+  }
+  return groups
 }
 
 /** The name and year or episode to show: Radarr's or Sonarr's, else read from the release name. */

@@ -26,11 +26,18 @@ var (
 	stuckReleaseYear    = regexp.MustCompile(`\b(?:19|20)\d{2}\b`)
 	stuckReleaseEndYear = regexp.MustCompile(`^(.+) ((?:19|20)\d{2})$`)
 	stuckReleaseSpaces  = regexp.MustCompile(`[._\s]+`)
+	// stuckReleaseSeason is a season written out: "Show Season 2 Complete",
+	// "Show / Season: 3 / Episodes: 1-6".
+	stuckReleaseSeason = regexp.MustCompile(`(?i)^(.+?)[\s/:|-]+Season:? ?(\d{1,2})\b`)
 )
 
+// stuckReleaseEnd is what a title may trail before its year or season:
+// separators and an opened bracket.
+const stuckReleaseEnd = " /:|([-"
+
 // stuckReleaseGuess reads a release name: the title with its year, or the
-// show with its season and episode. A show's name may end with its year
-// ("Silo 2023"), which is kept apart.
+// show with its season and episode, the season also written out ("Season 3").
+// A show's name may end with its year ("Silo 2023"), which is kept apart.
 func stuckReleaseGuess(title string) stuckRelease {
 	text := strings.TrimSpace(stuckReleaseSpaces.ReplaceAllString(title, " "))
 	if m := stuckReleaseEpisode.FindStringSubmatch(text); m != nil {
@@ -42,6 +49,13 @@ func stuckReleaseGuess(title string) stuckRelease {
 			r.Year, _ = strconv.Atoi(y[2])
 		}
 		return r
+	}
+	if m := stuckReleaseSeason.FindStringSubmatch(text); m != nil {
+		if name := strings.TrimRight(m[1], stuckReleaseEnd); name != "" {
+			r := stuckRelease{Name: name, TV: true}
+			r.Season, _ = strconv.Atoi(m[2])
+			return r
+		}
 	}
 	head := text
 	if tag := stuckReleaseTag.FindStringIndex(text); tag != nil {
@@ -57,7 +71,7 @@ func stuckReleaseGuess(title string) stuckRelease {
 	if year == nil {
 		return stuckRelease{}
 	}
-	r := stuckRelease{Name: strings.TrimSpace(text[:year[0]])}
+	r := stuckRelease{Name: strings.TrimRight(text[:year[0]], stuckReleaseEnd)}
 	r.Year, _ = strconv.Atoi(text[year[0]:year[1]])
 	return r
 }

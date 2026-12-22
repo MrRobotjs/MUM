@@ -45,7 +45,7 @@ import { useStuckDownloads } from "@/hooks/useStuckDownloads"
 import { stuckAttentionCount } from "@/lib/stuckDownloads"
 import { useArrServers } from "@/hooks/useArrServers"
 import { arrAppSlug } from "@/lib/arrServers"
-import { ARR_LOOK } from "@/components/discover/RequestServers"
+import { ArrMark } from "@/components/discover/RequestServers"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -268,7 +268,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     return {
       title: app.name,
       url,
-      iconNode: <img src={ARR_LOOK[app.kind].image} alt="" className="size-4 object-contain" />,
+      iconNode: <ArrMark kind={app.kind} className="size-4" />,
       isActive: location.pathname === url,
       count: count ? <SidebarCount value={count} singular="download needs attention" plural="downloads need attention" /> : null,
     }

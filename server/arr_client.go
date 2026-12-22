@@ -355,6 +355,11 @@ type arrQueueRecord struct {
 	SeriesID              int64   `json:"seriesId"`
 	SeasonNumber          *int    `json:"seasonNumber"`
 	EstimatedCompletion   *string `json:"estimatedCompletionTime"`
+	// Why an import is blocked or failed, per file or release.
+	StatusMessages []struct {
+		Title    string   `json:"title"`
+		Messages []string `json:"messages"`
+	} `json:"statusMessages"`
 	// The movie (Radarr) or series and episode (Sonarr) the download is for,
 	// when the queue is read with them.
 	Movie   *arrQueueTitle   `json:"movie"`

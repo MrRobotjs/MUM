@@ -411,6 +411,10 @@ func TestStuckReleaseGuess(t *testing.T) {
 		{"Silo 2023 S03E08 1080p WEB", stuckRelease{Name: "Silo", Year: 2023, TV: true, Season: 3, Episode: 8}},
 		{"Severance.S02.2160p.ATVP.WEB-DL", stuckRelease{Name: "Severance", TV: true, Season: 2}},
 		{"Some.Release.1080p", stuckRelease{}},
+		{"Percy Jackson and the Olympians / Season: 3 / Episodes: 1-6 of 8 [2026, USA, fantasy, action, adventure, family, WEB-DL 1080p] MVO (HDRezka, Red Head",
+			stuckRelease{Name: "Percy Jackson and the Olympians", TV: true, Season: 3}},
+		{"Some Show Season 2 Complete 1080p WEB", stuckRelease{Name: "Some Show", TV: true, Season: 2}},
+		{"The Movie [2019, 1080p]", stuckRelease{Name: "The Movie", Year: 2019}},
 	} {
 		if got := stuckReleaseGuess(c.title); got != c.want {
 			t.Errorf("%q: got %+v, want %+v", c.title, got, c.want)
@@ -451,5 +455,57 @@ func TestStuckDownloadsLookUpUnknownTitlesOnTMDB(t *testing.T) {
 	stuckServer(t, a, owner, id)
 	if again := tmdb.hits("/search/movie") + tmdb.hits("/search/tv"); again != searches {
 		t.Fatal("the list searched TMDB again instead of using the cache", searches, again)
+	}
+}
+
+func TestStuckNotesSayWhy(t *testing.T) {
+	now := time.Now()
+	s := defaultStuckSettings()
+	rec := func(extra map[string]any) arrQueueRecord {
+		encoded, _ := json.Marshal(download(7, "abc", extra))
+		var r arrQueueRecord
+		json.Unmarshal(encoded, &r)
+		return r
+	}
+	blocked := rec(map[string]any{"trackedDownloadState": "importBlocked", "trackedDownloadStatus": "warning", "statusMessages": []map[string]any{
+		{"title": "Show.S03E01.mkv", "messages": []string{"Episode wasn't matched", " Episode   wasn't matched "}},
+		{"title": "Show.S03E02.mkv", "messages": []string{"Not a valid video file"}},
+		{"title": "Show.S03E03.mkv", "messages": []string{"A third reason"}},
+	}})
+	if d := stuckDecide(blocked, nil, false, s, now); d.Note != "Episode wasn't matched; Not a valid video file" {
+		t.Errorf("a failed import says why, each reason once and at most two: %q", d.Note)
+	}
+	if d := stuckDecide(rec(map[string]any{"status": "warning", "errorMessage": "The download is stalled with no connections"}), nil, false, s, now); d.Note != "The download is stalled with no connections" {
+		t.Errorf("the download client's message is used when there are no import messages: %q", d.Note)
+	}
+	if d := stuckDecide(rec(nil), nil, false, s, now); d.Note != "" {
+		t.Errorf("a download nothing is said about has no note: %q", d.Note)
+	}
+	long := rec(map[string]any{"errorMessage": strings.Repeat("é", 400)})
+	if d := stuckDecide(long, nil, false, s, now); len([]rune(d.Note)) != 300 {
+		t.Errorf("notes are cut to 300 characters: %d", len([]rune(d.Note)))
+	}
+}
+
+func TestStuckDownloadsShowWhy(t *testing.T) {
+	a, _, owner, f, id := stuckSetup(t)
+	f.set(
+		download(1, "aaa", map[string]any{"status": "warning", "errorMessage": "The download is stalled"}),
+		download(2, "bbb", map[string]any{"status": "completed", "sizeleft": 0, "trackedDownloadState": "importBlocked", "trackedDownloadStatus": "warning",
+			"statusMessages": []map[string]any{{"title": "Release bbb", "messages": []string{"Episode wasn't matched"}}}}),
+	)
+	saveStuck(t, a, owner, id, stuckBody(0, nil))
+	runStuck(t, a, owner, id)
+	v := stuckServer(t, a, owner, id)
+	notes := map[string]any{}
+	for _, item := range v["items"].([]any) {
+		notes[item.(map[string]any)["title"].(string)] = item.(map[string]any)["note"]
+	}
+	if notes["Release bbb"] != "Episode wasn't matched" {
+		t.Fatal("a failed import keeps its reason", notes)
+	}
+	removals := v["removals"].([]any)
+	if len(removals) != 1 || removals[0].(map[string]any)["note"] != "The download is stalled" {
+		t.Fatal("a removal keeps its reason", removals)
 	}
 }

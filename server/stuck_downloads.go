@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,6 +120,7 @@ type stuckDecision struct {
 	Struck       bool
 	Remove       bool
 	Reason       string // why it is removed: stalled, no_progress, failed_import or returned
+	Note         string // what Radarr or Sonarr said about it, if anything
 }
 
 func stuckKey(rec arrQueueRecord) string {
@@ -126,6 +128,29 @@ func stuckKey(rec arrQueueRecord) string {
 		return id
 	}
 	return "queue:" + strconv.FormatInt(rec.ID, 10)
+}
+
+// stuckNoteParts is how many different import messages a note keeps.
+const stuckNoteParts = 2
+
+// stuckNote is what Radarr or Sonarr said about a download: its first
+// different import messages, else the download client's message, with spaces
+// tidied and cut to 300 characters.
+func stuckNote(rec arrQueueRecord) string {
+	var parts []string
+	for _, status := range rec.StatusMessages {
+		for _, message := range status.Messages {
+			message = strings.Join(strings.Fields(message), " ")
+			if message != "" && !slices.Contains(parts, message) && len(parts) < stuckNoteParts {
+				parts = append(parts, message)
+			}
+		}
+	}
+	note := strings.Join(parts, "; ")
+	if note == "" {
+		note = strings.Join(strings.Fields(rec.ErrorMessage), " ")
+	}
+	return stuckTitle(note)
 }
 
 func stuckTitle(title string) string {
@@ -139,7 +164,7 @@ func stuckTitle(title string) string {
 // the last run didn't see; returned is true for a release removed within
 // the last 7 days.
 func stuckDecide(rec arrQueueRecord, prev *stuckMemory, returned bool, s stuckSettings, now time.Time) stuckDecision {
-	d := stuckDecision{Key: stuckKey(rec), Title: stuckTitle(rec.Title), Media: stuckMediaOf(rec), QueueID: rec.ID, SizeLeft: int64(max(rec.SizeLeft, 0)), SeenAt: now}
+	d := stuckDecision{Key: stuckKey(rec), Title: stuckTitle(rec.Title), Media: stuckMediaOf(rec), Note: stuckNote(rec), QueueID: rec.ID, SizeLeft: int64(max(rec.SizeLeft, 0)), SeenAt: now}
 	if prev != nil {
 		d.Strikes = prev.Strikes
 	}
@@ -228,6 +253,7 @@ type stuckItemView struct {
 	Title        string `json:"title"`
 	Strikes      int    `json:"strikes"`
 	FailedImport bool   `json:"failed_import"`
+	Note         string `json:"note"`
 	stuckTitleView
 }
 
@@ -237,6 +263,7 @@ type stuckRemovalView struct {
 	Outcome    string `json:"outcome"`
 	Strikes    int    `json:"strikes"`
 	OccurredAt string `json:"occurred_at"`
+	Note       string `json:"note"`
 	stuckTitleView
 }
 
@@ -344,13 +371,13 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		if err := errors.Join(runs.Err(), runs.Close()); err != nil {
 			return nil, err
 		}
-		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
+		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(note,''),coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
 		if err != nil {
 			return nil, err
 		}
 		for items.Next() {
 			var item stuckItemView
-			if err := items.Scan(&item.Title, &item.Strikes, &item.FailedImport, &item.Name, &item.Detail, &item.poster); err != nil {
+			if err := items.Scan(&item.Title, &item.Strikes, &item.FailedImport, &item.Note, &item.Name, &item.Detail, &item.poster); err != nil {
 				items.Close()
 				return nil, err
 			}
@@ -359,13 +386,13 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		if err := errors.Join(items.Err(), items.Close()); err != nil {
 			return nil, err
 		}
-		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 20", v.ServerID)
+		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at,coalesce(note,''),coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 20", v.ServerID)
 		if err != nil {
 			return nil, err
 		}
 		for removals.Next() {
 			var removal stuckRemovalView
-			if err := removals.Scan(&removal.Title, &removal.Reason, &removal.Outcome, &removal.Strikes, &removal.OccurredAt, &removal.Name, &removal.Detail, &removal.poster); err != nil {
+			if err := removals.Scan(&removal.Title, &removal.Reason, &removal.Outcome, &removal.Strikes, &removal.OccurredAt, &removal.Note, &removal.Name, &removal.Detail, &removal.poster); err != nil {
 				removals.Close()
 				return nil, err
 			}
@@ -731,8 +758,8 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 				if outcome == "removed" {
 					removed++
 				}
-				if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''))",
-					job.ServerID, d.Key, d.Title, d.Reason, outcome, d.Strikes, stamp, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
+				if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at,note,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''))",
+					job.ServerID, d.Key, d.Title, d.Reason, outcome, d.Strikes, stamp, d.Note, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
 					return err
 				}
 				if outcome != "would_remove" {
@@ -752,10 +779,10 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 			if m, ok := job.Memory[d.Key]; ok {
 				first = m.FirstSeen
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO arr_stuck_items(server_id,download_key,title,size_left,strikes,failed_import,first_seen_at,seen_at,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''))
+			if _, err := tx.ExecContext(ctx, `INSERT INTO arr_stuck_items(server_id,download_key,title,size_left,strikes,failed_import,first_seen_at,seen_at,note,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''))
 			 ON CONFLICT(server_id,download_key) DO UPDATE SET title=excluded.title,size_left=excluded.size_left,strikes=excluded.strikes,failed_import=excluded.failed_import,seen_at=excluded.seen_at,
-			 media_name=excluded.media_name,media_detail=excluded.media_detail,poster=excluded.poster`,
-				job.ServerID, d.Key, d.Title, d.SizeLeft, strikes, d.FailedImport, utcTimestamp(first), utcTimestamp(d.SeenAt), d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
+			 note=excluded.note,media_name=excluded.media_name,media_detail=excluded.media_detail,poster=excluded.poster`,
+				job.ServerID, d.Key, d.Title, d.SizeLeft, strikes, d.FailedImport, utcTimestamp(first), utcTimestamp(d.SeenAt), d.Note, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
 				return err
 			}
 		}

@@ -154,6 +154,9 @@ export function describeKeepSearching(kind: ArrKind, s: KeepSearchingSettings) {
   return `${parts.join(' and ') || 'Nothing'} every ${describeInterval(s.interval_minutes)}, at most ${s.hourly_cap} an hour`
 }
 
+/** How many titles the runs searched for. */
+export const searchedTitleCount = (runs: readonly Pick<KeepSearchingRun, 'titles'>[]) => runs.reduce((n, run) => n + run.titles.length, 0)
+
 export const RUN_OUTCOMES: Record<KeepSearchingRun['code'], string> = {
   searched: 'Searched',
   nothing_to_search: 'Nothing to search',

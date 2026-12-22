@@ -9,14 +9,28 @@ import { Badge } from '@/components/ui/badge'
 import { SettingIcon } from '../users/AccountSettings'
 import { cn } from '@/lib/utils'
 
-/** Each app's icon and colour, used in Discover settings and on its page. */
-export const ARR_LOOK: Record<ArrKind, { image: string; tint: string }> = {
-  radarr: { image: '/images/arr/radarr.png', tint: 'bg-amber-500/10 text-amber-500' },
-  sonarr: { image: '/images/arr/sonarr.png', tint: 'bg-sky-500/10 text-sky-500' },
+/**
+ * Each app's icon and colour, used in Discover settings, the sidebar and its
+ * page. disc: the icon's dark outline needs a light disc behind it to show on
+ * a dark theme; Sonarr's icon has its own.
+ */
+export const ARR_LOOK: Record<ArrKind, { image: string; tint: string; disc: boolean }> = {
+  radarr: { image: '/images/arr/radarr.png', tint: 'bg-amber-500/10 text-amber-500', disc: true },
+  sonarr: { image: '/images/arr/sonarr.png', tint: 'bg-sky-500/10 text-sky-500', disc: false },
 }
 
+/** An app's own icon at the size className gives, the same in either theme. */
+export const ArrMark = ({ kind, className }: { kind: ArrKind; className?: string }) =>
+  ARR_LOOK[kind].disc ? (
+    <span className={cn('inline-flex shrink-0 items-center justify-center rounded-full bg-[#ececec]', className)}>
+      <img src={ARR_LOOK[kind].image} alt="" className="size-3/4 object-contain" />
+    </span>
+  ) : (
+    <img src={ARR_LOOK[kind].image} alt="" className={cn('shrink-0 object-contain', className)} />
+  )
+
 export const ArrIcon = ({ kind }: { kind: ArrKind }) => (
-  <SettingIcon className={ARR_LOOK[kind].tint}><img src={ARR_LOOK[kind].image} alt="" className="size-6 object-contain" /></SettingIcon>
+  <SettingIcon className={ARR_LOOK[kind].tint}><ArrMark kind={kind} className="size-6" /></SettingIcon>
 )
 
 type Props = { kind: ArrKind; servers: ArrServer[]; loading: boolean; error?: unknown }

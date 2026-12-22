@@ -47,7 +47,7 @@ func finalizeEditProvider(ctx context.Context, tx *sql.Tx, b *editStored, index 
 				return err
 			}
 		case "update_libraries":
-			resolved, err := resolveEditLibraryIDs(ctx, tx, t.ServerID, b.Operation.LibraryIDs)
+			all, resolved, err := editLibraryGrant(ctx, tx, b.Operation, t)
 			if err != nil {
 				return err
 			}
@@ -57,7 +57,7 @@ func finalizeEditProvider(ctx context.Context, tx *sql.Tx, b *editStored, index 
 			}
 			// A server without an all-libraries setting was given its current
 			// libraries as a list; MUM keeps the account on all of them.
-			all, keeps := b.Operation.HasAllLibraries, false
+			keeps := false
 			if listOnlyLibraries(kind) && all {
 				if resolved, err = availableLibraryIDs(ctx, tx, t.ServerID); err != nil {
 					return err

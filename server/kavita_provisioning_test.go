@@ -26,6 +26,8 @@ type kavitaProvisionFixture struct {
 	beforeInspect                   func()
 	roles                           []string
 	libraries                       []int64
+	// catalogue replaces the server's library list when set.
+	catalogue string
 }
 
 func newKavitaProvisionFixture(t *testing.T, mode string) *kavitaProvisionFixture {
@@ -47,6 +49,10 @@ func newKavitaProvisionFixture(t *testing.T, mode string) *kavitaProvisionFixtur
 		defer f.mu.Unlock()
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/Library/libraries":
+			if f.catalogue != "" {
+				fmt.Fprint(w, f.catalogue)
+				return
+			}
 			fmt.Fprint(w, `[{"id":2,"name":"Books","type":2}]`)
 		case "GET /api/Library/jump-bar":
 			fmt.Fprint(w, `[{"size":4,"key":"a","title":"A"}]`)

@@ -1,11 +1,15 @@
 package main
 
 type editOperationInput struct {
-	Action              string   `json:"action"`
-	Days                int      `json:"days,omitempty"`
-	ExpiresAt           *string  `json:"expires_at,omitempty"`
-	LibraryIDs          []string `json:"library_ids,omitempty"`
-	HasAllLibraries     bool     `json:"has_all_libraries,omitempty"`
+	Action          string   `json:"action"`
+	Days            int      `json:"days,omitempty"`
+	ExpiresAt       *string  `json:"expires_at,omitempty"`
+	LibraryIDs      []string `json:"library_ids,omitempty"`
+	HasAllLibraries bool     `json:"has_all_libraries,omitempty"`
+	// AddLibraryIDs and RemoveLibraryIDs change only the named libraries of an
+	// update_libraries edit; each account keeps the rest of its own grant.
+	AddLibraryIDs       []string `json:"add_library_ids,omitempty"`
+	RemoveLibraryIDs    []string `json:"remove_library_ids,omitempty"`
 	TargetLocalUserUUID string   `json:"target_local_user_uuid,omitempty"`
 	Allow4KTranscode    *bool    `json:"allow_4k_transcode,omitempty"`
 	PurgeProtected      *bool    `json:"purge_protected,omitempty"`

@@ -1,9 +1,10 @@
+import type {LibraryChip} from './libraryChanges';
 import type { EditIntent, EditReceipt } from './editOperations';
 
 // One change of a reviewed batch: the server it is on, when it is on one, and
 // what it changes there (a setting from its current value to the new one, or
 // the libraries chosen).
-export type ReviewChange = { label: string; from?: string; to: string; chips?: string[] };
+export type ReviewChange = { label: string; from?: string; to: string; chips?: string[]; libraries?: LibraryChip[]; notShared?: number; note?: string };
 export type ReviewedEdit = { label: string; ids: string[]; intent: EditIntent; server?: { id: number; name: string; serviceType: string }; changes?: ReviewChange[] };
 export type ReviewedEditResult = { request: ReviewedEdit; status: 'not_started' | 'completed' | 'failed' | 'uncertain'; receipt?: EditReceipt; message?: string };
 

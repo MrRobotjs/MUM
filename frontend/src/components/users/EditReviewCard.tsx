@@ -10,6 +10,7 @@ import { AccountAvatar, AccountChips } from './AccountChips';
 import type { EditReceipt } from '../../lib/editOperations';
 import { requestStatus, resultRows, resultSummary, type ResultTone } from '../../lib/editReview';
 import type { ReviewChange, ReviewedEdit, ReviewedEditResult } from '../../lib/reviewedEdits';
+import type { LibraryChip } from '../../lib/libraryChanges';
 
 /** A selected account as the review and results show it. */
 export type ReviewPerson = { uuid: string; name: string; avatarUrl: string | null; mum: boolean; serviceType: string; serverId: number | null; serverName: string };
@@ -32,7 +33,37 @@ const Pill = ({ tone, children }: { tone: ResultTone | 'new'; children: ReactNod
 
 
 
+const libraryTones: Record<LibraryChip['tone'], ResultTone> = { added: 'done', removed: 'failed', kept: 'same' };
+const libraryTitles: Record<LibraryChip['tone'], string> = { added: 'Given', removed: 'Taken away', kept: 'Kept' };
+
+// A library change lists the server's libraries: green ones are given, red
+// ones taken away, grey ones kept. "· 2" means only that many of the accounts.
+function LibraryChange({ change }: { change: ReviewChange }) {
+  return (
+    <div className="space-y-2 rounded-md border bg-surface px-3 py-2.5">
+      <div className="flex flex-wrap items-center gap-3">
+        <FontAwesomeIcon icon={changeIcons[change.label] ?? faSliders} className="size-4 text-primary" />
+        <span className="font-semibold">{change.label}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{change.to}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {change.libraries!.map(library => (
+          <span key={library.name} title={`${libraryTitles[library.tone]}${library.count ? ` for ${library.count} of the accounts` : ''}`}>
+            <Pill tone={libraryTones[library.tone]}>
+              <span className={library.tone === 'removed' ? 'line-through' : undefined}>{library.tone === 'added' ? '+ ' : library.tone === 'removed' ? '− ' : ''}{library.name}</span>
+              {library.count !== undefined && <span className="font-medium opacity-75">· {library.count}</span>}
+            </Pill>
+          </span>
+        ))}
+        {change.notShared ? <span className="text-xs text-muted-foreground">{change.notShared} not shared</span> : null}
+      </div>
+      {change.note && <p className="text-sm text-muted-foreground">{change.note}</p>}
+    </div>
+  );
+}
+
 function ChangeRow({ change }: { change: ReviewChange }) {
+  if (change.libraries) return <LibraryChange change={change} />;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-md border bg-surface px-3 py-2.5">
       <FontAwesomeIcon icon={changeIcons[change.label] ?? faSliders} className="size-4 text-primary" />

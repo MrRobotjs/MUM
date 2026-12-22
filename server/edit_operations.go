@@ -58,6 +58,10 @@ func validEditInput(op editOperationInput) bool {
 	if op.Purge != nil && (op.Action != "delete_users" || !validPurgeRule(*op.Purge)) {
 		return false
 	}
+	changes := len(op.AddLibraryIDs) > 0 || len(op.RemoveLibraryIDs) > 0
+	if changes && (op.Action != "update_libraries" || op.HasAllLibraries || len(op.LibraryIDs) > 0) {
+		return false
+	}
 	features := op.AllowDownloads != nil || op.AllowLiveTV != nil
 	if (op.Action == "update_features") != features || (op.Action == "set_plex_home") != (op.PlexHome != nil) {
 		return false
@@ -83,8 +87,12 @@ func validEditInput(op editOperationInput) bool {
 		if op.Days != 0 || op.ExpiresAt != nil || op.TargetLocalUserUUID != "" || len(op.LibraryIDs) > 1000 || op.HasAllLibraries && len(op.LibraryIDs) > 0 {
 			return false
 		}
+		if len(op.AddLibraryIDs)+len(op.RemoveLibraryIDs) > 1000 {
+			return false
+		}
+		// An ID is named once across the list, the additions and the removals.
 		seen := map[string]bool{}
-		for _, id := range op.LibraryIDs {
+		for _, id := range slices.Concat(op.LibraryIDs, op.AddLibraryIDs, op.RemoveLibraryIDs) {
 			if !validProvisionedID(id) || seen[id] {
 				return false
 			}
@@ -248,6 +256,8 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(input.UUIDs)
 	slices.Sort(input.Operation.LibraryIDs)
+	slices.Sort(input.Operation.AddLibraryIDs)
+	slices.Sort(input.Operation.RemoveLibraryIDs)
 	hash := editDigest(input)
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -460,7 +470,9 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if stored.Action == "update_libraries" {
+	if stored.Action == "update_libraries" && (len(stored.Operation.AddLibraryIDs) > 0 || len(stored.Operation.RemoveLibraryIDs) > 0) {
+		stored.Effects = append(stored.Effects, "Add and remove only the named libraries; each account keeps the rest of its own library access.")
+	} else if stored.Action == "update_libraries" {
 		stored.Effects = append(stored.Effects, "Replace each eligible service account's library access with the explicitly selected set; an empty subset never means all libraries.")
 	}
 	if stored.Action == "set_plex_home" {
@@ -603,12 +615,62 @@ func (a *App) editProviderRequest(ctx context.Context, op editOperationInput, ta
 		return out, err
 	}
 	defer tx.Rollback()
-	out.LibraryIDs, err = resolveEditLibraryIDs(ctx, tx, target.ServerID, op.LibraryIDs)
+	out.AllLibraries, out.LibraryIDs, err = editLibraryGrant(ctx, tx, op, target)
 	if err != nil {
 		return out, err
 	}
 
 	return out, nil
+}
+
+// editLibraryGrant is the grant an update_libraries edit gives one account. A
+// list edit gives every account the same libraries. An add/remove edit changes
+// only the named libraries and keeps the rest of the account's own grant, so
+// a library only some of the selected accounts hold stays with them. An
+// account on every library that loses none stays on all of them, including
+// libraries added later. The result depends only on the stored grant, which
+// the edit's fingerprint pins, so preparing, sending and recording agree.
+func editLibraryGrant(ctx context.Context, tx *sql.Tx, op editOperationInput, target editTarget) (bool, []string, error) {
+	if len(op.AddLibraryIDs) == 0 && len(op.RemoveLibraryIDs) == 0 {
+		ids, err := resolveEditLibraryIDs(ctx, tx, target.ServerID, op.LibraryIDs)
+		return op.HasAllLibraries, ids, err
+	}
+	add, err := resolveEditLibraryIDs(ctx, tx, target.ServerID, op.AddLibraryIDs)
+	if err != nil {
+		return false, nil, err
+	}
+	remove, err := resolveEditLibraryIDs(ctx, tx, target.ServerID, op.RemoveLibraryIDs)
+	if err != nil {
+		return false, nil, err
+	}
+	var raw string
+	var all bool
+	if err := tx.QueryRowContext(ctx, `SELECT coalesce(a.allowed_library_ids,'[]'),coalesce(json_extract(`+accountSettingsSQL+`,'$.all_libraries'),0) FROM service_accounts a WHERE a.uuid=?`, target.UUID).Scan(&raw, &all); err != nil {
+		return false, nil, err
+	}
+	available, err := availableLibraryIDs(ctx, tx, target.ServerID)
+	if err != nil {
+		return false, nil, err
+	}
+	held := available
+	if !all {
+		var stored []string
+		if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+			return false, nil, err
+		}
+		held = slices.DeleteFunc(slices.Clone(available), func(id string) bool { return !slices.Contains(stored, id) })
+	}
+	if all && !slices.ContainsFunc(remove, func(id string) bool { return slices.Contains(held, id) }) {
+		return true, []string{}, nil
+	}
+	// In the server's library order, so every step builds the same list.
+	ids := []string{}
+	for _, id := range available {
+		if !slices.Contains(remove, id) && (slices.Contains(held, id) || slices.Contains(add, id)) {
+			ids = append(ids, id)
+		}
+	}
+	return false, ids, nil
 }
 
 func resolveEditLibraryIDs(ctx context.Context, tx *sql.Tx, server int64, ids []string) ([]string, error) {

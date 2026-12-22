@@ -20,7 +20,12 @@ test('the library picker counts, lists and marks libraries', async t => {
 
   const html = m.render({libraries, isSelected: id => id === '1', changed: id => id === '2'});
   assert.match(html, />Library Access</);
+  assert.match(html, /Search libraries/);
   assert.match(html, />1\/2 selected</);
+  const compact = m.render({libraries, isSelected: id => id === '1', compact: true});
+  assert.doesNotMatch(compact, /Library Access/, 'compact: no heading');
+  assert.doesNotMatch(compact, /Search libraries/, 'compact: no search box');
+  assert.match(compact, />All<\/button>[^]*?>None<\/button>[^]*?>1\/2 selected</, 'compact: the count follows All and None');
   assert.match(html, /title="Movies"/);
   assert.match(html, /title="TV Shows"/);
   assert.equal((html.match(/aria-label="Changed"/g) ?? []).length, 1, 'only the changed library is marked');

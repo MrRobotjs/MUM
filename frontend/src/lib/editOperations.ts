@@ -1,7 +1,7 @@
 import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
 export type EditAction = 'update_libraries'|'extend_access'|'set_expiration'|'clear_expiration'|'link_local'|'unlink_local'|'move_local'|'delete_users'|'set_4k_transcode'|'set_purge_protection'|'disable_access'|'enable_access'|'update_features'|'set_plex_home';
-export type EditIntent = {action:EditAction;days?:number;expires_at?:string;library_ids?:string[];has_all_libraries?:boolean;target_local_user_uuid?:string;allow_4k_transcode?:boolean;purge_protected?:boolean;purge?:PurgeRule;allow_downloads?:boolean;allow_live_tv?:boolean;plex_home?:boolean};
+export type EditIntent = {action:EditAction;days?:number;expires_at?:string;library_ids?:string[];add_library_ids?:string[];remove_library_ids?:string[];has_all_libraries?:boolean;target_local_user_uuid?:string;allow_4k_transcode?:boolean;purge_protected?:boolean;purge?:PurgeRule;allow_downloads?:boolean;allow_live_tv?:boolean;plex_home?:boolean};
 // The purge dialog's rule, carried by a purge's delete_users edit.
 export type PurgeRule = {inactive_days:number;exclude_sharers:boolean;exclude_whitelisted:boolean;ignore_creation_date:boolean};
 export type EditReceipt = {id:string;revision:string;state:'prepared'|'running'|'completed'|'needs_review';action:EditAction;results:{uuid:string;outcome:string;reason:string}[];summary:Record<'updated'|'deleted'|'unchanged'|'skipped'|'failed'|'unknown'|'pending',number>;warnings:string[];effects:string[]};

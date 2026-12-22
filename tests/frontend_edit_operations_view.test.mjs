@@ -18,7 +18,7 @@ async function load(){
 }
 // The dialog's own layout pieces have no hooks; they are rendered so their
 // contents can be inspected like the dialog's.
-const rendered=new Set(['ServerAccessCard','EditFeaturesSection','EditReviewCard','ResultBanner','ChangeRow','PeopleChips','GroupedPeople','Pill','Avatar','ReviewSection','WhoRow','StatusPill','AccountChips','AccountAvatar']);
+const rendered=new Set(['ServerAccessCard','EditFeaturesSection','EditReviewCard','ResultBanner','ChangeRow','PeopleChips','GroupedPeople','Pill','Avatar','ReviewSection','WhoRow','StatusPill','AccountChips','AccountAvatar','LibraryChange','ChangeRow']);
 function nodes(n){return n==null?[]:Array.isArray(n)?n.flatMap(nodes):typeof n==='object'?(rendered.has(n.type?.name)?[n,...nodes(n.type(n.props))]:[n,...nodes(n.props?.children),...nodes(n.props?.footer)]):[n];}
 function harness(Component,props){const slots=[],effects=[];let cursor=0,dirty=true,tree;const equal=(a,b)=>a&&b&&a.length===b.length&&a.every((v,i)=>Object.is(v,b[i]));const h={state(v){const i=cursor++;if(!(i in slots))slots[i]=typeof v==='function'?v():v;return[slots[i],next=>{const value=typeof next==='function'?next(slots[i]):next;if(!Object.is(value,slots[i])){slots[i]=value;dirty=true;}}];},ref(v){const i=cursor++;return slots[i]??=( {current:v});},effect(f,deps){const i=cursor++;if(!equal(slots[i]?.deps,deps)){effects.push(()=>{slots[i]?.cleanup?.();slots[i]={deps,cleanup:f()};});}},async flush(){for(let i=0;i<30;i++){await new Promise(r=>setImmediate(r));if(dirty){dirty=false;cursor=0;globalThis.editView=h;tree=Component(props);for(const f of effects.splice(0))f();}else if(i>2)break;}return tree;},update(next){props={...props,...next};dirty=true;},get tree(){return tree;},cleanup(){for(const slot of slots)slot?.cleanup?.();}};return h;}
 const receipt={id:'good',revision:'1',state:'running',action:'delete_users',results:[],summary:{updated:0,deleted:0,unchanged:0,skipped:0,failed:0,unknown:0,pending:1},warnings:[],effects:[]};
@@ -164,4 +164,18 @@ test('library access reviews only the servers that were changed',async t=>{envir
  nodes(tree).find(n=>n.key==='review').props.onClick();tree=await h.flush();
  const words=nodes(tree).filter(n=>typeof n==='string').join(' ');
  assert.match(words,/Media/);assert.doesNotMatch(words,/Other/,'an untouched server is not sent again');assert.match(words,/1 change\b/);
+});
+
+test('a library only some accounts hold is left with them when another library is removed',async t=>{environment(t);globalThis.editDesktop=true;globalThis.editAlerts=[];globalThis.editFeatures={plex:{supports_library_scoped_grants:true}};globalThis.editServers=[{id:1,server_nickname:'Media',service_type:'plex'}];t.after(()=>{delete globalThis.editDesktop;delete globalThis.editFeatures;delete globalThis.editServers;});const m=await load();m.setAccessToken('session');
+ const people={u:{uuid:'u',user_type:'service',server_id:1,server_nickname:'Media',service_type:'plex',username:'User',allowed_library_ids:['movie','show'],has_all_libraries:false},v:{uuid:'v',user_type:'service',server_id:1,server_nickname:'Media',service_type:'plex',username:'Viewer',allowed_library_ids:['movie'],has_all_libraries:false}};
+ const prepared=[];globalThis.fetch=async request=>{const u=new URL(request.url);const who=u.pathname.match(/^\/api\/users\/(u|v)$/);if(who)return Response.json({data:people[who[1]]});if(u.pathname==='/api/libraries')return Response.json({data:[{id:11,external_id:'movie',name:'Movies'},{id:12,external_id:'show',name:'Shows'}]});if(u.pathname==='/api/users/edit/prepare'){const body=await request.json();prepared.push(body.operation);return Response.json({data:{...receipt,id:'op'+prepared.length,state:'prepared',revision:'1',action:'update_libraries',results:[]}});}if(u.pathname.startsWith('/api/edit-operations/'))return Response.json({data:{...receipt,id:u.pathname.split('/')[3],state:'completed',revision:'2',results:[]}});throw Error('unexpected request '+u.pathname)};
+ const h=harness(m.EditUsersModal,{isOpen:true,initialAction:'modify_libraries',selectedUserIds:new Set(['u','v']),onClose(){}});t.after(()=>h.cleanup());let tree=await h.flush();
+ const picker=()=>nodes(tree).find(n=>n.type?.name==='LibraryAccessPicker').props;
+ assert.equal(picker().isSelected('11'),true);assert.equal(picker().isMixed('12'),true,'Shows is held by only one of them');
+ picker().onToggle('11');tree=await h.flush();
+ nodes(tree).find(n=>n.key==='review').props.onClick();tree=await h.flush();
+ const words=nodes(tree).filter(n=>typeof n==='string'||typeof n==='number').join(' ').replace(/\s+/g,' ');
+ assert.match(words,/− Movies/);assert.match(words,/Shows · 1/,'Shows is kept for the one who has it');assert.doesNotMatch(words,/lose access to every library/);
+ await nodes(tree).find(n=>n.key==='apply').props.onClick();tree=await h.flush();
+ assert.deepEqual(prepared,[{action:'update_libraries',add_library_ids:[],remove_library_ids:['movie']}],'only the removal is sent');
 });

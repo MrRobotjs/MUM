@@ -16,7 +16,7 @@ import { type Library } from '../../hooks/useLibraries';
 import { useProviderFeatures } from '../../hooks/useProviderFeatures';
 import { useServerOptions } from '../../hooks/useServerOptions';
 import { requestJson } from '../../util/apiClient';
-import { EditOperationsClient, editLibraryExternalIds, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
+import { EditOperationsClient, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
 import { savedEditIds, saveEditIds, readEditReceipts, canFinishEditReview } from '../../lib/editOperations';
 import { runReviewedEdits, type ReviewedEdit, type ReviewedEditResult } from '../../lib/reviewedEdits';
 import { fetchMUMAccounts, type MUMAccountOption } from '../../lib/mumAccounts';
@@ -59,6 +59,7 @@ import { LastServerAccountChoice } from './LastServerAccountChoice';
 import { ServerAccessCard } from './ServerAccessCard';
 import { EditReviewCard, ResultBanner, type ReviewCardItem, type ReviewPerson } from './EditReviewCard';
 import { editActionLabels, reviewCardGroups } from '../../lib/editReview';
+import { libraryPlan } from '../../lib/libraryChanges';
 import { EditFeaturesSection } from './EditFeaturesSection';
 import { chooseFeature, describeFeatureIntent, featureRequests, featureServers, readFeatureAccount, type FeatureAccount, type FeatureChoices, type FeatureServer } from '../../lib/editFeatures';
 interface EditUsersModalProps {
@@ -125,6 +126,8 @@ interface LibraryServerSelection {
   users: SelectedServiceLibraryUser[];
   libraries: Library[];
   libraryChecks: LibraryChecks;
+  /** Libraries only some of the accounts hold; left as they are unless changed. */
+  mixedLibraries: LibraryChecks;
   grantAllLibraries: boolean;
   error?: string | null;
 }
@@ -494,9 +497,11 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               usersForServer.every((serviceUser) => serviceUser.hasAllLibraries);
 
             const nextChecks: LibraryChecks = {};
+            const mixed: LibraryChecks = {};
             allLibraryIds.forEach((libraryId) => {
               nextChecks[libraryId] =
                 allUsersHaveAllLibraries || intersection.has(libraryId);
+              if (!nextChecks[libraryId] && normalizedAllowedSets.some(set => set.has(libraryId))) mixed[libraryId] = true;
             });
 
             const selection: LibraryServerSelection = {
@@ -506,6 +511,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
               users: usersForServer,
               libraries: librariesForServer,
               libraryChecks: nextChecks,
+              mixedLibraries: mixed,
               grantAllLibraries: allUsersHaveAllLibraries,
               error: serverError,
             };
@@ -637,8 +643,22 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     if (base.grantAllLibraries !== selection.grantAllLibraries) return true;
     return !selection.grantAllLibraries && selection.libraries.some(library => {
       const id = getLibraryIdentifier(library, selection.serviceType);
-      return Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]);
+      return Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]) || Boolean(base.mixedLibraries[id]) !== Boolean(selection.mixedLibraries[id]);
     });
+  };
+
+  // A server's libraries for the review: each one's state now and as loaded,
+  // and the libraries each account holds.
+  const libraryChangeInput = (serverId: string, selection: LibraryServerSelection) => {
+    const base = libraryBaseline.current[serverId] ?? selection;
+    const libraries = selection.libraries.map(library => {
+      const external = String(library.external_id ?? '').trim();
+      if (!external) throw Error('A library has no server ID. Sync the server and try again.');
+      return { id: getLibraryIdentifier(library, selection.serviceType), externalId: external, name: library.name };
+    });
+    const state = (from: LibraryServerSelection) => Object.fromEntries(libraries.map(library => [library.id, from.mixedLibraries[library.id] ? 'mixed' : from.libraryChecks[library.id] ? 'on' : 'off'] as const));
+    const held = selection.users.map(user => user.hasAllLibraries ? libraries.map(library => library.id) : libraries.filter(library => user.allowedLibraryIds.includes(library.externalId)).map(library => library.id));
+    return { libraries, held, base: state(base), now: state(selection) };
   };
 
   const libraryServerSelections = useMemo(
@@ -661,10 +681,30 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       const selection = librarySelectionsByServer[serverId];
       if (!selection) return;
       const libraryChecks = { ...selection.libraryChecks };
-      for (const id of libraryIds) libraryChecks[id] = checked;
-      const next = { ...librarySelectionsByServer, [serverId]: { ...selection, libraryChecks } };
+      const mixedLibraries = { ...selection.mixedLibraries };
+      for (const id of libraryIds) {
+        libraryChecks[id] = checked;
+        delete mixedLibraries[id];
+      }
+      const next = { ...librarySelectionsByServer, [serverId]: { ...selection, libraryChecks, mixedLibraries } };
       change('modify_libraries', JSON.stringify(next) !== JSON.stringify(libraryBaseline.current));
       setLibrarySelectionsByServer(next);
+  };
+
+  // A click ticks a library, then unticks it; one only some of the accounts
+  // had goes back to that after unticking, so it can be left alone again.
+  const toggleServerLibrary = (serverId: string, id: string) => {
+    const selection = librarySelectionsByServer[serverId];
+    if (!selection) return;
+    if (selection.mixedLibraries[id] || !selection.libraryChecks[id] && !libraryBaseline.current[serverId]?.mixedLibraries[id]) {
+      setServerLibraries(serverId, [id], true);
+    } else if (selection.libraryChecks[id]) {
+      setServerLibraries(serverId, [id], false);
+    } else {
+      const next = { ...librarySelectionsByServer, [serverId]: { ...selection, mixedLibraries: { ...selection.mixedLibraries, [id]: true } } };
+      change('modify_libraries', JSON.stringify(next) !== JSON.stringify(libraryBaseline.current));
+      setLibrarySelectionsByServer(next);
+    }
   };
 
   const handleToggleServerGrantAll = (serverId: string, enabled: boolean) => {
@@ -793,7 +833,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 {libraryServerSelections.map(({ serverId, selection }) => {
                   const base = libraryBaseline.current[serverId];
                   const grantChanged = Boolean(base) && base.grantAllLibraries !== selection.grantAllLibraries;
-                  const libraryChanged = (id: string) => Boolean(base) && Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]);
+                  const libraryChanged = (id: string) => Boolean(base) && (Boolean(base.libraryChecks[id]) !== Boolean(selection.libraryChecks[id]) || Boolean(base.mixedLibraries[id]) !== Boolean(selection.mixedLibraries[id]));
                   const serverChanged = libraryServerChanged(serverId, selection);
                   const names = selection.users.map((serviceUser) => serviceUser.displayName);
                   const accounts = selection.users.map(serviceUser => ({ uuid: serviceUser.uuid, name: serviceUser.displayName, avatarUrl: serviceUser.avatarUrl, serviceType: serviceUser.serviceType }));
@@ -801,7 +841,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                   <ServerAccessCard key={serverId} style={serverColorStyle(selection.serviceType, servers.find(server => String(server.id) === serverId)?.color)} serviceType={selection.serviceType} serverName={selection.serverNickname} accounts={accounts} changed={serverChanged}>
                       {names.length > 1 && (
                         <p className="text-xs text-muted-foreground">
-                          Ticked libraries are the ones they all share.
+                          A dash marks a library only some of them have; it stays as each has it unless you change it.
                         </p>
                       )}
 
@@ -824,9 +864,11 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                         <p className="text-sm text-destructive">{selection.error}</p>
                       ) : !selection.grantAllLibraries ? (
                         <LibraryAccessPicker
+                          compact
                           libraries={selection.libraries.map((library) => ({ id: getLibraryIdentifier(library, selection.serviceType), name: library.name }))}
                           isSelected={(id) => Boolean(selection.libraryChecks[id])}
-                          onToggle={(id) => setServerLibraries(serverId, [id], !selection.libraryChecks[id])}
+                          isMixed={(id) => Boolean(selection.mixedLibraries[id])}
+                          onToggle={(id) => toggleServerLibrary(serverId, id)}
                           onAll={() => setServerLibraries(serverId, selection.libraries.map((library) => getLibraryIdentifier(library, selection.serviceType)), true)}
                           onNone={() => setServerLibraries(serverId, selection.libraries.map((library) => getLibraryIdentifier(library, selection.serviceType)), false)}
                           changed={libraryChanged}
@@ -1185,15 +1227,30 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         for (const [serverId, group] of Object.entries(librarySelectionsByServer)) {
           if (group.error) throw Error(group.error);
           if (!group.users.length || !libraryServerChanged(serverId, group)) continue;
-          const chosen = group.libraries.filter(library => group.libraryChecks[String(library.id)]).map(library => library.name);
-          requests.push({
-            label: `Library access · ${group.serverNickname}`, ids: group.users.map(user => user.uuid),
-            intent: {action: 'update_libraries', has_all_libraries: group.grantAllLibraries, library_ids: group.grantAllLibraries ? [] : editLibraryExternalIds(group.libraries, group.libraryChecks)},
-            server: {id: group.serverId, name: group.serverNickname, serviceType: group.serviceType},
-            changes: [group.grantAllLibraries
-              ? {label: 'Library access', to: 'All libraries, including ones added later'}
-              : {label: 'Library access', to: `${chosen.length} of ${group.libraries.length} libraries`, chips: chosen}],
-          });
+          const base = libraryBaseline.current[serverId];
+          const server = {id: group.serverId, name: group.serverNickname, serviceType: group.serviceType};
+          const ids = group.users.map(user => user.uuid);
+          const label = `Library access · ${group.serverNickname}`;
+          if (group.grantAllLibraries) {
+            requests.push({label, ids, server, intent: {action: 'update_libraries', has_all_libraries: true},
+              changes: [{label: 'Library access', to: 'All libraries, including ones added later'}]});
+            continue;
+          }
+          const input = libraryChangeInput(serverId, group);
+          const plan = libraryPlan(input.libraries, input.held, input.base, input.now);
+          if (base?.grantAllLibraries) {
+            // Everyone had every library: the chosen list replaces it, and
+            // libraries added later are no longer given.
+            requests.push({label, ids, server, intent: {action: 'update_libraries', library_ids: input.libraries.filter(library => input.now[library.id] === 'on').map(library => library.externalId)},
+              changes: [{label: 'Library access', to: 'Only the chosen libraries', libraries: plan.chips, notShared: plan.notShared, note: 'Libraries added to the server later are no longer given.'}]});
+            continue;
+          }
+          // Nothing to add or remove sends nothing: an empty list would mean no libraries.
+          if (!plan.add.length && !plan.remove.length) continue;
+          const counts = [plan.add.length && `${plan.add.length} added`, plan.remove.length && `${plan.remove.length} removed`].filter(Boolean).join(' · ');
+          requests.push({label, ids, server, intent: {action: 'update_libraries', add_library_ids: plan.add, remove_library_ids: plan.remove},
+            changes: [{label: 'Library access', to: counts, libraries: plan.chips, notShared: plan.notShared,
+              note: plan.losesAll ? `${ids.length === 1 ? 'They lose' : 'They all lose'} access to every library on ${group.serverNickname}.` : undefined}]});
         }
         if (!requests.length) throw Error('No service users are available for library changes.');
       }

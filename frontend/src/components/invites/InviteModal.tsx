@@ -708,7 +708,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       ) : (
         <div className="space-y-3">
           {Object.entries(groupedServers).map(([serviceType, serviceServers]) => (
-            <div key={serviceType} className="rounded-md border bg-background/60">
+            <div key={serviceType} className="overflow-hidden rounded-md border bg-background/60">
               <div className="flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-2">
                   <ServiceIcon
@@ -1119,7 +1119,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
           </h4>
           <p className="text-sm text-muted-foreground">{activeSection.hint}</p>
         </div>
-        <div className="rounded-lg border border-border bg-surface p-4">{activeSection.content}</div>
+        <div>{activeSection.content}</div>
       </div>
     </div>
   );

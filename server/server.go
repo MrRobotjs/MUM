@@ -409,6 +409,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/servers/{server}/accounts/lookup", a.lookupServerAccount)
 	handle("GET /api/servers/{server}/library-activity", a.serverLibraryActivity)
 	handle("POST /api/servers/{server}/play-history/import", a.startPlayHistoryImport)
+	handle("GET /api/servers/{server}/play-history/imports", a.playHistoryImports)
 	handle("GET /api/libraries", a.listLibraries)
 	handle("GET /api/libraries/{library}", a.listLibraries)
 	handle("GET /api/libraries/{library}/media", a.libraryCatalogueItems)

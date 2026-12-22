@@ -5,7 +5,9 @@ import { readPurgeCandidates, purgeUsers, deletePeopleLeftWithoutAccess, lastPla
 import { peopleLosingLastServerAccount } from '../../lib/lastServerAccounts';
 import { LastServerAccountChoice, type LastServerAccountDecision } from './LastServerAccountChoice';
 import { EditOperationsClient, editOutcomeMessage } from '../../lib/editOperations';
-import { readPlayHistory, startPlayHistoryImport, playHistoryNotice, type PlayHistoryStatus } from '../../lib/playHistory';
+import { readPlayHistory, playHistoryNotice, type PlayHistoryStatus } from '../../lib/playHistory';
+import { Link } from '@tanstack/react-router';
+import { appLinks } from '../../router/appLinks';
 import { useServers } from '../../hooks/useServers';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useAlerts } from '../../contexts/AlertContext';
@@ -22,15 +24,13 @@ import { getServiceIcon, getServicePalette } from '@/config/mediaServiceMetadata
 import { UserAvatar } from './UserAvatar';
 
 // For each active Plex server whose play history has not been imported, a
-// notice explaining why it matters, with its own import button. Preview is
-// never blocked: someone who has run MUM for a long time may not need it.
+// notice explaining why it matters, with a link to the Plex servers on Media
+// Servers, where each server card imports its history. Preview is never
+// blocked: someone who has run MUM for a long time may not need it.
 const PlexHistoryNotices = ({ serverId }: { serverId?: number }) => {
   const { servers } = useServers({ serviceType: 'plex' });
   const { current: display } = useAccountDisplay();
-  const { success, error } = useAlerts();
   const [statuses, setStatuses] = useState<Record<number, PlayHistoryStatus>>({});
-  const [starting, setStarting] = useState<number | null>(null);
-  const [run, setRun] = useState(0);
   const active = servers.filter(server => server.service_type.toLowerCase() === 'plex' && server.effective_active !== false && server.is_active && (serverId === undefined || server.id === serverId));
   const ids = active.map(server => server.id).join(',');
 
@@ -48,21 +48,7 @@ const PlexHistoryNotices = ({ serverId }: { serverId?: number }) => {
     };
     void load();
     return () => { live = false; if (timer) clearTimeout(timer); };
-  }, [ids, run]);
-
-  const handleImport = async (serverId: number) => {
-    if (starting !== null) return;
-    setStarting(serverId);
-    try {
-      await startPlayHistoryImport(serverId);
-      success('Play history import started.');
-      setRun(n => n + 1);
-    } catch (err) {
-      error(err instanceof Error && err.message ? err.message : 'The import could not be started.');
-    } finally {
-      setStarting(null);
-    }
-  };
+  }, [ids]);
 
   const notices = active.flatMap(server => {
     const status = statuses[server.id];
@@ -79,9 +65,8 @@ const PlexHistoryNotices = ({ serverId }: { serverId?: number }) => {
           <AlertDescription>
             <p className="text-sm">{notice.body}</p>
             {status.state !== 'running' && (
-              <Button type="button" variant="outline" className="mt-2" disabled={starting !== null} onClick={() => void handleImport(server.id)}>
-                {starting === server.id ? <Spinner className="mr-2 size-3" /> : <FontAwesomeIcon icon={faClockRotateLeft} className="mr-2" />}
-                Import play history
+              <Button asChild variant="outline" className="mt-2">
+                <Link {...appLinks.mediaService('plex')}><FontAwesomeIcon icon={faClockRotateLeft} />Import on Media Servers</Link>
               </Button>
             )}
           </AlertDescription>

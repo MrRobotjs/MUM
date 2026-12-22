@@ -86,3 +86,90 @@ export function playHistoryNotice(s: PlayHistoryStatus, serverName: string, sett
   const title = s.state === 'never' ? `${serverName}: play history not imported` : `${serverName}: play history import did not finish`;
   return { title, body: `${known}, so people who watched before then may look inactive. Importing the server's own play history fixes this; it only reads from Plex.` };
 }
+
+// Every import run of a server, newest first: who started it, how it ended,
+// what it read and added, and the span, accounts and kinds of the plays it
+// added. The import dialog's history lists them.
+export type HistoryImportRun = {
+  id: number;
+  source: 'server' | 'tautulli';
+  state: 'running' | 'completed' | 'failed' | 'stopped';
+  startedAt: string;
+  finishedAt: string | null;
+  startedBy: { uuid: string; name: string } | null;
+  total: number;
+  read: number;
+  added: number;
+  alreadyStored: number;
+  alreadyRecorded: number;
+  unknownAccounts: number;
+  accounts: number;
+  media: Record<string, number>;
+  oldestPlay: string | null;
+  newestPlay: string | null;
+  errorCode: string | null;
+};
+
+const runStates = ['running', 'completed', 'failed', 'stopped'];
+const runCounts = { total: 'total', read: 'read', added: 'added', alreadyStored: 'already_stored', alreadyRecorded: 'already_recorded', unknownAccounts: 'unknown_accounts', accounts: 'accounts' } as const;
+const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+const text = (value: unknown): value is string | null => value === null || typeof value === 'string';
+
+function readRun(row: Record<string, unknown>): HistoryImportRun {
+  const by = row.started_by as Record<string, unknown> | null;
+  const media = row.media as Record<string, unknown> | null;
+  if (!Number.isInteger(row.id) || (row.source !== 'server' && row.source !== 'tautulli') || !runStates.includes(row.state as string) || typeof row.started_at !== 'string' ||
+      !text(row.finished_at) || !text(row.oldest_play) || !text(row.newest_play) || !text(row.error_code) ||
+      !(by === null || (typeof by === 'object' && typeof by.uuid === 'string' && typeof by.name === 'string')) ||
+      !media || typeof media !== 'object' || Array.isArray(media) || !Object.values(media).every(count) ||
+      Object.values(runCounts).some(key => !count(row[key]))) throw new Error('Invalid play history import');
+  const out = { id: row.id as number, source: row.source, state: row.state, startedAt: row.started_at, finishedAt: row.finished_at, startedBy: by ? { uuid: by.uuid, name: by.name } : null,
+    media: { ...media }, oldestPlay: row.oldest_play, newestPlay: row.newest_play, errorCode: row.error_code } as HistoryImportRun;
+  for (const [key, field] of Object.entries(runCounts)) out[key as keyof typeof runCounts] = row[field] as number;
+  return out;
+}
+
+export async function readHistoryImports(serverId: number): Promise<HistoryImportRun[]> {
+  if (!validServer(serverId)) throw new Error('Invalid server');
+  const { data } = await requestJson<{ data?: { server_id?: unknown; imports?: unknown } }>(`/api/servers/${serverId}/play-history/imports`);
+  if (!data || data.server_id !== serverId || !Array.isArray(data.imports)) throw new Error('Invalid play history imports');
+  return data.imports.map(row => readRun(row as Record<string, unknown>));
+}
+
+/** How many calendar days ago a run started, in the viewer's own time zone: Today, 1 day ago, N days ago. */
+export function importDaysAgo(startedAt: string, now = new Date()): string {
+  const started = new Date(startedAt);
+  if (Number.isNaN(started.getTime())) return '';
+  const day = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(now) - day(started)) / 86_400_000);
+  if (days < 1) return 'Today';
+  return days === 1 ? '1 day ago' : `${days} days ago`;
+}
+
+/** A run in one line: what it added, or why it ended early. */
+export function importRunTitle(run: HistoryImportRun, service: HistoryService): string {
+  if (run.state === 'running') return 'Importing';
+  if (run.state === 'completed') return run.added ? `Added ${number(run.added)} play${run.added === 1 ? '' : 's'}` : 'Nothing new to add';
+  const reason = reasons(historyServiceName[service])[run.errorCode ?? ''] ?? 'of an error';
+  return reason.startsWith('was ') ? reason.replace(/^was i/, 'I') : `Stopped: ${reason}`;
+}
+
+const mediaNames: Record<string, [string, string]> = {
+  movie: ['movie', 'movies'], episode: ['episode', 'episodes'], track: ['track', 'tracks'], book: ['book', 'books'], podcast: ['podcast episode', 'podcast episodes'],
+};
+
+/** The kinds of plays a run added, largest first and "other" last: "1,000 movies · 234 episodes". */
+export function importRunMedia(media: Record<string, number>): string {
+  const last = (kind: string) => kind === 'other' ? 1 : 0;
+  return Object.entries(media).filter(([, n]) => n > 0).sort((a, b) => last(a[0]) - last(b[0]) || b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([kind, n]) => { const [one, many] = mediaNames[kind] ?? [kind, kind]; return `${number(n)} ${n === 1 ? one : many}`; }).join(' · ');
+}
+
+/** How long a finished run took: "2m 5s". */
+export function importRunDuration(run: HistoryImportRun): string {
+  if (!run.finishedAt) return '';
+  const seconds = Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000);
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60), s = seconds % 60;
+  return [h ? `${h}h` : '', m ? `${m}m` : '', h ? '' : `${s}s`].filter(Boolean).join(' ');
+}

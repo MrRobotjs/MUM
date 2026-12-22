@@ -3,7 +3,7 @@ import { useServerRoutes } from '../../lib/serverRoutes';
 import { useMemo, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowUpRightFromSquare, faCircleExclamation, faLanguage, faPen, faPlus, faServer, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { faArrowUpRightFromSquare, faCircleExclamation, faFileImport, faLanguage, faPen, faPlus, faServer, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { type MediaService } from '../../hooks/useMediaServices'
 import { useMediaServiceToggle } from '../../hooks/useMediaServiceToggle'
@@ -24,6 +24,8 @@ import { AutoLanguagesDialog } from './AutoLanguagesDialog'
 import { ServerIcon } from '../users/ServerIcon'
 import { serverColorStyle } from '@/lib/serverColor'
 import { serverWebAddress } from '@/lib/serverWebAddress'
+import { importsHistory } from '@/lib/playHistory'
+import { HistoryImportDialog } from './HistoryImportDialog'
 
 export interface MediaServiceServersProps {
   service: MediaService
@@ -50,6 +52,7 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
   const [pending, setPending] = useState<number | null>(null)
   const [removing, setRemoving] = useState<Server | null>(null)
   const [languages, setLanguages] = useState<Server | null>(null)
+  const [importing, setImporting] = useState<Server | null>(null)
 
   const serviceServers = useMemo(
     () => servers.filter(server => (server.service_type || '').toLowerCase() === service.id),
@@ -193,6 +196,11 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
                           <Button size="sm" variant="outline" onClick={() => navigate(appLinks.serverEdit(service.id, routes.settingsSlug({...server, service_type: service.id})))}>
                             <FontAwesomeIcon icon={faPen} />Edit
                           </Button>
+                          {importsHistory(service.id) ? (
+                            <Button size="sm" variant="outline" disabled={!service.enabled || !server.is_active} onClick={() => setImporting(server)}>
+                              <FontAwesomeIcon icon={faFileImport} />Import History
+                            </Button>
+                          ) : null}
                           {service.id === 'plex' ? (
                             <Button size="sm" variant="outline" onClick={() => setLanguages(server)}>
                               <FontAwesomeIcon icon={faLanguage} />Auto Languages
@@ -211,6 +219,10 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
           )}
         </CardContent>
       </Card>
+
+      {importing && importsHistory(service.id) ? (
+        <HistoryImportDialog server={importing} service={service.id} open onOpenChange={open => { if (!open) setImporting(null) }} />
+      ) : null}
 
       {languages ? (
         <AutoLanguagesDialog server={languages} open onOpenChange={open => { if (!open) setLanguages(null) }} />

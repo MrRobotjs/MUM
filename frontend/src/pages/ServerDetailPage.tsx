@@ -12,7 +12,6 @@ import {useAuth} from '../contexts/AuthContext';
 import {getAccessToken,getAuthSnapshot,subscribeToAuthStore} from '../store/authStore';
 import {checkServerConnection} from '../lib/serverConnection';
 import {syncSelectedServer,type ServerSyncScope} from '../lib/serverSync';
-import {readPlayHistory,startPlayHistoryImport,playHistorySummary,importsHistory,type PlayHistoryStatus} from '../lib/playHistory';
 import { Link, useParams } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
@@ -27,7 +26,6 @@ import {
   faXmarkCircle,
   faLink,
   faDatabase,
-  faClockRotateLeft,
 } from '@fortawesome/free-solid-svg-icons';
 
 import { useAlerts } from '../contexts';
@@ -121,7 +119,7 @@ const formatUrlHost = (value?: string | null) => {
 // Overview, Users and Libraries are separate pages (/admin/servers/<id>,
 // /users, /libraries) sharing the server hero; the sidebar links between them.
 export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab }) => {
-  const { formatTimestamp, formatRelative, current: display } = useAccountDisplay();
+  const { formatTimestamp, formatRelative } = useAccountDisplay();
   const formatDateTime = (value?: string | null) => formatTimestamp(value, 'datetime', 'Not available');
   const { serverType, serverId: serverNickname } = useParams({ strict: false }) as { serverType: string; serverId: string };
   const serverId = `${serverType}/${serverNickname}`;
@@ -146,8 +144,6 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
   const {
     users,
     pagination: usersPagination,
-    loading: usersLoading,
-    error: usersError,
     mutate: refreshUsers,
   } = useUsersPaginated({
     serverId: numericServerId ? String(numericServerId) : undefined,
@@ -188,33 +184,6 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
 
   const serviceType = server?.service_type || 'unknown';
 
-  // Play history import (Plex, Jellyfin, Emby, Audiobookshelf): reads the
-  // server's own history, read-only on the server; later runs add only plays
-  // MUM does not have yet.
-  const historyService = serviceType.toLowerCase();
-  const canImportHistory = importsHistory(historyService);
-  const isPlex = historyService === 'plex';
-  const [history,setHistory]=useState<PlayHistoryStatus|null>(null);
-  const [historyError,setHistoryError]=useState<string|null>(null);
-  const [historyStarting,setHistoryStarting]=useState(false);
-  const [historyRun,setHistoryRun]=useState(0);
-  useEffect(()=>{
-    if(!canImportHistory||!isAdministrator||!numericServerId){setHistory(null);return;}
-    let live=true;let timer:ReturnType<typeof setTimeout>|undefined;
-    const load=async()=>{
-      try{const status=await readPlayHistory(numericServerId);if(!live)return;setHistory(status);setHistoryError(null);if(status.state==='running')timer=setTimeout(()=>void load(),2000);}
-      catch{if(live)setHistoryError('Play history status could not be read.');}
-    };
-    void load();
-    return()=>{live=false;if(timer)clearTimeout(timer);};
-  },[canImportHistory,isAdministrator,numericServerId,historyRun]);
-  const handleImportHistory=async()=>{
-    if(!numericServerId||historyStarting||history?.state==='running')return;
-    setHistoryStarting(true);
-    try{await startPlayHistoryImport(numericServerId);success('Play history import started.');setHistoryRun(n=>n+1);}
-    catch(err){showError(err instanceof Error&&err.message?err.message:'The import could not be started.');}
-    finally{setHistoryStarting(false);}
-  };
   const serviceMeta = getServiceMeta(serviceType);
   const statusOnline = server?.status?.online ?? server?.last_status ?? null;
   const statusVersion = server?.status?.version ?? server?.last_version ?? null;
@@ -489,7 +458,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <TabHeading icon={faPlug} title="Actions" description="Test the connection, sync users and libraries, and import play history." />
+                <TabHeading icon={faPlug} title="Actions" description="Test the connection and sync users and libraries." />
                 <Button variant="outline" size="sm" disabled={testingConnection||syncingUsers} onClick={()=>void refreshAll().catch(()=>showError('Saved state could not be refreshed. Reload the page before another action.'))}>
                   <FontAwesomeIcon icon={faRotate} />
                   Refresh saved state
@@ -521,18 +490,6 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
                 </>} />
               {librariesSync.running&&librariesSync.task?.progress&&<div className="max-w-md"><RefreshProgress scope="libraries" progress={librariesSync.task.progress} /></div>}
               {librariesSync.waiting&&!librariesSync.running&&<p className="text-xs text-muted-foreground">Library sync waiting for another server&apos;s library sync to finish.</p>}
-              {canImportHistory&&isAdministrator&&(<>
-                <Separator />
-                <SettingHeader title="Play history" icon={<SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faClockRotateLeft} className="w-4 h-4" /></SettingIcon>}
-                  summary={<>
-                    {isPlex ? "Reads this server's play history so purges can count plays from before MUM was watching." : "Reads this server's play history."} Running it again adds only plays MUM doesn't have yet.{' '}
-                    {historyError ?? (history&&canImportHistory ? playHistorySummary(history,historyService,display?.display) : '')}
-                  </>}
-                  action={<Button variant="outline" size="sm" disabled={historyStarting||history?.state==='running'} onClick={()=>void handleImportHistory()}>
-                    {historyStarting||history?.state==='running' ? <Spinner className="h-4 w-4" /> : <FontAwesomeIcon icon={faClockRotateLeft} />}
-                    {history?.state==='running' ? 'Importing history' : 'Import history'}
-                  </Button>} />
-              </>)}
               {(testNeedsReadKey===testKey||syncNeedsReadKey===syncPageKey)&&<p className="text-sm text-muted-foreground">Inspect saved state before another action.</p>}
             </CardContent>
           </Card>

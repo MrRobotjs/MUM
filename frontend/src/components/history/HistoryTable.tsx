@@ -1,11 +1,11 @@
-import { appPaths, appLinks } from '../../router/appLinks';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { appLinks } from '../../router/appLinks';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { RowSelectionState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import {
-  faBars, faBook, faCirclePlay, faClockRotateLeft, faFileImport, faFilm, faFolder, faGears, faMusic, faPlay, faPodcast, faTrashCan, faTv, faVideo,
+  faBars, faBook, faCirclePlay, faClockRotateLeft, faFilm, faFolder, faGears, faMusic, faPlay, faPodcast, faTrashCan, faTv, faVideo,
 } from '@fortawesome/free-solid-svg-icons';
 import { cn } from '@/lib/utils';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -21,8 +21,6 @@ import {
   deleteServerTimelinePlays, deleteTimelinePlays, historyServiceName, timelineMethods,
   type TimelineCategory, type TimelineItem, type TimelineMethod, type TimelinePerson, type TimelineRecords, type TimelineServer,
 } from '../../lib/identityTimeline';
-import { fetchPersonHistoryImport, historyImportSupport, personImportSummary, startPersonHistoryImport } from '../../lib/personHistoryImport';
-import { startPlayHistoryImport } from '../../lib/playHistory';
 import { observationProgress } from '../../lib/activityHistory';
 import { applyUpdater, createAppColumnHelper, useAppTable, useRememberedColumns } from '../table/DataTable';
 import { ConfirmAction, TabHeading } from '../users/AccountSettings';
@@ -140,9 +138,6 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [importNote, setImportNote] = useState<{ server: string; text: string; running: boolean } | null>(null);
-  const [fullImport, setFullImport] = useState<TimelineServer | null>(null);
-  const [importing, setImporting] = useState(false);
   const allServers = everyone && page?.server_id === 'all';
   const shown = allServers ? {server_id:'all',name:'All Servers',service_type:'all',live:page?.servers.some(s=>s.live) ?? false,history:true} : page?.servers.find(s => s.server_id === page.server_id);
   const streams = Boolean(shown?.live) && view.records !== 'server';
@@ -232,27 +227,12 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
     if (types.length !== view.types.length || methods.length !== view.methods.length) onViewChange({ ...view, types, methods });
   }, [page, pending, streams, view, onViewChange]);
 
-  // A running import is checked every 2 seconds until it ends.
-  useEffect(() => {
-    if (!importNote?.running || everyone) return;
-    let stopped = false;
-    const timer = window.setInterval(() => {
-      fetchPersonHistoryImport(target, importNote.server).then(status => {
-        if (stopped || status.state === 'running') return;
-        setImportNote({ server: importNote.server, text: personImportSummary(status), running: false });
-        void refresh();
-      }).catch(() => { if (!stopped) setImportNote({ server: importNote.server, text: 'Couldn’t read the import’s progress.', running: false }); });
-    }, 2000);
-    return () => { stopped = true; window.clearInterval(timer); };
-  }, [importNote, target, everyone, refresh]);
-
   const toggleDeleteMode = () => {
     if (!deleteMode) { setMarked(new Set()); setDeleteMode(true); return; }
     setDeleteMode(false);
     if (marked.size > 0) setConfirmDelete(true);
   };
   useEffect(() => { setDeleteMode(false); setMarked(new Set()); setConfirmDelete(false); }, [page?.server_id]);
-  const toggleMark = (id: string) => setMarked(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
   const finishDelete = () => { setConfirmDelete(false); setMarked(new Set()); };
   const deleteMarked = async () => {
     setDeleting(true);
@@ -266,39 +246,6 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
     } finally {
       setDeleting(false);
       finishDelete();
-    }
-  };
-  const startImport = async () => {
-    if (!shown) return;
-    // A server's history imports the whole server; Jellyfin and Emby can only
-    // import the whole server, so a person's history asks first.
-    if (everyone) { setFullImport(shown); return; }
-    if (historyImportSupport(shown.service_type) === 'server') { setFullImport(shown); return; }
-    setImporting(true);
-    try {
-      const result = await startPersonHistoryImport(target, shown.server_id);
-      if (result === 'started') setImportNote({ server: shown.server_id, text: `Importing their history from ${shown.name}…`, running: true });
-      else if (result === 'busy') setImportNote({ server: shown.server_id, text: `An import is already running on ${shown.name}. Try again when it finishes.`, running: false });
-      else if (result === 'full_import_only') setFullImport(shown);
-      else setImportNote({ server: shown.server_id, text: `${shown.name} can’t import history right now. Check that it’s active and has an API key.`, running: false });
-    } catch (err) {
-      showError(err instanceof Error ? err.message : 'The import couldn’t start.');
-    } finally {
-      setImporting(false);
-    }
-  };
-  const runFullImport = async () => {
-    const server = fullImport;
-    if (!server) return;
-    setImporting(true);
-    try {
-      await startPlayHistoryImport(Number(server.server_id));
-      setImportNote({ server: server.server_id, text: `Importing every user’s history from ${server.name}…${everyone ? ' New plays appear here as they arrive.' : ''}`, running: !everyone });
-    } catch (err) {
-      showError(err instanceof Error ? err.message : 'The import couldn’t start.');
-    } finally {
-      setImporting(false);
-      setFullImport(null);
     }
   };
 
@@ -341,7 +288,6 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
   if (!shown.history) return <section className="space-y-4"><Card>{heading}<CardContent>{empty(`${serviceLabel(shown.service_type)} doesn’t share ${everyone ? 'play' : 'users’'} history, so MUM has none to show for ${shown.name}.`)}</CardContent></Card></section>;
 
   const toggleFilter = <T extends string>(list: readonly T[], value: T) => list.includes(value) ? list.filter(v => v !== value) : [...list, value];
-  const canImport = admin && !allServers && historyImportSupport(shown.service_type) !== 'none';
   const filtered = view.types.length > 0 || view.methods.length > 0 || Boolean(view.user);
 
 
@@ -356,12 +302,10 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
               onClick={() => onViewChange({ ...view, types: toggleFilter(view.types, category) })}><FontAwesomeIcon icon={categoryButtons[category].icon} />{categoryButtons[category].label}</Button>)}
             {streams && timelineMethods.map(method => <Button key={method} variant={view.methods.includes(method) ? 'default' : 'outline'} size="sm" aria-pressed={view.methods.includes(method)}
               onClick={() => onViewChange({ ...view, methods: toggleFilter(view.methods, method) })}><FontAwesomeIcon icon={methodButtons[method].icon} />{methodButtons[method].label}</Button>)}
-            {canImport && <Button variant="outline" size="sm" disabled={importing || Boolean(importNote?.running)} onClick={() => void startImport()}><FontAwesomeIcon icon={faFileImport} />Import history</Button>}
             <table.AppTable><table.ColumnsMenu /></table.AppTable>
             {pending && <Spinner className="size-4 text-muted-foreground" role="status" aria-label="Loading history" />}
           </div>
           {deleteMode && <p className="text-sm text-muted-foreground" role="status">Select rows to delete. They’re deleted when you leave delete mode{marked.size > 0 ? ` (${marked.size} selected)` : ''}.</p>}
-          {importNote && importNote.server === shown.server_id && <p className="text-sm text-muted-foreground" role="status">{importNote.text}</p>}
           {page.items.length === 0 && !hasPrevious ? empty(filtered ? 'No plays match these filters.' : 'No history to display yet.') : <div className="account-history-table overflow-x-auto" aria-busy={pending}>
             <table className="w-full">
               <thead>
@@ -385,12 +329,6 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
       <ConfirmAction open={confirmDelete} onOpenChange={open => { if (!open) finishDelete(); }} title="Delete history" confirmLabel="Delete" destructive busy={deleting} onConfirm={() => void deleteMarked()}>
         <p>Are you sure you want to delete {marked.size} history item{marked.size === 1 ? '' : 's'}?</p>
         <p>This is permanent and cannot be undone.</p>
-      </ConfirmAction>
-      <ConfirmAction open={fullImport !== null} onOpenChange={open => { if (!open && !importing) setFullImport(null); }} title="Import the whole server?" confirmLabel="Run full import" busy={importing} onConfirm={() => void runFullImport()}>
-        {everyone
-          ? <p>Import every user’s plays from {fullImport?.name}? Plays MUM already has are skipped.</p>
-          : <><p>{fullImport ? serviceLabel(fullImport.service_type) : 'This server'} can’t import a single user’s history.</p>
-            <p>Run a full import of {fullImport?.name} instead? It imports every user’s plays on that server; plays MUM already has are skipped.</p></>}
       </ConfirmAction>
     </section>
   );

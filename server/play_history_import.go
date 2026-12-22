@@ -40,7 +40,10 @@ type playHistoryReader interface {
 // recoverHistoryImports marks runs that were going when MUM stopped.
 func recoverHistoryImports(ctx context.Context, store *Store) error {
 	return store.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE history_import_runs SET state='stopped',finished_at=?,error_code='interrupted' WHERE state='running'", utcTimestamp(time.Now()))
+		if _, err := tx.ExecContext(ctx, "UPDATE history_import_runs SET state='stopped',finished_at=?,error_code='interrupted' WHERE state='running'", utcTimestamp(time.Now())); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, closeHistoryImportLogSQL)
 		return err
 	})
 }
@@ -166,6 +169,9 @@ func (a *App) startPlayHistoryImport(w http.ResponseWriter, r *http.Request) {
 		 ON CONFLICT(server_id) DO UPDATE SET state='running',started_at=excluded.started_at,finished_at=NULL,total=0,read_count=0,added=0,already_stored=0,already_recorded=0,unknown_accounts=0,error_code=NULL,account_id=NULL`, id, now); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(r.Context(), "INSERT INTO history_import_log(server_id,source,started_by,state,started_at) VALUES(?,'server',?,'running',?)", id, actor.UUID, now); err != nil {
+			return err
+		}
 		return auditAction(r.Context(), tx, actor.UUID, "server.play_history_import")
 	})
 	if errors.Is(err, errHistoryRunning) {
@@ -239,7 +245,10 @@ func (a *App) finishHistoryImport(ctx context.Context, server int64, state, code
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := a.store.write(record, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(record, "UPDATE history_import_runs SET state=?,finished_at=?,error_code=nullif(?,'') WHERE server_id=? AND state='running'", state, utcTimestamp(time.Now()), code, server)
+		if _, err := tx.ExecContext(record, "UPDATE history_import_runs SET state=?,finished_at=?,error_code=nullif(?,'') WHERE server_id=? AND state='running'", state, utcTimestamp(time.Now()), code, server); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(record, closeHistoryImportLogSQL+" AND history_import_log.server_id=?", server)
 		return err
 	}); err != nil {
 		a.logger.Warn("Play history import result was not saved", "server_id", server, "state", state)

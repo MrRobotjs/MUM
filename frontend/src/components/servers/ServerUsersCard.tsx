@@ -1,10 +1,10 @@
-import { appPaths, appLinks } from '../../router/appLinks';
+import { appLinks } from '../../router/appLinks';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUsers, faRotate, faFileImport, faMagnifyingGlass, faChevronLeft, faChevronRight, faTableCellsLarge, faTableList, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faUsers, faRotate, faMagnifyingGlass, faChevronLeft, faChevronRight, faTableCellsLarge, faTableList, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,7 +16,6 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { fetchServerAccounts, serverAccountPageSizes, serverAccountSort, type ServerAccount, type ServerAccountColumn, type ServerAccountPageSize } from '../../lib/serverAccounts';
-import { importsHistory, playHistorySummary, readPlayHistory, startPlayHistoryImport, type PlayHistoryStatus } from '../../lib/playHistory';
 import { watchTime } from '../../lib/identityPlayTotals';
 import type { TimelineRecords } from '../../lib/identityTimeline';
 import { TabHeading } from '../users/AccountSettings';
@@ -66,7 +65,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   const { user, isAdministrator } = useAuth();
   const navigate = useNavigate();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
-  const { formatTimestamp, formatRelative, current: display } = useAccountDisplay();
+  const { formatTimestamp, formatRelative } = useAccountDisplay();
   const [records, setRecords] = useState<TimelineRecords>('all');
   const [typed, setTyped] = useState('');
   const [view, setView] = useState<'table' | 'cards'>(() => {
@@ -87,9 +86,6 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   const [sorting, setSorting] = useState<SortingState>([{ id: 'user', desc: false }]);
   const [pagination, setPagination] = useState<PaginationState>(() => ({ pageIndex: 0, pageSize: readPageSize() }));
   const [columnVisibility, onColumnVisibilityChange] = useRememberedColumns('mum.server-users.columns', undefined, ['user']);
-  const [importStatus, setImportStatus] = useState<PlayHistoryStatus | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
   const firstPage = () => setPagination(current => current.pageIndex === 0 ? current : { ...current, pageIndex: 0 });
 
   // Search as you type, once typing pauses.
@@ -109,18 +105,6 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
     if (wasSyncing.current && !syncing) void mutate();
     wasSyncing.current = syncing;
   }, [syncing, mutate]);
-
-  // A running import is checked every 2 seconds until it ends.
-  useEffect(() => {
-    if (importStatus?.state !== 'running') return;
-    const timer = window.setInterval(() => {
-      readPlayHistory(serverId).then(status => {
-        setImportStatus(status);
-        if (status.state !== 'running') void mutate();
-      }).catch(() => setImportError('Couldn’t read the import’s progress.'));
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [importStatus?.state, serverId, mutate]);
 
   const pageIds = useMemo(() => (data?.items ?? []).map(account => account.uuid), [data]);
   const remember = (ids: readonly string[]) => setNames(current => {
@@ -149,18 +133,6 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   const live = data?.live ?? ['plex', 'jellyfin', 'emby', 'tofa'].includes(serviceType);
   // Columns the chosen records can't fill are left out of the table.
   const mumColumns = live && records !== 'server';
-  const startImport = async () => {
-    setImporting(true);
-    setImportError(null);
-    try {
-      await startPlayHistoryImport(serverId);
-      setImportStatus(await readPlayHistory(serverId));
-    } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'The import couldn’t start.');
-    } finally {
-      setImporting(false);
-    }
-  };
 
   const columns = useMemo(() => {
     const watch = (seconds: number | null) => seconds === null ? '—' : watchTime(String(seconds)).map(([value, unit]) => `${value} ${unit}`).join(' ');
@@ -219,9 +191,6 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
             <Button variant="outline" size="sm" onClick={onSync} disabled={syncDisabled || syncing}>
               {syncing ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faRotate} />}{syncing ? 'Syncing…' : 'Sync users'}
             </Button>
-            {importsHistory(serviceType) && <Button variant="outline" size="sm" onClick={() => void startImport()} disabled={importing || importStatus?.state === 'running'}>
-              {importStatus?.state === 'running' ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faFileImport} />}Import history
-            </Button>}
             {serviceType === 'plex' && <Button variant="outline" size="sm" className="text-amber-600 dark:text-amber-400" onClick={() => setPurging(true)} disabled={!data}>
               <FontAwesomeIcon icon={faUserClock} />Purge
             </Button>}
@@ -254,8 +223,6 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
             <SelectItem key={`${id}:desc`} value={`${id}:desc`}>{columnLabels[id]} descending</SelectItem>,
           ])}</SelectContent>
         </Select>}
-        {importStatus && importsHistory(serviceType) && <p className="text-sm text-muted-foreground" role="status">{playHistorySummary(importStatus, serviceType, display?.display)}</p>}
-        {importError && <p className="text-sm text-destructive" role="status">{importError}</p>}
         {selected.size > 0 && <div className="sticky top-0 z-1 flex flex-wrap items-center gap-2 rounded-lg border bg-surface-raised p-3">
           <Button onClick={() => { setEditUser(null); setEditing(true); }}>
             <FontAwesomeIcon icon={faPenToSquare} />Edit ({selected.size} selected)

@@ -16,3 +16,12 @@ test('service groups keep their rounded corners around selected servers', () => 
   const form = source('components/invites/InviteModal.tsx');
   assert.match(form, /<div key=\{serviceType\} className="overflow-hidden rounded-md border bg-background\/60">/);
 });
+
+test('saving with no server shakes the dialog like the unsaved-close warning', () => {
+  const form = source('components/invites/InviteModal.tsx');
+  assert.match(form, /import \{ shake, useUnsavedWarning \} from '@\/hooks\/useUnsavedWarning';/);
+  assert.match(form, /if \(selectedServerIds\.size === 0\) \{\s*setMissingServer\(true\);\s*setSection\('servers'\);\s*shake\(dialogTarget\.current\);\s*return;/);
+  const hook = source('hooks/useUnsavedWarning.ts');
+  assert.match(hook, /export function shake\(element: HTMLElement \| null\)/);
+  assert.match(hook, /setTimeout\(\(\) => setWarning\(false\), 2500\)\s*shake\(target\.current\)/, 'the close warning uses the same shake');
+});

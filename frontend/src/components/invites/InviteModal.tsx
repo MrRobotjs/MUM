@@ -28,7 +28,6 @@ import {
   faServer,
   faShieldHalved,
   faTicketSimple,
-  faTriangleExclamation,
   faTv,
   faUsers
 } from '@fortawesome/free-solid-svg-icons';
@@ -37,7 +36,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { capacityTone, homeCapacityLabel, memberCapacityLabel, readMemberCapacity, type MemberCapacity } from '../../lib/memberCapacity';
 import { serverColorStyle } from '@/lib/serverColor';
-import { useUnsavedWarning } from '@/hooks/useUnsavedWarning';
+import { shake, useUnsavedWarning } from '@/hooks/useUnsavedWarning';
 import { ChangedMark } from '@/components/common/ChangedMark';
 import { LibraryAccessPicker } from '@/components/common/LibraryAccessPicker';
 
@@ -192,6 +191,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   const [serverFeatures, setServerFeatures] = useState<Record<number, ServerFeatureState>>({});
   const [loadingServers, setLoadingServers] = useState(true);
   const [serverError, setServerError] = useState<string | null>(null);
+  // Set when a save is tried with no server; the footer explains until one is picked.
+  const [missingServer, setMissingServer] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [section, setSection] = useState('servers');
   const desktop = useMediaQuery('(min-width: 1024px)');
@@ -219,7 +220,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       || (['allow_downloads', 'invite_to_plex_home', 'allow_live_tv', 'allow_4k_transcode'] as const).some(feature => featureChanged(serverId, feature));
   };
   // Closing with unsaved changes is held: the footer turns red and the dialog
-  // shakes until the changes are saved or reset.
+  // shakes until the changes are saved or reset. Saving with no server does the same.
   const anchor = useRef<HTMLDivElement>(null);
   const dialogTarget = useMemo(() => ({ get current() { return anchor.current?.closest<HTMLElement>('[role="dialog"]') ?? null; } }), []);
   const { warning: closeWarning, warn: warnClose } = useUnsavedWarning(dirty, dialogTarget);
@@ -555,7 +556,9 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
 
   const handleSubmit = async () => {
     if (selectedServerIds.size === 0) {
-      setServerError('Please select at least one server to grant access to.');
+      setMissingServer(true);
+      setSection('servers');
+      shake(dialogTarget.current);
       return;
     }
 
@@ -642,10 +645,15 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
     setSelectedLibraries(new Set(base.libraries));
     setServerFeatures(base.features);
     setServerError(null);
+    setMissingServer(false);
   };
 
+  const noServerChosen = missingServer && selectedServerIds.size === 0;
+  const footerAlert = closeWarning || noServerChosen;
   const footerButtons = [
-    dirty && <span key="message" role="status" className={`mr-auto self-center text-sm font-medium ${closeWarning ? 'text-destructive' : ''}`}>{closeWarning ? 'Save or reset your changes before closing.' : 'Careful — you have unsaved changes!'}</span>,
+    noServerChosen
+      ? <span key="message" role="alert" className="mr-auto self-center text-sm font-medium text-destructive">Select at least one server to create this invite.</span>
+      : dirty && <span key="message" role="status" className={`mr-auto self-center text-sm font-medium ${closeWarning ? 'text-destructive' : ''}`}>{closeWarning ? 'Save or reset your changes before closing.' : 'Careful — you have unsaved changes!'}</span>,
     dirty && <Button key="reset" variant="ghost" onClick={resetChanges} disabled={loading}>Reset</Button>,
     <Button key="submit" onClick={handleSubmit} disabled={loading || (editingMode && !dirty)}>
       {loading ? (
@@ -1059,14 +1067,14 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   // The desktop sidebar's sections. They are parts of one form: switching
   // keeps what was entered, and Create or Update saves every section.
   const sections = [
-    { id: 'link', label: 'Link', hint: 'Custom invite path', icon: faLink, content: linkFields, attention: false, changed: fieldChanged('custom_path') },
-    { id: 'servers', label: 'Servers & libraries', hint: 'Select servers, then fine-tune libraries', icon: faServer, content: serverFields, attention: selectedServerCount === 0,
+    { id: 'link', label: 'Link', hint: 'Custom invite path', icon: faLink, content: linkFields, changed: fieldChanged('custom_path') },
+    { id: 'servers', label: 'Servers & libraries', hint: 'Select servers, then fine-tune libraries', icon: faServer, content: serverFields,
       changed: servers.some(server => serverChanged(server.id)) },
-    { id: 'limits', label: 'Limits', hint: 'Expiry, uses and membership length', icon: faHashtag, content: limitFields, attention: false,
+    { id: 'limits', label: 'Limits', hint: 'Expiry, uses and membership length', icon: faHashtag, content: limitFields,
       changed: fieldChanged('expires_at') || fieldChanged('max_uses') || fieldChanged('membership_expires_at') },
-    { id: 'discord', label: 'Discord', hint: 'Identity and server membership', icon: faDiscord, content: discordFields, attention: false,
+    { id: 'discord', label: 'Discord', hint: 'Identity and server membership', icon: faDiscord, content: discordFields,
       changed: fieldChanged('require_discord_auth') || fieldChanged('require_discord_guild_membership') },
-    { id: 'protection', label: 'Protection', hint: 'Safety defaults for new members', icon: faShieldHalved, content: protectionFields, attention: false, changed: fieldChanged('grant_purge_whitelist') },
+    { id: 'protection', label: 'Protection', hint: 'Safety defaults for new members', icon: faShieldHalved, content: protectionFields, changed: fieldChanged('grant_purge_whitelist') },
   ];
   const activeSection = sections.find(item => item.id === section) ?? sections[1];
 
@@ -1094,7 +1102,6 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                 <span className="min-w-0 flex-1">
                   <span className="block">{item.label}</span>
                 </span>
-                {item.attention && <FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5 shrink-0 text-amber-500" title="Needs attention" />}
                 {item.changed && <span className="ml-auto mt-1 size-2 shrink-0 rounded-full bg-primary" aria-label={`${item.label} has unsaved changes`} />}
               </button>
             );
@@ -1187,7 +1194,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       size="lg"
       contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
       headerClassName="-mx-6 -mt-6 rounded-t-lg border-b border-border bg-surface-raised px-6 py-3 [&>p]:sr-only"
-      footerClassName={`-mx-6 -mb-6 rounded-b-lg border-t px-6 py-3 transition-colors ${closeWarning ? 'border-destructive bg-destructive/10' : 'border-border bg-surface-raised'}`}
+      footerClassName={`-mx-6 -mb-6 rounded-b-lg border-t px-6 py-3 transition-colors ${footerAlert ? 'border-destructive bg-destructive/10' : 'border-border bg-surface-raised'}`}
       bodyClassName={desktop ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
     >
       <div ref={anchor} className="contents">

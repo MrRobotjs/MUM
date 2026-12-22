@@ -20,20 +20,27 @@ function environment(t){const keys=['window','document','fetch','inviteView','in
 const text=(tree,value)=>nodes(tree).some(n=>typeof n==='string'&&n.includes(value));
 
 // On a desktop the form is split into sections in a sidebar with a live
-// summary; Servers & libraries opens first and is marked while no server is
-// chosen, other sections keep the same fields, and a refused save says why.
+// summary; Servers & libraries opens first, other sections keep the same
+// fields, and a save without a server says why in the footer and opens the
+// server section.
 test('desktop invite form uses section sidebar and shows why it cannot save',async t=>{environment(t);globalThis.inviteDesktop=true;const m=await load();m.setAccessToken('session');
  let submitted=0;const h=harness(m.InviteModal,{open:true,onClose(){},onSubmit(){submitted++;}});t.after(()=>h.cleanup());let tree=await h.flush();
  const nav=nodes(tree).find(n=>n.props?.['aria-label']==='Invite sections');assert.ok(nav,'sidebar');
  const buttons=nodes(nav).filter(n=>n.type==='button');assert.deepEqual(buttons.map(b=>nodes(b).find(x=>typeof x==='string')),['Link','Servers & libraries','Limits','Discord','Protection']);
  const current=buttons.filter(b=>b.props['aria-current']==='true');assert.equal(current.length,1);assert.ok(nodes(current[0]).includes('Servers & libraries'));
- assert.ok(nodes(buttons[1]).some(n=>n.props?.title==='Needs attention'),'servers marked while none chosen');
+ assert.ok(!nodes(nav).some(n=>n.props?.title==='Needs attention'),'no warning mark before a save is tried');
+ assert.ok(!text(tree,'Select at least one server'),'no footer message before a save is tried');
  for(const label of ['Servers','Libraries','Expires','Max Uses'])assert.ok(text(tree,label),`summary ${label}`);
  buttons[2].props.onClick();tree=await h.flush();
  for(const field of ['Invite Expiration','Maximum Uses','Membership Expiration'])assert.ok(text(tree,field),`limits ${field}`);
  assert.ok(!text(tree,'Custom Path'),'one section at a time');
  const save=nodes(tree).find(n=>n.type==='Button'&&n.key==='submit');await save.props.onClick();tree=await h.flush();
- assert.equal(submitted,0);assert.ok(nodes(tree).some(n=>n.props?.role==='alert'&&nodes(n).some(x=>typeof x==='string'&&x.includes('select at least one server'))),'save refusal shown');
+ assert.equal(submitted,0);
+ const dialog=nodes(tree).find(n=>n.type==='ResponsiveDialog');
+ assert.ok(nodes(dialog.props.footer).some(n=>n.props?.role==='alert'&&nodes(n).some(x=>typeof x==='string'&&x.includes('Select at least one server'))),'save refusal shown in the footer');
+ assert.match(dialog.props.footerClassName,/border-destructive bg-destructive\/10/,'footer turns red');
+ const after=nodes(nodes(tree).find(n=>n.props?.['aria-label']==='Invite sections')).filter(n=>n.type==='button');
+ assert.ok(nodes(after.find(b=>b.props['aria-current']==='true')).includes('Servers & libraries'),'server section opens');
 });
 
 // Tablets and phones keep one scrolling form with every section stacked.

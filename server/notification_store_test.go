@@ -113,3 +113,15 @@ INSERT INTO notification_agent_servers(agent_id,server_id) VALUES(2,7);`)
 		t.Fatalf("an destination for every server stays so: %+v", a)
 	}
 }
+
+func TestSavedTriggersStayOnBesideSavedTexts(t *testing.T) {
+	s := storeBefore(t, "094", `INSERT INTO notification_destinations(id,type,name,enabled,created_at,updated_at) VALUES(3,'discord','Old',0,'2026','2026');
+INSERT INTO notification_destination_triggers(destination_id,trigger,title,message) VALUES(3,'REQUEST_PENDING',NULL,'{title}');`)
+	destination, err := readNotificationDestination(t.Context(), s.reader, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(destination.Triggers) != 1 || *destination.Triggers[0].Message != "{title}" || len(destination.SavedTexts) != 0 {
+		t.Fatalf("%+v %+v", destination.Triggers, destination.SavedTexts)
+	}
+}

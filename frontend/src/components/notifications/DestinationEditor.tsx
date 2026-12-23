@@ -1,19 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDiscord } from '@fortawesome/free-brands-svg-icons'
-import { faBolt, faFilter, faFont, faGear, faListCheck, faPaperPlane, faPlus, faTrash, faXmark } from '@fortawesome/free-solid-svg-icons'
+import {
+  faBolt, faChevronDown, faCircleCheck, faCircleXmark, faClock, faEnvelopeOpen, faEye, faFilter, faFlag, faFont, faForward, faGear, faListCheck, faPaperPlane, faPause, faPlay, faPlus, faRotateLeft, faServer, faStop,
+  faThumbsDown, faThumbsUp, faTrash, faTriangleExclamation, faXmark,
+} from '@fortawesome/free-solid-svg-icons'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmAction } from '../users/AccountSettings'
-import { DiscordPreview } from './DiscordPreview'
+import { SwitchRow } from '../common/SwitchRow'
+import { TextPreviewDialog } from './TextPreviewDialog'
 import { DestinationServersPicker, ReachTags, choiceReportsPlayback, serviceLabel, triggerReach, typeReach, typeReportsPlayback, type ServerChoice } from './DestinationServersPicker'
 import { useAlerts } from '../../contexts'
 import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
@@ -22,8 +26,8 @@ import { useMediaQuery } from '../../store/mediaQueryStore'
 import { requestJson } from '../../util/apiClient'
 import { cn } from '@/lib/utils'
 import {
-  OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, newDestinationDraft, previewDestination, saveDestination, testDestination,
-  type InfoCard, type PosterSize, type TitleLink, type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationTrigger, type DiscordPreview as DiscordPreviewMessage,
+  OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, newDestinationDraft, saveDestination, testDestination, triggerText,
+  type InfoCard, type PosterSize, type TitleLink, type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationTrigger,
 } from '../../lib/destinations'
 
 export type DestinationSection = 'configuration' | 'triggers' | 'conditions' | 'text' | 'test'
@@ -33,7 +37,7 @@ const SECTIONS: { value: DestinationSection; label: string; hint: string; icon: 
   { value: 'triggers', label: 'Triggers', hint: 'Which events post a message', icon: faBolt },
   { value: 'conditions', label: 'Conditions', hint: 'Only post events that match', icon: faFilter },
   { value: 'text', label: 'Text', hint: 'The title and message for each trigger', icon: faFont },
-  { value: 'test', label: 'Test', hint: 'Preview and send a sample message', icon: faPaperPlane },
+  { value: 'test', label: 'Test', hint: 'Send a sample message', icon: faPaperPlane },
 ]
 
 /** Which sections differ from what's saved, for the dots beside them. */
@@ -44,10 +48,10 @@ function changedSections(draft: DestinationDraft, saved: DestinationDraft, trigg
   if (!same(['name', 'enabled', 'webhook_url', 'username', 'avatar_url', 'colour', 'poster', 'summary', 'title_link'])) out.push('configuration')
   if (JSON.stringify(now.triggers.map((t) => t.trigger)) !== JSON.stringify(was.triggers.map((t) => t.trigger)) || !same(['all_servers', 'service_types', 'servers'])) out.push('triggers')
   if (!same(['conditions', 'match_all'])) out.push('conditions')
-  // Text is compared for the same triggers, so choosing a trigger alone
-  // doesn't mark its default text as changed.
-  const text = (p: typeof now) => JSON.stringify(p.triggers.map((t) => [t.trigger, t.title, t.message]))
-  if (text(now) !== text(destinationPayload({ ...saved, triggers: draft.triggers }, triggers))) out.push('text')
+  // Every trigger's text is compared, on or off, so turning one on or off
+  // doesn't mark its text as changed.
+  const text = (form: DestinationDraft) => JSON.stringify(triggers.map((t) => triggerText(form, t)))
+  if (text(draft) !== text(saved)) out.push('text')
   return out
 }
 
@@ -516,16 +520,59 @@ export function ConditionsSection({ draft, update, fields, triggers, problem }: 
   )
 }
 
+const TRIGGER_ICONS: Record<string, typeof faGear> = {
+  PLAYBACK_START: faPlay, PLAYBACK_STOP: faStop, PLAYBACK_PAUSE: faPause, PLAYBACK_RESUME: faForward,
+  SERVER_DOWN: faCircleXmark, SERVER_UP: faServer,
+  REQUEST_PENDING: faClock, REQUEST_APPROVED: faThumbsUp, REQUEST_DECLINED: faThumbsDown, REQUEST_AVAILABLE: faCircleCheck, REQUEST_FAILED: faTriangleExclamation,
+  ISSUE_OPENED: faFlag, INVITATION_USED: faEnvelopeOpen,
+}
+
 export function TextSection({ draft, update, triggers, problems }: SectionProps & { triggers: NotificationTrigger[]; problems: Record<string, string> }) {
-  const chosen = triggers.filter((t) => draft.triggers.includes(t.id))
-  const [picked, setPicked] = useState<string>('')
-  const trigger = chosen.find((t) => t.id === picked) ?? chosen[0]
+  const [showAll, setShowAll] = useState(false)
+  const [opened, setOpened] = useState<string | null>(null)
+  const [previewing, setPreviewing] = useState<NotificationTrigger | null>(null)
+  const isOn = (t: NotificationTrigger) => draft.triggers.includes(t.id)
+  // Text that stops the form saving is always listed, so it can be found.
+  const listed = triggers.filter((t) => showAll || isOn(t) || problems[t.id])
+  return (
+    <div className="space-y-4">
+      <SwitchRow id="text-show-all" label="Show all triggers" hint="Also list triggers that are off. Their text is saved and used once you turn them on." checked={showAll} onChange={setShowAll} />
+      {listed.length === 0 ? <p className="text-sm text-muted-foreground">No triggers are on. Choose some in Triggers, or show all triggers to write their text first.</p> : (
+        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border">
+          {listed.map((t) => (
+            <li key={t.id}>
+              <Collapsible open={opened === t.id} onOpenChange={(open) => setOpened(open ? t.id : null)}>
+                <CollapsibleTrigger className="flex w-full items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted/60">
+                  <FontAwesomeIcon icon={TRIGGER_ICONS[t.id] ?? faBolt} className={cn('w-4 shrink-0', isOn(t) ? 'text-primary' : 'text-muted-foreground')} />
+                  <span className={cn('min-w-0 flex-1 font-medium', !isOn(t) && 'text-muted-foreground')}>{t.label}</span>
+                  {problems[t.id] ? <span className="text-xs text-destructive">Needs attention</span> : null}
+                  {isOn(t) ? null : <span className="text-xs text-muted-foreground">Off</span>}
+                  <FontAwesomeIcon icon={faChevronDown} className={cn('shrink-0 text-xs text-muted-foreground transition-transform', opened === t.id && 'rotate-180')} />
+                </CollapsibleTrigger>
+                <CollapsibleContent className="border-t border-border bg-muted/20 p-4">
+                  <TriggerTextFields trigger={t} text={draft.text[t.id]} problem={problems[t.id]} onChange={(text) => update({ text: { ...draft.text, [t.id]: text } })} onPreview={() => setPreviewing(t)} />
+                </CollapsibleContent>
+              </Collapsible>
+            </li>
+          ))}
+        </ul>
+      )}
+      {previewing ? <TextPreviewDialog draft={draft} trigger={previewing} onClose={() => setPreviewing(null)} /> : null}
+    </div>
+  )
+}
+
+/** One trigger's title and message, with its placeholders to click in. */
+export function TriggerTextFields({ trigger, text, problem, onChange, onPreview }: {
+  trigger: NotificationTrigger
+  text: { title: string; message: string }
+  problem?: string
+  onChange: (text: { title: string; message: string }) => void
+  onPreview: () => void
+}) {
   const title = useRef<HTMLInputElement>(null)
   const message = useRef<HTMLTextAreaElement>(null)
   const lastField = useRef<'title' | 'message'>('message')
-  if (!trigger) return <p className="text-sm text-muted-foreground">Choose triggers first; each one gets its own title and message.</p>
-  const text = draft.text[trigger.id]
-  const setText = (patch: Partial<{ title: string; message: string }>) => update({ text: { ...draft.text, [trigger.id]: { ...text, ...patch } } })
   // A placeholder goes in at the caret of the field last used.
   const insert = (name: string) => {
     const which = lastField.current
@@ -533,30 +580,25 @@ export function TextSection({ draft, update, triggers, problems }: SectionProps 
     const value = text[which]
     const start = element?.selectionStart ?? value.length, end = element?.selectionEnd ?? value.length
     const token = `{${name}}`
-    setText({ [which]: value.slice(0, start) + token + value.slice(end) })
+    onChange({ ...text, [which]: value.slice(0, start) + token + value.slice(end) })
     requestAnimationFrame(() => { element?.focus(); element?.setSelectionRange(start + token.length, start + token.length) })
   }
   const isDefault = text.title === trigger.defaultTitle && text.message === trigger.defaultMessage
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        <Label htmlFor="text-trigger">Trigger</Label>
-        <Select value={trigger.id} onValueChange={setPicked}>
-          <SelectTrigger id="text-trigger" className="h-9 w-full sm:w-72"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {chosen.map((t) => <SelectItem key={t.id} value={t.id}>{t.label}{problems[t.id] ? ' · needs attention' : ''}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <Label htmlFor={`title-${trigger.id}`}>Title</Label>
+        <Input id={`title-${trigger.id}`} ref={title} maxLength={256} value={text.title} onFocus={() => { lastField.current = 'title' }} onChange={(e) => onChange({ ...text, title: e.target.value })} />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="text-title">Title</Label>
-        <Input id="text-title" ref={title} maxLength={256} value={text.title} onFocus={() => { lastField.current = 'title' }} onChange={(e) => setText({ title: e.target.value })} />
+        <Label htmlFor={`message-${trigger.id}`}>Message</Label>
+        <Textarea id={`message-${trigger.id}`} ref={message} rows={4} maxLength={4096} value={text.message} onFocus={() => { lastField.current = 'message' }} onChange={(e) => onChange({ ...text, message: e.target.value })} />
       </div>
-      <div className="space-y-2">
-        <Label htmlFor="text-message">Message</Label>
-        <Textarea id="text-message" ref={message} rows={4} maxLength={4096} value={text.message} onFocus={() => { lastField.current = 'message' }} onChange={(e) => setText({ message: e.target.value })} />
+      <FieldError text={problem} />
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={isDefault} onClick={() => onChange({ title: trigger.defaultTitle, message: trigger.defaultMessage })}><FontAwesomeIcon icon={faRotateLeft} />Default</Button>
+        <Button type="button" variant="outline" size="sm" onClick={onPreview}><FontAwesomeIcon icon={faEye} />Preview</Button>
       </div>
-      <FieldError text={problems[trigger.id]} />
       <div className="space-y-2">
         <p className="text-sm font-medium">Placeholders</p>
         <div className="flex flex-wrap gap-2">
@@ -568,7 +610,6 @@ export function TextSection({ draft, update, triggers, problems }: SectionProps 
         </div>
         <p className="text-xs text-muted-foreground">Click one to add it where the cursor is. Names and titles are posted as plain text, so they can’t ping anyone.</p>
       </div>
-      <Button type="button" variant="outline" size="sm" disabled={isDefault} onClick={() => setText({ title: trigger.defaultTitle, message: trigger.defaultMessage })}>Use the default text</Button>
     </div>
   )
 }
@@ -581,21 +622,6 @@ export function TestSection({ draft, triggers, destination, blocked }: { draft: 
   const [sending, setSending] = useState(false)
   const trigger = options.find((t) => t.id === picked) ?? options[0]
   const webhook = draft.webhookUrl.trim() !== '' || Boolean(destination?.hasWebhook)
-  const [preview, setPreview] = useState<DiscordPreviewMessage | null>(null)
-  const [previewError, setPreviewError] = useState('')
-  // Only what the message is built from; the webhook and the rest of the form don't change it.
-  const previewKey = trigger ? JSON.stringify([trigger.id, draft.text[trigger.id], draft.username, draft.avatarUrl, draft.colour, draft.poster, draft.summary, draft.titleLink]) : ''
-  useEffect(() => {
-    if (!trigger) return
-    const controller = new AbortController()
-    const timer = setTimeout(() => {
-      previewDestination(draft, trigger, controller.signal)
-        .then((message) => { setPreview(message); setPreviewError('') })
-        .catch((err) => { if (!controller.signal.aborted) setPreviewError((err as Error).message) })
-    }, 300)
-    return () => { clearTimeout(timer); controller.abort() }
-    // previewKey stands for the parts of draft and trigger the message uses.
-  }, [previewKey])
   const send = async () => {
     if (sending || !trigger) return
     setSending(true)
@@ -610,19 +636,13 @@ export function TestSection({ draft, triggers, destination, blocked }: { draft: 
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Shows and sends one message with sample details, using what’s filled in now, even before it’s saved.</p>
+      <p className="text-sm text-muted-foreground">Sends one message with sample details, using what’s filled in now, even before it’s saved.</p>
       <div className="space-y-2">
         <Label htmlFor="test-trigger">Trigger</Label>
         <Select value={trigger?.id} onValueChange={setPicked}>
           <SelectTrigger id="test-trigger" className="h-9 w-full sm:w-72"><SelectValue /></SelectTrigger>
           <SelectContent>{options.map((t) => <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>)}</SelectContent>
         </Select>
-      </div>
-      <div className="space-y-2">
-        <p className="text-sm font-medium">Preview</p>
-        {previewError ? <p className="text-sm text-destructive">{previewError}</p>
-          : preview ? <DiscordPreview preview={preview} />
-            : <Skeleton className="h-32 w-full rounded-lg" />}
       </div>
       {!webhook ? <p className="text-sm text-destructive">Add a webhook URL in Configuration to send a test.</p>
         : blocked ? <p className="text-sm text-destructive">Fix the problems in Configuration to send a test.</p> : null}

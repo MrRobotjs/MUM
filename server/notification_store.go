@@ -43,7 +43,8 @@ type notificationDestination struct {
 	LastDeliveryAt   *string
 	LastDeliveryCode *string
 	Queued           int
-	Triggers         []destinationTrigger
+	Triggers         []destinationTrigger // the triggers that are on
+	SavedTexts       []destinationTrigger // text kept for triggers that are off
 	Conditions       []destinationCondition
 }
 
@@ -67,13 +68,14 @@ type notificationDestinationView struct {
 	LastDeliveryCode *string                `json:"last_delivery_code"`
 	Queued           int                    `json:"queued"`
 	Triggers         []destinationTrigger   `json:"triggers"`
+	SavedTexts       []destinationTrigger   `json:"saved_texts"`
 	Conditions       []destinationCondition `json:"conditions"`
 }
 
 func (n notificationDestination) view() notificationDestinationView {
 	return notificationDestinationView{ID: n.ID, Type: n.Type, Name: n.Name, Enabled: n.Enabled, MatchAll: n.MatchAll, AllServers: n.AllServers, ServiceTypes: n.ServiceTypes, Servers: n.Servers, HasWebhook: n.WebhookID != "",
 		Username: n.Username, AvatarURL: n.AvatarURL, Colour: n.Colour, infoCardSettings: n.infoCardSettings, Revision: n.Revision, LastDeliveryAt: n.LastDeliveryAt,
-		LastDeliveryCode: n.LastDeliveryCode, Queued: n.Queued, Triggers: n.Triggers, Conditions: n.Conditions}
+		LastDeliveryCode: n.LastDeliveryCode, Queued: n.Queued, Triggers: n.Triggers, SavedTexts: n.SavedTexts, Conditions: n.Conditions}
 }
 
 // destinationReader is a database pool or transaction.
@@ -131,26 +133,33 @@ func readNotificationDestination(ctx context.Context, q destinationReader, id in
 }
 
 func readDestinationRules(ctx context.Context, q destinationReader, n *notificationDestination) error {
-	rows, err := q.QueryContext(ctx, "SELECT trigger,title,message FROM notification_destination_triggers WHERE destination_id=?", n.ID)
+	rows, err := q.QueryContext(ctx, "SELECT trigger,title,message,enabled FROM notification_destination_triggers WHERE destination_id=?", n.ID)
 	if err != nil {
 		return err
 	}
-	n.Triggers = []destinationTrigger{}
+	n.Triggers, n.SavedTexts = []destinationTrigger{}, []destinationTrigger{}
 	for rows.Next() {
 		var t destinationTrigger
-		if err := rows.Scan(&t.Trigger, &t.Title, &t.Message); err != nil {
+		var on bool
+		if err := rows.Scan(&t.Trigger, &t.Title, &t.Message, &on); err != nil {
 			rows.Close()
 			return err
 		}
-		n.Triggers = append(n.Triggers, t)
+		if on {
+			n.Triggers = append(n.Triggers, t)
+		} else {
+			n.SavedTexts = append(n.SavedTexts, t)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	slices.SortFunc(n.Triggers, func(x, y destinationTrigger) int {
-		return cmp.Compare(triggerOrder(x.Trigger), triggerOrder(y.Trigger))
-	})
+	for _, list := range [][]destinationTrigger{n.Triggers, n.SavedTexts} {
+		slices.SortFunc(list, func(x, y destinationTrigger) int {
+			return cmp.Compare(triggerOrder(x.Trigger), triggerOrder(y.Trigger))
+		})
+	}
 	rows, err = q.QueryContext(ctx, `SELECT c.field,c.operator,c.value,CASE c.field
 	 WHEN 'user' THEN coalesce((SELECT `+humanNameSQL("u")+` FROM user_accounts u WHERE u.uuid=c.value),(SELECT nullif(external_username,'') FROM service_accounts WHERE uuid=c.value)) END
 	 FROM notification_destination_conditions c WHERE c.destination_id=? ORDER BY c.position`, n.ID)

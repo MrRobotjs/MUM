@@ -201,7 +201,7 @@ func TestPreviewShowsTheInfoCard(t *testing.T) {
 	activityExec(t, s, setPublicAddress)
 	preview := func(trigger string, card map[string]any) map[string]any {
 		t.Helper()
-		body := map[string]any{"webhook_url": "", "username": "", "avatar_url": "", "colour": 0, "trigger": trigger, "title": "", "message": ""}
+		body := map[string]any{"webhook_url": "", "username": "", "avatar_url": "", "colour": 0, "trigger": trigger, "title": nil, "message": nil}
 		maps.Copy(body, card)
 		var w *httptest.ResponseRecorder = apiRequest(a, "POST", "/api/settings/destinations/preview", owner, body, nil)
 		if w.Code != 200 {
@@ -215,6 +215,13 @@ func TestPreviewShowsTheInfoCard(t *testing.T) {
 			!strings.HasSuffix(embed["description"].(string), "\n\nA giant rabbit.") || embed["fields"].([]any)[0].(map[string]any)["value"] != "[The Movie Database](https://www.themoviedb.org/movie/10378)" {
 			t.Fatal(trigger, embed)
 		}
+	}
+	// With placeholders the text shows their names and the card stays.
+	names := infoCard("large", true, "info")
+	names["placeholders"] = true
+	names["message"] = "{play_method} on {server}"
+	if embed := preview(triggerPlaybackStart, names); embed["title"] != "{user} started playing" || embed["description"] != "{play\\_method} on {server}\n\nA giant rabbit." || imageOf(embed, "image") == nil {
+		t.Fatal(embed)
 	}
 	down := preview(triggerServerDown, infoCard("large", true, "info"))
 	if down["image"] != nil || down["url"] != nil || down["fields"] != nil {

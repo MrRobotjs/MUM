@@ -153,13 +153,32 @@ test('notification destination editor', async t => {
     assert.match(gone, /An account that no longer exists/);
   });
 
-  await t.test('text lists the chosen trigger’s placeholders', () => {
-    const html = m.render('TextSection', {draft, update: noop, triggers: settings.triggers, problems: {}});
+  await t.test('text lists the triggers that are on, closed until clicked', () => {
+    const text = (extra = {}) => m.render('TextSection', {draft, update: noop, triggers: settings.triggers, problems: {}, ...extra});
+    const html = text();
+    assert.match(html, /Playback Start/);
+    assert.match(html, /Playback Pause/);
+    assert.doesNotMatch(html, /Server Down|Request Pending/);
+    assert.equal(html.match(/aria-expanded="false"/g).length, 2);
+    assert.doesNotMatch(html, /<textarea/);
+    assert.match(html, /<label[^>]*>Show all triggers<\/label>/);
+    assert.match(text({draft: {...draft, triggers: []}}), /No triggers are on/);
+    const wrong = text({problems: {SERVER_DOWN: 'x'}});
+    assert.match(wrong, /Server Down/, 'a trigger that is off is listed while its text stops saving');
+    assert.match(wrong, /Needs attention/);
+    assert.match(wrong, />Off</);
+  });
+
+  await t.test('an open trigger has its text, Default, Preview and placeholders', () => {
+    const fields = (extra = {}) => m.render('TriggerTextFields', {trigger: settings.triggers[0], text: draft.text.PLAYBACK_START, onChange: noop, onPreview: noop, ...extra});
+    const html = fields();
     assert.match(html, /value="\{user\} started playing"/);
     for (const name of ['user', 'title', 'datetime']) assert.match(html, new RegExp(`>\\{${name}\\}</button>`));
     assert.doesNotMatch(html, />\{requester\}</);
-    assert.match(m.render('TextSection', {draft: {...draft, triggers: []}, update: noop, triggers: settings.triggers, problems: {}}), /Choose triggers first/);
-    assert.match(m.render('TextSection', {draft, update: noop, triggers: settings.triggers, problems: {PLAYBACK_START: '{usr} isn’t a placeholder for Playback Start.'}}), /\{usr\} isn’t a placeholder/);
+    assert.ok(html.indexOf('<textarea') < html.indexOf('Default</button>') && html.indexOf('Default</button>') < html.indexOf('Preview</button>'));
+    assert.match(html, /disabled=""/, 'nothing to go back to');
+    assert.doesNotMatch(fields({text: {title: 'Mine', message: '{title}'}}), /disabled=""/);
+    assert.match(fields({problem: '{usr} isn’t a placeholder for Playback Start.'}), /\{usr\} isn’t a placeholder/);
   });
 
   await t.test('test needs a webhook and a valid configuration', () => {
@@ -186,15 +205,16 @@ export const render=preview=>renderToString(React.createElement(DiscordPreview,{
   assert.match(m.render({...plain, image: 'https://image.tmdb.org/t/p/w342/bunny.jpg'}), /<img/);
 });
 
-test('the Test tab shows a Discord preview for the chosen trigger', async () => {
+test('Preview opens the Discord message in its own dialog', async () => {
   const {readFile} = await import('node:fs/promises');
   const read = path => readFile(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
-  const [editor, preview] = await Promise.all([read('components/notifications/DestinationEditor.tsx'), read('components/notifications/DiscordPreview.tsx')]);
-  // It follows the picked trigger and what's typed, and waits for typing to pause.
-  assert.match(editor, /previewDestination\(draft, trigger, controller\.signal\)/);
-  assert.match(editor, /setTimeout\([\s\S]*300\)/);
-  assert.match(editor, /controller\.abort\(\)/);
-  assert.match(editor, /<DiscordPreview preview=\{preview\} \/>/);
+  const [editor, dialog, preview] = await Promise.all(['DestinationEditor', 'TextPreviewDialog', 'DiscordPreview'].map(name => read(`components/notifications/${name}.tsx`)));
+  assert.match(editor, /<TextPreviewDialog /);
+  assert.doesNotMatch(editor, /<DiscordPreview|previewDestination/, 'the Test tab only sends');
+  assert.match(dialog, /previewDestination\(draft, trigger, \{ placeholders: !actual, signal: controller\.signal \}\)/);
+  assert.match(dialog, /controller\.abort\(\)/);
+  // It opens on the text people will read; the switch shows the placeholders behind it.
+  assert.match(dialog, /useState\(true\)/);
   // It looks like a Discord message: who posts it, the embed with its colour bar, and Discord formatting.
   assert.match(preview, /discordMarkdown\(/);
   assert.match(preview, /borderLeftColor/);

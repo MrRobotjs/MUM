@@ -66,7 +66,7 @@ test('Notification destinations', async t => {
     assert.equal(changed({name: ' Playback '}), false);
     assert.equal(changed({colour: '#00ff00'}), false);
     assert.equal(changed({triggers: ['PLAYBACK_START', 'PLAYBACK_STOP']}), true);
-    assert.equal(changed({text: {...saved.text, PLAYBACK_STOP: {title: 'x', message: 'y'}}}), false, 'text for an unchosen trigger is not saved');
+    assert.equal(changed({text: {...saved.text, PLAYBACK_STOP: {title: 'x', message: 'y'}}}), true, 'text for a trigger that is off is saved too');
     assert.equal(changed({text: {...saved.text, PLAYBACK_START: {title: '{user} started playing', message: '{title}'}}}), true);
     assert.equal(changed({webhookUrl: hook}), true);
     assert.equal(changed({matchAll: true}), true);
@@ -98,6 +98,7 @@ test('Notification destinations', async t => {
     assert.equal(problems({conditions: [{field: 'library', operator: 'contains', value: 'kids'}]}).conditions, undefined);
     const text = problems({text: {...base.text, PLAYBACK_START: {title: '{usr} started', message: '{requester}'}}}).text;
     assert.equal(text.PLAYBACK_START, '{usr}, {requester} isn’t a placeholder for Playback Start.');
+    assert.ok(problems({triggers: [], text: {...base.text, PLAYBACK_START: {title: '{usr}', message: ''}}}).text.PLAYBACK_START, 'text for a trigger that is off is checked too');
   });
 
   await t.test('saving sends triggers in order, default text as null', async () => {
@@ -108,7 +109,7 @@ test('Notification destinations', async t => {
     };
     const draft = {...a.destinationDraft(s.destinations[0], s.triggers), webhookUrl: ` ${hook} `, username: ' MUM ', triggers: ['REQUEST_PENDING', 'PLAYBACK_START']};
     const body = {type: 'discord', name: 'Playback', enabled: true, match_all: false, all_servers: false, service_types: ['kavita'], servers: [2], webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none',
-      triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'REQUEST_PENDING', title: null, message: null}],
+      triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'REQUEST_PENDING', title: null, message: null}], saved_texts: [],
       conditions: [{field: 'user', operator: 'is', value: 'u1'}]};
     assert.equal(await a.createDestination(draft, s.triggers), 9);
     await a.saveDestination(4, 3, draft, s.triggers);
@@ -123,7 +124,7 @@ test('Notification destinations', async t => {
       ['PUT', '/api/settings/destinations/4', {revision: 3, ...body}],
       ['PUT', '/api/settings/destinations/4/enabled', {revision: 3, enabled: false}],
       ['DELETE', '/api/settings/destinations/4?revision=3', null],
-      ['POST', '/api/settings/destinations/test', {destination_id: 4, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}],
+      ['POST', '/api/settings/destinations/test', {destination_id: 4, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}],
       ['POST', '/api/settings/destinations', {...body, name: 'Copy of Playback', webhook_url: '', triggers: [body.triggers[0]], webhook_from: 4}],
       ['POST', '/api/settings/destinations', body],
     ], 'a copy with a blank webhook uses the original destination’s; a pasted webhook wins');
@@ -134,6 +135,17 @@ test('Notification destinations', async t => {
     assert.equal(copy.name.length, 80);
     assert.equal(copy.webhookUrl, '');
     assert.deepEqual([copy.serviceTypes, copy.allServers, copy.servers, copy.triggers, copy.text.PLAYBACK_START.message], [['kavita'], false, [2], ['PLAYBACK_START'], 'Now: {title}']);
+  });
+
+  await t.test('text stays with a trigger that is turned off', () => {
+    const parsed = a.parseDestinationSettings({...settings, destinations: [{...settings.destinations[0], saved_texts: [{trigger: 'PLAYBACK_STOP', title: 'Done', message: null}, {trigger: 'NOT_KNOWN', title: 'x', message: null}]}]});
+    const draft = a.destinationDraft(parsed.destinations[0], parsed.triggers);
+    assert.deepEqual(draft.triggers, ['PLAYBACK_START']);
+    assert.equal(draft.text.PLAYBACK_STOP.title, 'Done');
+    assert.deepEqual(a.destinationPayload(draft, parsed.triggers).saved_texts, [{trigger: 'PLAYBACK_STOP', title: 'Done', message: null}]);
+    const off = a.destinationPayload({...draft, triggers: ['PLAYBACK_STOP']}, parsed.triggers);
+    assert.deepEqual([off.triggers, off.saved_texts], [[{trigger: 'PLAYBACK_STOP', title: 'Done', message: null}], [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}]]);
+    assert.deepEqual(a.destinationPayload(a.duplicateDraft(parsed.destinations[0], parsed.triggers), parsed.triggers).saved_texts.length, 1, 'a copy keeps it');
   });
 
   await t.test('rows sum up triggers by group', () => {
@@ -165,8 +177,11 @@ test('the Test tab previews the message Discord would show', async t => {
     const draft = {...a.destinationDraft(s.destinations[0], s.triggers), webhookUrl: hook};
     assert.deepEqual(await a.previewDestination(draft, s.triggers[0]),
       {username: 'MUM', avatarUrl: null, title: 'Sample User started playing', description: 'Big Buck Bunny', colour: 0x00ff00, timestamp: '2026-12-22T19:15:00Z', url: null, thumbnail: null, image: null, fields: []});
-    assert.deepEqual(sent, [['POST', '/api/settings/destinations/preview', {webhook_url: '', username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}]],
+    assert.deepEqual(sent, [['POST', '/api/settings/destinations/preview', {webhook_url: '', username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}]],
       'the webhook stays out of a preview');
+    await a.previewDestination(draft, s.triggers[0], {placeholders: true});
+    assert.equal(sent[1][2].placeholders, true, 'it can show placeholder names in place of the sample details');
+    assert.deepEqual(a.discordMarkdown('{play\\_method}'), [{text: '{play_method}'}]);
     for (const bad of [{...message, embeds: []}, {...message, embeds: [{...message.embeds[0], color: 'red'}]}, {...message, username: 4},
       {...message, embeds: [{...message.embeds[0], url: 'javascript:alert(1)'}]}, {...message, embeds: [{...message.embeds[0], image: {url: 'http://plex.local/a.jpg'}}]}, {...message, embeds: [{...message.embeds[0], fields: [{name: 'MUM'}]}]}]) {
       globalThis.fetch = async () => Response.json({data: bad});

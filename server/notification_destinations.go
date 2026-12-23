@@ -430,7 +430,9 @@ type destinationInput struct {
 	AvatarURL string `json:"avatar_url"`
 	Colour    int    `json:"colour"`
 	infoCardSettings
-	Triggers   []destinationTrigger   `json:"triggers"`
+	Triggers []destinationTrigger `json:"triggers"`
+	// SavedTexts is text for triggers that are off, kept until they are on.
+	SavedTexts []destinationTrigger   `json:"saved_texts"`
 	Conditions []destinationCondition `json:"conditions"`
 	// AllServers, or only Servers, for playback and server events.
 	AllServers bool    `json:"all_servers"`
@@ -491,33 +493,48 @@ func checkDestinationInput(in *destinationInput) (id, token string, problem *inp
 		in.Servers, in.ServiceTypes = nil, nil
 	}
 	seen := map[string]bool{}
-	for i, t := range in.Triggers {
-		trigger, ok := findTrigger(t.Trigger)
-		if !ok || seen[t.Trigger] {
-			return "", "", &inputProblem{"INVALID_TRIGGERS", "Choose triggers from the list"}
-		}
-		seen[t.Trigger] = true
-		for _, part := range []struct {
-			text  **string
-			def   string
-			limit int
-		}{{&in.Triggers[i].Title, trigger.Title, 256}, {&in.Triggers[i].Message, trigger.Message, 4096}} {
-			if *part.text == nil {
-				continue
+	for _, list := range [][]destinationTrigger{in.Triggers, in.SavedTexts} {
+		for i := range list {
+			if seen[list[i].Trigger] {
+				return "", "", &inputProblem{"INVALID_TRIGGERS", "Choose triggers from the list"}
 			}
-			if **part.text == part.def {
-				*part.text = nil
-				continue
-			}
-			if len([]rune(**part.text)) > part.limit {
-				return "", "", &inputProblem{"INVALID_TEXT", trigger.Label + ": the text is too long"}
-			}
-			if bad := templatePlaceholderErrors(t.Trigger, **part.text); len(bad) > 0 {
-				return "", "", &inputProblem{"INVALID_TEXT", trigger.Label + ": {" + strings.Join(bad, "}, {") + "} isn't a placeholder this trigger has"}
+			seen[list[i].Trigger] = true
+			if problem := checkTriggerText(&list[i]); problem != nil {
+				return "", "", problem
 			}
 		}
 	}
+	in.SavedTexts = slices.DeleteFunc(in.SavedTexts, func(t destinationTrigger) bool { return t.Title == nil && t.Message == nil })
 	return id, token, nil
+}
+
+// checkTriggerText checks one trigger's title and message, turning text equal
+// to the default into nil.
+func checkTriggerText(t *destinationTrigger) *inputProblem {
+	trigger, ok := findTrigger(t.Trigger)
+	if !ok {
+		return &inputProblem{"INVALID_TRIGGERS", "Choose triggers from the list"}
+	}
+	for _, part := range []struct {
+		text  **string
+		def   string
+		limit int
+	}{{&t.Title, trigger.Title, 256}, {&t.Message, trigger.Message, 4096}} {
+		if *part.text == nil {
+			continue
+		}
+		if **part.text == part.def {
+			*part.text = nil
+			continue
+		}
+		if len([]rune(**part.text)) > part.limit {
+			return &inputProblem{"INVALID_TEXT", trigger.Label + ": the text is too long"}
+		}
+		if bad := templatePlaceholderErrors(t.Trigger, **part.text); len(bad) > 0 {
+			return &inputProblem{"INVALID_TEXT", trigger.Label + ": {" + strings.Join(bad, "}, {") + "} isn't a placeholder this trigger has"}
+		}
+	}
+	return nil
 }
 
 // writeDestinationRules replaces an destination's triggers, conditions and servers.
@@ -527,9 +544,12 @@ func writeDestinationRules(ctx context.Context, tx *sql.Tx, destination int64, i
 			return err
 		}
 	}
-	for _, t := range in.Triggers {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_destination_triggers(destination_id,trigger,title,message) VALUES(?,?,?,?)", destination, t.Trigger, t.Title, t.Message); err != nil {
-			return err
+	// A list's place here, 0 or 1, says whether its triggers are on.
+	for enabled, list := range [][]destinationTrigger{in.SavedTexts, in.Triggers} {
+		for _, t := range list {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO notification_destination_triggers(destination_id,trigger,title,message,enabled) VALUES(?,?,?,?,?)", destination, t.Trigger, t.Title, t.Message, enabled); err != nil {
+				return err
+			}
 		}
 	}
 	for i, c := range in.Conditions {
@@ -775,8 +795,9 @@ var sampleValues = map[string]string{
 	"subject": "No sound", "reporter": "Sample User", "problem": "Audio · Big Buck Bunny (2008)", "message": "No sound after the first scene", "number": "#1",
 }
 
-// sampleMessage is what the editor's Test tab works with: one trigger's text
-// and the destination's look, as typed in, before it is saved.
+// sampleMessage is what the editor previews and tests: one trigger's text and
+// the destination's look, as typed in, before it is saved. Null text is the
+// trigger's default.
 type sampleMessage struct {
 	DestinationID int64  `json:"destination_id"`
 	Webhook       string `json:"webhook_url"`
@@ -784,22 +805,19 @@ type sampleMessage struct {
 	AvatarURL     string `json:"avatar_url"`
 	Colour        int    `json:"colour"`
 	infoCardSettings
-	Trigger string `json:"trigger"`
-	Title   string `json:"title"`
-	Message string `json:"message"`
+	Trigger string  `json:"trigger"`
+	Title   *string `json:"title"`
+	Message *string `json:"message"`
+	// Placeholders previews the text with its placeholders' names in place of
+	// sample values.
+	Placeholders bool `json:"placeholders"`
 }
 
 // checked validates the sample as a destination would be, returning the
 // typed webhook's ID and token when one is given.
 func (in sampleMessage) checked() (destinationInput, string, string, *inputProblem) {
 	form := destinationInput{Type: "discord", Name: "Test", AllServers: true, Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour, infoCardSettings: in.infoCardSettings,
-		Triggers: []destinationTrigger{{Trigger: in.Trigger}}, Conditions: []destinationCondition{}}
-	if in.Title != "" {
-		form.Triggers[0].Title = &in.Title
-	}
-	if in.Message != "" {
-		form.Triggers[0].Message = &in.Message
-	}
+		Triggers: []destinationTrigger{{Trigger: in.Trigger, Title: in.Title, Message: in.Message}}, Conditions: []destinationCondition{}}
 	id, token, problem := checkDestinationInput(&form)
 	return form, id, token, problem
 }
@@ -820,6 +838,11 @@ func (a *App) sampleBody(ctx context.Context, in sampleMessage, form destination
 	}
 	values := maps.Clone(sampleValues)
 	values["datetime"] = now.UTC().Format("2006-01-02 15:04 UTC")
+	if in.Placeholders {
+		for name := range values {
+			values[name] = "{" + name + "}"
+		}
+	}
 	ev := notificationEvent{Trigger: in.Trigger, Values: values}
 	if trigger.Group == "Playback" || trigger.Group == "Requests" || trigger.Group == "Issues" {
 		ev.Card = sampleTitle
@@ -872,6 +895,7 @@ func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
+	in.Placeholders = false // a test shows what a real message would
 	form, id, token, problem := in.checked()
 	if problem != nil {
 		fail(w, 400, problem.code, problem.message)

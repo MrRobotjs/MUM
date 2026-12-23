@@ -51,6 +51,7 @@ export type Destination = InfoCard & {
   lastDelivery: { code: string; text: string; ok: boolean } | null
   queued: number
   triggers: DestinationTrigger[]
+  savedTexts: DestinationTrigger[] // text kept for triggers that are off
   conditions: DestinationCondition[]
 }
 
@@ -107,6 +108,13 @@ function parseServer(value: unknown): DestinationServer {
 const serverIds = (value: unknown): number[] =>
   (Array.isArray(value) && value.every((id) => Number.isSafeInteger(id) && id > 0) ? value as number[] : invalid())
 
+function parseTexts(value: unknown[], known: Set<string>): DestinationTrigger[] {
+  const texts = value.map((t) => (isObject(t) && isText(t.trigger) && (t.title === null || isText(t.title)) && (t.message === null || isText(t.message))
+    ? { trigger: t.trigger, title: t.title as string | null, message: t.message as string | null } : invalid()))
+  // Triggers this version doesn't know are left out.
+  return texts.filter((t) => known.has(t.trigger))
+}
+
 function parseDestination(value: unknown, known: Set<string>): Destination {
   const a = value as Json
   if (!isObject(a) || a.type !== 'discord' || !Number.isSafeInteger(a.id) || !isText(a.name) || typeof a.enabled !== 'boolean' || typeof a.match_all !== 'boolean'
@@ -114,8 +122,6 @@ function parseDestination(value: unknown, known: Set<string>): Destination {
     || !POSTER_SIZES.includes(a.poster as PosterSize) || typeof a.summary !== 'boolean' || !TITLE_LINKS.includes(a.title_link as TitleLink)
     || typeof a.queued !== 'number' || !Array.isArray(a.triggers) || !Array.isArray(a.conditions)) return invalid()
   const code = isText(a.last_delivery_code) ? a.last_delivery_code : null
-  const triggers = a.triggers.map((t) => (isObject(t) && isText(t.trigger) && (t.title === null || isText(t.title)) && (t.message === null || isText(t.message))
-    ? { trigger: t.trigger, title: t.title as string | null, message: t.message as string | null } : invalid()))
   const conditions = a.conditions.map((c) => (isObject(c) && isText(c.field) && OPERATORS.includes(c.operator as ConditionOperator) && isText(c.value)
     ? { field: c.field, operator: c.operator as ConditionOperator, value: c.value, label: isText(c.label) ? c.label : null } : invalid()))
   return {
@@ -138,8 +144,8 @@ function parseDestination(value: unknown, known: Set<string>): Destination {
     lastDeliveryAt: isText(a.last_delivery_at) ? a.last_delivery_at : null,
     lastDelivery: code ? { code, text: DELIVERY_TEXT[code] ?? 'Unknown result', ok: code === 'SENT' } : null,
     queued: Math.max(0, Math.trunc(a.queued)),
-    // Triggers this version doesn't know are left out.
-    triggers: triggers.filter((t) => known.has(t.trigger)),
+    triggers: parseTexts(a.triggers, known),
+    savedTexts: Array.isArray(a.saved_texts) ? parseTexts(a.saved_texts, known) : [],
     conditions,
   }
 }
@@ -201,7 +207,7 @@ export const newDestinationDraft = (triggers: NotificationTrigger[]): Destinatio
 /** The form as saved, with an empty webhook field. */
 export function destinationDraft(destination: Destination, triggers: NotificationTrigger[]): DestinationDraft {
   const text = defaultText(triggers)
-  for (const t of destination.triggers) {
+  for (const t of [...destination.triggers, ...destination.savedTexts]) {
     if (!text[t.trigger]) continue
     text[t.trigger] = { title: t.title ?? text[t.trigger].title, message: t.message ?? text[t.trigger].message }
   }
@@ -219,6 +225,12 @@ export function duplicateDraft(destination: Destination, triggers: NotificationT
 
 const cardPayload = (card: InfoCard) => ({ poster: card.poster, summary: card.summary, title_link: card.titleLink })
 
+/** A trigger's text as the server takes it: null where it's the default. */
+export function triggerText(draft: DestinationDraft, trigger: NotificationTrigger): DestinationTrigger {
+  const text = draft.text[trigger.id] ?? { title: trigger.defaultTitle, message: trigger.defaultMessage }
+  return { trigger: trigger.id, title: text.title === trigger.defaultTitle ? null : text.title, message: text.message === trigger.defaultMessage ? null : text.message }
+}
+
 /** What would be saved: trimmed, triggers in settings order, default text as null. */
 export function destinationPayload(draft: DestinationDraft, triggers: NotificationTrigger[]) {
   return {
@@ -234,10 +246,8 @@ export function destinationPayload(draft: DestinationDraft, triggers: Notificati
     avatar_url: draft.avatarUrl.trim(),
     colour: COLOUR.test(draft.colour.trim()) ? Number.parseInt(draft.colour.trim().slice(1), 16) : -1,
     ...cardPayload(draft),
-    triggers: triggers.filter((t) => draft.triggers.includes(t.id)).map((t) => {
-      const text = draft.text[t.id] ?? { title: t.defaultTitle, message: t.defaultMessage }
-      return { trigger: t.id, title: text.title === t.defaultTitle ? null : text.title, message: text.message === t.defaultMessage ? null : text.message }
-    }),
+    triggers: triggers.filter((t) => draft.triggers.includes(t.id)).map((t) => triggerText(draft, t)),
+    saved_texts: triggers.filter((t) => !draft.triggers.includes(t.id)).map((t) => triggerText(draft, t)).filter((t) => t.title !== null || t.message !== null),
     conditions: draft.conditions.map(({ field, operator, value }) => ({ field, operator, value: value.trim() })),
   }
 }
@@ -285,10 +295,11 @@ export function draftProblems(draft: DestinationDraft, triggers: NotificationTri
     const value = c.value.trim()
     return !field || !value || value.length > 256 || (c.operator === 'contains' && !field.text) || (field.options && !field.options.some((o) => o.value === value))
   })) problems.conditions = 'Finish or remove the incomplete conditions.'
-  for (const id of draft.triggers) {
-    const trigger = triggers.find((t) => t.id === id)
+  // Text for triggers that are off is saved too, so it is checked as well.
+  for (const trigger of triggers) {
+    const { id } = trigger
     const text = draft.text[id]
-    if (!trigger || !text) continue
+    if (!text) continue
     const bad = [...unknownPlaceholders(text.title, trigger), ...unknownPlaceholders(text.message, trigger)]
     if (bad.length) problems.text[id] = `${bad.map((name) => `{${name}}`).join(', ')} isn’t a placeholder for ${trigger.label}.`
     else if (text.title.length > 256) problems.text[id] = 'The title is longer than 256 characters.'
@@ -324,14 +335,12 @@ export async function deleteDestination(destination: Destination): Promise<void>
   await requestJson(`${DESTINATIONS_PATH}/${destination.id}?revision=${destination.revision}`, { method: 'DELETE', retryAuthentication: false })
 }
 
-// One trigger's text and the form's look, as the Test tab sends them; text
-// left at the trigger's default is sent blank so the default is used.
+// One trigger's text and the form's look, for a preview or a test.
 function sampleMessage(draft: DestinationDraft, trigger: NotificationTrigger) {
   const payload = destinationPayload(draft, [trigger])
-  const text = draft.text[trigger.id] ?? { title: '', message: '' }
   return {
     webhook_url: payload.webhook_url, username: payload.username, avatar_url: payload.avatar_url, colour: payload.colour, ...cardPayload(draft),
-    trigger: trigger.id, title: text.title === trigger.defaultTitle ? '' : text.title, message: text.message === trigger.defaultMessage ? '' : text.message,
+    ...triggerText(draft, trigger),
   }
 }
 
@@ -384,13 +393,13 @@ export function parseDiscordPreview(value: unknown): DiscordPreview {
     url: httpsAddress(embed.url), thumbnail: pictureAddress(embed.thumbnail), image: pictureAddress(embed.image), fields: fields.map((f) => ({ name: f.name, value: f.value })) }
 }
 
-/** The message a test would post for the trigger, built by the server but not sent. The webhook stays out of it. */
-export async function previewDestination(draft: DestinationDraft, trigger: NotificationTrigger, signal?: AbortSignal): Promise<DiscordPreview> {
+/** The message a test would post for the trigger, built by the server but not sent. The webhook stays out of it. With placeholders, their names show in place of the sample details. */
+export async function previewDestination(draft: DestinationDraft, trigger: NotificationTrigger, { placeholders = false, signal }: { placeholders?: boolean; signal?: AbortSignal } = {}): Promise<DiscordPreview> {
   const { data } = await requestJson<{ data: unknown }>(`${DESTINATIONS_PATH}/preview`, {
     method: 'POST',
     retryAuthentication: false,
     signal,
-    body: JSON.stringify({ ...sampleMessage(draft, trigger), webhook_url: '' }),
+    body: JSON.stringify({ ...sampleMessage(draft, trigger), webhook_url: '', ...(placeholders ? { placeholders } : {}) }),
   })
   return parseDiscordPreview(data)
 }

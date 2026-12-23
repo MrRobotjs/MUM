@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"io"
 	"maps"
@@ -354,7 +355,7 @@ func TestDiscordTestMessage(t *testing.T) {
 		return apiRequest(a, "POST", "/api/settings/destinations/test", token, body, nil)
 	}
 	sample := func(changes map[string]any) map[string]any {
-		body := map[string]any{"webhook_url": webhookURL, "username": "", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": "", "poster": "small", "summary": false, "title_link": "info"}
+		body := map[string]any{"webhook_url": webhookURL, "username": "", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": nil, "poster": "small", "summary": false, "title_link": "info"}
 		maps.Copy(body, changes)
 		return body
 	}
@@ -409,7 +410,7 @@ func TestDiscordPreviewIsTheTestMessageUnsent(t *testing.T) {
 	preview := func(token string, body map[string]any) *httptest.ResponseRecorder {
 		return apiRequest(a, "POST", "/api/settings/destinations/preview", token, body, nil)
 	}
-	body := map[string]any{"webhook_url": "", "username": "MUM", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": "", "poster": "small", "summary": false, "title_link": "info"}
+	body := map[string]any{"webhook_url": "", "username": "MUM", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": nil, "poster": "small", "summary": false, "title_link": "info"}
 
 	if w := preview(member, body); w.Code != 403 {
 		t.Fatal("a member previewed a message", w.Code)
@@ -466,5 +467,70 @@ func TestDiscordWebhookAddresses(t *testing.T) {
 		if id, token, ok := parseDiscordWebhook(raw); ok != want || ok && (id != webhookID || token != webhookToken) {
 			t.Error(raw, ok, id, token)
 		}
+	}
+}
+
+func TestTextOfTriggersThatAreOffIsKeptButNeverPosts(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	newWebhookFixture(t, a)
+	pending := func(extra map[string]any) map[string]any {
+		entry := map[string]any{"trigger": noticeRequestPending}
+		maps.Copy(entry, extra)
+		return entry
+	}
+	for name, bad := range map[string]map[string]any{
+		"unknown trigger": {"saved_texts": []map[string]any{{"trigger": "ACCOUNT_DELETED", "title": "x"}}},
+		"on and off":      {"saved_texts": []map[string]any{pending(map[string]any{"title": "x"})}},
+		"bad placeholder": {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": "{user}"}}},
+		"too long":        {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": strings.Repeat("x", 257)}}},
+	} {
+		if w := apiRequest(a, "POST", "/api/settings/destinations", owner, destinationBody(bad), nil); w.Code != 400 {
+			t.Fatal(name, w.Code, w.Body.String())
+		}
+	}
+	// Text that is only the default isn't worth keeping.
+	id := createDestination(t, a, owner, map[string]any{"triggers": []map[string]any{{"trigger": noticeRequestApproved}}, "saved_texts": []map[string]any{
+		pending(map[string]any{"title": "Wanted", "message": nil}), {"trigger": triggerServerDown, "title": "{server} is down", "message": nil}}})
+	got := destinationList(t, a, owner)[0].(map[string]any)
+	texts := got["saved_texts"].([]any)
+	if len(got["triggers"].([]any)) != 1 || len(texts) != 1 || texts[0].(map[string]any)["trigger"] != noticeRequestPending || texts[0].(map[string]any)["title"] != "Wanted" {
+		t.Fatal(got["triggers"], texts)
+	}
+	waiting := func() int { return countRows(t, s, "SELECT count(*) FROM notification_deliveries") }
+	post := func() {
+		t.Helper()
+		if err := s.write(t.Context(), func(tx *sql.Tx) error {
+			return queueNotification(t.Context(), tx, notificationEvent{Trigger: noticeRequestPending, Values: map[string]string{"title": "Film"}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if post(); waiting() != 0 {
+		t.Fatal("a trigger that is off posted")
+	}
+	update := destinationBody(map[string]any{"triggers": []map[string]any{pending(map[string]any{"title": "Wanted"})}, "revision": 1})
+	if w := apiRequest(a, "PUT", "/api/settings/destinations/"+strconv.FormatInt(id, 10), owner, update, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if post(); waiting() != 1 || countRows(t, s, "SELECT count(*) FROM notification_deliveries WHERE json_extract(body,'$.embeds[0].title')='Wanted'") != 1 {
+		t.Fatal("the kept text wasn't used once the trigger was on")
+	}
+	if texts := destinationList(t, a, owner)[0].(map[string]any)["saved_texts"].([]any); len(texts) != 0 {
+		t.Fatal(texts)
+	}
+}
+
+func TestPreviewShowsTextLeftBlank(t *testing.T) {
+	a, _ := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	body := map[string]any{"webhook_url": "", "username": "", "avatar_url": "", "colour": 1, "trigger": triggerServerDown, "title": "", "message": nil, "poster": "off", "summary": false, "title_link": "none"}
+	w := apiRequest(a, "POST", "/api/settings/destinations/preview", owner, body, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	embed := responseData(t, w)["embeds"].([]any)[0].(map[string]any)
+	if embed["title"] != "" || embed["description"] != "MUM can't reach Sample Server." {
+		t.Fatal(embed)
 	}
 }

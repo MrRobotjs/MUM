@@ -11,7 +11,8 @@ import (
 // The OpenAPI document is generated from the routes registered in NewApp, so it
 // always lists exactly the API this binary serves. It describes paths, methods,
 // path parameters, authentication and, from api_docs.go, what each endpoint is
-// for and who may use it; request and response schemas are not modelled. Every route uses the same envelope: {"data": …} on success and
+// for and who may use it. api_details.go adds fields, examples and errors where
+// they are written. Every route uses the same envelope: {"data": …} on success and
 // {"error": {"code", "message"}} on failure.
 
 type apiRoute struct {
@@ -173,6 +174,9 @@ func apiOperation(group string, e apiEndpoint, method, path string) map[string]a
 	}
 	if len(parameters) > 0 {
 		operation["parameters"] = parameters
+	}
+	if d, ok := apiDetails[e.Route]; ok {
+		d.describeOperation(operation)
 	}
 	switch e.Access {
 	case forAnyone:

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -77,7 +78,8 @@ func TestOpenAPIDocumentMatchesServedRoutesAndAuthentication(t *testing.T) {
 				t.Fatal("duplicate operationId", id)
 			}
 			ids[id] = true
-			params, _ := op["parameters"].([]any)
+			all, _ := op["parameters"].([]any)
+			params := slices.DeleteFunc(all, func(p any) bool { return p.(map[string]any)["in"] != "path" })
 			if len(params) != len(pathParameter.FindAllString(path, -1)) {
 				t.Fatal("path parameters", method, path, params)
 			}

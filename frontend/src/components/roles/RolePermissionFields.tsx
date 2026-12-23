@@ -1,4 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -19,7 +20,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
 import { useRolePermissions } from '@/hooks/useRoles'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, changeRolePermission, groupToggle, includedBy } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, PASSWORD_PERMISSION_IDS, changeRolePermission, groupToggle, includedBy, removalStatus } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -160,9 +161,9 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
     // While a managing permission is on, what it includes shows on and can't be switched.
     const included = includedBy(memberPermissions, permission.id)
     const removal = permission.id === 'remove_requested_media'
-    const needsDelete = removal && !memberPermissions.includes('delete_requests') && !included
+    const status = removal ? removalStatus(memberPermissions, requestMediaRemovalAvailable) : undefined
+    const inactiveRemoval = status !== undefined
     const disabled = !memberEditable || included !== undefined
-    const privileged = removal || ['manage_requests', 'review_requests', 'delete_requests'].includes(permission.id)
     return (
       <Label
         key={permission.id}
@@ -171,25 +172,16 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         <Switch
           checked={included !== undefined || memberPermissions.includes(permission.id)}
           onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
-          className="mt-1"
+          className={inactiveRemoval ? 'mt-1 cursor-pointer opacity-65 grayscale' : 'mt-1'}
           disabled={disabled}
         />
         <div className="flex-1">
-          <span className="block text-sm font-medium">{permission.label}</span>
-          <p className="mt-1 text-xs text-muted-foreground">{included ? `Included with ${included}.` : permission.description}</p>
-          {needsDelete && <p className="mt-1 text-xs text-muted-foreground">Members also need Delete Requests to use this permission. Another role can grant it.</p>}
-          {removal && requestMediaRemovalAvailable === false && (
-            <p className="mt-1 text-xs text-muted-foreground">Inactive until an Arr app allows media removal. You can save this permission now.</p>
-          )}
-          {privileged && !included ? (
-            showAdministrator
-              ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password.</p>
-              : <p className="mt-1 text-xs text-status-warning">On @everyone, every account with a MUM password gets this permission.</p>
-          ) : permission.id === 'manage_issues' ? (
-            showAdministrator
-              ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage issues once they set one.</p>
-              : <p className="mt-1 text-xs text-status-warning">On @everyone, every account could read, change and delete every issue, and see who reported anonymous ones.</p>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={inactiveRemoval ? 'text-sm font-medium text-muted-foreground' : 'text-sm font-medium'}>{permission.label}</span>
+            {PASSWORD_PERMISSION_IDS.includes(permission.id) && <Badge variant={showAdministrator ? 'secondary' : 'warning'}>MUM password</Badge>}
+          </div>
+          <p className={inactiveRemoval ? 'mt-1 text-xs text-muted-foreground dark:opacity-90' : 'mt-1 text-xs text-muted-foreground'}>{included ? `Included with ${included}.` : permission.description}</p>
+          {status && <p className="mt-1 text-xs text-muted-foreground">{status}</p>}
         </div>
       </Label>
     )
@@ -214,6 +206,15 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
             </p>
           </div>
         </div>
+        {/* Said once here; the badge marks each permission it is about. */}
+        {showAdministrator ? (
+          <p className="mt-4 text-xs text-muted-foreground">Permissions marked MUM password work only for members who have one. Others keep the role, and these start when they set one.</p>
+        ) : (
+          <Alert variant="warning" className="mt-4">
+            <FontAwesomeIcon icon={faTriangleExclamation} />
+            <AlertDescription>Permissions marked MUM password manage other people’s requests and issues. Turning one on here gives it to every account with a MUM password.</AlertDescription>
+          </Alert>
+        )}
       </div>
 
       {/* Administrator Permission */}

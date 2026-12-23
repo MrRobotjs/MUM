@@ -90,6 +90,7 @@ func TestAPIExampleAnswersHaveEveryField(t *testing.T) {
 		{"GET /api/requests", "requests", true, mediaRequestView{}},
 		{"GET /api/admin-requests/blocklist", "titles", true, blockedTitle{}},
 		{"GET /api/requests/options", "apps", true, requestAppChoice{}},
+		{"GET /api/badges", "servers", true, serverBadges{}},
 		{"GET /api/discover/search", "results", true, discoverTitle{}},
 		{"GET /api/discover/movie/{tmdb}", "title", false, discoverDetails{}},
 		{"GET /api/discover/tv/{tmdb}", "title", false, discoverDetails{}},
@@ -149,6 +150,44 @@ func TestAPIDetailsOfDiscoverChoices(t *testing.T) {
 	} {
 		if !slices.Equal(slices.Sorted(slices.Values(c.listed)), slices.Sorted(slices.Values(c.real))) {
 			t.Error(c.name, c.listed, c.real)
+		}
+	}
+}
+
+// The examples about users have the fields of real answers.
+func TestAPIUserExamplesMatchRealAnswers(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	newTMDBFixture(t, a)
+	_, member := requestMember(t, a, s, owner, "member", "request_movies")
+	fields := func(raw []byte) []string {
+		var one map[string]any
+		var list []map[string]any
+		if json.Unmarshal(raw, &one) != nil && json.Unmarshal(raw, &list) == nil && len(list) > 0 {
+			one = list[0]
+		}
+		return slices.Sorted(maps.Keys(one))
+	}
+	for _, route := range []string{"GET /api/users", "GET /api/users/{user}", "GET /api/users/{user}/activation", "GET /api/users/{user}/expiry", "GET /api/users/{user}/local-credentials",
+		"GET /api/users/{user}/notes", "GET /api/users/{user}/request-limits", "GET /api/users/{user}/debug", "GET /api/badges", "POST /api/users/sync-all", "POST /api/users/{user}/sessions/sign-out"} {
+		method, path, _ := strings.Cut(route, " ")
+		w := apiRequest(a, method, strings.Replace(path, "{user}", member, 1), owner, nil, nil)
+		var real struct {
+			Data, Meta json.RawMessage
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &real); err != nil || w.Code != 200 {
+			t.Fatal(route, w.Code, w.Body.String())
+		}
+		if got, want := fields([]byte(apiDetails[route].Answer)), fields(real.Data); len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("%s shows %v, the server sends %v", route, got, want)
+		}
+		if (len(real.Meta) > 0) != (apiDetails[route].Meta != "") {
+			t.Error("the example's meta differs:", route)
+		}
+	}
+	for _, order := range apiDetails["GET /api/users"].Query[2].Values {
+		if w := apiRequest(a, "GET", "/api/users?sort="+order, owner, nil, nil); w.Code != 200 {
+			t.Error("no such order:", order, w.Code)
 		}
 	}
 }

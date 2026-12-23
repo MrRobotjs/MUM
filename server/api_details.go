@@ -13,7 +13,9 @@ import (
 // its answer and what can go wrong. Tests check the names against the code.
 
 type apiField struct {
-	Name, Type string // string, integer, number, boolean, integers (a list) or object
+	// Type is string, integer, number, boolean, object, or integers or strings
+	// for a list; "string or null" and "integer or null" take null too.
+	Name, Type string
 	Required   bool
 	About      string
 	Values     []string // the only values it takes, when there is a fixed list
@@ -30,6 +32,7 @@ type apiDetail struct {
 	Example           string // a body to send
 	Status            int    // of a good answer; 0 is 200
 	Answer            string // what "data" holds
+	Meta              string // what "meta" beside it holds, if there is one
 	Picture           bool   // the answer is a picture instead
 	Errors            []apiError
 }
@@ -38,6 +41,7 @@ type apiDetail struct {
 var apiDetails = func() map[string]apiDetail {
 	all := maps.Clone(apiRequestDetails)
 	maps.Copy(all, apiDiscoverDetails)
+	maps.Copy(all, apiUserDetails)
 	return all
 }()
 
@@ -50,6 +54,11 @@ func apiAbout(f apiField, about string) apiField {
 func apiSchema(f apiField) map[string]any {
 	schema := map[string]any{"type": f.Type}
 	switch f.Type {
+	case "string or null", "integer or null":
+		kind, _, _ := strings.Cut(f.Type, " ")
+		schema["type"] = []string{kind, "null"}
+	case "strings":
+		schema = map[string]any{"type": "array", "items": map[string]string{"type": "string"}}
 	case "integers":
 		schema = map[string]any{"type": "array", "items": map[string]string{"type": "integer"}}
 	case "object":
@@ -106,9 +115,13 @@ func (d apiDetail) describeOperation(operation map[string]any) {
 		status = 200
 	}
 	responses := operation["responses"].(map[string]any)
+	meta := ""
+	if d.Meta != "" {
+		meta = `, "meta": ` + d.Meta
+	}
 	content := map[string]any{"image/*": map[string]any{}}
 	if !d.Picture {
-		content = map[string]any{"application/json": map[string]any{"example": json.RawMessage(`{"data": ` + d.Answer + `}`)}}
+		content = map[string]any{"application/json": map[string]any{"example": json.RawMessage(`{"data": ` + d.Answer + meta + `}`)}}
 	}
 	responses[strconv.Itoa(status)] = map[string]any{"description": "It worked.", "content": content}
 	meanings := map[int][]string{}

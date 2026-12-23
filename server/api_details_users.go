@@ -1,0 +1,191 @@
+package main
+
+import "slices"
+
+const (
+	apiExamplePerson = "3f8f0f6e-6c1c-4a55-9d0b-0d6f8f0f2a11"
+	apiExampleActor  = "8a0b6a1c-2c1c-4d2b-9a53-5f0a3f0b7c42"
+	apiExampleRole   = "0f0a5d2e-7a35-4a5c-8a0e-6a1b1f1f9d10"
+	apiExampleUser   = `"id": 12, "uuid": "` + apiExamplePerson + `", "user_type": "local", "username": "alex", "display_name": "Alex", "email": "alex@example.com",
+ "external_email": "alex@example.com", "is_active": true, "created_at": "2026-12-01T18:30:00Z", "notes": "", "access_expires_at": null, "access_state": null,
+ "admin_access_waiting": false, "roles": [{"id": "` + apiExampleRole + `", "name": "Requesters", "administrator": false, "description": null, "color": null, "icon": null, "badge_style": "default"}],
+ "badges": [], "linked_service_count": 1, "linked_accounts": [], "linked_local_user": null, "mum_last_login_at": "2026-12-20T09:00:00Z", "avatar_url": null,
+ "server_id": null, "server_nickname": "", "service_type": "", "service_join_date": "2026-12-01T18:30:00Z", "external_user_id": null, "external_user_alt_id": null,
+ "libraries": [], "allowed_library_ids": [], "has_all_libraries": false, "library_policy_known": false, "allow_downloads": null, "allow_live_tv": null,
+ "allow_4k_transcode": null, "plex_home": null, "is_purge_whitelisted": null, "last_streamed_at": null, "last_streamed_source": null,
+ "discord_user_id": null, "discord_username": null`
+	apiExampleWho        = `"actor_uuid": "` + apiExampleActor + `", "user_uuid": "` + apiExamplePerson + `"`
+	apiExampleExpectWho  = `"expected_actor_uuid": "` + apiExampleActor + `", "expected_user_uuid": "` + apiExamplePerson + `"`
+	apiExampleActivation = `{` + apiExampleWho + `, "user_type": "local", "username": "alex", "is_active": true, "activation_revision": "1", "profile_revision": "1",
+ "role_revision": "25", "can_activate": false, "can_deactivate": true, "availability": "available", "sessions_revoked": false}`
+	apiExampleExpiry = `{` + apiExampleWho + `, "user_type": "local", "username": "alex", "is_active": true, "access_expires_at": null, "expiry_revision": "1",
+ "profile_revision": "1", "activation_revision": "1", "role_revision": "25", "can_edit": true, "availability": "available", "sessions_revoked": false}`
+	apiExampleCredentials = `{` + apiExampleWho + `, "username": "alex", "is_active": true, "has_password": true, "credential_revision": "1", "profile_revision": "1",
+ "activation_revision": "1", "role_revision": "25", "can_set_username": false, "can_set_initial": false, "can_reset": true, "availability": "available", "sessions_revoked": false}`
+	apiExampleNotes = `{` + apiExampleWho + `, "user_type": "local", "notes": "Friend of Sam", "note_revision": "2", "role_revision": "25", "link_revision": "1",
+ "capabilities": {"edit_notes": true, "activation": false, "expiry": false, "provider_policy": false, "whitelist": false}}`
+	apiExampleLimits = `{"movie_limit": 5, "movie_days": 7, "season_limit": null, "season_days": 7, "album_limit": null, "album_days": 7}`
+)
+
+// Fields and errors that several endpoints about users share.
+var (
+	apiUserPath     = []apiField{{Name: "user", Type: "string", Required: true, About: "The account's `uuid`."}}
+	apiExpectActor  = apiField{Name: "expected_actor_uuid", Type: "string", Required: true, About: "Your own account's UUID: the `actor_uuid` you read."}
+	apiExpectTarget = apiField{Name: "expected_user_uuid", Type: "string", Required: true, About: "The account to change: the `user_uuid` you read."}
+	apiExpectActive = apiField{Name: "expected_is_active", Type: "boolean", Required: true, About: "The `is_active` you read."}
+	apiProfileRev   = apiReadBack("profile_revision")
+	apiActivateRev  = apiReadBack("activation_revision")
+	apiRoleRev      = apiReadBack("role_revision")
+	apiSignsOut     = apiField{Name: "acknowledge_revoke_sessions", Type: "boolean", Required: true, About: "Must be `true`: the change signs the person out everywhere."}
+	apiOnlyMUM      = apiField{Name: "acknowledge_local_only", Type: "boolean", Required: true, About: "Must be `true`: only the MUM account changes, not the accounts on media servers."}
+
+	apiForbidden   = apiError{403, "FORBIDDEN", "The caller isn't allowed to do this."}
+	apiNotFound    = apiError{404, "NOT_FOUND", "There is no such account."}
+	apiConflict    = apiError{409, "CONFLICT", "Something changed since it was read, or this can't be done now. Read it again."}
+	apiBadChoice   = apiError{400, "INVALID_SELECTION", "This address takes no filters."}
+	apiTooManyPass = apiError{429, "RATE_LIMITED", "Too many attempts from this address in a minute."}
+	apiPassBusy    = apiError{503, "BUSY", "Too many passwords are being checked. Try again shortly."}
+)
+
+// apiReadBack is a revision sent back as it was read.
+func apiReadBack(name string) apiField {
+	return apiField{Name: name, Type: "string", Required: true, About: "The `" + name + "` you read."}
+}
+
+var apiUserDetails = map[string]apiDetail{
+	"GET /api/users": {
+		Query: []apiField{
+			{Name: "page", Type: "integer", About: "The page. Leaving it out gives the first."},
+			{Name: "page_size", Type: "integer", About: "How many on a page, 1 to 100. Leaving it out gives 50."},
+			{Name: "sort", Type: "string", About: "The order. Leaving it out lists the newest entries first. People who never watched anything come last in both watching orders.",
+				Values: []string{"created_desc", "created_asc", "username_asc", "username_desc", "last_streamed_desc", "last_streamed_asc"}},
+			{Name: "people", Type: "string", About: "`true` lists each person once, with their media server accounts in `servers`. Accounts linked to nobody are listed on their own.", Values: []string{"true"}},
+			{Name: "search", Type: "string", About: "Part of a name, email address or note."},
+			{Name: "user_type", Type: "string", About: "Only the owner, MUM accounts (`local`) or media server accounts (`service`).", Values: []string{"owner", "local", "service"}},
+			{Name: "server_id", Type: "integer", About: "Only accounts on this media server."},
+			{Name: "role_id", Type: "string", About: "Only accounts with this role."},
+			{Name: "badge", Type: "string", About: "Only accounts with this badge on this type of server, such as `plex.home_user`. **List badges** has them."},
+			{Name: "linked_to", Type: "string", About: "Only the media server accounts linked to this MUM account's UUID."},
+			{Name: "unlinked", Type: "string", About: "`true` lists only media server accounts linked to nobody.", Values: []string{"true"}},
+		},
+		Answer: `[{` + apiExampleUser + `}]`,
+		Meta:   `{"pagination": {"page": 1, "page_size": 50, "total_items": 1, "total_pages": 1}}`,
+		Errors: []apiError{{400, "INVALID_PAGE", "The page isn't valid."}, {400, "INVALID_PAGE_SIZE", "The page size isn't 1 to 100."}, {400, "INVALID_SORT", "There is no such order."},
+			{400, "INVALID_USER_TYPE", "There is no such type of account."}, {400, "INVALID_ID", "The server's ID isn't valid."},
+			{400, "INVALID_ROLE_FILTER", "The role's ID isn't valid."}, {400, "INVALID_BADGE_FILTER", "There is no such badge."}},
+	},
+	"GET /api/users/{user}": {Path: apiUserPath, Answer: `{` + apiExampleUser + `}`, Errors: []apiError{apiNotFound}},
+	"POST /api/users": {
+		Body: []apiField{
+			{Name: "username", Type: "string", Required: true, About: "What the person signs in with, up to 255 characters."},
+			{Name: "password", Type: "string", Required: true, About: "The person's password, at least 12 characters."},
+			{Name: "role_ids", Type: "strings", About: "The IDs of roles to give the account."},
+			{Name: "snapshot_revision", Type: "integer", About: "The revision of the list of roles you chose from. Needed when `role_ids` has any."},
+		},
+		Example: `{"username": "alex", "password": "a long password"}`,
+		Status:  201,
+		Answer:  `{"uuid": "` + apiExamplePerson + `", "username": "alex", "role_ids": []}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_USERNAME", "The username is empty or too long."}, {400, "INVALID_PASSWORD", "The password is too short or too long."},
+			{400, "INVALID_ROLES", "A role is listed twice, or the revision is missing."}, apiForbidden, {409, "USERNAME_TAKEN", "Someone already has that username."},
+			apiConflict, apiNotJSON, apiTooManyPass, apiPassBusy},
+	},
+	"POST /api/users/sync-all": {
+		Answer: `{"results": [{"server_id": 1, "server_name": "Home", "service_type": "plex", "success": true, "added": 1, "updated": 4, "removed": 0}],
+ "summary": {"total_servers": 1, "successful": 1, "failed": 0, "total_added": 1, "total_updated": 4, "total_removed": 0}}`,
+		Errors: []apiError{{409, "SYNC_BUSY", "Another sync is running."}},
+	},
+	"GET /api/users/{user}/activation": {Path: apiUserPath, Answer: apiExampleActivation, Errors: []apiError{apiBadChoice, apiForbidden, apiNotFound}},
+	"PUT /api/users/{user}/activation": {
+		Path: apiUserPath,
+		Body: []apiField{apiExpectActor, apiExpectTarget, apiActivateRev, apiProfileRev, apiRoleRev, apiExpectActive,
+			{Name: "is_active", Type: "boolean", Required: true, About: "`true` to activate the account, `false` to deactivate it."}, apiSignsOut, apiOnlyMUM},
+		Example: `{` + apiExampleExpectWho + `, "activation_revision": "1", "profile_revision": "1", "role_revision": "25", "expected_is_active": true, "is_active": false,
+ "acknowledge_revoke_sessions": true, "acknowledge_local_only": true}`,
+		Answer: apiExampleActivation,
+		Errors: []apiError{apiBadBody, {400, "INVALID_ACTIVATION", "The state is missing, or one of the two confirmations is."}, apiForbidden, apiNotFound, apiConflict, apiNotJSON},
+	},
+	"GET /api/users/{user}/expiry": {Path: apiUserPath, Answer: apiExampleExpiry, Errors: []apiError{apiBadChoice, apiForbidden, apiNotFound}},
+	"PUT /api/users/{user}/expiry": {
+		Path: apiUserPath,
+		Body: []apiField{apiExpectActor, apiExpectTarget, apiReadBack("expiry_revision"), apiProfileRev, apiActivateRev, apiRoleRev, apiExpectActive,
+			{Name: "expected_access_expires_at", Type: "string or null", Required: true, About: "The `access_expires_at` you read."},
+			{Name: "access_expires_at", Type: "string or null", Required: true, About: "When the account expires, in the future and in UTC, such as `2027-06-30T00:00:00Z`; `null` for never."}, apiSignsOut, apiOnlyMUM},
+		Example: `{` + apiExampleExpectWho + `, "expiry_revision": "1", "profile_revision": "1", "activation_revision": "1", "role_revision": "25", "expected_is_active": true,
+ "expected_access_expires_at": null, "access_expires_at": "2027-06-30T00:00:00Z", "acknowledge_revoke_sessions": true, "acknowledge_local_only": true}`,
+		Answer: apiExampleExpiry,
+		Errors: []apiError{apiBadBody, {400, "INVALID_EXPIRY", "The date isn't a future one in the right form, or something needed is missing."}, apiForbidden, apiNotFound, apiConflict, apiNotJSON},
+	},
+	"GET /api/users/{user}/local-credentials": {Path: apiUserPath, Answer: apiExampleCredentials, Errors: []apiError{apiBadChoice, apiForbidden, apiNotFound}},
+	"PUT /api/users/{user}/local-credentials": {
+		Path: apiUserPath,
+		Body: []apiField{apiExpectActor, apiExpectTarget,
+			{Name: "expected_username", Type: "string", Required: true, About: "The `username` you read."},
+			{Name: "expected_has_password", Type: "boolean", Required: true, About: "The `has_password` you read."},
+			apiReadBack("credential_revision"), apiProfileRev, apiActivateRev, apiRoleRev,
+			{Name: "operation", Type: "string", Required: true, About: "`set_initial` gives an account its first password; `reset` replaces the one it has.", Values: []string{"set_initial", "reset"}},
+			{Name: "new_username", Type: "string", About: "A new username, for an account whose `can_set_username` is true."},
+			{Name: "current_owner_password", Type: "string", Required: true, About: "Your own password, to confirm it is you."},
+			{Name: "new_password", Type: "string", Required: true, About: "The person's new password, at least 12 characters."},
+			{Name: "confirm_password", Type: "string", Required: true, About: "The new password again."}, apiSignsOut, apiOnlyMUM},
+		Example: `{` + apiExampleExpectWho + `, "expected_username": "alex", "expected_has_password": true, "credential_revision": "1", "profile_revision": "1", "activation_revision": "1",
+ "role_revision": "25", "operation": "reset", "current_owner_password": "your own password", "new_password": "a new long password", "confirm_password": "a new long password",
+ "acknowledge_revoke_sessions": true, "acknowledge_local_only": true}`,
+		Answer: apiExampleCredentials,
+		Errors: []apiError{apiBadBody, {400, "INVALID_CREDENTIAL_CHANGE", "The passwords don't match or are too short, the username isn't valid, or a confirmation is missing."},
+			apiForbidden, {403, "CURRENT_PASSWORD_INVALID", "Your own password is wrong."}, apiNotFound, apiConflict, apiNotJSON, apiTooManyPass, apiPassBusy},
+	},
+	"POST /api/users/{user}/sessions/sign-out": {
+		Path: apiUserPath, Answer: `{"user_uuid": "` + apiExamplePerson + `", "ended": 2}`, Errors: []apiError{apiForbidden, apiNotFound},
+	},
+	"GET /api/users/{user}/notes": {Path: apiUserPath, Answer: apiExampleNotes, Errors: []apiError{apiBadChoice, apiForbidden, apiNotFound}},
+	"PUT /api/users/{user}/notes": {
+		Path: apiUserPath,
+		Body: []apiField{apiExpectActor, apiExpectTarget, apiReadBack("note_revision"), apiRoleRev, apiReadBack("link_revision"),
+			{Name: "notes", Type: "string", Required: true, About: "The new notes, up to 16,384 characters. Empty removes them."}},
+		Example: `{` + apiExampleExpectWho + `, "note_revision": "1", "role_revision": "25", "link_revision": "1", "notes": "Friend of Sam"}`,
+		Answer:  apiExampleNotes,
+		Errors:  []apiError{apiBadBody, {400, "INVALID_NOTES", "The notes are missing or too long."}, apiForbidden, apiNotFound, apiConflict, apiNotJSON},
+	},
+	"GET /api/users/{user}/request-limits": {
+		Path: apiUserPath,
+		Answer: `{"custom": true, "revision": 1, "limits": ` + apiExampleLimits + `, "defaults": ` + apiExampleLimits + `, "exempt": false,
+ "used": {"movies": 2, "seasons": 0, "albums": 0}}`,
+		Errors: []apiError{{404, "USER_NOT_FOUND", "There is no such MUM account."}},
+	},
+	"PUT /api/users/{user}/request-limits": {
+		Path: apiUserPath,
+		Body: slices.Concat([]apiField{
+			{Name: "revision", Type: "integer", Required: true, About: "The `revision` you read; `0` while the person has no limits of their own."},
+			{Name: "custom", Type: "boolean", Required: true, About: "`true` gives the person these limits, `false` puts them back on the default ones."}},
+			apiLimit("movie", "movies"), apiLimit("season", "seasons"), apiLimit("album", "albums")),
+		Example: `{"revision": 0, "custom": true, "movie_limit": 5, "movie_days": 7, "season_limit": null, "season_days": 7, "album_limit": null, "album_days": 7}`,
+		Answer:  `{"saved": true}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_REQUEST_LIMITS", "A limit isn't 1 to 1,000, or its days aren't 1 to 365."}, {404, "USER_NOT_FOUND", "There is no such MUM account."},
+			{409, "REQUEST_LIMITS_CHANGED", "The limits changed since they were read. Read them again."}, apiNotJSON},
+	},
+	"GET /api/users/{user}/overseerr": {
+		Path: apiUserPath,
+		Answer: `[{"server_id": 1, "server_name": "Home", "overseerr_user_id": null, "overseerr_username": null, "overseerr_email": null, "is_linked": false,
+ "last_sync_at": null, "requests": [], "requests_pagination": null, "request_error": null}]`,
+		Errors: []apiError{apiForbidden, apiNotFound, {409, "CONFLICT", "This address takes no filters, or the person has too many accounts to show."}},
+	},
+	"GET /api/users/{user}/debug": {
+		Path: apiUserPath,
+		Answer: `{"user_info": {"username": "alex", "user_uuid": "` + apiExamplePerson + `", "user_type": "local"}, "has_data": true, "service_data": [
+ {"server_id": 1, "server_name": "Home", "service_type": "plex", "service_settings": {}, "raw_data": {"service_uuid": "` + apiExampleRole + `", "external_user_id": "1234",
+ "external_username": "alex", "external_email": "alex@example.com", "is_active": true, "allowed_library_ids": ["1"], "allow_downloads": false, "access_expires_at": null}}]}`,
+		Errors: []apiError{apiForbidden, apiNotFound, {409, "CONFLICT", "The person has too many accounts to show."}},
+	},
+	"GET /api/badges": {
+		Answer: `{"servers": [{"server_id": 1, "server_nickname": "Home", "service_type": "plex", "color": null, "badges": [
+ {"badge": "home_user", "name": "Home User", "description": "In the server owner's Plex Home.", "icon": "fa-solid fa-house", "badge_style": "default", "count": 3}]}]}`,
+	},
+}
+
+// apiLimit is one kind's request limit and the days it covers.
+func apiLimit(kind, many string) []apiField {
+	return []apiField{
+		{Name: kind + "_limit", Type: "integer or null", About: "How many " + many + " the person may request, 1 to 1,000; `null` for no limit."},
+		{Name: kind + "_days", Type: "integer", About: "Over how many days, 1 to 365."},
+	}
+}

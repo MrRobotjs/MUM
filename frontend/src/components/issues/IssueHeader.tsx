@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import { ISSUE_KINDS, issueWhere, type Issue } from '../../lib/issues'
+import { ISSUE_KINDS, issueTitle, issueWhere, type Issue } from '../../lib/issues'
+import { titleName } from '../../lib/requests'
 import { IssueDetailsHistory } from './IssueDetailsHistory'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from './IssueCard'
 import { appLinks } from '../../router/appLinks'
@@ -7,13 +8,14 @@ import { Badge } from '@/components/ui/badge'
 
 export const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {
   const picture = <IssuePicture issue={issue} className="aspect-2/3 w-16 shadow-sm sm:w-20" />
-  const link = issue.media_type && issue.tmdb_id ? appLinks.discoverTitle({ media_type: issue.media_type, tmdb_id: issue.tmdb_id }) : null
+  const about = issueTitle(issue)
+  const link = about ? appLinks.requestedTitle(about) : null
   return (
     <div className="flex items-start gap-4 border-b pb-5">
       {issue.title && issue.poster_url ? (link ? <Link {...link} className="shrink-0">{picture}</Link> : <div className="shrink-0">{picture}</div>) : null}
       <div className="min-w-0 flex-1 space-y-1.5">
         <h1 className="truncate text-xl font-bold" title={issue.subject}>{issue.subject}<span className="ml-2 text-base font-normal text-muted-foreground">#{issue.id}</span></h1>
-        {link && issue.title ? <Link {...link} className="block truncate text-sm font-medium underline-offset-4 hover:underline">{issue.title}{issue.year ? ` (${issue.year})` : ''}</Link> : null}
+        {link && issue.title ? <Link {...link} className="block truncate text-sm font-medium underline-offset-4 hover:underline">{titleName(issue)}</Link> : null}
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <IssueStatusPill status={issue.status} progress={issue.progress} duplicateOf={issue.duplicate_of} linkDuplicate />
           <Badge variant="outline">{ISSUE_KINDS[issue.kind]}</Badge>

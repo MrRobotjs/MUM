@@ -3,10 +3,9 @@ import { Link } from '@tanstack/react-router'
 import { Badge } from '@/components/ui/badge'
 import { useSimilarIssues } from '../../hooks/useIssues'
 import { ISSUE_KINDS, issueWhere, meTooLine, similarIssuesPath } from '../../lib/issues'
+import { titleName, type TitleRef } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, MeTooButton, PrivateMark } from './IssueCard'
-
-type TitleRef = { media_type: 'movie' | 'tv'; tmdb_id: number }
 
 /** How long typing pauses before the suggestions are looked up. */
 const PAUSE_MS = 400
@@ -49,7 +48,7 @@ export const SimilarIssues = ({ subject, title }: { subject: string; title: Titl
                     <IssueStatusPill status={issue.status} progress={issue.progress} duplicateOf={issue.duplicate_of} />
                     <Badge variant="outline">{ISSUE_KINDS[issue.kind]}</Badge>
                     {issue.visibility === 'private' ? <PrivateMark /> : <Badge variant="outline" className="text-muted-foreground">Public</Badge>}
-                    {issue.title ? <span className="truncate">{issue.title}{issue.year ? ` (${issue.year})` : ''}</span> : null}
+                    {issue.title ? <span className="truncate">{titleName(issue)}</span> : null}
                     {where ? <span>{where}</span> : null}
                     <IssueServerBadge issue={issue} />
                     {meTooLine(issue.followers) ? <span>{meTooLine(issue.followers)}</span> : null}

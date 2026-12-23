@@ -35,6 +35,10 @@ type discoverAlbum struct {
 	Availability []discoverAvailability `json:"availability"`
 	// Request is the album's open request, if it has one.
 	Request *discoverRequestState `json:"request"`
+	// Blocked is true when the album is on the request blocklist; only
+	// administrators see blocked albums.
+	Blocked       bool `json:"blocked"`
+	blockedReason *string
 }
 
 // discoverAlbumPage is an album with what only its own page shows.
@@ -47,10 +51,12 @@ type discoverAlbumPage struct {
 	Genres      []string     `json:"genres"`
 	Label       string       `json:"label"`
 	Tracks      []albumTrack `json:"tracks"`
+	// BlockedReason is why an administrator blocked it, if they said.
+	BlockedReason *string `json:"blocked_reason"`
 }
 
 // discoverAlbums turns catalogue albums into results: signed covers, the
-// servers that have each one and its open request.
+// servers that have each one, its open request and whether it is blocked.
 func (a *App) discoverAlbums(ctx context.Context, actor Principal, session string, albums []catalogueAlbum) ([]discoverAlbum, error) {
 	now := time.Now()
 	out := []discoverAlbum{}
@@ -116,7 +122,27 @@ func (a *App) discoverAlbums(ctx context.Context, actor Principal, session strin
 			}
 		}
 	}
-	return out, requests.Err()
+	if err := errors.Join(requests.Err(), requests.Close()); err != nil {
+		return nil, err
+	}
+	blocked, err := a.store.reader.QueryContext(ctx, "SELECT t.album_id,b.reason FROM request_blocklist b JOIN request_titles t ON t.id=b.title_id WHERE t.album_id IN ("+marks+")", ids...)
+	if err != nil {
+		return nil, err
+	}
+	defer blocked.Close()
+	for blocked.Next() {
+		var album string
+		var reason *string
+		if err := blocked.Scan(&album, &reason); err != nil {
+			return nil, err
+		}
+		for i := range out {
+			if out[i].ID == album {
+				out[i].Blocked, out[i].blockedReason = true, reason
+			}
+		}
+	}
+	return out, blocked.Err()
 }
 
 // discoverMusic serves GET /api/discover/music?sort=&page= and, for a
@@ -174,7 +200,7 @@ func (a *App) discoverMusic(w http.ResponseWriter, r *http.Request) {
 	if more {
 		pages++
 	}
-	respond(w, 200, map[string]any{"page": page, "total_pages": pages, "results": results})
+	respond(w, 200, map[string]any{"page": page, "total_pages": pages, "results": visibleAlbums(actor, results)})
 }
 
 func (a *App) musicUnavailable(w http.ResponseWriter, musicBrainz bool) {
@@ -215,7 +241,11 @@ func (a *App) discoverAlbumHandler(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	v := discoverAlbumPage{discoverAlbum: found[0], Kinds: d.Kinds, Genres: d.Genres, Label: d.Label, Tracks: d.Tracks}
+	if found[0].Blocked && !actor.Admin {
+		fail(w, 404, "ALBUM_NOT_FOUND", "No such album")
+		return
+	}
+	v := discoverAlbumPage{discoverAlbum: found[0], Kinds: d.Kinds, Genres: d.Genres, Label: d.Label, Tracks: d.Tracks, BlockedReason: found[0].blockedReason}
 	// MusicBrainz may only know the year or month.
 	if _, err := time.Parse(time.DateOnly, d.Date); err == nil {
 		v.ReleaseDate = &d.Date

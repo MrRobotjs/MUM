@@ -13,6 +13,8 @@ export type DiscoverAlbum = {
   availability: DiscoverAvailability[]
   /** The open request for it. */
   request: DiscoverRequestState | null
+  /** On the request blocklist; only administrators see blocked albums. */
+  blocked: boolean
 }
 
 /** The artist is set only when it isn't the album's. */
@@ -25,6 +27,8 @@ export type DiscoverAlbumDetails = DiscoverAlbum & {
   release_date: string | null
   genres: string[]
   label: string
+  /** Why an administrator blocked it, if they said. */
+  blocked_reason: string | null
   tracks: AlbumTrack[]
 }
 
@@ -68,9 +72,9 @@ const whole = (v: unknown, min: number, max: number) => Number.isSafeInteger(v) 
 function parseAlbum(value: unknown): DiscoverAlbum {
   const v = value as DiscoverAlbum
   if (!v || !albumId(v.id) || !text(v.title, 600) || v.title === '' || !text(v.artist, 600) || !text(v.type, 40) || !(v.year === null || whole(v.year, 1870, 2200)) ||
-    !(v.cover_url === null || isDiscoverImage(v.cover_url)) || !Array.isArray(v.availability) || v.availability.length > 100)
+    !(v.cover_url === null || isDiscoverImage(v.cover_url)) || !Array.isArray(v.availability) || v.availability.length > 100 || typeof v.blocked !== 'boolean')
     throw Error('Invalid album')
-  return { id: v.id, title: v.title, artist: v.artist, type: v.type, year: v.year, cover_url: v.cover_url, availability: v.availability.map(parseAvailability), request: parseRequestState(v.request) }
+  return { id: v.id, title: v.title, artist: v.artist, type: v.type, year: v.year, cover_url: v.cover_url, availability: v.availability.map(parseAvailability), request: parseRequestState(v.request), blocked: v.blocked }
 }
 
 function parseTrack(value: unknown): AlbumTrack {
@@ -90,9 +94,10 @@ export function parseDiscoverAlbum(value: unknown): DiscoverAlbumDetails {
   const album = parseAlbum(value)
   const v = value as DiscoverAlbumDetails
   if (!texts(v.kinds, 10) || !(v.release_date === null || (typeof v.release_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.release_date))) || !texts(v.genres, 10) || !text(v.label, 400) ||
+    (v.blocked_reason !== null && (!album.blocked || !text(v.blocked_reason, 200) || v.blocked_reason === '')) ||
     !Array.isArray(v.tracks) || v.tracks.length > 500)
     throw Error('Invalid album')
-  return { ...album, kinds: [...v.kinds], release_date: v.release_date, genres: [...v.genres], label: v.label, tracks: v.tracks.map(parseTrack) }
+  return { ...album, kinds: [...v.kinds], release_date: v.release_date, genres: [...v.genres], label: v.label, blocked_reason: v.blocked_reason, tracks: v.tracks.map(parseTrack) }
 }
 
 export async function fetchDiscoverAlbums(path: string): Promise<DiscoverAlbums> {

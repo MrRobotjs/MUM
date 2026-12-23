@@ -337,7 +337,7 @@ func (a *App) wantedTitle(w http.ResponseWriter, r *http.Request, actor Principa
 		return none, nil, false
 	}
 	if details.Blocked {
-		fail(w, 409, "TITLE_BLOCKED", "This title can't be requested")
+		titleBlocked(w)
 		return none, nil, false
 	}
 	title := details.requestTitle(in.MediaType)
@@ -378,11 +378,21 @@ func (a *App) wantedAlbum(w http.ResponseWriter, r *http.Request, actor Principa
 		domainError(w, err)
 		return requestTitle{}, false
 	}
+	if found[0].Blocked {
+		titleBlocked(w)
+		return requestTitle{}, false
+	}
 	if len(found[0].Availability) > 0 {
 		alreadyAvailable(w, found[0].Availability[0])
 		return requestTitle{}, false
 	}
 	return details.requestTitle(), true
+}
+
+var errTitleBlocked = errors.New("title blocked from requests")
+
+func titleBlocked(w http.ResponseWriter) {
+	fail(w, 409, "TITLE_BLOCKED", "This title can't be requested")
 }
 
 func alreadyAvailable(w http.ResponseWriter, place discoverAvailability) {
@@ -510,6 +520,14 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		// It may have been blocked since it was looked up.
+		var blocked bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM request_blocklist WHERE title_id=?)", titleID).Scan(&blocked); err != nil {
+			return err
+		}
+		if blocked {
+			return errTitleBlocked
+		}
 		// The seasons (-1 for a movie or album) open requests of the same quality
 		// already cover, and whether the person asked for each.
 		rows, err := tx.QueryContext(r.Context(), `SELECT r.requested_by=?,coalesce(s.season_number,-1)
@@ -620,6 +638,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, ErrConflict):
 		fail(w, 409, "ALREADY_REQUESTED", "You've already requested this")
+		return
+	case errors.Is(err, errTitleBlocked):
+		titleBlocked(w)
 		return
 	case errors.Is(err, errNoRequestAccount):
 		requestAccountError(w, err)

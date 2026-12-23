@@ -1,8 +1,10 @@
 import { useState } from 'react'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useAlerts } from '../../contexts/AlertContext'
+import { useAuth } from '../../contexts/AuthContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
 import { BLOCK_REASON_MAX, blockReasonProblem, blockTitle, unblockTitle } from '../../lib/requestBlocklist'
-import type { DiscoverTitle } from '../../lib/discover'
+import type { DescribedTitleRef, TitleRef } from '../../lib/requests'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
@@ -10,12 +12,12 @@ import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { faBan } from '@fortawesome/free-solid-svg-icons'
 
-/** Lets a blocked title be requested again, for the title page and posters. */
+/** Lets a blocked title be requested again, for title pages, posters and the blocklist. */
 export function useUnblockTitle() {
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
   const [unblocking, setUnblocking] = useState(false)
-  const unblock = async (title: DiscoverTitle) => {
+  const unblock = async (title: TitleRef & { title: string }) => {
     setUnblocking(true)
     try {
       await unblockTitle(title)
@@ -35,7 +37,7 @@ export function useUnblockTitle() {
  * Nobody can request it, members no longer see it in Discover, and its
  * pending requests are declined.
  */
-export const BlockTitleDialog = ({ title, open, onOpenChange }: { title: DiscoverTitle; open: boolean; onOpenChange: (open: boolean) => void }) => {
+export const BlockTitleDialog = ({ title, open, onOpenChange }: { title: DescribedTitleRef & { title: string }; open: boolean; onOpenChange: (open: boolean) => void }) => {
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
   const [reason, setReason] = useState('')
@@ -74,3 +76,23 @@ export const BlockTitleDialog = ({ title, open, onOpenChange }: { title: Discove
     </ResponsiveDialog>
   )
 }
+
+/** The administrator's button on a title's page: block it from requests, or unblock it. */
+export const BlockTitleButton = ({ title }: { title: DescribedTitleRef & { title: string; blocked: boolean } }) => {
+  const { isAdministrator } = useAuth()
+  const { unblock, unblocking } = useUnblockTitle()
+  const [blocking, setBlocking] = useState(false)
+  if (!isAdministrator) return null
+  if (title.blocked) return <Button variant="outline" onClick={() => void unblock(title)} disabled={unblocking}>{unblocking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faBan} />}Unblock</Button>
+  return (
+    <>
+      <Button variant="outline" size="icon" onClick={() => setBlocking(true)} aria-label="Block requests" title="Block requests"><FontAwesomeIcon icon={faBan} /></Button>
+      <BlockTitleDialog title={title} open={blocking} onOpenChange={setBlocking} />
+    </>
+  )
+}
+
+/** What a blocked title's page says about it. */
+export const BlockedNote = ({ reason }: { reason: string | null }) => (
+  <p className="text-sm text-muted-foreground">{`Blocked from requests${reason ? `: ${reason}` : ''}. Members don’t see it.`}</p>
+)

@@ -4,8 +4,11 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/requestBlocklist';");
 
-const entry = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, tvdb_id: null, title: 'The Matrix', year: 1999, poster_url: null, reason: 'Not here',
+const entry = (extra = {}) => ({media_type: 'movie', tmdb_id: 603, album_id: null, artist: null, tvdb_id: null, title: 'The Matrix', year: 1999, poster_url: null, reason: 'Not here',
   blocked_by: 'admin', created_at: '2026-12-10T10:00:00.000000000Z', updated_at: '2026-12-10T10:00:00.000000000Z', ...extra});
+
+const ALBUM = '0da340a0-6ad7-4fc2-a272-6f94393a7831';
+const albumEntry = (extra = {}) => entry({media_type: 'album', tmdb_id: null, album_id: ALBUM, artist: 'Frank Ocean', title: 'Blonde', year: 2016, ...extra});
 
 test('Request blocklist adapters', async t => {
   const a = await load();
@@ -17,6 +20,13 @@ test('Request blocklist adapters', async t => {
       entry({tvdb_id: 5}), entry({created_at: ''})])
       assert.throws(() => a.parseBlocklist({titles: [bad]}), JSON.stringify(bad));
     assert.throws(() => a.parseBlocklist({titles: null}));
+  });
+
+  await t.test('albums are named by their MusicBrainz ID', () => {
+    assert.deepEqual(a.parseBlocklist({titles: [albumEntry()]}), [albumEntry()]);
+    for (const bad of [albumEntry({album_id: '603'}), albumEntry({tmdb_id: 603}), albumEntry({tvdb_id: 5}), entry({album_id: ALBUM})])
+      assert.throws(() => a.parseBlocklist({titles: [bad]}), JSON.stringify(bad));
+    assert.equal(a.unblockPath(albumEntry()), `/api/admin-requests/blocklist/album/${ALBUM}`);
   });
 
   await t.test('reasons are checked before sending', () => {

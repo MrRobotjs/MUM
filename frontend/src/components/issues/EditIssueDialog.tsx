@@ -1,8 +1,10 @@
 import { useId, useState } from 'react'
 import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
-import { editIssueDetails, ISSUE_KINDS, ISSUE_SUBJECT_MAX, issueKinds, type Issue, type IssueKind } from '../../lib/issues'
+import { editIssueDetails, ISSUE_KINDS, ISSUE_SUBJECT_MAX, issueKinds, issueTitle, type Issue, type IssueKind } from '../../lib/issues'
+import { sameTitle, titleName, titleRef } from '../../lib/requests'
 import { Poster } from '../library/LibraryOverview'
 import { IssueTitlePicker, type IssueTitleSelection } from './IssueTitlePicker'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,27 +18,22 @@ export const EditIssueDialog = ({ issue, onClose, onSaved }: { issue: Issue; onC
   const [original] = useState(issue)
   const [subject, setSubject] = useState(original.subject)
   const [kind, setKind] = useState<IssueKind | ''>(original.kind)
+  const originalTitle = issueTitle(original)
   const [attachment, setAttachment] = useState<IssueTitleSelection | null>(() =>
-    original.media_type && original.tmdb_id ? {
-      media_type: original.media_type,
-      tmdb_id: original.tmdb_id,
-      title: original.title ?? 'Movie or show',
-      year: original.year,
-      poster_url: original.poster_url,
-    } : null)
+    originalTitle ? { ...originalTitle, title: original.title ?? '', artist: original.artist, year: original.year, poster_url: original.poster_url } : null)
   const [picking, setPicking] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const title = subject.trim()
-  const attachmentChanged = (attachment?.media_type ?? null) !== original.media_type || (attachment?.tmdb_id ?? null) !== original.tmdb_id
+  const attachmentChanged = !sameTitle(attachment, originalTitle)
   const changed = title !== original.subject || kind !== original.kind || attachmentChanged
-  const categories = issueKinds(attachment !== null)
+  const categories = issueKinds(attachment?.media_type ?? null)
   const canSave = changed && title && kind && categories.includes(kind) && !saving && !picking
 
   const chooseAttachment = (next: IssueTitleSelection | null) => {
     setAttachment(next)
     setPicking(false)
-    if (kind && !issueKinds(next !== null).includes(kind)) setKind('')
+    if (kind && !issueKinds(next?.media_type ?? null).includes(kind)) setKind('')
   }
 
   const save = async () => {
@@ -48,7 +45,7 @@ export const EditIssueDialog = ({ issue, onClose, onSaved }: { issue: Issue; onC
         subject: title,
         kind,
         ...(attachmentChanged ? {
-          attachment: attachment ? { media_type: attachment.media_type, tmdb_id: attachment.tmdb_id, tvdb_id: attachment.tvdb_id } : {},
+          attachment: attachment ? { ...titleRef(attachment), ...(attachment.tvdb_id ? { tvdb_id: attachment.tvdb_id } : {}) } : {},
         } : {}),
       })
     } catch (e) {
@@ -85,14 +82,14 @@ export const EditIssueDialog = ({ issue, onClose, onSaved }: { issue: Issue; onC
         <h3 id={`${id}-attachment`} className="text-sm font-medium">Attached content</h3>
         {attachment ? (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border p-2">
-            <Poster url={attachment.poster_url} title={attachment.title} className="aspect-2/3 w-8 shrink-0" />
-            <span className="min-w-0 flex-1 text-sm font-medium">{attachment.title}{attachment.year ? ` (${attachment.year})` : ''}</span>
+            <Poster url={attachment.poster_url} title={attachment.title} className={cn('w-8 shrink-0', attachment.media_type === 'album' ? 'aspect-square' : 'aspect-2/3')} />
+            <span className="min-w-0 flex-1 text-sm font-medium">{titleName(attachment)}</span>
             <div className="flex gap-1">
               {discover && !picking ? <Button type="button" variant="ghost" size="sm" onClick={() => setPicking(true)} disabled={saving}>Change</Button> : null}
               <Button type="button" variant="ghost" size="sm" onClick={() => chooseAttachment(null)} disabled={saving}>Remove</Button>
             </div>
           </div>
-        ) : <p className="text-sm text-muted-foreground">No movie or show attached.</p>}
+        ) : <p className="text-sm text-muted-foreground">No movie, show or album attached.</p>}
         {discover && !attachment && !picking ? <Button type="button" variant="outline" size="sm" onClick={() => setPicking(true)} disabled={saving}>Add content</Button> : null}
         {picking ? (
           <>

@@ -20,24 +20,36 @@ export type RequestMediaType = DiscoverMediaType | 'album'
 /** Names a title: a movie or show by its TMDB ID, an album by its MusicBrainz ID. */
 export type TitleRef = { media_type: DiscoverMediaType; tmdb_id: number } | { media_type: 'album'; album_id: string }
 
+/** A show's TVDB ID lets Sonarr describe it when TMDB can't. */
+export type DescribedTitleRef = TitleRef & { tvdb_id?: number | null }
+
 /** Only what names a title, for requests to the server. */
 export const titleRef = (t: TitleRef): TitleRef =>
   t.media_type === 'album' ? { media_type: 'album', album_id: t.album_id } : { media_type: t.media_type, tmdb_id: t.tmdb_id }
+
+export const sameTitle = (a: TitleRef | null, b: TitleRef | null) =>
+  a === null || b === null ? a === b : JSON.stringify(titleRef(a)) === JSON.stringify(titleRef(b))
+
+/** "The Matrix (1999)", or "Blonde by Frank Ocean (2016)" for an album. */
+export const titleName = (t: { title: string | null; artist?: string | null; year: number | null }) =>
+  `${t.title ?? ''}${t.artist ? ` by ${t.artist}` : ''}${t.year ? ` (${t.year})` : ''}`
 
 /** What the request button and window need to know about a title. */
 export type RequestableTitle = DiscoverTitle | RequestableAlbum
 export type RequestableAlbum = { media_type: 'album'; album_id: string; artist: string } &
   Pick<DiscoverTitle, 'title' | 'year' | 'availability' | 'request' | 'request_4k' | 'available_4k' | 'blocked'>
 
-/** An album as something to request; albums have no 4K and can't be blocked. */
+/** An album as something to request; albums have no 4K. */
 export const requestableAlbum = (album: DiscoverAlbum): RequestableAlbum => ({ media_type: 'album', album_id: album.id, title: album.title, artist: album.artist, year: album.year,
-  availability: album.availability, request: album.request, request_4k: null, available_4k: false, blocked: false })
+  availability: album.availability, request: album.request, request_4k: null, available_4k: false, blocked: album.blocked })
 
-/** One of your requests. Mine is true when you made it; Following when you asked for the same title later. */
-export type MediaRequest = (
+/** What names a title in the server's answers, with the artist of an album when it's known. */
+export type NamedTitle =
   { media_type: DiscoverMediaType; tmdb_id: number; album_id: null; artist: null } |
   { media_type: 'album'; tmdb_id: null; album_id: string; artist: string | null }
-) & {
+
+/** One of your requests. Mine is true when you made it; Following when you asked for the same title later. */
+export type MediaRequest = NamedTitle & {
   id: number
   title: string
   year: number | null
@@ -105,12 +117,13 @@ export function describeDownload(d: RequestDownload, now = Date.now()) {
   return d.eta ? `${what} · ${timeLeft(d.eta, now)}` : what
 }
 
-function parseRequestedTitle(v: MediaRequest) {
+/** Reads which title an answer is about; throws when it doesn't name one. */
+export function parseNamedTitle(v: { media_type: unknown; tmdb_id: unknown; album_id: unknown; artist: unknown }): NamedTitle {
   if (v.media_type === 'album' && v.tmdb_id === null && albumId(v.album_id) && (v.artist === null || text(v.artist, 300)))
     return { media_type: v.media_type, tmdb_id: null, album_id: v.album_id, artist: v.artist }
   if ((v.media_type === 'movie' || v.media_type === 'tv') && id(v.tmdb_id, 2147483648) && v.album_id === null && v.artist === null)
     return { media_type: v.media_type, tmdb_id: v.tmdb_id, album_id: null, artist: null }
-  throw Error('Invalid request')
+  throw Error('Invalid title')
 }
 
 export function parseMediaRequest(value: unknown): MediaRequest {
@@ -122,7 +135,7 @@ export function parseMediaRequest(value: unknown): MediaRequest {
     typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' || !Number.isSafeInteger(v.followers) || v.followers < 0 || !id(v.revision) ||
     !text(v.created_at, 64) || !text(v.updated_at, 64) || v.download === undefined)
     throw Error('Invalid request')
-  return { ...parseRequestedTitle(v), id: v.id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], is_4k: v.is_4k, status: v.status,
+  return { ...parseNamedTitle(v), id: v.id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], is_4k: v.is_4k, status: v.status,
     decline_reason: v.decline_reason, mine: v.mine, following: v.following, followers: v.followers, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at,
     download: parseDownload(v.download) }
 }

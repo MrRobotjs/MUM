@@ -96,10 +96,10 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		issueRateLimited(w)
 		return
 	}
-	var details discoverDetails
+	var reported requestTitle
 	if in.MediaType != "" {
 		var ok bool
-		details, ok = a.resolveIssueTitle(w, r, actor, in.MediaType, in.TMDBID, in.TVDBID)
+		reported, ok = a.resolveIssueTitle(w, r, actor, in.titleRef, in.TVDBID)
 		if !ok {
 			return
 		}
@@ -126,7 +126,7 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		now := utcTimestamp(time.Now())
 		var title any
 		if in.MediaType != "" {
-			if title, err = saveRequestTitle(r.Context(), tx, details.requestTitle(in.MediaType), now); err != nil {
+			if title, err = saveRequestTitle(r.Context(), tx, reported, now); err != nil {
 				return err
 			}
 		}
@@ -146,8 +146,12 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		if err := queueIssueChannelNotice(r.Context(), tx, id); err != nil {
 			return err
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "issue.create", map[string]any{"issue_id": id, "kind": in.Kind, "visibility": in.Visibility, "anonymous": in.Anonymous,
-			"server_id": in.ServerID, "media_type": in.MediaType, "tmdb_id": in.TMDBID, "season": in.Season, "episode": in.Episode})
+		audit := map[string]any{"issue_id": id, "kind": in.Kind, "visibility": in.Visibility, "anonymous": in.Anonymous,
+			"server_id": in.ServerID, "season": in.Season, "episode": in.Episode}
+		if in.MediaType != "" {
+			reported.describe(audit)
+		}
+		return auditDetails(r.Context(), tx, actor.UUID, "issue.create", audit)
 	})
 	if err != nil {
 		if errors.Is(err, ErrForbidden) {

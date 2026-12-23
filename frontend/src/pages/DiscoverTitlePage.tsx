@@ -1,23 +1,21 @@
 import { useState } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faBan, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, PersonCard } from '../components/discover/DiscoverPosters'
 import { MediaTypeBadge, StatusPill } from '../components/discover/StatusBadges'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { AvailabilityList, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestDialog } from '../components/discover/RequestDialog'
-import { BlockTitleDialog, useUnblockTitle } from '../components/discover/BlockTitleDialog'
+import { BlockTitleButton, BlockedNote } from '../components/discover/BlockTitleDialog'
 import { ManageTitleButtons } from '../components/discover/ManageTitlePanel'
 import { FollowRequestButton } from '../components/discover/FollowRequestButton'
-import { IssueList } from '../components/issues/IssueList'
+import { ReportProblemButton, TitleIssues } from '../components/issues/TitleIssues'
 import { useAuth } from '../contexts/AuthContext'
 import { SeasonList } from '../components/discover/SeasonList'
 import { Fact, FactSection } from '../components/discover/Facts'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
-import { useIssueList } from '../hooks/useIssues'
-import type { IssueFilter } from '../lib/issues'
 import { describeMoney, describeRuntime, featuredCast, featuredCrew, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
 import { formatCalendarDate } from '../util/calendarDates'
 import { appLinks, appPaths } from '../router/appLinks'
@@ -26,26 +24,12 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Spinner } from '@/components/ui/spinner'
 
 const BackToDiscover = () => (
   <Button variant="ghost" size="sm" asChild>
     <Link to={appPaths.discover}><FontAwesomeIcon icon={faArrowLeft} />Discover</Link>
   </Button>
 )
-
-/** Open issues about this title that you may read. Hidden when there are none. */
-const TitleIssues = ({ details }: { details: DiscoverDetails }) => {
-  const filter: IssueFilter = { media_type: details.media_type, tmdb_id: details.tmdb_id, status: 'open' }
-  const { issues } = useIssueList(filter)
-  if (!issues?.length) return null
-  return (
-    <Card>
-      <CardHeader><CardTitle>Open issues</CardTitle></CardHeader>
-      <CardContent><IssueList filter={filter} empty="" /></CardContent>
-    </Card>
-  )
-}
 
 /** The movie series this title belongs to, opening its page. */
 const CollectionCard = ({ collection }: { collection: DiscoverCollectionRef }) => (
@@ -140,9 +124,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
   const request = useTitleRequest(details, details)
   const request4K = useTitleRequest(details, details, true)
-  const [picking, setPicking] = useState<'standard' | '4k' | 'block' | null>(null)
-  const { unblock, unblocking } = useUnblockTitle()
-  const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
+  const [picking, setPicking] = useState<'standard' | '4k' | null>(null)
+  const { hasPermission, hasAnyPermission } = useAuth()
 
   if (!valid) return <div className="space-y-4"><DiscoverSearchBar /><BackToDiscover /><p className="text-sm text-muted-foreground">There is no such title.</p></div>
   if (loading && !details) return <PageSkeleton />
@@ -182,7 +165,6 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
       {/* An open window stays until it closes, even once its request makes the title look requested. */}
       {request.offered || picking === 'standard' ? <RequestDialog details={details} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
       {request4K.offered || picking === '4k' ? <RequestDialog details={details} fourK open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
-      {isAdministrator && !details.blocked ? <BlockTitleDialog title={details} open={picking === 'block'} onOpenChange={(open) => setPicking(open ? 'block' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
         <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
@@ -198,7 +180,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             </h1>
             <p className="text-sm text-muted-foreground">{[runtime, details.genres.join(', ')].filter(Boolean).join(' · ')}</p>
             {limit ? <p className={noneLeft ? 'text-sm text-status-warning' : 'text-sm text-muted-foreground'}>{limit.text}</p> : null}
-            {details.blocked ? <p className="text-sm text-muted-foreground">Blocked from requests{details.blocked_reason ? `: ${details.blocked_reason}` : ''}. Members don’t see it.</p> : null}
+            {details.blocked ? <BlockedNote reason={details.blocked_reason} /> : null}
           </div>
           <div className="flex flex-wrap justify-center gap-2 sm:max-w-md sm:justify-end">
             <ManageTitleButtons title={details} showsIssues={showsIssues}>
@@ -219,18 +201,8 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               ) : null}
               <FollowRequestButton title={details} allowed={request.allowed} />
               <FollowRequestButton title={details} allowed={request4K.allowed} fourK />
-              {canReport ? (
-                <Button variant="outline" size="icon" asChild>
-                  <Link {...appLinks.newIssue(details)} aria-label="Report a problem" title="Report a problem"><FontAwesomeIcon icon={faTriangleExclamation} /></Link>
-                </Button>
-              ) : null}
-              {isAdministrator ? (
-                details.blocked ? (
-                  <Button variant="outline" onClick={() => void unblock(details)} disabled={unblocking}>{unblocking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faBan} />}Unblock</Button>
-                ) : (
-                  <Button variant="outline" size="icon" onClick={() => setPicking('block')} aria-label="Block requests" title="Block requests"><FontAwesomeIcon icon={faBan} /></Button>
-                )
-              ) : null}
+              {canReport ? <ReportProblemButton title={details} /> : null}
+              <BlockTitleButton title={details} />
             </ManageTitleButtons>
           </div>
         </div>
@@ -275,7 +247,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
           ) : null}
           {details.request ? <RequestState title={details} /> : null}
           {details.request_4k ? <RequestState title={details} fourK /> : null}
-          {showsIssues ? <TitleIssues details={details} /> : null}
+          {showsIssues ? <TitleIssues title={details} /> : null}
           {isShow ? (
             <Card>
               <CardHeader><CardTitle>Seasons</CardTitle></CardHeader>

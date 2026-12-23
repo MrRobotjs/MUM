@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faComment } from '@fortawesome/free-regular-svg-icons'
 import { ISSUE_KINDS, issueStatusLabel, type Issue } from '../../lib/issues'
+import { titleName } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { IssuePicture, PrivateMark } from './IssueCard'
 import { IssueTimestamp } from './IssueTimestamp'
@@ -33,7 +34,7 @@ export function IssueRow({ issue, selection }: {
           </div>
           <div className="mt-0.5 wrap-anywhere text-sm text-muted-foreground">
             #{issue.id} · {issue.reporter} opened <IssueTimestamp value={issue.created_at} /> · {ISSUE_KINDS[issue.kind]}
-            {issue.title ? ` · ${issue.title}${issue.year ? ` (${issue.year})` : ''}` : null}
+            {issue.title ? ` · ${titleName(issue)}` : null}
           </div>
         </div>
         {replies > 0 ? <span className="flex shrink-0 items-center gap-1 self-center text-sm text-muted-foreground" aria-label={`${replies} ${replies === 1 ? 'reply' : 'replies'}`}><FontAwesomeIcon icon={faComment} />{replies}</span> : null}

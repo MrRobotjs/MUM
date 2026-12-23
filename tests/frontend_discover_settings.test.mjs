@@ -125,12 +125,16 @@ test('Discover lists every app with its Takes requests switch and request settin
 });
 
 test('Discover title places the icon-only report link before Block requests and the management cog', async () => {
-  const [page, management] = await Promise.all([
+  const [page, album, issues, block, management] = await Promise.all([
     source('pages/DiscoverTitlePage.tsx'),
+    source('pages/DiscoverAlbumPage.tsx'),
+    source('components/issues/TitleIssues.tsx'),
+    source('components/discover/BlockTitleDialog.tsx'),
     source('components/discover/ManageTitlePanel.tsx'),
   ]);
-  assert.match(page, /<ManageTitleButtons [^>]*>[\s\S]*aria-label="Report a problem"[\s\S]*aria-label="Block requests"[\s\S]*<\/ManageTitleButtons>/);
-  assert.match(page, /<Button variant="outline" size="icon" asChild>\s*<Link [^>]*aria-label="Report a problem"[^>]*><FontAwesomeIcon[^>]*\/>\s*<\/Link>/);
+  for (const buttons of [page, album]) assert.match(buttons, /<ManageTitleButtons [^>]*>[\s\S]*<ReportProblemButton [\s\S]*<BlockTitleButton [\s\S]*<\/ManageTitleButtons>/);
+  assert.match(block, /<Button variant="outline" size="icon"[^>]*[\s\S]*?aria-label="Block requests"/);
+  assert.match(issues, /<Button variant="outline" size="icon" asChild>\s*<Link [^>]*aria-label="Report a problem"[^>]*><FontAwesomeIcon[^>]*\/>\s*<\/Link>/);
   // The cog is the one way into the Manage panel; it holds the request decisions.
   assert.match(management, /\{children\}[\s\S]*icon=\{faGear\}/);
   assert.doesNotMatch(management, /ViewRequestButton/);

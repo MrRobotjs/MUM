@@ -1,4 +1,4 @@
-import type { TitleRef } from '../lib/requests'
+import type { DescribedTitleRef, TitleRef } from '../lib/requests'
 
 // Shared destinations keep route templates and their parameters together.
 // Server arguments are already-resolved URL nicknames, never numeric IDs.
@@ -80,7 +80,7 @@ export const appLinks = {
   discoverPerson: (id: number) => ({to: appPaths.discoverPerson, params: {personId: String(id)}}),
   issue: (id: number) => ({to: appPaths.issue, params: {issueId: String(id)}}),
   // A title's page opens the form with the title chosen.
-  newIssue: (title?: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.newIssue, search: title ? {media_type: title.media_type, tmdb_id: title.tmdb_id, ...(title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {})} : {}}),
+  newIssue: (title?: DescribedTitleRef) => ({to: appPaths.newIssue, search: !title ? {} : title.media_type === 'album' ? {media_type: title.media_type, album_id: title.album_id} : {media_type: title.media_type, tmdb_id: title.tmdb_id, ...(title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {})}}),
   discoverTitle: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.discoverTitle, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id)}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
 };
 

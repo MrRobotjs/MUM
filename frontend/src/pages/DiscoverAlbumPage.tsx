@@ -3,12 +3,15 @@ import { Link, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faDownload } from '@fortawesome/free-solid-svg-icons'
 import { AlbumTypeBadge, StatusPill } from '../components/discover/StatusBadges'
+import { BlockTitleButton, BlockedNote } from '../components/discover/BlockTitleDialog'
 import { Fact, FactSection } from '../components/discover/Facts'
 import { FollowRequestButton } from '../components/discover/FollowRequestButton'
 import { ManageTitleButtons } from '../components/discover/ManageTitlePanel'
 import { RequestDialog } from '../components/discover/RequestDialog'
 import { AvailabilityList, useTitleRequest } from '../components/discover/TitleRequest'
+import { ReportProblemButton, TitleIssues } from '../components/issues/TitleIssues'
 import { Poster } from '../components/library/LibraryOverview'
+import { useAuth } from '../contexts/AuthContext'
 import { useDiscoverAlbum } from '../hooks/useDiscover'
 import { albumDiscs, albumId, describeTracks, trackLength, type AlbumTrack, type DiscoverAlbumDetails } from '../lib/music'
 import { requestedStatus } from '../lib/discover'
@@ -86,6 +89,7 @@ export const DiscoverAlbumPage = () => {
   const title = album ? requestableAlbum(album) : undefined
   const request = useTitleRequest(title, undefined)
   const [picking, setPicking] = useState(false)
+  const { hasPermission, hasAnyPermission } = useAuth()
 
   if (loading && !album) return <PageSkeleton />
   if (!album || !title) {
@@ -104,6 +108,9 @@ export const DiscoverAlbumPage = () => {
   const { limit } = request
   // Someone who may request for others can still pick a person with requests left.
   const noneLeft = limit?.left === 0 && !request.forOthers
+  // Problems can be reported for what's on a media server.
+  const onServer = album.availability.length > 0
+  const showsIssues = onServer && hasAnyPermission('view_issues', 'report_issues')
 
   return (
     <div className="space-y-6">
@@ -118,6 +125,7 @@ export const DiscoverAlbumPage = () => {
           <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
             <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
               <AlbumTypeBadge type={album.type} size="md" />
+              {album.blocked ? <StatusPill status="blocked" label="Blocked" /> : null}
               {album.availability.length ? <StatusPill status="available" label="Available" /> : null}
               {album.request ? <StatusPill {...requestedStatus(album.request)} /> : null}
             </div>
@@ -127,27 +135,33 @@ export const DiscoverAlbumPage = () => {
             <p className="text-lg wrap-break-word">{album.artist}</p>
             <p className="text-sm text-muted-foreground">{[describeTracks(album.tracks), album.genres.join(', ')].filter(Boolean).join(' · ')}</p>
             {limit ? <p className={noneLeft ? 'text-sm text-status-warning' : 'text-sm text-muted-foreground'}>{limit.text}</p> : null}
+            {album.blocked ? <BlockedNote reason={album.blocked_reason} /> : null}
           </div>
           <div className="flex flex-wrap justify-center gap-2 sm:max-w-md sm:justify-end">
-            <ManageTitleButtons title={title} showsIssues={false}>
+            <ManageTitleButtons title={title} showsIssues={showsIssues}>
               {request.offered ? (
                 <Button onClick={() => setPicking(true)} disabled={noneLeft}>
                   <FontAwesomeIcon icon={faDownload} />{request.canRequest ? 'Request' : 'Request for someone'}
                 </Button>
               ) : null}
               <FollowRequestButton title={title} allowed={request.allowed} />
+              {onServer && hasPermission('report_issues') ? <ReportProblemButton title={title} /> : null}
+              <BlockTitleButton title={title} />
             </ManageTitleButtons>
           </div>
         </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <Card className="min-w-0 gap-0 self-start overflow-hidden pb-0">
-          <CardHeader className="border-b"><CardTitle>Tracks</CardTitle></CardHeader>
-          <CardContent className="p-0">
-            {album.tracks.length ? <Tracks tracks={album.tracks} /> : <p className="p-6 text-sm text-muted-foreground">MusicBrainz lists no tracks for this album yet.</p>}
-          </CardContent>
-        </Card>
+        <div className="min-w-0 space-y-6">
+          {showsIssues ? <TitleIssues title={title} /> : null}
+          <Card className="gap-0 overflow-hidden pb-0">
+            <CardHeader className="border-b"><CardTitle>Tracks</CardTitle></CardHeader>
+            <CardContent className="p-0">
+              {album.tracks.length ? <Tracks tracks={album.tracks} /> : <p className="p-6 text-sm text-muted-foreground">MusicBrainz lists no tracks for this album yet.</p>}
+            </CardContent>
+          </Card>
+        </div>
         <Facts album={album} />
       </div>
       <p className="border-t pt-4 text-xs text-muted-foreground">Album details come from MusicBrainz, covers from the Cover Art Archive.</p>

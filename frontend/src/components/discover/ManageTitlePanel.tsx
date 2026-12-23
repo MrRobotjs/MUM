@@ -12,7 +12,7 @@ import { useIssueList } from '../../hooks/useIssues'
 import { useTitleRequests } from '../../hooks/useRequestReview'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { requestedSeasons, titleDownloads, type ReviewRequest } from '../../lib/requestReview'
-import type { TitleRef } from '../../lib/requests'
+import { titleRef, type TitleRef } from '../../lib/requests'
 import type { Issue } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
@@ -128,7 +128,7 @@ export const ManageTitleButtons = ({ title, showsIssues, children }: {
 }) => {
   const canManageRequests = useAuth().hasPermission('manage_requests')
   const requests = useTitleRequests(title, canManageRequests)
-  const { issues } = useIssueList(canManageRequests && showsIssues && title.media_type !== 'album' ? { media_type: title.media_type, tmdb_id: title.tmdb_id, status: 'open' } : null)
+  const { issues } = useIssueList(canManageRequests && showsIssues ? { ...titleRef(title), status: 'open' } : null)
   const decisions = useRequestDecisions()
   const [open, setOpen] = useState(false)
   const openIssues = issues ?? []

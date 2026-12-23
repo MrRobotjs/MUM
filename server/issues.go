@@ -30,12 +30,12 @@ const (
 	issueAccountMax = 60 // reports and replies per account per hour
 )
 
-// titleIssueKinds are the problems a title can have; generalIssueKinds the
-// problems of an issue without a title.
-var (
-	titleIssueKinds   = []string{"video", "audio", "subtitles", "other"}
-	generalIssueKinds = []string{"playback", "connection", "account", "requests", "other"}
-)
+// issueKinds are the problems a title of each type can have, and under ""
+// those of an issue without a title.
+var issueKinds = map[string][]string{
+	"movie": {"video", "audio", "subtitles", "other"}, "tv": {"video", "audio", "subtitles", "other"}, "album": {"audio", "other"},
+	"": {"playback", "connection", "account", "requests", "other"},
+}
 
 type issueInput struct {
 	Subject    string `json:"subject"`
@@ -44,11 +44,10 @@ type issueInput struct {
 	Visibility string `json:"visibility"`
 	Anonymous  bool   `json:"anonymous"`
 	ServerID   *int64 `json:"server_id"`
-	MediaType  string `json:"media_type"`
-	TMDBID     int64  `json:"tmdb_id"`
-	TVDBID     *int64 `json:"tvdb_id"`
-	Season     *int   `json:"season"`
-	Episode    *int   `json:"episode"`
+	titleRef
+	TVDBID  *int64 `json:"tvdb_id"`
+	Season  *int   `json:"season"`
+	Episode *int   `json:"episode"`
 }
 
 func validIssueMessage(m string) bool {
@@ -76,14 +75,18 @@ func (in *issueInput) normalize() bool {
 	if in.ServerID != nil && *in.ServerID < 1 {
 		return false
 	}
-	if in.MediaType == "" {
-		return slices.Contains(generalIssueKinds, in.Kind) && in.TMDBID == 0 && in.TVDBID == nil && in.Season == nil && in.Episode == nil
+	if !slices.Contains(issueKinds[in.MediaType], in.Kind) {
+		return false
 	}
 	switch {
-	case in.MediaType != "movie" && in.MediaType != "tv", in.TMDBID < 1 || in.TMDBID > 2147483648, !slices.Contains(titleIssueKinds, in.Kind):
+	case in.MediaType == "":
+		return in.titleRef == titleRef{} && in.TVDBID == nil && in.Season == nil && in.Episode == nil
+	case !in.titleRef.valid():
 		return false
 	case in.MediaType == "movie":
 		return in.Season == nil && in.Episode == nil
+	case in.MediaType == "album":
+		return in.TVDBID == nil && in.Season == nil && in.Episode == nil
 	case in.Season != nil && (*in.Season < 0 || *in.Season > 1000):
 		return false
 	}

@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faClockRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useIssueDetailsEdits } from '../../hooks/useIssues'
 import { ISSUE_KINDS, ISSUE_VISIBILITY, issueWhere, type Issue, type IssueDetailsEdit, type IssueDetailsSnapshot } from '../../lib/issues'
+import { titleName } from '../../lib/requests'
 import { IssueTimestamp } from './IssueTimestamp'
 import { IssueHistoryEntry } from './IssueHistoryEntry'
 import { AccountAvatar } from '../users/AccountAvatar'
@@ -67,9 +68,8 @@ export function IssueDetailsHistory({ issue }: { issue: Issue }) {
 
 function attachedContent(details: IssueDetailsSnapshot): string {
   if (!details.title) return 'None'
-  const year = details.year ? ` (${details.year})` : ''
   const location = issueWhere(details)
-  return `${details.title}${year}${location ? ` · ${location}` : ''}`
+  return `${titleName(details)}${location ? ` · ${location}` : ''}`
 }
 
 function IssueDetailsChanges({ edit: { before, after }, baseline }: { edit: IssueDetailsEdit; baseline: boolean }) {
@@ -79,7 +79,7 @@ function IssueDetailsChanges({ edit: { before, after }, baseline }: { edit: Issu
     { label: 'Attached content', previous: attachedContent(before), current: attachedContent(after) },
     { label: 'Visibility', previous: ISSUE_VISIBILITY[before.visibility], current: ISSUE_VISIBILITY[after.visibility] },
   ]
-  const attachmentChanged = before.media_type !== after.media_type || before.tmdb_id !== after.tmdb_id
+  const attachmentChanged = before.media_type !== after.media_type || before.tmdb_id !== after.tmdb_id || (before.album_id ?? null) !== (after.album_id ?? null)
   return (
     <dl className="space-y-3 text-sm">
       {fields.filter(field => baseline || field.previous !== field.current || (field.label === 'Attached content' && attachmentChanged)).map(field => (

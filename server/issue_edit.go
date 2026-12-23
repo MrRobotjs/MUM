@@ -13,28 +13,51 @@ import (
 	"unicode/utf8"
 )
 
-func (a *App) resolveIssueTitle(w http.ResponseWriter, r *http.Request, actor Principal, mediaType string, tmdb int64, tvdb *int64) (discoverDetails, bool) {
+// resolveIssueTitle describes the title a problem is reported with. It answers
+// itself when there is none, or no media server has it.
+func (a *App) resolveIssueTitle(w http.ResponseWriter, r *http.Request, actor Principal, title titleRef, tvdb *int64) (requestTitle, bool) {
+	none := requestTitle{}
 	if !a.discoverAvailable(w, r) {
-		return discoverDetails{}, false
+		return none, false
 	}
-	details, _, err := a.titleDetails(r.Context(), mediaType, tmdb, tvdb)
+	if title.MediaType == "album" {
+		album, ok := a.albumOrFail(w, r, title.AlbumID)
+		if !ok {
+			return none, false
+		}
+		found, err := a.discoverAlbums(r.Context(), actor, "", []catalogueAlbum{album.catalogueAlbum})
+		if err != nil {
+			domainError(w, err)
+			return none, false
+		}
+		if len(found[0].Availability) == 0 {
+			notOnAServer(w)
+			return none, false
+		}
+		return album.requestTitle(), true
+	}
+	details, _, err := a.titleDetails(r.Context(), title.MediaType, title.TMDBID, tvdb)
 	switch {
 	case errors.Is(err, errTMDBNotFound):
 		fail(w, 404, "TITLE_NOT_FOUND", "No such title")
-		return discoverDetails{}, false
+		return none, false
 	case err != nil:
 		fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now; try again later")
-		return discoverDetails{}, false
+		return none, false
 	}
 	if err := a.fillAvailability(r.Context(), actor, "", []*discoverTitle{&details.discoverTitle}); err != nil {
 		domainError(w, err)
-		return discoverDetails{}, false
+		return none, false
 	}
 	if len(details.Availability) == 0 {
-		fail(w, 409, "NOT_ON_A_SERVER", "Problems can be reported only for titles on a media server")
-		return discoverDetails{}, false
+		notOnAServer(w)
+		return none, false
 	}
-	return details, true
+	return details.requestTitle(title.MediaType), true
+}
+
+func notOnAServer(w http.ResponseWriter) {
+	fail(w, 409, "NOT_ON_A_SERVER", "Problems can be reported only for titles on a media server")
 }
 
 var errIssueCategory = errors.New("issue category requires a different attachment")
@@ -53,9 +76,8 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 		Kind       string `json:"kind"`
 		Revision   int64  `json:"revision"`
 		Attachment *struct {
-			MediaType string `json:"media_type"`
-			TMDBID    int64  `json:"tmdb_id"`
-			TVDBID    *int64 `json:"tvdb_id"`
+			titleRef
+			TVDBID *int64 `json:"tvdb_id"`
 		} `json:"attachment"`
 	}
 	if !decodeStrictBody(w, r, &in) {
@@ -63,18 +85,17 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Subject = strings.TrimSpace(in.Subject)
 	if n := utf8.RuneCountInString(in.Subject); n < 1 || n > issueSubjectMax || in.Revision < 1 ||
-		(!slices.Contains(titleIssueKinds, in.Kind) && !slices.Contains(generalIssueKinds, in.Kind)) {
+		issueKindLabels[in.Kind] == "" {
 		fail(w, 400, "INVALID_ISSUE", "Enter a title of up to 120 characters and choose a category")
 		return
 	}
 	ctx, access := r.Context(), bearer(r)
-	var details discoverDetails
+	var attached requestTitle
 	if attachment := in.Attachment; attachment != nil {
 		if attachment.MediaType != "" {
-			if (attachment.MediaType != "movie" && attachment.MediaType != "tv") ||
-				attachment.TMDBID < 1 || attachment.TMDBID > 2147483648 || !slices.Contains(titleIssueKinds, in.Kind) ||
+			if !attachment.valid() || !slices.Contains(issueKinds[attachment.MediaType], in.Kind) ||
 				attachment.TVDBID != nil && (attachment.MediaType != "tv" || *attachment.TVDBID < 1) {
-				fail(w, 400, "INVALID_ISSUE", "Choose a valid movie or show and a category for it")
+				fail(w, 400, "INVALID_ISSUE", "Choose a valid movie, show or album and a category for it")
 				return
 			}
 			if err := a.readOnly(ctx, func(tx *sql.Tx) error {
@@ -87,12 +108,12 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 				issueError(w, err)
 				return
 			}
-			details, ok = a.resolveIssueTitle(w, r, actor, attachment.MediaType, attachment.TMDBID, attachment.TVDBID)
+			attached, ok = a.resolveIssueTitle(w, r, actor, attachment.titleRef, attachment.TVDBID)
 			if !ok {
 				return
 			}
-		} else if attachment.TMDBID != 0 || attachment.TVDBID != nil {
-			fail(w, 400, "INVALID_ISSUE", "Choose a valid movie or show")
+		} else if attachment.titleRef != (titleRef{}) || attachment.TVDBID != nil {
+			fail(w, 400, "INVALID_ISSUE", "Choose a valid movie, show or album")
 			return
 		}
 	}
@@ -112,23 +133,22 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		next := title
+		next, mediaType := title, ""
+		if before.MediaType != nil {
+			mediaType = *before.MediaType
+		}
 		now := utcTimestamp(time.Now())
 		if attachment := in.Attachment; attachment != nil {
-			next = sql.NullInt64{}
+			next, mediaType = sql.NullInt64{}, attachment.MediaType
 			if attachment.MediaType != "" {
-				next.Int64, err = saveRequestTitle(ctx, tx, details.requestTitle(attachment.MediaType), now)
+				next.Int64, err = saveRequestTitle(ctx, tx, attached, now)
 				if err != nil {
 					return err
 				}
 				next.Valid = true
 			}
 		}
-		kinds := generalIssueKinds
-		if next.Valid {
-			kinds = titleIssueKinds
-		}
-		if !slices.Contains(kinds, in.Kind) {
+		if !slices.Contains(issueKinds[mediaType], in.Kind) {
 			return errIssueCategory
 		}
 		visibility := st.Visibility
@@ -181,8 +201,10 @@ type issueDetailsSnapshot struct {
 	Subject    string  `json:"subject"`
 	Kind       string  `json:"kind"`
 	Title      *string `json:"title"`
+	Artist     *string `json:"artist"`
 	MediaType  *string `json:"media_type"`
 	TMDBID     *int64  `json:"tmdb_id"`
+	AlbumID    *string `json:"album_id"`
 	Year       *int    `json:"year"`
 	Season     *int    `json:"season"`
 	Episode    *int    `json:"episode"`
@@ -192,9 +214,9 @@ type issueDetailsSnapshot struct {
 func readIssueDetailsSnapshot(ctx context.Context, tx *sql.Tx, id int64) (sql.NullInt64, issueDetailsSnapshot, error) {
 	var snapshot issueDetailsSnapshot
 	var titleID sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT i.title_id,i.subject,i.kind,t.title,t.media_type,t.tmdb_id,t.year,i.season_number,i.episode_number,i.visibility
+	err := tx.QueryRowContext(ctx, `SELECT i.title_id,i.subject,i.kind,t.title,t.artist,t.media_type,t.tmdb_id,t.album_id,t.year,i.season_number,i.episode_number,i.visibility
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id WHERE i.id=?`, id).
-		Scan(&titleID, &snapshot.Subject, &snapshot.Kind, &snapshot.Title, &snapshot.MediaType, &snapshot.TMDBID, &snapshot.Year, &snapshot.Season, &snapshot.Episode, &snapshot.Visibility)
+		Scan(&titleID, &snapshot.Subject, &snapshot.Kind, &snapshot.Title, &snapshot.Artist, &snapshot.MediaType, &snapshot.TMDBID, &snapshot.AlbumID, &snapshot.Year, &snapshot.Season, &snapshot.Episode, &snapshot.Visibility)
 	return titleID, snapshot, err
 }
 

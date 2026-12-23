@@ -170,7 +170,19 @@ func queueChannelNotice(ctx context.Context, tx *sql.Tx, request int64, kind str
 	if err != nil {
 		return err
 	}
-	full, yearText := title, ""
+	full, yearText := channelTitle(title, artist, year)
+	ev := notificationEvent{Trigger: kind, Person: requesterUUID, MediaType: mediaType, Values: map[string]string{
+		"full_title": full, "title": title, "year": yearText, "media_type": mediaTypeLabels[mediaType],
+		"requester": requester, "reason": reason, "seasons": seasonNames(seasons),
+	}}
+	ev.Card = channelCard(titleRef{MediaType: mediaType, TMDBID: tmdbID, AlbumID: album}, poster)
+	return queueNotification(ctx, tx, ev)
+}
+
+// channelTitle names a title in a channel message, as The Matrix (1999) or
+// Frank Ocean – Blonde (2016), and gives its year as text.
+func channelTitle(title, artist string, year *int64) (full, yearText string) {
+	full = title
 	if artist != "" {
 		full = artist + " – " + title
 	}
@@ -178,15 +190,16 @@ func queueChannelNotice(ctx context.Context, tx *sql.Tx, request int64, kind str
 		yearText = strconv.FormatInt(*year, 10)
 		full += " (" + yearText + ")"
 	}
-	ev := notificationEvent{Trigger: kind, Person: requesterUUID, MediaType: mediaType, Values: map[string]string{
-		"full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show", "album": "Album"}[mediaType],
-		"requester": requester, "reason": reason, "seasons": seasonNames(seasons),
-	}}
-	ev.Card = titleCard{MediaType: mediaType, TMDB: tmdbID, Poster: publicPoster(poster)}
-	if album != "" {
-		ev.Card.Album = "release-group/" + album
+	return full, yearText
+}
+
+// channelCard is the card of a requested or reported title.
+func channelCard(title titleRef, poster string) titleCard {
+	card := titleCard{MediaType: title.MediaType, TMDB: title.TMDBID, Poster: publicPoster(poster)}
+	if title.AlbumID != "" {
+		card.Album = "release-group/" + title.AlbumID
 	}
-	return queueNotification(ctx, tx, ev)
+	return card
 }
 
 // publicPoster is the public image address of a stored poster, for channel

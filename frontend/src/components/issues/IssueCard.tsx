@@ -9,6 +9,7 @@ import { useRefreshIssues } from '../../hooks/useIssues'
 import { useDiscoverDetails } from '../../hooks/useDiscover'
 import { ISSUE_KINDS, issueStatusLabel, followIssue, issueWhere, meTooLine, unfollowIssue, type Issue, type IssueStatus, type IssueProgress } from '../../lib/issues'
 import { IssueTimestamp } from './IssueTimestamp'
+import { titleName } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -89,9 +90,9 @@ export const MeTooButton = ({ issue, size }: { issue: Issue; size?: 'sm' }) => {
   )
 }
 
-/** The title's poster, or an icon for an issue without a title. */
+/** The title's poster or square cover, or an icon for an issue without a title. */
 export const IssuePicture = ({ issue, className }: { issue: Issue; className: string }) =>
-  issue.title ? <Poster url={issue.poster_url} title={issue.title} className={className} />
+  issue.title ? <Poster url={issue.poster_url} title={issue.title} className={cn(className, issue.media_type === 'album' && 'aspect-square')} />
     : (
       <div className={cn('flex items-center justify-center rounded-md bg-muted text-muted-foreground', className)} aria-hidden>
         <FontAwesomeIcon icon={issue.server ? faServer : faCircleExclamation} className="size-5" />
@@ -101,7 +102,7 @@ export const IssuePicture = ({ issue, className }: { issue: Issue; className: st
 /** One issue in a list; the whole card opens its thread. */
 export const IssueCard = ({ issue }: { issue: Issue }) => {
   const replies = issue.posts - 1
-  const { details } = useDiscoverDetails(issue.media_type && issue.tmdb_id ? { media_type: issue.media_type, tmdb_id: issue.tmdb_id } : null)
+  const { details } = useDiscoverDetails(issue.media_type && issue.media_type !== 'album' && issue.tmdb_id ? { media_type: issue.media_type, tmdb_id: issue.tmdb_id } : null)
   return (
     <li>
       <Link {...appLinks.issue(issue.id)} className="relative isolate flex flex-col gap-4 overflow-hidden rounded-xl border bg-surface p-4 shadow-sm transition-colors hover:bg-muted/40 sm:flex-row sm:items-center">
@@ -109,7 +110,7 @@ export const IssueCard = ({ issue }: { issue: Issue }) => {
         <div className="flex min-w-0 flex-1 items-center gap-4">
           {issue.title && issue.poster_url ? <IssuePicture issue={issue} className="aspect-2/3 w-12 shrink-0 shadow-sm sm:w-16" /> : null}
           <div className="min-w-0 space-y-1">
-            {issue.title ? <div className="truncate text-xs font-medium text-muted-foreground">{issue.title}{issue.year ? ` (${issue.year})` : ''}</div> : null}
+            {issue.title ? <div className="truncate text-xs font-medium text-muted-foreground">{titleName(issue)}</div> : null}
             <div className="flex min-w-0 items-baseline gap-2">
               <span className="truncate text-lg font-bold" title={issue.subject}>{issue.subject}</span>
               <span className="shrink-0 text-sm text-muted-foreground">#{issue.id}</span>

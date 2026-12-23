@@ -6,11 +6,13 @@ const load = () => loadFrontend("export * from './src/lib/issues';");
 
 const issue = (extra = {}) => ({
   id: 4, subject: 'No sound', kind: 'audio', visibility: 'public', anonymous: false,
-  media_type: 'tv', tmdb_id: 1399, title: 'Thrones', year: 2011, poster_url: '/api/discover/images?ref=x',
+  media_type: 'tv', tmdb_id: 1399, album_id: null, artist: null, title: 'Thrones', year: 2011, poster_url: '/api/discover/images?ref=x',
   season: 2, episode: 5, server_id: 3, server: 'Plex Home', service_type: 'plex', server_color: null, status: 'open', progress: 'backlog', duplicate_of: null, reporter: 'member', mine: true, can_post: true, conversation_locked: false,
   followers: 0, following: false, can_follow: false, posts: 3, last_post_at: '2026-12-10T10:00:00.000000000Z', revision: 2, created_at: '2026-12-09T10:00:00.000000000Z', updated_at: '2026-12-10T10:00:00.000000000Z', ...extra,
 });
 const general = (extra = {}) => issue({subject: 'Can’t connect', kind: 'connection', media_type: null, tmdb_id: null, title: null, year: null, poster_url: null, season: null, episode: null, ...extra});
+const ALBUM = '0da340a0-6ad7-4fc2-a272-6f94393a7831';
+const albumIssue = (extra = {}) => issue({media_type: 'album', tmdb_id: null, album_id: ALBUM, artist: 'Frank Ocean', title: 'Blonde', year: 2016, season: null, episode: null, ...extra});
 const can = (extra = {}) => ({statuses: [], edit: false, change_visibility: false, close_as_duplicate: false, change_progress: false, lock: false, delete: false, see_anonymous_reporter: false, ...extra});
 const threadIssue = (extra = {}) => ({...issue(), can: can(), ...extra});
 const post = (extra = {}) => ({id: 1, kind: 'message', body: 'No sound', duplicate_of: null, author: 'member', owner: false, role: null, reporter: true, actor_run: 1, mine: true, created_at: '2026-12-09T10:00:00.000000000Z', ...extra});
@@ -37,6 +39,23 @@ test('Issue adapters', async t => {
     const page = a.parseIssuePage({issues: [issue()], next_before: 4});
     assert.equal(page.issues.length, 1);
     assert.throws(() => a.parseIssuePage({issues: Array(26).fill(issue()), next_before: null}));
+  });
+
+  await t.test('an issue can be about an album', () => {
+    assert.deepEqual(a.parseIssue(albumIssue()), albumIssue());
+    for (const bad of [albumIssue({kind: 'video'}), albumIssue({album_id: '603'}), albumIssue({tmdb_id: 603}), albumIssue({season: 1}), issue({album_id: ALBUM}), general({album_id: ALBUM}), general({artist: 'x'})])
+      assert.throws(() => a.parseIssue(bad), JSON.stringify(bad));
+    assert.equal(a.issueWhere(albumIssue()), null);
+    assert.deepEqual(a.issueTitle(albumIssue()), {media_type: 'album', album_id: ALBUM});
+    assert.deepEqual(a.issueTitle(issue()), {media_type: 'tv', tmdb_id: 1399});
+    assert.equal(a.issueTitle(general()), null);
+    assert.deepEqual(a.issueKinds('album'), ['audio', 'other']);
+    assert.deepEqual(a.issueKinds('movie'), ['video', 'audio', 'subtitles', 'other']);
+    const report = {subject: 'Skips', kind: 'audio', visibility: 'public', anonymous: false, media_type: 'album', album_id: ALBUM, message: 'x'};
+    assert.equal(a.issueInputProblem(report), null);
+    assert.equal(a.issueInputProblem({...report, kind: 'subtitles'}), 'Choose what’s wrong with the title.');
+    assert.equal(a.issuesPath({media_type: 'album', album_id: ALBUM, status: 'open'}), `/api/issues?status=open&media_type=album&album_id=${ALBUM}`);
+    assert.equal(a.similarIssuesPath('', {media_type: 'album', album_id: ALBUM}), `/api/issues/similar?subject=&media_type=album&album_id=${ALBUM}`);
   });
 
   await t.test('threads keep posts in order and check each post', () => {
@@ -81,8 +100,8 @@ test('Issue adapters', async t => {
     assert.equal(a.issueWhere(general()), null);
     assert.equal(a.ISSUE_KINDS.subtitles, 'Subtitles');
     assert.equal(a.ISSUE_KINDS.connection, 'Can’t connect');
-    assert.deepEqual(a.issueKinds(true), ['video', 'audio', 'subtitles', 'other']);
-    assert.deepEqual(a.issueKinds(false), ['playback', 'connection', 'account', 'requests', 'other']);
+    assert.deepEqual(a.issueKinds('tv'), ['video', 'audio', 'subtitles', 'other']);
+    assert.deepEqual(a.issueKinds(null), ['playback', 'connection', 'account', 'requests', 'other']);
     assert.equal(a.ISSUE_STATUS.not_planned, 'Not planned');
     assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: false})), 'admin closed this as completed');
     assert.equal(a.postLine(post({kind: 'fixed', author: 'admin', mine: true})), 'You closed this as completed');

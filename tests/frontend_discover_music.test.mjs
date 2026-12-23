@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadFrontend} from './frontendLoader.mjs';
 
 const ID = '0da340a0-6ad7-4fc2-a272-6f94393a7831';
-const album = (over = {}) => ({id: ID, title: 'Blonde', artist: 'Frank Ocean', type: 'Album', year: 2016, cover_url: '/api/discover/images?p=x', availability: [], request: null, ...over});
+const album = (over = {}) => ({id: ID, title: 'Blonde', artist: 'Frank Ocean', type: 'Album', year: 2016, cover_url: '/api/discover/images?p=x', availability: [], request: null, blocked: false, ...over});
 
 test('Music adapters', async t => {
   const a = await loadFrontend("export * from './src/lib/music';");
@@ -24,11 +24,13 @@ test('Music adapters', async t => {
   await t.test('answers are read strictly', () => {
     const page = {page: 1, total_pages: 2, results: [album()]};
     assert.deepEqual(a.parseDiscoverAlbums(page), page);
-    for (const bad of [{id: '603'}, {title: ''}, {cover_url: 'https://example.com/x.jpg'}, {year: 12}, {availability: null}, {request: {status: 'lost'}}])
+    for (const bad of [{id: '603'}, {title: ''}, {cover_url: 'https://example.com/x.jpg'}, {year: 12}, {availability: null}, {blocked: 'no'}, {request: {status: 'lost'}}])
       assert.throws(() => a.parseDiscoverAlbums({...page, results: [album(bad)]}), /^Error: Invalid (album|request state)$/);
-    const details = album({kinds: ['Live'], release_date: '2016-08-20', genres: ['r&b'], label: 'Boys Don’t Cry', tracks: [{disc: 1, position: 1, title: 'Nikes', duration_ms: 314000, artist: ''}]});
+    const details = album({kinds: ['Live'], release_date: '2016-08-20', genres: ['r&b'], label: 'Boys Don’t Cry', blocked_reason: null, tracks: [{disc: 1, position: 1, title: 'Nikes', duration_ms: 314000, artist: ''}]});
     assert.deepEqual(a.parseDiscoverAlbum(details), details);
     assert.throws(() => a.parseDiscoverAlbum({...details, tracks: [{disc: 0, position: 1, title: 'x', duration_ms: null, artist: ''}]}), /Invalid track/);
+    assert.equal(a.parseDiscoverAlbum({...details, blocked: true, blocked_reason: 'No'}).blocked_reason, 'No');
+    assert.throws(() => a.parseDiscoverAlbum({...details, blocked_reason: 'No'}), /Invalid album/);
   });
 
   await t.test('lengths read like a music player', () => {
@@ -56,11 +58,14 @@ test('Music screens', async t => {
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverMusicPage} from './src/pages/DiscoverMusicPage';import {DiscoverAlbumPage} from './src/pages/DiscoverAlbumPage';
 export const music=()=>renderToString(React.createElement(DiscoverMusicPage));export const album=()=>renderToString(React.createElement(DiscoverAlbumPage));
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /hooks\/useDiscover$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /hooks\/(useDiscover|useIssues|useRequestReview|useRequests)$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=()=>({pathname:'/'});"
-      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:false,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>(globalThis.music.may??[]).includes(p)});'
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!!globalThis.music.admin,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>(globalThis.music.may??[]).includes(p),hasAnyPermission:(...p)=>p.some(x=>(globalThis.music.may??[]).includes(x))});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useRequestAllowance$/.test(s) ? 'export const useRequestAllowance=on=>on?globalThis.music.allowance:undefined;'
+      : /useIssues$/.test(s) ? 'export const useIssueList=filter=>({issues:filter?.album_id?globalThis.music.issues:undefined});export const useRefreshIssues=()=>()=>{};'
+      : /useRequestReview$/.test(s) ? 'export const useTitleRequests=()=>[];export const useRefreshRequestReview=()=>()=>{};'
+      : /useRequests$/.test(s) ? 'export const useRefreshRequests=()=>()=>{};'
       : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});',
   }});
   const list = {albums: [album({availability: [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}]}), album({id: ID.replace('0da', '2da'), title: 'Endless', request: {status: 'pending', seasons: [], mine: false, following: false}}), album({id: ID.replace('0da', '1da'), title: 'Bare', year: null, cover_url: null, type: 'EP'})], loading: false, loadingMore: false, hasMore: false, loadMore() {}, retry() {}};
@@ -110,6 +115,25 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     const html = page({}, {allowance});
     assert.match(html, /No album requests left; 2 every 7 days/);
     assert.match(html, /disabled=""[^>]*>.*Request<\/button>/);
+  });
+
+  await t.test('administrators can block an album, and see why one is blocked', () => {
+    assert.doesNotMatch(page({}), /Block requests/);
+    assert.match(page({}, {admin: true}), /aria-label="Block requests"/);
+    const blocked = page({blocked: true, blocked_reason: 'Not here'}, {admin: true});
+    assert.match(blocked, />Blocked</);
+    assert.match(blocked, /Blocked from requests: Not here\. Members don’t see it\./);
+    assert.match(blocked, />Unblock<\/button>/);
+    assert.doesNotMatch(blocked, requestButton);
+    globalThis.music = {search: {}, admin: true, list: {...list, albums: [album({blocked: true})]}};
+    assert.match(m.music(), /aria-label="Blocked from requests"/);
+  });
+
+  await t.test('problems are reported for an album on a media server', () => {
+    const availability = [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}];
+    assert.match(page({availability}, {may: ['report_issues']}), /aria-label="Report a problem"/);
+    assert.doesNotMatch(page({availability}, {may: []}), /Report a problem/);
+    assert.doesNotMatch(page({}, {may: ['report_issues']}), /Report a problem/);
   });
 
   await t.test('a wrong address says there is no such album', () => {

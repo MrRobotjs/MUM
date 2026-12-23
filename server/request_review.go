@@ -116,13 +116,8 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	// One title's requests, for its Manage panel.
 	where, args := "r.id<? AND "+filter, []any{before}
 	if query.Has("media_type") || query.Has("tmdb_id") || query.Has("album_id") {
-		title := titleRef{MediaType: query.Get("media_type"), AlbumID: query.Get("album_id")}
-		if raw := query.Get("tmdb_id"); raw != "" {
-			if title.TMDBID, err = strconv.ParseInt(raw, 10, 64); err != nil {
-				title.TMDBID = -1
-			}
-		}
-		if !title.valid() {
+		title, ok := titleRefFrom(query)
+		if !ok {
 			fail(w, 400, "INVALID_REQUEST", "Give a movie or show and its TMDB ID, or an album and its MusicBrainz ID")
 			return
 		}

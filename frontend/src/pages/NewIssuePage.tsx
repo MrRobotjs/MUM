@@ -4,20 +4,22 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature'
-import { useDiscoverDetails } from '../hooks/useDiscover'
+import { useDiscoverAlbum, useDiscoverDetails } from '../hooks/useDiscover'
 import { useIssueServers, useRefreshIssues } from '../hooks/useIssues'
 import type { DiscoverDetails } from '../lib/discover'
 import {
   ISSUE_KINDS, ISSUE_MESSAGE_MAX, ISSUE_SUBJECT_MAX, ISSUE_VISIBILITY, issueInputProblem, issueKinds, reportIssue,
   type IssueInput, type IssueKind, type IssueVisibility,
 } from '../lib/issues'
-import { IssueTitlePicker, type IssueTitleRef } from '../components/issues/IssueTitlePicker'
+import { titleName, titleRef, type DescribedTitleRef } from '../lib/requests'
+import { IssueTitlePicker } from '../components/issues/IssueTitlePicker'
 import { SwitchRow } from '../components/common/SwitchRow'
 import { SimilarIssues } from '../components/issues/SimilarIssues'
 import { CardActions } from '../components/common/CardActions'
 import { PageHeader } from '../components/common/PageHeader'
 import { Poster } from '../components/library/LibraryOverview'
 import { appLinks } from '../router/appLinks'
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -30,18 +32,23 @@ import { Textarea } from '@/components/ui/textarea'
 const WHOLE = 'whole'
 const NONE = 'none'
 
-/** The attached title, with season and episode pickers for a show. */
+/** The attached title's picture and name. */
+const ChosenPicture = ({ title, artist, year, url, square, onRemove }: { title: string; artist?: string; year: number | null; url: string | null; square?: boolean; onRemove: () => void }) => (
+  <div className="flex items-center gap-3 rounded-lg border p-2">
+    <Poster url={url} title={title} className={cn('w-10 shrink-0', square ? 'aspect-square' : 'aspect-2/3')} />
+    <span className="min-w-0 flex-1 truncate text-sm font-medium">{titleName({ title, artist, year })}</span>
+    <Button type="button" variant="ghost" size="sm" onClick={onRemove} aria-label="Remove the title"><FontAwesomeIcon icon={faXmark} /></Button>
+  </div>
+)
+
+/** The attached movie or show, with season and episode pickers for a show. */
 const ChosenTitle = ({ details, season, episode, onSeason, onEpisode, onRemove }: {
   details: DiscoverDetails; season: string; episode: string; onSeason: (v: string) => void; onEpisode: (v: string) => void; onRemove: () => void
 }) => {
   const chosen = details.media_type === 'tv' ? details.seasons.find((s) => String(s.season_number) === season) : undefined
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-3 rounded-lg border p-2">
-        <Poster url={details.poster_url} title={details.title} className="aspect-2/3 w-10 shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{details.title}{details.year ? ` (${details.year})` : ''}</span>
-        <Button type="button" variant="ghost" size="sm" onClick={onRemove} aria-label="Remove the title"><FontAwesomeIcon icon={faXmark} /></Button>
-      </div>
+      <ChosenPicture title={details.title} year={details.year} url={details.poster_url} onRemove={onRemove} />
       {details.media_type === 'tv' ? (
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
@@ -71,22 +78,24 @@ const ChosenTitle = ({ details, season, episode, onSeason, onEpisode, onRemove }
 }
 
 /**
- * Reports an issue: a subject, what kind of problem, and optionally the movie
- * or show and the server it's about. Public issues can be read by anyone who
+ * Reports an issue: a subject, what kind of problem, and optionally the movie,
+ * show or album and the server it's about. Public issues can be read by anyone who
  * may view issues; account issues are always private. Opens the issue once
  * it's sent.
  */
 export const NewIssuePage = () => {
-  const search = useSearch({ strict: false }) as { media_type?: 'movie' | 'tv'; tmdb_id?: number; tvdb?: number }
-  const fromTitle: IssueTitleRef | null = search.media_type && search.tmdb_id ? { media_type: search.media_type, tmdb_id: search.tmdb_id, ...(search.tvdb ? { tvdb_id: search.tvdb } : {}) } : null
+  const search = useSearch({ strict: false }) as { media_type?: 'movie' | 'tv' | 'album'; tmdb_id?: number; album_id?: string; tvdb?: number }
+  const fromTitle: DescribedTitleRef | null = search.media_type === 'album' ? (search.album_id ? { media_type: 'album', album_id: search.album_id } : null) : search.media_type && search.tmdb_id ? { media_type: search.media_type, tmdb_id: search.tmdb_id, ...(search.tvdb ? { tvdb_id: search.tvdb } : {}) } : null
   const navigate = useNavigate()
   const router = useRouter()
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshIssues()
   const { discover } = useDiscoverFeature()
   const { data: servers } = useIssueServers()
-  const [title, setTitle] = useState<IssueTitleRef | null>(fromTitle)
-  const { details, error: titleError } = useDiscoverDetails(title)
+  const [title, setTitle] = useState<DescribedTitleRef | null>(fromTitle)
+  const { details, error: detailsError } = useDiscoverDetails(title && title.media_type !== 'album' ? title : null)
+  const { album, error: albumError } = useDiscoverAlbum(title?.media_type === 'album' ? title.album_id : null)
+  const titleError = detailsError ?? albumError
   const [subject, setSubject] = useState('')
   const [kind, setKind] = useState<IssueKind | ''>('')
   const [season, setSeason] = useState(WHOLE)
@@ -102,13 +111,13 @@ export const NewIssuePage = () => {
   const input: IssueInput = {
     subject, kind: kind as IssueKind, message, visibility: accountIssue ? 'private' : visibility, anonymous,
     ...(server !== NONE ? { server_id: Number(server) } : {}),
-    ...(title ? { media_type: title.media_type, tmdb_id: title.tmdb_id, ...(title.tvdb_id ? { tvdb_id: title.tvdb_id } : {}) } : {}),
+    ...(title ? { ...titleRef(title), ...(title.tvdb_id ? { tvdb_id: title.tvdb_id } : {}) } : {}),
     ...(chosenSeason ? { season: chosenSeason.season_number } : {}),
     ...(chosenSeason && episode !== WHOLE ? { episode: Number(episode) } : {}),
   }
   const problem = kind === '' ? 'Choose what’s wrong.' : issueInputProblem(input)
 
-  const changeTitle = (next: IssueTitleRef | null) => {
+  const changeTitle = (next: DescribedTitleRef | null) => {
     setTitle(next)
     setKind('')
     setSeason(WHOLE)
@@ -142,9 +151,10 @@ export const NewIssuePage = () => {
 
           {title || discover ? (
             <div className="space-y-2">
-              <Label>Movie or show <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Label>Movie, show or album <span className="font-normal text-muted-foreground">(optional)</span></Label>
               {title ? (
                 details ? <ChosenTitle details={details} season={season} episode={episode} onSeason={setSeason} onEpisode={setEpisode} onRemove={() => changeTitle(null)} />
+                  : album ? <ChosenPicture title={album.title} artist={album.artist} year={album.year} url={album.cover_url} square onRemove={() => changeTitle(null)} />
                   : titleError ? <p className="text-sm text-destructive">{(titleError as Error).message}</p> : <Skeleton className="h-14 w-full rounded-lg" />
               ) : <IssueTitlePicker onPick={changeTitle} />}
             </div>
@@ -157,7 +167,7 @@ export const NewIssuePage = () => {
               <Label htmlFor="issue-kind">What’s wrong</Label>
               <Select value={kind} onValueChange={(v) => setKind(v as IssueKind)}>
                 <SelectTrigger id="issue-kind" className="w-full"><SelectValue placeholder="Choose…" /></SelectTrigger>
-                <SelectContent>{issueKinds(title !== null).map((k) => <SelectItem key={k} value={k}>{ISSUE_KINDS[k]}</SelectItem>)}</SelectContent>
+                <SelectContent>{issueKinds(title?.media_type ?? null).map((k) => <SelectItem key={k} value={k}>{ISSUE_KINDS[k]}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             {servers && servers.length > 0 ? (

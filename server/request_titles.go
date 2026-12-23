@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"database/sql"
+	"net/url"
+	"strconv"
 )
 
 // titleRef names a title that can be requested: a movie or show by its TMDB
@@ -21,6 +23,19 @@ func (t titleRef) valid() bool {
 		return musicBrainzID.MatchString(t.AlbumID) && t.TMDBID == 0
 	}
 	return false
+}
+
+// titleRefFrom reads a title from a query's media_type and tmdb_id or
+// album_id; false when they don't name one.
+func titleRefFrom(query url.Values) (titleRef, bool) {
+	t := titleRef{MediaType: query.Get("media_type"), AlbumID: query.Get("album_id")}
+	if raw := query.Get("tmdb_id"); raw != "" {
+		var err error
+		if t.TMDBID, err = strconv.ParseInt(raw, 10, 64); err != nil {
+			return t, false
+		}
+	}
+	return t, t.valid()
 }
 
 // titleRefSQL matches a request_titles row t to a title, with args.

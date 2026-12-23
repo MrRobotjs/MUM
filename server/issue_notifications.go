@@ -61,10 +61,11 @@ func resolveIssueNotices(ctx context.Context, tx *sql.Tx, issue int64) error {
 type issueNotice struct {
 	Kind  string
 	Issue int64
-	// Title and Year name an issue about a title; Subject names any other.
-	Title   string
-	Year    *int64
-	Subject string
+	// Title, an album's Artist and Year name an issue about a title; Subject
+	// names any other.
+	Title, Artist string
+	Year          *int64
+	Subject       string
 	// Who reported the issue, or replied to it in a reply notice.
 	Who string
 	// Problem is the kind of problem; Status the issue's status now.
@@ -80,10 +81,7 @@ type issueNotice struct {
 func (n issueNotice) text() (string, string) {
 	name := fmt.Sprintf("%q", n.Subject)
 	if n.Title != "" {
-		name = fmt.Sprintf("%q", n.Title)
-		if n.Year != nil {
-			name = fmt.Sprintf("%q (%d)", n.Title, *n.Year)
-		}
+		name = noticeTitle(n.Title, n.Artist, n.Year)
 	}
 	number := "#" + strconv.FormatInt(n.Issue, 10)
 	switch n.Kind {
@@ -126,7 +124,7 @@ func (n issueNotice) text() (string, string) {
 var issueKindLabels = map[string]string{"video": "Video", "audio": "Audio", "subtitles": "Subtitles", "playback": "Playback",
 	"connection": "Can't connect", "account": "Account or sign-in", "requests": "Requests", "other": "Other"}
 
-// issueWhere names the part of a show an issue is about; empty for a movie.
+// issueWhere names the part of a show an issue is about; empty for a movie or album.
 func issueWhere(season, episode *int64) string {
 	switch {
 	case season == nil:
@@ -152,25 +150,21 @@ func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error
 	if visibility == "private" {
 		return queueNotification(ctx, tx, privateIssueNotification(issue))
 	}
-	var subject, mediaType, title, poster, reporter, reporterUUID, kind, message, server string
+	var subject, mediaType, album, artist, title, poster, reporter, reporterUUID, kind, message, server string
 	var tmdbID int64
 	var anonymous bool
 	var year, season, episode *int64
-	err := tx.QueryRowContext(ctx, `SELECT i.subject,coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.title,''),t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by,i.anonymous,
+	err := tx.QueryRowContext(ctx, `SELECT i.subject,coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.album_id,''),coalesce(t.artist,''),coalesce(t.title,''),t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by,i.anonymous,
 	 i.kind,i.season_number,i.episode_number,coalesce(s.server_nickname,''),
 	 coalesce((SELECT body FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message' ORDER BY p.id LIMIT 1),'')
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id LEFT JOIN media_servers s ON s.id=i.server_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by WHERE i.id=?`, issue).
-		Scan(&subject, &mediaType, &tmdbID, &title, &year, &poster, &reporter, &reporterUUID, &anonymous, &kind, &season, &episode, &server, &message)
+		Scan(&subject, &mediaType, &tmdbID, &album, &artist, &title, &year, &poster, &reporter, &reporterUUID, &anonymous, &kind, &season, &episode, &server, &message)
 	if err != nil {
 		return err
 	}
 	full, yearText := subject, ""
 	if title != "" {
-		full = title
-		if year != nil {
-			yearText = strconv.FormatInt(*year, 10)
-			full = title + " (" + yearText + ")"
-		}
+		full, yearText = channelTitle(title, artist, year)
 	}
 	problem := issueKindLabels[kind]
 	if title != "" {
@@ -186,10 +180,10 @@ func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error
 		reporter = anonymousName
 	}
 	ev := notificationEvent{Trigger: noticeIssueOpened, IssueID: issue, Person: reporterUUID, MediaType: mediaType, Values: map[string]string{
-		"subject": subject, "full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show"}[mediaType],
+		"subject": subject, "full_title": full, "title": title, "year": yearText, "media_type": mediaTypeLabels[mediaType],
 		"reporter": reporter, "problem": problem, "message": message, "number": "#" + strconv.FormatInt(issue, 10),
 	}}
-	ev.Card = titleCard{MediaType: mediaType, TMDB: tmdbID, Poster: publicPoster(poster)}
+	ev.Card = channelCard(titleRef{MediaType: mediaType, TMDBID: tmdbID, AlbumID: album}, poster)
 	return queueNotification(ctx, tx, ev)
 }
 

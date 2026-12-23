@@ -1,5 +1,6 @@
 import type { RoleBadgeRole } from '@/components/common/Badge'
 import { requestJson } from '../util/apiClient'
+import { parseNamedTitle, titleRef, type RequestMediaType, type TitleRef } from './requests'
 
 export type TitleIssueKind = 'video' | 'audio' | 'subtitles' | 'other'
 export type GeneralIssueKind = 'playback' | 'connection' | 'account' | 'requests' | 'other'
@@ -15,11 +16,13 @@ export const ISSUE_KINDS: Record<IssueKind, string> = {
   video: 'Video', audio: 'Audio', subtitles: 'Subtitles', playback: 'Playback', connection: 'Can’t connect',
   account: 'Account or sign-in', requests: 'Requests', other: 'Other',
 }
-const TITLE_KINDS: TitleIssueKind[] = ['video', 'audio', 'subtitles', 'other']
+const TITLE_KINDS: Record<RequestMediaType, TitleIssueKind[]> = {
+  movie: ['video', 'audio', 'subtitles', 'other'], tv: ['video', 'audio', 'subtitles', 'other'], album: ['audio', 'other'],
+}
 const GENERAL_KINDS: GeneralIssueKind[] = ['playback', 'connection', 'account', 'requests', 'other']
 
-/** The kinds of problem an issue can be: a title's, or a general one's. */
-export const issueKinds = (aboutTitle: boolean): IssueKind[] => (aboutTitle ? TITLE_KINDS : GENERAL_KINDS)
+/** The kinds of problem a type of title can have, or an issue without one. */
+export const issueKinds = (about: RequestMediaType | null): IssueKind[] => (about ? TITLE_KINDS[about] : GENERAL_KINDS)
 
 export const ISSUE_STATUS: Record<IssueStatus, string> = { open: 'Open', fixed: 'Fixed', not_planned: 'Not planned', duplicate: 'Duplicate' }
 export const issueStatusLabel = (status: IssueStatus, progress: IssueProgress, duplicateOf: number | null): string =>
@@ -38,9 +41,12 @@ export type Issue = {
   visibility: IssueVisibility
   /** The reporter's name is hidden from other members. */
   anonymous: boolean
-  /** The title, when the issue is about one; all null otherwise. */
-  media_type: 'movie' | 'tv' | null
+  /** The title, when the issue is about one; all null otherwise. An album has
+   * an album ID and artist, a movie or show a TMDB ID. */
+  media_type: RequestMediaType | null
   tmdb_id: number | null
+  album_id: string | null
+  artist: string | null
   title: string | null
   year: number | null
   poster_url: string | null
@@ -152,13 +158,20 @@ const bool = (v: unknown): v is boolean => typeof v === 'boolean'
 /** Whether the title fields are a valid title, or all empty for an issue without one. */
 function validTitle(v: Issue): boolean {
   if (v.media_type === null) {
-    return v.tmdb_id === null && v.title === null && v.year === null && v.poster_url === null && v.season === null && v.episode === null &&
-      (GENERAL_KINDS as string[]).includes(v.kind)
+    return v.tmdb_id === null && v.album_id === null && v.artist === null && v.title === null && v.year === null && v.poster_url === null && v.season === null && v.episode === null &&
+      issueKinds(null).includes(v.kind)
   }
-  return (v.media_type === 'movie' || v.media_type === 'tv') && id(v.tmdb_id) && filled(v.title, 300) && (TITLE_KINDS as string[]).includes(v.kind) &&
+  const { media_type } = parseNamedTitle(v)
+  return filled(v.title, 300) && issueKinds(media_type).includes(v.kind) &&
     (v.year === null || count(v.year, 1870, 2200)) && (v.poster_url === null || (text(v.poster_url, 1024) && v.poster_url.startsWith('/api/discover/images?'))) &&
-    (v.media_type === 'movie' ? v.season === null && v.episode === null
+    (media_type !== 'tv' ? v.season === null && v.episode === null
       : (v.season === null || count(v.season, 0, 1000)) && (v.episode === null || (v.season !== null && count(v.episode, 1, 10000))))
+}
+
+/** The title an issue is about, or null. */
+export function issueTitle(issue: Pick<Issue, 'media_type' | 'tmdb_id' | 'album_id'>): TitleRef | null {
+  if (issue.media_type === 'album') return issue.album_id ? { media_type: 'album', album_id: issue.album_id } : null
+  return issue.media_type && issue.tmdb_id ? { media_type: issue.media_type, tmdb_id: issue.tmdb_id } : null
 }
 
 export function parseIssue(value: unknown): Issue {
@@ -170,7 +183,7 @@ export function parseIssue(value: unknown): Issue {
     !filled(v.reporter, 300) || !bool(v.mine) || !bool(v.can_post) || !bool(v.conversation_locked) || !count(v.followers, 0, 1_000_000) || !bool(v.following) || !bool(v.can_follow) ||
     !count(v.posts, 0, 1_000_000) || !stamp(v.last_post_at) || !id(v.revision) || !stamp(v.created_at) || !stamp(v.updated_at))
     throw Error('Invalid issue')
-  return { id: v.id, subject: v.subject, kind: v.kind, visibility: v.visibility, anonymous: v.anonymous, media_type: v.media_type, tmdb_id: v.tmdb_id,
+  return { id: v.id, subject: v.subject, kind: v.kind, visibility: v.visibility, anonymous: v.anonymous, media_type: v.media_type, tmdb_id: v.tmdb_id, album_id: v.album_id, artist: v.artist,
     title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, server_id: v.server_id, server: v.server,
     service_type: v.service_type, server_color: v.server_color, status: v.status, progress: v.progress, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post, conversation_locked: v.conversation_locked,
     followers: v.followers, following: v.following, can_follow: v.can_follow, posts: v.posts,
@@ -284,7 +297,7 @@ export function parseIssueServers(value: unknown): IssueServer[] {
   })
 }
 
-/** Which part of a show the issue is about; null for a movie or an issue without a title. */
+/** Which part of a show the issue is about; null for a movie, an album or an issue without a title. */
 export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode'>): string | null {
   if (issue.media_type !== 'tv') return null
   if (issue.season === null) return 'Whole show'
@@ -325,8 +338,9 @@ export type IssueInput = {
   visibility: IssueVisibility
   anonymous: boolean
   server_id?: number
-  media_type?: 'movie' | 'tv'
+  media_type?: RequestMediaType
   tmdb_id?: number
+  album_id?: string
   tvdb_id?: number
   season?: number
   episode?: number
@@ -338,8 +352,8 @@ export function issueInputProblem(input: IssueInput): string | null {
   const message = input.message.trim()
   if (subject === '') return 'Give it a subject.'
   if ([...subject].length > ISSUE_SUBJECT_MAX) return 'Keep the subject to 120 characters.'
-  if (input.media_type === undefined && !(GENERAL_KINDS as string[]).includes(input.kind)) return 'Choose what the issue is about.'
-  if (input.media_type !== undefined && !(TITLE_KINDS as string[]).includes(input.kind)) return 'Choose what’s wrong with the title.'
+  if (input.media_type === undefined && !issueKinds(null).includes(input.kind)) return 'Choose what the issue is about.'
+  if (input.media_type !== undefined && !issueKinds(input.media_type).includes(input.kind)) return 'Choose what’s wrong with the title.'
   if (message === '') return 'Describe the problem.'
   if ([...message].length > ISSUE_MESSAGE_MAX) return 'Keep it to 2,000 characters.'
   if (input.episode !== undefined && input.season === undefined) return 'Choose the season of that episode.'
@@ -352,14 +366,15 @@ export type IssueFilter = {
   status?: 'open' | 'active' | 'closed'
   q?: string
   sort?: 'newest' | 'oldest'
-  media_type?: 'movie' | 'tv'
+  media_type?: RequestMediaType
   tmdb_id?: number
+  album_id?: string
   before?: number
 }
 
 export const issuesPath = (filter: IssueFilter = {}) => {
   const params = new URLSearchParams()
-  for (const key of ['scope', 'status', 'media_type', 'tmdb_id', 'before', 'q', 'sort'] as const) {
+  for (const key of ['scope', 'status', 'media_type', 'tmdb_id', 'album_id', 'before', 'q', 'sort'] as const) {
     const value = filter[key]
     if (value !== undefined) params.set(key, String(value))
   }
@@ -373,7 +388,8 @@ export const issueCountsPath = (search: string) => search
 
 export const issuePath = (issue: number) => `/api/issues/${issue}`
 
-export type IssueDetailsSnapshot = Pick<Issue, 'subject' | 'kind' | 'title' | 'year' | 'season' | 'episode' | 'visibility' | 'media_type' | 'tmdb_id'>
+/** Edits from before issues could be about albums don't mention an album or artist. */
+export type IssueDetailsSnapshot = Pick<Issue, 'subject' | 'kind' | 'title' | 'year' | 'season' | 'episode' | 'visibility' | 'media_type' | 'tmdb_id'> & Partial<Pick<Issue, 'album_id' | 'artist'>>
 export type IssueDetailsEdit = {
   revision: number
   editor: string | null
@@ -388,9 +404,9 @@ export async function fetchIssueDetailsEdits(path: string): Promise<IssueDetails
   const { data } = await requestJson<{ data: IssueDetailsEdits }>(path)
   const validSnapshot = (snapshot: IssueDetailsSnapshot) => snapshot &&
     filled(snapshot.subject, ISSUE_SUBJECT_MAX) && has(ISSUE_KINDS, snapshot.kind) && has(ISSUE_VISIBILITY, snapshot.visibility) &&
-    (snapshot.title === null || typeof snapshot.title === 'string') &&
+    [snapshot.title, snapshot.artist, snapshot.album_id].every(value => value === null || value === undefined || typeof value === 'string') &&
     [snapshot.year, snapshot.season, snapshot.episode, snapshot.tmdb_id].every(value => value === null || Number.isSafeInteger(value)) &&
-    (snapshot.media_type === null || snapshot.media_type === 'movie' || snapshot.media_type === 'tv')
+    (snapshot.media_type === null || has(TITLE_KINDS, snapshot.media_type))
   if (!data || !Array.isArray(data.edits) || data.edits.length > 20 ||
     !data.edits.every(edit => edit && id(edit.revision) && edit.revision > 1 && bool(edit.first) &&
       (edit.editor === null || text(edit.editor, 300)) && stamp(edit.edited_at) && validSnapshot(edit.before) && validSnapshot(edit.after)) ||
@@ -401,7 +417,7 @@ export async function fetchIssueDetailsEdits(path: string): Promise<IssueDetails
 }
 
 type IssueDetailsChanges = Pick<Issue, 'subject' | 'kind'> & {
-  attachment?: Pick<IssueInput, 'media_type' | 'tmdb_id' | 'tvdb_id'>
+  attachment?: Pick<IssueInput, 'media_type' | 'tmdb_id' | 'album_id' | 'tvdb_id'>
 }
 
 export async function editIssueDetails(issue: Pick<Issue, 'id' | 'revision'>, changes: IssueDetailsChanges): Promise<void> {
@@ -409,14 +425,11 @@ export async function editIssueDetails(issue: Pick<Issue, 'id' | 'revision'>, ch
 }
 
 /** Where to find issues like the one being reported; null when there's nothing to match yet. */
-export function similarIssuesPath(subject: string, title: { media_type: 'movie' | 'tv'; tmdb_id: number } | null): string | null {
+export function similarIssuesPath(subject: string, title: TitleRef | null): string | null {
   const text = subject.trim()
   if (text === '' && !title) return null
   const params = new URLSearchParams({ subject: text })
-  if (title) {
-    params.set('media_type', title.media_type)
-    params.set('tmdb_id', String(title.tmdb_id))
-  }
+  if (title) for (const [key, value] of Object.entries(titleRef(title))) params.set(key, String(value))
   return `/api/issues/similar?${params.toString()}`
 }
 

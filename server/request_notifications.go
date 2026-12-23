@@ -116,14 +116,21 @@ type requestNotice struct {
 	Who, Reason     string
 }
 
+// noticeTitle names a title in a notice: "The Matrix" (1999), or "Blonde" by
+// Frank Ocean (2016).
+func noticeTitle(title, artist string, year *int64) string {
+	name := fmt.Sprintf("%q", title)
+	if artist != "" {
+		name += " by " + artist
+	}
+	if year != nil {
+		name += fmt.Sprintf(" (%d)", *year)
+	}
+	return name
+}
+
 func (n requestNotice) text() (title, message string) {
-	name := fmt.Sprintf("%q", n.Title)
-	if n.Artist != "" {
-		name += " by " + n.Artist
-	}
-	if n.Year != nil {
-		name += fmt.Sprintf(" (%d)", *n.Year)
-	}
+	name := noticeTitle(n.Title, n.Artist, n.Year)
 	switch n.Kind {
 	case noticeRequestPending:
 		return "New request", fmt.Sprintf("%s asked for %s.", n.Who, name)

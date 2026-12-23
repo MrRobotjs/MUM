@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCompactDisc, faFilm, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
 import type { DiscoverAlbum } from '../../lib/music'
-import { requestBadge, requestableAlbum } from '../../lib/requests'
+import { requestBadge, requestableAlbum, type RequestableTitle } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { useAuth } from '../../contexts/AuthContext'
 import { PosterBlockButton, PosterRequestButton } from './PosterActions'
@@ -104,6 +104,20 @@ const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, ti
   )
 }
 
+/** The right corner: the title's status, which gives way to an
+ * administrator's block button on hover. */
+const StatusCorner = ({ title, active }: { title: RequestableTitle; active: boolean }) => {
+  const { isAdministrator } = useAuth()
+  const status = posterStatus(title)
+  const label = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : status === 'blocked' ? 'Blocked from requests' : requestBadge(title) ?? ''
+  return (
+    <>
+      {status ? <StatusIcon status={status} label={label} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
+      {isAdministrator && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
+    </>
+  )
+}
+
 /**
  * A movie or show poster that opens its page. Hovering shows the year, title
  * and overview over the picture with a Request button when it can be asked
@@ -111,11 +125,8 @@ const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, ti
  * corners show its type and status.
  */
 export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; className?: string }) => {
-  const { isAdministrator } = useAuth()
   // The buttons' hooks start with the first hover or focus, not for every poster on the page.
   const [active, setActive] = useState(false)
-  const status = posterStatus(title)
-  const statusLabel = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : status === 'blocked' ? 'Blocked from requests' : requestBadge(title) ?? ''
   return (
     <PosterFrame link={appLinks.discoverTitle(title)} label={title.year ? `${title.title} (${title.year})` : title.title} picture={title.poster_url} pictureName="poster" icon={faFilm}
       year={title.year} title={title.title} onActive={() => setActive(true)} className={className}
@@ -128,8 +139,7 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
       corners={
         <>
           <MediaTypeBadge kind={title.media_type} className="pointer-events-none absolute left-2 top-2 shadow-sm" />
-          {status ? <StatusIcon status={status} label={statusLabel} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
-          {isAdministrator && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
+          <StatusCorner title={title} active={active} />
         </>
       } />
   )
@@ -139,7 +149,6 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
 export const AlbumCover = ({ album }: { album: DiscoverAlbum }) => {
   const [active, setActive] = useState(false)
   const title = requestableAlbum(album)
-  const status = posterStatus(title)
   return (
     <PosterFrame link={appLinks.discoverAlbum(album.id)} label={`${album.title} by ${album.artist}${album.year ? ` (${album.year})` : ''}`} picture={album.cover_url} pictureName="cover" icon={faCompactDisc} square
       year={album.year} title={album.title} subtitle={album.artist} onActive={() => setActive(true)}
@@ -147,7 +156,7 @@ export const AlbumCover = ({ album }: { album: DiscoverAlbum }) => {
       corners={
         <>
           <AlbumTypeBadge type={album.type} className="pointer-events-none absolute left-2 top-2 shadow-sm" />
-          {status ? <StatusIcon status={status} label={status === 'available' ? availabilityLabel(album.availability) ?? 'Available' : requestBadge(title) ?? ''} className="absolute right-2 top-2" /> : null}
+          <StatusCorner title={title} active={active} />
         </>
       } />
   )

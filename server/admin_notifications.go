@@ -123,7 +123,7 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if issue != 0 {
-			notice := issueNotice{Kind: item.Kind, Issue: issue, Title: title, Year: year, Subject: issueSubject, Who: asker, Problem: problem, Status: issueStatus, Progress: issueProgress, LastKind: issueLastKind, DuplicateOf: duplicateOf, Yours: yours}
+			notice := issueNotice{Kind: item.Kind, Issue: issue, Title: title, Artist: artist, Year: year, Subject: issueSubject, Who: asker, Problem: problem, Status: issueStatus, Progress: issueProgress, LastKind: issueLastKind, DuplicateOf: duplicateOf, Yours: yours}
 			if item.Kind == noticeIssueReply && replier != "" {
 				notice.Who = replier
 			}

@@ -14,7 +14,7 @@ type playbackNotice struct {
 
 var mediaTypeLabels = map[string]string{
 	"movie": "Movie", "episode": "Episode", "track": "Track", "audiobook": "Audiobook", "podcast": "Podcast",
-	"book": "Book", "comic": "Comic", "manga": "Manga", "video": "Video", "tv": "TV show",
+	"book": "Book", "comic": "Comic", "manga": "Manga", "video": "Video", "tv": "TV show", "album": "Album",
 }
 
 var playMethodLabels = map[string]string{"direct_play": "Direct play", "direct_stream": "Direct stream", "transcode": "Transcode"}

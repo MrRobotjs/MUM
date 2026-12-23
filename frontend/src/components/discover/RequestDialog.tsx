@@ -11,7 +11,7 @@ import { formatBytes } from '../../lib/plexResources'
 import { allowanceFor } from '../../lib/requestLimits'
 import {
   advancedChoices, autoApproves, behalfInput, createRequest, optionsStart, seasonChoices,
-  type RequestMediaType, type RequestableAlbum, type RequestedOptions, type Requester,
+  type RequestMediaType, type RequestableAlbum, type RequestedOptions, type Requester, titleName,
 } from '../../lib/requests'
 import { AvatarName } from '../users/AccountAvatar'
 import { SeasonTable, useTitleRequest } from './TitleRequest'
@@ -133,7 +133,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
 
   return (
     <ResponsiveDialog open={open} onOpenChange={(next) => { if (!sending) onOpenChange(next) }} size="md" backdrop={details.media_type === 'album' ? null : details.backdrop_url}
-      title={`Request ${words.name}${fourK ? ' in 4K' : ''}`} description={`${details.title}${details.media_type === 'album' && details.artist ? ` by ${details.artist}` : ''}${details.year ? ` (${details.year})` : ''}`}
+      title={`Request ${words.name}${fourK ? ' in 4K' : ''}`} description={`${titleName(details)}`}
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>Cancel</Button>

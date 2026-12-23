@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -9,8 +10,8 @@ import (
 
 // The OpenAPI document is generated from the routes registered in NewApp, so it
 // always lists exactly the API this binary serves. It describes paths, methods,
-// path parameters and authentication; request and response schemas are not
-// modelled. Every route uses the same envelope: {"data": …} on success and
+// path parameters, authentication and, from api_docs.go, what each endpoint is
+// for and who may use it; request and response schemas are not modelled. Every route uses the same envelope: {"data": …} on success and
 // {"error": {"code", "message"}} on failure.
 
 type apiRoute struct {
@@ -67,61 +68,143 @@ var cookieAPIRoutes = map[string]string{
 	"POST /api/auth/refresh": "Rotates the session using the HttpOnly refresh cookie",
 }
 
-func apiTag(path string) string {
-	segments := strings.Split(strings.TrimPrefix(path, "/api/"), "/")
-	return segments[0]
+// apiIntroduction opens the documentation.
+const apiIntroduction = `Everything MUM's own pages do goes through this API, so a script can do the same. This page is made from the endpoints this copy of MUM really serves.
+
+## Signing in
+
+Send a username and password to **Sign in with a password**. The answer holds an access token; send it with every other call:
+
+` + "```" + `
+Authorization: Bearer <access token>
+` + "```" + `
+
+A token lasts 15 minutes. **Renew the access token** gives a new one, using the cookie the sign-in set.
+
+## Who may use what
+
+Each endpoint says who may use it. **Anyone signed in** means every account, but people still only see and change what they are allowed to. Administrators have every permission. A few things are for the **owner** only, the account made during setup.
+
+## Answers
+
+Every answer is JSON in the same shape:
+
+- It worked: ` + "`" + `{"data": …}` + "`" + `
+- It didn't: ` + "`" + `{"error": {"code": "NOT_FOUND", "message": "…"}}` + "`" + `. The code stays the same between versions; the message is written for people.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | Something in the request is wrong |
+| 401 | Not signed in, or the token has run out |
+| 403 | Signed in, but not allowed |
+| 404 | It doesn't exist, or this account can't see it |
+| 409 | It changed since it was read, or something else is in the way |
+| 429 | Too many calls; wait and try again |
+| 502, 503 | A media server or another service didn't answer |
+
+## Saving changes
+
+Many things have a ` + "`revision`" + `. Send back the one you read when you save. If someone else saved in between, the answer is 409 and nothing is overwritten: read it again and repeat the change.`
+
+// orderedObject is a JSON object whose fields keep their order, so the
+// documentation lists endpoints in the order of apiGroups.
+type orderedObject []orderedField
+
+type orderedField struct {
+	Name  string
+	Value any
+}
+
+func (o orderedObject) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, field := range o {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		name, err := json.Marshal(field.Name)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(field.Value)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(name)
+		b.WriteByte(':')
+		b.Write(value)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
+}
+
+// apiAudience says who may use an endpoint.
+func apiAudience(e apiEndpoint) string {
+	switch e.Access {
+	case forAnyone:
+		return "Anyone, without an access token. " + publicAPIRoutes[e.Route] + "."
+	case forBrowser:
+		return "A signed-in browser. " + cookieAPIRoutes[e.Route] + "."
+	case forMembers:
+		return "Anyone signed in."
+	case forOwner:
+		return "The owner."
+	case forAdministrators:
+		return "Administrators."
+	}
+	return "People with the " + permissionByName(e.Access).Label + " permission."
+}
+
+func apiOperation(group string, e apiEndpoint, method, path string) map[string]any {
+	operation := map[string]any{
+		"operationId": strings.ToLower(method) + strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_", ".", "_").Replace(path),
+		"summary":     e.Title,
+		"description": e.About + "\n\n**Who may use it:** " + apiAudience(e),
+		"tags":        []string{group},
+		"responses": map[string]any{
+			"default": map[string]any{"description": `JSON envelope: {"data": …} on success, {"error": {"code", "message"}} on failure`},
+		},
+	}
+	parameters := []map[string]any{}
+	for segment := range strings.SplitSeq(path, "/") {
+		if strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}") {
+			parameters = append(parameters, map[string]any{"name": strings.Trim(segment, "{}"), "in": "path", "required": true, "schema": map[string]string{"type": "string"}})
+		}
+	}
+	if len(parameters) > 0 {
+		operation["parameters"] = parameters
+	}
+	switch e.Access {
+	case forAnyone:
+		operation["security"] = []any{}
+	case forBrowser:
+		operation["security"] = []map[string][]string{{"RefreshCookie": {}}}
+	}
+	return operation
 }
 
 func (a *App) openAPIDocument(w http.ResponseWriter, r *http.Request) {
-	routes := slices.Clone(a.apiRoutes)
-	slices.SortFunc(routes, func(x, y apiRoute) int {
-		if c := strings.Compare(x.Path, y.Path); c != 0 {
-			return c
+	paths, tags, sections := orderedObject{}, []map[string]string{}, []map[string]any{}
+	for _, group := range apiGroups {
+		tags = append(tags, map[string]string{"name": group.Name, "description": group.About})
+		if n := len(sections); n > 0 && sections[n-1]["name"] == group.Section {
+			sections[n-1]["tags"] = append(sections[n-1]["tags"].([]string), group.Name)
+		} else {
+			sections = append(sections, map[string]any{"name": group.Section, "tags": []string{group.Name}})
 		}
-		return strings.Compare(x.Method, y.Method)
-	})
-	paths := map[string]map[string]any{}
-	tags := []string{}
-	for _, route := range routes {
-		operations := paths[route.Path]
-		if operations == nil {
-			operations = map[string]any{}
-			paths[route.Path] = operations
-		}
-		tag := apiTag(route.Path)
-		if !slices.Contains(tags, tag) {
-			tags = append(tags, tag)
-		}
-		parameters := []map[string]any{}
-		for segment := range strings.SplitSeq(route.Path, "/") {
-			if strings.HasPrefix(segment, "{") && strings.HasSuffix(segment, "}") {
-				parameters = append(parameters, map[string]any{"name": strings.Trim(segment, "{}"), "in": "path", "required": true, "schema": map[string]string{"type": "string"}})
+		for _, e := range group.Endpoints {
+			method, path, _ := strings.Cut(e.Route, " ")
+			if !slices.Contains(a.apiRoutes, apiRoute{method, path}) {
+				continue
+			}
+			operation := orderedField{strings.ToLower(method), apiOperation(group.Name, e, method, path)}
+			i := slices.IndexFunc(paths, func(f orderedField) bool { return f.Name == path })
+			if i < 0 {
+				paths = append(paths, orderedField{path, orderedObject{operation}})
+			} else {
+				paths[i].Value = append(paths[i].Value.(orderedObject), operation)
 			}
 		}
-		operation := map[string]any{
-			"operationId": strings.ToLower(route.Method) + strings.NewReplacer("/", "_", "{", "", "}", "", "-", "_", ".", "_").Replace(route.Path),
-			"summary":     route.Method + " " + route.Path,
-			"tags":        []string{tag},
-			"responses": map[string]any{
-				"default": map[string]any{"description": `JSON envelope: {"data": …} on success, {"error": {"code", "message"}} on failure`},
-			},
-		}
-		if len(parameters) > 0 {
-			operation["parameters"] = parameters
-		}
-		if reason, public := publicAPIRoutes[route.Method+" "+route.Path]; public {
-			operation["security"] = []any{}
-			operation["description"] = "No bearer token. " + reason + "."
-		} else if reason, cookie := cookieAPIRoutes[route.Method+" "+route.Path]; cookie {
-			operation["security"] = []map[string][]string{{"RefreshCookie": {}}}
-			operation["description"] = reason + "."
-		}
-		operations[strings.ToLower(route.Method)] = operation
-	}
-	slices.Sort(tags)
-	tagObjects := make([]map[string]string, 0, len(tags))
-	for _, tag := range tags {
-		tagObjects = append(tagObjects, map[string]string{"name": tag})
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
@@ -131,12 +214,13 @@ func (a *App) openAPIDocument(w http.ResponseWriter, r *http.Request) {
 		"info": map[string]any{
 			"title":       "MUM API",
 			"version":     "current",
-			"description": "Generated from the routes served by this MUM binary. Paths, methods, path parameters and authentication are exact; request and response bodies are not modelled. Administrator routes also require the matching permission.",
+			"description": apiIntroduction,
 		},
-		"servers":  []map[string]string{{"url": "/"}},
-		"security": []map[string][]string{{"BearerAuth": {}}},
-		"tags":     tagObjects,
-		"paths":    paths,
+		"servers":     []map[string]string{{"url": "/"}},
+		"security":    []map[string][]string{{"BearerAuth": {}}},
+		"tags":        tags,
+		"x-tagGroups": sections,
+		"paths":       paths,
 		"components": map[string]any{"securitySchemes": map[string]any{
 			"BearerAuth":    map[string]string{"type": "http", "scheme": "bearer", "description": "Access token from sign-in or refresh"},
 			"RefreshCookie": map[string]string{"type": "apiKey", "in": "cookie", "name": "mum_refresh", "description": "HttpOnly refresh cookie set by sign-in; scoped to /api/auth"},

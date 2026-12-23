@@ -20,7 +20,9 @@ type issueView struct {
 	Anonymous          bool    `json:"anonymous"`
 	MediaType          *string `json:"media_type"`
 	TMDBID             *int64  `json:"tmdb_id"`
+	AlbumID            *string `json:"album_id"`
 	Title              *string `json:"title"`
+	Artist             *string `json:"artist"`
 	Year               *int    `json:"year"`
 	PosterURL          *string `json:"poster_url"`
 	Season             *int    `json:"season"`
@@ -64,7 +66,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 		order = "ASC"
 	}
 	rows, err := q.QueryContext(ctx, `WITH subscriptions AS MATERIALIZED (SELECT issue_id,user_uuid FROM issue_subscriptions)
-	 SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
+	 SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.album_id,t.title,t.artist,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
 	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed' WHEN i.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,i.progress,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
 	 (SELECT count(*) FROM subscriptions f WHERE f.issue_id=i.id),EXISTS(SELECT 1 FROM subscriptions f WHERE f.issue_id=i.id AND f.user_uuid=?),i.conversation_locked,
 	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),
@@ -82,7 +84,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 		var mediaType, title, server, service, serverColor sql.NullString
 		var tmdb, year, season, episode, serverID, duplicateOf sql.NullInt64
 		var poster string
-		if err := rows.Scan(&v.ID, &v.Subject, &v.Kind, &v.Visibility, &v.Anonymous, &mediaType, &tmdb, &title, &year, &poster, &season, &episode,
+		if err := rows.Scan(&v.ID, &v.Subject, &v.Kind, &v.Visibility, &v.Anonymous, &mediaType, &tmdb, &v.AlbumID, &title, &v.Artist, &year, &poster, &season, &episode,
 			&serverID, &server, &service, &serverColor, &v.Status, &v.Progress, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.ConversationLocked, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}
@@ -113,7 +115,7 @@ func issueListSearch(search string) ([]string, []any) {
 	if number, err := strconv.ParseInt(strings.TrimPrefix(search, "#"), 10, 64); err == nil && number > 0 {
 		return []string{"i.id=?"}, []any{number}
 	}
-	return []string{"(instr(lower(i.subject),lower(?))>0 OR instr(lower(t.title),lower(?))>0)"}, []any{search, search}
+	return []string{"(instr(lower(i.subject),lower(?))>0 OR instr(lower(t.title),lower(?))>0 OR instr(lower(t.artist),lower(?))>0)"}, []any{search, search, search}
 }
 
 func issueListSearchText(w http.ResponseWriter, r *http.Request) (string, bool) {
@@ -182,13 +184,13 @@ func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_STATUS", "Choose open, active or closed issues")
 		return
 	}
-	if kind := query.Get("media_type"); kind != "" {
-		tmdb, err := strconv.ParseInt(query.Get("tmdb_id"), 10, 64)
-		if kind != "movie" && kind != "tv" || err != nil || tmdb < 1 {
-			fail(w, 400, "INVALID_TITLE", "Choose a movie or show")
+	if query.Get("media_type") != "" {
+		title, ok := titleRefFrom(query)
+		if !ok {
+			fail(w, 400, "INVALID_TITLE", "Choose a movie, show or album")
 			return
 		}
-		where, args = append(where, "t.media_type=? AND t.tmdb_id=?"), append(args, kind, tmdb)
+		where, args = append(where, titleRefSQL), append(args, title.args()...)
 	}
 	var views []issueView
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
@@ -287,9 +289,10 @@ func issueWords(subject string) []string {
 	return words
 }
 
-// similarIssues serves GET /api/issues/similar?subject=&media_type=&tmdb_id=
-// for the report form: up to five issues the person may read whose subject
-// or title name shares a word with theirs, or that are about the same title.
+// similarIssues serves GET /api/issues/similar?subject=&media_type=&tmdb_id=&album_id=
+// for the report form: up to five issues the person may read whose subject,
+// title name or artist shares a word with theirs, or that are about the same
+// title.
 // Open issues come first, then the closest matches; duplicates are left out.
 func (a *App) similarIssues(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r)
@@ -309,19 +312,19 @@ func (a *App) similarIssues(w http.ResponseWriter, r *http.Request) {
 	}
 	score, args := []string{}, []any{}
 	for _, word := range issueWords(subject) {
-		score, args = append(score, "(instr(lower(i.subject),?)>0 OR instr(lower(coalesce(t.title,'')),?)>0)"), append(args, word, word)
+		score, args = append(score, "(instr(lower(i.subject),?)>0 OR instr(lower(coalesce(t.title,'')),?)>0 OR instr(lower(coalesce(t.artist,'')),?)>0)"), append(args, word, word, word)
 	}
 	if len(score) == 0 {
 		score = append(score, "0")
 	}
 	sameTitle := "0"
-	if kind := query.Get("media_type"); kind != "" {
-		tmdb, err := strconv.ParseInt(query.Get("tmdb_id"), 10, 64)
-		if kind != "movie" && kind != "tv" || err != nil || tmdb < 1 {
-			fail(w, 400, "INVALID_TITLE", "Choose a movie or show")
+	if query.Get("media_type") != "" {
+		title, ok := titleRefFrom(query)
+		if !ok {
+			fail(w, 400, "INVALID_TITLE", "Choose a movie, show or album")
 			return
 		}
-		sameTitle, args = "(t.media_type=? AND t.tmdb_id=?)", append(args, kind, tmdb)
+		sameTitle, args = "("+titleRefSQL+")", append(args, title.args()...)
 	}
 	views := []issueView{}
 	if len(args) > 0 {

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func blockTitle(a *App, token string, body map[string]any) (int, map[string]any) {
@@ -148,5 +152,113 @@ func TestBlockedTitlesAreHiddenFromMembers(t *testing.T) {
 	}
 	if details := responseData(t, w)["title"].(map[string]any); details["blocked"] != true || details["blocked_reason"] != "No" {
 		t.Fatal(details["blocked"], details["blocked_reason"])
+	}
+}
+
+func TestBlockedAlbums(t *testing.T) {
+	a, s, owner, member, _ := albumSetup(t)
+	if w := request(a, member, albumRequest); w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for name, bad := range map[string]map[string]any{
+		"no ID":          {"media_type": "album"},
+		"a bad ID":       {"media_type": "album", "album_id": "../evil"},
+		"a TMDB ID":      {"media_type": "album", "album_id": blondeAlbum, "tmdb_id": 603},
+		"a TVDB ID":      {"media_type": "album", "album_id": blondeAlbum, "tvdb_id": 5},
+		"movie by album": {"media_type": "movie", "album_id": blondeAlbum},
+	} {
+		if code, _ := blockTitle(a, owner, bad); code != 400 {
+			t.Fatal("blocked with", name, code)
+		}
+	}
+	if code, _ := blockTitle(a, owner, map[string]any{"media_type": "album", "album_id": albumNumber(999)}); code != 404 {
+		t.Fatal("an unknown album was blocked", code)
+	}
+	code, out := blockTitle(a, owner, map[string]any{"media_type": "album", "album_id": blondeAlbum, "reason": "No"})
+	if code != 200 || out["declined"] != float64(1) || out["album_id"] != blondeAlbum {
+		t.Fatal(code, out)
+	}
+	if mine := myRequests(t, a, member)[0].(map[string]any); mine["status"] != "declined" || mine["decline_reason"] != "Blocked: No" {
+		t.Fatal(mine)
+	}
+	if entry := blockedTitles(t, a, owner)[0].(map[string]any); entry["media_type"] != "album" || entry["album_id"] != blondeAlbum || entry["tmdb_id"] != nil ||
+		entry["title"] != "Blonde" || entry["artist"] != "Frank Ocean" || entry["reason"] != "No" {
+		t.Fatal(entry)
+	}
+	if n := countRows(t, s, "SELECT count(*) FROM audit_events WHERE action='request.block' AND details LIKE '%"+blondeAlbum+"%'"); n != 1 {
+		t.Fatal("the audit entry doesn't name the album", n)
+	}
+	for _, token := range []string{member, owner} {
+		if w := request(a, token, albumRequest); w.Code != 409 || !strings.Contains(w.Body.String(), "TITLE_BLOCKED") {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+
+	// Members neither find nor open it; administrators see it marked.
+	const page = "/api/discover/music/" + blondeAlbum
+	if w := apiRequest(a, "GET", page, member, nil, nil); w.Code != 404 {
+		t.Fatal("a member opened a blocked album", w.Code)
+	}
+	if found, _ := musicPage(t, a, member, "query=blonde"); slices.ContainsFunc(found, func(v map[string]any) bool { return v["id"] == blondeAlbum }) {
+		t.Fatal("a member found a blocked album", found)
+	}
+	found, _ := musicPage(t, a, owner, "query=blonde")
+	if i := slices.IndexFunc(found, func(v map[string]any) bool { return v["id"] == blondeAlbum }); i < 0 || found[i]["blocked"] != true {
+		t.Fatal(found)
+	}
+	if album := responseData(t, apiRequest(a, "GET", page, owner, nil, nil))["album"].(map[string]any); album["blocked"] != true || album["blocked_reason"] != "No" {
+		t.Fatal(album["blocked"], album["blocked_reason"])
+	}
+
+	const entry = "/api/admin-requests/blocklist/album/"
+	if w := apiRequest(a, "DELETE", entry+"603", owner, nil, nil); w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+	if w := apiRequest(a, "DELETE", entry+albumNumber(999), owner, nil, nil); w.Code != 404 {
+		t.Fatal(w.Code)
+	}
+	if w := apiRequest(a, "DELETE", entry+blondeAlbum, owner, nil, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if w := request(a, member, albumRequest); w.Code != 201 {
+		t.Fatal("an unblocked album can't be requested", w.Code, w.Body.String())
+	}
+}
+
+// A title blocked after a request was checked, but before it was saved, is
+// still refused.
+func TestBlockingWinsOverARequestBeingMade(t *testing.T) {
+	a, s, owner, member, _ := albumSetup(t)
+	if code, _ := blockTitle(a, owner, map[string]any{"media_type": "album", "album_id": blondeAlbum}); code != 200 {
+		t.Fatal(code)
+	}
+	var block struct {
+		title       int64
+		by, created string
+	}
+	if err := s.reader.QueryRow("SELECT title_id,blocked_by,created_at FROM request_blocklist").Scan(&block.title, &block.by, &block.created); err != nil {
+		t.Fatal(err)
+	}
+	activityExec(t, s, "DELETE FROM request_blocklist")
+	answer := make(chan int, 1)
+	err := s.write(t.Context(), func(tx *sql.Tx) error {
+		waiting := s.writer.Stats().WaitCount
+		go func() { answer <- request(a, member, albumRequest).Code }()
+		for deadline := time.Now().Add(10 * time.Second); s.writer.Stats().WaitCount == waiting; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				return errors.New("the request never reached its write")
+			}
+		}
+		_, err := tx.Exec("INSERT INTO request_blocklist(title_id,blocked_by,created_at,updated_at) VALUES(?,?,?,?)", block.title, block.by, block.created, block.created)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := <-answer; code != 409 {
+		t.Fatal("a title was requested while it was being blocked", code)
+	}
+	if n := countRows(t, s, "SELECT count(*) FROM media_requests"); n != 0 {
+		t.Fatal(n)
 	}
 }

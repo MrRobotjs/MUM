@@ -56,7 +56,7 @@ export const PosterRequestButton = ({ title }: { title: RequestableTitle }) => {
 }
 
 /** The administrator's corner button on a hovered poster: block the title from requests, or unblock it. */
-export const PosterBlockButton = ({ title, className }: { title: DiscoverTitle; className?: string }) => {
+export const PosterBlockButton = ({ title, className }: { title: RequestableTitle; className?: string }) => {
   const { unblock, unblocking } = useUnblockTitle()
   const [blocking, setBlocking] = useState(false)
   const label = title.blocked ? `Unblock ${title.title}` : `Block ${title.title} from requests`

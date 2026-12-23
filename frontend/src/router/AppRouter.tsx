@@ -27,7 +27,7 @@ import DiscoverTvShowsPage from '../pages/DiscoverTvShowsPage';
 import DiscoverMusicPage from '../pages/DiscoverMusicPage';
 import DiscoverAlbumPage from '../pages/DiscoverAlbumPage';
 import { browseSearch } from '../lib/discover';
-import { musicSearch } from '../lib/music';
+import { albumId, musicSearch } from '../lib/music';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import IssuePage from '../pages/IssuePage';
 import IssuesPage from '../pages/IssuesPage';
@@ -136,7 +136,8 @@ const newIssue = createRoute({
   path: 'new',
   component: NewIssuePage,
   // A title's page opens the form with its title chosen.
-  validateSearch: (search: Record<string, unknown>): { media_type?: 'movie' | 'tv'; tmdb_id?: number; tvdb?: number } => {
+  validateSearch: (search: Record<string, unknown>): { media_type?: 'movie' | 'tv' | 'album'; tmdb_id?: number; album_id?: string; tvdb?: number } => {
+    if (search.media_type === 'album' && albumId(search.album_id)) return { media_type: 'album', album_id: search.album_id }
     const tmdb = Number(search.tmdb_id)
     if ((search.media_type !== 'movie' && search.media_type !== 'tv') || !Number.isSafeInteger(tmdb) || tmdb < 1 || tmdb > 2147483648) return {}
     return { media_type: search.media_type, tmdb_id: tmdb, ...(search.media_type === 'tv' ? tvdbSearch(search) : {}) }

@@ -231,7 +231,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/admin-requests/summary", a.requestReviewSummary)
 	handle("GET /api/admin-requests/blocklist", a.listBlocklist)
 	handle("PUT /api/admin-requests/blocklist", a.blockTitle)
-	handle("DELETE /api/admin-requests/blocklist/{kind}/{tmdb}", a.unblockTitle)
+	handle("DELETE /api/admin-requests/blocklist/{kind}/{title}", a.unblockTitle)
 	handle("POST /api/admin-requests/{request}/approve", a.decideRequest("approved"))
 	handle("POST /api/admin-requests/{request}/decline", a.decideRequest("declined"))
 	handle("POST /api/admin-requests/{request}/retry", a.retryRequest)

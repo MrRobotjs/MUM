@@ -16,7 +16,7 @@ type IssueStatusButtonsProps = {
 
 /**
  * The buttons that close or reopen the issue. The reporter gets one button; people
- * who manage issues pick a closure reason, a progress or a reopen progress from a menu.
+ * who review issues pick a closure reason, a progress or a reopen progress from a menu.
  * Only statuses the server says the person may set are offered.
  */
 export function IssueStatusButtons({ issue, busy, onChange, onProgress, onDuplicate }: IssueStatusButtonsProps) {

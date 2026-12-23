@@ -73,10 +73,10 @@ func (a *App) unfollowIssue(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"id": id, "following": false})
 }
 
-func issueFollowerNames(ctx context.Context, tx *sql.Tx, issue int64, staff bool) ([]string, int, error) {
+func issueFollowerNames(ctx context.Context, tx *sql.Tx, issue int64, reveal bool) ([]string, int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT CASE WHEN ? OR f.name_public THEN coalesce(nullif(`+humanNameSQL("u")+`,''),'Someone') END AS name
 	 FROM issue_subscriptions f JOIN user_accounts u ON u.uuid=f.user_uuid
-	 WHERE f.issue_id=? ORDER BY name COLLATE NOCASE,u.uuid`, staff, issue)
+	 WHERE f.issue_id=? ORDER BY name COLLATE NOCASE,u.uuid`, reveal, issue)
 	if err != nil {
 		return nil, 0, err
 	}

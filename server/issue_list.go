@@ -55,8 +55,8 @@ type issueView struct {
 const anonymousName = "Anonymous"
 
 // readIssues returns up to limit issues matching where in issue number order. The
-// reporter of an anonymous issue is named only to them and Manage Issues
-// holders. The reporter, Manage Issues holders and followers of a public issue may reply;
+// reporter of an anonymous issue is named only to them and Reveal Anonymous Reporters
+// holders. The reporter, Review Issues holders and followers of a public issue may reply;
 // anyone else who may report issues can follow an open public one.
 func (a *App) readIssues(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
@@ -92,7 +92,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 		v.ServerColor = nullText(serverColor)
 		v.TMDBID, v.ServerID, v.DuplicateOf = nullInt64(tmdb), nullInt64(serverID), nullInt64(duplicateOf)
 		v.Year, v.Season, v.Episode = nullInt(year), nullInt(season), nullInt(episode)
-		if v.Anonymous && !v.Mine && !viewer.Moderator {
+		if v.Anonymous && !v.Mine && !viewer.Reveal {
 			v.Reporter = anonymousName
 		}
 		public := v.Visibility == "public"
@@ -255,9 +255,9 @@ func (a *App) issueCounts(w http.ResponseWriter, r *http.Request) {
 }
 
 // issueSummary serves GET /api/issues/summary: the open count for the
-// sidebar badge of Manage Issues holders.
+// sidebar badge of Review Issues holders.
 func (a *App) issueSummary(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "manage_issues"); !ok {
+	if _, ok := a.require(w, r, "review_issues"); !ok {
 		return
 	}
 	var open int

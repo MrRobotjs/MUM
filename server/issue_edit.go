@@ -261,7 +261,7 @@ func (a *App) issueDetailsEdits(w http.ResponseWriter, r *http.Request) {
 		 FROM media_issue_details_edits e JOIN media_issues i ON i.id=e.issue_id
 		 LEFT JOIN user_accounts u ON u.uuid=e.edited_by
 		 WHERE e.issue_id=? AND (? OR e.public) AND (?=0 OR e.revision<?)
-		 ORDER BY e.revision DESC LIMIT ?`, authorized, anonymousName, id, authorized, before, before, pageSize+1)
+		 ORDER BY e.revision DESC LIMIT ?`, st.SeeReporter, anonymousName, id, authorized, before, before, pageSize+1)
 		if err != nil {
 			return err
 		}

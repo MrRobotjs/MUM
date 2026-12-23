@@ -6,7 +6,7 @@ import (
 )
 
 func (a *App) bulkMarkIssues(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "manage_issues")
+	actor, ok := a.require(w, r, "review_issues")
 	if !ok {
 		return
 	}

@@ -197,12 +197,12 @@ export const NewIssuePage = () => {
               <SelectContent>{(Object.keys(ISSUE_VISIBILITY) as IssueVisibility[]).map((v) => <SelectItem key={v} value={v}>{ISSUE_VISIBILITY[v]}</SelectItem>)}</SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              {accountIssue ? 'Account and sign-in issues are always private: only you and people who manage issues see them.'
-                : visibility === 'public' ? 'Anyone who can view issues can read it. You, people who have this too and people who manage issues can reply.' : 'Only you and people who manage issues can see it.'}
+              {accountIssue ? 'Account and sign-in issues are always private: only you and people who review issues see them.'
+                : visibility === 'public' ? 'Anyone who can view issues can read it. You, people who have this too and people who review issues can reply.' : 'Only you and people who review issues can see it.'}
             </p>
           </div>
 
-          <SwitchRow id="issue-anonymous" label="Hide my name" hint="Other members see “Anonymous”. Administrators always see who reported it."
+          <SwitchRow id="issue-anonymous" label="Hide my name" hint="Other members see “Anonymous”. People with Reveal Anonymous Reporters can see your name."
             checked={anonymous} onChange={setAnonymous} />
 
           <CardActions>

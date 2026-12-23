@@ -52,7 +52,7 @@ func TestAdminRoleReadsFreshCatalogAndSupportedPermission(t *testing.T) {
 		}
 		names = append(names, p["name"].(string))
 	}
-	if strings.Join(names, ",") != "administrator,advanced_requests,auto_approve_4k_movies,auto_approve_4k_series,auto_approve_movies,auto_approve_music,auto_approve_series,delete_requests,manage_issues,manage_requests,remove_requested_media,report_issues,request_4k_movies,request_4k_series,request_for_others,request_movies,request_music,request_series,review_requests,view_issues,view_requests" {
+	if strings.Join(names, ",") != "administrator,advanced_requests,auto_approve_4k_movies,auto_approve_4k_series,auto_approve_movies,auto_approve_music,auto_approve_series,delete_issues,delete_requests,manage_issues,manage_requests,remove_requested_media,report_issues,request_4k_movies,request_4k_series,request_for_others,request_movies,request_music,request_series,reveal_anonymous_reporters,review_issues,review_requests,view_issues,view_requests" {
 		t.Fatal(data)
 	}
 	if w.Header().Get("Cache-Control") != "no-store" {

@@ -36,7 +36,7 @@ var apiIssueDetails = map[string]apiDetail{
 	"POST /api/issues": {
 		Body: append([]apiField{{Name: "subject", Type: "string", Required: true, About: "What it is about, up to 120 characters."}, {Name: "kind", Type: "string", Required: true, About: apiIssueKindText},
 			{Name: "message", Type: "string", Required: true, About: "What happens, up to 2,000 characters."}, {Name: "visibility", Type: "string", About: "Who can read it. `account` issues are always private.", Values: []string{"public", "private"}},
-			{Name: "anonymous", Type: "boolean", About: "Hides the caller's name from other people on a public issue."}, {Name: "server_id", Type: "integer or null", About: "The server it happens on."},
+			{Name: "anonymous", Type: "boolean", About: "Hides the caller's name from readers without Reveal Anonymous Reporters."}, {Name: "server_id", Type: "integer or null", About: "The server it happens on."},
 			{Name: "season", Type: "integer or null", About: "The season, for a show."}, {Name: "episode", Type: "integer or null", About: "The episode. It needs `season`."}}, apiIssueTitle...),
 		Example: `{"subject": "No sound after the intro", "kind": "audio", "message": "It goes silent at 1:30.", "visibility": "public", "media_type": "tv", "tmdb_id": 1399, "season": 1, "episode": 3, "server_id": 1}`,
 		Status:  201, Answer: `{"id": 14}`,
@@ -97,7 +97,7 @@ var apiIssueDetails = map[string]apiDetail{
 	"PUT /api/issues/{issue}/status": {
 		Path: apiIssuePath,
 		Body: []apiField{apiIssueRev, {Name: "status", Type: "string", Required: true, About: "The new status.", Values: []string{"open", "fixed", "not_planned", "duplicate"}}, {Name: "duplicate_of", Type: "integer or null", About: "The other issue's number. Required for `duplicate`, and only sent with it."},
-			{Name: "progress", Type: "string", About: "Where a reopened issue goes. Only sent with `open`; it needs Manage Issues.", Values: []string{"backlog", "todo", "in_progress", "in_review"}}},
+			{Name: "progress", Type: "string", About: "Where a reopened issue goes. Only sent with `open`; it needs Review Issues.", Values: []string{"backlog", "todo", "in_progress", "in_review"}}},
 		Example: `{"revision": 1, "status": "fixed"}`, Answer: `{"id": 14, "status": "fixed"}`,
 		Errors: []apiError{apiBadBody, {400, "INVALID_ISSUE_STATUS", "The status, or what is sent with it, isn't valid."}, {400, "INVALID_DUPLICATE", "It can't be a duplicate of that issue."}, {403, "ISSUE_STATUS_NOT_ALLOWED", "The caller can't give the issue this status."}, apiNoIssue, apiIssueStale, apiNotJSON},
 	},

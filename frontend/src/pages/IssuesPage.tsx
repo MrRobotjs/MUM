@@ -33,7 +33,7 @@ const bulkOptions = [
 
 export const IssuesPage = () => {
   const { user, hasPermission } = useAuth()
-  const isModerator = hasPermission('manage_issues')
+  const isModerator = hasPermission('review_issues')
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshIssues()
   const [selected, setSelected] = useState<(typeof filters)[number]>(filters[0])

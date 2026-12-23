@@ -65,7 +65,7 @@ export type Issue = {
   reporter: string
   /** The signed-in person reported it. */
   mine: boolean
-  /** The signed-in person may reply: its reporter, a Manage Issues holder, or a follower of a public issue. */
+  /** The signed-in person may reply: its reporter, a Review Issues holder, or a follower of a public issue. */
   can_post: boolean
   conversation_locked: boolean
   /** People who said they have the problem too. */
@@ -495,7 +495,7 @@ export async function fetchSimilarIssues(path: string): Promise<Issue[]> {
   return parseSimilarIssues(data)
 }
 
-/** The number of open issues, for the sidebar badge of Manage Issues holders. */
+/** The number of open issues, for the sidebar badge of Review Issues holders. */
 export async function fetchOpenIssueCount(path: string): Promise<number> {
   const { data } = await requestJson<{ data?: { open?: unknown } }>(path)
   if (!count(data?.open, 0, Number.MAX_SAFE_INTEGER)) throw Error('Invalid summary')

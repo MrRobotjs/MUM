@@ -188,7 +188,7 @@ func (a *App) issuePostEdits(w http.ResponseWriter, r *http.Request) {
 	const pageSize = 20
 	edits := make([]issuePostEditView, 0, pageSize)
 	err := a.readOnly(ctx, func(tx *sql.Tx) error {
-		viewer, st, err := issueAccess(ctx, tx, actor.UUID, bearer(r), issue)
+		_, st, err := issueAccess(ctx, tx, actor.UUID, bearer(r), issue)
 		if err != nil {
 			return err
 		}
@@ -201,7 +201,7 @@ func (a *App) issuePostEdits(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		hideReporter := anonymous && !viewer.Moderator && viewer.UUID != st.Reporter
+		hideReporter := anonymous && !st.SeeReporter
 		rows, err := tx.QueryContext(ctx, `SELECT e.revision,CASE WHEN ? AND e.edited_by=? THEN ? ELSE `+humanNameSQL("u")+` END,e.edited_at
 		 FROM media_issue_post_edits e LEFT JOIN user_accounts u ON u.uuid=e.edited_by
 		 WHERE e.post_id=? AND (?=0 OR e.revision<?)

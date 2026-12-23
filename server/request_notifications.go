@@ -66,7 +66,7 @@ func resolveRequestNotices(ctx context.Context, tx *sql.Tx, request int64, kinds
 }
 
 // notificationViewer is who reads the inbox: administrators see the shared
-// notices and their own; Review Requests and Manage Issues holders see the
+// notices and their own; Review Requests and Review Issues holders see the
 // shared request or issue notices too; everyone else sees only their own.
 type notificationViewer struct {
 	UUID       string
@@ -75,6 +75,7 @@ type notificationViewer struct {
 	Moderator  bool // manages issues
 	Requests   bool // request and issue notices are on
 	ViewIssues bool
+	Reveal     bool
 }
 
 // notificationFrom limits notices to the viewer's; use it with viewer.args().
@@ -101,7 +102,8 @@ func loadNotificationViewer(ctx context.Context, tx *sql.Tx, actor, access strin
 	if err != nil {
 		return v, err
 	}
-	v.Admin, v.Reviewer, v.Moderator = slices.Contains(held, "administrator"), slices.Contains(held, "review_requests"), slices.Contains(held, "manage_issues")
+	v.Admin, v.Reviewer, v.Moderator = slices.Contains(held, "administrator"), slices.Contains(held, "review_requests"), slices.Contains(held, "review_issues")
+	v.Reveal = slices.Contains(held, "reveal_anonymous_reporters")
 	v.ViewIssues = slices.Contains(held, "view_issues")
 	err = tx.QueryRowContext(ctx, "SELECT request_notifications FROM user_accounts WHERE uuid=?", actor).Scan(&v.Requests)
 	return v, err

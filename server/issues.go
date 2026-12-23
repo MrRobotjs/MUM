@@ -11,9 +11,9 @@ import (
 
 // Issues. Anyone with Report issues can report a problem: with a title on a
 // media server, with a server, or with anything else. Each issue is a thread:
-// the reporter and Manage Issues holders reply, and status changes are posts
+// the reporter and Review Issues holders reply, and status changes are posts
 // in the thread. A public issue can be read by anyone with View issues; a
-// private one only by its reporter and Manage Issues holders. Anyone else
+// private one only by its reporter and Review Issues holders. Anyone else
 // gets 404. An anonymous issue hides the reporter's name from other members.
 //
 // The code is split by what it does: issue_report.go reports issues,
@@ -110,9 +110,9 @@ func issueError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errIssueStatus):
 		fail(w, 403, "ISSUE_STATUS_NOT_ALLOWED", "You don't have permission to make this issue status or progress change")
 	case errors.Is(err, errIssueForbidden):
-		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter, people who have the problem too and people who manage issues can reply to this issue")
+		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter, people who have the problem too and people who review issues can reply to this issue")
 	case errors.Is(err, errIssueChange):
-		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter and people who manage issues can change this issue")
+		fail(w, 403, "ISSUE_NOT_ALLOWED", "Only the reporter and people who review issues can change this issue")
 	case errors.Is(err, errIssueLocked):
 		fail(w, 403, "ISSUE_CONVERSATION_LOCKED", "This conversation is locked")
 	case errors.Is(err, errIssueReport):

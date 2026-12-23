@@ -13,7 +13,7 @@ const (
 	noticeIssueUpdated = "ISSUE_UPDATED"
 )
 
-// issueNotices sends member replies to the people who manage issues and other
+// issueNotices sends member replies to the people who review issues and other
 // updates to subscribers.
 func issueNotices(ctx context.Context, tx *sql.Tx, issue int64, actor string, moderator, reply bool, now string) error {
 	if reply && !moderator {

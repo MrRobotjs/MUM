@@ -7,6 +7,7 @@ export const ROLE_PERMISSIONS = [
   { id: 'auto_approve_movies', name: 'auto_approve_movies' },
   { id: 'auto_approve_music', name: 'auto_approve_music' },
   { id: 'auto_approve_series', name: 'auto_approve_series' },
+  { id: 'delete_issues', name: 'delete_issues' },
   { id: 'delete_requests', name: 'delete_requests' },
   { id: 'manage_issues', name: 'manage_issues' },
   { id: 'manage_requests', name: 'manage_requests' },
@@ -18,6 +19,8 @@ export const ROLE_PERMISSIONS = [
   { id: 'request_movies', name: 'request_movies' },
   { id: 'request_music', name: 'request_music' },
   { id: 'request_series', name: 'request_series' },
+  { id: 'reveal_anonymous_reporters', name: 'reveal_anonymous_reporters' },
+  { id: 'review_issues', name: 'review_issues' },
   { id: 'review_requests', name: 'review_requests' },
   { id: 'view_issues', name: 'view_issues' },
   { id: 'view_requests', name: 'view_requests' },
@@ -56,13 +59,16 @@ export const PERMISSION_INCLUDES = {
   manage_requests: ['view_requests', 'review_requests', 'delete_requests', 'remove_requested_media', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series'],
   review_requests: ['view_requests'],
   delete_requests: ['view_requests'],
-  manage_issues: ['view_issues', 'report_issues'],
+  manage_issues: ['view_issues', 'report_issues', 'review_issues', 'delete_issues', 'reveal_anonymous_reporters'],
+  delete_issues: ['view_issues'],
+  reveal_anonymous_reporters: ['view_issues'],
+  review_issues: ['view_issues'],
 } as const satisfies Record<string, readonly string[]>
 
-const MANAGING_LABELS: Record<keyof typeof PERMISSION_INCLUDES, string> = { manage_requests: 'Manage Requests', review_requests: 'Review Requests', delete_requests: 'Delete Requests', manage_issues: 'Manage Issues' }
+const MANAGING_LABELS: Record<keyof typeof PERMISSION_INCLUDES, string> = { manage_requests: 'Manage Requests', review_requests: 'Review Requests', delete_requests: 'Delete Requests', manage_issues: 'Manage Issues', delete_issues: 'Delete Issues', reveal_anonymous_reporters: 'Reveal Anonymous Reporters', review_issues: 'Review Issues' }
 
 /** Permissions below Administrator that count only for an account with a MUM password. */
-export const PASSWORD_PERMISSION_IDS: readonly string[] = ['delete_requests', 'manage_issues', 'manage_requests', 'remove_requested_media', 'review_requests']
+export const PASSWORD_PERMISSION_IDS: readonly string[] = ['delete_issues', 'delete_requests', 'manage_issues', 'manage_requests', 'remove_requested_media', 'reveal_anonymous_reporters', 'review_issues', 'review_requests']
 
 /**
  * What Remove Requested Media still waits for, or undefined when it works.
@@ -89,23 +95,16 @@ export function includedBy(held: readonly string[], id: string): string | undefi
 }
 
 /**
- * A permission group's "all" checkbox: the permissions it switches (never a
- * managing permission, or what Manage Requests includes, which are given one
- * by one) and whether all of them are on.
- */
-export function groupToggle(groupIds: readonly string[], held: readonly string[]) {
-  const ids = groupIds.filter((id) => !(id in PERMISSION_INCLUDES) && !(PERMISSION_INCLUDES.manage_requests as readonly string[]).includes(id))
-  return { ids, all: ids.every((id) => held.includes(id)) }
-}
-
-/**
  * The Issues category on the role editor. What Manage Issues includes has it
  * as parent and is shown indented under it.
  */
 export const ISSUE_PERMISSIONS = [
-  { id: 'manage_issues', label: 'Manage Issues', description: 'Can see, answer, change and delete every issue, and see who reported anonymous ones.' },
+  { id: 'manage_issues', label: 'Manage Issues', description: 'Can report, review and delete all issues and see hidden reporter and follower names.' },
   { id: 'report_issues', label: 'Report Issues', description: 'Can report issues and reply to their own.', parent: 'manage_issues' },
   { id: 'view_issues', label: 'View Issues', description: 'Can read other people’s public issues.', parent: 'manage_issues' },
+  { id: 'review_issues', label: 'Review Issues', description: 'Can read private issues, edit issues and replies, change status and progress, lock conversations and receive issue notifications.', parent: 'manage_issues' },
+  { id: 'delete_issues', label: 'Delete Issues', description: 'Can delete issues they can read.', parent: 'manage_issues' },
+  { id: 'reveal_anonymous_reporters', label: 'Reveal Anonymous Reporters', description: 'Can see hidden reporter and follower names on issues they can read.', parent: 'manage_issues' },
 ] as const
 
 /** The permissions below Administrator, by category, in the order the role editor lists them. */

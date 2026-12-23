@@ -9,7 +9,7 @@ test('issue detail shows the opening report in a separate card and artwork only 
   const app = await loadFrontend(`import React from 'react'; import {renderToStaticMarkup} from 'react-dom/server'; import {IssuePage} from './src/pages/IssuePage'; export const render=()=>renderToStaticMarkup(React.createElement(IssuePage));`, { mock: {
     filter: s => s === '@tanstack/react-router' || /contexts\/(AuthContext|AlertContext)$|hooks\/(useIssues|useAccountDisplay)$|(components\/issues|^\.)\/IssueCard$/.test(s),
     module: s => s === '@tanstack/react-router' ? `import React from 'react'; export const Link=p=>React.createElement('a',{href:'#'},p.children); export const useParams=()=>({issueId:'4'}); export const useRouter=()=>({history:{back(){}}}); export const useNavigate=()=>()=>{};`
-      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView,hasPermission:p=>p==="manage_issues"&&!globalThis.memberIssueView});'
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!globalThis.memberIssueView,hasPermission:p=>p==="review_issues"&&!globalThis.memberIssueView});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({timeZone:'America/Denver'});"
       : /useIssues$/.test(s) ? 'export const useIssueThread=()=>({data:globalThis.issueFixture,isLoading:false});export const useRefreshIssues=()=>()=>{};export const useIssueList=()=>({issues:[]});export const useIssuePostEdits=()=>({edits:[]});export const useIssuePostRevision=()=>({});export const useIssueDetailsEdits=()=>({edits:[]});'

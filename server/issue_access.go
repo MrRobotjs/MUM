@@ -7,14 +7,15 @@ import (
 	"slices"
 )
 
-// issueViewer is who is looking at issues: Manage Issues holders see every
-// issue and every name; View issues adds other people's public issues to one's own.
+// issueViewer is who is looking at issues: Review Issues holders see every
+// issue; View issues adds other people's public issues to one's own.
 // Report is whether they may report issues and say "me too".
 type issueViewer struct {
-	UUID      string
-	Moderator bool // holds Manage Issues
-	View      bool
-	Report    bool
+	UUID           string
+	Moderator      bool // holds Review Issues
+	View           bool
+	Report         bool
+	Delete, Reveal bool
 }
 
 // issueViewerFor checks the session inside a transaction and reads what the
@@ -28,7 +29,9 @@ func issueViewerFor(ctx context.Context, tx *sql.Tx, actor, access string) (issu
 	if err != nil {
 		return v, err
 	}
-	v.Moderator = slices.Contains(held, "manage_issues")
+	v.Moderator = slices.Contains(held, "review_issues")
+	v.Delete = slices.Contains(held, "delete_issues")
+	v.Reveal = slices.Contains(held, "reveal_anonymous_reporters")
 	v.View, v.Report = slices.Contains(held, "view_issues"), slices.Contains(held, "report_issues")
 	return v, nil
 }
@@ -51,10 +54,11 @@ type issueState struct {
 	Revision                           int64
 	DuplicateOf                        *int64
 	ConversationLocked                 bool
-	// Moderator is whether the viewer holds Manage Issues; Owns whether they
+	// Moderator is whether the viewer holds Review Issues; Owns whether they
 	// may change the issue: its reporter or a moderator. Replies also come
 	// from the followers of a public issue.
 	Moderator, Owns, Replies bool
+	Delete, SeeReporter      bool
 }
 
 // issueAbilities is what the viewer may do to an issue, worked out from the
@@ -81,8 +85,8 @@ func (st issueState) abilities(ctx context.Context, tx *sql.Tx, id int64) (issue
 		ChangeVisibility:     st.Owns && st.Kind != "account",
 		ChangeProgress:       st.Moderator,
 		Lock:                 st.Moderator,
-		Delete:               st.Moderator,
-		SeeAnonymousReporter: st.Owns,
+		Delete:               st.Delete,
+		SeeAnonymousReporter: st.SeeReporter,
 	}
 	switch {
 	case st.Moderator:
@@ -140,6 +144,7 @@ func issueAccess(ctx context.Context, tx *sql.Tx, actor, access string, id int64
 	}
 	public := st.Visibility == "public"
 	st.Moderator, st.Owns = viewer.Moderator, viewer.Moderator || st.Reporter == actor
+	st.Delete, st.SeeReporter = viewer.Delete, viewer.Reveal || st.Reporter == actor
 	st.Replies = viewer.Moderator || !st.ConversationLocked && (st.Owns || follows && public && viewer.View && viewer.Report)
 	if !st.Owns && (!public || !viewer.View) {
 		return viewer, st, ErrNotFound

@@ -34,9 +34,9 @@ export const IssueStatusPill = ({ status, progress = 'backlog', duplicateOf = nu
   </span>
 )
 
-/** Marks a private issue: only its reporter and people who manage issues see it. */
+/** Marks a private issue: only its reporter and people who review issues see it. */
 export const PrivateMark = () => (
-  <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Only the reporter and people who manage issues can see this issue">
+  <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground" title="Only the reporter and people who review issues can see this issue">
     <FontAwesomeIcon icon={faLock} className="size-3" />Private
   </span>
 )

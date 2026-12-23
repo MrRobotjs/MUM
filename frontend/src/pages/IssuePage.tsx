@@ -34,7 +34,7 @@ export const IssuePage = () => {
   const id = Number(issueId)
   const valid = Number.isSafeInteger(id) && id > 0
   const { data, error, isLoading } = useIssueThread(valid ? id : null)
-  const isModerator = useAuth().hasPermission('manage_issues')
+  const isModerator = useAuth().hasPermission('review_issues')
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshIssues()
   const [message, setMessage] = useState('')
@@ -82,7 +82,7 @@ export const IssuePage = () => {
     () => setIssueConversationLock(issue, !issue.conversation_locked),
     issue.conversation_locked ? 'Conversation unlocked.' : 'Conversation locked.',
   )
-  const changeVisibility = () => run(() => setIssueVisibility(issue, flip), flip === 'private' ? 'Only you and people who manage issues can see it now.' : 'Anyone who can view issues can read it now.')
+  const changeVisibility = () => run(() => setIssueVisibility(issue, flip), flip === 'private' ? 'Only you and people who review issues can see it now.' : 'Anyone who can view issues can read it now.')
   const remove = async () => {
     setBusy(true)
     try {
@@ -125,7 +125,7 @@ export const IssuePage = () => {
           <IssueMentionedIn key={issue.id} posts={replies} />
           <IssueComments issue={issue} replies={replies} />
           {issue.conversation_locked ? <p className="text-center text-sm text-muted-foreground">
-            <FontAwesomeIcon icon={faLock} className="mr-2" />Conversation locked. Only people who manage issues can reply.
+            <FontAwesomeIcon icon={faLock} className="mr-2" />Conversation locked. Only people who review issues can reply.
           </p> : null}
           {issue.can_post || can.statuses.length > 0 ? <div className="space-y-3">
             {issue.can_post ? <Card>
@@ -141,7 +141,7 @@ export const IssuePage = () => {
             </CardActions>
           </div> : null}
           {!issue.can_post && !issue.conversation_locked ? <p className="text-center text-sm text-muted-foreground">
-            Only the reporter, people who have this too and people who manage issues can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
+            Only the reporter, people who have this too and people who review issues can reply to this issue.{issue.can_follow ? ' Say “Me too” to join in.' : ''}
           </p> : null}
         </div>
         <IssueSidebar issue={issue} participants={participants} followerNames={followerNames} anonymousFollowers={anonymousFollowers}

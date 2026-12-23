@@ -17,7 +17,7 @@ type issueServer struct {
 }
 
 // issueServers lists the servers an issue can name: every active server for
-// Manage Issues holders, otherwise the active servers the person has an account on.
+// Review Issues holders, otherwise the active servers the person has an account on.
 func issueServers(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, actor string, moderator bool) ([]issueServer, error) {

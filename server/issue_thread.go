@@ -101,12 +101,12 @@ func (a *App) readIssueThread(ctx context.Context, tx *sql.Tx, actor, access, se
 		return thread, err
 	}
 	if viewer.Moderator || issue.Visibility == "public" {
-		thread.FollowerNames, thread.AnonymousFollowers, err = issueFollowerNames(ctx, tx, id, viewer.Moderator)
+		thread.FollowerNames, thread.AnonymousFollowers, err = issueFollowerNames(ctx, tx, id, viewer.Reveal)
 		if err != nil {
 			return thread, err
 		}
 	}
-	hide := issue.Anonymous && !issue.Mine && !viewer.Moderator
+	hide := issue.Anonymous && !st.SeeReporter
 	posts, participants, err := readIssuePosts(ctx, tx, actor, viewer, st, &issue, hide)
 	if err != nil {
 		return thread, err
@@ -270,7 +270,7 @@ type issueReferenceSource struct {
 
 func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer issueViewer, reporter string, hideReporter bool) ([]issuePostView, error) {
 	// The first lifecycle event after a mark records when its link changed.
-	rows, err := tx.QueryContext(ctx, `WITH viewer(uuid,staff,may_view,reporter,hide_reporter) AS (VALUES(?,?,?,?,?)),
+	rows, err := tx.QueryContext(ctx, `WITH viewer(uuid,staff,reveal,may_view,reporter,hide_reporter) AS (VALUES(?,?,?,?,?,?)),
 	 marks AS (
 	  SELECT id,issue_id,duplicate_of FROM media_issue_posts WHERE duplicate_of=? AND kind='duplicate' AND issue_id<>?
 	 ),
@@ -291,11 +291,11 @@ func issueDuplicateEvents(ctx context.Context, tx *sql.Tx, issue int64, viewer i
 	  p.created_at,`+humanNameSQL("u")+`,coalesce(p.author_uuid=v.uuid,0),
 	  coalesce(p.author_uuid=v.reporter,0),coalesce(u.kind='owner',0),`+topRoleSQL("p.author_uuid")+`,
 	  coalesce((v.hide_reporter AND p.author_uuid=v.reporter) OR
-	   (p.author_uuid=s.reported_by AND (s.visibility='private' OR s.anonymous=1) AND NOT v.staff AND p.author_uuid<>v.uuid),0)
+	   (p.author_uuid=s.reported_by AND ((s.visibility='private' AND NOT v.staff) OR (s.anonymous=1 AND NOT v.reveal)) AND p.author_uuid<>v.uuid),0)
 	 FROM events e JOIN media_issue_posts p ON p.id=e.post_id JOIN media_issues s ON s.id=p.issue_id
 	 LEFT JOIN user_accounts u ON u.uuid=p.author_uuid CROSS JOIN viewer v
 	 LEFT JOIN media_issues d ON d.id=s.id AND (v.staff OR s.reported_by=v.uuid OR (s.visibility='public' AND v.may_view))`,
-		viewer.UUID, viewer.Moderator, viewer.View, reporter, hideReporter, issue, issue)
+		viewer.UUID, viewer.Moderator, viewer.Reveal, viewer.View, reporter, hideReporter, issue, issue)
 	if err != nil {
 		return nil, err
 	}

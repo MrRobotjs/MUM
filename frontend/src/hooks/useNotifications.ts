@@ -9,7 +9,7 @@ export const useNotifications=(filters?:{limit?:number;unreadOnly?:boolean;type?
  // Every account has an inbox scoped to its current sign-in and permissions.
  const{user,isAdministrator,hasPermission}=useAuth(),actor=user?.uuid;
  const {accessToken:token,generation}=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot,getAuthSnapshot);
- const key=actor?['/api/notifications',actor,generation,isAdministrator,hasPermission('view_issues')] as const:null;
+ const key=actor?['/api/notifications',actor,generation,isAdministrator,hasPermission('view_issues'),hasPermission('review_issues'),hasPermission('reveal_anonymous_reporters'),hasPermission('review_requests')] as const:null;
  const state=useSWR(key,([,owner])=>fetchNotifications(owner),{keepPreviousData:false});
  const [pending,setPending]=useState(false),[actionError,setActionError]=useState<string|null>(null),active=useRef(true),current=useRef(actor);current.current=actor;
  useEffect(()=>{active.current=true;return()=>{active.current=false}},[]);

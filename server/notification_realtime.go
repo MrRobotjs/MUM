@@ -6,8 +6,8 @@ import (
 )
 
 type notificationSignal struct {
-	broadcast, private, inbox                       int64
-	admin, viewIssues, reviewRequests, manageIssues bool
+	broadcast, private, inbox                                        int64
+	admin, viewIssues, reviewRequests, reviewIssues, revealReporters bool
 }
 
 // notificationSignal reads the counters that change when the actor's inbox
@@ -40,12 +40,13 @@ func (h *realtimeHub) notificationUpdate(ctx context.Context, c *liveClient, las
 	}
 	// Losing one shared inbox must refresh the list even when the other
 	// still uses the same broadcast counter.
-	review, moderate := p.can("review_requests"), p.can("manage_issues")
+	review, moderate := p.can("review_requests"), p.can("review_issues")
 	signal, err := h.store.notificationSignal(ctx, c.owner, review || moderate)
 	if err != nil {
 		return false
 	} // Close/reconnect rather than silently lose invalidations.
-	signal.reviewRequests, signal.manageIssues = review, moderate
+	signal.reviewRequests, signal.reviewIssues = review, moderate
+	signal.revealReporters = p.can("reveal_anonymous_reporters")
 	signal.admin, signal.viewIssues = p.Admin, p.can("view_issues")
 	if signal == *last && epoch == *generation {
 		return true

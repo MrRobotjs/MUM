@@ -1,6 +1,4 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -20,7 +18,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
 import { useRolePermissions } from '@/hooks/useRoles'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, PASSWORD_PERMISSION_IDS, changeRolePermission, groupToggle, includedBy, removalStatus } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, PASSWORD_PERMISSION_IDS, changeRolePermission, includedBy, removalStatus } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -131,6 +129,13 @@ const PERMISSION_ICON_MAP: Record<string, IconDefinition> = {
 
 const GROUP_ICONS: Record<(typeof MEMBER_PERMISSION_GROUPS)[number]['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation }
 
+// Marks a permission that counts only with a MUM password.
+const PasswordLock = () => (
+  <span role="img" aria-label="Needs a MUM password" title="Needs a MUM password" className="inline-flex text-muted-foreground">
+    <FontAwesomeIcon icon={faLock} className="size-3" />
+  </span>
+)
+
 interface RolePermissionFieldsProps {
   /** Whether the role grants Administrator in this form. */
   administrator: boolean
@@ -154,8 +159,6 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
   const { requestMediaRemovalAvailable } = useRolePermissions()
   const memberEditable = memberAvailable && onMemberPermissionsChange !== undefined
   // Keep the editor's order whatever order the role was saved in.
-  const setGroup = (ids: readonly string[], on: boolean) =>
-    onMemberPermissionsChange?.(MEMBER_PERMISSION_IDS.filter((p) => (ids.includes(p) ? on : memberPermissions.includes(p))))
   const setPermission = (id: string, on: boolean) => onMemberPermissionsChange?.(changeRolePermission(memberPermissions, id, on))
   const row = (permission: { id: string; label: string; description: string }) => {
     // While a managing permission is on, what it includes shows on and can't be switched.
@@ -178,7 +181,7 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         <div className="flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className={inactiveRemoval ? 'text-sm font-medium text-muted-foreground' : 'text-sm font-medium'}>{permission.label}</span>
-            {PASSWORD_PERMISSION_IDS.includes(permission.id) && <Badge variant={showAdministrator ? 'secondary' : 'warning'}>MUM password</Badge>}
+            {PASSWORD_PERMISSION_IDS.includes(permission.id) && <PasswordLock />}
           </div>
           <p className={inactiveRemoval ? 'mt-1 text-xs text-muted-foreground dark:opacity-90' : 'mt-1 text-xs text-muted-foreground'}>{included ? `Included with ${included}.` : permission.description}</p>
           {status && <p className="mt-1 text-xs text-muted-foreground">{status}</p>}
@@ -208,11 +211,11 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         </div>
         {/* Said once here; the badge marks each permission it is about. */}
         {showAdministrator ? (
-          <p className="mt-4 text-xs text-muted-foreground">Permissions marked MUM password work only for members who have one. Others keep the role, and these start when they set one.</p>
+          <p className="mt-4 text-xs text-muted-foreground">Permissions with a lock work only for members who have a MUM password. Others keep the role, and these start when they set one.</p>
         ) : (
           <Alert variant="warning" className="mt-4">
             <FontAwesomeIcon icon={faTriangleExclamation} />
-            <AlertDescription>Permissions marked MUM password manage other people’s requests and issues. Turning one on here gives it to every account with a MUM password.</AlertDescription>
+            <AlertDescription>Permissions with a lock manage other people’s requests and issues. Turning one on here gives it to every account with a MUM password.</AlertDescription>
           </Alert>
         )}
       </div>
@@ -251,7 +254,6 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
       {/* Request and Issues: what members can do */}
       {MEMBER_PERMISSION_GROUPS.map((group) => {
         const permissions = group.permissions
-        const toggle = groupToggle(permissions.map((p) => p.id as string), memberPermissions)
         const branch = (permission: (typeof permissions)[number]): React.ReactNode => {
           const children = permissions.filter((child) => 'parent' in child && child.parent === permission.id)
           return (
@@ -264,23 +266,13 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         return (
           <div key={group.key} className="rounded-lg border border-border bg-surface p-6">
             <div className="mb-4 flex items-center gap-3">
-              <Label className="flex cursor-pointer items-center gap-3">
-                <Checkbox
-                  checked={toggle.all}
-                  onCheckedChange={(checked) => setGroup(toggle.ids, checked === true)}
-                  disabled={!memberEditable}
-                  aria-label={`All ${group.title.toLowerCase()} permissions`}
-                />
-                <div className="flex items-center gap-3">
-                  <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
-                    <FontAwesomeIcon icon={GROUP_ICONS[group.key]} className="text-sm text-primary" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-semibold">{group.title}</h3>
-                    <p className="text-xs text-muted-foreground">{group.hint}</p>
-                  </div>
-                </div>
-              </Label>
+              <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
+                <FontAwesomeIcon icon={GROUP_ICONS[group.key]} className="text-sm text-primary" />
+              </div>
+              <div>
+                <h3 className="text-lg font-semibold">{group.title}</h3>
+                <p className="text-xs text-muted-foreground">{group.hint}</p>
+              </div>
             </div>
             <div className="ml-11 space-y-3">
               {permissions.filter((permission) => !('parent' in permission)).map(branch)}
@@ -301,22 +293,13 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
             <div key={category} className="rounded-lg border border-border bg-surface p-6">
               {/* Category Header */}
               <div className="mb-4 flex items-center gap-3">
-                <Label className="flex cursor-pointer items-center gap-3">
-                  <Checkbox
-                    checked={false}
-                    onCheckedChange={() => {}}
-                    disabled
-                  />
-                  <div className="flex items-center gap-3">
-                    <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
-                      <FontAwesomeIcon icon={categoryIcon} className="text-sm text-primary" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-semibold">{data.label}</h3>
-                      <p className="text-xs text-muted-foreground">Not implemented as a separate permission</p>
-                    </div>
-                  </div>
-                </Label>
+                <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
+                  <FontAwesomeIcon icon={categoryIcon} className="text-sm text-primary" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold">{data.label}</h3>
+                  <p className="text-xs text-muted-foreground">Not implemented as a separate permission</p>
+                </div>
               </div>
 
               {/* Individual Permissions */}

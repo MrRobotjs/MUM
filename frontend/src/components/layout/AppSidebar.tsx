@@ -68,9 +68,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
   const waitingRequests = useWaitingRequestCount(hasPermission('view_requests') && discover)
-  // Issues shows for anyone who may report or read them; Manage Issues holders see the open count.
+  // Issues shows for anyone who may report or read them; Review Issues holders see the open count.
   const issues = hasAnyPermission('view_issues', 'report_issues')
-  const openIssues = useOpenIssueCount(hasPermission('manage_issues'))
+  const openIssues = useOpenIssueCount(hasPermission('review_issues'))
   // A finished user sync refreshes every sidebar user count.
   const { mutate } = useSWRConfig()
   const refreshUserTotals = React.useCallback(() => {

@@ -122,9 +122,9 @@ test('Manage Requests leads the Request card with its children indented under it
   const fields = source('components/roles/RolePermissionFields.tsx');
   // Included switches show on and locked. The password note and the @everyone warning are said once.
   assert.match(fields, /includedBy\(memberPermissions, permission\.id\)/);
-  assert.equal(fields.match(/work only for members who have one/g).length, 1);
+  assert.equal(fields.match(/work only for members who have a MUM password/g).length, 1);
   assert.equal(fields.match(/gives it to every account with a MUM password/g).length, 1);
-  assert.match(fields, /PASSWORD_PERMISSION_IDS\.includes\(permission\.id\) && <Badge /);
+  assert.match(fields, /PASSWORD_PERMISSION_IDS\.includes\(permission\.id\) && <PasswordLock /);
   assert.equal(p.REQUEST_PERMISSIONS.find(x => x.id === 'remove_requested_media').parent, 'delete_requests');
   assert.equal(p.includedBy(['delete_requests'], 'remove_requested_media'), undefined);
   assert.equal(p.includedBy(['delete_requests'], 'view_requests'), 'Delete Requests');
@@ -141,25 +141,26 @@ test('media removal can be saved in advance without granting deletion', async ()
   assert.deepEqual(p.changeRolePermission(removal, 'remove_requested_media', false), []);
 });
 
-test('a group checkbox switches only what members request, never Manage Requests or its children', async () => {
-  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
-  const request = p.REQUEST_PERMISSIONS.map(x => x.id);
-  const none = p.groupToggle(request, []);
-  assert.deepEqual(none.ids, ['request_movies', 'request_series', 'request_music', 'request_4k_movies', 'request_4k_series', 'request_for_others']);
-  assert.equal(none.all, false);
-  assert.equal(p.groupToggle(request, none.ids).all, true);
-  const issues = p.ISSUE_PERMISSIONS.map(x => x.id);
-  assert.deepEqual(p.groupToggle(issues, []).ids, ['report_issues', 'view_issues']);
+test('permission categories have plain headings and individual switches', () => {
+  const fields = source('components/roles/RolePermissionFields.tsx');
+  assert.doesNotMatch(fields, /<Checkbox|role=["']checkbox|type=["']checkbox/);
+  assert.match(fields, /<h3[^>]*>\{group.title\}/);
+  assert.match(fields, /<h3[^>]*>\{data.label\}/);
+  assert.match(fields, /setPermission\(permission.id, checked === true\)/);
 });
 
-test('Manage Issues leads the Issues card with View and Report Issues under it', async () => {
+test('Manage Issues includes exactly its displayed children', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
-  assert.deepEqual(p.ISSUE_PERMISSIONS.map(x => [x.id, x.parent ?? null]), [['manage_issues', null], ['report_issues', 'manage_issues'], ['view_issues', 'manage_issues']]);
-  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_issues], ['view_issues', 'report_issues']);
-  assert.equal(p.includedBy(['manage_issues'], 'view_issues'), 'Manage Issues');
+  const children = p.ISSUE_PERMISSIONS.filter(x => x.parent === 'manage_issues').map(x => x.id);
+  assert.deepEqual([...children].sort(), ['delete_issues', 'report_issues', 'reveal_anonymous_reporters', 'review_issues', 'view_issues']);
+  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_issues].sort(), [...children].sort());
+  for (const id of children) assert.equal(p.includedBy(['manage_issues'], id), 'Manage Issues');
+  assert.equal(p.includedBy(['review_issues'], 'delete_issues'), undefined);
+  assert.equal(p.includedBy(['review_issues'], 'reveal_anonymous_reporters'), undefined);
+  assert.equal(p.includedBy(['review_issues'], 'view_issues'), 'Review Issues');
 });
 
-test('the MUM password badge marks exactly the permissions the server asks a password for', async () => {
+test('the lock marks exactly the permissions the server asks a password for', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
   const go = readFileSync(new URL('../server/permissions.go', import.meta.url), 'utf8');
   const needs = [...go.matchAll(/\{ID: "(\w+)"[^{}]*NeedsPassword: true/g)].map(m => m[1]).filter(id => id !== 'admin');

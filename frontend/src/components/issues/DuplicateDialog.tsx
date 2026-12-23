@@ -48,4 +48,4 @@ export const DuplicateDialog = ({ issue, open, onOpenChange, onDone }: { issue: 
   )
 }
 
-/** One issue and its thread: replies from the reporter, followers and people who manage issues, and status changes. */
+/** One issue and its thread: replies from the reporter, followers and people who review issues, and status changes. */

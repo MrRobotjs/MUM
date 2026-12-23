@@ -128,7 +128,7 @@ func duplicateTarget(ctx context.Context, tx *sql.Tx, issue, original int64, rep
 
 // setIssueProgress changes the workflow stage of an open issue.
 func (a *App) setIssueProgress(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "manage_issues")
+	actor, ok := a.require(w, r, "review_issues")
 	if !ok {
 		return
 	}
@@ -184,7 +184,7 @@ func applyIssueProgress(ctx context.Context, tx *sql.Tx, actor string, id, revis
 }
 
 // setIssueVisibility serves PUT /api/issues/{issue}/visibility with
-// {visibility, revision}: the reporter or a Manage Issues holder makes an issue
+// {visibility, revision}: the reporter or a Review Issues holder makes an issue
 // public or private. Account issues stay private.
 func (a *App) setIssueVisibility(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r)
@@ -239,7 +239,7 @@ func (a *App) setIssueVisibility(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) setIssueConversationLock(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "manage_issues")
+	actor, ok := a.require(w, r, "review_issues")
 	if !ok {
 		return
 	}
@@ -284,7 +284,7 @@ func (a *App) setIssueConversationLock(w http.ResponseWriter, r *http.Request) {
 
 // deleteIssue permanently removes an issue and its associated posts and notifications.
 func (a *App) deleteIssue(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "manage_issues")
+	actor, ok := a.require(w, r, "delete_issues")
 	if !ok {
 		return
 	}
@@ -309,7 +309,7 @@ func (a *App) deleteIssue(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if !st.Moderator {
+		if !st.Delete {
 			return ErrForbidden
 		}
 		if st.Revision != in.Revision {

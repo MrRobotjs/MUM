@@ -123,7 +123,7 @@ test('Manage Requests leads the Request card with its children indented under it
   // Included switches show on and locked. The password note and the @everyone warning are said once.
   assert.match(fields, /includedBy\(memberPermissions, permission\.id\)/);
   assert.equal(fields.match(/work only for members who have a MUM password/g).length, 1);
-  assert.equal(fields.match(/gives it to every account with a MUM password/g).length, 1);
+  assert.equal(fields.match(/gives it to every account that has one/g).length, 1);
   assert.match(fields, /PASSWORD_PERMISSION_IDS\.includes\(permission\.id\) && <PasswordLock /);
   assert.equal(p.REQUEST_PERMISSIONS.find(x => x.id === 'remove_requested_media').parent, 'delete_requests');
   assert.equal(p.includedBy(['delete_requests'], 'remove_requested_media'), undefined);

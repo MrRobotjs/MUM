@@ -215,7 +215,7 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
         ) : (
           <Alert variant="warning" className="mt-4">
             <FontAwesomeIcon icon={faTriangleExclamation} />
-            <AlertDescription>Permissions with a lock manage other people’s requests and issues. Turning one on here gives it to every account with a MUM password.</AlertDescription>
+            <AlertDescription>Permissions with a lock need a MUM password. Turning one on here gives it to every account that has one.</AlertDescription>
           </Alert>
         )}
       </div>

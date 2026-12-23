@@ -998,7 +998,7 @@ var apiMeanings = map[string]apiMeaning{
 	"request_deletion":                                                {About: "What deleting a request does: only removes it from MUM, also removes the title from the app, or asks each time.", Values: []string{"mum", "both", "ask"}},
 	"request_error":                                                   {About: "Why Overseerr's requests couldn't be read. `null` when they could.", Type: "string", Null: true},
 	"request_id":                                                      {About: "The request's ID."},
-	"request_media_removal_available":                                 {About: "The permission to remove titles from the Arr apps can be given."},
+	"request_media_removal_available":                                 {About: "At least one Arr app that is on allows removing requested media when a request is deleted. The permission can be given either way."},
 	"request_movies":                                                  {About: "You can request movies."},
 	"request_movies_4k":                                               {About: "You can request movies in 4K."},
 	"request_music":                                                   {About: "You can request albums."},

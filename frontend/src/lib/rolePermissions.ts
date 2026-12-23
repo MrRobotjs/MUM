@@ -36,7 +36,7 @@ export const REQUEST_PERMISSIONS = [
   { id: 'view_requests', label: 'View Requests', description: 'Can see every request, without deciding them.', parent: 'manage_requests' },
   { id: 'review_requests', label: 'Review Requests', description: 'Can see, approve, decline and retry requests, choose approval options and receive request notifications.', parent: 'manage_requests' },
   { id: 'delete_requests', label: 'Delete Requests', description: 'Can see and delete requests. Removing media requires a separate permission.', parent: 'manage_requests' },
-  { id: 'remove_requested_media', label: 'Remove Requested Media', description: 'Can remove a movie or stop monitoring requested seasons or albums in the Arr app when deleting a request. Files are kept.', parent: 'delete_requests' },
+  { id: 'remove_requested_media', label: 'Remove Requested Media', description: 'Can also remove or stop monitoring the media in its Arr app when deleting a request. Files are kept.', parent: 'delete_requests' },
   { id: 'advanced_requests', label: 'Advanced Requests', description: 'Can choose the app, quality profile, root folder and tags for a request.', parent: 'manage_requests' },
   { id: 'auto_approve_movies', label: 'Auto-Approve Movies', description: 'Movie requests are approved without review.', parent: 'manage_requests' },
   { id: 'auto_approve_series', label: 'Auto-Approve Series', description: 'Series requests are approved without review.', parent: 'manage_requests' },
@@ -60,6 +60,21 @@ export const PERMISSION_INCLUDES = {
 } as const satisfies Record<string, readonly string[]>
 
 const MANAGING_LABELS: Record<keyof typeof PERMISSION_INCLUDES, string> = { manage_requests: 'Manage Requests', review_requests: 'Review Requests', delete_requests: 'Delete Requests', manage_issues: 'Manage Issues' }
+
+/** Permissions below Administrator that count only for an account with a MUM password. */
+export const PASSWORD_PERMISSION_IDS: readonly string[] = ['delete_requests', 'manage_issues', 'manage_requests', 'remove_requested_media', 'review_requests']
+
+/**
+ * What Remove Requested Media still waits for, or undefined when it works.
+ * It can be turned on before then. appAllows is undefined until known.
+ */
+export function removalStatus(held: readonly string[], appAllows: boolean | undefined): string | undefined {
+  const canDelete = held.includes('delete_requests') || held.includes('manage_requests')
+  if (!canDelete) return appAllows === false
+    ? 'Works once members have Delete Requests and an Arr app allows it.'
+    : 'Works once members have Delete Requests, from this role or another.'
+  return appAllows === false ? 'Works once an Arr app allows it.' : undefined
+}
 
 /** Store each explicit grant independently. Included permissions come from the parent. */
 export function changeRolePermission(held: readonly string[], id: string, on: boolean) {

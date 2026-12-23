@@ -120,11 +120,11 @@ test('Manage Requests leads the Request card with its children indented under it
   assert.equal(p.includedBy(['manage_requests'], 'request_movies'), undefined);
   assert.equal(p.includedBy([], 'advanced_requests'), undefined);
   const fields = source('components/roles/RolePermissionFields.tsx');
-  // Included switches show on and locked; the password note and the @everyone warning are shown.
+  // Included switches show on and locked. The password note and the @everyone warning are said once.
   assert.match(fields, /includedBy\(memberPermissions, permission\.id\)/);
-  assert.match(fields, /Needs a MUM password/);
-  assert.match(fields, /every account with a MUM password gets this permission/);
-  assert.match(fields, /Inactive until an Arr app allows media removal/);
+  assert.equal(fields.match(/work only for members who have one/g).length, 1);
+  assert.equal(fields.match(/gives it to every account with a MUM password/g).length, 1);
+  assert.match(fields, /PASSWORD_PERMISSION_IDS\.includes\(permission\.id\) && <Badge /);
   assert.equal(p.REQUEST_PERMISSIONS.find(x => x.id === 'remove_requested_media').parent, 'delete_requests');
   assert.equal(p.includedBy(['delete_requests'], 'remove_requested_media'), undefined);
   assert.equal(p.includedBy(['delete_requests'], 'view_requests'), 'Delete Requests');
@@ -157,9 +157,23 @@ test('Manage Issues leads the Issues card with View and Report Issues under it',
   assert.deepEqual(p.ISSUE_PERMISSIONS.map(x => [x.id, x.parent ?? null]), [['manage_issues', null], ['report_issues', 'manage_issues'], ['view_issues', 'manage_issues']]);
   assert.deepEqual([...p.PERMISSION_INCLUDES.manage_issues], ['view_issues', 'report_issues']);
   assert.equal(p.includedBy(['manage_issues'], 'view_issues'), 'Manage Issues');
-  const fields = source('components/roles/RolePermissionFields.tsx');
-  assert.match(fields, /can manage issues once they set one/);
-  assert.match(fields, /every account could read, change and delete every issue/);
+});
+
+test('the MUM password badge marks exactly the permissions the server asks a password for', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  const go = readFileSync(new URL('../server/permissions.go', import.meta.url), 'utf8');
+  const needs = [...go.matchAll(/\{ID: "(\w+)"[^{}]*NeedsPassword: true/g)].map(m => m[1]).filter(id => id !== 'admin');
+  assert.deepEqual([...p.PASSWORD_PERMISSION_IDS], needs);
+});
+
+test('Remove Requested Media shows one line for what it waits for', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  assert.match(p.removalStatus([], false), /Delete Requests and an Arr app allows it/);
+  assert.match(p.removalStatus([], true), /Delete Requests, from this role or another/);
+  assert.equal(p.removalStatus(['delete_requests'], false), 'Works once an Arr app allows it.');
+  assert.equal(p.removalStatus(['manage_requests'], false), 'Works once an Arr app allows it.');
+  assert.equal(p.removalStatus(['delete_requests'], true), undefined);
+  assert.equal(p.removalStatus(['delete_requests'], undefined), undefined);
 });
 
 test('View Requests holders see Requests without decision buttons', () => {

@@ -401,6 +401,57 @@ func TestDiscordTestMessage(t *testing.T) {
 	}
 }
 
+func TestDiscordPreviewIsTheTestMessageUnsent(t *testing.T) {
+	a, s := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	f := newWebhookFixture(t, a)
+	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
+	preview := func(token string, body map[string]any) *httptest.ResponseRecorder {
+		return apiRequest(a, "POST", "/api/settings/destinations/preview", token, body, nil)
+	}
+	body := map[string]any{"webhook_url": "", "username": "MUM", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": ""}
+
+	if w := preview(member, body); w.Code != 403 {
+		t.Fatal("a member previewed a message", w.Code)
+	}
+	bad := maps.Clone(body)
+	bad["title"] = "{usr}"
+	if w := preview(owner, bad); w.Code != 400 {
+		t.Fatal("previewed text with an unknown placeholder", w.Code)
+	}
+	// No webhook is needed, nothing is sent, and previews aren't rate limited.
+	var shown map[string]any
+	for range 3 {
+		w := preview(owner, body)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		shown = responseData(t, w)
+	}
+	if len(f.received()) != 0 || countRows(t, s, "SELECT count(*) FROM audit_events WHERE action LIKE 'settings.destinations%'") != 0 {
+		t.Fatal("a preview sent or recorded something")
+	}
+	// The preview is the message a test sends, apart from the time.
+	withHook := maps.Clone(body)
+	withHook["webhook_url"] = webhookURL
+	testGate.Lock()
+	testGate.last = time.Time{}
+	testGate.Unlock()
+	if w := apiRequest(a, "POST", "/api/settings/destinations/test", owner, withHook, nil); w.Code != 200 || len(f.received()) != 1 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	sent := f.received()[0]
+	sentEmbed, shownEmbed := sent["embeds"].([]any)[0].(map[string]any), shown["embeds"].([]any)[0].(map[string]any)
+	for _, key := range []string{"title", "description", "color"} {
+		if sentEmbed[key] != shownEmbed[key] {
+			t.Fatal(key, sentEmbed[key], shownEmbed[key])
+		}
+	}
+	if shown["username"] != "MUM" || sent["username"] != "MUM" {
+		t.Fatal(shown)
+	}
+}
+
 func TestDiscordWebhookAddresses(t *testing.T) {
 	for raw, want := range map[string]bool{
 		webhookURL: true,

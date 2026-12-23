@@ -784,27 +784,22 @@ var sampleValues = map[string]string{
 	"subject": "No sound", "reporter": "Sample User", "problem": "Audio · The Matrix (1999)", "message": "No sound after the first scene", "number": "#1",
 }
 
-// testNotificationDestination serves POST /api/settings/destinations/test:
-// one sample message for a trigger, with the form's text and look, to the
-// webhook typed in or the saved destination's.
-func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
-	if !ok {
-		return
-	}
-	var in struct {
-		DestinationID int64  `json:"destination_id"`
-		Webhook       string `json:"webhook_url"`
-		Username      string `json:"username"`
-		AvatarURL     string `json:"avatar_url"`
-		Colour        int    `json:"colour"`
-		Trigger       string `json:"trigger"`
-		Title         string `json:"title"`
-		Message       string `json:"message"`
-	}
-	if !decodeStrictBody(w, r, &in) {
-		return
-	}
+// sampleMessage is what the editor's Test tab works with: one trigger's text
+// and the destination's look, as typed in, before it is saved.
+type sampleMessage struct {
+	DestinationID int64  `json:"destination_id"`
+	Webhook       string `json:"webhook_url"`
+	Username      string `json:"username"`
+	AvatarURL     string `json:"avatar_url"`
+	Colour        int    `json:"colour"`
+	Trigger       string `json:"trigger"`
+	Title         string `json:"title"`
+	Message       string `json:"message"`
+}
+
+// checked validates the sample as a destination would be, returning the
+// typed webhook's ID and token when one is given.
+func (in sampleMessage) checked() (destinationInput, string, string, *inputProblem) {
 	form := destinationInput{Type: "discord", Name: "Test", AllServers: true, Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour,
 		Triggers: []destinationTrigger{{Trigger: in.Trigger}}, Conditions: []destinationCondition{}}
 	if in.Title != "" {
@@ -814,6 +809,67 @@ func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request
 		form.Triggers[0].Message = &in.Message
 	}
 	id, token, problem := checkDestinationInput(&form)
+	return form, id, token, problem
+}
+
+// body is the webhook message the sample sends, with sample values in its text.
+func (in sampleMessage) body(form destinationInput, now time.Time) map[string]any {
+	trigger, _ := findTrigger(in.Trigger)
+	destination := notificationDestination{Colour: form.Colour}
+	if form.Username != "" {
+		destination.Username = &form.Username
+	}
+	if form.AvatarURL != "" {
+		destination.AvatarURL = &form.AvatarURL
+	}
+	values := maps.Clone(sampleValues)
+	values["datetime"] = now.UTC().Format("2006-01-02 15:04 UTC")
+	return webhookMessage(destination, trigger, form.Triggers[0], notificationEvent{Trigger: in.Trigger, Values: values}, now)
+}
+
+// previewNotificationDestination serves POST /api/settings/destinations/preview:
+// the message a test would send for the trigger, without sending it.
+func (a *App) previewNotificationDestination(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.require(w, r, "administrator")
+	if !ok {
+		return
+	}
+	var in sampleMessage
+	if !decodeStrictBody(w, r, &in) {
+		return
+	}
+	in.Webhook = "" // the preview needs no webhook, so a half-typed one is no reason to refuse it
+	form, _, _, problem := in.checked()
+	if problem != nil {
+		fail(w, 400, problem.code, problem.message)
+		return
+	}
+	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	defer tx.Rollback()
+	if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 200, in.body(form, time.Now()))
+}
+
+// testNotificationDestination serves POST /api/settings/destinations/test:
+// one sample message for a trigger, with the form's text and look, to the
+// webhook typed in or the saved destination's.
+func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.require(w, r, "administrator")
+	if !ok {
+		return
+	}
+	var in sampleMessage
+	if !decodeStrictBody(w, r, &in) {
+		return
+	}
+	form, id, token, problem := in.checked()
 	if problem != nil {
 		fail(w, 400, problem.code, problem.message)
 		return
@@ -852,17 +908,7 @@ func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request
 	}
 	testGate.last = time.Now()
 	testGate.Unlock()
-	trigger, _ := findTrigger(in.Trigger)
-	destination := notificationDestination{Colour: form.Colour}
-	if form.Username != "" {
-		destination.Username = &form.Username
-	}
-	if form.AvatarURL != "" {
-		destination.AvatarURL = &form.AvatarURL
-	}
-	values := maps.Clone(sampleValues)
-	values["datetime"] = time.Now().UTC().Format("2006-01-02 15:04 UTC")
-	encoded, _ := json.Marshal(webhookMessage(destination, trigger, form.Triggers[0], notificationEvent{Trigger: in.Trigger, Values: values}, time.Now()))
+	encoded, _ := json.Marshal(in.body(form, time.Now()))
 	ctx, cancel := context.WithTimeout(r.Context(), deliveryTimeout)
 	result := a.postDiscord(ctx, id, token, encoded)
 	cancel()

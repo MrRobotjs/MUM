@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDiscord } from '@fortawesome/free-brands-svg-icons'
 import { faBolt, faFilter, faFont, faGear, faListCheck, faPaperPlane, faPlus, faTrash, faXmark } from '@fortawesome/free-solid-svg-icons'
@@ -9,9 +9,11 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmAction } from '../users/AccountSettings'
+import { DiscordPreview } from './DiscordPreview'
 import { DestinationServersPicker, ReachTags, choiceReportsPlayback, serviceLabel, triggerReach, typeReach, typeReportsPlayback, type ServerChoice } from './DestinationServersPicker'
 import { useAlerts } from '../../contexts'
 import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
@@ -20,8 +22,8 @@ import { useMediaQuery } from '../../store/mediaQueryStore'
 import { requestJson } from '../../util/apiClient'
 import { cn } from '@/lib/utils'
 import {
-  OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, newDestinationDraft, saveDestination, testDestination,
-  type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationTrigger,
+  OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, newDestinationDraft, previewDestination, saveDestination, testDestination,
+  type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationTrigger, type DiscordPreview as DiscordPreviewMessage,
 } from '../../lib/destinations'
 
 export type DestinationSection = 'configuration' | 'triggers' | 'conditions' | 'text' | 'test'
@@ -31,7 +33,7 @@ const SECTIONS: { value: DestinationSection; label: string; hint: string; icon: 
   { value: 'triggers', label: 'Triggers', hint: 'Which events post a message', icon: faBolt },
   { value: 'conditions', label: 'Conditions', hint: 'Only post events that match', icon: faFilter },
   { value: 'text', label: 'Text', hint: 'The title and message for each trigger', icon: faFont },
-  { value: 'test', label: 'Test', hint: 'Send a sample message now', icon: faPaperPlane },
+  { value: 'test', label: 'Test', hint: 'Preview and send a sample message', icon: faPaperPlane },
 ]
 
 /** Which sections differ from what's saved, for the dots beside them. */
@@ -537,6 +539,21 @@ export function TestSection({ draft, triggers, destination, blocked }: { draft: 
   const [sending, setSending] = useState(false)
   const trigger = options.find((t) => t.id === picked) ?? options[0]
   const webhook = draft.webhookUrl.trim() !== '' || Boolean(destination?.hasWebhook)
+  const [preview, setPreview] = useState<DiscordPreviewMessage | null>(null)
+  const [previewError, setPreviewError] = useState('')
+  // Only what the message is built from; the webhook and the rest of the form don't change it.
+  const previewKey = trigger ? JSON.stringify([trigger.id, draft.text[trigger.id], draft.username, draft.avatarUrl, draft.colour]) : ''
+  useEffect(() => {
+    if (!trigger) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      previewDestination(draft, trigger, controller.signal)
+        .then((message) => { setPreview(message); setPreviewError('') })
+        .catch((err) => { if (!controller.signal.aborted) setPreviewError((err as Error).message) })
+    }, 300)
+    return () => { clearTimeout(timer); controller.abort() }
+    // previewKey stands for the parts of draft and trigger the message uses.
+  }, [previewKey])
   const send = async () => {
     if (sending || !trigger) return
     setSending(true)
@@ -551,13 +568,19 @@ export function TestSection({ draft, triggers, destination, blocked }: { draft: 
   }
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Sends one message with sample details, using what’s filled in now, even before it’s saved.</p>
+      <p className="text-sm text-muted-foreground">Shows and sends one message with sample details, using what’s filled in now, even before it’s saved.</p>
       <div className="space-y-2">
         <Label htmlFor="test-trigger">Trigger</Label>
         <Select value={trigger?.id} onValueChange={setPicked}>
           <SelectTrigger id="test-trigger" className="h-9 w-full sm:w-72"><SelectValue /></SelectTrigger>
           <SelectContent>{options.map((t) => <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>)}</SelectContent>
         </Select>
+      </div>
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Preview</p>
+        {previewError ? <p className="text-sm text-destructive">{previewError}</p>
+          : preview ? <DiscordPreview preview={preview} />
+            : <Skeleton className="h-32 w-full rounded-lg" />}
       </div>
       {!webhook ? <p className="text-sm text-destructive">Add a webhook URL in Configuration to send a test.</p>
         : blocked ? <p className="text-sm text-destructive">Fix the problems in Configuration to send a test.</p> : null}

@@ -310,23 +310,56 @@ export async function deleteDestination(destination: Destination): Promise<void>
   await requestJson(`${DESTINATIONS_PATH}/${destination.id}?revision=${destination.revision}`, { method: 'DELETE', retryAuthentication: false })
 }
 
+// One trigger's text and the form's look, as the Test tab sends them; text
+// left at the trigger's default is sent blank so the default is used.
+function sampleMessage(draft: DestinationDraft, trigger: NotificationTrigger) {
+  const payload = destinationPayload(draft, [trigger])
+  const text = draft.text[trigger.id] ?? { title: '', message: '' }
+  return {
+    webhook_url: payload.webhook_url, username: payload.username, avatar_url: payload.avatar_url, colour: payload.colour,
+    trigger: trigger.id, title: text.title === trigger.defaultTitle ? '' : text.title, message: text.message === trigger.defaultMessage ? '' : text.message,
+  }
+}
+
 /**
  * Sends one sample message for a trigger with the form's look and text, to
  * the webhook in the form or, when that's blank, the saved destination's.
  */
 export async function testDestination(draft: DestinationDraft, trigger: NotificationTrigger, destinationId: number | null): Promise<void> {
-  const payload = destinationPayload(draft, [trigger])
-  const text = draft.text[trigger.id] ?? { title: '', message: '' }
   await requestJson(`${DESTINATIONS_PATH}/test`, {
     method: 'POST',
     retryAuthentication: false,
-    body: JSON.stringify({
-      ...(destinationId ? { destination_id: destinationId } : {}),
-      webhook_url: payload.webhook_url, username: payload.username, avatar_url: payload.avatar_url, colour: payload.colour,
-      trigger: trigger.id, title: text.title === trigger.defaultTitle ? '' : text.title, message: text.message === trigger.defaultMessage ? '' : text.message,
-    }),
+    body: JSON.stringify({ ...(destinationId ? { destination_id: destinationId } : {}), ...sampleMessage(draft, trigger) }),
   })
 }
+
+/** The message a test would post: who posts it and its one embed. */
+export type DiscordPreview = { username: string | null; avatarUrl: string | null; title: string; description: string; colour: number; timestamp: string }
+
+export function parseDiscordPreview(value: unknown): DiscordPreview {
+  const m = value as { username?: unknown; avatar_url?: unknown; embeds?: unknown } | null
+  const embed = Array.isArray(m?.embeds) && m.embeds.length === 1 ? m.embeds[0] as Record<string, unknown> : null
+  if (!m || !embed || (m.username !== undefined && typeof m.username !== 'string') || (m.avatar_url !== undefined && typeof m.avatar_url !== 'string')
+    || typeof embed.title !== 'string' || typeof embed.description !== 'string' || typeof embed.timestamp !== 'string' || Number.isNaN(Date.parse(embed.timestamp))
+    || typeof embed.color !== 'number' || !Number.isInteger(embed.color) || embed.color < 0 || embed.color > 0xffffff) {
+    throw Error('Invalid message preview')
+  }
+  return { username: (m.username as string | undefined) ?? null, avatarUrl: (m.avatar_url as string | undefined) ?? null,
+    title: embed.title, description: embed.description, colour: embed.color, timestamp: embed.timestamp }
+}
+
+/** The message a test would post for the trigger, built by the server but not sent. The webhook stays out of it. */
+export async function previewDestination(draft: DestinationDraft, trigger: NotificationTrigger, signal?: AbortSignal): Promise<DiscordPreview> {
+  const { data } = await requestJson<{ data: unknown }>(`${DESTINATIONS_PATH}/preview`, {
+    method: 'POST',
+    retryAuthentication: false,
+    signal,
+    body: JSON.stringify({ ...sampleMessage(draft, trigger), webhook_url: '' }),
+  })
+  return parseDiscordPreview(data)
+}
+
+export { discordMarkdown, type DiscordSegment } from './discordMarkdown'
 
 /** A short list of an destination's triggers for its row, e.g. "Playback ×4 · Requests ×5". */
 export function triggerSummary(destination: Destination, triggers: NotificationTrigger[]): string {

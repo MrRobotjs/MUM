@@ -166,3 +166,19 @@ test('notification destination editor', async t => {
     assert.match(m.render('TestSection', {draft, triggers: settings.triggers, destination: settings.destinations[0], blocked: true}), /Fix the problems in Configuration/);
   });
 });
+
+test('the Test tab shows a Discord preview for the chosen trigger', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const read = path => readFile(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
+  const [editor, preview] = await Promise.all([read('components/notifications/DestinationEditor.tsx'), read('components/notifications/DiscordPreview.tsx')]);
+  // It follows the picked trigger and what's typed, and waits for typing to pause.
+  assert.match(editor, /previewDestination\(draft, trigger, controller\.signal\)/);
+  assert.match(editor, /setTimeout\([\s\S]*300\)/);
+  assert.match(editor, /controller\.abort\(\)/);
+  assert.match(editor, /<DiscordPreview preview=\{preview\} \/>/);
+  // It looks like a Discord message: who posts it, the embed with its colour bar, and Discord formatting.
+  assert.match(preview, /discordMarkdown\(/);
+  assert.match(preview, /borderLeftColor/);
+  assert.match(preview, />APP</);
+  assert.match(preview, /Discord uses the webhook’s own/);
+});

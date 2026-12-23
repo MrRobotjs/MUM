@@ -146,3 +146,38 @@ test('Notification destinations', async t => {
     assert.equal(a.validWebhook(hook.replace('https', 'http')), false);
   });
 });
+
+test('the Test tab previews the message Discord would show', async t => {
+  const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
+  t.after(() => { globalThis.fetch = oldFetch; globalThis.window = oldWindow; });
+  globalThis.window = {location: {origin: 'http://mum.test'}};
+  const a = await load();
+  a.setAccessToken('session');
+  const s = a.parseDestinationSettings(settings);
+
+  await t.test('the preview asks for the test message without a webhook', async () => {
+    const sent = [];
+    const message = {username: 'MUM', embeds: [{title: 'Sample User started playing', description: 'Big Buck Bunny', color: 0x00ff00, timestamp: '2026-12-22T19:15:00Z'}], allowed_mentions: {parse: []}};
+    globalThis.fetch = async r => { sent.push([r.method, new URL(r.url).pathname, await r.json()]); return Response.json({data: message}); };
+    const draft = {...a.destinationDraft(s.destinations[0], s.triggers), webhookUrl: hook};
+    assert.deepEqual(await a.previewDestination(draft, s.triggers[0]),
+      {username: 'MUM', avatarUrl: null, title: 'Sample User started playing', description: 'Big Buck Bunny', colour: 0x00ff00, timestamp: '2026-12-22T19:15:00Z'});
+    assert.deepEqual(sent, [['POST', '/api/settings/destinations/preview', {webhook_url: '', username: 'MUM', avatar_url: '', colour: 0x00ff00, trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}]],
+      'the webhook stays out of a preview');
+    for (const bad of [{...message, embeds: []}, {...message, embeds: [{...message.embeds[0], color: 'red'}]}, {...message, username: 4}]) {
+      globalThis.fetch = async () => Response.json({data: bad});
+      await assert.rejects(a.previewDestination(draft, s.triggers[0]));
+    }
+  });
+
+  await t.test('Discord formatting is read the way Discord reads it', () => {
+    const md = a.discordMarkdown;
+    assert.deepEqual(md('Sample \\*User\\* started'), [{text: 'Sample *User* started'}], 'escaped characters show as typed');
+    assert.deepEqual(md('**Now** playing'), [{text: 'Now', bold: true}, {text: ' playing'}]);
+    assert.deepEqual(md('*a* _b_ __c__ ~~d~~ `e` ||f||'), [{text: 'a', italic: true}, {text: ' '}, {text: 'b', italic: true}, {text: ' '}, {text: 'c', underline: true}, {text: ' '},
+      {text: 'd', strike: true}, {text: ' '}, {text: 'e', code: true}, {text: ' '}, {text: 'f', spoiler: true}]);
+    assert.deepEqual(md('See [the page](https://example.test/x)'), [{text: 'See '}, {text: 'the page', link: 'https://example.test/x'}]);
+    assert.deepEqual(md('**unclosed'), [{text: '**unclosed'}], 'an unclosed mark is plain text');
+    assert.deepEqual(md('a\nb'), [{text: 'a\nb'}]);
+  });
+});

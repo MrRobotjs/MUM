@@ -207,6 +207,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PUT /api/settings/discover", a.saveDiscoverSettings)
 	handle("POST /api/settings/destinations", a.saveNotificationDestination)
 	handle("POST /api/settings/destinations/test", a.testNotificationDestination)
+	handle("POST /api/settings/destinations/preview", a.previewNotificationDestination)
 	handle("PUT /api/settings/destinations/{destination}", a.saveNotificationDestination)
 	handle("PUT /api/settings/destinations/{destination}/enabled", a.changeNotificationDestination)
 	handle("DELETE /api/settings/destinations/{destination}", a.changeNotificationDestination)

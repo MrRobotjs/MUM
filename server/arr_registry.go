@@ -57,6 +57,7 @@ type arrLookup interface {
 // arrRequests is an app that takes requests; its Definition names the media
 // type.
 type arrRequests interface {
+	RemoveRequestedMedia(context.Context, int64, arrapp.Request, func() error) error
 	Find(ctx context.Context, want arrapp.Request) (arrapp.Record, error)
 	Describe(ctx context.Context, want arrapp.Request) (arrapp.Record, error)
 	RequesterTag(ctx context.Context, label string) (int64, error)

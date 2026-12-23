@@ -153,6 +153,44 @@ func (a *App) Monitor(ctx context.Context, id int64, want arrapp.Request) error 
 	return nil
 }
 
+// RemoveRequestedMedia stops monitoring only this album, leaving the artist alone.
+func (a *App) RemoveRequestedMedia(ctx context.Context, id int64, want arrapp.Request, beforeWrite func() error) error {
+	if beforeWrite == nil {
+		return arrapp.ErrRemovalUnsafe
+	}
+	if id <= 0 || want.AlbumID == "" || len(want.Seasons) != 0 {
+		return arrapp.ErrRemovalUnsafe
+	}
+	var item struct {
+		ID         int64   `json:"id"`
+		AlbumID    string  `json:"foreignAlbumId"`
+		Monitored  *bool   `json:"monitored"`
+		Artist     *artist `json:"artist"`
+		Statistics struct {
+			Files *int  `json:"trackFileCount"`
+			Size  int64 `json:"sizeOnDisk"`
+		} `json:"statistics"`
+	}
+	if err := a.Get(ctx, "/album/"+strconv.FormatInt(id, 10), nil, &item); err != nil {
+		return err
+	}
+	if item.ID != id || item.AlbumID != want.AlbumID || item.Monitored == nil ||
+		item.Statistics.Files == nil || *item.Statistics.Files != 0 || item.Statistics.Size != 0 {
+		return arrapp.ErrRemovalUnsafe
+	}
+	if item.Artist != nil && item.Artist.AddOptions != nil {
+		return arrapp.ErrAdding
+	}
+	if !*item.Monitored {
+		return nil
+	}
+	body := map[string]any{"albumIds": []int64{id}, "monitored": false}
+	if err := beforeWrite(); err != nil {
+		return err
+	}
+	return a.SendRemoval(ctx, http.MethodPut, "/album/monitor", nil, body)
+}
+
 func (a *App) state(ctx context.Context, id int64) (album, error) {
 	var item album
 	if err := a.Get(ctx, "/album/"+strconv.FormatInt(id, 10), nil, &item); err != nil {

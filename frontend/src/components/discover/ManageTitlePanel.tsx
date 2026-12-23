@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faGear, faPen, faRotateRight, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { AvatarName } from '../users/AccountAvatar'
 import { IssueAbout, IssueStatusPill } from '../issues/IssueCard'
+import { DeleteRequestButton } from './DeleteRequestButton'
 import { DownloadProgress } from './RequestCard'
 import { FourKBadge, RequestStatusPill } from './StatusBadges'
 import { useRequestDecisions, type RequestDecisions } from './RequestDecisions'
@@ -31,6 +32,9 @@ const MANAGED = { movie: 'movie', tv: 'series', album: 'album' }
 /** One request in the panel: who asked and when, its status, and the decisions it allows. */
 const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisions: RequestDecisions }) => {
   const { formatRelative } = useAccountDisplay()
+  const { hasPermission } = useAuth()
+  const canReviewRequests = hasPermission('review_requests')
+  const canDeleteRequests = hasPermission('delete_requests')
   const busy = decisions.busy(request)
   const seasons = requestedSeasons(request.seasons)
   return (
@@ -42,18 +46,19 @@ const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisi
       <div className="text-muted-foreground">{['Requested ' + formatRelative(request.created_at), seasons].filter(Boolean).join(' · ')}</div>
       {request.decline_reason ? <div className="text-muted-foreground">“{request.decline_reason}”</div> : null}
       {request.failure ? <div className="text-destructive">{request.failure}</div> : null}
-      {request.status === 'pending' ? (
+      {canReviewRequests && request.status === 'pending' ? (
         <div className="flex gap-2">
           <Button size="icon" onClick={() => decisions.approve(request)} disabled={busy} aria-label="Approve" title="Approve"><FontAwesomeIcon icon={faCheck} /></Button>
           <Button size="icon" variant="outline" onClick={() => decisions.approveWithOptions(request)} disabled={busy} aria-label="Approve with options" title="Approve with options"><FontAwesomeIcon icon={faPen} /></Button>
           <Button size="icon" variant="destructive" onClick={() => decisions.decline(request)} disabled={busy} aria-label="Decline" title="Decline"><FontAwesomeIcon icon={faXmark} /></Button>
         </div>
-      ) : request.status === 'failed' ? (
+      ) : canReviewRequests && request.status === 'failed' ? (
         <div className="flex gap-2">
           <Button size="sm" onClick={() => decisions.retry(request)} disabled={busy}><FontAwesomeIcon icon={faRotateRight} />Retry</Button>
           <Button size="sm" variant="destructive" onClick={() => decisions.decline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
         </div>
       ) : null}
+      {canDeleteRequests ? <DeleteRequestButton request={request} disabled={busy} compact /> : null}
     </li>
   )
 }
@@ -126,9 +131,11 @@ export const ManageTitleButtons = ({ title, showsIssues, children }: {
   showsIssues: boolean
   children: ReactNode
 }) => {
-  const canManageRequests = useAuth().hasPermission('manage_requests')
+  const { hasPermission } = useAuth()
+  const canReviewRequests = hasPermission('review_requests')
+  const canManageRequests = canReviewRequests || hasPermission('delete_requests')
   const requests = useTitleRequests(title, canManageRequests)
-  const { issues } = useIssueList(canManageRequests && showsIssues ? { ...titleRef(title), status: 'open' } : null)
+  const { issues } = useIssueList(canReviewRequests && showsIssues ? { ...titleRef(title), status: 'open' } : null)
   const decisions = useRequestDecisions()
   const [open, setOpen] = useState(false)
   const openIssues = issues ?? []
@@ -139,7 +146,7 @@ export const ManageTitleButtons = ({ title, showsIssues, children }: {
       {children}
       <Button variant="outline" size="icon" onClick={() => setOpen(true)} aria-label={`Manage ${what}`} title={`Manage ${what}`}><FontAwesomeIcon icon={faGear} /></Button>
       <ManageTitlePanel title={title} requests={requests} issues={openIssues} decisions={decisions} open={open} onOpenChange={setOpen} />
-      {decisions.dialogs}
+      {canReviewRequests ? decisions.dialogs : null}
     </>
   )
 }

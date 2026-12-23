@@ -328,6 +328,10 @@ func (a *App) adminPermissionsRead(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	permissions, err := readAdminPermissions(r.Context(), tx, "")
+	var available bool
+	if err == nil {
+		err = tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE enabled=1 AND request_deletion IN ('both','ask'))").Scan(&available)
+	}
 	var revision int64
 	if err == nil {
 		err = tx.QueryRowContext(r.Context(), "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&revision)
@@ -339,7 +343,7 @@ func (a *App) adminPermissionsRead(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"permissions": permissions, "actor_uuid": actor.UUID, "snapshot_revision": revision, "mutations_available": actor.Kind == "owner"})
+	respond(w, 200, map[string]any{"permissions": permissions, "request_media_removal_available": available, "actor_uuid": actor.UUID, "snapshot_revision": revision, "mutations_available": actor.Kind == "owner"})
 }
 
 func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {

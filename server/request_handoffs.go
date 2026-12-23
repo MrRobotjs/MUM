@@ -69,6 +69,7 @@ type handoffJob struct {
 // handoffOutcome is what an attempt ended with: done, retry (the app
 // could not be reached) or failed. Stage is the stage to keep.
 type handoffOutcome struct {
+	Added    bool
 	Result   string
 	Stage    string
 	RemoteID int64
@@ -308,7 +309,7 @@ func (a *App) finishHandoff(ctx context.Context, job *handoffJob, out handoffOut
 		}
 		switch out.Result {
 		case "done":
-			if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET stage='done',remote_id=?,runner_id=NULL,lease_until=NULL,next_attempt_at=NULL,sent_at=?,searches=0,last_searched_at=NULL,updated_at=? WHERE request_id=?", out.RemoteID, stamp, stamp, job.RequestID); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET stage='done',remote_id=?,added_by_request=? AND EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND url=? AND api_key=?),runner_id=NULL,lease_until=NULL,next_attempt_at=NULL,sent_at=?,searches=0,last_searched_at=NULL,updated_at=? WHERE request_id=?", out.RemoteID, out.Added, job.AppID, job.URL, job.Key, stamp, stamp, job.RequestID); err != nil {
 				return err
 			}
 			_, err = tx.ExecContext(ctx, "UPDATE media_requests SET status='processing',failure_code=NULL,revision=revision+1,updated_at=? WHERE id=? AND status='approved'", stamp, job.RequestID)
@@ -377,7 +378,7 @@ func (a *App) addTitle(ctx context.Context, client arrRequests, job *handoffJob,
 	}
 	added, sendErr := client.Add(ctx, title)
 	if sendErr == nil && added > 0 {
-		return handoffDone(added)
+		return handoffOutcome{Result: "done", Stage: "done", RemoteID: added, Added: true}
 	}
 	// The add may or may not have happened: look again.
 	again, findErr := client.Find(ctx, want)
@@ -521,7 +522,7 @@ func (a *App) runHandoffLoop(ctx context.Context) {
 // retryRequest serves POST /api/admin-requests/{request}/retry: a failed
 // request is approved again and its hand-off starts from the recorded stage.
 func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "manage_requests")
+	actor, ok := a.require(w, r, "review_requests")
 	if !ok || !a.discoverAvailable(w, r) {
 		return
 	}

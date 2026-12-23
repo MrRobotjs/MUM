@@ -117,10 +117,18 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 		if slices.Equal(current.Permissions, wanted) {
 			return ErrConflict
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM everyone_permissions"); err != nil {
-			return err
+		// Keep unchanged grants and their password requirements intact.
+		for _, id := range current.Permissions {
+			if !slices.Contains(wanted, id) {
+				if _, err := tx.ExecContext(ctx, "DELETE FROM everyone_permissions WHERE permission_id=?", id); err != nil {
+					return err
+				}
+			}
 		}
 		for _, id := range wanted {
+			if slices.Contains(current.Permissions, id) {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, "INSERT INTO everyone_permissions(permission_id) VALUES(?)", id); err != nil {
 				return err
 			}

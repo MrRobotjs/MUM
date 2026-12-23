@@ -4,6 +4,9 @@ import { findServerBySettingsSlug, serverSettingsSlug } from './serverNickname'
 
 /** Every type of Arr app, in the order they're offered. */
 export const ARR_KINDS = ['radarr', 'sonarr', 'lidarr'] as const
+export type RequestDeletionMode = 'mum' | 'both' | 'ask'
+export const isRequestDeletionMode = (value: unknown): value is RequestDeletionMode => value === 'mum' || value === 'both' || value === 'ask'
+
 export type ArrKind = (typeof ARR_KINDS)[number]
 
 /**
@@ -69,6 +72,7 @@ export type ArrApp = {
   is_4k: boolean
   /** Adds a tag naming the requester to each title MUM adds. */
   tag_requests: boolean
+  request_deletion: RequestDeletionMode
   /** Where links to the app point, when people reach it at another address; '' when unset. */
   link_url: string
   version: string
@@ -102,6 +106,7 @@ export type ArrAppValues = {
   search_on_add: boolean
   is_4k: boolean
   tag_requests: boolean
+  request_deletion: RequestDeletionMode
   link_url: string
 }
 
@@ -116,13 +121,13 @@ export function parseArrApp(value: unknown): ArrApp {
       ? s.is_default || s.metadata_profile_id !== 0 || s.root_folder !== ''
       : !positive(s.quality_profile_id) || !text(s.root_folder, 1024) || (s.kind === 'lidarr' ? !positive(s.metadata_profile_id) : s.metadata_profile_id !== 0)) ||
     !Array.isArray(s.tags) || s.tags.length > 20 || !s.tags.every(positive) || typeof s.search_on_add !== 'boolean' || typeof s.is_4k !== 'boolean' || typeof s.tag_requests !== 'boolean' ||
-    typeof s.link_url !== 'string' || s.link_url.length > 512 || !text(s.version, 64) || !positive(s.revision) ||
+    !isRequestDeletionMode(s.request_deletion) || typeof s.link_url !== 'string' || s.link_url.length > 512 || !text(s.version, 64) || !positive(s.revision) ||
     (s.kind === 'radarr' ? !MINIMUM_AVAILABILITY.some((o) => o.value === s.minimum_availability) : s.minimum_availability !== null) ||
     (s.kind === 'sonarr' ? !SERIES_TYPES.some((o) => o.value === s.series_type) || typeof s.season_folders !== 'boolean' : s.series_type !== null || s.season_folders !== null))
     throw Error('Invalid Arr app')
   return { id: s.id, kind: s.kind, name: s.name, url: s.url, key_set: true, is_default: s.is_default, enabled: s.enabled, quality_profile_id: s.quality_profile_id,
     metadata_profile_id: s.metadata_profile_id, root_folder: s.root_folder, tags: [...s.tags], minimum_availability: s.minimum_availability, series_type: s.series_type, season_folders: s.season_folders,
-    search_on_add: s.search_on_add, is_4k: s.is_4k, tag_requests: s.tag_requests, link_url: s.link_url, version: s.version, revision: s.revision }
+    search_on_add: s.search_on_add, is_4k: s.is_4k, tag_requests: s.tag_requests, request_deletion: s.request_deletion, link_url: s.link_url, version: s.version, revision: s.revision }
 }
 
 export function parseArrApps(value: unknown): ArrApp[] {
@@ -151,7 +156,7 @@ export function parseArrInspection(value: unknown): ArrInspection {
 
 export const emptyArrValues = (first: boolean): ArrAppValues => ({
   name: '', url: '', api_key: '', is_default: first, enabled: true, quality_profile_id: null, metadata_profile_id: null, root_folder: '', tags: [],
-  minimum_availability: 'released', series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, link_url: '',
+  minimum_availability: 'released', series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, request_deletion: 'mum', link_url: '',
 })
 
 export const arrValuesFromApp = (app: ArrApp): ArrAppValues => ({
@@ -159,7 +164,7 @@ export const arrValuesFromApp = (app: ArrApp): ArrAppValues => ({
   metadata_profile_id: app.metadata_profile_id || null,
   root_folder: app.root_folder, tags: [...app.tags], minimum_availability: app.minimum_availability ?? 'released',
   series_type: app.series_type ?? 'standard', season_folders: app.season_folders ?? true, search_on_add: app.search_on_add,
-  is_4k: app.is_4k, tag_requests: app.tag_requests, link_url: app.link_url,
+  is_4k: app.is_4k, tag_requests: app.tag_requests, request_deletion: app.request_deletion, link_url: app.link_url,
 })
 
 /** What the Connection tab edits: how MUM reaches the app, and whether it uses it. */
@@ -223,6 +228,7 @@ export function arrAppPayload(kind: ArrKind, values: ArrAppValues, app?: ArrApp)
     search_on_add: values.search_on_add,
     is_4k: values.is_4k,
     tag_requests: values.tag_requests,
+    request_deletion: values.request_deletion,
     link_url: normalArrURL(values.link_url),
   }
 }

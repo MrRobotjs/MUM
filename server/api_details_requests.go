@@ -92,7 +92,7 @@ var apiRequestDetails = map[string]apiDetail{
 		Errors:  []apiError{apiBadBody, apiBadRequest, {404, "NOT_FOLLOWING", "The caller follows no request for it."}, apiNotJSON},
 	},
 	"GET /api/requests/allowance": {
-		Answer: `{"exempt": false, "movies": {"limit": 5, "days": 7, "used": 2}, "seasons": null, "albums": null}`,
+		Answer: `{"exempt": false, "movies": {"limit": 5, "days": 7, "used": 2}, "seasons": {"limit": 5, "days": 7, "used": 0}, "albums": null}`,
 		Errors: []apiError{apiDiscoverOff, apiTooMany},
 	},
 	"GET /api/requests/advanced": {
@@ -104,7 +104,7 @@ var apiRequestDetails = map[string]apiDetail{
 	"GET /api/requests/requesters": {
 		Query: []apiField{apiKindQuery, api4KQuery, {Name: "search", Type: "string", About: "Part of a name, up to 100 characters."}},
 		Answer: `{"people": [{"uuid": "3f8f0f6e-6c1c-4a55-9d0b-0d6f8f0f2a11", "name": "Alex",
- "allowance": {"exempt": false, "movies": null, "seasons": null, "albums": null}}]}`,
+ "allowance": {"exempt": false, "movies": {"limit": 5, "days": 7, "used": 2}, "seasons": null, "albums": null}}]}`,
 		Errors: []apiError{apiBadRequest, apiNotAllowed, apiDiscoverOff, apiTooMany},
 	},
 	"GET /api/admin-requests": {
@@ -115,8 +115,21 @@ var apiRequestDetails = map[string]apiDetail{
 			apiTitleFields[1], apiTitleFields[2],
 		},
 		Answer: `{"requests": [{` + apiExampleRequest + `, "requested_by": {"uuid": "3f8f0f6e-6c1c-4a55-9d0b-0d6f8f0f2a11", "name": "Alex"},
- "decided_by": null, "decided_at": null, "failure": null, "searching": null, "arr": null, "options": null}], "next_before": null}`,
+ "decided_by": {"uuid": "` + apiExampleActor + `", "name": "owner"}, "decided_at": "2026-12-01T19:00:00Z", "failure": null,
+ "searching": {"sent_at": "2026-12-01T19:00:05Z", "searches": 1, "last_searched_at": "2026-12-01T19:00:06Z", "keep_searching": true, "still_searching": true}, "arr": {"kind": "sonarr", "ready": true},
+ "options": {"app_id": 2, "quality_profile_id": 4, "root_folder": "/media/tv", "tags": [2]}}], "next_before": null}`,
 		Errors: []apiError{{400, "INVALID_STATUS", "`status` isn't one of the listed ones."}, apiBadPage, apiBadRequest},
+	},
+	"GET /api/admin-requests/{request}/deletion": {
+		Path:   apiRequestID,
+		Answer: `{"revision":3,"created_at":"2026-01-01T00:00:00Z","mode":"ask","app_name":"Main","action":"movie","can_remove":true,"reason":"","blocked":false,"token":"confirmation"}`,
+		Errors: []apiError{apiDiscoverOff, apiNoRequest},
+	},
+	"POST /api/admin-requests/{request}/delete": {
+		Path:    apiRequestID,
+		Body:    []apiField{apiRevision, {Name: "token", Type: "string", Required: true, About: "The token from the deletion preview."}, {Name: "remove_media", Type: "boolean", Required: true, About: "Remove the movie or unmonitor the requested seasons or album. Never deletes files."}},
+		Example: `{"revision":3,"token":"confirmation","remove_media":false}`, Answer: `{"deleted":true}`,
+		Errors: []apiError{apiBadBody, apiNotJSON, apiDiscoverOff, apiNoRequest, apiChanged, {400, "INVALID_DELETION", "Confirm the current revision and choice."}, {409, "REMOVAL_UNSAFE", "The media could not be removed safely."}, {502, "REMOVAL_UNCONFIRMED", "Check the Arr app before proceeding."}, {502, "REMOVAL_FAILED", "The Arr app could not be checked."}},
 	},
 	"GET /api/admin-requests/summary": {Answer: `{"pending": 3}`},
 	"POST /api/admin-requests/{request}/approve": {
@@ -148,12 +161,14 @@ var apiRequestDetails = map[string]apiDetail{
  "poster_url": null, "reason": "Not for this server", "blocked_by": "Alex", "created_at": "2026-12-01T18:30:00Z", "updated_at": "2026-12-01T18:30:00Z"}]}`,
 	},
 	"PUT /api/admin-requests/blocklist": {
-		Body:    slices.Concat(apiTitleFields, []apiField{apiTVDBField, {Name: "reason", Type: "string", About: "Why, in up to 200 characters."}}),
-		Example: `{"media_type": "album", "album_id": "` + apiExampleAlbum + `", "reason": "Not for this server"}`,
-		Answer:  `{"media_type": "album", "album_id": "` + apiExampleAlbum + `", "declined": 1}`,
-		Errors:  []apiError{apiBadBody, {400, "INVALID_BLOCK", "The title isn't valid, or the reason is too long."}, apiNoTitle, apiNotJSON, apiNoTMDB},
+		Sometimes: []apiField{{Name: "tmdb_id", About: "Instead of `album_id`, for a movie or show."}},
+		Body:      slices.Concat(apiTitleFields, []apiField{apiTVDBField, {Name: "reason", Type: "string", About: "Why, in up to 200 characters."}}),
+		Example:   `{"media_type": "album", "album_id": "` + apiExampleAlbum + `", "reason": "Not for this server"}`,
+		Answer:    `{"media_type": "album", "album_id": "` + apiExampleAlbum + `", "declined": 1}`,
+		Errors:    []apiError{apiBadBody, {400, "INVALID_BLOCK", "The title isn't valid, or the reason is too long."}, apiNoTitle, apiNotJSON, apiNoTMDB},
 	},
 	"DELETE /api/admin-requests/blocklist/{kind}/{title}": {
+		Sometimes: []apiField{{Name: "album_id", About: "Instead of `tmdb_id`, for an album."}},
 		Path: []apiField{
 			{Name: "kind", Type: "string", Required: true, About: "What the title is; `tv` is a show.", Values: []string{"movie", "tv", "album"}},
 			{Name: "title", Type: "string", Required: true, About: "The TMDB ID of a movie or show, or the MusicBrainz release group ID of an album."},

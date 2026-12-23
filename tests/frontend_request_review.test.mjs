@@ -88,6 +88,47 @@ test('Request review adapters', async t => {
     assert.equal(sent.length, 2);
   });
 
+  await t.test('deletion uses the current preview and applies only the allowed app action', async t => {
+    const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
+    t.after(() => { globalThis.fetch = oldFetch; globalThis.window = oldWindow; });
+    globalThis.window = {location: {origin: 'http://mum.test'}};
+    const sent = [];
+    const preview = {revision: 2, created_at: item().created_at, mode: 'ask', action: 'movie', app_name: 'Movies', can_remove: true, reason: '', blocked: false, token: 'preview'};
+    let response = preview;
+    globalThis.fetch = async r => {
+      if (r.method === 'GET') {
+        assert.equal(new URL(r.url).pathname, '/api/admin-requests/3/deletion');
+        return Response.json({data: response});
+      }
+      assert.equal(r.method, 'POST');
+      assert.equal(new URL(r.url).pathname, '/api/admin-requests/3/delete');
+      sent.push(await r.json());
+      return Response.json({data: {deleted: true}});
+    };
+    for (const [mode, allowed, chosen, remove] of [
+      ['mum', true, true, false], ['both', true, false, true], ['ask', true, false, false],
+      ['ask', true, true, true], ['ask', false, true, false],
+    ]) {
+      response = {...preview, mode, can_remove: allowed};
+      const details = await a.fetchRequestDeletion(item());
+      await a.deleteRequest(item(), details, chosen);
+      assert.deepEqual(sent.pop(), {revision: 2, token: 'preview', remove_media: remove});
+    }
+    for (const bad of [{revision: 3}, {created_at: '2026-12-12T10:00:00Z'}, {action: 'album'}, {mode: 'unknown'}, {mode: 'both', can_remove: false}, {token: ''}, {blocked: null}, {can_remove: 'true'}]) {
+      response = {...preview, ...bad};
+      await assert.rejects(a.fetchRequestDeletion(item()));
+    }
+    response = {...preview, blocked: true, mode: 'both', can_remove: false, token: '', reason: 'Additional permission required.'};
+    const blocked = await a.fetchRequestDeletion(item());
+    assert.equal(blocked.reason, response.reason);
+    await assert.rejects(a.deleteRequest(item(), blocked, true));
+    await assert.rejects(a.deleteRequest(item({revision: 4}), preview, true));
+    assert.equal(sent.length, 0);
+    globalThis.fetch = async () => { sent.push(1); throw Error('Disconnected'); };
+    await assert.rejects(a.deleteRequest(item(), preview, true), /Disconnected/);
+    assert.equal(sent.length, 1);
+  });
+
   await t.test('the Manage panel lists what is downloading', () => {
     const download = {state: 'downloading', percent: 40, eta: null, downloads: 1};
     const requests = [item({id: 5, is_4k: true}), item({id: 4, status: 'approved', download}), item({id: 3}), item({id: 2, status: 'declined'})];

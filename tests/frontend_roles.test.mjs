@@ -107,14 +107,14 @@ test('@everyone is the last row and saves only its Request and Issues permission
 test('Manage Requests leads the Request card with its children indented under it', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
   const ids = p.REQUEST_PERMISSIONS.map(x => x.id);
-  assert.deepEqual(ids, ['manage_requests', 'view_requests', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series',
+  assert.deepEqual(ids, ['manage_requests', 'view_requests', 'review_requests', 'delete_requests', 'remove_requested_media', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series',
     'request_movies', 'request_series', 'request_music', 'request_4k_movies', 'request_4k_series', 'request_for_others']);
   assert.equal(p.REQUEST_PERMISSIONS[0].label, 'Manage Requests');
   assert.equal(p.REQUEST_PERMISSIONS[1].label, 'View Requests');
-  assert.equal(p.REQUEST_PERMISSIONS[2].label, 'Advanced Requests');
+  assert.equal(p.REQUEST_PERMISSIONS[5].label, 'Advanced Requests');
   // Every child of Manage Requests says so, and only they do.
-  for (const x of p.REQUEST_PERMISSIONS) assert.equal(x.parent === 'manage_requests', p.PERMISSION_INCLUDES.manage_requests.includes(x.id), x.id);
-  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_requests], ['view_requests', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
+  for (const x of p.REQUEST_PERMISSIONS) assert.equal(x.parent !== undefined, p.PERMISSION_INCLUDES.manage_requests.includes(x.id), x.id);
+  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_requests], ['view_requests', 'review_requests', 'delete_requests', 'remove_requested_media', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
   assert.ok(!p.MEMBER_PERMISSION_GROUPS.some(g => g.key === 'autoApprove'), 'Auto-Approve is no longer its own card');
   assert.equal(p.includedBy(['manage_requests'], 'view_requests'), 'Manage Requests');
   assert.equal(p.includedBy(['manage_requests'], 'request_movies'), undefined);
@@ -123,7 +123,22 @@ test('Manage Requests leads the Request card with its children indented under it
   // Included switches show on and locked; the password note and the @everyone warning are shown.
   assert.match(fields, /includedBy\(memberPermissions, permission\.id\)/);
   assert.match(fields, /Needs a MUM password/);
-  assert.match(fields, /every account could approve or decline every request/);
+  assert.match(fields, /every account with a MUM password gets this permission/);
+  assert.match(fields, /Inactive until an Arr app allows media removal/);
+  assert.equal(p.REQUEST_PERMISSIONS.find(x => x.id === 'remove_requested_media').parent, 'delete_requests');
+  assert.equal(p.includedBy(['delete_requests'], 'remove_requested_media'), undefined);
+  assert.equal(p.includedBy(['delete_requests'], 'view_requests'), 'Delete Requests');
+  assert.equal(p.includedBy(['review_requests'], 'view_requests'), 'Review Requests');
+  assert.equal(p.includedBy(['review_requests'], 'auto_approve_movies'), undefined);
+});
+
+test('media removal can be saved in advance without granting deletion', async () => {
+  const p = await loadFrontend("export * from './src/lib/rolePermissions'");
+  const removal = p.changeRolePermission([], 'remove_requested_media', true);
+  assert.deepEqual(removal, ['remove_requested_media']);
+  const both = p.changeRolePermission(removal, 'delete_requests', true);
+  assert.deepEqual(p.changeRolePermission(both, 'delete_requests', false), removal);
+  assert.deepEqual(p.changeRolePermission(removal, 'remove_requested_media', false), []);
 });
 
 test('a group checkbox switches only what members request, never Manage Requests or its children', async () => {
@@ -149,9 +164,11 @@ test('Manage Issues leads the Issues card with View and Report Issues under it',
 
 test('View Requests holders see Requests without decision buttons', () => {
   const page = source('pages/RequestsPage.tsx');
-  assert.match(page, /decisions=\{canManageRequests \? decisions : null\}/);
-  assert.match(page, /actions=\{decisions && /);
-  assert.match(page, /canManageRequests = hasPermission\('manage_requests'\)/);
+  assert.match(page, /decisions=\{canReviewRequests \? decisions : null\}/);
+  assert.match(page, /actions=\{review \|\| onDeleted /);
+  assert.match(page, /onDeleted=\{canDeleteRequests \? refresh : undefined\}/);
+  assert.match(page, /canDeleteRequests = hasPermission\('delete_requests'\)/);
+  assert.match(page, /canReviewRequests = hasPermission\('review_requests'\)/);
 });
 
 test('the app reads permissions from the list the server expands', () => {

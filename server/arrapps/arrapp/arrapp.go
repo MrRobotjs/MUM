@@ -65,6 +65,10 @@ var (
 	// ErrNotSent wraps what stopped an add before it was sent, so nothing was
 	// added.
 	ErrNotSent = errors.New("not sent")
+
+	ErrRemovalUnsafe = errors.New("requested media cannot be safely removed")
+	// Only ErrRemovalUncertain means a removal may have reached the app.
+	ErrRemovalUncertain = errors.New("requested media removal unconfirmed")
 )
 
 // Message maps a failure to fixed text; upstream bodies are never echoed.

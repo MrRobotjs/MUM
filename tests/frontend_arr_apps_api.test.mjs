@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/arrApps';");
-const radarr = (extra = {}) => ({id: 3, kind: 'radarr', name: 'Movies', url: 'http://radarr.lan:7878', key_set: true, is_default: true, enabled: true, quality_profile_id: 4, metadata_profile_id: 0, root_folder: '/media/movies', tags: [2], minimum_availability: 'released', series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, link_url: '', version: '5.14.0', revision: 2, ...extra});
+const radarr = (extra = {}) => ({id: 3, kind: 'radarr', name: 'Movies', url: 'http://radarr.lan:7878', key_set: true, is_default: true, enabled: true, quality_profile_id: 4, metadata_profile_id: 0, root_folder: '/media/movies', tags: [2], minimum_availability: 'released', series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, request_deletion: 'mum', link_url: '', version: '5.14.0', revision: 2, ...extra});
 const lidarr = (extra = {}) => radarr({kind: 'lidarr', name: 'Music', url: 'http://lidarr.lan:8686', is_default: false, quality_profile_id: 0, root_folder: '', tags: [], minimum_availability: null, version: '3.1.0', ...extra});
 const sonarr = (extra = {}) => ({...radarr({kind: 'sonarr', name: 'Series', minimum_availability: null, series_type: 'standard', season_folders: true}), ...extra});
 
@@ -43,10 +43,20 @@ test('Radarr and Sonarr app adapters', async t => {
     assert.throws(() => a.arrAppPayload('radarr', {...values, url: 'http://elsewhere:7878'}, server));
   });
 
+  await t.test('request deletion defaults to MUM only and survives connection edits', () => {
+    assert.equal(a.emptyArrValues(true).request_deletion, 'mum');
+    for (const request_deletion of ['mum', 'both', 'ask']) {
+      const app = a.parseArrApp(sonarr({request_deletion}));
+      const changed = a.withArrConnection(app, {...a.arrConnectionOf(app), name: 'Shows'});
+      assert.equal(a.arrAppPayload('sonarr', changed, app).request_deletion, request_deletion);
+    }
+    assert.throws(() => a.parseArrApp(radarr({request_deletion: 'unknown'})));
+  });
+
   await t.test('payloads carry only their own app fields', () => {
     const values = {...a.emptyArrValues(true), name: ' Movies ', url: 'http://radarr.lan:7878//', api_key: 'k', quality_profile_id: 4, root_folder: '/m', tags: [2]};
     const movie = a.arrAppPayload('radarr', values);
-    assert.deepEqual(movie, {kind: 'radarr', name: 'Movies', url: 'http://radarr.lan:7878', api_key: 'k', is_default: true, enabled: true, quality_profile_id: 4, metadata_profile_id: 0, root_folder: '/m', tags: [2], minimum_availability: 'released', series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, link_url: ''});
+    assert.deepEqual(movie, {kind: 'radarr', name: 'Movies', url: 'http://radarr.lan:7878', api_key: 'k', is_default: true, enabled: true, quality_profile_id: 4, metadata_profile_id: 0, root_folder: '/m', tags: [2], minimum_availability: 'released', series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, request_deletion: 'mum', link_url: ''});
     const uhd = a.arrAppPayload('radarr', {...values, is_4k: true, tag_requests: true, link_url: ' https://radarr.example.com/ '});
     assert.deepEqual([uhd.is_4k, uhd.tag_requests, uhd.link_url], [true, true, 'https://radarr.example.com']);
     const series = a.arrAppPayload('sonarr', values, a.parseArrApp(sonarr({url: 'http://radarr.lan:7878'})));
@@ -67,7 +77,7 @@ test('Lidarr takes requests once its profiles and root folder are chosen', async
   assert.throws(() => a.arrAppPayload('lidarr', {...a.newArrAppValues('lidarr', form, offers, true), metadata_profile_id: null}));
   // One that offers none can still be added, and takes no requests yet.
   const values = a.newArrAppValues('lidarr', form, {...offers, root_folders: []}, true);
-  assert.deepEqual(a.arrAppPayload('lidarr', values), {kind: 'lidarr', name: 'Lidarr', url: 'http://l', api_key: 'k', is_default: false, enabled: true, quality_profile_id: 0, metadata_profile_id: 0, root_folder: '', tags: [], minimum_availability: null, series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, link_url: ''});
+  assert.deepEqual(a.arrAppPayload('lidarr', values), {kind: 'lidarr', name: 'Lidarr', url: 'http://l', api_key: 'k', is_default: false, enabled: true, quality_profile_id: 0, metadata_profile_id: 0, root_folder: '', tags: [], minimum_availability: null, series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, request_deletion: 'mum', link_url: ''});
   const app = a.parseArrApp(lidarr());
   const renamed = a.arrAppPayload('lidarr', a.withArrConnection(app, {...a.arrConnectionOf(app), name: 'Albums'}), app);
   assert.deepEqual([renamed.name, renamed.quality_profile_id, renamed.root_folder, renamed.revision], ['Albums', 0, '', 2]);

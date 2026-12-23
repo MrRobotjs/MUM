@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -31,7 +32,7 @@ type advancedRequestApp struct {
 
 // advancedRequests serves GET /api/requests/advanced?media_type=&is_4k= to
 // people with advanced_requests who may request that kind and quality, and to
-// request managers: the enabled apps of that kind and quality, default
+// request reviewers: the enabled apps of that kind and quality, default
 // first, read from every app at once. One that doesn't answer in time is
 // left out.
 func (a *App) advancedRequests(w http.ResponseWriter, r *http.Request) {
@@ -45,27 +46,23 @@ func (a *App) advancedRequests(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_REQUEST", "Choose movies, shows or albums")
 		return
 	}
-	if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "advanced_requests"); err != nil {
-		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title")
-		return
-	}
-	// Request managers approve every kind of request, including ones made
-	// before requests of that kind or quality were turned off, so they see
-	// every app; others only those for requests they could make.
-	manager, err := hasPermission(r.Context(), a.store.reader, actor.UUID, "manage_requests")
-	if err != nil {
-		domainError(w, err)
-		return
-	}
-	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, kind, fourK == "1"); err != nil && !manager {
+	// Reviewers may approve previously submitted requests even if new
+	// requests of that kind or quality are now disabled.
+	checkAccess := func() bool {
+		err := a.advancedRequestsAccess(r.Context(), actor.UUID, bearer(r), kind, fourK == "1")
 		switch {
+		case err == nil:
+			return true
 		case errors.Is(err, errNo4KApp):
 			fail(w, 409, "NO_4K_APP", "There's no default 4K app for this kind of request")
 		case errors.Is(err, ErrForbidden):
-			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request this")
+			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title")
 		default:
 			domainError(w, err)
 		}
+		return false
+	}
+	if !checkAccess() {
 		return
 	}
 	type stored struct {
@@ -123,6 +120,9 @@ func (a *App) advancedRequests(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	wg.Wait()
+	if !checkAccess() {
+		return
+	}
 	out := []advancedRequestApp{}
 	for _, c := range answers {
 		if c != nil {
@@ -130,4 +130,29 @@ func (a *App) advancedRequests(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	respond(w, 200, map[string]any{"apps": out})
+}
+
+func (a *App) advancedRequestsAccess(ctx context.Context, user, access, kind string, fourK bool) error {
+	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := accountPreferenceAuthority(ctx, tx, user, access); err != nil {
+		return err
+	}
+	settings, err := readDiscoverSettings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !settings.Enabled {
+		return ErrForbidden
+	}
+	if reviewer, err := hasPermission(ctx, tx, user, "review_requests"); err != nil || reviewer {
+		return err
+	}
+	if err := requirePermission(ctx, tx, user, "advanced_requests"); err != nil {
+		return err
+	}
+	return requireRequestPermission(ctx, tx, user, kind, fourK)
 }

@@ -7,6 +7,7 @@ import {
   MINIMUM_AVAILABILITY,
   SERIES_TYPES,
   arrValuesFromApp,
+  isRequestDeletionMode,
   requestSettingsChosen,
   saveArrApp,
   testArrConnection,
@@ -40,6 +41,11 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
   const kind = app.kind
   const name = ARR_APPS[kind].name
   const item = ARR_APPS[kind].item
+  const deletionAction = {
+    radarr: 'Also remove the movie',
+    sonarr: 'Also unmonitor requested seasons',
+    lidarr: 'Also unmonitor the album',
+  }[kind]
   const { success, error: showError } = useAlerts()
   const [values, setValues] = useState<ArrAppValues>(() => arrValuesFromApp(app))
   const [inspection, setInspection] = useState<ArrInspection | null>(null)
@@ -121,7 +127,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
       open={open}
       onOpenChange={close}
       title={`${app.name} request settings`}
-      description={`What MUM sends when it adds a requested ${item === 'series' ? 'show' : item} to ${name}.`}
+      description={`How MUM handles requests for ${ARR_APPS[kind].media} in ${name}.`}
       footer={[
         <Button key="cancel" variant="outline" onClick={() => close(false)} disabled={saving}>
           Cancel
@@ -218,6 +224,23 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
           <SwitchRow id={`${formId}-search`} label="Search when added" hint={`Ask ${name} to search as soon as a title is added.`} checked={values.search_on_add} onChange={(on) => set('search_on_add', on)} />
           <SwitchRow id={`${formId}-tag-requests`} label="Tag requests" hint="Add a tag with the requester’s name to each title MUM adds." checked={values.tag_requests} onChange={(on) => set('tag_requests', on)} />
           {kind === 'lidarr' ? null : <SwitchRow id={`${formId}-4k`} label="4K app" hint={values.is_4k ? `Takes 4K ${item} requests instead of standard ones.` : `Takes standard ${item} requests.`} checked={values.is_4k} onChange={(on) => set('is_4k', on)} />}
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${formId}-deletion`}>When deleting a request</Label>
+          <Select value={values.request_deletion} onValueChange={(v) => { if (isRequestDeletionMode(v)) set('request_deletion', v) }}>
+            <SelectTrigger id={`${formId}-deletion`} className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="mum">Delete from MUM only</SelectItem>
+              <SelectItem value="both">{deletionAction}</SelectItem>
+              <SelectItem value="ask">Ask each time</SelectItem>
+            </SelectContent>
+          </Select>
+          <p className="text-sm text-muted-foreground">
+            {values.request_deletion === 'mum' ? `${name} stays unchanged.` : kind === 'radarr' ? 'Removing a movie stops Radarr from tracking it.' : kind === 'sonarr'
+              ? 'Sonarr keeps the series and stops monitoring only the requested seasons.'
+              : 'Lidarr keeps the artist and stops monitoring only the requested album.'}
+            {' '}Existing files are kept. Active downloads may continue.
+          </p>
         </div>
       </form>
     </ResponsiveDialog>

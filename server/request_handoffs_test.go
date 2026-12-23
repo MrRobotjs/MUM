@@ -23,10 +23,12 @@ type arrLibraryFixture struct {
 	bodies   []map[string]any
 	// addReply: "" answers normally; "lost" adds but answers 500; "dropped"
 	// answers 500 without adding; "rejected" answers 400.
-	addReply string
-	nextID   int64
-	tags     []map[string]any
-	queue    []map[string]any // the download queue
+	removalFails bool
+	beforeRead   func()
+	addReply     string
+	nextID       int64
+	tags         []map[string]any
+	queue        []map[string]any // the download queue
 }
 
 func newArrLibraryFixture(t *testing.T, app string) *arrLibraryFixture {
@@ -113,6 +115,18 @@ func newArrLibraryFixture(t *testing.T, app string) *arrLibraryFixture {
 			title, ok := f.titles[id]
 			if !ok {
 				w.WriteHeader(404)
+				return
+			}
+			if r.Method == "GET" && f.beforeRead != nil {
+				f.beforeRead()
+			}
+			if r.Method == "DELETE" {
+				if f.removalFails {
+					w.WriteHeader(500)
+					return
+				}
+				delete(f.titles, id)
+				w.WriteHeader(204)
 				return
 			}
 			if r.Method == "PUT" {

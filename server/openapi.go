@@ -69,44 +69,6 @@ var cookieAPIRoutes = map[string]string{
 	"POST /api/auth/refresh": "Rotates the session using the HttpOnly refresh cookie",
 }
 
-// apiIntroduction opens the documentation.
-const apiIntroduction = `Everything MUM's own pages do goes through this API, so a script can do the same. This page is made from the endpoints this copy of MUM really serves.
-
-## Signing in
-
-Send a username and password to **Sign in with a password**. The answer holds an access token; send it with every other call:
-
-` + "```" + `
-Authorization: Bearer <access token>
-` + "```" + `
-
-A token lasts 15 minutes. **Renew the access token** gives a new one, using the cookie the sign-in set.
-
-## Who may use what
-
-Each endpoint says who may use it. **Anyone signed in** means every account, but people still only see and change what they are allowed to. Administrators have every permission. A few things are for the **owner** only, the account made during setup.
-
-## Answers
-
-Every answer is JSON in the same shape:
-
-- It worked: ` + "`" + `{"data": …}` + "`" + `
-- It didn't: ` + "`" + `{"error": {"code": "NOT_FOUND", "message": "…"}}` + "`" + `. The code stays the same between versions; the message is written for people.
-
-| Status | Meaning |
-| --- | --- |
-| 400 | Something in the request is wrong |
-| 401 | Not signed in, or the token has run out |
-| 403 | Signed in, but not allowed |
-| 404 | It doesn't exist, or this account can't see it |
-| 409 | It changed since it was read, or something else is in the way |
-| 429 | Too many calls; wait and try again |
-| 502, 503 | A media server or another service didn't answer |
-
-## Saving changes
-
-Many things have a ` + "`revision`" + `. Send back the one you read when you save. If someone else saved in between, the answer is 409 and nothing is overwritten: read it again and repeat the change.`
-
 // orderedObject is a JSON object whose fields keep their order, so the
 // documentation lists endpoints in the order of apiGroups.
 type orderedObject []orderedField
@@ -176,7 +138,7 @@ func apiOperation(group string, e apiEndpoint, method, path string) map[string]a
 		operation["parameters"] = parameters
 	}
 	if d, ok := apiDetails[e.Route]; ok {
-		d.describeOperation(operation)
+		d.describeOperation(e.Route, operation)
 	}
 	switch e.Access {
 	case forAnyone:

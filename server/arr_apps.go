@@ -37,18 +37,19 @@ type arrApp struct {
 	SearchOnAdd         bool    `json:"search_on_add"`
 	Is4K                bool    `json:"is_4k"`
 	TagRequests         bool    `json:"tag_requests"`
+	RequestDeletion     string  `json:"request_deletion"`
 	LinkURL             string  `json:"link_url"`
 	Version             string  `json:"version"`
 	Revision            int64   `json:"revision"`
 }
 
-const arrAppColumns = `id,kind,name,url,is_default,enabled,coalesce(quality_profile_id,0),coalesce(metadata_profile_id,0),coalesce(root_folder,''),tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,revision`
+const arrAppColumns = `id,kind,name,url,is_default,enabled,coalesce(quality_profile_id,0),coalesce(metadata_profile_id,0),coalesce(root_folder,''),tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,request_deletion,link_url,version,revision`
 
 func scanArrApp(row interface{ Scan(...any) error }) (arrApp, error) {
 	var s arrApp
 	var tags string
 	var seasonFolders sql.NullBool
-	if err := row.Scan(&s.ID, &s.Kind, &s.Name, &s.URL, &s.Default, &s.Enabled, &s.QualityProfileID, &s.MetadataProfileID, &s.RootFolder, &tags, &s.MinimumAvailability, &s.SeriesType, &seasonFolders, &s.SearchOnAdd, &s.Is4K, &s.TagRequests, &s.LinkURL, &s.Version, &s.Revision); err != nil {
+	if err := row.Scan(&s.ID, &s.Kind, &s.Name, &s.URL, &s.Default, &s.Enabled, &s.QualityProfileID, &s.MetadataProfileID, &s.RootFolder, &tags, &s.MinimumAvailability, &s.SeriesType, &seasonFolders, &s.SearchOnAdd, &s.Is4K, &s.TagRequests, &s.RequestDeletion, &s.LinkURL, &s.Version, &s.Revision); err != nil {
 		return s, err
 	}
 	if err := json.Unmarshal([]byte(tags), &s.Tags); err != nil || s.Tags == nil {
@@ -127,7 +128,7 @@ func (a *App) arrConnection(ctx context.Context, serverID int64, kind, rawURL, k
 	row := a.store.reader.QueryRowContext(ctx, "SELECT "+arrAppColumns+",api_key FROM arr_apps WHERE id=?", serverID)
 	var tags string
 	var seasonFolders sql.NullBool
-	err := row.Scan(&stored.ID, &stored.Kind, &stored.Name, &stored.URL, &stored.Default, &stored.Enabled, &stored.QualityProfileID, &stored.MetadataProfileID, &stored.RootFolder, &tags, &stored.MinimumAvailability, &stored.SeriesType, &seasonFolders, &stored.SearchOnAdd, &stored.Is4K, &stored.TagRequests, &stored.LinkURL, &stored.Version, &stored.Revision, &storedKey)
+	err := row.Scan(&stored.ID, &stored.Kind, &stored.Name, &stored.URL, &stored.Default, &stored.Enabled, &stored.QualityProfileID, &stored.MetadataProfileID, &stored.RootFolder, &tags, &stored.MinimumAvailability, &stored.SeriesType, &seasonFolders, &stored.SearchOnAdd, &stored.Is4K, &stored.TagRequests, &stored.RequestDeletion, &stored.LinkURL, &stored.Version, &stored.Revision, &storedKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", nil, ErrNotFound
 	}
@@ -221,11 +222,15 @@ type arrAppInput struct {
 	SearchOnAdd         *bool   `json:"search_on_add"`
 	Is4K                bool    `json:"is_4k"`
 	TagRequests         bool    `json:"tag_requests"`
+	RequestDeletion     string  `json:"request_deletion"`
 	LinkURL             string  `json:"link_url"`
 }
 
 // valid checks the shape of a create or update before anything is contacted.
 func (in *arrAppInput) valid() bool {
+	if !slices.Contains([]string{"", "mum", "both", "ask"}, in.RequestDeletion) {
+		return false
+	}
 	in.Name = strings.TrimSpace(in.Name)
 	if _, known := findArrModule(in.Kind); !known || in.Name == "" || len(in.Name) > 100 || strings.ContainsFunc(in.Name, unicode.IsControl) ||
 		in.Default == nil || in.Enabled == nil || in.SearchOnAdd == nil || len(in.RootFolder) > 1024 || in.Tags == nil || len(in.Tags) > 20 || len(in.APIKey) > 256 {
@@ -325,6 +330,12 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 		arrFailure(w, input.Kind, err)
 		return
 	}
+	if input.RequestDeletion == "" {
+		input.RequestDeletion = "mum"
+		if stored != nil {
+			input.RequestDeletion = stored.RequestDeletion
+		}
+	}
 	if stored != nil && stored.Revision != input.Revision {
 		domainError(w, ErrConflict)
 		return
@@ -365,8 +376,8 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 			}
 		}
 		if id == 0 {
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,metadata_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,created_at,updated_at) VALUES(?,?,?,?,?,?,nullif(?,0),nullif(?,0),nullif(?,''),?,?,?,?,?,?,?,?,?,?,?)`,
-				input.Kind, input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.MetadataProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.LinkURL, inspection.Version, now, now)
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,metadata_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,request_deletion,link_url,version,created_at,updated_at) VALUES(?,?,?,?,?,?,nullif(?,0),nullif(?,0),nullif(?,''),?,?,?,?,?,?,?,?,?,?,?,?)`,
+				input.Kind, input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.MetadataProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.RequestDeletion, input.LinkURL, inspection.Version, now, now)
 			if err != nil {
 				return err
 			}
@@ -376,8 +387,8 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 		} else {
 			// The key and address were checked at this revision; any change since
 			// then (including the key) makes this save a conflict.
-			result, err := tx.ExecContext(r.Context(), `UPDATE arr_apps SET name=?,url=?,api_key=?,is_default=?,enabled=?,quality_profile_id=nullif(?,0),metadata_profile_id=nullif(?,0),root_folder=nullif(?,''),tags=?,minimum_availability=?,series_type=?,season_folders=?,search_on_add=?,is_4k=?,tag_requests=?,link_url=?,version=?,revision=revision+1,updated_at=? WHERE id=? AND kind=? AND revision=?`,
-				input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.MetadataProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.LinkURL, inspection.Version, now, id, input.Kind, input.Revision)
+			result, err := tx.ExecContext(r.Context(), `UPDATE arr_apps SET name=?,url=?,api_key=?,is_default=?,enabled=?,quality_profile_id=nullif(?,0),metadata_profile_id=nullif(?,0),root_folder=nullif(?,''),tags=?,minimum_availability=?,series_type=?,season_folders=?,search_on_add=?,is_4k=?,tag_requests=?,request_deletion=?,link_url=?,version=?,revision=revision+1,updated_at=? WHERE id=? AND kind=? AND revision=?`,
+				input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.MetadataProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.RequestDeletion, input.LinkURL, inspection.Version, now, id, input.Kind, input.Revision)
 			if err != nil {
 				return err
 			}
@@ -392,7 +403,7 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 		if input.Revision == 0 {
 			action = "arr.app.create"
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, action, map[string]any{"app_id": id, "kind": input.Kind, "name": input.Name, "url": address, "is_4k": input.Is4K, "key_changed": input.APIKey != "" && stored != nil})
+		return auditDetails(r.Context(), tx, actor.UUID, action, map[string]any{"app_id": id, "kind": input.Kind, "name": input.Name, "url": address, "is_4k": input.Is4K, "request_deletion": input.RequestDeletion, "key_changed": input.APIKey != "" && stored != nil})
 	})
 	if errors.Is(err, errArrNameTaken) {
 		fail(w, 409, "NAME_TAKEN", "Another "+arrDefinition(input.Kind).Name+" app already has this name")

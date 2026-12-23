@@ -62,7 +62,7 @@ func shownPermissions(ctx context.Context, db queryRower, held []string) ([]stri
 			offered = feature.allows4K("tv")
 		case "request_for_others", "advanced_requests":
 			offered = feature.allows("movie") || feature.allows("tv") || feature.allows("album")
-		case "manage_requests", "view_requests":
+		case "manage_requests", "view_requests", "review_requests", "delete_requests", "remove_requested_media":
 			offered = feature.reviewable()
 		}
 		if offered {
@@ -511,7 +511,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if in.IgnoreLimit {
-			if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+			if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 				return err
 			}
 		}
@@ -595,8 +595,8 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			if o := in.Options; o != nil {
 				server, profile, folder = o.AppID, o.QualityProfileID, o.RootFolder
 			}
-			if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k,status,decided_by,decided_at,app_id,quality_profile_id,root_folder,tags)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, titleID, in.MediaType, requester, now, now, in.Is4K, status, decidedBy, decidedAt, server, profile, folder, optionTags).Scan(&created); err != nil {
+			if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_requests(id,title_id,media_type,requested_by,created_at,updated_at,is_4k,status,decided_by,decided_at,app_id,quality_profile_id,root_folder,tags)
+			 VALUES((SELECT last_id+1 FROM request_sequence),?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, titleID, in.MediaType, requester, now, now, in.Is4K, status, decidedBy, decidedAt, server, profile, folder, optionTags).Scan(&created); err != nil {
 				return err
 			}
 			if in.MediaType == "tv" {

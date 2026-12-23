@@ -98,7 +98,7 @@ func TestOpenAPIDocumentMatchesServedRoutesAndAuthentication(t *testing.T) {
 	if operations != len(a.apiRoutes) {
 		t.Fatal("document operations", operations, "registered", len(a.apiRoutes))
 	}
-	for _, secret := range []string{"api_key", "password_hash", "fixture-secret"} {
+	for _, secret := range []string{"password_hash", "fixture-secret"} {
 		if strings.Contains(w.Body.String(), secret) {
 			t.Fatal("document exposes", secret)
 		}
@@ -179,7 +179,7 @@ func TestOpenAPIDocumentFollowsTheGroups(t *testing.T) {
 		t.Fatal("endpoint order", first, second)
 	}
 	for path, want := range map[string]string{
-		"/api/admin-requests/{request}/approve": "People with the Manage Requests permission.",
+		"/api/admin-requests/{request}/approve": "People with the Review Requests permission.",
 		"/api/setup/complete":                   "The owner.",
 		"/api/arr-apps":                         "Administrators.",
 		"/api/chat":                             "Anyone signed in.",

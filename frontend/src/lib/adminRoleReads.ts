@@ -37,7 +37,7 @@ async function read(path:string){const token=getAccessToken();const{data}=await 
 export async function fetchAdminRoles(actor:string){return roleCatalog(await read('/api/admin-roles'),actor);}
 export async function fetchAdminPermissions(actor:string){
  const value=await read('/api/admin-permissions'),authority=meta(value,actor),items=(value as {permissions:unknown[]}).permissions;
- if(!Array.isArray(items)||items.length>256)throw Error('Invalid permission catalog');const permissions=items.map(permissionRecord);if(new Set(permissions.map(v=>v.id)).size!==permissions.length)throw Error('Duplicate permissions');return{...authority,permissions};
+ if(!Array.isArray(items)||items.length>256)throw Error('Invalid permission catalog');const permissions=items.map(permissionRecord);if(new Set(permissions.map(v=>v.id)).size!==permissions.length)throw Error('Duplicate permissions');return{...authority,permissions,requestMediaRemovalAvailable:(value as {request_media_removal_available?:boolean}).request_media_removal_available===true};
 }
 export async function fetchAdminRole(actor:string,role:string){
  if(!id(role))throw Error('Invalid role ID');const value=await read(`/api/admin-roles/${encodeURIComponent(role)}`),authority=meta(value,actor),result=roleRecord((value as {role:unknown}).role,authority.snapshot_revision);if(result.id!==role)throw Error('Role identity changed');return{...authority,role:result};

@@ -164,6 +164,50 @@ func (c *Client) Send(ctx context.Context, method, path string, body, out any) e
 	return nil
 }
 
+// SendRemoval sends one monitoring update or a bodyless delete. A lost
+// response or an unexpected reply requires review before another attempt.
+func (c *Client) SendRemoval(ctx context.Context, method, path string, query url.Values, body any) error {
+	var payload io.Reader
+	switch method {
+	case http.MethodPut:
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return ErrInput
+		}
+		payload = bytes.NewReader(encoded)
+	case http.MethodDelete:
+		if len(query) == 0 || body != nil {
+			return ErrInput
+		}
+	default:
+		return ErrInput
+	}
+	req, err := c.request(ctx, method, path, query, payload)
+	if err != nil {
+		return err
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	response, err := c.client.Do(req)
+	if err != nil {
+		return ErrRemovalUncertain
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK && response.StatusCode != http.StatusNoContent {
+		return ErrRemovalUncertain
+	}
+	const limit = 4 << 20
+	reply, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil || len(reply) > limit || len(reply) > 0 && !json.Valid(reply) {
+		return ErrRemovalUncertain
+	}
+	return nil
+}
+
 // Search tells the app to search for a title.
 func (c *Client) Search(ctx context.Context, s Search) error {
 	return c.Send(ctx, http.MethodPost, "/command", s.Command, nil)

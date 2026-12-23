@@ -5,13 +5,14 @@ import { useAuth } from '../contexts/AuthContext'
 import { getAuthSnapshot, subscribeToAuthStore } from '../store/authStore'
 import { fetchRequestPage, myRequestsPath, type RequestPage } from '../lib/requests'
 
-type RequestCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, manage: boolean, administrator: boolean]
+type RequestCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, review: boolean, deleteRequests: boolean, removeMedia: boolean, administrator: boolean]
 
 export function useRequestCacheKey() {
   const { user, hasPermission, isAdministrator } = useAuth()
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot)
   return (path: string | null): RequestCacheKey | null => path && user && auth.status === 'authenticated'
-    ? [path, user.uuid, auth.generation, hasPermission('view_requests'), hasPermission('manage_requests'), isAdministrator]
+    ? [path, user.uuid, auth.generation, hasPermission('view_requests'), hasPermission('review_requests'),
+      hasPermission('delete_requests'), hasPermission('remove_requested_media'), isAdministrator]
     : null
 }
 
@@ -44,9 +45,12 @@ export const useMyRequests = () => {
 /** After a request changes: refresh the request lists, the pending count and the Discover titles that show request badges. */
 export const useRefreshRequests = () => {
   const { mutate } = useSWRConfig()
+  const { user } = useAuth()
+  const generation = getAuthSnapshot().generation
   return () => mutate((key) => {
+    if (!user || generation !== getAuthSnapshot().generation) return false
     if (Array.isArray(key)) {
-      return key[2] === getAuthSnapshot().generation && typeof key[0] === 'string' &&
+      return key[1] === user.uuid && key[2] === generation && typeof key[0] === 'string' &&
         (key[0].startsWith('/api/requests') || key[0].startsWith('/api/admin-requests'))
     }
     return typeof key === 'string' && (key.startsWith('/api/discover/') || key.includes('/api/requests') || key.includes('/api/admin-requests'))

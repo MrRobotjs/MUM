@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const source = (path) => readFileSync(`frontend/src/${path}`, 'utf8');
 const load = () => loadFrontend("export * from './src/lib/arrApps';");
-const sonarr = (extra = {}) => ({id: 4, kind: 'sonarr', name: 'Sonarr++', url: 'http://sonarr.lan:8989', key_set: true, is_default: true, enabled: true, quality_profile_id: 4, metadata_profile_id: 0, root_folder: '/tv', tags: [], minimum_availability: null, series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, link_url: '', version: '4.0.20', revision: 3, ...extra});
+const sonarr = (extra = {}) => ({id: 4, kind: 'sonarr', name: 'Sonarr++', url: 'http://sonarr.lan:8989', key_set: true, is_default: true, enabled: true, quality_profile_id: 4, metadata_profile_id: 0, root_folder: '/tv', tags: [], minimum_availability: null, series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, request_deletion: 'mum', link_url: '', version: '4.0.20', revision: 3, ...extra});
 const inspection = {version: '4.0.20', quality_profiles: [{id: 6, name: 'HD-1080p'}, {id: 7, name: 'Ultra-HD'}], metadata_profiles: [], root_folders: [{path: '/tv', free_space: 10}, {path: '/anime', free_space: 5}], tags: []};
 
 test('Settings > Arr Apps has a list and a page per app, and the old per-kind page is gone', () => {

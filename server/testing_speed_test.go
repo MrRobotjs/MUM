@@ -35,6 +35,9 @@ var migratedTemplateDB struct {
 
 func TestMain(m *testing.M) {
 	code := m.Run()
+	if !reportUndocumentedAnswers() && code == 0 {
+		code = 1
+	}
 	if migratedTemplateDB.dir != "" {
 		_ = os.RemoveAll(migratedTemplateDB.dir)
 	}

@@ -8,14 +8,6 @@ import (
 	"time"
 )
 
-func editDelete(t *testing.T, a *App, token string, uuids ...string) (int, map[string]any) {
-	t.Helper()
-	w := apiRequest(a, "POST", "/api/users/edit", token, map[string]any{"user_uuids": uuids, "operations": []map[string]any{{"action": "delete_users"}}}, nil)
-	var body map[string]any
-	_ = json.Unmarshal(w.Body.Bytes(), &body)
-	return w.Code, body
-}
-
 func editOutcomes(t *testing.T, body map[string]any) map[string]string {
 	t.Helper()
 	data := body["data"].(map[string]any)
@@ -191,7 +183,7 @@ func TestEditDeleteRetiresLocalAndDeletesServiceAccounts(t *testing.T) {
 	}
 }
 
-func TestEditDeleteRequiresAdministratorAndKnownAction(t *testing.T) {
+func TestPreparingAnEditRequiresAdministratorAndKnownAction(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	owner, _ := s.Authenticate(t.Context(), token)
@@ -203,14 +195,21 @@ func TestEditDeleteRequiresAdministratorAndKnownAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := editDelete(t, a, session.Access, local); code != 403 {
-		t.Fatal("non-administrator allowed", code)
-	}
-	w := apiRequest(a, "POST", "/api/users/edit", token, map[string]any{"user_uuids": []string{local}, "operations": []map[string]any{{"action": "set_expiry"}}}, nil)
-	if w.Code != 400 {
-		t.Fatal("unsupported edit action accepted", w.Code, w.Body.String())
-	}
-	if code, _ := editDelete(t, a, token); code != 400 {
-		t.Fatal("empty selection accepted", code)
+	extend := map[string]any{"action": "extend_access", "days": 30}
+	for name, call := range map[string]struct {
+		token     string
+		users     []string
+		operation map[string]any
+		want      int
+	}{
+		"not an administrator": {session.Access, []string{local}, extend, 403},
+		"an unknown action":    {token, []string{local}, map[string]any{"action": "set_expiry"}, 400},
+		"a known action":       {token, []string{local}, extend, 201},
+		"nobody chosen":        {token, []string{}, extend, 400},
+	} {
+		body := map[string]any{"request_id": newUUID(), "user_uuids": call.users, "operation": call.operation}
+		if w := apiRequest(a, "POST", "/api/users/edit/prepare", call.token, body, nil); w.Code != call.want {
+			t.Error(name, w.Code, w.Body.String())
+		}
 	}
 }

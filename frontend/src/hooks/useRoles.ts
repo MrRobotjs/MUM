@@ -20,7 +20,8 @@ export const useRolePermissions=()=>{
  const{user,isAdministrator}=useAuth(),actor=isAdministrator?user?.uuid:undefined;
  const state=useSWR(actor?['/api/admin-permissions',actor]:null,([,owner]:[string,string])=>fetchAdminPermissions(owner),{keepPreviousData:false});
  useRoleRefresh(actor,state.mutate);
- return{permissions:state.data&&state.data.actor_uuid===actor&&!state.error?state.data.permissions:emptyPermissions,loading:state.isLoading,error:state.error};
+ const current=state.data?.actor_uuid===actor&&!state.error?state.data:undefined;
+ return{permissions:current?.permissions??emptyPermissions,requestMediaRemovalAvailable:current?.requestMediaRemovalAvailable,loading:state.isLoading,error:state.error};
 };
 export const useRoleDetail=(roleId?:string)=>{
  const{user,isAdministrator}=useAuth(),actor=isAdministrator?user?.uuid:undefined;

@@ -6,18 +6,18 @@ import (
 )
 
 type notificationSignal struct {
-	broadcast, private, inbox int64
-	admin, viewIssues         bool
+	broadcast, private, inbox                       int64
+	admin, viewIssues, reviewRequests, manageIssues bool
 }
 
 // notificationSignal reads the counters that change when the actor's inbox
-// can change. Shared notices only concern administrators.
-func (s *Store) notificationSignal(ctx context.Context, actor string, admin bool) (notificationSignal, error) {
+// can change. Shared notices include request and issue updates.
+func (s *Store) notificationSignal(ctx context.Context, actor string, shared bool) (notificationSignal, error) {
 	var signal notificationSignal
 	err := s.reader.QueryRowContext(ctx, `SELECT
  CASE WHEN ? THEN coalesce((SELECT revision FROM admin_notification_signals WHERE scope='administrators'),0) ELSE 0 END,
  coalesce((SELECT revision FROM admin_notification_signals WHERE scope=?),0),
- coalesce((SELECT revision FROM admin_notification_inboxes WHERE user_uuid=?),1)`, admin, actor, actor).Scan(&signal.broadcast, &signal.private, &signal.inbox)
+ coalesce((SELECT revision FROM admin_notification_inboxes WHERE user_uuid=?),1)`, shared, actor, actor).Scan(&signal.broadcast, &signal.private, &signal.inbox)
 	return signal, err
 }
 
@@ -38,11 +38,14 @@ func (h *realtimeHub) notificationUpdate(ctx context.Context, c *liveClient, las
 	if !h.canSubscribe(ctx, p, channel) {
 		return false
 	}
-	// Request managers and issue moderators share the administrators' notices.
-	signal, err := h.store.notificationSignal(ctx, c.owner, p.can("manage_requests") || p.can("manage_issues"))
+	// Losing one shared inbox must refresh the list even when the other
+	// still uses the same broadcast counter.
+	review, moderate := p.can("review_requests"), p.can("manage_issues")
+	signal, err := h.store.notificationSignal(ctx, c.owner, review || moderate)
 	if err != nil {
 		return false
 	} // Close/reconnect rather than silently lose invalidations.
+	signal.reviewRequests, signal.manageIssues = review, moderate
 	signal.admin, signal.viewIssues = p.Admin, p.can("view_issues")
 	if signal == *last && epoch == *generation {
 		return true

@@ -59,6 +59,7 @@ func apiRequest(a *App, method, path, token string, body any, cookie *http.Cooki
 	}
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, r)
+	noteUndocumentedAnswer(r, w)
 	return w
 }
 func responseData(t *testing.T, w *httptest.ResponseRecorder) map[string]any {

@@ -28,9 +28,11 @@ var permissionCatalogue = []permission{
 	{ID: "auto_approve_movies", Name: "auto_approve_movies", Label: "Auto-Approve Movies"},
 	{ID: "auto_approve_music", Name: "auto_approve_music", Label: "Auto-Approve Music"},
 	{ID: "auto_approve_series", Name: "auto_approve_series", Label: "Auto-Approve Series"},
+	{ID: "delete_requests", Name: "delete_requests", Label: "Delete Requests", NeedsPassword: true, Includes: []string{"view_requests"}},
 	{ID: "manage_issues", Name: "manage_issues", Label: "Manage Issues", NeedsPassword: true, Includes: []string{"view_issues", "report_issues"}},
 	{ID: "manage_requests", Name: "manage_requests", Label: "Manage Requests", NeedsPassword: true,
-		Includes: []string{"view_requests", "advanced_requests", "auto_approve_movies", "auto_approve_series", "auto_approve_music", "auto_approve_4k_movies", "auto_approve_4k_series"}},
+		Includes: []string{"view_requests", "review_requests", "delete_requests", "remove_requested_media", "advanced_requests", "auto_approve_movies", "auto_approve_series", "auto_approve_music", "auto_approve_4k_movies", "auto_approve_4k_series"}},
+	{ID: "remove_requested_media", Name: "remove_requested_media", Label: "Remove Requested Media", NeedsPassword: true},
 	{ID: "report_issues", Name: "report_issues", Label: "Report Issues"},
 	{ID: "request_4k_movies", Name: "request_4k_movies", Label: "Request Movies in 4K"},
 	{ID: "request_4k_series", Name: "request_4k_series", Label: "Request Series in 4K"},
@@ -38,6 +40,7 @@ var permissionCatalogue = []permission{
 	{ID: "request_movies", Name: "request_movies", Label: "Request Movies"},
 	{ID: "request_music", Name: "request_music", Label: "Request Music"},
 	{ID: "request_series", Name: "request_series", Label: "Request Series"},
+	{ID: "review_requests", Name: "review_requests", Label: "Review Requests", NeedsPassword: true, Includes: []string{"view_requests"}},
 	{ID: "view_issues", Name: "view_issues", Label: "View Issues"},
 	{ID: "view_requests", Name: "view_requests", Label: "View Requests"},
 }
@@ -88,13 +91,20 @@ func holdsPermissionSQL(uuid, name string) string {
 // holdsSQL is holdsPermissionSQL for a permission name given as an SQL
 // expression.
 func holdsSQL(uuid, name string) string {
+	// A separate removal grant works only alongside permission to delete.
+	return `(` + grantSQL(uuid, name) + ` AND (` + name + `<>'remove_requested_media' OR ` + grantSQL(uuid, "'delete_requests'") + `))`
+}
+
+func grantSQL(uuid, name string) string {
 	return `EXISTS(SELECT 1 FROM user_accounts hu WHERE hu.uuid=` + uuid + ` AND hu.is_active=1
 	 AND (hu.access_expires_at IS NULL OR julianday(hu.access_expires_at)>julianday('now'))
 	 AND (hu.kind='owner' OR EXISTS(SELECT 1 FROM admin_permissions hp
 	  WHERE (hp.name=` + name + ` OR hp.name='administrator' OR hp.name IN (SELECT column1 FROM (` + includesSQL + `) WHERE column2=` + name + `))
 	  AND (coalesce(hu.password_hash,'')<>'' OR hp.name NOT IN (` + passwordNamesSQL + `))
-	  AND ((hp.name<>'administrator' AND EXISTS(SELECT 1 FROM everyone_permissions he WHERE he.permission_id=hp.id))
-	   OR EXISTS(SELECT 1 FROM admin_privileges ha JOIN admin_role_permissions hr ON hr.role_id=ha.role_id WHERE ha.user_uuid=hu.uuid AND hr.permission_id=hp.id)))))`
+	  AND ((hp.name<>'administrator' AND EXISTS(SELECT 1 FROM everyone_permissions he WHERE he.permission_id=hp.id
+        AND (coalesce(hu.password_hash,'')<>'' OR NOT EXISTS(SELECT 1 FROM everyone_password_grants ep WHERE ep.permission_id=he.permission_id))))
+	   OR EXISTS(SELECT 1 FROM admin_privileges ha JOIN admin_role_permissions hr ON hr.role_id=ha.role_id WHERE ha.user_uuid=hu.uuid AND hr.permission_id=hp.id
+        AND (coalesce(hu.password_hash,'')<>'' OR NOT EXISTS(SELECT 1 FROM role_password_grants rp WHERE rp.role_id=hr.role_id AND rp.permission_id=hr.permission_id)))))))`
 }
 
 // hasPermission reads, from current grants, whether an account holds a

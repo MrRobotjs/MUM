@@ -298,10 +298,18 @@ func commitAdminRoleChange(ctx context.Context, tx *sql.Tx, p adminRoleChange) (
 				return result, err
 			}
 			if permissionChange || p.Operation == "create" {
-				if _, err := tx.ExecContext(ctx, "DELETE FROM admin_role_permissions WHERE role_id=?", p.ID); err != nil {
-					return result, err
+				// Keep unchanged grants and their password requirements intact.
+				for _, id := range oldIDs {
+					if !slices.Contains(v.Permissions, id) {
+						if _, err := tx.ExecContext(ctx, "DELETE FROM admin_role_permissions WHERE role_id=? AND permission_id=?", p.ID, id); err != nil {
+							return result, err
+						}
+					}
 				}
 				for _, permission := range v.Permissions {
+					if slices.Contains(oldIDs, permission) {
+						continue
+					}
 					if _, err := tx.ExecContext(ctx, "INSERT INTO admin_role_permissions VALUES(?,?)", p.ID, permission); err != nil {
 						return result, err
 					}

@@ -96,7 +96,7 @@ func (a *App) listBlocklist(w http.ResponseWriter, r *http.Request) {
 	}
 	titles := []blockedTitle{}
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
-		if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(r.Context(), `SELECT t.media_type,t.tmdb_id,t.album_id,t.tvdb_id,t.title,t.artist,t.year,coalesce(t.poster,''),b.reason,`+humanNameSQL("u")+`,b.created_at,b.updated_at
@@ -186,7 +186,7 @@ func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
 	}
 	declined := []int64{}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
@@ -258,7 +258,7 @@ func (a *App) unblockTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), "DELETE FROM request_blocklist WHERE title_id=(SELECT t.id FROM request_titles t WHERE "+titleRefSQL+")", title.args()...)

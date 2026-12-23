@@ -61,19 +61,19 @@ var reviewStatuses = map[string]string{
 }
 
 // requestReviewAuthority rechecks, inside a transaction, that the session is
-// current and its account still manages requests (administrators do).
+// current and its account still reviews requests (administrators do).
 func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access string) error {
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
-	manager, err := hasPermission(ctx, tx, actor, "manage_requests")
-	if err != nil {
+	return requirePermission(ctx, tx, actor, "review_requests")
+}
+
+func requestAdminAuthority(ctx context.Context, tx *sql.Tx, actor, access string) error {
+	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
-	if !manager {
-		return ErrForbidden
-	}
-	return nil
+	return requirePermission(ctx, tx, actor, "administrator")
 }
 
 // reviewRequests serves GET /api/admin-requests?status=&before= (and
@@ -206,7 +206,7 @@ func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
 // can be decided; a decline may carry a reason shown to the requester.
 func (a *App) decideRequest(decision string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := a.require(w, r, "manage_requests")
+		actor, ok := a.require(w, r, "review_requests")
 		if !ok || !a.discoverAvailable(w, r) {
 			return
 		}

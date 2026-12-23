@@ -648,6 +648,15 @@ func (a *App) executeKeepSearching(ctx context.Context, job *keepSearchingJob) k
 	}
 	send := func(list *[]keepSearchingCandidate, picked []keepSearchingCandidate) error {
 		for _, c := range picked {
+			if c.Request != 0 {
+				var active bool
+				if err := a.store.reader.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_requests r JOIN request_handoffs h ON h.request_id=r.id WHERE r.id=? AND r.status='processing' AND h.app_id=? AND NOT EXISTS(SELECT 1 FROM request_removals d WHERE d.request_id=r.id))`, c.Request, job.AppID).Scan(&active); err != nil {
+					return err
+				}
+				if !active {
+					continue
+				}
+			}
 			if err := client.Search(ctx, c.Search); err != nil {
 				return err
 			}

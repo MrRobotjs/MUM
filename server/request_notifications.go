@@ -66,12 +66,12 @@ func resolveRequestNotices(ctx context.Context, tx *sql.Tx, request int64, kinds
 }
 
 // notificationViewer is who reads the inbox: administrators see the shared
-// notices and their own; Manage Requests and Manage Issues holders see the
+// notices and their own; Review Requests and Manage Issues holders see the
 // shared request or issue notices too; everyone else sees only their own.
 type notificationViewer struct {
 	UUID       string
 	Admin      bool
-	Manager    bool // manages requests
+	Reviewer   bool // reviews requests
 	Moderator  bool // manages issues
 	Requests   bool // request and issue notices are on
 	ViewIssues bool
@@ -88,7 +88,7 @@ const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notificati
  ))`
 
 func (v notificationViewer) args(extra ...any) []any {
-	return append([]any{v.UUID, v.Admin, v.Manager, v.Moderator, v.UUID, v.Admin, v.Requests, v.ViewIssues}, extra...)
+	return append([]any{v.UUID, v.Admin, v.Reviewer, v.Moderator, v.UUID, v.Admin, v.Requests, v.ViewIssues}, extra...)
 }
 
 // loadNotificationViewer checks the session and reads what the account may see.
@@ -101,7 +101,7 @@ func loadNotificationViewer(ctx context.Context, tx *sql.Tx, actor, access strin
 	if err != nil {
 		return v, err
 	}
-	v.Admin, v.Manager, v.Moderator = slices.Contains(held, "administrator"), slices.Contains(held, "manage_requests"), slices.Contains(held, "manage_issues")
+	v.Admin, v.Reviewer, v.Moderator = slices.Contains(held, "administrator"), slices.Contains(held, "review_requests"), slices.Contains(held, "manage_issues")
 	v.ViewIssues = slices.Contains(held, "view_issues")
 	err = tx.QueryRowContext(ctx, "SELECT request_notifications FROM user_accounts WHERE uuid=?", actor).Scan(&v.Requests)
 	return v, err

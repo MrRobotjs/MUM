@@ -43,7 +43,7 @@ func loadRequestSearches(ctx context.Context, tx *sql.Tx, server int64, now time
 	rows, err := tx.QueryContext(ctx, `SELECT h.request_id,h.remote_id,t.title,h.searches,coalesce(h.last_searched_at,h.sent_at),
 	 coalesce((SELECT group_concat(season_number) FROM media_request_seasons s WHERE s.request_id=r.id),'')
 	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id
-	 WHERE h.app_id=? AND h.stage='done' AND r.status='processing' AND h.remote_id IS NOT NULL AND h.sent_at IS NOT NULL
+	 WHERE h.app_id=? AND h.stage='done' AND NOT EXISTS (SELECT 1 FROM request_removals d WHERE d.request_id=r.id) AND r.status='processing' AND h.remote_id IS NOT NULL AND h.sent_at IS NOT NULL
 	 ORDER BY coalesce(h.last_searched_at,h.sent_at),h.request_id LIMIT 200`, server)
 	if err != nil {
 		return nil, err

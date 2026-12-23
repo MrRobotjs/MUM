@@ -18,7 +18,8 @@ import {
   faUsersGear
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton'
-import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, groupToggle, includedBy } from '@/lib/rolePermissions'
+import { useRolePermissions } from '@/hooks/useRoles'
+import { MEMBER_PERMISSION_GROUPS, MEMBER_PERMISSION_IDS, changeRolePermission, groupToggle, includedBy } from '@/lib/rolePermissions'
 
 // Define the permission structure matching the backend
 const PERMISSIONS_STRUCTURE: Record<
@@ -149,32 +150,41 @@ interface RolePermissionFieldsProps {
 
 // What a role can do, shared by the Create Role page and the Permissions tab.
 export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant, showAdministrator = true, memberPermissions, onMemberPermissionsChange, memberAvailable }: RolePermissionFieldsProps) => {
+  const { requestMediaRemovalAvailable } = useRolePermissions()
   const memberEditable = memberAvailable && onMemberPermissionsChange !== undefined
   // Keep the editor's order whatever order the role was saved in.
   const setGroup = (ids: readonly string[], on: boolean) =>
     onMemberPermissionsChange?.(MEMBER_PERMISSION_IDS.filter((p) => (ids.includes(p) ? on : memberPermissions.includes(p))))
-  const setPermission = (id: string, on: boolean) => setGroup([id], on)
+  const setPermission = (id: string, on: boolean) => onMemberPermissionsChange?.(changeRolePermission(memberPermissions, id, on))
   const row = (permission: { id: string; label: string; description: string }) => {
     // While a managing permission is on, what it includes shows on and can't be switched.
     const included = includedBy(memberPermissions, permission.id)
+    const removal = permission.id === 'remove_requested_media'
+    const needsDelete = removal && !memberPermissions.includes('delete_requests') && !included
+    const disabled = !memberEditable || included !== undefined
+    const privileged = removal || ['manage_requests', 'review_requests', 'delete_requests'].includes(permission.id)
     return (
       <Label
         key={permission.id}
-        className={memberEditable && included === undefined ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
+        className={!disabled ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
       >
         <Switch
           checked={included !== undefined || memberPermissions.includes(permission.id)}
           onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
           className="mt-1"
-          disabled={!memberEditable || included !== undefined}
+          disabled={disabled}
         />
         <div className="flex-1">
           <span className="block text-sm font-medium">{permission.label}</span>
           <p className="mt-1 text-xs text-muted-foreground">{included ? `Included with ${included}.` : permission.description}</p>
-          {permission.id === 'manage_requests' ? (
+          {needsDelete && <p className="mt-1 text-xs text-muted-foreground">Members also need Delete Requests to use this permission. Another role can grant it.</p>}
+          {removal && requestMediaRemovalAvailable === false && (
+            <p className="mt-1 text-xs text-muted-foreground">Inactive until an Arr app allows media removal. You can save this permission now.</p>
+          )}
+          {privileged && !included ? (
             showAdministrator
-              ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage requests once they set one.</p>
-              : <p className="mt-1 text-xs text-status-warning">On @everyone, every account could approve or decline every request.</p>
+              ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password.</p>
+              : <p className="mt-1 text-xs text-status-warning">On @everyone, every account with a MUM password gets this permission.</p>
           ) : permission.id === 'manage_issues' ? (
             showAdministrator
               ? <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and can manage issues once they set one.</p>
@@ -241,6 +251,15 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
       {MEMBER_PERMISSION_GROUPS.map((group) => {
         const permissions = group.permissions
         const toggle = groupToggle(permissions.map((p) => p.id as string), memberPermissions)
+        const branch = (permission: (typeof permissions)[number]): React.ReactNode => {
+          const children = permissions.filter((child) => 'parent' in child && child.parent === permission.id)
+          return (
+            <div key={permission.id} className="space-y-3">
+              {row(permission)}
+              {children.length ? <div className="ml-6 space-y-3 border-l-2 border-border pl-4">{children.map(branch)}</div> : null}
+            </div>
+          )
+        }
         return (
           <div key={group.key} className="rounded-lg border border-border bg-surface p-6">
             <div className="mb-4 flex items-center gap-3">
@@ -263,16 +282,7 @@ export const RolePermissionFields = ({ administrator, onAdministratorChange, ava
               </Label>
             </div>
             <div className="ml-11 space-y-3">
-              {permissions.filter((permission) => !('parent' in permission)).map((permission) => {
-                const children = permissions.filter((child) => 'parent' in child && child.parent === permission.id)
-                return (
-                  <div key={permission.id} className="space-y-3">
-                    {row(permission)}
-                    {/* What a permission includes sits indented under it. */}
-                    {children.length ? <div className="ml-6 space-y-3 border-l-2 border-border pl-4">{children.map(row)}</div> : null}
-                  </div>
-                )
-              })}
+              {permissions.filter((permission) => !('parent' in permission)).map(branch)}
             </div>
             {!memberAvailable && (
               <p className="text-xs text-muted-foreground">{group.title} permissions are not available on this server.</p>

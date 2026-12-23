@@ -7,8 +7,7 @@ import (
 )
 
 // Users list edit changes go through prepared edit operations
-// (edit_operations.go); the direct endpoint below
-// only refuses. The helpers here are the database part of deletion:
+// (edit_operations.go). The helpers here are the database part of deletion:
 //
 // Deleting a local account retires it: it cannot sign in, its sessions end,
 // it is unlinked from its service accounts, loses its visual roles, is hidden
@@ -23,19 +22,6 @@ type editUserResult struct {
 	Outcome string `json:"outcome"` // deleted or skipped
 	Reason  string `json:"reason"`  // why a selection was skipped
 	local   bool
-}
-
-func (a *App) editUsers(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
-	if !ok {
-		return
-	}
-	err := a.store.write(r.Context(), func(tx *sql.Tx) error { return editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)) })
-	if err != nil {
-		domainError(w, err)
-		return
-	}
-	fail(w, 400, "PREPARED_EDIT_REQUIRED", "Prepare and confirm a current edit operation before changing users")
 }
 
 func editDeleteOne(r *http.Request, tx *sql.Tx, actor, id, now string) (editUserResult, error) {

@@ -1,5 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import { isArrKind, type ArrKind } from './arrApps'
+import { isArrKind, isRequestDeletionMode, type ArrKind, type RequestDeletionMode } from './arrApps'
 import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type AdvancedRequestApp, type RequestedOptions, type TitleRef } from './requests'
 
 /** An account on the Requests page. */
@@ -130,6 +130,43 @@ export async function retryRequest(request: Pick<ReviewRequest, 'id' | 'revision
 export async function declineRequest(request: Pick<ReviewRequest, 'id' | 'revision'>, reason: string | null) {
   await requestJson(`/api/admin-requests/${request.id}/decline`, { method: 'POST', retryAuthentication: false,
     body: JSON.stringify(reason ? { revision: request.revision, reason } : { revision: request.revision }) })
+}
+
+export type RequestDeletion = {
+  revision: number
+  created_at: string
+  mode: RequestDeletionMode
+  app_name: string
+  action: 'movie' | 'seasons' | 'album' | ''
+  can_remove: boolean
+  blocked: boolean
+  reason: string
+  token: string
+}
+
+export async function fetchRequestDeletion(request: ReviewRequest, signal?: AbortSignal): Promise<RequestDeletion> {
+  const { data } = await requestJson<{ data: RequestDeletion }>(`/api/admin-requests/${request.id}/deletion`, { signal, cache: 'no-store' })
+  const expected = request.media_type === 'tv' ? 'seasons' : request.media_type
+  if (!data || !isRequestDeletionMode(data.mode) || typeof data.blocked !== 'boolean' || typeof data.can_remove !== 'boolean' ||
+    typeof data.app_name !== 'string' || typeof data.reason !== 'string' || typeof data.token !== 'string' || (!data.blocked && !data.token) ||
+    (data.action !== '' && data.action !== expected) || (data.can_remove && (!data.action || !data.app_name)) ||
+    (data.mode === 'both' && !data.can_remove && !data.blocked))
+    throw Error('Invalid request deletion details.')
+  if (data.revision !== request.revision || data.created_at !== request.created_at)
+    throw Error('This request changed. Refresh the list before deleting it.')
+  return data
+}
+
+export async function deleteRequest(request: ReviewRequest, deletion: RequestDeletion, chosen: boolean) {
+  if (deletion.blocked || (deletion.mode === 'both' && !deletion.can_remove) ||
+    request.revision !== deletion.revision || request.created_at !== deletion.created_at)
+    throw Error('This request cannot be deleted.')
+  const removeMedia = deletion.can_remove && (deletion.mode === 'both' || (deletion.mode === 'ask' && chosen))
+  const { data } = await requestJson<{ data: { deleted: boolean } }>(`/api/admin-requests/${request.id}/delete`, {
+    method: 'POST', retryAuthentication: false,
+    body: JSON.stringify({ revision: deletion.revision, token: deletion.token, remove_media: removeMedia }),
+  })
+  if (data?.deleted !== true) throw Error('Couldn’t confirm deletion. Check the request list.')
 }
 
 /** A title's requests that the Arr app reports a download for. */

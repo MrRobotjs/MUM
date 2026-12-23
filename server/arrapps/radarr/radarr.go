@@ -172,6 +172,38 @@ func (a *App) Monitor(ctx context.Context, id int64, want arrapp.Request) error 
 	return nil
 }
 
+// RemoveRequestedMedia removes a movie from the library without deleting
+// files or preventing a later import.
+func (a *App) RemoveRequestedMedia(ctx context.Context, id int64, want arrapp.Request, beforeWrite func() error) error {
+	if beforeWrite == nil {
+		return arrapp.ErrRemovalUnsafe
+	}
+	if id <= 0 || want.TMDBID <= 0 || len(want.Seasons) != 0 {
+		return arrapp.ErrRemovalUnsafe
+	}
+	path := "/movie/" + strconv.FormatInt(id, 10)
+	var movie struct {
+		ID          int64     `json:"id"`
+		TMDBID      int64     `json:"tmdbId"`
+		HasFile     *bool     `json:"hasFile"`
+		MovieFileID int64     `json:"movieFileId"`
+		MovieFile   *struct{} `json:"movieFile"`
+		Size        int64     `json:"sizeOnDisk"`
+	}
+	if err := a.Get(ctx, path, nil, &movie); err != nil {
+		return err
+	}
+	if movie.ID != id || movie.TMDBID != want.TMDBID || movie.HasFile == nil || *movie.HasFile ||
+		movie.MovieFileID != 0 || movie.MovieFile != nil || movie.Size != 0 {
+		return arrapp.ErrRemovalUnsafe
+	}
+	options := url.Values{"deleteFiles": {"false"}, "addImportExclusion": {"false"}}
+	if err := beforeWrite(); err != nil {
+		return err
+	}
+	return a.SendRemoval(ctx, http.MethodDelete, path, options, nil)
+}
+
 type movieState struct {
 	Monitored   bool `json:"monitored"`
 	HasFile     bool `json:"hasFile"`

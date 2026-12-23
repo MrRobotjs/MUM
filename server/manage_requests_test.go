@@ -64,7 +64,7 @@ func TestManageRequestsIncludesItsChildren(t *testing.T) {
 	manager, _ := requestMember(t, a, s, owner, "requesting", "manage_requests", "request_series")
 	perms := sessionPermissions(t, a, manager)
 	// 4K isn't offered without a 4K server, so its auto-approve isn't listed.
-	for _, name := range []string{"manage_requests", "advanced_requests", "auto_approve_movies", "auto_approve_series"} {
+	for _, name := range []string{"manage_requests", "review_requests", "delete_requests", "remove_requested_media", "advanced_requests", "auto_approve_movies", "auto_approve_series"} {
 		if !slices.Contains(perms, any(name)) {
 			t.Fatal("the session doesn't list", name, perms)
 		}

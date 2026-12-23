@@ -142,6 +142,64 @@ func (a *App) Monitor(ctx context.Context, id int64, want arrapp.Request) error 
 	return nil
 }
 
+// RemoveRequestedMedia changes only the requested seasons. Check all of
+// them before sending the series back, including seasons with partial files.
+func (a *App) RemoveRequestedMedia(ctx context.Context, id int64, want arrapp.Request, beforeWrite func() error) error {
+	if beforeWrite == nil {
+		return arrapp.ErrRemovalUnsafe
+	}
+	if id <= 0 || id >= 1<<53 || want.TVDBID <= 0 || want.TVDBID >= 1<<53 || len(want.Seasons) == 0 {
+		return arrapp.ErrRemovalUnsafe
+	}
+	path := "/series/" + strconv.FormatInt(id, 10)
+	var show arrapp.Record
+	if err := a.Get(ctx, path, nil, &show); err != nil {
+		return err
+	}
+	if show["id"] != float64(id) || show["tvdbId"] != float64(want.TVDBID) {
+		return arrapp.ErrRemovalUnsafe
+	}
+	if tmdb := show["tmdbId"]; want.TMDBID > 0 && tmdb != nil && tmdb != float64(0) && tmdb != float64(want.TMDBID) {
+		return arrapp.ErrRemovalUnsafe
+	}
+	if _, ok := show["monitored"].(bool); !ok {
+		return arrapp.ErrMalformed
+	}
+	seasons, _ := show["seasons"].([]any)
+	byNumber := make(map[int]arrapp.Record, len(seasons))
+	for _, raw := range seasons {
+		season, _ := raw.(map[string]any)
+		n, ok := season["seasonNumber"].(float64)
+		if !ok || n < 0 || n != float64(int(n)) || byNumber[int(n)] != nil {
+			return arrapp.ErrMalformed
+		}
+		if _, ok := season["monitored"].(bool); !ok {
+			return arrapp.ErrMalformed
+		}
+		byNumber[int(n)] = season
+	}
+	changed := false
+	for _, number := range want.Seasons {
+		season := byNumber[number]
+		delete(byNumber, number)
+		stats, _ := season["statistics"].(map[string]any)
+		if stats["episodeFileCount"] != float64(0) || stats["sizeOnDisk"] != nil && stats["sizeOnDisk"] != float64(0) {
+			return arrapp.ErrRemovalUnsafe
+		}
+		if season.Flag("monitored") {
+			season["monitored"] = false
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := beforeWrite(); err != nil {
+		return err
+	}
+	return a.SendRemoval(ctx, http.MethodPut, path, nil, show)
+}
+
 type episode struct {
 	ID         int64   `json:"id"`
 	Season     int     `json:"seasonNumber"`

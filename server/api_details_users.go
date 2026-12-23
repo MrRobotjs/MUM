@@ -9,7 +9,8 @@ const (
 	apiExampleUser   = `"id": 12, "uuid": "` + apiExamplePerson + `", "user_type": "local", "username": "alex", "display_name": "Alex", "email": "alex@example.com",
  "external_email": "alex@example.com", "is_active": true, "created_at": "2026-12-01T18:30:00Z", "notes": "", "access_expires_at": null, "access_state": null,
  "admin_access_waiting": false, "roles": [{"id": "` + apiExampleRole + `", "name": "Requesters", "administrator": false, "description": null, "color": null, "icon": null, "badge_style": "default"}],
- "badges": [], "linked_service_count": 1, "linked_accounts": [], "linked_local_user": null, "mum_last_login_at": "2026-12-20T09:00:00Z", "avatar_url": null,
+ "badges": [{"badge": "downloads", "badge_style": "default", "color": null, "description": "Allowed to download from this server.", "icon": "fa-solid fa-download", "name": "Downloads", "server_nickname": "Home", "service_type": "plex"}],
+ "linked_service_count": 1, "linked_accounts": [{"uuid": "` + apiExampleService + `", "username": "alex", "server_nickname": "Home", "service_type": "plex"}], "linked_local_user": null, "mum_last_login_at": "2026-12-20T09:00:00Z", "avatar_url": null,
  "server_id": null, "server_nickname": "", "service_type": "", "service_join_date": "2026-12-01T18:30:00Z", "external_user_id": null, "external_user_alt_id": null,
  "libraries": [], "allowed_library_ids": [], "has_all_libraries": false, "library_policy_known": false, "allow_downloads": null, "allow_live_tv": null,
  "allow_4k_transcode": null, "plex_home": null, "is_purge_whitelisted": null, "last_streamed_at": null, "last_streamed_source": null,
@@ -54,6 +55,7 @@ func apiReadBack(name string) apiField {
 
 var apiUserDetails = map[string]apiDetail{
 	"GET /api/users": {
+		Sometimes: []apiField{{Name: "servers", About: "The person's accounts on media servers, for a MUM account."}, {Name: "no_server_access", About: "For a MUM account, whether they can't use any media server."}},
 		Query: []apiField{
 			{Name: "page", Type: "integer", About: "The page. Leaving it out gives the first."},
 			{Name: "page_size", Type: "integer", About: "How many on a page, 1 to 100. Leaving it out gives 50."},
@@ -68,8 +70,9 @@ var apiUserDetails = map[string]apiDetail{
 			{Name: "linked_to", Type: "string", About: "Only the media server accounts linked to this MUM account's UUID."},
 			{Name: "unlinked", Type: "string", About: "`true` lists only media server accounts linked to nobody.", Values: []string{"true"}},
 		},
-		Answer: `[{` + apiExampleUser + `}]`,
-		Meta:   `{"pagination": {"page": 1, "page_size": 50, "total_items": 1, "total_pages": 1}}`,
+		Answer: `[{` + apiExampleUser + `, "no_server_access": false, "servers": [{"id": 31, "uuid": "` + apiExampleService + `", "username": "alex", "email": "alex@example.com", "server_id": 1, "server_nickname": "Home", "service_type": "plex",
+ "libraries": ["Movies"], "has_all_libraries": false, "access_expires_at": null, "service_join_date": "2026-12-01T18:30:00Z", "last_streamed_at": "2026-12-22T21:10:00Z", "avatar_url": "/api/user-avatars/31?…", "badges": [{"badge": "downloads", "badge_style": "default", "color": null, "description": "Allowed to download from this server.", "icon": "fa-solid fa-download", "name": "Downloads", "server_nickname": "Home", "service_type": "plex"}]}]}]`,
+		Meta: `{"pagination": {"page": 1, "page_size": 50, "total_items": 1, "total_pages": 1}}`,
 		Errors: []apiError{{400, "INVALID_PAGE", "The page isn't valid."}, {400, "INVALID_PAGE_SIZE", "The page size isn't 1 to 100."}, {400, "INVALID_SORT", "There is no such order."},
 			{400, "INVALID_USER_TYPE", "There is no such type of account."}, {400, "INVALID_ID", "The server's ID isn't valid."},
 			{400, "INVALID_ROLE_FILTER", "The role's ID isn't valid."}, {400, "INVALID_BADGE_FILTER", "There is no such badge."}},
@@ -90,6 +93,7 @@ var apiUserDetails = map[string]apiDetail{
 			apiConflict, apiNotJSON, apiTooManyPass, apiPassBusy},
 	},
 	"POST /api/users/sync-all": {
+		Sometimes: []apiField{{Name: "results.message", About: "What went wrong on that server."}},
 		Answer: `{"results": [{"server_id": 1, "server_name": "Home", "service_type": "plex", "success": true, "added": 1, "updated": 4, "removed": 0}],
  "summary": {"total_servers": 1, "successful": 1, "failed": 0, "total_added": 1, "total_updated": 4, "total_removed": 0}}`,
 		Errors: []apiError{{409, "SYNC_BUSY", "Another sync is running."}},
@@ -166,11 +170,15 @@ var apiUserDetails = map[string]apiDetail{
 	"GET /api/users/{user}/overseerr": {
 		Path: apiUserPath,
 		Answer: `[{"server_id": 1, "server_name": "Home", "overseerr_user_id": null, "overseerr_username": null, "overseerr_email": null, "is_linked": false,
- "last_sync_at": null, "requests": [], "requests_pagination": null, "request_error": null}]`,
+ "last_sync_at": null, "requests": [], "requests_pagination": null, "request_error": null},
+ {"server_id": 2, "server_name": "Cabin", "overseerr_user_id": 5, "overseerr_username": "alex", "overseerr_email": "alex@example.com", "is_linked": true, "last_sync_at": "2026-12-23T18:00:00Z", "requests": [{"id": 41, "status": 1, "type": "movie", "createdAt": "2026-11-01T00:00:00.000Z",
+ "media": {"mediaType": "movie", "tmdbId": 603, "status": 2, "details": {"title": "A Movie", "releaseDate": "1999-03-31", "posterPath": "/poster.jpg", "overview": "What it is about.", "voteAverage": 8.2}}}],
+ "requests_pagination": {"current_page": 1, "has_next": false, "has_prev": false, "results_per_page": 5, "total_pages": 1, "total_results": 1}, "request_error": null}]`,
 		Errors: []apiError{apiForbidden, apiNotFound, {409, "CONFLICT", "This address takes no filters, or the person has too many accounts to show."}},
 	},
 	"GET /api/users/{user}/debug": {
-		Path: apiUserPath,
+		Sometimes: []apiField{{Name: "user_info.server_name", About: "The server, for an account on a media server."}, {Name: "user_info.service_type", About: "The kind of server."}, {Name: "user_info.external_user_id", About: "The account's ID there."}, {Name: "user_info.external_user_alt_id", About: "Its other ID there, for Plex."}},
+		Path:      apiUserPath,
 		Answer: `{"user_info": {"username": "alex", "user_uuid": "` + apiExamplePerson + `", "user_type": "local"}, "has_data": true, "service_data": [
  {"server_id": 1, "server_name": "Home", "service_type": "plex", "service_settings": {}, "raw_data": {"service_uuid": "` + apiExampleRole + `", "external_user_id": "1234",
  "external_username": "alex", "external_email": "alex@example.com", "is_active": true, "allowed_library_ids": ["1"], "allow_downloads": false, "access_expires_at": null}}]}`,

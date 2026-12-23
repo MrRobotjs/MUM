@@ -40,13 +40,13 @@ export const ArrAppOverviewCard = ({ app, slug, now, onRan }: { app: OverviewApp
   return (
     <Card>
       <CardContent className="space-y-4">
-        <div className="flex items-start gap-3">
+        <div className="flex items-center gap-3">
           <ArrMark kind={app.type} className="size-8" />
           <div className="min-w-0 flex-1">
+            <Link {...appLinks.arrApp(slug)} className={cn('block w-fit max-w-full truncate text-lg leading-tight font-semibold hover:underline', !on && 'text-muted-foreground')}>{app.name}</Link>
             <p className={cn('text-xs font-medium tracking-wide uppercase', on ? ARR_LOOK[app.type].text : 'text-muted-foreground')}>{ARR_APPS[app.type].name}{app.is_4k ? ' · 4K' : ''}</p>
-            <Link {...appLinks.arrApp(slug)} className={cn('block truncate text-lg font-semibold hover:underline', !on && 'text-muted-foreground')}>{app.name}</Link>
           </div>
-          <Badge variant={on ? 'success' : 'secondary'}>{on ? 'On' : 'Off'}</Badge>
+          <Badge variant={on ? 'success' : 'secondary'} className="self-start">{on ? 'On' : 'Off'}</Badge>
         </div>
 
         <dl className="grid grid-cols-3 divide-x text-center">

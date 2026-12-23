@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +22,7 @@ func TestAPIDetailsMatchTheCode(t *testing.T) {
 	}
 	var source strings.Builder
 	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") || name == "api_details.go" {
+		if strings.HasSuffix(name, "_test.go") || strings.HasPrefix(name, "api_details") {
 			continue
 		}
 		text, err := os.ReadFile(name)
@@ -34,7 +36,7 @@ func TestAPIDetailsMatchTheCode(t *testing.T) {
 		if !slices.Contains(a.apiRoutes, apiRoute{method, path}) {
 			t.Error("details for a route that isn't served:", route)
 		}
-		if !json.Valid([]byte(d.Answer)) {
+		if !d.Picture && !json.Valid([]byte(d.Answer)) {
 			t.Error("the example answer isn't JSON:", route)
 		}
 		for _, f := range d.Path {
@@ -43,7 +45,8 @@ func TestAPIDetailsMatchTheCode(t *testing.T) {
 			}
 		}
 		for _, f := range d.Query {
-			if !strings.Contains(source.String(), `query.Get("`+f.Name+`")`) {
+			// Browsing's filters have their own test.
+			if path != "/api/discover/browse/{kind}" && !strings.Contains(source.String(), `.Get("`+f.Name+`")`) {
 				t.Error("nothing reads the filter:", route, f.Name)
 			}
 		}
@@ -76,26 +79,76 @@ func TestAPIDetailsMatchTheCode(t *testing.T) {
 	}
 }
 
-// The answers shown for requests have exactly the fields the server sends.
-func TestAPIExampleRequestHasEveryField(t *testing.T) {
-	var answer struct {
-		Requests []map[string]any `json:"requests"`
-	}
-	if err := json.Unmarshal([]byte(apiDetails["GET /api/admin-requests"].Answer), &answer); err != nil {
-		t.Fatal(err)
-	}
-	var sent map[string]any
-	if err := json.Unmarshal([]byte(asJSON(reviewRequestView{})), &sent); err != nil {
-		t.Fatal(err)
-	}
-	for name := range sent {
-		if _, shown := answer.Requests[0][name]; !shown {
-			t.Error("the example leaves out", name)
+// The example answers have exactly the fields the server sends.
+func TestAPIExampleAnswersHaveEveryField(t *testing.T) {
+	for _, c := range []struct {
+		route, in string
+		list      bool
+		sent      any
+	}{
+		{"GET /api/admin-requests", "requests", true, reviewRequestView{}},
+		{"GET /api/requests", "requests", true, mediaRequestView{}},
+		{"GET /api/admin-requests/blocklist", "titles", true, blockedTitle{}},
+		{"GET /api/requests/options", "apps", true, requestAppChoice{}},
+		{"GET /api/discover/search", "results", true, discoverTitle{}},
+		{"GET /api/discover/movie/{tmdb}", "title", false, discoverDetails{}},
+		{"GET /api/discover/tv/{tmdb}", "title", false, discoverDetails{}},
+		{"GET /api/discover/tv/{tmdb}/season/{season}", "season", false, discoverSeasonDetails{}},
+		{"GET /api/discover/person/{person}", "person", false, discoverPerson{}},
+		{"GET /api/discover/collection/{collection}", "collection", false, discoverCollection{}},
+		{"GET /api/discover/music", "results", true, discoverAlbum{}},
+		{"GET /api/discover/music/{album}", "album", false, discoverAlbumPage{}},
+	} {
+		var answer map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(apiDetails[c.route].Answer), &answer); err != nil {
+			t.Fatal(c.route, err)
+		}
+		var shown, sent map[string]any
+		raw := answer[c.in]
+		if c.list {
+			var list []json.RawMessage
+			if err := json.Unmarshal(raw, &list); err != nil || len(list) == 0 {
+				t.Fatal(c.route, err)
+			}
+			raw = list[0]
+		}
+		if err := json.Unmarshal(raw, &shown); err != nil {
+			t.Fatal(c.route, err)
+		}
+		if err := json.Unmarshal([]byte(asJSON(c.sent)), &sent); err != nil {
+			t.Fatal(c.route, err)
+		}
+		if got, want := slices.Sorted(maps.Keys(shown)), slices.Sorted(maps.Keys(sent)); !slices.Equal(got, want) {
+			t.Errorf("%s shows %v, the server sends %v", c.route, got, want)
 		}
 	}
-	for name := range answer.Requests[0] {
-		if _, real := sent[name]; !real {
-			t.Error("the example makes up", name)
+}
+
+// Browsing refuses a bad value for every documented filter, so each one is
+// really read, and the documented sorts and rows are the real ones.
+func TestAPIDetailsOfDiscoverChoices(t *testing.T) {
+	browse := apiDetails["GET /api/discover/browse/{kind}"]
+	for _, f := range browse.Query {
+		q := url.Values{f.Name: {"!"}}
+		_, movieErr := browseQuery("movie", q)
+		_, showErr := browseQuery("tv", q)
+		if movieErr == nil || showErr == nil {
+			t.Error("browsing doesn't read", f.Name)
+		}
+	}
+	music := append(slices.Collect(maps.Keys(chartRanges)), "release-desc", "release-asc")
+	for _, c := range []struct {
+		name         string
+		listed, real []string
+	}{
+		{"movie sorts", browse.Query[0].Values, slices.Collect(maps.Keys(browseSorts["movie"]))},
+		{"show sorts", browse.Query[0].Values, slices.Collect(maps.Keys(browseSorts["tv"]))},
+		{"rows", apiDetails["GET /api/discover/lists/{list}"].Path[0].Values, slices.Collect(maps.Keys(discoverLists))},
+		{"music sorts", apiDetails["GET /api/discover/music"].Query[0].Values, music},
+		{"request statuses", apiDetails["GET /api/admin-requests"].Query[0].Values, slices.Collect(maps.Keys(reviewStatuses))},
+	} {
+		if !slices.Equal(slices.Sorted(slices.Values(c.listed)), slices.Sorted(slices.Values(c.real))) {
+			t.Error(c.name, c.listed, c.real)
 		}
 	}
 }

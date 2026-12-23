@@ -160,7 +160,7 @@ export type RequestInput = ({ media_type: 'movie'; tmdb_id: number }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; seasons: number[] }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string; ignore_limit?: true; options?: RequestedOptions }
 
-/** The server and how it adds the title, chosen with Request Advanced or when approving. */
+/** The server and how it adds the title, chosen with Advanced Requests or when approving. */
 export type RequestedOptions = { app_id: number; quality_profile_id: number; root_folder: string; tags: number[] }
 
 /** Chosen server settings; null when absent. */
@@ -174,7 +174,7 @@ export function parseRequestedOptions(value: unknown): RequestedOptions | null {
 }
 
 /** An Arr app a request can go to: what it offers and its own settings. */
-export type RequestServerChoice = {
+export type AdvancedRequestApp = {
   id: number
   name: string
   is_default: boolean
@@ -188,11 +188,11 @@ export type RequestServerChoice = {
 
 const MAX_CHOICES = 500
 
-export function parseRequestOptions(value: unknown): RequestServerChoice[] {
+export function parseAdvancedRequests(value: unknown): AdvancedRequestApp[] {
   const apps = (value as { apps: unknown } | null)?.apps
   if (!Array.isArray(apps) || apps.length > 50) throw Error('Invalid apps')
   return apps.map((raw) => {
-    const s = raw as RequestServerChoice
+    const s = raw as AdvancedRequestApp
     const list = (v: unknown) => Array.isArray(v) && v.length <= MAX_CHOICES
     if (!s || !id(s.id) || !text(s.name, 200) || s.name === '' || typeof s.is_default !== 'boolean' || !id(s.quality_profile_id) || !text(s.root_folder, 1024) ||
       !list(s.quality_profiles) || !s.quality_profiles.every((p) => p && id(p.id) && text(p.name, 300)) ||
@@ -210,16 +210,16 @@ export function parseRequestOptions(value: unknown): RequestServerChoice[] {
   })
 }
 
-export const requestOptionsPath = (kind: RequestMediaType, fourK: boolean) =>
-  `/api/requests/options?${new URLSearchParams({ media_type: kind, is_4k: fourK ? '1' : '0' })}`
+export const advancedRequestsPath = (kind: RequestMediaType, fourK: boolean) =>
+  `/api/requests/advanced?${new URLSearchParams({ media_type: kind, is_4k: fourK ? '1' : '0' })}`
 
-export async function fetchRequestOptions(path: string): Promise<RequestServerChoice[]> {
+export async function fetchAdvancedRequests(path: string): Promise<AdvancedRequestApp[]> {
   const { data } = await requestJson<{ data: unknown }>(path)
-  return parseRequestOptions(data)
+  return parseAdvancedRequests(data)
 }
 
 /** A server's own settings as the starting choice; what it no longer offers falls back to its first profile or folder. */
-export function optionsStart(server: RequestServerChoice): RequestedOptions {
+export function optionsStart(server: AdvancedRequestApp): RequestedOptions {
   return {
     app_id: server.id,
     quality_profile_id: server.quality_profiles.some((p) => p.id === server.quality_profile_id) ? server.quality_profile_id : server.quality_profiles[0]?.id ?? server.quality_profile_id,
@@ -232,14 +232,14 @@ const sameOptions = (a: RequestedOptions, b: RequestedOptions) => a.app_id === b
   a.root_folder === b.root_folder && a.tags.length === b.tags.length && a.tags.every((t) => b.tags.includes(t))
 
 /**
- * What Request Advanced offers: the choice in force (what was chosen, or the
+ * What Advanced Requests offers: the choice in force (what was chosen, or the
  * app's own request settings; a choice for an app no longer offered
  * starts over, and a profile, folder or tag it no longer offers falls back to
  * its own settings), its app, which fields have more than one option
  * (tags: any), whether there is anything to choose at all, and whether the
  * choice differs from what the app that takes requests would do anyway.
  */
-export function advancedChoices(servers: RequestServerChoice[], chosen: RequestedOptions | null) {
+export function advancedRequestChoices(servers: AdvancedRequestApp[], chosen: RequestedOptions | null) {
   const first = servers.find((s) => s.is_default) ?? servers[0]
   const server = servers.find((s) => s.id === chosen?.app_id) ?? first
   const start = server ? optionsStart(server) : null

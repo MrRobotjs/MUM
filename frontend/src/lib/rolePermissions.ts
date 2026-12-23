@@ -1,6 +1,7 @@
 /** The permissions a role can hold, as the server stores them (ID and name). */
 export const ROLE_PERMISSIONS = [
   { id: 'admin', name: 'administrator' },
+  { id: 'advanced_requests', name: 'advanced_requests' },
   { id: 'auto_approve_4k_movies', name: 'auto_approve_4k_movies' },
   { id: 'auto_approve_4k_series', name: 'auto_approve_4k_series' },
   { id: 'auto_approve_movies', name: 'auto_approve_movies' },
@@ -11,7 +12,6 @@ export const ROLE_PERMISSIONS = [
   { id: 'report_issues', name: 'report_issues' },
   { id: 'request_4k_movies', name: 'request_4k_movies' },
   { id: 'request_4k_series', name: 'request_4k_series' },
-  { id: 'request_advanced', name: 'request_advanced' },
   { id: 'request_for_others', name: 'request_for_others' },
   { id: 'request_movies', name: 'request_movies' },
   { id: 'request_music', name: 'request_music' },
@@ -31,7 +31,7 @@ export const permissionImplemented = (id: string, name: string) =>
 export const REQUEST_PERMISSIONS = [
   { id: 'manage_requests', label: 'Manage Requests', description: 'Can see and decide every request. Their own requests are approved automatically.' },
   { id: 'view_requests', label: 'View Requests', description: 'Can see every request, without deciding them.', parent: 'manage_requests' },
-  { id: 'request_advanced', label: 'Request Advanced', description: 'Can choose the app, quality profile, root folder and tags for a request.', parent: 'manage_requests' },
+  { id: 'advanced_requests', label: 'Advanced Requests', description: 'Can choose the app, quality profile, root folder and tags for a request.', parent: 'manage_requests' },
   { id: 'auto_approve_movies', label: 'Auto-Approve Movies', description: 'Movie requests are approved without review.', parent: 'manage_requests' },
   { id: 'auto_approve_series', label: 'Auto-Approve Series', description: 'Series requests are approved without review.', parent: 'manage_requests' },
   { id: 'auto_approve_music', label: 'Auto-Approve Music', description: 'Album requests are approved without review.', parent: 'manage_requests' },
@@ -47,7 +47,7 @@ export const REQUEST_PERMISSIONS = [
 
 /** What each managing permission gives its holders too, as the server has it. */
 export const PERMISSION_INCLUDES = {
-  manage_requests: ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series'],
+  manage_requests: ['view_requests', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series'],
   manage_issues: ['view_issues', 'report_issues'],
 } as const satisfies Record<string, readonly string[]>
 

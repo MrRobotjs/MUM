@@ -64,7 +64,7 @@ func TestManageRequestsIncludesItsChildren(t *testing.T) {
 	manager, _ := requestMember(t, a, s, owner, "requesting", "manage_requests", "request_series")
 	perms := sessionPermissions(t, a, manager)
 	// 4K isn't offered without a 4K server, so its auto-approve isn't listed.
-	for _, name := range []string{"manage_requests", "request_advanced", "auto_approve_movies", "auto_approve_series"} {
+	for _, name := range []string{"manage_requests", "advanced_requests", "auto_approve_movies", "auto_approve_series"} {
 		if !slices.Contains(perms, any(name)) {
 			t.Fatal("the session doesn't list", name, perms)
 		}
@@ -134,7 +134,7 @@ func TestReviewListForOneTitle(t *testing.T) {
 func TestManagersListServersForAnyRequest(t *testing.T) {
 	a, _, _, _, manager, _ := manageSetup(t)
 	// The manager can't request movies themselves, but approves movie requests.
-	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=0", manager, nil, nil); w.Code != 200 {
+	if w := apiRequest(a, "GET", "/api/requests/advanced?media_type=movie&is_4k=0", manager, nil, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }
@@ -161,7 +161,7 @@ func TestManagersFollowTheAdministratorsSignInSwitch(t *testing.T) {
 // new 4K requests can't be made.
 func TestManagersListFourKServersWithoutADefault(t *testing.T) {
 	a, _, _, _, manager, _ := manageSetup(t)
-	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=1", manager, nil, nil); w.Code != 200 {
+	if w := apiRequest(a, "GET", "/api/requests/advanced?media_type=movie&is_4k=1", manager, nil, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

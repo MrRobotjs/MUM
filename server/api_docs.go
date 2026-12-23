@@ -294,7 +294,7 @@ var apiGroups = []apiGroup{
 		{"POST /api/requests/follow", forMembers, "Follow a request", "Gets the caller the news about a title someone else has already requested."},
 		{"POST /api/requests/unfollow", forMembers, "Stop following a request", "Stops the news about a title's open requests."},
 		{"GET /api/requests/allowance", forMembers, "Get my request limits", "How many movies, seasons and albums the caller may still request."},
-		{"GET /api/requests/options", forMembers, "List the apps a request can go to", "The Arr apps a request can go to, with their profiles and folders. It needs the Request Advanced or Manage Requests permission."},
+		{"GET /api/requests/advanced", forMembers, "List the apps a request can go to", "The Arr apps a request can go to, with their profiles and folders. It needs the Advanced Requests or Manage Requests permission."},
 		{"GET /api/requests/requesters", forMembers, "Find people to request for", "People the caller can request a title for. It needs the Request for Others permission."},
 	}},
 	{"Discover and requests", "Managing requests", "Everyone's requests, for the people who approve them.", []apiEndpoint{

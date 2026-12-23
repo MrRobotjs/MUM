@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
-import { useRequestOptions } from '../../hooks/useRequestOptions'
+import { useAdvancedRequests } from '../../hooks/useAdvancedRequests'
 import { ARR_APPS, arrKindFor } from '../../lib/arrApps'
 import { formatBytes } from '../../lib/plexResources'
 import { approvalStart, approveRequest, type ApprovalOptions, type ReviewRequest } from '../../lib/requestReview'
-import type { RequestServerChoice } from '../../lib/requests'
+import type { AdvancedRequestApp } from '../../lib/requests'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Spinner } from '@/components/ui/spinner'
 import { faCircleCheck } from '@fortawesome/free-solid-svg-icons'
 
-const serverLabel = (s: RequestServerChoice, fourK: boolean) => (s.is_default ? `${s.name} · ${fourK ? '4K default' : 'Default'}` : s.name)
+const serverLabel = (s: AdvancedRequestApp, fourK: boolean) => (s.is_default ? `${s.name} · ${fourK ? '4K default' : 'Default'}` : s.name)
 
 /**
  * Approve with options: send a request to another app of its kind and
@@ -26,7 +26,7 @@ const serverLabel = (s: RequestServerChoice, fourK: boolean) => (s.is_default ? 
 export const ApproveRequestDialog = ({ request, onOpenChange }: { request: ReviewRequest | null; onOpenChange: (open: boolean) => void }) => {
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
-  const { data: servers, error: loadError, isLoading } = useRequestOptions(request?.media_type ?? 'movie', request?.is_4k ?? false, request !== null)
+  const { data: servers, error: loadError, isLoading } = useAdvancedRequests(request?.media_type ?? 'movie', request?.is_4k ?? false, request !== null)
   // What was picked, and for which request: each opening starts from the
   // app chosen with the request, or the default.
   const [picked, setPicked] = useState<{ request: number; options: ApprovalOptions } | null>(null)

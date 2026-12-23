@@ -1,6 +1,6 @@
 import { requestJson } from '../util/apiClient'
 import { isArrKind, type ArrKind } from './arrApps'
-import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestServerChoice, type RequestedOptions, type TitleRef } from './requests'
+import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type AdvancedRequestApp, type RequestedOptions, type TitleRef } from './requests'
 
 /** An account on the Requests page. */
 export type RequestPerson = { uuid: string; name: string }
@@ -106,7 +106,7 @@ export const DECLINE_REASON_LIMIT = 500
 export type ApprovalOptions = { app_id: number; quality_profile_id: number | null; root_folder: string; tags: number[] }
 
 /** The starting choices: the requester's on their chosen server, otherwise the server's own settings. What the server no longer offers falls back to its first profile or folder. */
-export function approvalStart(server: RequestServerChoice, requested?: RequestedOptions | null): ApprovalOptions {
+export function approvalStart(server: AdvancedRequestApp, requested?: RequestedOptions | null): ApprovalOptions {
   const from = requested && requested.app_id === server.id ? requested : { ...server, tags: server.default_tags }
   return {
     app_id: server.id,

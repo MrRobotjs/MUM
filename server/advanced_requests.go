@@ -11,13 +11,13 @@ import (
 	"app/server/arrapps/arrapp"
 )
 
-// requestOptionsWait bounds how long the list waits for every app together.
-var requestOptionsWait = 10 * time.Second
+// advancedRequestsWait bounds how long the list waits for every app together.
+var advancedRequestsWait = 10 * time.Second
 
-// requestAppChoice is one Arr app a Request Advanced holder
+// advancedRequestApp is one Arr app someone with Advanced Requests
 // can send a request to: what it offers and its own settings, which start the
 // choice. Its address and key are never shown.
-type requestAppChoice struct {
+type advancedRequestApp struct {
 	ID               int64               `json:"id"`
 	Name             string              `json:"name"`
 	IsDefault        bool                `json:"is_default"`
@@ -29,12 +29,12 @@ type requestAppChoice struct {
 	DefaultTags      []int64             `json:"default_tags"`
 }
 
-// requestOptions serves GET /api/requests/options?media_type=&is_4k= to
-// people with request_advanced who may request that kind and quality, and to
+// advancedRequests serves GET /api/requests/advanced?media_type=&is_4k= to
+// people with advanced_requests who may request that kind and quality, and to
 // request managers: the enabled apps of that kind and quality, default
 // first, read from every app at once. One that doesn't answer in time is
 // left out.
-func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
+func (a *App) advancedRequests(w http.ResponseWriter, r *http.Request) {
 	actor, _, ok := a.discoverPrincipal(w, r)
 	if !ok {
 		return
@@ -45,7 +45,7 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_REQUEST", "Choose movies, shows or albums")
 		return
 	}
-	if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
+	if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "advanced_requests"); err != nil {
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title")
 		return
 	}
@@ -69,7 +69,7 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type stored struct {
-		choice       requestAppChoice
+		choice       advancedRequestApp
 		url, key     string
 		tags         string
 		providerKind string
@@ -97,9 +97,9 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	// The apps are asked together after the read is finished, never inside
 	// it; each answer keeps its place so the default stays first.
-	ctx, cancel := context.WithTimeout(r.Context(), requestOptionsWait)
+	ctx, cancel := context.WithTimeout(r.Context(), advancedRequestsWait)
 	defer cancel()
-	answers := make([]*requestAppChoice, len(servers))
+	answers := make([]*advancedRequestApp, len(servers))
 	var wg sync.WaitGroup
 	for i, s := range servers {
 		wg.Go(func() {
@@ -123,7 +123,7 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	wg.Wait()
-	out := []requestAppChoice{}
+	out := []advancedRequestApp{}
 	for _, c := range answers {
 		if c != nil {
 			out = append(out, *c)

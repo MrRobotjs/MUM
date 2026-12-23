@@ -89,7 +89,7 @@ func TestAPIExampleAnswersHaveEveryField(t *testing.T) {
 		{"GET /api/admin-requests", "requests", true, reviewRequestView{}},
 		{"GET /api/requests", "requests", true, mediaRequestView{}},
 		{"GET /api/admin-requests/blocklist", "titles", true, blockedTitle{}},
-		{"GET /api/requests/options", "apps", true, requestAppChoice{}},
+		{"GET /api/requests/advanced", "apps", true, advancedRequestApp{}},
 		{"GET /api/badges", "servers", true, serverBadges{}},
 		{"GET /api/discover/search", "results", true, discoverTitle{}},
 		{"GET /api/discover/movie/{tmdb}", "title", false, discoverDetails{}},

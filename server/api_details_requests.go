@@ -61,7 +61,7 @@ var apiRequestDetails = map[string]apiDetail{
 			apiTVDBField, api4KField,
 			{Name: "on_behalf_of", Type: "string", About: "The UUID of the person to request for. It needs the Request for Others permission."},
 			{Name: "ignore_limit", Type: "boolean", About: "Goes past the person's request limit. Administrators only."},
-			apiAbout(apiOptions, "Chooses the app and how it adds the title. It needs the Request Advanced permission."),
+			apiAbout(apiOptions, "Chooses the app and how it adds the title. It needs the Advanced Requests permission."),
 		}),
 		Example: `{"media_type": "tv", "tmdb_id": 1396, "seasons": [1, 2]}`,
 		Status:  201,
@@ -95,7 +95,7 @@ var apiRequestDetails = map[string]apiDetail{
 		Answer: `{"exempt": false, "movies": {"limit": 5, "days": 7, "used": 2}, "seasons": null, "albums": null}`,
 		Errors: []apiError{apiDiscoverOff, apiTooMany},
 	},
-	"GET /api/requests/options": {
+	"GET /api/requests/advanced": {
 		Query: []apiField{apiKindQuery, api4KQuery},
 		Answer: `{"apps": [{"id": 1, "name": "Radarr", "is_default": true, "quality_profiles": [{"id": 4, "name": "HD-1080p"}],
  "root_folders": [{"path": "/movies", "free_space": 512000000000}], "tags": [], "quality_profile_id": 4, "root_folder": "/movies", "default_tags": []}]}`,

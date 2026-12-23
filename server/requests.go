@@ -33,7 +33,7 @@ const openRequestStatuses = `('pending','approved','processing')`
 var (
 	errAlreadyAvailable = errors.New("title already available")
 	errUnknownSeason    = errors.New("season not listed by TMDB")
-	errNo4KApp       = errors.New("no default 4K app")
+	errNo4KApp          = errors.New("no default 4K app")
 )
 
 // shownPermissions leaves out request permissions for kinds of request
@@ -60,7 +60,7 @@ func shownPermissions(ctx context.Context, db queryRower, held []string) ([]stri
 			offered = feature.allows4K("movie")
 		case "request_4k_series", "auto_approve_4k_series":
 			offered = feature.allows4K("tv")
-		case "request_for_others", "request_advanced":
+		case "request_for_others", "advanced_requests":
 			offered = feature.allows("movie") || feature.allows("tv") || feature.allows("album")
 		case "manage_requests", "view_requests":
 			offered = feature.reviewable()
@@ -207,8 +207,8 @@ func (a *App) readRequests(ctx context.Context, q interface {
 
 type requestInput struct {
 	titleRef
-	Seasons    []int  `json:"seasons"`
-	AllSeasons bool   `json:"all_seasons"`
+	Seasons    []int `json:"seasons"`
+	AllSeasons bool  `json:"all_seasons"`
 	// TVDBID lets Sonarr describe a show when TMDB can't.
 	TVDBID *int64 `json:"tvdb_id"`
 	// Is4K asks for the title in 4K, from the default 4K server.
@@ -219,7 +219,7 @@ type requestInput struct {
 	OnBehalfOf *string `json:"on_behalf_of"`
 	// IgnoreLimit lets an administrator go past the person's request limit.
 	IgnoreLimit bool `json:"ignore_limit"`
-	// Options, with request_advanced, choose the server and how it adds the
+	// Options, with advanced_requests, choose the server and how it adds the
 	// title; approving starts from them.
 	Options *approvalOptions `json:"options"`
 }
@@ -447,7 +447,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Options != nil {
-		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
+		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "advanced_requests"); err != nil {
 			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title")
 			return
 		}
@@ -486,7 +486,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		var optionTags any
 		if o := in.Options; o != nil {
-			if err := requirePermission(r.Context(), tx, actor.UUID, "request_advanced"); err != nil {
+			if err := requirePermission(r.Context(), tx, actor.UUID, "advanced_requests"); err != nil {
 				return err
 			}
 			var fits bool

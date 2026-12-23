@@ -64,36 +64,36 @@ test('Request adapters', async t => {
     assert.equal(a.requestersPath('tv', true, ''), '/api/requests/requesters?media_type=tv&is_4k=1&search=');
   });
 
-  await t.test('server choices for Request Advanced', () => {
+  await t.test('server choices for Advanced Requests', () => {
     const server = (extra = {}) => ({id: 3, name: 'Main', is_default: true, quality_profiles: [{id: 4, name: 'HD'}, {id: 6, name: '4K'}],
       root_folders: [{path: '/media', free_space: 1024}], tags: [{id: 2, label: 'mum'}], quality_profile_id: 4, root_folder: '/media', default_tags: [2], ...extra});
-    assert.deepEqual(a.parseRequestOptions({apps: [{...server(), url: 'http://secret', api_key: 'k'}]}), [server()], 'addresses and keys are dropped');
+    assert.deepEqual(a.parseAdvancedRequests({apps: [{...server(), url: 'http://secret', api_key: 'k'}]}), [server()], 'addresses and keys are dropped');
     for (const bad of [{apps: [server({id: 0})]}, {apps: [server({quality_profiles: [{id: 'x', name: 'HD'}]})]}, {apps: [server({root_folders: [{path: '', free_space: 1}]})]},
       {apps: [server({default_tags: [0]})]}, {}])
-      assert.throws(() => a.parseRequestOptions(bad));
-    assert.equal(a.requestOptionsPath('tv', true), '/api/requests/options?media_type=tv&is_4k=1');
+      assert.throws(() => a.parseAdvancedRequests(bad));
+    assert.equal(a.advancedRequestsPath('tv', true), '/api/requests/advanced?media_type=tv&is_4k=1');
     assert.deepEqual(a.optionsStart(server()), {app_id: 3, quality_profile_id: 4, root_folder: '/media', tags: [2]});
     assert.deepEqual(a.optionsStart(server({quality_profile_id: 9, root_folder: '/gone', default_tags: [2, 7]})), {app_id: 3, quality_profile_id: 4, root_folder: '/media', tags: [2]},
       'what the server no longer offers falls back to its first profile and folder');
 
     const one = server({quality_profiles: [{id: 4, name: 'HD'}], tags: []});
-    assert.deepEqual(a.advancedChoices([one], null), {options: a.optionsStart(one), server: one, fields: {server: false, profile: false, folder: false, tags: false}, shown: false, changed: false},
+    assert.deepEqual(a.advancedRequestChoices([one], null), {options: a.optionsStart(one), server: one, fields: {server: false, profile: false, folder: false, tags: false}, shown: false, changed: false},
       'nothing to choose hides Advanced');
     const second = server({id: 5, name: 'Other', is_default: false, root_folders: [{path: '/a', free_space: 1}, {path: '/b', free_space: 2}]});
-    const both = a.advancedChoices([second, one], null);
+    const both = a.advancedRequestChoices([second, one], null);
     assert.equal(both.server, one, 'starts on the default server');
     assert.deepEqual(both.fields, {server: true, profile: false, folder: false, tags: false});
     assert.equal(both.shown, true);
     const picked = {app_id: 5, quality_profile_id: 6, root_folder: '/b', tags: [2]};
-    assert.deepEqual(a.advancedChoices([second, one], picked), {options: picked, server: second, fields: {server: true, profile: true, folder: true, tags: true}, shown: true, changed: true});
+    assert.deepEqual(a.advancedRequestChoices([second, one], picked), {options: picked, server: second, fields: {server: true, profile: true, folder: true, tags: true}, shown: true, changed: true});
     assert.equal(both.changed, false, 'the default server untouched sends nothing');
-    assert.equal(a.advancedChoices([second, one], a.optionsStart(one)).changed, false, 'choosing what was already there sends nothing');
-    assert.equal(a.advancedChoices([second, one], a.optionsStart(second)).changed, true, 'another server is a change');
+    assert.equal(a.advancedRequestChoices([second, one], a.optionsStart(one)).changed, false, 'choosing what was already there sends nothing');
+    assert.equal(a.advancedRequestChoices([second, one], a.optionsStart(second)).changed, true, 'another server is a change');
     const shrunk = server({id: 5, name: 'Other', is_default: false, quality_profiles: [{id: 4, name: 'HD'}], tags: []});
-    assert.deepEqual(a.advancedChoices([shrunk, one], picked).options, {app_id: 5, quality_profile_id: 4, root_folder: '/media', tags: []},
+    assert.deepEqual(a.advancedRequestChoices([shrunk, one], picked).options, {app_id: 5, quality_profile_id: 4, root_folder: '/media', tags: []},
       'a profile, folder or tag the server no longer offers falls back to its own settings');
-    assert.equal(a.advancedChoices([one], picked).options.app_id, 3, 'a choice for an app no longer offered starts over');
-    assert.deepEqual(a.advancedChoices([], null), {options: null, server: undefined, fields: {server: false, profile: false, folder: false, tags: false}, shown: false, changed: false});
+    assert.equal(a.advancedRequestChoices([one], picked).options.app_id, 3, 'a choice for an app no longer offered starts over');
+    assert.deepEqual(a.advancedRequestChoices([], null), {options: null, server: undefined, fields: {server: false, profile: false, folder: false, tags: false}, shown: false, changed: false});
   });
 
   await t.test('auto-approve follows the kind and quality', () => {

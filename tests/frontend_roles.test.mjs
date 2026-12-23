@@ -107,17 +107,18 @@ test('@everyone is the last row and saves only its Request and Issues permission
 test('Manage Requests leads the Request card with its children indented under it', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
   const ids = p.REQUEST_PERMISSIONS.map(x => x.id);
-  assert.deepEqual(ids, ['manage_requests', 'view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series',
+  assert.deepEqual(ids, ['manage_requests', 'view_requests', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series',
     'request_movies', 'request_series', 'request_music', 'request_4k_movies', 'request_4k_series', 'request_for_others']);
   assert.equal(p.REQUEST_PERMISSIONS[0].label, 'Manage Requests');
   assert.equal(p.REQUEST_PERMISSIONS[1].label, 'View Requests');
+  assert.equal(p.REQUEST_PERMISSIONS[2].label, 'Advanced Requests');
   // Every child of Manage Requests says so, and only they do.
   for (const x of p.REQUEST_PERMISSIONS) assert.equal(x.parent === 'manage_requests', p.PERMISSION_INCLUDES.manage_requests.includes(x.id), x.id);
-  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_requests], ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
+  assert.deepEqual([...p.PERMISSION_INCLUDES.manage_requests], ['view_requests', 'advanced_requests', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series']);
   assert.ok(!p.MEMBER_PERMISSION_GROUPS.some(g => g.key === 'autoApprove'), 'Auto-Approve is no longer its own card');
   assert.equal(p.includedBy(['manage_requests'], 'view_requests'), 'Manage Requests');
   assert.equal(p.includedBy(['manage_requests'], 'request_movies'), undefined);
-  assert.equal(p.includedBy([], 'request_advanced'), undefined);
+  assert.equal(p.includedBy([], 'advanced_requests'), undefined);
   const fields = source('components/roles/RolePermissionFields.tsx');
   // Included switches show on and locked; the password note and the @everyone warning are shown.
   assert.match(fields, /includedBy\(memberPermissions, permission\.id\)/);

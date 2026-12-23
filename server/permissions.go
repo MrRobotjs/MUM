@@ -22,6 +22,7 @@ type permission struct {
 // it to a role.
 var permissionCatalogue = []permission{
 	{ID: "admin", Name: "administrator", Label: "Administrator", NeedsPassword: true},
+	{ID: "advanced_requests", Name: "advanced_requests", Label: "Advanced Requests"},
 	{ID: "auto_approve_4k_movies", Name: "auto_approve_4k_movies", Label: "Auto-Approve 4K Movies"},
 	{ID: "auto_approve_4k_series", Name: "auto_approve_4k_series", Label: "Auto-Approve 4K Series"},
 	{ID: "auto_approve_movies", Name: "auto_approve_movies", Label: "Auto-Approve Movies"},
@@ -29,11 +30,10 @@ var permissionCatalogue = []permission{
 	{ID: "auto_approve_series", Name: "auto_approve_series", Label: "Auto-Approve Series"},
 	{ID: "manage_issues", Name: "manage_issues", Label: "Manage Issues", NeedsPassword: true, Includes: []string{"view_issues", "report_issues"}},
 	{ID: "manage_requests", Name: "manage_requests", Label: "Manage Requests", NeedsPassword: true,
-		Includes: []string{"view_requests", "request_advanced", "auto_approve_movies", "auto_approve_series", "auto_approve_music", "auto_approve_4k_movies", "auto_approve_4k_series"}},
+		Includes: []string{"view_requests", "advanced_requests", "auto_approve_movies", "auto_approve_series", "auto_approve_music", "auto_approve_4k_movies", "auto_approve_4k_series"}},
 	{ID: "report_issues", Name: "report_issues", Label: "Report Issues"},
 	{ID: "request_4k_movies", Name: "request_4k_movies", Label: "Request Movies in 4K"},
 	{ID: "request_4k_series", Name: "request_4k_series", Label: "Request Series in 4K"},
-	{ID: "request_advanced", Name: "request_advanced", Label: "Request Advanced"},
 	{ID: "request_for_others", Name: "request_for_others", Label: "Request for Others"},
 	{ID: "request_movies", Name: "request_movies", Label: "Request Movies"},
 	{ID: "request_music", Name: "request_music", Label: "Request Music"},

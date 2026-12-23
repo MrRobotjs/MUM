@@ -5,12 +5,12 @@ import { useAlerts } from '../../contexts/AlertContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
 import { useRequesters } from '../../hooks/useRequesters'
-import { useRequestOptions } from '../../hooks/useRequestOptions'
+import { useAdvancedRequests } from '../../hooks/useAdvancedRequests'
 import type { DiscoverDetails } from '../../lib/discover'
 import { formatBytes } from '../../lib/plexResources'
 import { allowanceFor } from '../../lib/requestLimits'
 import {
-  advancedChoices, autoApproves, behalfInput, createRequest, optionsStart, seasonChoices,
+  advancedRequestChoices, autoApproves, behalfInput, createRequest, optionsStart, seasonChoices,
   type RequestMediaType, type RequestableAlbum, type RequestedOptions, type Requester, titleName,
 } from '../../lib/requests'
 import { AvatarName } from '../users/AccountAvatar'
@@ -36,7 +36,7 @@ const TYPE_WORDS = { movie: { name: 'movie', counted: 'movie' }, tv: { name: 'sh
  * The request window: the title over its backdrop, whether the request is
  * approved straight away or reviewed, and a show's seasons. People who may
  * request for others pick who it's for ("Request as" starts on you);
- * administrators can let it past that person's limit. Request Advanced
+ * administrators can let it past that person's limit. Advanced Requests
  * holders can choose the app, quality profile, root folder and tags where
  * there is more than one choice.
  */
@@ -59,8 +59,8 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   const [chosen, setChosen] = useState<RequestedOptions | null>(null)
   const [sending, setSending] = useState(false)
   const { data: found, error: searchError } = useRequesters(details.media_type, fourK, search, open && self.forOthers)
-  const advanced = hasPermission('request_advanced')
-  const { data: servers, error: optionsError, isLoading: optionsLoading } = useRequestOptions(details.media_type, fourK, open && advanced)
+  const advanced = hasPermission('advanced_requests')
+  const { data: servers, error: optionsError, isLoading: optionsLoading } = useAdvancedRequests(details.media_type, fourK, open && advanced)
   const listed = found?.filter((p) => p.uuid !== user?.uuid)
   // The picked person stays in view when a new search no longer finds them.
   const people = person && listed && !listed.some((p) => p.uuid === person.uuid) ? [person, ...listed] : listed
@@ -81,7 +81,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   const myName = user?.display_name || user?.username || 'You'
   const mine = (fourK ? details.request_4k : details.request)?.mine
 
-  const { options, server, fields: pick, shown, changed } = advancedChoices(servers ?? [], chosen)
+  const { options, server, fields: pick, shown, changed } = advancedRequestChoices(servers ?? [], chosen)
   const showAdvanced = advanced && shown
   const setOption = <K extends keyof RequestedOptions>(key: K, value: RequestedOptions[K]) => options && setChosen({ ...options, [key]: value })
   const toggleTag = (id: number) => options && setOption('tags', options.tags.includes(id) ? options.tags.filter((t) => t !== id) : [...options.tags, id])
@@ -193,7 +193,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
         {advanced && optionsError ? <p className="text-sm text-destructive">{(optionsError as Error).message}</p> : null}
         {showAdvanced && server && options ? (
           <div className="space-y-4">
-            <p className="text-sm font-semibold">Advanced</p>
+            <p className="text-sm font-semibold">Advanced Requests</p>
             <div className="grid gap-4 sm:grid-cols-2">
               {pick.server ? (
                 <div className="space-y-2">

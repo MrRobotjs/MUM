@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// windowSetup has one Radarr the tests can reach, called Main.
-func windowSetup(t *testing.T) (*App, *Store, string, *arrLibraryFixture, int64) {
+// advancedRequestsSetup has one Radarr the tests can reach, called Main.
+func advancedRequestsSetup(t *testing.T) (*App, *Store, string, *arrLibraryFixture, int64) {
 	t.Helper()
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
@@ -32,10 +32,26 @@ func withOptions(body map[string]any, options map[string]any) map[string]any {
 	return out
 }
 
-func TestRequestWindowPermissions(t *testing.T) {
+func TestAdvancedRequestsMigrationKeepsGrants(t *testing.T) {
+	s := storeBefore(t, "101", `
+		INSERT INTO admin_roles(id,name) VALUES ('trusted','Trusted'),('member','Member');
+		INSERT INTO admin_role_permissions(role_id,permission_id) VALUES ('trusted','request_advanced'),('member','request_movies');
+		INSERT INTO everyone_permissions(permission_id) VALUES ('request_advanced');`)
+	var trusted, everyone, other, old int
+	err := s.reader.QueryRowContext(t.Context(), `SELECT
+		(SELECT count(*) FROM admin_role_permissions WHERE role_id='trusted' AND permission_id='advanced_requests'),
+		(SELECT count(*) FROM everyone_permissions WHERE permission_id='advanced_requests'),
+		(SELECT count(*) FROM admin_role_permissions WHERE role_id='member' AND permission_id='advanced_requests'),
+		(SELECT count(*) FROM admin_permissions WHERE id='request_advanced' OR name='request_advanced')`).Scan(&trusted, &everyone, &other, &old)
+	if err != nil || trusted != 1 || everyone != 1 || other != 0 || old != 0 {
+		t.Fatalf("trusted=%d everyone=%d other=%d old=%d err=%v", trusted, everyone, other, old, err)
+	}
+}
+
+func TestAdvancedRequestsPermissions(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
-	names := []string{"request_advanced", "auto_approve_movies", "auto_approve_series", "auto_approve_4k_movies", "auto_approve_4k_series"}
+	names := []string{"advanced_requests", "auto_approve_movies", "auto_approve_series", "auto_approve_4k_movies", "auto_approve_4k_series"}
 	for _, name := range names {
 		if !permissionImplemented(name, name) {
 			t.Fatal(name, "isn't a role permission")
@@ -43,17 +59,17 @@ func TestRequestWindowPermissions(t *testing.T) {
 	}
 	trusted, _ := requestMember(t, a, s, owner, "trusted", names...)
 	perms := sessionPermissions(t, a, trusted)
-	for _, name := range []string{"request_advanced", "auto_approve_movies", "auto_approve_series"} {
+	for _, name := range []string{"advanced_requests", "auto_approve_movies", "auto_approve_series"} {
 		if !slices.Contains(perms, any(name)) {
 			t.Fatal("the session doesn't list", name, perms)
 		}
 	}
 }
 
-func TestRequestOptionsNeedThePermission(t *testing.T) {
-	a, s, owner, _, server := windowSetup(t)
+func TestAdvancedRequestsNeedThePermission(t *testing.T) {
+	a, s, owner, _, server := advancedRequestsSetup(t)
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
-	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
+	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "advanced_requests")
 	options := map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}
 	if w := request(a, member, withOptions(movieRequest, options)); w.Code != 403 {
 		t.Fatal("a member chose options", w.Code, w.Body.String())
@@ -73,13 +89,13 @@ func TestRequestOptionsNeedThePermission(t *testing.T) {
 }
 
 func TestOptionsMustFitTheRequest(t *testing.T) {
-	a, s, owner, _, server := windowSetup(t)
-	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
+	a, s, owner, _, server := advancedRequestsSetup(t)
+	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "advanced_requests")
 	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 99, "root_folder": "/media", "tags": []int64{}})); w.Code != 409 {
 		t.Fatal("a profile the server doesn't have", w.Code, w.Body.String())
 	}
 	standIn4K(t, s, "radarr")
-	fourK, _ := requestMember(t, a, s, owner, "fourk", "request_movies", "request_4k_movies", "request_advanced")
+	fourK, _ := requestMember(t, a, s, owner, "fourk", "request_movies", "request_4k_movies", "advanced_requests")
 	body := withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})
 	body["is_4k"] = true
 	if w := request(a, fourK, body); w.Code != 400 {
@@ -91,8 +107,8 @@ func TestOptionsMustFitTheRequest(t *testing.T) {
 }
 
 func TestApprovedRequestUsesRequestedOptions(t *testing.T) {
-	a, s, owner, radarr, server := windowSetup(t)
-	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
+	a, s, owner, radarr, server := advancedRequestsSetup(t)
+	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "advanced_requests")
 	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -118,8 +134,8 @@ func TestApprovedRequestUsesRequestedOptions(t *testing.T) {
 }
 
 func TestDeletedServerDropsRequestedOptions(t *testing.T) {
-	a, s, owner, _, server := windowSetup(t)
-	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
+	a, s, owner, _, server := advancedRequestsSetup(t)
+	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "advanced_requests")
 	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -143,8 +159,8 @@ func TestChangedServerDropsRequestedOptions(t *testing.T) {
 		"made 4K only": "UPDATE arr_apps SET is_4k=1 WHERE id=?",
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, s, owner, _, server := windowSetup(t)
-			advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
+			a, s, owner, _, server := advancedRequestsSetup(t)
+			advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "advanced_requests")
 			if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
 				t.Fatal(w.Code, w.Body.String())
 			}
@@ -164,7 +180,7 @@ func TestChangedServerDropsRequestedOptions(t *testing.T) {
 }
 
 func TestAutoApproveSkipsReview(t *testing.T) {
-	a, s, owner, _, _ := windowSetup(t)
+	a, s, owner, _, _ := advancedRequestsSetup(t)
 	standInArr(t, s, "sonarr")
 	trusted, trustedID := requestMember(t, a, s, owner, "trusted", "request_movies", "request_series", "auto_approve_movies")
 	w := request(a, trusted, movieRequest)
@@ -208,17 +224,17 @@ func TestAutoApproveDoesNotApproveFollowedRequests(t *testing.T) {
 	}
 }
 
-func TestRequestOptionsList(t *testing.T) {
-	a, s, owner, _, server := windowSetup(t)
+func TestAdvancedRequestsList(t *testing.T) {
+	a, s, owner, _, server := advancedRequestsSetup(t)
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
-	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
-	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie", member, nil, nil); w.Code != 403 {
+	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "advanced_requests")
+	if w := apiRequest(a, "GET", "/api/requests/advanced?media_type=movie", member, nil, nil); w.Code != 403 {
 		t.Fatal("a member listed options", w.Code)
 	}
-	if w := apiRequest(a, "GET", "/api/requests/options?media_type=book", advanced, nil, nil); w.Code != 400 {
+	if w := apiRequest(a, "GET", "/api/requests/advanced?media_type=book", advanced, nil, nil); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
-	w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=0", advanced, nil, nil)
+	w := apiRequest(a, "GET", "/api/requests/advanced?media_type=movie&is_4k=0", advanced, nil, nil)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -236,33 +252,33 @@ func TestRequestOptionsList(t *testing.T) {
 	}
 }
 
-func TestRequestOptionsNeedTheRequestPermission(t *testing.T) {
-	a, s, owner, _, _ := windowSetup(t)
+func TestAdvancedRequestsNeedTheRequestPermission(t *testing.T) {
+	a, s, owner, _, _ := advancedRequestsSetup(t)
 	standIn4K(t, s, "radarr")
-	noMovies, _ := requestMember(t, a, s, owner, "nomovies", "request_series", "request_advanced")
-	no4K, _ := requestMember(t, a, s, owner, "no4k", "request_movies", "request_advanced")
-	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=0", noMovies, nil, nil); w.Code != 403 {
+	noMovies, _ := requestMember(t, a, s, owner, "nomovies", "request_series", "advanced_requests")
+	no4K, _ := requestMember(t, a, s, owner, "no4k", "request_movies", "advanced_requests")
+	if w := apiRequest(a, "GET", "/api/requests/advanced?media_type=movie&is_4k=0", noMovies, nil, nil); w.Code != 403 {
 		t.Fatal("someone who can't request movies listed movie servers", w.Code)
 	}
-	if w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=1", no4K, nil, nil); w.Code != 403 {
+	if w := apiRequest(a, "GET", "/api/requests/advanced?media_type=movie&is_4k=1", no4K, nil, nil); w.Code != 403 {
 		t.Fatal("someone who can't request 4K movies listed 4K servers", w.Code)
 	}
 }
 
-func TestRequestOptionsAskServersTogether(t *testing.T) {
-	a, s, owner, _, server := windowSetup(t)
-	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
+func TestAdvancedRequestsAskServersTogether(t *testing.T) {
+	a, s, owner, _, server := advancedRequestsSetup(t)
+	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "advanced_requests")
 	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	t.Cleanup(hung.Close)
 	for _, name := range []string{"Hung A", "Hung B", "Hung C"} {
 		activityExec(t, s, `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
 		 VALUES('radarr',?,?,'k',0,1,1,'/media','released','5.0.0','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`, name, hung.URL)
 	}
-	previous := requestOptionsWait
-	requestOptionsWait = 300 * time.Millisecond
-	t.Cleanup(func() { requestOptionsWait = previous })
+	previous := advancedRequestsWait
+	advancedRequestsWait = 300 * time.Millisecond
+	t.Cleanup(func() { advancedRequestsWait = previous })
 	started := time.Now()
-	w := apiRequest(a, "GET", "/api/requests/options?media_type=movie&is_4k=0", advanced, nil, nil)
+	w := apiRequest(a, "GET", "/api/requests/advanced?media_type=movie&is_4k=0", advanced, nil, nil)
 	if elapsed := time.Since(started); elapsed > 800*time.Millisecond {
 		t.Fatal("servers were asked one after another", elapsed)
 	}
@@ -276,7 +292,7 @@ func TestRequestOptionsAskServersTogether(t *testing.T) {
 }
 
 func TestApprovalOptionsAreSavedOnTheRequest(t *testing.T) {
-	a, s, owner, _, server := windowSetup(t)
+	a, s, owner, _, server := advancedRequestsSetup(t)
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
 	if w := request(a, member, movieRequest); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())

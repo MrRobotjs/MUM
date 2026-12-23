@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDiscord } from '@fortawesome/free-brands-svg-icons'
 import {
-  faBolt, faChevronDown, faCircleCheck, faCircleXmark, faClock, faEnvelopeOpen, faEye, faFilter, faFlag, faFont, faForward, faGear, faListCheck, faPaperPlane, faPause, faPlay, faPlus, faRotateLeft, faServer, faStop,
+  faBolt, faChevronDown, faCircleCheck, faCircleXmark, faClock, faCode, faEnvelopeOpen, faEye, faFilter, faFlag, faFont, faForward, faGear, faListCheck, faPaperPlane, faPause, faPlay, faPlus, faRotateLeft, faServer, faStop,
   faThumbsDown, faThumbsUp, faTrash, faTriangleExclamation, faXmark,
 } from '@fortawesome/free-solid-svg-icons'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmAction } from '../users/AccountSettings'
 import { SwitchRow } from '../common/SwitchRow'
+import { ParametersDialog } from './ParametersDialog'
 import { TextPreviewDialog } from './TextPreviewDialog'
 import { DestinationServersPicker, ReachTags, choiceReportsPlayback, serviceLabel, triggerReach, typeReach, typeReportsPlayback, type ServerChoice } from './DestinationServersPicker'
 import { useAlerts } from '../../contexts'
@@ -26,8 +27,8 @@ import { useMediaQuery } from '../../store/mediaQueryStore'
 import { requestJson } from '../../util/apiClient'
 import { cn } from '@/lib/utils'
 import {
-  OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, newDestinationDraft, saveDestination, testDestination, triggerText,
-  type InfoCard, type PosterSize, type TitleLink, type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationTrigger,
+  OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, insertParameter, newDestinationDraft, saveDestination, testDestination, triggerText,
+  type InfoCard, type PosterSize, type TitleLink, type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationParameter, type NotificationTrigger,
 } from '../../lib/destinations'
 
 export type DestinationSection = 'configuration' | 'triggers' | 'conditions' | 'text' | 'test'
@@ -144,7 +145,7 @@ export function DestinationEditor({ open, destination, source = null, settings, 
         {section === 'configuration' ? <ConfigurationSection draft={draft} update={update} problems={problems} hasWebhook={hasWebhook} webhookFrom={copyOf?.hasWebhook ? copyOf.name : null} />
           : section === 'triggers' ? <TriggersSection draft={draft} update={update} triggers={triggers} servers={settings.servers} problem={problems.servers} />
           : section === 'conditions' ? <ConditionsSection draft={draft} update={update} fields={conditionFields} triggers={triggers} problem={problems.conditions} />
-          : section === 'text' ? <TextSection draft={draft} update={update} triggers={triggers} problems={problems.text} />
+          : section === 'text' ? <TextSection draft={draft} update={update} triggers={triggers} parameters={settings.parameters} problems={problems.text} />
           : <TestSection draft={draft} triggers={triggers} destination={destination ?? (copyOf?.hasWebhook ? copyOf : null)} blocked={problemIn.configuration} />}
       </div>
     </div>
@@ -527,7 +528,7 @@ const TRIGGER_ICONS: Record<string, typeof faGear> = {
   ISSUE_OPENED: faFlag, INVITATION_USED: faEnvelopeOpen,
 }
 
-export function TextSection({ draft, update, triggers, problems }: SectionProps & { triggers: NotificationTrigger[]; problems: Record<string, string> }) {
+export function TextSection({ draft, update, triggers, parameters, problems }: SectionProps & { triggers: NotificationTrigger[]; parameters: NotificationParameter[]; problems: Record<string, string> }) {
   const [showAll, setShowAll] = useState(false)
   const [opened, setOpened] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState<NotificationTrigger | null>(null)
@@ -550,7 +551,7 @@ export function TextSection({ draft, update, triggers, problems }: SectionProps 
                   <FontAwesomeIcon icon={faChevronDown} className={cn('shrink-0 text-xs text-muted-foreground transition-transform', opened === t.id && 'rotate-180')} />
                 </CollapsibleTrigger>
                 <CollapsibleContent className="border-t border-border bg-muted/20 p-4">
-                  <TriggerTextFields trigger={t} text={draft.text[t.id]} problem={problems[t.id]} onChange={(text) => update({ text: { ...draft.text, [t.id]: text } })} onPreview={() => setPreviewing(t)} />
+                  <TriggerTextFields trigger={t} parameters={parameters} text={draft.text[t.id]} problem={problems[t.id]} onChange={(text) => update({ text: { ...draft.text, [t.id]: text } })} onPreview={() => setPreviewing(t)} />
                 </CollapsibleContent>
               </Collapsible>
             </li>
@@ -562,26 +563,40 @@ export function TextSection({ draft, update, triggers, problems }: SectionProps 
   )
 }
 
-/** One trigger's title and message, with its placeholders to click in. */
-export function TriggerTextFields({ trigger, text, problem, onChange, onPreview }: {
+/** One trigger's title and message, with its parameters to pick from a list. */
+export function TriggerTextFields({ trigger, parameters, text, problem, onChange, onPreview }: {
   trigger: NotificationTrigger
+  parameters: NotificationParameter[]
   text: { title: string; message: string }
   problem?: string
   onChange: (text: { title: string; message: string }) => void
   onPreview: () => void
 }) {
+  const [choosing, setChoosing] = useState(false)
   const title = useRef<HTMLInputElement>(null)
   const message = useRef<HTMLTextAreaElement>(null)
-  const lastField = useRef<'title' | 'message'>('message')
-  // A placeholder goes in at the caret of the field last used.
+  const button = useRef<HTMLButtonElement>(null)
+  const lastField = useRef<'title' | 'message' | null>(null)
+  // Where the cursor goes once the list has closed after a pick.
+  const caretAfter = useRef<number | null>(null)
+  // A parameter goes in at the cursor of the field last used, or at the end
+  // of the message when neither has been.
   const insert = (name: string) => {
-    const which = lastField.current
-    const element = which === 'title' ? title.current : message.current
-    const value = text[which]
-    const start = element?.selectionStart ?? value.length, end = element?.selectionEnd ?? value.length
-    const token = `{${name}}`
-    onChange({ ...text, [which]: value.slice(0, start) + token + value.slice(end) })
-    requestAnimationFrame(() => { element?.focus(); element?.setSelectionRange(start + token.length, start + token.length) })
+    const which = lastField.current ?? 'message'
+    const element = lastField.current === 'title' ? title.current : lastField.current ? message.current : null
+    const next = insertParameter(text[which], name, element?.selectionStart ?? undefined, element?.selectionEnd ?? undefined)
+    caretAfter.current = next.caret
+    onChange({ ...text, [which]: next.text })
+    setChoosing(false)
+  }
+  const returnFocus = (event: Event) => {
+    event.preventDefault()
+    const caret = caretAfter.current
+    caretAfter.current = null
+    if (caret === null) return button.current?.focus()
+    const element = lastField.current === 'title' ? title.current : message.current
+    element?.focus()
+    element?.setSelectionRange(caret, caret)
   }
   const isDefault = text.title === trigger.defaultTitle && text.message === trigger.defaultMessage
   return (
@@ -598,18 +613,9 @@ export function TriggerTextFields({ trigger, text, problem, onChange, onPreview 
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" size="sm" disabled={isDefault} onClick={() => onChange({ title: trigger.defaultTitle, message: trigger.defaultMessage })}><FontAwesomeIcon icon={faRotateLeft} />Default</Button>
         <Button type="button" variant="outline" size="sm" onClick={onPreview}><FontAwesomeIcon icon={faEye} />Preview</Button>
+        <Button ref={button} type="button" variant="outline" size="sm" onClick={() => setChoosing(true)}><FontAwesomeIcon icon={faCode} />Parameters</Button>
       </div>
-      <div className="space-y-2">
-        <p className="text-sm font-medium">Placeholders</p>
-        <div className="flex flex-wrap gap-2">
-          {trigger.placeholders.map((name) => (
-            <button key={name} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(name)} className="rounded-md border border-border bg-muted/40 px-2 py-1 font-mono text-xs hover:bg-muted">
-              {`{${name}}`}
-            </button>
-          ))}
-        </div>
-        <p className="text-xs text-muted-foreground">Click one to add it where the cursor is. Names and titles are posted as plain text, so they can’t ping anyone.</p>
-      </div>
+      <ParametersDialog open={choosing} onOpenChange={setChoosing} parameters={parameters} trigger={trigger} onPick={insert} onCloseAutoFocus={returnFocus} />
     </div>
   )
 }

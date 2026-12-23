@@ -8,13 +8,16 @@ export type NotificationTrigger = {
   group: string
   label: string
   note: string
-  placeholders: string[]
+  parameters: string[]
   fields: string[]
   /** Which servers can send it: those that report playback, any server, or none (not tied to a server). */
   servers: TriggerServers
   defaultTitle: string
   defaultMessage: string
 }
+
+/** A name in {braces} that a trigger's title and message can use. */
+export type NotificationParameter = { name: string; group: string; description: string; note: string }
 
 export type TriggerServers = 'playback' | 'any' | ''
 /** A media server an destination can listen to. */
@@ -58,6 +61,7 @@ export type Destination = InfoCard & {
 export type DestinationSettings = {
   destinations: Destination[]
   triggers: NotificationTrigger[]
+  parameters: NotificationParameter[]
   servers: DestinationServer[]
   conditionFields: ConditionField[]
 }
@@ -84,10 +88,15 @@ const invalid = (): never => { throw Error('Invalid notification settings') }
 
 function parseTrigger(value: unknown): NotificationTrigger {
   if (!isObject(value) || !isText(value.id) || !isText(value.group) || !isText(value.label) || !isText(value.default_title) || !isText(value.default_message)) return invalid()
-  const placeholders = textList(value.placeholders), fields = textList(value.fields)
-  if (!placeholders || !fields) return invalid()
+  const parameters = textList(value.parameters), fields = textList(value.fields)
+  if (!parameters || !fields) return invalid()
   const servers: TriggerServers = value.servers === 'playback' || value.servers === 'any' ? value.servers : ''
-  return { id: value.id, group: value.group, label: value.label, note: isText(value.note) ? value.note : '', placeholders, fields, servers, defaultTitle: value.default_title, defaultMessage: value.default_message }
+  return { id: value.id, group: value.group, label: value.label, note: isText(value.note) ? value.note : '', parameters, fields, servers, defaultTitle: value.default_title, defaultMessage: value.default_message }
+}
+
+function parseParameter(value: unknown): NotificationParameter {
+  if (!isObject(value) || !isText(value.name) || !isText(value.group) || !isText(value.description)) return invalid()
+  return { name: value.name, group: value.group, description: value.description, note: isText(value.note) ? value.note : '' }
 }
 
 function parseField(value: unknown): ConditionField {
@@ -151,12 +160,13 @@ function parseDestination(value: unknown, known: Set<string>): Destination {
 }
 
 export function parseDestinationSettings(value: unknown): DestinationSettings {
-  if (!isObject(value) || !Array.isArray(value.destinations) || !Array.isArray(value.triggers) || !Array.isArray(value.condition_fields)) return invalid()
+  if (!isObject(value) || !Array.isArray(value.destinations) || !Array.isArray(value.triggers) || !Array.isArray(value.parameters) || !Array.isArray(value.condition_fields)) return invalid()
   const triggers = value.triggers.map(parseTrigger)
   const known = new Set(triggers.map((t) => t.id))
   return {
     destinations: value.destinations.map((destination) => parseDestination(destination, known)),
     triggers,
+    parameters: value.parameters.map(parseParameter),
     servers: Array.isArray(value.servers) ? value.servers.map(parseServer) : [],
     conditionFields: value.condition_fields.map(parseField),
   }
@@ -256,15 +266,31 @@ export function destinationPayload(draft: DestinationDraft, triggers: Notificati
 export const draftChanged = (draft: DestinationDraft, saved: DestinationDraft, triggers: NotificationTrigger[]) =>
   JSON.stringify(destinationPayload(draft, triggers)) !== JSON.stringify(destinationPayload(saved, triggers))
 
-const PLACEHOLDER = /\{([a-z_]+)\}/g
+const PARAMETER = /\{([a-z_]+)\}/g
 
-/** The {placeholders} in text that the trigger doesn't have. */
-export function unknownPlaceholders(text: string, trigger: NotificationTrigger): string[] {
+/** The {parameters} in text that the trigger doesn't have. */
+export function unknownParameters(text: string, trigger: NotificationTrigger): string[] {
   const out: string[] = []
-  for (const [, name] of text.matchAll(PLACEHOLDER)) {
-    if (!trigger.placeholders.includes(name) && !out.includes(name)) out.push(name)
+  for (const [, name] of text.matchAll(PARAMETER)) {
+    if (!trigger.parameters.includes(name) && !out.includes(name)) out.push(name)
   }
   return out
+}
+
+/** The trigger's parameters whose name or description has every word searched for, by category. */
+export function parameterGroups(parameters: NotificationParameter[], trigger: NotificationTrigger, search: string): { group: string; parameters: NotificationParameter[] }[] {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean)
+  const found = parameters.filter((p) => {
+    const text = `{${p.name}} ${p.description} ${p.note}`.toLowerCase()
+    return trigger.parameters.includes(p.name) && words.every((word) => text.includes(word))
+  })
+  return [...new Set(found.map((p) => p.group))].map((group) => ({ group, parameters: found.filter((p) => p.group === group) }))
+}
+
+/** Text with a parameter put in place of the selection, or at the end, and where the cursor goes after it. */
+export function insertParameter(text: string, name: string, start = text.length, end = start): { text: string; caret: number } {
+  const token = `{${name}}`
+  return { text: text.slice(0, start) + token + text.slice(end), caret: start + token.length }
 }
 
 export type DraftProblems = {
@@ -300,8 +326,8 @@ export function draftProblems(draft: DestinationDraft, triggers: NotificationTri
     const { id } = trigger
     const text = draft.text[id]
     if (!text) continue
-    const bad = [...unknownPlaceholders(text.title, trigger), ...unknownPlaceholders(text.message, trigger)]
-    if (bad.length) problems.text[id] = `${bad.map((name) => `{${name}}`).join(', ')} isn’t a placeholder for ${trigger.label}.`
+    const bad = [...unknownParameters(text.title, trigger), ...unknownParameters(text.message, trigger)]
+    if (bad.length) problems.text[id] = `${bad.map((name) => `{${name}}`).join(', ')} isn’t a parameter for ${trigger.label}.`
     else if (text.title.length > 256) problems.text[id] = 'The title is longer than 256 characters.'
     else if (text.message.length > 4096) problems.text[id] = 'The message is longer than 4,096 characters.'
   }
@@ -393,13 +419,13 @@ export function parseDiscordPreview(value: unknown): DiscordPreview {
     url: httpsAddress(embed.url), thumbnail: pictureAddress(embed.thumbnail), image: pictureAddress(embed.image), fields: fields.map((f) => ({ name: f.name, value: f.value })) }
 }
 
-/** The message a test would post for the trigger, built by the server but not sent. The webhook stays out of it. With placeholders, their names show in place of the sample details. */
-export async function previewDestination(draft: DestinationDraft, trigger: NotificationTrigger, { placeholders = false, signal }: { placeholders?: boolean; signal?: AbortSignal } = {}): Promise<DiscordPreview> {
+/** The message a test would post for the trigger, built by the server but not sent. The webhook stays out of it. With parameters, their names show in place of the sample details. */
+export async function previewDestination(draft: DestinationDraft, trigger: NotificationTrigger, { showParameters = false, signal }: { showParameters?: boolean; signal?: AbortSignal } = {}): Promise<DiscordPreview> {
   const { data } = await requestJson<{ data: unknown }>(`${DESTINATIONS_PATH}/preview`, {
     method: 'POST',
     retryAuthentication: false,
     signal,
-    body: JSON.stringify({ ...sampleMessage(draft, trigger), webhook_url: '', ...(placeholders ? { placeholders } : {}) }),
+    body: JSON.stringify({ ...sampleMessage(draft, trigger), webhook_url: '', ...(showParameters ? { show_parameters: true } : {}) }),
   })
   return parseDiscordPreview(data)
 }

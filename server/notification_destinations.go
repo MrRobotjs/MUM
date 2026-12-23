@@ -388,7 +388,7 @@ func (a *App) notificationDestinations(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"destinations": views, "triggers": notificationTriggers, "condition_fields": conditionFields, "servers": servers})
+	respond(w, 200, map[string]any{"destinations": views, "triggers": notificationTriggers, "parameters": notificationParameters, "condition_fields": conditionFields, "servers": servers})
 }
 
 // destinationServer is a server an destination can be limited to, and whether it
@@ -530,8 +530,8 @@ func checkTriggerText(t *destinationTrigger) *inputProblem {
 		if len([]rune(**part.text)) > part.limit {
 			return &inputProblem{"INVALID_TEXT", trigger.Label + ": the text is too long"}
 		}
-		if bad := templatePlaceholderErrors(t.Trigger, **part.text); len(bad) > 0 {
-			return &inputProblem{"INVALID_TEXT", trigger.Label + ": {" + strings.Join(bad, "}, {") + "} isn't a placeholder this trigger has"}
+		if bad := templateParameterErrors(t.Trigger, **part.text); len(bad) > 0 {
+			return &inputProblem{"INVALID_TEXT", trigger.Label + ": {" + strings.Join(bad, "}, {") + "} isn't a parameter this trigger has"}
 		}
 	}
 	return nil
@@ -787,7 +787,7 @@ var testGate struct {
 	last time.Time
 }
 
-// sampleValues fill a test message's placeholders.
+// sampleValues fill a test message's parameters.
 var sampleValues = map[string]string{
 	"user": "Sample User", "server": "Sample Server", "full_title": "Big Buck Bunny (2008)", "title": "Big Buck Bunny", "show": "", "media_type": "Movie",
 	"library": "Movies", "player": "Living Room TV", "platform": "Android", "play_method": "Direct play", "quality": "1080p", "year": "2008",
@@ -808,9 +808,9 @@ type sampleMessage struct {
 	Trigger string  `json:"trigger"`
 	Title   *string `json:"title"`
 	Message *string `json:"message"`
-	// Placeholders previews the text with its placeholders' names in place of
+	// ShowParameters previews the text with its parameters' names in place of
 	// sample values.
-	Placeholders bool `json:"placeholders"`
+	ShowParameters bool `json:"show_parameters"`
 }
 
 // checked validates the sample as a destination would be, returning the
@@ -838,7 +838,7 @@ func (a *App) sampleBody(ctx context.Context, in sampleMessage, form destination
 	}
 	values := maps.Clone(sampleValues)
 	values["datetime"] = now.UTC().Format("2006-01-02 15:04 UTC")
-	if in.Placeholders {
+	if in.ShowParameters {
 		for name := range values {
 			values[name] = "{" + name + "}"
 		}
@@ -895,7 +895,7 @@ func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	in.Placeholders = false // a test shows what a real message would
+	in.ShowParameters = false // a test shows what a real message would
 	form, id, token, problem := in.checked()
 	if problem != nil {
 		fail(w, 400, problem.code, problem.message)

@@ -139,7 +139,7 @@ func TestNotificationDestinationSettings(t *testing.T) {
 		"reserved name":     {"username": "Discord bot"},
 		"no name":           {"name": " "},
 		"unknown type":      {"type": "email"},
-		"bad placeholder":   {"triggers": []map[string]any{{"trigger": triggerServerDown, "title": "{server} down for {user}"}}},
+		"bad parameter":   {"triggers": []map[string]any{{"trigger": triggerServerDown, "title": "{server} down for {user}"}}},
 		"bad condition":     {"conditions": []map[string]any{{"field": "server", "operator": "contains", "value": "1"}}},
 		"bad colour":        {"colour": 0x1000000},
 		"plain http avatar": {"avatar_url": "http://example.com/a.png"},
@@ -149,7 +149,7 @@ func TestNotificationDestinationSettings(t *testing.T) {
 		}
 	}
 	if w := apiRequest(a, "POST", "/api/settings/destinations", owner, destinationBody(map[string]any{"triggers": []map[string]any{{"trigger": triggerServerDown, "message": "{usr}"}}}), nil); !strings.Contains(w.Body.String(), "Server Down") || !strings.Contains(w.Body.String(), "{usr}") {
-		t.Fatal("the message names the trigger and placeholder", w.Body.String())
+		t.Fatal("the message names the trigger and parameter", w.Body.String())
 	}
 
 	id := createDestination(t, a, owner, map[string]any{"name": " Now playing ", "username": "MUM", "avatar_url": "https://example.com/a.png",
@@ -367,7 +367,7 @@ func TestDiscordTestMessage(t *testing.T) {
 		t.Fatal("a member sent a test", w.Code)
 	}
 	if w := test(owner, sample(map[string]any{"title": "{usr}"})); w.Code != 400 {
-		t.Fatal("tested text with an unknown placeholder", w.Code)
+		t.Fatal("tested text with an unknown parameter", w.Code)
 	}
 	// A webhook typed in but not saved can be tried first, with sample values
 	// in the text and the trigger's default where the text is blank.
@@ -418,7 +418,7 @@ func TestDiscordPreviewIsTheTestMessageUnsent(t *testing.T) {
 	bad := maps.Clone(body)
 	bad["title"] = "{usr}"
 	if w := preview(owner, bad); w.Code != 400 {
-		t.Fatal("previewed text with an unknown placeholder", w.Code)
+		t.Fatal("previewed text with an unknown parameter", w.Code)
 	}
 	// No webhook is needed, nothing is sent, and previews aren't rate limited.
 	var shown map[string]any
@@ -482,7 +482,7 @@ func TestTextOfTriggersThatAreOffIsKeptButNeverPosts(t *testing.T) {
 	for name, bad := range map[string]map[string]any{
 		"unknown trigger": {"saved_texts": []map[string]any{{"trigger": "ACCOUNT_DELETED", "title": "x"}}},
 		"on and off":      {"saved_texts": []map[string]any{pending(map[string]any{"title": "x"})}},
-		"bad placeholder": {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": "{user}"}}},
+		"bad parameter": {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": "{user}"}}},
 		"too long":        {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": strings.Repeat("x", 257)}}},
 	} {
 		if w := apiRequest(a, "POST", "/api/settings/destinations", owner, destinationBody(bad), nil); w.Code != 400 {
@@ -532,5 +532,19 @@ func TestPreviewShowsTextLeftBlank(t *testing.T) {
 	embed := responseData(t, w)["embeds"].([]any)[0].(map[string]any)
 	if embed["title"] != "" || embed["description"] != "MUM can't reach Sample Server." {
 		t.Fatal(embed)
+	}
+}
+
+func TestDestinationSettingsListTheParameters(t *testing.T) {
+	a, _ := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	w := apiRequest(a, "GET", "/api/settings/destinations", owner, nil, nil)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	list := responseData(t, w)["parameters"].([]any)
+	first := list[0].(map[string]any)
+	if len(list) != len(notificationParameters) || first["name"] != "server" || first["group"] != "General" || first["description"] == "" {
+		t.Fatal(first)
 	}
 }

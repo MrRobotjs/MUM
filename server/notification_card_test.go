@@ -216,9 +216,9 @@ func TestPreviewShowsTheInfoCard(t *testing.T) {
 			t.Fatal(trigger, embed)
 		}
 	}
-	// With placeholders the text shows their names and the card stays.
+	// With parameters the text shows their names and the card stays.
 	names := infoCard("large", true, "info")
-	names["placeholders"] = true
+	names["show_parameters"] = true
 	names["message"] = "{play_method} on {server}"
 	if embed := preview(triggerPlaybackStart, names); embed["title"] != "{user} started playing" || embed["description"] != "{play\\_method} on {server}\n\nA giant rabbit." || imageOf(embed, "image") == nil {
 		t.Fatal(embed)

@@ -221,9 +221,8 @@ export const Badge = ({
     borderColor: style === 'fill' ? 'var(--badge-color)' : tint('border'),
     color: style !== 'fill' ? tint('text')
       : hexColor ? readableTextColor(hexColor)
-      // Solid on hover: black on a light colour, white on a dark one.
-      : hover === 'fill' ? 'oklch(from var(--badge-color) clamp(0, (0.65 - l) * 1000, 1) 0 0)'
-      : 'var(--badge-text)',
+      // Black on a light colour, white on a dark one.
+      : 'oklch(from var(--badge-color) clamp(0, (0.65 - l) * 1000, 1) 0 0)',
   };
 
   return (

@@ -13,7 +13,7 @@ type notificationEvent struct {
 	IssueID      int64
 	PrivateIssue bool
 	Trigger      string
-	Values       map[string]string // placeholder values
+	Values       map[string]string // parameter values
 	Person       string            // MUM account UUID, when known
 	Account      string            // server account UUID, when known
 	ServerID     int64             // media server, for playback and server events

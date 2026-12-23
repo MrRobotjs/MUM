@@ -5,10 +5,11 @@ import {loadFrontend} from './frontendLoader.mjs';
 const load = () => loadFrontend("export * from './src/lib/destinations';export {setAccessToken} from './src/store/authStore';");
 const hook = 'https://discord.com/api/webhooks/123456789012345678/Fixture_webhook-token_0123456789abcdefABCDEF';
 const triggers = [
-  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', placeholders: ['user', 'title', 'datetime'], fields: ['user'], servers: 'playback', default_title: '{user} started playing', default_message: '{title}'},
-  {id: 'PLAYBACK_STOP', group: 'Playback', label: 'Playback Stop', placeholders: ['user', 'title', 'datetime'], fields: ['user'], servers: 'playback', default_title: '{user} stopped playing', default_message: '{title}'},
-  {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', placeholders: ['requester', 'title'], fields: ['user'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
+  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', parameters: ['user', 'title', 'datetime'], fields: ['user'], servers: 'playback', default_title: '{user} started playing', default_message: '{title}'},
+  {id: 'PLAYBACK_STOP', group: 'Playback', label: 'Playback Stop', parameters: ['user', 'title', 'datetime'], fields: ['user'], servers: 'playback', default_title: '{user} stopped playing', default_message: '{title}'},
+  {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', parameters: ['requester', 'title'], fields: ['user'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
 ];
+const parameters = [{name: 'server', group: 'General', description: 'The media server’s name.'}, {name: 'datetime', group: 'General', description: 'When it happened.', note: '2026-12-22 19:15 UTC'}, {name: 'user', group: 'General', description: 'The person’s name.'}, {name: 'title', group: 'Title', description: 'The name of what’s playing.'}, {name: 'requester', group: 'Request', description: 'Who asked for it.'}];
 const fields = [
   {id: 'user', label: 'User'},
   {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]},
@@ -19,7 +20,7 @@ const destination = {id: 4, type: 'discord', name: 'Playback', enabled: true, ma
   triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'SOMETHING_NEW', title: null, message: null}],
   conditions: [{field: 'user', operator: 'is', value: 'u1', label: 'sam'}]};
 const servers = [{id: 1, name: 'Home Plex', service_type: 'plex', color: '#FF0000', playback: true}, {id: 2, name: 'Books', service_type: 'kavita', playback: false}];
-const settings = {destinations: [destination], triggers, servers, condition_fields: fields};
+const settings = {destinations: [destination], triggers, parameters, servers, condition_fields: fields};
 
 test('Notification destinations', async t => {
   const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
@@ -97,7 +98,7 @@ test('Notification destinations', async t => {
     assert.ok(problems({conditions: [{field: 'media_type', operator: 'is', value: 'opera'}]}).conditions);
     assert.equal(problems({conditions: [{field: 'library', operator: 'contains', value: 'kids'}]}).conditions, undefined);
     const text = problems({text: {...base.text, PLAYBACK_START: {title: '{usr} started', message: '{requester}'}}}).text;
-    assert.equal(text.PLAYBACK_START, '{usr}, {requester} isn’t a placeholder for Playback Start.');
+    assert.equal(text.PLAYBACK_START, '{usr}, {requester} isn’t a parameter for Playback Start.');
     assert.ok(problems({triggers: [], text: {...base.text, PLAYBACK_START: {title: '{usr}', message: ''}}}).text.PLAYBACK_START, 'text for a trigger that is off is checked too');
   });
 
@@ -148,6 +149,22 @@ test('Notification destinations', async t => {
     assert.deepEqual(a.destinationPayload(a.duplicateDraft(parsed.destinations[0], parsed.triggers), parsed.triggers).saved_texts.length, 1, 'a copy keeps it');
   });
 
+  await t.test('parameters are found by name or description, in their categories', () => {
+    const start = s.triggers[0];
+    const names = search => a.parameterGroups(s.parameters, start, search).map(g => [g.group, g.parameters.map(p => p.name)]);
+    assert.deepEqual(names(''), [['General', ['datetime', 'user']], ['Title', ['title']]], 'only what the trigger has');
+    assert.deepEqual(names(' PLAYING '), [['Title', ['title']]]);
+    assert.deepEqual(names('{user}'), [['General', ['user']]]);
+    assert.deepEqual(names('when happened'), [['General', ['datetime']]], 'words can be apart');
+    assert.deepEqual(names('zzz'), []);
+  });
+
+  await t.test('a parameter goes in where the cursor was', () => {
+    assert.deepEqual(a.insertParameter('Now  on', 'title', 4, 4), {text: 'Now {title} on', caret: 11});
+    assert.deepEqual(a.insertParameter('Now this on', 'title', 4, 8), {text: 'Now {title} on', caret: 11}, 'over a selection');
+    assert.deepEqual(a.insertParameter('Now ', 'title'), {text: 'Now {title}', caret: 11}, 'at the end when no cursor was placed');
+  });
+
   await t.test('rows sum up triggers by group', () => {
     assert.equal(a.triggerSummary({...s.destinations[0], triggers: []}, s.triggers), 'No triggers');
     assert.equal(a.triggerSummary(s.destinations[0], s.triggers), 'Playback Start');
@@ -179,8 +196,8 @@ test('the Test tab previews the message Discord would show', async t => {
       {username: 'MUM', avatarUrl: null, title: 'Sample User started playing', description: 'Big Buck Bunny', colour: 0x00ff00, timestamp: '2026-12-22T19:15:00Z', url: null, thumbnail: null, image: null, fields: []});
     assert.deepEqual(sent, [['POST', '/api/settings/destinations/preview', {webhook_url: '', username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}]],
       'the webhook stays out of a preview');
-    await a.previewDestination(draft, s.triggers[0], {placeholders: true});
-    assert.equal(sent[1][2].placeholders, true, 'it can show placeholder names in place of the sample details');
+    await a.previewDestination(draft, s.triggers[0], {showParameters: true});
+    assert.equal(sent[1][2].show_parameters, true, 'it can show parameter names in place of the sample details');
     assert.deepEqual(a.discordMarkdown('{play\\_method}'), [{text: '{play_method}'}]);
     for (const bad of [{...message, embeds: []}, {...message, embeds: [{...message.embeds[0], color: 'red'}]}, {...message, username: 4},
       {...message, embeds: [{...message.embeds[0], url: 'javascript:alert(1)'}]}, {...message, embeds: [{...message.embeds[0], image: {url: 'http://plex.local/a.jpg'}}]}, {...message, embeds: [{...message.embeds[0], fields: [{name: 'MUM'}]}]}]) {

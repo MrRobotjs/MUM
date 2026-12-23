@@ -13,6 +13,8 @@ import {parseDestinationSettings,destinationDraft,newDestinationDraft,draftProbl
 export {parseDestinationSettings,destinationDraft,newDestinationDraft,draftProblems};
 export {toggleType,toggleServer,typeReach,typeReportsPlayback} from './src/components/notifications/DestinationServersPicker';
 import {DestinationServersPicker} from './src/components/notifications/DestinationServersPicker';
+import {ParameterList} from './src/components/notifications/ParametersDialog';
+export const renderParameters=props=>clean(renderToString(React.createElement(ParameterList,props)));
 export const renderPicker=props=>clean(renderToString(React.createElement(DestinationServersPicker,props)));
 const clean=html=>html.replace(/<!-- -->/g,'');
 export const render=(name,props)=>clean(renderToString(React.createElement(editor[name],props)));
@@ -26,11 +28,12 @@ export const renderList=props=>clean(renderToString(React.createElement(Destinat
 }
 
 const triggers = [
-  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', placeholders: ['user', 'title', 'datetime'], fields: ['user', 'media_type'], servers: 'playback', default_title: '{user} started playing', default_message: '{title}'},
-  {id: 'PLAYBACK_PAUSE', group: 'Playback', label: 'Playback Pause', note: 'Seen when MUM next reads the server’s activity.', placeholders: ['user', 'title'], fields: ['user'], servers: 'playback', default_title: '{user} paused', default_message: '{title}'},
-  {id: 'SERVER_DOWN', group: 'Media server', label: 'Server Down', placeholders: ['server', 'datetime'], fields: [], servers: 'any', default_title: '{server} is down', default_message: 'MUM can’t reach {server}.'},
-  {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', placeholders: ['requester', 'title'], fields: ['user', 'media_type'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
+  {id: 'PLAYBACK_START', group: 'Playback', label: 'Playback Start', parameters: ['user', 'title', 'datetime'], fields: ['user', 'media_type'], servers: 'playback', default_title: '{user} started playing', default_message: '{title}'},
+  {id: 'PLAYBACK_PAUSE', group: 'Playback', label: 'Playback Pause', note: 'Seen when MUM next reads the server’s activity.', parameters: ['user', 'title'], fields: ['user'], servers: 'playback', default_title: '{user} paused', default_message: '{title}'},
+  {id: 'SERVER_DOWN', group: 'Media server', label: 'Server Down', parameters: ['server', 'datetime'], fields: [], servers: 'any', default_title: '{server} is down', default_message: 'MUM can’t reach {server}.'},
+  {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', parameters: ['requester', 'title'], fields: ['user', 'media_type'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
 ];
+const parameters = [{name: 'server', group: 'General', description: 'The media server’s name.'}, {name: 'datetime', group: 'General', description: 'When it happened.', note: '2026-12-22 19:15 UTC'}, {name: 'user', group: 'General', description: 'The person’s name.'}, {name: 'title', group: 'Title', description: 'The name of what’s playing.'}, {name: 'requester', group: 'Request', description: 'Who asked for it.'}];
 const fields = [{id: 'user', label: 'User'}, {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]}, {id: 'library', label: 'Library', text: true}];
 const destination = {id: 4, type: 'discord', name: 'Now playing', enabled: true, match_all: true, has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x3b82f6, poster: 'small', summary: false, title_link: 'info', revision: 2,
   last_delivery_at: '2026-12-01T10:00:00Z', last_delivery_code: 'SENT', queued: 1,
@@ -43,7 +46,7 @@ test('notification destination editor', async t => {
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.requestsOn; });
   const m = await load();
-  const settings = m.parseDestinationSettings({destinations: [destination, {...destination, id: 5, name: 'Broken', has_webhook: false, enabled: false, triggers: []}], triggers, servers, condition_fields: fields});
+  const settings = m.parseDestinationSettings({destinations: [destination, {...destination, id: 5, name: 'Broken', has_webhook: false, enabled: false, triggers: []}], triggers, parameters, servers, condition_fields: fields});
   const draft = m.destinationDraft(settings.destinations[0], settings.triggers);
   const noop = () => {};
 
@@ -154,7 +157,7 @@ test('notification destination editor', async t => {
   });
 
   await t.test('text lists the triggers that are on, closed until clicked', () => {
-    const text = (extra = {}) => m.render('TextSection', {draft, update: noop, triggers: settings.triggers, problems: {}, ...extra});
+    const text = (extra = {}) => m.render('TextSection', {draft, update: noop, triggers: settings.triggers, parameters: settings.parameters, problems: {}, ...extra});
     const html = text();
     assert.match(html, /Playback Start/);
     assert.match(html, /Playback Pause/);
@@ -169,16 +172,23 @@ test('notification destination editor', async t => {
     assert.match(wrong, />Off</);
   });
 
-  await t.test('an open trigger has its text, Default, Preview and placeholders', () => {
-    const fields = (extra = {}) => m.render('TriggerTextFields', {trigger: settings.triggers[0], text: draft.text.PLAYBACK_START, onChange: noop, onPreview: noop, ...extra});
+  await t.test('an open trigger has its text, then Default, Preview and Parameters', () => {
+    const fields = (extra = {}) => m.render('TriggerTextFields', {trigger: settings.triggers[0], parameters: settings.parameters, text: draft.text.PLAYBACK_START, onChange: noop, onPreview: noop, ...extra});
     const html = fields();
     assert.match(html, /value="\{user\} started playing"/);
-    for (const name of ['user', 'title', 'datetime']) assert.match(html, new RegExp(`>\\{${name}\\}</button>`));
-    assert.doesNotMatch(html, />\{requester\}</);
-    assert.ok(html.indexOf('<textarea') < html.indexOf('Default</button>') && html.indexOf('Default</button>') < html.indexOf('Preview</button>'));
+    assert.doesNotMatch(html, />\{user\}</, 'the list is in its own dialog');
+    assert.ok(html.indexOf('<textarea') < html.indexOf('Default</button>') && html.indexOf('Default</button>') < html.indexOf('Preview</button>') && html.indexOf('Preview</button>') < html.indexOf('Parameters</button>'));
     assert.match(html, /disabled=""/, 'nothing to go back to');
     assert.doesNotMatch(fields({text: {title: 'Mine', message: '{title}'}}), /disabled=""/);
-    assert.match(fields({problem: '{usr} isn’t a placeholder for Playback Start.'}), /\{usr\} isn’t a placeholder/);
+    assert.match(fields({problem: '{usr} isn’t a parameter for Playback Start.'}), /\{usr\} isn’t a parameter/);
+  });
+
+  await t.test('the parameter list shows names, descriptions and categories with a search', () => {
+    const html = m.renderParameters({parameters: settings.parameters, trigger: settings.triggers[0], onPick: noop});
+    assert.match(html, /aria-label="Search parameters"/);
+    assert.match(html, /<h4[^>]*>General<\/h4>[\s\S]*\{datetime\}[\s\S]*When it happened\.[\s\S]*\(2026-12-22 19:15 UTC\)[\s\S]*<h4[^>]*>Title<\/h4>/);
+    assert.doesNotMatch(html, /\{requester\}|\{server\}/);
+    assert.match(html, /background-color:var\(--badge-color\);border-color:var\(--badge-color\);color:oklch\(from var\(--badge-color\)[^>]*>(<[^>]*>)*\{user\}/, 'names are solid badges with black or white text to suit the colour');
   });
 
   await t.test('test needs a webhook and a valid configuration', () => {
@@ -211,9 +221,9 @@ test('Preview opens the Discord message in its own dialog', async () => {
   const [editor, dialog, preview] = await Promise.all(['DestinationEditor', 'TextPreviewDialog', 'DiscordPreview'].map(name => read(`components/notifications/${name}.tsx`)));
   assert.match(editor, /<TextPreviewDialog /);
   assert.doesNotMatch(editor, /<DiscordPreview|previewDestination/, 'the Test tab only sends');
-  assert.match(dialog, /previewDestination\(draft, trigger, \{ placeholders: !actual, signal: controller\.signal \}\)/);
+  assert.match(dialog, /previewDestination\(draft, trigger, \{ showParameters: !actual, signal: controller\.signal \}\)/);
   assert.match(dialog, /controller\.abort\(\)/);
-  // It opens on the text people will read; the switch shows the placeholders behind it.
+  // It opens on the text people will read; the switch shows the parameters behind it.
   assert.match(dialog, /useState\(true\)/);
   // It looks like a Discord message: who posts it, the embed with its colour bar, and Discord formatting.
   assert.match(preview, /discordMarkdown\(/);

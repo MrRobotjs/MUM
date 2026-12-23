@@ -281,7 +281,8 @@ var (
 	tmdbImageFile = regexp.MustCompile(`^/[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
 	tmdbImageRef  = regexp.MustCompile(`^tmdb/(w92|w185|w342|w780|w1280)/[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
 	tvdbImageRef  = regexp.MustCompile(`^tvdb(/[A-Za-z0-9_-]{1,80}){1,6}\.(jpg|png)$`)
-	coverImageRef = regexp.MustCompile(`^covers/(?:release|release-group)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[0-9]{1,20}\.jpg$`)
+	// An album whose picture isn't known by number is asked for its front.
+	coverImageRef = regexp.MustCompile(`^covers/(?:release|release-group)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/(?:[0-9]{1,20}|front)\.jpg$`)
 	// coverFile is a cover as Lidarr reports it; the size is left out.
 	coverFile = regexp.MustCompile(`^/cache/https://coverartarchive\.org/([^.]+?)(?:-[0-9]{2,4})?\.jpg$`)
 )

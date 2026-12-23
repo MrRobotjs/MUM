@@ -60,6 +60,11 @@ export const MediaTypeBadge = ({ kind, size, className }: { kind: DiscoverMediaT
   <Pill fill={TYPE_FILLS[kind]} size={size} className={className}>{MEDIA_TYPE_LABELS[kind]}</Pill>
 )
 
+/** "Album", "EP" or "Single". */
+export const AlbumTypeBadge = ({ type, size, className }: { type: string; size?: PillSize; className?: string }) => (
+  <Pill fill="bg-teal-700 text-white" size={size} className={className}>{type || 'Album'}</Pill>
+)
+
 /** A title's status in a poster's corner: a small icon in a solid circle. */
 export const StatusIcon = ({ status, label, className }: { status: TitleStatus; label: string; className?: string }) => {
   const { tone, icon } = TITLE_STATUSES[status]

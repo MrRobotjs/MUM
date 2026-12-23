@@ -49,6 +49,8 @@ var routeAccess = map[string]string{
 	"GET /api/discover/companies":                           routeForMembers,
 	"GET /api/discover/genres/{kind}":                       routeForMembers,
 	"GET /api/discover/keyword/{keyword}":                   routeForMembers,
+	"GET /api/discover/music":                               routeForMembers,
+	"GET /api/discover/music/{album}":                       routeForMembers,
 	"GET /api/discover/keywords":                            routeForMembers,
 	"GET /api/discover/languages":                           routeForMembers,
 	"GET /api/discover/lists/{list}":                        routeForMembers,

@@ -19,6 +19,8 @@ test('shared breadcrumbs retain admin episode links and root pages',async()=>{
  assert.deepEqual(b('/issues/1'),[{label:'Issues',href:'/issues'},{label:'Issue #1',href:'/issues/1'}]);
  assert.deepEqual(b('/issues/new'),[{label:'Issues',href:'/issues'},{label:'New issue',href:'/issues/new'}]);
  assert.deepEqual(b('/discover/movies'),[{label:'Discover',href:'/discover'},{label:'Movies',href:'/discover/movies'}]);
+ assert.deepEqual(b('/discover/music').map(c=>c.label),['Discover','Music']);
+ assert.deepEqual(b('/discover/music/0da340a0-6ad7-4fc2-a272-6f94393a7831').map(c=>c.label),['Discover','Album']);
  assert.deepEqual(b('/discover/tv').map(c=>c.label),['Discover','TV Shows']);
  assert.deepEqual(b('/discover/list/popular-tv'),[{label:'Discover',href:'/discover'},{label:'Popular TV shows',href:'/discover/list/popular-tv'}]);
 });

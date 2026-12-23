@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { Link, useLocation } from "@tanstack/react-router"
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
-import { faChevronRight, faCompass, faFilm, faTv } from "@fortawesome/free-solid-svg-icons"
+import { faChevronRight, faCompass, faFilm, faMusic, faTv } from "@fortawesome/free-solid-svg-icons"
 import { discoverNav } from "@/lib/discover"
 import { appPaths } from "@/router/appLinks"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -18,11 +18,12 @@ import {
 const PAGES = [
   { title: "Movies", to: appPaths.discoverMovies, icon: faFilm, key: "movies" },
   { title: "TV Shows", to: appPaths.discoverTvShows, icon: faTv, key: "tv" },
+  { title: "Music", to: appPaths.discoverMusic, icon: faMusic, key: "music" },
 ] as const
 
 /**
  * Discover in the sidebar: the name opens Discover, the arrow shows its
- * Movies and TV Shows pages. It opens by itself on any Discover page.
+ * Movies, TV Shows and Music pages. It opens by itself on any Discover page.
  * Collapsed to icons, an open group shows its pages as a small rail under
  * its icon with the current one highlighted, like a media server.
  */

@@ -17,6 +17,7 @@ type syncScheduler struct {
 	refreshDone       chan struct{}
 	keepSearchingDone     chan struct{} // closed when the Keep searching worker stops
 	autoLanguagesDone chan struct{} // closed when the Auto Languages worker stops
+	albumEditionsDone chan struct{} // closed when the album edition worker stops
 	handoffDone       chan struct{} // closed when the request hand-off worker stops
 	handoffWake       chan struct{} // nudges the hand-off worker after an approval
 	requestCheckWake  chan struct{} // asks for a request check after a library sync
@@ -66,6 +67,10 @@ func (a *App) StartScheduler() error {
 	go func() {
 		defer close(s.autoLanguagesDone)
 		a.runAutoLanguagesLoop(s.ctx)
+	}()
+	go func() {
+		defer close(s.albumEditionsDone)
+		a.runAlbumEditionLoop(s.ctx)
 	}()
 	go func() {
 		defer close(s.handoffDone)
@@ -138,6 +143,7 @@ func (a *App) StartScheduler() error {
 			<-s.keepSearchingDone
 			<-s.autoLanguagesDone
 			<-s.handoffDone
+			<-s.albumEditionsDone
 		}()
 		if err := a.store.write(s.ctx, func(tx *sql.Tx) error {
 			if err := reconcileAutomaticActivity(s.ctx, tx); err != nil {

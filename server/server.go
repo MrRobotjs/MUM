@@ -92,6 +92,7 @@ type App struct {
 	// tmdb reads titles for Discover; the limiters cap each account's Discover
 	// reads and new requests.
 	tmdb             *tmdbClient
+	music            *musicCatalogue
 	discoverLimits   *accountLimiter
 	requestLimits    *accountLimiter
 	issueLimits      *accountLimiter
@@ -107,7 +108,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a := &App{logger: slog.Default(), store: store, queue: queue, dummyHash: dummy, passwordSlots: make(chan struct{}, 4), attempts: make(map[string]attemptWindow)}
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
-	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
+	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
 	a.autoLanguages = newAutoLanguageRuntime()
 	a.healthNow = make(chan int64, 32)
@@ -134,6 +135,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a.statisticsSlots = make(chan struct{}, 4)
 	a.tmdb = newTMDBClient(tmdbBuildKey)
+	a.music = newMusicCatalogue()
 	a.discoverLimits = &accountLimiter{limit: discoverAccountLimit, window: time.Minute}
 	a.requestLimits = &accountLimiter{limit: requestAccountLimit, window: time.Hour}
 	a.issueLimits = &accountLimiter{limit: issueAccountMax, window: time.Hour}
@@ -181,7 +183,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/settings/image-cache", a.getImageCacheSettings)
 	handle("PUT /api/settings/image-cache", a.saveImageCacheSettings)
 	handle("POST /api/settings/image-cache/clear", a.clearAllImageCache)
-	handle("POST /api/settings/image-cache/tmdb/clear", a.clearTMDBImageCache)
+	handle("POST /api/settings/image-cache/catalogues/{catalogue}/clear", a.clearCatalogueImageCache)
 	handle("GET /api/activity/history-images/{item}", a.activityHistoryImageProxy)
 	handle("GET /api/activity/imported-history-images/{item}", a.importedHistoryImageProxy)
 	handle("GET /api/activity/avatars/{item}", a.activityAvatarProxy)
@@ -327,6 +329,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/discover/tv/{tmdb}", a.discoverDetailsHandler("tv"))
 	handle("GET /api/discover/tv/{tmdb}/season/{season}", a.discoverSeasonHandler)
 	handle("GET /api/discover/images", a.discoverImage)
+	handle("GET /api/discover/music", a.discoverMusic)
+	handle("GET /api/discover/music/{album}", a.discoverAlbumHandler)
 	handle("GET /api/discover/collection/{collection}", a.discoverCollectionHandler)
 	handle("GET /api/discover/keyword/{keyword}", a.discoverKeywordHandler)
 	handle("GET /api/discover/person/{person}", a.discoverPersonHandler)

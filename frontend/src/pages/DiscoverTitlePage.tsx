@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faBan, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faTriangleExclamation, faUsers } from '@fortawesome/free-solid-svg-icons'
@@ -13,6 +13,7 @@ import { FollowRequestButton } from '../components/discover/FollowRequestButton'
 import { IssueList } from '../components/issues/IssueList'
 import { useAuth } from '../contexts/AuthContext'
 import { SeasonList } from '../components/discover/SeasonList'
+import { Fact, FactSection } from '../components/discover/Facts'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
 import { useDiscoverDetails } from '../hooks/useDiscover'
 import { useIssueList } from '../hooks/useIssues'
@@ -55,20 +56,6 @@ const CollectionCard = ({ collection }: { collection: DiscoverCollectionRef }) =
       <span className="min-w-0 font-semibold wrap-break-word">{collection.name}</span>
       <Button size="sm" variant="secondary" asChild><Link {...appLinks.discoverCollection(collection.id)}>View</Link></Button>
     </div>
-  </div>
-)
-
-const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex justify-between gap-4 px-4 py-2.5">
-    <span className="font-semibold whitespace-nowrap">{label}</span>
-    <span className="min-w-0 text-right text-muted-foreground wrap-break-word">{children}</span>
-  </div>
-)
-
-const FactSection = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="space-y-2 px-4 py-3">
-    <p className="font-semibold">{label}</p>
-    {children}
   </div>
 )
 

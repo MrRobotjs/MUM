@@ -6,11 +6,11 @@ import { searchText } from '../../lib/discover'
 import { appPaths } from '../../router/appLinks'
 import { Input } from '@/components/ui/input'
 
-/** The movie and show search box, as Discover and its title pages show it. */
-export const DiscoverSearchField = ({ value, onChange, onSubmit, autoFocus }: { value: string; onChange: (next: string) => void; onSubmit: () => void; autoFocus?: boolean }) => (
+/** Discover's search box: for movies and shows unless the label says otherwise. */
+export const DiscoverSearchField = ({ value, onChange, onSubmit, autoFocus, label = 'Search movies and shows' }: { value: string; onChange: (next: string) => void; onSubmit: () => void; autoFocus?: boolean; label?: string }) => (
   <form role="search" onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="relative w-full">
     <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-    <Input type="search" placeholder="Search movies and shows" aria-label="Search movies and shows" className="pl-9" maxLength={200}
+    <Input type="search" placeholder={label} aria-label={label} className="pl-9" maxLength={200}
       value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
   </form>
 )

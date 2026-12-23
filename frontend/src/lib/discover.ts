@@ -95,7 +95,7 @@ const personId = (v: unknown) => v === 0 || id(v)
 const keyword = (k: DiscoverKeyword) => Boolean(k) && id(k.id) && text(k.name, 60) && k.name !== ''
 const year = (v: unknown) => v === null || (Number.isSafeInteger(v) && (v as number) >= 1870 && (v as number) <= 2200)
 
-function parseAvailability(value: unknown): DiscoverAvailability {
+export function parseAvailability(value: unknown): DiscoverAvailability {
   const v = value as DiscoverAvailability
   if (!v || !text(v.server, 1000) || !text(v.library, 1000) || !(typeof v.service_type === 'string' && /^[a-z]{1,40}$/.test(v.service_type)) ||
     !(v.color === '' || (typeof v.color === 'string' && /^#[0-9a-f]{6}$/i.test(v.color))) ||
@@ -389,12 +389,13 @@ export const discoverListPath = (list: DiscoverListId, page = 1) => `/api/discov
 /** A list's title, or null when there is no such list. */
 export const discoverListTitle = (list: string) => DISCOVER_LISTS.find((l) => l.id === list)?.title ?? null
 
-/** Which Discover page the sidebar marks: Movies, TV Shows, or Discover itself for every other Discover page. */
+/** Which Discover page the sidebar marks: Movies, TV Shows, Music, or Discover itself for every other Discover page. */
 export const discoverNav = (pathname: string) => {
   const inDiscover = pathname === '/discover' || pathname.startsWith('/discover/')
   const movies = inDiscover && /^\/discover\/movies\/?$/.test(pathname)
   const tv = inDiscover && /^\/discover\/tv\/?$/.test(pathname)
-  return { inDiscover, home: inDiscover && !movies && !tv, movies, tv }
+  const music = inDiscover && /^\/discover\/music\/?$/.test(pathname)
+  return { inDiscover, home: inDiscover && !movies && !tv && !music, movies, tv, music }
 }
 
 /** How the Movies and TV Shows pages can be sorted. */

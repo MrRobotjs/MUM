@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"time"
 )
 
 const maxImageCacheLimitMB = 1048576
 
-// Each media server and TMDB artwork has a cache mode: "global" shares the
+// Each media server and picture catalogue has a cache mode: "global" shares the
 // global limit, "override" keeps to a limit of its own, and "disabled"
 // keeps nothing.
 var imageCacheModes = map[string]bool{"global": true, "override": true, "disabled": true}
@@ -22,28 +23,38 @@ type imageCacheServerSetting struct {
 	LimitMB    int64  `json:"limit_mb"`
 	UsageBytes int64  `json:"usage_bytes"`
 }
-type imageCacheTMDBSetting struct {
+type imageCacheCatalogueSetting struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
 	Mode       string `json:"mode"`
 	LimitMB    int64  `json:"limit_mb"`
 	UsageBytes int64  `json:"usage_bytes"`
 }
 type imageCacheSettings struct {
-	LimitMB    int64                     `json:"limit_mb"`
-	Revision   int64                     `json:"revision"`
-	UsageBytes int64                     `json:"usage_bytes"`
-	Available  bool                      `json:"available"`
-	Servers    []imageCacheServerSetting `json:"servers"`
-	TMDB       imageCacheTMDBSetting     `json:"tmdb"`
+	LimitMB    int64                        `json:"limit_mb"`
+	Revision   int64                        `json:"revision"`
+	UsageBytes int64                        `json:"usage_bytes"`
+	Available  bool                         `json:"available"`
+	Servers    []imageCacheServerSetting    `json:"servers"`
+	Catalogues []imageCacheCatalogueSetting `json:"catalogues"`
 }
 
 func readImageCacheSettings(ctx context.Context, db *sql.Tx) (imageCacheSettings, diskCachePolicy, error) {
 	var settings imageCacheSettings
-	if err := db.QueryRowContext(ctx, `SELECT shared_limit_mb,revision,tmdb_mode,tmdb_limit_mb FROM image_cache_settings WHERE singleton=1`).Scan(&settings.LimitMB, &settings.Revision, &settings.TMDB.Mode, &settings.TMDB.LimitMB); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT shared_limit_mb,revision FROM image_cache_settings WHERE singleton=1`).Scan(&settings.LimitMB, &settings.Revision); err != nil {
 		return settings, diskCachePolicy{}, err
 	}
 	settings.Servers = []imageCacheServerSetting{}
-	policy := diskCachePolicy{sharedBytes: settings.LimitMB << 20, serverModes: map[int64]string{discoverCacheServer: settings.TMDB.Mode},
-		serverBytes: map[int64]int64{discoverCacheServer: settings.TMDB.LimitMB << 20}, revision: settings.Revision}
+	policy := diskCachePolicy{sharedBytes: settings.LimitMB << 20, serverModes: map[int64]string{}, serverBytes: map[int64]int64{}, revision: settings.Revision}
+	for _, catalogue := range imageCatalogues {
+		item := imageCacheCatalogueSetting{ID: catalogue.id, Name: catalogue.name}
+		if err := db.QueryRowContext(ctx, `SELECT mode,limit_mb FROM image_cache_catalogue_limits WHERE catalogue=?`, catalogue.id).Scan(&item.Mode, &item.LimitMB); err != nil {
+			return settings, policy, err
+		}
+		settings.Catalogues = append(settings.Catalogues, item)
+		policy.serverModes[catalogue.server] = item.Mode
+		policy.serverBytes[catalogue.server] = item.LimitMB << 20
+	}
 	rows, err := db.QueryContext(ctx, `SELECT s.id,s.server_nickname,s.service_type,CASE WHEN s.cache_images=0 THEN 'disabled' ELSE coalesce(l.mode,'global') END,coalesce(l.limit_mb,1024)
 	 FROM media_servers s LEFT JOIN image_cache_server_limits l ON l.server_id=s.id ORDER BY s.id`)
 	if err != nil {
@@ -113,7 +124,9 @@ func (a *App) getImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 		for i := range settings.Servers {
 			settings.Servers[i].UsageBytes = usage[settings.Servers[i].ID]
 		}
-		settings.TMDB.UsageBytes = usage[discoverCacheServer]
+		for i, catalogue := range imageCatalogues {
+			settings.Catalogues[i].UsageBytes = usage[catalogue.server]
+		}
 	}
 	check, err := a.beginAdminRoleRead(r.Context(), p.UUID, bearer(r))
 	if err != nil {
@@ -125,8 +138,8 @@ func (a *App) getImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveImageCacheSettings saves the Cache page: the global limit, and the mode
-// and limit of each listed server and of TMDB artwork. Servers left out keep
-// their settings. Turning a server or TMDB off clears its cached images.
+// and limit of each listed server and catalogue. Those left out keep their
+// settings. Turning one off clears its cached images.
 func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.require(w, r, "administrator")
 	if !ok {
@@ -137,23 +150,34 @@ func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 		Mode    string `json:"mode"`
 		LimitMB int64  `json:"limit_mb"`
 	}
+	type catalogueInput struct {
+		ID      string `json:"id"`
+		Mode    string `json:"mode"`
+		LimitMB int64  `json:"limit_mb"`
+	}
 	var input struct {
-		Revision int64       `json:"revision"`
-		LimitMB  int64       `json:"limit_mb"`
-		Servers  []modeInput `json:"servers"`
-		TMDB     modeInput   `json:"tmdb"`
+		Revision   int64            `json:"revision"`
+		LimitMB    int64            `json:"limit_mb"`
+		Servers    []modeInput      `json:"servers"`
+		Catalogues []catalogueInput `json:"catalogues"`
 	}
 	if !decodeStrictBody(w, r, &input) {
 		return
 	}
-	valid := func(m modeInput) bool {
-		return imageCacheModes[m.Mode] && m.LimitMB >= 1 && m.LimitMB <= maxImageCacheLimitMB
+	valid := func(mode string, limitMB int64) bool {
+		return imageCacheModes[mode] && limitMB >= 1 && limitMB <= maxImageCacheLimitMB
 	}
-	ok = input.Revision >= 1 && input.LimitMB >= 1 && input.LimitMB <= maxImageCacheLimitMB && len(input.Servers) <= 1000 && input.TMDB.ID == 0 && valid(input.TMDB)
+	ok = input.Revision >= 1 && input.LimitMB >= 1 && input.LimitMB <= maxImageCacheLimitMB && len(input.Servers) <= 1000
 	seen := map[int64]bool{}
 	for _, server := range input.Servers {
-		ok = ok && server.ID > 0 && !seen[server.ID] && valid(server)
+		ok = ok && server.ID > 0 && !seen[server.ID] && valid(server.Mode, server.LimitMB)
 		seen[server.ID] = true
+	}
+	catalogues := map[string]catalogueInput{}
+	for _, catalogue := range input.Catalogues {
+		_, twice := catalogues[catalogue.ID]
+		ok = ok && !twice && slices.ContainsFunc(imageCatalogues, func(c imageCatalogue) bool { return c.id == catalogue.ID }) && valid(catalogue.Mode, catalogue.LimitMB)
+		catalogues[catalogue.ID] = catalogue
 	}
 	if !ok {
 		fail(w, 400, "INVALID_CACHE_SETTINGS", "Choose a valid cache mode and size")
@@ -168,12 +192,7 @@ func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
 			return err
 		}
-		var tmdbMode string
-		if err := tx.QueryRowContext(r.Context(), `SELECT tmdb_mode FROM image_cache_settings WHERE singleton=1`).Scan(&tmdbMode); err != nil {
-			return err
-		}
-		result, err := tx.ExecContext(r.Context(), `UPDATE image_cache_settings SET shared_limit_mb=?,tmdb_mode=?,tmdb_limit_mb=?,revision=revision+1 WHERE singleton=1 AND revision=?`,
-			input.LimitMB, input.TMDB.Mode, input.TMDB.LimitMB, input.Revision)
+		result, err := tx.ExecContext(r.Context(), `UPDATE image_cache_settings SET shared_limit_mb=?,revision=revision+1 WHERE singleton=1 AND revision=?`, input.LimitMB, input.Revision)
 		if err != nil {
 			return err
 		}
@@ -184,8 +203,21 @@ func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 		if n != 1 {
 			return ErrConflict
 		}
-		if tmdbMode != "disabled" && input.TMDB.Mode == "disabled" {
-			turnedOff = append(turnedOff, discoverCacheServer)
+		for _, known := range imageCatalogues {
+			next, listed := catalogues[known.id]
+			if !listed {
+				continue
+			}
+			var mode string
+			if err := tx.QueryRowContext(r.Context(), `SELECT mode FROM image_cache_catalogue_limits WHERE catalogue=?`, known.id).Scan(&mode); err != nil {
+				return err
+			}
+			if mode != "disabled" && next.Mode == "disabled" {
+				turnedOff = append(turnedOff, known.server)
+			}
+			if _, err := tx.ExecContext(r.Context(), `UPDATE image_cache_catalogue_limits SET mode=?,limit_mb=? WHERE catalogue=?`, next.Mode, next.LimitMB, known.id); err != nil {
+				return err
+			}
 		}
 		for _, server := range input.Servers {
 			var cached bool
@@ -235,12 +267,18 @@ func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"revision": input.Revision + 1})
 }
 
-// clearTMDBImageCache removes the TMDB artwork kept on disk.
-func (a *App) clearTMDBImageCache(w http.ResponseWriter, r *http.Request) {
+// clearCatalogueImageCache removes one catalogue's pictures from disk.
+func (a *App) clearCatalogueImageCache(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
+	at := slices.IndexFunc(imageCatalogues, func(c imageCatalogue) bool { return c.id == r.PathValue("catalogue") })
+	if at < 0 {
+		domainError(w, ErrNotFound)
+		return
+	}
+	catalogue := imageCatalogues[at]
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
 			return err
@@ -248,7 +286,7 @@ func (a *App) clearTMDBImageCache(w http.ResponseWriter, r *http.Request) {
 		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
 			return err
 		}
-		return auditAction(r.Context(), tx, p.UUID, "image_cache.clear_tmdb")
+		return auditAction(r.Context(), tx, p.UUID, "image_cache.clear_"+catalogue.id)
 	})
 	if err != nil {
 		domainError(w, err)
@@ -258,8 +296,8 @@ func (a *App) clearTMDBImageCache(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "IMAGE_CACHE_UNAVAILABLE", "The disk image cache is unavailable")
 		return
 	}
-	a.imageCache.clear(discoverCacheServer)
-	if err := a.diskImages.clear(discoverCacheServer); err != nil {
+	a.imageCache.clear(catalogue.server)
+	if err := a.diskImages.clear(catalogue.server); err != nil {
 		domainError(w, err)
 		return
 	}

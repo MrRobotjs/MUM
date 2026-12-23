@@ -24,7 +24,10 @@ import DiscoverPersonPage from '../pages/DiscoverPersonPage';
 import DiscoverListPage from '../pages/DiscoverListPage';
 import DiscoverMoviesPage from '../pages/DiscoverMoviesPage';
 import DiscoverTvShowsPage from '../pages/DiscoverTvShowsPage';
+import DiscoverMusicPage from '../pages/DiscoverMusicPage';
+import DiscoverAlbumPage from '../pages/DiscoverAlbumPage';
 import { browseSearch } from '../lib/discover';
+import { musicSearch } from '../lib/music';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import IssuePage from '../pages/IssuePage';
 import IssuesPage from '../pages/IssuesPage';
@@ -163,6 +166,8 @@ const discoverKeyword = createRoute({
 const discoverPerson = createRoute({ getParentRoute: () => discoverRoute, path: 'person/$personId', component: DiscoverPersonPage })
 const discoverMovies = createRoute({ getParentRoute: () => discoverRoute, path: 'movies', component: DiscoverMoviesPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'movie') })
 const discoverTvShows = createRoute({ getParentRoute: () => discoverRoute, path: 'tv', component: DiscoverTvShowsPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'tv') })
+const discoverMusic = createRoute({ getParentRoute: () => discoverRoute, path: 'music', component: DiscoverMusicPage, validateSearch: musicSearch })
+const discoverAlbum = createRoute({ getParentRoute: () => discoverRoute, path: 'music/$albumId', component: DiscoverAlbumPage })
 const discoverList = createRoute({ getParentRoute: () => discoverRoute, path: 'list/$listId', component: DiscoverListPage })
 const discoverTitle = createRoute({
   getParentRoute: () => discoverRoute,
@@ -368,7 +373,7 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
   homeRoute.addChildren([homeIndex]),
-  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
+  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverMusic, discoverAlbum, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),
   requestsRoute.addChildren([requestsIndex]),
   accountRoute.addChildren([accountIndex]),

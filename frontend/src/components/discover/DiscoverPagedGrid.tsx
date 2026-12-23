@@ -6,26 +6,29 @@ import type { DiscoverTitle } from '../../lib/discover'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { cn } from '@/lib/utils'
 
 /** Each Discover row's icon, on its carousel and its full page. */
 export const DISCOVER_LIST_ICONS = { 'trending': faFire, 'popular-movies': faStar, 'popular-tv': faTv, 'upcoming': faCalendarDays } as const
+
+type PagedGridProps = {
+  loading: boolean; loadingMore: boolean; hasMore: boolean; loadMore: () => void
+  error?: unknown; retry: () => void; empty: ReactNode
+}
 
 /**
  * Posters a page at a time: the next page loads as the end of the grid
  * comes near, and "Load more" does the same by hand. When a later page
  * fails, the posters stay and that page can be tried again.
  */
-export const DiscoverPagedGrid = ({ titles, loading, loadingMore, hasMore, loadMore, error, retry, empty }: {
-  titles: DiscoverTitle[] | undefined; loading: boolean; loadingMore: boolean; hasMore: boolean; loadMore: () => void
-  error?: unknown; retry: () => void; empty: ReactNode
-}) => {
+export const PagedPosterGrid = ({ posters, square, loading, loadingMore, hasMore, loadMore, error, retry, empty }: PagedGridProps & { posters: ReactNode[] | undefined; square?: boolean }) => {
   const end = useRef<HTMLDivElement>(null)
   const more = useEffectEvent(() => {
     if (hasMore && !loadingMore && !error) loadMore()
   })
   // Watching again after every page asks for the next one while the end is
   // still in view, such as on a tall screen.
-  const count = titles?.length ?? 0
+  const count = posters?.length ?? 0
   useEffect(() => {
     const el = end.current
     if (!el || typeof IntersectionObserver === 'undefined') return
@@ -36,15 +39,13 @@ export const DiscoverPagedGrid = ({ titles, loading, loadingMore, hasMore, loadM
     return () => observer.disconnect()
   }, [count, loadingMore])
 
-  if (loading || !titles) {
-    return <div className={DISCOVER_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className="aspect-2/3 w-full rounded-lg" />)}</div>
+  if (loading || !posters) {
+    return <div className={DISCOVER_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className={cn('w-full rounded-lg', square ? 'aspect-square' : 'aspect-2/3')} />)}</div>
   }
-  if (titles.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>
+  if (posters.length === 0) return <p className="text-sm text-muted-foreground">{empty}</p>
   return (
     <>
-      <div className={DISCOVER_GRID}>
-        {titles.map((t) => <DiscoverPoster key={`${t.media_type}-${t.tmdb_id}`} title={t} />)}
-      </div>
+      <div className={DISCOVER_GRID}>{posters}</div>
       {error ? (
         <div className="flex flex-col items-center gap-2 text-center">
           <p className="flex items-center gap-2 text-sm text-destructive">
@@ -60,3 +61,8 @@ export const DiscoverPagedGrid = ({ titles, loading, loadingMore, hasMore, loadM
     </>
   )
 }
+
+/** Movies and shows in a paged grid. */
+export const DiscoverPagedGrid = ({ titles, ...grid }: PagedGridProps & { titles: DiscoverTitle[] | undefined }) => (
+  <PagedPosterGrid {...grid} posters={titles?.map((t) => <DiscoverPoster key={`${t.media_type}-${t.tmdb_id}`} title={t} />)} />
+)

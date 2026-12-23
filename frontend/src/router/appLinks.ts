@@ -33,6 +33,8 @@ export const appPaths = {
   discoverKeyword: '/discover/keyword/$keywordId',
   discoverMovies: '/discover/movies',
   discoverTvShows: '/discover/tv',
+  discoverMusic: '/discover/music',
+  discoverAlbum: '/discover/music/$albumId',
   discoverList: '/discover/list/$listId',
   discoverPerson: '/discover/person/$personId',
   discoverCredits: '/discover/$mediaType/$tmdbId/$part',
@@ -71,6 +73,7 @@ export const appLinks = {
   discoverCollection: (id: number) => ({to: appPaths.discoverCollection, params: {collectionId: String(id)}}),
   discoverKeyword: (id: number, type: 'movie' | 'tv') => ({to: appPaths.discoverKeyword, params: {keywordId: String(id)}, search: {type}}),
   discoverList: (list: string) => ({to: appPaths.discoverList, params: {listId: list}}),
+  discoverAlbum: (id: string) => ({to: appPaths.discoverAlbum, params: {albumId: id}}),
   discoverPerson: (id: number) => ({to: appPaths.discoverPerson, params: {personId: String(id)}}),
   issue: (id: number) => ({to: appPaths.issue, params: {issueId: String(id)}}),
   // A title's page opens the form with the title chosen.

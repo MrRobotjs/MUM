@@ -21,12 +21,34 @@ const diskCacheDir = "Image Cache"
 const diskCacheHeaderMax = 4096
 const diskCacheObjectMax = 20 << 20
 
-// discoverCacheServer keys TMDB and TVDB artwork, which belongs to no media
-// server. It is kept in its own "TMDB" folder and has a cache mode of its
-// own, like a server.
-const discoverCacheServer int64 = -1
+// imageCatalogue is a public source of pictures that belong to no media
+// server. Each has a folder, cache mode and limit of its own, like a server.
+type imageCatalogue struct {
+	// server stands in for a media server's ID in cache keys.
+	server   int64
+	id, name string
+	// refs starts every reference to one of its pictures.
+	refs string
+}
 
-// diskCachePolicy holds the cache limits. Servers (and TMDB artwork) with
+var imageCatalogues = []imageCatalogue{
+	{server: -1, id: "tmdb", name: "TMDB", refs: "tmdb/"},
+	{server: -2, id: "tvdb", name: "TVDB", refs: "tvdb/"},
+	{server: -3, id: "cover_art_archive", name: "Cover Art Archive", refs: "covers/"},
+}
+
+// catalogueOfImage finds the catalogue a picture's reference belongs to; a
+// reference to none has server 0.
+func catalogueOfImage(ref string) imageCatalogue {
+	for _, c := range imageCatalogues {
+		if strings.HasPrefix(ref, c.refs) {
+			return c
+		}
+	}
+	return imageCatalogue{}
+}
+
+// diskCachePolicy holds the cache limits. Servers (and catalogues) with
 // "override" in serverModes are held to their serverBytes; the rest share
 // sharedBytes.
 type diskCachePolicy struct {
@@ -63,7 +85,7 @@ func diskCacheKey(h diskCacheHeader) imageCacheKey {
 	return imageCacheKey{server: h.Server, revision: h.Revision, purpose: h.Purpose, external: h.External}
 }
 func validDiskCacheHeader(h diskCacheHeader) bool {
-	return (h.Server > 0 || h.Server == discoverCacheServer && h.Purpose == "discover") && h.Revision >= 0 && len(h.Purpose) > 0 && len(h.Purpose) <= 100 && len(h.External) > 0 && len(h.External) <= 128 && len(h.Identity) <= 128 && h.Stored > 0 && (h.Kind == "image/jpeg" || h.Kind == "image/png" || h.Kind == "image/webp" || h.Kind == "image/gif")
+	return (h.Server > 0 || h.Server < 0 && h.Server == catalogueOfImage(h.External).server && h.Purpose == "discover") && h.Revision >= 0 && len(h.Purpose) > 0 && len(h.Purpose) <= 100 && len(h.External) > 0 && len(h.External) <= 128 && len(h.Identity) <= 128 && h.Stored > 0 && (h.Kind == "image/jpeg" || h.Kind == "image/png" || h.Kind == "image/webp" || h.Kind == "image/gif")
 }
 func readDiskImage(f *os.File) (diskCacheHeader, []byte, error) {
 	var header diskCacheHeader
@@ -242,8 +264,8 @@ func (c *diskImageCache) putMedia(key imageCacheKey, provider, nickname, kind st
 	}
 	defer root.Close()
 	dir := filepath.Join(diskCacheDir, cacheProviderName(provider), fmt.Sprintf("%s--%d", safeCacheName(nickname), key.server))
-	if key.server == discoverCacheServer {
-		dir = filepath.Join(diskCacheDir, "TMDB")
+	if key.server < 0 {
+		dir = filepath.Join(diskCacheDir, safeCacheName(catalogueOfImage(key.external).name))
 	}
 	if err = root.MkdirAll(dir, 0700); err != nil {
 		return err

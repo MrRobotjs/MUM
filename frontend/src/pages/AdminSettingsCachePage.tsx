@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import useSWR from 'swr';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faFilm, faTrash } from '@fortawesome/free-solid-svg-icons';
+import { faCompactDisc, faFilm, faImage, faTrash, faTv, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar';
 import { Button } from '../components/ui/button';
@@ -20,6 +20,7 @@ import { getAccessToken, getAuthSnapshot, subscribeToAuthStore } from '../store/
 import { requestJson } from '../util/apiClient';
 
 const CACHE_URL = '/api/settings/image-cache';
+const CATALOGUE_ICONS: Record<string, IconDefinition> = { tmdb: faFilm, tvdb: faTv, cover_art_archive: faCompactDisc };
 type Clearing = { label: string; path: string } | null;
 
 function ModeCell({ id, row, label, disabled, onChange }: { id: string; row: CacheRowForm; label: string; disabled: boolean; onChange: (row: CacheRowForm) => void }) {
@@ -58,12 +59,11 @@ export const AdminSettingsCachePage = () => {
   // A fresh read replaces the form unless something is being edited.
   useEffect(() => { if (data) setForm(current => (current && saved && cacheFormChanged(current, saved) ? current : cacheForm(data))); }, [data]);
   const dirty = Boolean(form && saved && cacheFormChanged(form, saved));
-  const names = Object.fromEntries((data?.servers ?? []).map(row => [row.id, row.name]));
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!form || !data || !dirty || saving) return;
-    const problem = cacheFormProblem(form, names);
+    const problem = cacheFormProblem(form, data);
     if (problem) { showError(problem); return; }
     setSaving(true);
     try {
@@ -109,7 +109,7 @@ export const AdminSettingsCachePage = () => {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <CardTitle>Global limit</CardTitle>
-                  <CardDescription>Shared by every server set to use it. The least recently used images are removed when a limit is reached.</CardDescription>
+                  <CardDescription>Shared by every source set to use it. The least recently used images are removed when a limit is reached.</CardDescription>
                 </div>
                 <Button type="button" variant="outline" disabled={!data.available || data.usage_bytes === 0} onClick={() => setClearing({ label: 'All cached images', path: '/api/settings/image-cache/clear' })}>
                   <FontAwesomeIcon icon={faTrash} />Clear all
@@ -125,7 +125,7 @@ export const AdminSettingsCachePage = () => {
           <Card>
             <CardHeader>
               <CardTitle>Cached images</CardTitle>
-              <CardDescription>Choose for each server whether its images use the global limit, keep to a limit of their own, or aren't kept at all.</CardDescription>
+              <CardDescription>Choose for each source whether its images use the global limit, keep to a limit of their own, or aren't kept at all.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="rounded-md border">
@@ -152,18 +152,20 @@ export const AdminSettingsCachePage = () => {
                         <TableCell className="text-right">{clearButton(row.name, `/api/servers/${row.id}/image-cache/clear`, row.usage_bytes === 0)}</TableCell>
                       </TableRow>
                     ))}
-                    <TableRow>
-                      <TableCell>
-                        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold"><FontAwesomeIcon icon={faFilm} className="size-3" />TMDB</span>
-                      </TableCell>
-                      <ModeCell id="cache-tmdb" row={form.tmdb} label="TMDB" disabled={saving} onChange={next => setForm({ ...form, tmdb: next })} />
-                      <TableCell className="text-sm">{cacheSize(data.tmdb.usage_bytes)}</TableCell>
-                      <TableCell className="text-right">{clearButton('TMDB', '/api/settings/image-cache/tmdb/clear', data.tmdb.usage_bytes === 0)}</TableCell>
-                    </TableRow>
+                    {data.catalogues.map(row => form.catalogues[row.id] && (
+                      <TableRow key={row.id}>
+                        <TableCell>
+                          <span className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold"><FontAwesomeIcon icon={CATALOGUE_ICONS[row.id] ?? faImage} className="size-3" />{row.name}</span>
+                        </TableCell>
+                        <ModeCell id={`cache-catalogue-${row.id}`} row={form.catalogues[row.id]} label={row.name} disabled={saving} onChange={next => setForm({ ...form, catalogues: { ...form.catalogues, [row.id]: next } })} />
+                        <TableCell className="text-sm">{cacheSize(row.usage_bytes)}</TableCell>
+                        <TableCell className="text-right">{clearButton(row.name, `/api/settings/image-cache/catalogues/${row.id}/clear`, row.usage_bytes === 0)}</TableCell>
+                      </TableRow>
+                    ))}
                   </TableBody>
                 </Table>
               </div>
-              <p className="mt-3 text-sm text-muted-foreground">Disabling a source removes its cached images when you save. TMDB holds the posters shown on Discover and Downloads.</p>
+              <p className="mt-3 text-sm text-muted-foreground">Disabling a source removes its cached images when you save. TMDB and TVDB hold posters and other pictures of movies and shows; Cover Art Archive holds album covers.</p>
             </CardContent>
           </Card>
           <UnsavedChangesBar dirty={dirty} saving={saving} onReset={() => saved && setForm(saved)} formId="image-cache-form" />

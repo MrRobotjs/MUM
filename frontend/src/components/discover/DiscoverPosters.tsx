@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
+import { Link, type LinkProps } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faFilm, faUser } from '@fortawesome/free-solid-svg-icons'
+import { faCompactDisc, faFilm, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
+import type { DiscoverAlbum } from '../../lib/music'
 import { requestBadge } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { useAuth } from '../../contexts/AuthContext'
 import { PosterBlockButton, PosterRequestButton } from './PosterActions'
-import { MediaTypeBadge, StatusIcon } from './StatusBadges'
+import { AlbumTypeBadge, MediaTypeBadge, StatusIcon } from './StatusBadges'
 import { cn } from '@/lib/utils'
 
 /** Poster widths: 9rem, 11rem from medium screens up, in rows and grids alike. */
@@ -68,6 +70,41 @@ const DiscoverImage = ({ src, className, fallback }: { src: string; className?: 
 const ON_HOVER = 'invisible opacity-0 transition-[opacity,visibility] duration-200 group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100'
 
 /**
+ * A picture that opens its page, lifting on hover, with details over it and
+ * badges in its corners. Clicks pass through the details to the link, except
+ * on their buttons.
+ */
+const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, title, subtitle, details, corners, onActive, className }: {
+  link: LinkProps; label: string; picture: string | null; pictureName: 'poster' | 'cover'; icon: IconDefinition; square?: boolean
+  year: number | null; title: string; subtitle?: string; details?: ReactNode; corners: ReactNode; onActive?: () => void; className?: string
+}) => {
+  // Little-known titles have no picture; one that fails to load says so instead.
+  const fallback = (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+      <FontAwesomeIcon icon={icon} className="h-10 w-10" />
+      <span className="text-xs">{picture ? `${pictureName === 'cover' ? 'Cover' : 'Poster'} unavailable` : `No ${pictureName}`}</span>
+    </div>
+  )
+  return (
+    <div className={cn('group text-left', className)} onPointerEnter={onActive} onFocus={onActive}>
+      <div className={cn('relative overflow-hidden rounded-lg bg-accent shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30', square ? 'aspect-square' : 'aspect-2/3')}>
+        <Link {...link} aria-label={label}
+          className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          {picture ? <DiscoverImage key={picture} src={picture} className="h-full w-full object-cover" fallback={fallback} /> : fallback}
+        </Link>
+        <div className={cn('pointer-events-none absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/95 via-black/75 to-black/40 p-2.5 text-white', ON_HOVER)}>
+          {year ? <span className="text-xs font-medium text-white/80">{year}</span> : null}
+          <span className="line-clamp-3 text-sm font-bold leading-tight">{title}</span>
+          {subtitle ? <span className="mt-1 line-clamp-2 text-xs leading-snug text-white/80">{subtitle}</span> : null}
+          {details}
+        </div>
+        {corners}
+      </div>
+    </div>
+  )
+}
+
+/**
  * A movie or show poster that opens its page. Hovering shows the year, title
  * and overview over the picture with a Request button when it can be asked
  * for; administrators also get a corner button to block or unblock it. The
@@ -79,34 +116,37 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
   const [active, setActive] = useState(false)
   const status = posterStatus(title)
   const statusLabel = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : status === 'blocked' ? 'Blocked from requests' : requestBadge(title) ?? ''
-  // TMDB has no poster for some little-known titles; one that fails to load says so instead.
-  const fallback = (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
-      <FontAwesomeIcon icon={faFilm} className="h-10 w-10" />
-      <span className="text-xs">{title.poster_url ? 'Poster unavailable' : 'No poster'}</span>
-    </div>
-  )
   return (
-    <div className={cn('group text-left', className)} onPointerEnter={() => setActive(true)} onFocus={() => setActive(true)}>
-      <div className="relative aspect-2/3 overflow-hidden rounded-lg bg-accent shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30">
-        <Link {...appLinks.discoverTitle(title)} aria-label={title.year ? `${title.title} (${title.year})` : title.title}
-          className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-          {title.poster_url ? (
-            <DiscoverImage key={title.poster_url} src={title.poster_url} className="h-full w-full object-cover" fallback={fallback} />
-          ) : fallback}
-        </Link>
-        {/* Clicks pass through the overlay to the poster's link, except on its buttons. */}
-        <div className={cn('pointer-events-none absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/95 via-black/75 to-black/40 p-2.5 text-white', ON_HOVER)}>
-          {title.year ? <span className="text-xs font-medium text-white/80">{title.year}</span> : null}
-          <span className="line-clamp-3 text-sm font-bold leading-tight">{title.title}</span>
+    <PosterFrame link={appLinks.discoverTitle(title)} label={title.year ? `${title.title} (${title.year})` : title.title} picture={title.poster_url} pictureName="poster" icon={faFilm}
+      year={title.year} title={title.title} onActive={() => setActive(true)} className={className}
+      details={
+        <>
           {title.overview ? <span className="mt-1 line-clamp-5 text-xs leading-snug text-white/80">{title.overview}</span> : null}
           {active ? <PosterRequestButton title={title} /> : null}
-        </div>
-        <MediaTypeBadge kind={title.media_type} className="pointer-events-none absolute left-2 top-2 shadow-sm" />
-        {status ? <StatusIcon status={status} label={statusLabel} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
-        {isAdministrator && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
-      </div>
-    </div>
+        </>
+      }
+      corners={
+        <>
+          <MediaTypeBadge kind={title.media_type} className="pointer-events-none absolute left-2 top-2 shadow-sm" />
+          {status ? <StatusIcon status={status} label={statusLabel} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
+          {isAdministrator && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
+        </>
+      } />
+  )
+}
+
+/** An album's cover that opens its page, square but otherwise like a poster. */
+export const AlbumCover = ({ album }: { album: DiscoverAlbum }) => {
+  const available = availabilityLabel(album.availability)
+  return (
+    <PosterFrame link={appLinks.discoverAlbum(album.id)} label={`${album.title} by ${album.artist}${album.year ? ` (${album.year})` : ''}`} picture={album.cover_url} pictureName="cover" icon={faCompactDisc} square
+      year={album.year} title={album.title} subtitle={album.artist}
+      corners={
+        <>
+          <AlbumTypeBadge type={album.type} className="pointer-events-none absolute left-2 top-2 shadow-sm" />
+          {available ? <StatusIcon status="available" label={available} className="absolute right-2 top-2" /> : null}
+        </>
+      } />
   )
 }
 

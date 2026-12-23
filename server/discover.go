@@ -1143,19 +1143,20 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "IMAGE_LINK_INVALID", "This image link is invalid or expired")
 		return
 	}
-	key := imageCacheKey{server: discoverCacheServer, purpose: "discover", external: ref}
+	catalogue := catalogueOfImage(ref).server
+	key := imageCacheKey{server: catalogue, purpose: "discover", external: ref}
 	kind, body, hit := a.imageCache.get(key, now)
 	if !hit {
 		kind, body, err = a.imageCache.coalesce(r.Context(), key, now, func(fetchCtx context.Context) (string, []byte, error) {
-			// TMDB and TVDB artwork never changes at a path, so a copy on
-			// disk is served for as long as the cache keeps it.
+			// A catalogue's picture doesn't change at its path, so a copy
+			// on disk is served for as long as the cache keeps it.
 			var diskVersion uint64
-			disk := a.diskImages != nil && a.diskImages.keeps(discoverCacheServer)
+			disk := a.diskImages != nil && a.diskImages.keeps(catalogue)
 			if disk {
 				if kind, body, ok := a.diskImages.get(key, time.Now()); ok {
 					return kind, body, nil
 				}
-				diskVersion = a.diskImages.generation(discoverCacheServer)
+				diskVersion = a.diskImages.generation(catalogue)
 			}
 			release, slotErr := a.acquireImageSlot(fetchCtx, imageSlotWait)
 			if slotErr != nil {
@@ -1190,7 +1191,7 @@ func (a *App) discoverImage(w http.ResponseWriter, r *http.Request) {
 	w.Write(body)
 }
 
-// keepDiscoverImage writes TMDB or TVDB artwork to the disk image cache
+// keepDiscoverImage writes a Discover picture to the disk image cache
 // under the current cache limits. A failed write only costs a later fetch.
 func (a *App) keepDiscoverImage(ctx context.Context, key imageCacheKey, kind string, body []byte, version uint64) {
 	policy, err := a.imageCachePolicy(ctx)

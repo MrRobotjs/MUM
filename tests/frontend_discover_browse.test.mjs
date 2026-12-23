@@ -28,12 +28,13 @@ test('Discover browse adapters', async t => {
   });
 
   await t.test('the sidebar marks the Discover page being viewed', () => {
-    const none = {inDiscover: false, home: false, movies: false, tv: false};
-    assert.deepEqual(a.discoverNav('/discover'), {inDiscover: true, home: true, movies: false, tv: false});
-    assert.deepEqual(a.discoverNav('/discover/movies'), {inDiscover: true, home: false, movies: true, tv: false});
-    assert.deepEqual(a.discoverNav('/discover/tv'), {inDiscover: true, home: false, movies: false, tv: true});
-    assert.deepEqual(a.discoverNav('/discover/tv/1399'), {inDiscover: true, home: true, movies: false, tv: false});
-    assert.deepEqual(a.discoverNav('/discover/list/trending'), {inDiscover: true, home: true, movies: false, tv: false});
+    const none = {inDiscover: false, home: false, movies: false, tv: false, music: false};
+    assert.deepEqual(a.discoverNav('/discover'), {inDiscover: true, home: true, movies: false, tv: false, music: false});
+    assert.deepEqual(a.discoverNav('/discover/movies'), {inDiscover: true, home: false, movies: true, tv: false, music: false});
+    assert.deepEqual(a.discoverNav('/discover/tv'), {inDiscover: true, home: false, movies: false, tv: true, music: false});
+    assert.deepEqual(a.discoverNav('/discover/tv/1399'), {inDiscover: true, home: true, movies: false, tv: false, music: false});
+    assert.deepEqual(a.discoverNav('/discover/list/trending'), {inDiscover: true, home: true, movies: false, tv: false, music: false});
+    assert.deepEqual(a.discoverNav('/discover/music'), {inDiscover: true, home: false, movies: false, tv: false, music: true});
     assert.deepEqual(a.discoverNav('/discoverable'), none);
     assert.deepEqual(a.discoverNav('/admin/users'), none);
   });

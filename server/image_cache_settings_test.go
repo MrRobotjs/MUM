@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,14 +21,15 @@ func TestImageCacheSettingsDefaultAndPerServerModes(t *testing.T) {
 	}
 	data := responseData(t, w)
 	rows := data["servers"].([]any)
-	tmdb := data["tmdb"].(map[string]any)
-	if data["limit_mb"] != float64(1024) || len(rows) != 2 || rows[0].(map[string]any)["mode"] != "global" || tmdb["mode"] != "global" || tmdb["limit_mb"] != float64(1024) {
+	catalogues := data["catalogues"].([]any)
+	tmdb, covers := catalogues[0].(map[string]any), catalogues[2].(map[string]any)
+	if data["limit_mb"] != float64(1024) || len(rows) != 2 || len(catalogues) != 3 || tmdb["name"] != "TMDB" || covers["name"] != "Cover Art Archive" || rows[0].(map[string]any)["mode"] != "global" || tmdb["mode"] != "global" || tmdb["limit_mb"] != float64(1024) {
 		t.Fatal(data)
 	}
 	rev := data["revision"]
 	body := map[string]any{"revision": rev, "limit_mb": 2048,
-		"servers": []map[string]any{{"id": server, "mode": "override", "limit_mb": 512}, {"id": other, "mode": "disabled", "limit_mb": 1024}},
-		"tmdb":    map[string]any{"mode": "override", "limit_mb": 256}}
+		"servers":    []map[string]any{{"id": server, "mode": "override", "limit_mb": 512}, {"id": other, "mode": "disabled", "limit_mb": 1024}},
+		"catalogues": []map[string]any{{"id": "tmdb", "mode": "override", "limit_mb": 256}, {"id": "cover_art_archive", "mode": "disabled", "limit_mb": 1024}}}
 	if w = apiRequest(a, http.MethodPut, "/api/settings/image-cache", token, body, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -35,8 +37,9 @@ func TestImageCacheSettingsDefaultAndPerServerModes(t *testing.T) {
 	data = responseData(t, w)
 	rows = data["servers"].([]any)
 	first, second := rows[0].(map[string]any), rows[1].(map[string]any)
-	tmdb = data["tmdb"].(map[string]any)
-	if data["limit_mb"] != float64(2048) || first["mode"] != "override" || first["limit_mb"] != float64(512) || second["mode"] != "disabled" || tmdb["mode"] != "override" || tmdb["limit_mb"] != float64(256) {
+	catalogues = data["catalogues"].([]any)
+	tmdb, covers = catalogues[0].(map[string]any), catalogues[2].(map[string]any)
+	if data["limit_mb"] != float64(2048) || first["mode"] != "override" || first["limit_mb"] != float64(512) || second["mode"] != "disabled" || tmdb["mode"] != "override" || tmdb["limit_mb"] != float64(256) || covers["mode"] != "disabled" || catalogues[1].(map[string]any)["mode"] != "global" {
 		t.Fatal(data)
 	}
 	// Disabling a server turns off its image caching everywhere.
@@ -51,16 +54,18 @@ func TestImageCacheSettingsDefaultAndPerServerModes(t *testing.T) {
 		t.Fatal("unauthenticated", w.Code)
 	}
 	for _, bad := range []map[string]any{
-		{"revision": data["revision"], "limit_mb": 0, "servers": []map[string]any{}, "tmdb": map[string]any{"mode": "global", "limit_mb": 1}},
-		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{{"id": server, "mode": "sometimes", "limit_mb": 1}}, "tmdb": map[string]any{"mode": "global", "limit_mb": 1}},
-		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{{"id": server, "mode": "global", "limit_mb": 1}, {"id": server, "mode": "global", "limit_mb": 1}}, "tmdb": map[string]any{"mode": "global", "limit_mb": 1}},
-		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{}, "tmdb": map[string]any{"mode": "global", "limit_mb": 0}},
+		{"revision": data["revision"], "limit_mb": 0, "servers": []map[string]any{}, "catalogues": []map[string]any{{"id": "tmdb", "mode": "global", "limit_mb": 1}}},
+		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{{"id": server, "mode": "sometimes", "limit_mb": 1}}, "catalogues": []map[string]any{{"id": "tmdb", "mode": "global", "limit_mb": 1}}},
+		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{{"id": server, "mode": "global", "limit_mb": 1}, {"id": server, "mode": "global", "limit_mb": 1}}, "catalogues": []map[string]any{{"id": "tmdb", "mode": "global", "limit_mb": 1}}},
+		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{}, "catalogues": []map[string]any{{"id": "tmdb", "mode": "global", "limit_mb": 0}}},
+		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{}, "catalogues": []map[string]any{{"id": "elsewhere", "mode": "global", "limit_mb": 1}}},
+		{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{}, "catalogues": []map[string]any{{"id": "tvdb", "mode": "global", "limit_mb": 1}, {"id": "tvdb", "mode": "global", "limit_mb": 1}}},
 	} {
 		if w = apiRequest(a, http.MethodPut, "/api/settings/image-cache", token, bad, nil); w.Code != 400 {
 			t.Fatal("invalid settings accepted", bad, w.Code)
 		}
 	}
-	if w = apiRequest(a, http.MethodPut, "/api/settings/image-cache", token, map[string]any{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{{"id": 9999, "mode": "global", "limit_mb": 1}}, "tmdb": map[string]any{"mode": "global", "limit_mb": 1}}, nil); w.Code != 404 {
+	if w = apiRequest(a, http.MethodPut, "/api/settings/image-cache", token, map[string]any{"revision": data["revision"], "limit_mb": 10, "servers": []map[string]any{{"id": 9999, "mode": "global", "limit_mb": 1}}, "catalogues": []map[string]any{{"id": "tmdb", "mode": "global", "limit_mb": 1}}}, nil); w.Code != 404 {
 		t.Fatal("unknown server accepted", w.Code)
 	}
 	// Turning a server back on keeps the limit it had.
@@ -78,28 +83,47 @@ func TestImageCacheSettingsDefaultAndPerServerModes(t *testing.T) {
 	}
 }
 
-// Clearing TMDB artwork leaves the media servers' images alone.
-func TestImageCacheClearsTMDBArtworkOnly(t *testing.T) {
-	a, _ := testApp(t)
+// Each catalogue keeps its pictures in a folder of its own, and clearing one
+// leaves the others and the media servers' images alone.
+func TestImageCacheKeepsCataloguesApart(t *testing.T) {
+	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	now := time.Now()
 	policy := diskCachePolicy{sharedBytes: 1 << 20, serverModes: map[int64]string{}, serverBytes: map[int64]int64{}}
-	artwork := imageCacheKey{server: discoverCacheServer, purpose: "discover", external: "tmdb/w342/a.jpg"}
-	poster := imageCacheKey{server: 1, revision: 1, purpose: "poster", external: "p"}
-	if err := a.diskImages.put(artwork, "", "", "image/jpeg", []byte("art"), now, policy, a.diskImages.generation(artwork.server)); err != nil {
-		t.Fatal(err)
+	keep := func(ref, folder string) imageCacheKey {
+		key := imageCacheKey{server: catalogueOfImage(ref).server, purpose: "discover", external: ref}
+		if err := a.diskImages.put(key, "", "", "image/jpeg", []byte(ref), now, policy, a.diskImages.generation(key.server)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(s.dataDir, diskCacheDir, folder, cacheFileName(key))); err != nil {
+			t.Fatal(err)
+		}
+		return key
 	}
+	artwork := keep("tmdb/w342/a.jpg", "TMDB")
+	series := keep("tvdb/banners/a.jpg", "TVDB")
+	cover := keep("covers/release-group/a/front.jpg", "Cover-Art-Archive")
+	poster := imageCacheKey{server: 1, revision: 1, purpose: "poster", external: "p"}
 	if err := a.diskImages.put(poster, "plex", "Plex", "image/jpeg", []byte("poster"), now, policy, a.diskImages.generation(poster.server)); err != nil {
 		t.Fatal(err)
 	}
-	if w := apiRequest(a, http.MethodPost, "/api/settings/image-cache/tmdb/clear", token, nil, nil); w.Code != 200 {
+	if w := apiRequest(a, http.MethodPost, "/api/settings/image-cache/catalogues/cover_art_archive/clear", token, nil, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if _, _, ok := a.diskImages.get(artwork, now); ok {
-		t.Fatal("TMDB artwork kept")
+	if _, _, ok := a.diskImages.get(cover, now); ok {
+		t.Fatal("album cover kept")
 	}
-	if _, _, ok := a.diskImages.get(poster, now); !ok {
-		t.Fatal("server image removed")
+	for _, key := range []imageCacheKey{artwork, series, poster} {
+		if _, _, ok := a.diskImages.get(key, now); !ok {
+			t.Fatal("another source's image removed", key)
+		}
+	}
+	if w := apiRequest(a, http.MethodPost, "/api/settings/image-cache/catalogues/elsewhere/clear", token, nil, nil); w.Code != 404 {
+		t.Fatal("unknown catalogue", w.Code)
+	}
+	// A picture filed under another catalogue isn't used.
+	if validDiskCacheHeader(diskCacheHeader{Server: artwork.server, Purpose: "discover", External: cover.external, Kind: "image/jpeg", Stored: 1}) {
+		t.Fatal("album cover accepted as TMDB's")
 	}
 }
 
@@ -138,7 +162,7 @@ func TestImageCacheSettingsMigrationPreservesExistingServer(t *testing.T) {
 	defer s.Close()
 	var nickname, namespace, mode string
 	var limit int
-	if err = s.reader.QueryRow(`SELECT s.server_nickname,c.namespace,g.tmdb_mode,g.shared_limit_mb FROM media_servers s JOIN image_cache_server_identity c ON c.server_id=s.id CROSS JOIN image_cache_settings g WHERE s.id=1`).Scan(&nickname, &namespace, &mode, &limit); err != nil {
+	if err = s.reader.QueryRow(`SELECT s.server_nickname,c.namespace,l.mode,g.shared_limit_mb FROM media_servers s JOIN image_cache_server_identity c ON c.server_id=s.id CROSS JOIN image_cache_settings g JOIN image_cache_catalogue_limits l ON l.catalogue='tmdb' WHERE s.id=1`).Scan(&nickname, &namespace, &mode, &limit); err != nil {
 		t.Fatal(err)
 	}
 	if nickname != "Existing" || len(namespace) != 32 || mode != "global" || limit != 1024 {
@@ -149,8 +173,8 @@ func TestImageCacheSettingsMigrationPreservesExistingServer(t *testing.T) {
 	}
 }
 
-// Servers with their own limits keep them as overrides; TMDB follows the
-// old mode.
+// Servers with their own limits keep them as overrides; the catalogues follow
+// the old mode.
 func TestImageCacheModesMigrationKeepsPerServerLimits(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.sqlite")
 	db, err := sql.Open("sqlite", sqliteDSN(path, false))
@@ -214,13 +238,13 @@ func TestImageCacheModesMigrationKeepsPerServerLimits(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	var tmdb string
+	var catalogues string
 	var shared int64
-	if err := s.reader.QueryRow(`SELECT tmdb_mode,shared_limit_mb FROM image_cache_settings`).Scan(&tmdb, &shared); err != nil {
+	if err := s.reader.QueryRow(`SELECT (SELECT group_concat(catalogue||' '||mode,',' ORDER BY catalogue) FROM image_cache_catalogue_limits),shared_limit_mb FROM image_cache_settings`).Scan(&catalogues, &shared); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(got) != "[1 override 300 2 override 1024]" || tmdb != "override" || shared != 4096 {
-		t.Fatal(got, tmdb, shared)
+	if fmt.Sprint(got) != "[1 override 300 2 override 1024]" || catalogues != "cover_art_archive override,tmdb override,tvdb override" || shared != 4096 {
+		t.Fatal(got, catalogues, shared)
 	}
 }
 
@@ -244,9 +268,9 @@ func TestImageCacheSettingsRequireAdministrator(t *testing.T) {
 		body         any
 	}{
 		{http.MethodGet, "/api/settings/image-cache", nil},
-		{http.MethodPut, "/api/settings/image-cache", map[string]any{"revision": 1, "limit_mb": 1, "servers": []any{}, "tmdb": map[string]any{"mode": "global", "limit_mb": 1}}},
+		{http.MethodPut, "/api/settings/image-cache", map[string]any{"revision": 1, "limit_mb": 1, "servers": []any{}, "catalogues": []map[string]any{{"id": "tmdb", "mode": "global", "limit_mb": 1}}}},
 		{http.MethodPost, "/api/settings/image-cache/clear", nil},
-		{http.MethodPost, "/api/settings/image-cache/tmdb/clear", nil},
+		{http.MethodPost, "/api/settings/image-cache/catalogues/tmdb/clear", nil},
 	} {
 		w := apiRequest(a, request.method, request.path, session.Access, request.body, nil)
 		if w.Code != 403 {

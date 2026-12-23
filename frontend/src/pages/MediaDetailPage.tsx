@@ -21,6 +21,7 @@ import { useServers } from '@/hooks/useServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { readItemPlays } from '../lib/libraryOverview';
 import { watchTime } from '../lib/identityPlayTotals';
+import { trackLength } from '../lib/music';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
@@ -508,16 +509,6 @@ const MediaDetailPageView = () => {
         {badge.name}
       </span>
     );
-  };
-
-  // A track's length as minutes:seconds (hours:minutes:seconds when longer).
-  const formatTrackDuration = (ms?: number | null) => {
-    if (ms == null) return '';
-    const total = Math.round(ms / 1000);
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.floor((total % 3600) / 60);
-    const seconds = String(total % 60).padStart(2, '0');
-    return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
   };
 
   // The Overview's figures, and watch time as "3 hrs 20 mins".
@@ -1176,7 +1167,7 @@ const MediaDetailPageView = () => {
                               )}
                               {isAlbum && (
                                 <span className="w-12 text-right text-sm text-muted-foreground">
-                                  {formatTrackDuration(track.duration)}
+                                  {track.duration == null ? '' : trackLength(track.duration)}
                                 </span>
                               )}
                             </div>

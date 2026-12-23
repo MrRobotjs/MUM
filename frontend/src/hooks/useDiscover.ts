@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
 import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries } from '../lib/discover'
+import { discoverAlbumPath, discoverMusicPath, fetchDiscoverAlbum, fetchDiscoverAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
 // focus after 10 minutes refreshes stale URLs when returning to an idle tab.
@@ -27,10 +28,14 @@ export const useDiscoverList = (list: DiscoverListId) => {
 }
 
 /** What a page of posters needs from pages fetched one after another. */
-const pagedTitles = (data: { page: number; total_pages: number; results: DiscoverTitle[] }[] | undefined, isValidating: boolean, size: number, setSize: (size: number) => unknown) => {
+const pagedTitles = (data: { page: number; total_pages: number; results: DiscoverTitle[] }[] | undefined, isValidating: boolean, size: number, setSize: (size: number) => unknown) => ({
+  titles: data?.flatMap((page) => page.results), ...paging(data, isValidating, size, setSize),
+})
+
+/** Where a list fetched page after page stands, and how to go on. */
+const paging = (data: { page: number; total_pages: number }[] | undefined, isValidating: boolean, size: number, setSize: (size: number) => unknown) => {
   const last = data?.[data.length - 1]
   return {
-    titles: data?.flatMap((page) => page.results),
     loadingMore: isValidating && size > (data?.length ?? 0),
     hasMore: Boolean(last && last.page < last.total_pages),
     loadMore: () => void setSize(size + 1),
@@ -55,6 +60,23 @@ export const useDiscoverBrowse = (type: DiscoverMediaType, query: DiscoverBrowse
     fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
   )
   return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
+}
+
+/** The Music page's albums, sorted or searched, a page at a time. */
+export const useDiscoverMusic = (query: MusicQuery) => {
+  const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
+    (index: number, previous: DiscoverAlbums | null) => (previous && previous.page >= previous.total_pages ? null : discoverMusicPath(query, index + 1)),
+    fetchDiscoverAlbums, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
+  )
+  // A chart that moves on between two pages can list an album twice.
+  const albums = data && [...new Map(data.flatMap((page) => page.results).map((album) => [album.id, album])).values()]
+  return { albums, ...paging(data, isValidating, size, setSize), error, loading: isLoading }
+}
+
+/** One album with its tracks, for its page. */
+export const useDiscoverAlbum = (id: string | null) => {
+  const { data, error, isLoading } = useSWR(id ? discoverAlbumPath(id) : null, fetchDiscoverAlbum, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+  return { album: data, error, loading: isLoading }
 }
 
 // The filter panel's choices change rarely: once fetched, they are reused for the rest of the session.

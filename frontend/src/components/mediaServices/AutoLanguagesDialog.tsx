@@ -14,7 +14,7 @@ import {
   type AutoLanguages,
   type AutoLanguageSettings,
 } from '../../lib/autoLanguages'
-import { SwitchRow } from '../discover/KeepSearchingDialog'
+import { SwitchRow } from '../common/SwitchRow'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'

@@ -18,11 +18,11 @@ func windowSetup(t *testing.T) (*App, *Store, string, *arrLibraryFixture, int64)
 	radarr := newArrLibraryFixture(t, "Radarr")
 	body := radarrBody("Main", radarr.URL, arrFixtureKey, 0, true)
 	body["root_folder"] = "/media"
-	if w := apiRequest(a, "POST", "/api/arr-servers", owner, body, nil); w.Code != 201 {
+	if w := apiRequest(a, "POST", "/api/arr-apps", owner, body, nil); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var id int64
-	s.reader.QueryRow("SELECT id FROM arr_servers WHERE name='Main'").Scan(&id)
+	s.reader.QueryRow("SELECT id FROM arr_apps WHERE name='Main'").Scan(&id)
 	return a, s, owner, radarr, id
 }
 
@@ -54,7 +54,7 @@ func TestRequestOptionsNeedThePermission(t *testing.T) {
 	a, s, owner, _, server := windowSetup(t)
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
 	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
-	options := map[string]any{"server_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}
+	options := map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}
 	if w := request(a, member, withOptions(movieRequest, options)); w.Code != 403 {
 		t.Fatal("a member chose options", w.Code, w.Body.String())
 	}
@@ -64,7 +64,7 @@ func TestRequestOptionsNeedThePermission(t *testing.T) {
 	var stored int64
 	var profile int64
 	var folder, tags string
-	if err := s.reader.QueryRow("SELECT server_id,quality_profile_id,root_folder,tags FROM media_requests").Scan(&stored, &profile, &folder, &tags); err != nil {
+	if err := s.reader.QueryRow("SELECT app_id,quality_profile_id,root_folder,tags FROM media_requests").Scan(&stored, &profile, &folder, &tags); err != nil {
 		t.Fatal(err)
 	}
 	if stored != server || profile != 4 || folder != "/media" || tags != "[2]" {
@@ -75,12 +75,12 @@ func TestRequestOptionsNeedThePermission(t *testing.T) {
 func TestOptionsMustFitTheRequest(t *testing.T) {
 	a, s, owner, _, server := windowSetup(t)
 	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
-	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"server_id": server, "quality_profile_id": 99, "root_folder": "/media", "tags": []int64{}})); w.Code != 409 {
+	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 99, "root_folder": "/media", "tags": []int64{}})); w.Code != 409 {
 		t.Fatal("a profile the server doesn't have", w.Code, w.Body.String())
 	}
 	standIn4K(t, s, "radarr")
 	fourK, _ := requestMember(t, a, s, owner, "fourk", "request_movies", "request_4k_movies", "request_advanced")
-	body := withOptions(movieRequest, map[string]any{"server_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})
+	body := withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})
 	body["is_4k"] = true
 	if w := request(a, fourK, body); w.Code != 400 {
 		t.Fatal("a standard server for a 4K request", w.Code, w.Body.String())
@@ -93,11 +93,11 @@ func TestOptionsMustFitTheRequest(t *testing.T) {
 func TestApprovedRequestUsesRequestedOptions(t *testing.T) {
 	a, s, owner, radarr, server := windowSetup(t)
 	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
-	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"server_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
+	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	pending := reviewList(t, a, owner, "pending")[0].(map[string]any)
-	if options := pending["options"].(map[string]any); options["server_id"] != float64(server) || options["root_folder"] != "/media" {
+	if options := pending["options"].(map[string]any); options["app_id"] != float64(server) || options["root_folder"] != "/media" {
 		t.Fatal("the approver doesn't see the requested options", pending)
 	}
 	if w := decide(a, owner, pending["id"], "approve", map[string]any{"revision": pending["revision"]}); w.Code != 200 {
@@ -105,7 +105,7 @@ func TestApprovedRequestUsesRequestedOptions(t *testing.T) {
 	}
 	var handoffServer, profile int64
 	var folder string
-	if err := s.reader.QueryRow("SELECT server_id,quality_profile_id,root_folder FROM request_handoffs").Scan(&handoffServer, &profile, &folder); err != nil {
+	if err := s.reader.QueryRow("SELECT app_id,quality_profile_id,root_folder FROM request_handoffs").Scan(&handoffServer, &profile, &folder); err != nil {
 		t.Fatal(err)
 	}
 	if handoffServer != server || profile != 4 || folder != "/media" {
@@ -120,43 +120,43 @@ func TestApprovedRequestUsesRequestedOptions(t *testing.T) {
 func TestDeletedServerDropsRequestedOptions(t *testing.T) {
 	a, s, owner, _, server := windowSetup(t)
 	advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
-	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"server_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
+	if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	// Another default takes over and the chosen server goes.
-	activityExec(t, s, "UPDATE arr_servers SET is_default=0 WHERE id=?", server)
-	activityExec(t, s, `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
+	activityExec(t, s, "UPDATE arr_apps SET is_default=0 WHERE id=?", server)
+	activityExec(t, s, `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
 	 VALUES('radarr','Other','http://127.0.0.1:9','k',1,1,1,'/other','released','5.0.0','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`)
-	activityExec(t, s, "DELETE FROM arr_servers WHERE id=?", server)
+	activityExec(t, s, "DELETE FROM arr_apps WHERE id=?", server)
 	pending := reviewList(t, a, owner, "pending")[0].(map[string]any)
 	if w := decide(a, owner, pending["id"], "approve", map[string]any{"revision": pending["revision"]}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if countRows(t, s, "SELECT count(*) FROM request_handoffs WHERE server_id IS NULL AND quality_profile_id IS NULL AND root_folder IS NULL") != 1 {
+	if countRows(t, s, "SELECT count(*) FROM request_handoffs WHERE app_id IS NULL AND quality_profile_id IS NULL AND root_folder IS NULL") != 1 {
 		t.Fatal("a stale profile or folder outlived its server")
 	}
 }
 
 func TestChangedServerDropsRequestedOptions(t *testing.T) {
 	for name, change := range map[string]string{
-		"disabled":     "UPDATE arr_servers SET enabled=0 WHERE id=?",
-		"made 4K only": "UPDATE arr_servers SET is_4k=1 WHERE id=?",
+		"disabled":     "UPDATE arr_apps SET enabled=0 WHERE id=?",
+		"made 4K only": "UPDATE arr_apps SET is_4k=1 WHERE id=?",
 	} {
 		t.Run(name, func(t *testing.T) {
 			a, s, owner, _, server := windowSetup(t)
 			advanced, _ := requestMember(t, a, s, owner, "advanced", "request_movies", "request_advanced")
-			if w := request(a, advanced, withOptions(movieRequest, map[string]any{"server_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
+			if w := request(a, advanced, withOptions(movieRequest, map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}})); w.Code != 201 {
 				t.Fatal(w.Code, w.Body.String())
 			}
-			activityExec(t, s, "UPDATE arr_servers SET is_default=0 WHERE id=?", server)
-			activityExec(t, s, `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
+			activityExec(t, s, "UPDATE arr_apps SET is_default=0 WHERE id=?", server)
+			activityExec(t, s, `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
 			 VALUES('radarr','Other','http://127.0.0.1:9','k',1,1,1,'/other','released','5.0.0','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`)
 			activityExec(t, s, change, server)
 			pending := reviewList(t, a, owner, "pending")[0].(map[string]any)
 			if w := decide(a, owner, pending["id"], "approve", map[string]any{"revision": pending["revision"]}); w.Code != 200 {
 				t.Fatal(w.Code, w.Body.String())
 			}
-			if countRows(t, s, "SELECT count(*) FROM request_handoffs WHERE server_id IS NULL AND quality_profile_id IS NULL AND root_folder IS NULL") != 1 {
+			if countRows(t, s, "SELECT count(*) FROM request_handoffs WHERE app_id IS NULL AND quality_profile_id IS NULL AND root_folder IS NULL") != 1 {
 				t.Fatal("the hand-off kept a server that no longer fits the request")
 			}
 		})
@@ -222,7 +222,7 @@ func TestRequestOptionsList(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	servers := responseData(t, w)["servers"].([]any)
+	servers := responseData(t, w)["apps"].([]any)
 	if len(servers) != 1 {
 		t.Fatal(servers)
 	}
@@ -255,7 +255,7 @@ func TestRequestOptionsAskServersTogether(t *testing.T) {
 	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	t.Cleanup(hung.Close)
 	for _, name := range []string{"Hung A", "Hung B", "Hung C"} {
-		activityExec(t, s, `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
+		activityExec(t, s, `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,version,created_at,updated_at)
 		 VALUES('radarr',?,?,'k',0,1,1,'/media','released','5.0.0','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z')`, name, hung.URL)
 	}
 	previous := requestOptionsWait
@@ -269,7 +269,7 @@ func TestRequestOptionsAskServersTogether(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	servers := responseData(t, w)["servers"].([]any)
+	servers := responseData(t, w)["apps"].([]any)
 	if len(servers) != 1 || servers[0].(map[string]any)["id"] != float64(server) {
 		t.Fatal("unreachable servers weren't left out", servers)
 	}
@@ -285,14 +285,14 @@ func TestApprovalOptionsAreSavedOnTheRequest(t *testing.T) {
 	if pending["options"] != nil {
 		t.Fatal("a request without options shows some", pending)
 	}
-	options := map[string]any{"server_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}
+	options := map[string]any{"app_id": server, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}
 	if w := decide(a, owner, pending["id"], "approve", map[string]any{"revision": pending["revision"], "options": options}); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	// The list shows what was sent, not what was asked for.
 	approved := reviewList(t, a, owner, "all")[0].(map[string]any)
 	sent, ok := approved["options"].(map[string]any)
-	if !ok || sent["server_id"] != float64(server) || sent["quality_profile_id"] != float64(4) || len(sent["tags"].([]any)) != 1 {
+	if !ok || sent["app_id"] != float64(server) || sent["quality_profile_id"] != float64(4) || len(sent["tags"].([]any)) != 1 {
 		t.Fatal("the approval's options weren't saved on the request", approved)
 	}
 }

@@ -56,20 +56,20 @@ func radarrBody(name, address, key string, revision int64, def bool) map[string]
 	return body
 }
 
-func arrServerFromResponse(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+func arrAppFromResponse(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	if strings.Contains(w.Body.String(), arrFixtureKey) {
 		t.Fatal("API key returned", w.Body.String())
 	}
-	return responseData(t, w)["server"].(map[string]any)
+	return responseData(t, w)["app"].(map[string]any)
 }
 
-func TestArrServersLifecycleKeepsKeysOnTheServer(t *testing.T) {
+func TestArrAppsLifecycleKeepsKeysOnTheServer(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	radarr := newArrFixture(t, "Radarr", "5.14.0.9383")
 
-	w := apiRequest(a, "POST", "/api/arr-servers/test", token, map[string]any{"kind": "radarr", "url": radarr.URL + "/", "api_key": arrFixtureKey}, nil)
+	w := apiRequest(a, "POST", "/api/arr-apps/test", token, map[string]any{"kind": "radarr", "url": radarr.URL + "/", "api_key": arrFixtureKey}, nil)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -78,56 +78,56 @@ func TestArrServersLifecycleKeepsKeysOnTheServer(t *testing.T) {
 		t.Fatal("unreachable folders must be left out", inspection)
 	}
 
-	w = apiRequest(a, "POST", "/api/arr-servers", token, radarrBody("Movies", radarr.URL, arrFixtureKey, 0, false), nil)
+	w = apiRequest(a, "POST", "/api/arr-apps", token, radarrBody("Movies", radarr.URL, arrFixtureKey, 0, true), nil)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	first := arrServerFromResponse(t, w)
+	first := arrAppFromResponse(t, w)
 	if first["is_default"] != true || first["key_set"] != true || first["url"] != radarr.URL || first["version"] != "5.14.0.9383" {
-		t.Fatal("first server is not the default", first)
+		t.Fatal("the first app doesn't take requests", first)
 	}
 	firstID := int64(first["id"].(float64))
 
-	w = apiRequest(a, "POST", "/api/arr-servers", token, radarrBody("Movies 2", radarr.URL, arrFixtureKey, 0, true), nil)
+	w = apiRequest(a, "POST", "/api/arr-apps", token, radarrBody("Movies 2", radarr.URL, arrFixtureKey, 0, true), nil)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	second := arrServerFromResponse(t, w)
+	second := arrAppFromResponse(t, w)
 	secondID := int64(second["id"].(float64))
-	if second["is_default"] != true || countRows(t, s, "SELECT count(*) FROM arr_servers WHERE is_default=1") != 1 {
+	if second["is_default"] != true || countRows(t, s, "SELECT count(*) FROM arr_apps WHERE is_default=1") != 1 {
 		t.Fatal("default did not move", second)
 	}
-	if w := apiRequest(a, "POST", "/api/arr-servers", token, radarrBody("Movies", radarr.URL, arrFixtureKey, 0, false), nil); w.Code != 409 {
+	if w := apiRequest(a, "POST", "/api/arr-apps", token, radarrBody("Movies", radarr.URL, arrFixtureKey, 0, false), nil); w.Code != 409 {
 		t.Fatal("duplicate name", w.Code)
 	}
 
-	list := apiRequest(a, "GET", "/api/arr-servers", token, nil, nil)
-	if list.Code != 200 || strings.Contains(list.Body.String(), arrFixtureKey) || len(responseData(t, list)["servers"].([]any)) != 2 {
+	list := apiRequest(a, "GET", "/api/arr-apps", token, nil, nil)
+	if list.Code != 200 || strings.Contains(list.Body.String(), arrFixtureKey) || len(responseData(t, list)["apps"].([]any)) != 2 {
 		t.Fatal(list.Code, list.Body.String())
 	}
 
 	// Saving without a key reuses the stored one at the same address.
 	revision := int64(second["revision"].(float64))
-	w = apiRequest(a, "PUT", "/api/arr-servers/"+itoa(secondID), token, radarrBody("Movies 4K-ready", radarr.URL, "", revision, true), nil)
+	w = apiRequest(a, "PUT", "/api/arr-apps/"+itoa(secondID), token, radarrBody("Movies 4K-ready", radarr.URL, "", revision, true), nil)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	updated := arrServerFromResponse(t, w)
+	updated := arrAppFromResponse(t, w)
 	if updated["name"] != "Movies 4K-ready" || int64(updated["revision"].(float64)) <= revision {
 		t.Fatal(updated)
 	}
-	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(secondID), token, radarrBody("Stale", radarr.URL, "", revision, true), nil); w.Code != 409 {
+	if w := apiRequest(a, "PUT", "/api/arr-apps/"+itoa(secondID), token, radarrBody("Stale", radarr.URL, "", revision, true), nil); w.Code != 409 {
 		t.Fatal("stale revision saved", w.Code)
 	}
 
 	// A stored key is never sent to a different address.
 	elsewhere := newArrFixture(t, "Radarr", "5.14.0.9383")
 	revision = int64(updated["revision"].(float64))
-	for _, path := range []string{"/api/arr-servers/test", "/api/arr-servers/" + itoa(secondID)} {
+	for _, path := range []string{"/api/arr-apps/test", "/api/arr-apps/" + itoa(secondID)} {
 		body := radarrBody("Moved", elsewhere.URL, "", revision, true)
 		method := "PUT"
 		if strings.HasSuffix(path, "/test") {
-			body = map[string]any{"kind": "radarr", "server_id": secondID, "url": elsewhere.URL, "api_key": ""}
+			body = map[string]any{"kind": "radarr", "app_id": secondID, "url": elsewhere.URL, "api_key": ""}
 			method = "POST"
 		}
 		if w := apiRequest(a, method, path, token, body, nil); w.Code != 400 || !strings.Contains(w.Body.String(), "API_KEY_REQUIRED") {
@@ -138,24 +138,24 @@ func TestArrServersLifecycleKeepsKeysOnTheServer(t *testing.T) {
 		t.Fatal("stored key was sent to a new address")
 	}
 
-	// Deleting the default hands it to the remaining server.
-	w = apiRequest(a, "DELETE", "/api/arr-servers/"+itoa(secondID), token, map[string]any{"revision": revision}, nil)
+	// Deleting the app that takes requests leaves none taking them: requests
+	// never move to another app on their own.
+	w = apiRequest(a, "DELETE", "/api/arr-apps/"+itoa(secondID), token, map[string]any{"revision": revision}, nil)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	var defaultID int64
-	if err := s.reader.QueryRow("SELECT id FROM arr_servers WHERE is_default=1").Scan(&defaultID); err != nil || defaultID != firstID {
-		t.Fatal("default not handed over", defaultID, err)
+	if countRows(t, s, "SELECT count(*) FROM arr_apps WHERE is_default=1") != 0 || countRows(t, s, "SELECT count(*) FROM arr_apps WHERE id=?", firstID) != 1 {
+		t.Fatal("another app took requests after a delete")
 	}
 
 	var audits, leaked int
-	s.reader.QueryRow("SELECT count(*),sum(instr(details,?)>0) FROM audit_events WHERE action LIKE 'arr.server.%'", arrFixtureKey).Scan(&audits, &leaked)
+	s.reader.QueryRow("SELECT count(*),sum(instr(details,?)>0) FROM audit_events WHERE action LIKE 'arr.app.%'", arrFixtureKey).Scan(&audits, &leaked)
 	if audits != 4 || leaked != 0 {
 		t.Fatal("audit", audits, leaked)
 	}
 }
 
-func TestArrServersRefuseWrongServersAndNonAdmins(t *testing.T) {
+func TestArrAppsRefuseWrongServersAndNonAdmins(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	owner, _ := s.Authenticate(t.Context(), token)
@@ -163,12 +163,12 @@ func TestArrServersRefuseWrongServersAndNonAdmins(t *testing.T) {
 	for name, c := range map[string]struct {
 		app, version, key, want string
 	}{
-		"sonarr at a radarr address": {"Sonarr", "4.0.10.2544", arrFixtureKey, "not a Radarr server"},
+		"sonarr at a radarr address": {"Sonarr", "4.0.10.2544", arrFixtureKey, "not a Radarr app"},
 		"old radarr":                 {"Radarr", "4.7.5.7809", arrFixtureKey, "not supported"},
 		"wrong key":                  {"Radarr", "5.14.0.9383", "wrong-key", "Invalid Radarr API key"},
 	} {
 		f := newArrFixture(t, c.app, c.version)
-		w := apiRequest(a, "POST", "/api/arr-servers/test", token, map[string]any{"kind": "radarr", "url": f.URL, "api_key": c.key}, nil)
+		w := apiRequest(a, "POST", "/api/arr-apps/test", token, map[string]any{"kind": "radarr", "url": f.URL, "api_key": c.key}, nil)
 		if w.Code != 502 || !strings.Contains(w.Body.String(), c.want) || strings.Contains(w.Body.String(), "secret upstream detail") {
 			t.Fatal(name, w.Code, w.Body.String())
 		}
@@ -177,7 +177,7 @@ func TestArrServersRefuseWrongServersAndNonAdmins(t *testing.T) {
 	radarr := newArrFixture(t, "Radarr", "5.14.0.9383")
 	body := radarrBody("Movies", radarr.URL, arrFixtureKey, 0, true)
 	body["quality_profile_id"] = 99
-	if w := apiRequest(a, "POST", "/api/arr-servers", token, body, nil); w.Code != 409 || countRows(t, s, "SELECT count(*) FROM arr_servers") != 0 {
+	if w := apiRequest(a, "POST", "/api/arr-apps", token, body, nil); w.Code != 409 || countRows(t, s, "SELECT count(*) FROM arr_apps") != 0 {
 		t.Fatal("profile the server does not offer was saved", w.Code, w.Body.String())
 	}
 	for name, change := range map[string]func(map[string]any){
@@ -190,7 +190,7 @@ func TestArrServersRefuseWrongServersAndNonAdmins(t *testing.T) {
 	} {
 		b := radarrBody("Movies", radarr.URL, arrFixtureKey, 0, true)
 		change(b)
-		if w := apiRequest(a, "POST", "/api/arr-servers", token, b, nil); w.Code != 400 {
+		if w := apiRequest(a, "POST", "/api/arr-apps", token, b, nil); w.Code != 400 {
 			t.Fatal(name, w.Code, w.Body.String())
 		}
 	}
@@ -199,7 +199,7 @@ func TestArrServersRefuseWrongServersAndNonAdmins(t *testing.T) {
 	target := newArrFixture(t, "Radarr", "5.14.0.9383")
 	redirect := httptest.NewServer(http.RedirectHandler(target.URL+"/api/v3/system/status", http.StatusFound))
 	t.Cleanup(redirect.Close)
-	if w := apiRequest(a, "POST", "/api/arr-servers/test", token, map[string]any{"kind": "radarr", "url": redirect.URL, "api_key": arrFixtureKey}, nil); w.Code != 502 || target.hits.Load() != 0 {
+	if w := apiRequest(a, "POST", "/api/arr-apps/test", token, map[string]any{"kind": "radarr", "url": redirect.URL, "api_key": arrFixtureKey}, nil); w.Code != 502 || target.hits.Load() != 0 {
 		t.Fatal("redirect followed", w.Code, target.hits.Load())
 	}
 
@@ -213,7 +213,7 @@ func TestArrServersRefuseWrongServersAndNonAdmins(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := radarr.hits.Load()
-	for _, c := range []struct{ method, path string }{{"GET", "/api/arr-servers"}, {"POST", "/api/arr-servers/test"}, {"POST", "/api/arr-servers"}} {
+	for _, c := range []struct{ method, path string }{{"GET", "/api/arr-apps"}, {"POST", "/api/arr-apps/test"}, {"POST", "/api/arr-apps"}} {
 		var b any
 		if c.method == "POST" {
 			b = radarrBody("Movies", radarr.URL, arrFixtureKey, 0, true)

@@ -1,4 +1,4 @@
-import { appPaths, appLinks } from '../../router/appLinks';
+import { appPaths, appLinks, arrAppPageLink } from '../../router/appLinks';
 import { serverNicknameSlug } from '../../lib/serverNickname';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useEffect, useState } from 'react'
@@ -15,9 +15,11 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner'
 import { useAlerts } from '@/contexts';
 import { useServers } from '@/hooks/useServers';
+import { useArrApps } from '@/hooks/useArrApps';
+import { arrAppSlugById } from '@/lib/arrApps';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceSettingIcon, TabHeading } from '../users/AccountSettings';
-import { ArrIcon } from '../discover/RequestServers';
+import { ArrIcon } from '../arrApps/ArrMark';
 import './ServerHealth.css';
 
 type ServerStatusResponse = {
@@ -60,6 +62,8 @@ export const ServerStatusCard = () => {
   const { data, loading, error, mutate } = useDashboardData<ServerStatusResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000);
   const { data: integrations, loading: integrationsLoading, error: integrationsError, mutate: mutateIntegrations } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000);
   const { data: uptime, mutate: mutateUptime } = useSWR('dashboard:server-uptime', () => readUptimeSummary(), { refreshInterval: 60_000 });
+  // Only administrators get Arr app health, so the app list is asked for once it's here.
+  const { apps: arrApps } = useArrApps((integrations?.length ?? 0) > 0);
   const { success, error: showError } = useAlerts();
   const { formatTimestamp, current: display } = useAccountDisplay();
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -148,7 +152,7 @@ export const ServerStatusCard = () => {
             {integrationsError ? <p className="text-sm text-destructive">Couldn’t load integration health.</p> : integrationsLoading ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading integrations…</div> : integrations && integrations.length > 0 ? <section className="space-y-3" aria-label="Integrations">
               <h3 className="text-sm font-semibold">Integrations</h3>
               <div className="dashboard-health-grid">
-                {integrations.map(integration => <Link key={integration.id} {...appLinks.arrServers(integration.kind)} className="dashboard-health-tile" aria-label={`${integration.name}: ${integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}`}>
+                {integrations.map(integration => <Link key={integration.id} {...arrAppPageLink(arrAppSlugById(arrApps, integration.id))} className="dashboard-health-tile" aria-label={`${integration.name}: ${integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}`}>
                   <ArrIcon kind={integration.kind} />
                   <div className="dashboard-health-body">
                     <div className="dashboard-health-name"><span>{integration.name}</span><StatusPill status={integration.status}>{integration.status === 'unchecked' ? 'Unknown' : statusLabels[integration.status]}</StatusPill></div>

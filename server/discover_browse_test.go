@@ -174,7 +174,7 @@ func TestBrowseLookups(t *testing.T) {
 			t.Fatal(path, w.Code)
 		}
 	}
-	setDiscover(t, s, false, false, false)
+	setDiscover(t, s, false)
 	if w := apiRequest(a, "GET", "/api/discover/genres/movie", member, nil, nil); w.Code != 404 || !strings.Contains(w.Body.String(), "DISCOVER_OFF") {
 		t.Fatal("lookups need Discover", w.Code)
 	}

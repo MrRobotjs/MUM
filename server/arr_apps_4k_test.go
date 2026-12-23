@@ -6,51 +6,59 @@ import (
 	"testing"
 )
 
-func TestArrServersKeepOneDefaultPerQuality(t *testing.T) {
+func TestArrAppsKeepOneRequestAppPerQuality(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	radarr := newArrFixture(t, "Radarr", "5.14.0.9383")
 
-	w := apiRequest(a, "POST", "/api/arr-servers", token, radarrBody("Movies", radarr.URL, arrFixtureKey, 0, true), nil)
+	w := apiRequest(a, "POST", "/api/arr-apps", token, radarrBody("Movies", radarr.URL, arrFixtureKey, 0, true), nil)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	standard := arrServerFromResponse(t, w)
+	standard := arrAppFromResponse(t, w)
 	if standard["is_4k"] != false || standard["tag_requests"] != false || standard["link_url"] != "" {
 		t.Fatal("new fields default off", standard)
 	}
 
-	// The first 4K server becomes the 4K default without taking the standard one.
-	body := radarrBody("Movies 4K", radarr.URL, arrFixtureKey, 0, false)
+	// A 4K app taking requests leaves the standard one taking them.
+	body := radarrBody("Movies 4K", radarr.URL, arrFixtureKey, 0, true)
 	body["is_4k"], body["tag_requests"], body["link_url"] = true, true, "https://radarr.example.com/"
-	w = apiRequest(a, "POST", "/api/arr-servers", token, body, nil)
+	w = apiRequest(a, "POST", "/api/arr-apps", token, body, nil)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	fourK := arrServerFromResponse(t, w)
+	fourK := arrAppFromResponse(t, w)
 	if fourK["is_4k"] != true || fourK["is_default"] != true || fourK["tag_requests"] != true || fourK["link_url"] != "https://radarr.example.com" {
 		t.Fatal(fourK)
 	}
-	if countRows(t, s, "SELECT count(*) FROM arr_servers WHERE is_default=1 AND is_4k=0") != 1 || countRows(t, s, "SELECT count(*) FROM arr_servers WHERE is_default=1 AND is_4k=1") != 1 {
+	if countRows(t, s, "SELECT count(*) FROM arr_apps WHERE is_default=1 AND is_4k=0") != 1 || countRows(t, s, "SELECT count(*) FROM arr_apps WHERE is_default=1 AND is_4k=1") != 1 {
 		t.Fatal("each quality keeps its own default")
 	}
 
-	// Turning the only 4K server back into a standard one leaves the standard
-	// default where it was.
+	// An app added without taking requests stays that way.
+	spare := radarrBody("Movies spare", radarr.URL, arrFixtureKey, 0, false)
+	spare["is_4k"] = true
+	w = apiRequest(a, "POST", "/api/arr-apps", token, spare, nil)
+	if w.Code != 201 || arrAppFromResponse(t, w)["is_default"] != false {
+		t.Fatal(w.Code, w.Body.String())
+	}
+
+	// Turning the 4K app back into a standard one that doesn't take requests
+	// leaves the standard one where it was.
 	body = radarrBody("Movies 4K", radarr.URL, "", int64(fourK["revision"].(float64)), false)
-	w = apiRequest(a, "PUT", "/api/arr-servers/"+itoa(int64(fourK["id"].(float64))), token, body, nil)
+	w = apiRequest(a, "PUT", "/api/arr-apps/"+itoa(int64(fourK["id"].(float64))), token, body, nil)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var defaultName string
-	if err := s.reader.QueryRow("SELECT name FROM arr_servers WHERE is_default=1").Scan(&defaultName); err != nil || defaultName != "Movies" || countRows(t, s, "SELECT count(*) FROM arr_servers WHERE is_default=1") != 1 {
+	if err := s.reader.QueryRow("SELECT name FROM arr_apps WHERE is_default=1").Scan(&defaultName); err != nil || defaultName != "Movies" || countRows(t, s, "SELECT count(*) FROM arr_apps WHERE is_default=1") != 1 {
 		t.Fatal(defaultName, err)
 	}
 
 	for _, link := range []string{"ftp://radarr", "https://user:pass@radarr", "radarr.local", "https://radarr/?q=1", strings.Repeat("a", 600)} {
 		body := radarrBody("Bad link", radarr.URL, arrFixtureKey, 0, false)
 		body["link_url"] = link
-		if w := apiRequest(a, "POST", "/api/arr-servers", token, body, nil); w.Code != 400 {
+		if w := apiRequest(a, "POST", "/api/arr-apps", token, body, nil); w.Code != 400 {
 			t.Fatal(link, w.Code)
 		}
 	}
@@ -61,7 +69,7 @@ func TestStandardRequestsSkipThe4KServer(t *testing.T) {
 	uhd := newArrLibraryFixture(t, "Radarr")
 	body := radarrBody("UHD", uhd.URL, arrFixtureKey, 0, true)
 	body["root_folder"], body["is_4k"] = "/media", true
-	if w := apiRequest(a, "POST", "/api/arr-servers", owner, body, nil); w.Code != 201 {
+	if w := apiRequest(a, "POST", "/api/arr-apps", owner, body, nil); w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	runHandoff(t, a)
@@ -76,12 +84,12 @@ func TestStandardRequestsSkipThe4KServer(t *testing.T) {
 func TestTaggedRequestsCarryTheRequestersName(t *testing.T) {
 	a, s, owner, f, id := handoffSetup(t, "radarr")
 	var serverID, revision int64
-	if err := s.reader.QueryRow("SELECT id,revision FROM arr_servers").Scan(&serverID, &revision); err != nil {
+	if err := s.reader.QueryRow("SELECT id,revision FROM arr_apps").Scan(&serverID, &revision); err != nil {
 		t.Fatal(err)
 	}
 	body := radarrBody("Main", f.URL, "", revision, true)
 	body["root_folder"], body["tag_requests"] = "/media", true
-	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(serverID), owner, body, nil); w.Code != 200 {
+	if w := apiRequest(a, "PUT", "/api/arr-apps/"+itoa(serverID), owner, body, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	runHandoff(t, a)
@@ -135,19 +143,19 @@ func TestRequesterTagLabels(t *testing.T) {
 	}
 }
 
-func TestArrServersMigrateWithQualityDefaults(t *testing.T) {
+func TestArrAppsMigrateWithQualityDefaults(t *testing.T) {
 	s := storeBefore(t, "041", `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,version,created_at,updated_at)
 	 VALUES('radarr','Main','http://radarr','key',1,1,4,'/movies','[]','released','5.14','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
 	var fourK, tag int
 	var link string
-	if err := s.reader.QueryRow("SELECT is_4k,tag_requests,link_url FROM arr_servers WHERE name='Main'").Scan(&fourK, &tag, &link); err != nil || fourK != 0 || tag != 0 || link != "" {
+	if err := s.reader.QueryRow("SELECT is_4k,tag_requests,link_url FROM arr_apps WHERE name='Main'").Scan(&fourK, &tag, &link); err != nil || fourK != 0 || tag != 0 || link != "" {
 		t.Fatal(fourK, tag, link, err)
 	}
-	if _, err := s.writer.Exec(`INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,version,created_at,updated_at,is_4k)
+	if _, err := s.writer.Exec(`INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,version,created_at,updated_at,is_4k)
 	 VALUES('radarr','UHD','http://uhd','key',1,1,4,'/movies','[]','released','5.14','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',1)`); err != nil {
 		t.Fatal("a 4K default sits beside the standard default", err)
 	}
-	if _, err := s.writer.Exec(`INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,version,created_at,updated_at,is_4k)
+	if _, err := s.writer.Exec(`INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,version,created_at,updated_at,is_4k)
 	 VALUES('radarr','UHD 2','http://uhd2','key',1,1,4,'/movies','[]','released','5.14','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',1)`); err == nil {
 		t.Fatal("two 4K defaults")
 	}

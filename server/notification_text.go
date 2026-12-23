@@ -67,7 +67,7 @@ var notificationTriggers = []notificationTrigger{
 	{ID: noticeRequestAvailable, Group: "Requests", Label: "Request Available", Placeholders: requestPlaceholders, Fields: []string{"user", "media_type"},
 		Title: "Now available", Message: "{full_title} is ready to watch."},
 	{ID: noticeRequestFailed, Group: "Requests", Label: "Request Failed", Placeholders: requestPlaceholders, Fields: []string{"user", "media_type"},
-		Title: "Request not sent", Message: "{full_title} couldn't be sent to Radarr or Sonarr. Retry or decline it on Requests."},
+		Title: "Request not sent", Message: "{full_title} couldn't be sent to its Arr app. Retry or decline it on Requests."},
 	{ID: noticeIssueOpened, Group: "Issues", Label: "Issue Reported", Placeholders: issuePlaceholders, Fields: []string{"user", "media_type"},
 		Note: "Private issues include only their issue number and a link when configured.", Title: "Issue {number}: {subject}", Message: "{reporter} reported a problem: {problem}\n{message}"},
 	{ID: triggerInvitationUsed, Group: "Invitations", Label: "Invitation Used", Placeholders: invitationPlaceholders, Fields: []string{"user"},

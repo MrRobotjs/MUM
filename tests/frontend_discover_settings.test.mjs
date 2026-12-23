@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/discoverSettings';export {setAccessToken} from './src/store/authStore';");
 const source = path => readFile(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
-const saved = {enabled: true, movies: true, tv: false, revision: 4, radarr_ready: true, sonarr_ready: false, tmdb: true};
+const saved = {enabled: true, requests_enabled: true, revision: 4, radarr_ready: true, sonarr_ready: false, tmdb: true};
 
 test('Discover settings', async t => {
   const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
@@ -14,38 +14,29 @@ test('Discover settings', async t => {
   const a = await load();
   a.setAccessToken('session');
 
-  await t.test('reads the switches and what each request type needs', async () => {
+  await t.test('reads the switch and which request types an app takes', async () => {
     globalThis.fetch = async () => Response.json({data: saved});
-    assert.deepEqual(await a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH), {enabled: true, movies: true, tv: false, revision: 4, radarrReady: true, sonarrReady: false, tmdb: true});
-    for (const data of [{...saved, enabled: 'yes'}, {...saved, revision: 0}, {...saved, radarr_ready: 1}, null]) {
+    assert.deepEqual(await a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH), {enabled: true, requestsEnabled: true, revision: 4, radarrReady: true, sonarrReady: false, tmdb: true});
+    for (const data of [{...saved, enabled: 'yes'}, {...saved, requests_enabled: undefined}, {...saved, revision: 0}, {...saved, radarr_ready: 1}, null]) {
       globalThis.fetch = async () => Response.json({data});
       await assert.rejects(a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH));
     }
   });
 
-  await t.test('a request type needs its Radarr or Sonarr to be turned on', () => {
-    const s = a.parseDiscoverSettings(saved);
-    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: true}, s), 'Add a Sonarr server first');
-    assert.equal(a.discoverSettingsProblem({enabled: true, movies: false, tv: false}, s), null);
-    const noRadarr = a.parseDiscoverSettings({...saved, movies: false, radarr_ready: false});
-    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: false}, noRadarr), 'Add a Radarr server first');
-    // One already on may stay on after Radarr goes away.
-    const lost = a.parseDiscoverSettings({...saved, radarr_ready: false});
-    assert.equal(a.discoverSettingsProblem({enabled: true, movies: true, tv: false}, lost), null);
-  });
-
   await t.test('changes are measured against what is saved', () => {
     const s = a.parseDiscoverSettings(saved);
     const form = a.discoverSettingsForm(s);
+    assert.deepEqual(form, {enabled: true, requestsEnabled: true});
     assert.equal(a.discoverSettingsChanged(form, s), false);
-    assert.equal(a.discoverSettingsChanged({...form, movies: false}, s), true);
+    assert.equal(a.discoverSettingsChanged({enabled: false, requestsEnabled: true}, s), true);
+    assert.equal(a.discoverSettingsChanged({enabled: true, requestsEnabled: false}, s), true);
   });
 
-  await t.test('saving sends every switch with the revision', async () => {
+  await t.test('saving sends the switch with the revision', async () => {
     const sent = [];
     globalThis.fetch = async r => { sent.push([r.method, new URL(r.url).pathname, await r.json()]); return Response.json({data: {saved: true}}); };
-    await a.saveDiscoverSettings({enabled: true, movies: false, tv: false}, 4);
-    assert.deepEqual(sent, [['PUT', '/api/settings/discover', {revision: 4, enabled: true, movies: false, tv: false}]]);
+    await a.saveDiscoverSettings({enabled: true, requestsEnabled: false}, 4);
+    assert.deepEqual(sent, [['PUT', '/api/settings/discover', {revision: 4, enabled: true, requests_enabled: false}]]);
   });
 
   await t.test('the session flags say what can be browsed and requested', () => {
@@ -76,27 +67,60 @@ test('Discover follows its switches across the app', async () => {
   assert.doesNotMatch(discover, /MyRequests|My requests/);
   assert.match(account, /requests \? <RequestNotificationsCard/);
   assert.match(discord, /Turn on requests in Settings → Discover to get these/);
-  assert.match(page, /disabled=\{saving \|\| !form\.enabled \|\| \(!form\.movies && !saved\.radarrReady\)\}/);
+  assert.doesNotMatch(page, /requests-movies|requests-tv|form\.movies|form\.tv/);
   assert.match(card, /Downloaded in \{arrName\}/);
   assert.match(card, /Waiting for download in \{arrName\}/);
 });
 
-test('Radarr and Sonarr are set up under Discover settings', async () => {
+test('Radarr and Sonarr are set up under Settings > Arr Apps', async () => {
   const [router, links, page, integrations, servers, block, goServer] = await Promise.all([
     'router/AppRouter.tsx', 'router/appLinks.ts', 'pages/AdminSettingsDiscoverPage.tsx', 'pages/AdminSettingsIntegrationsPage.tsx',
-    'pages/AdminSettingsArrServersPage.tsx', 'components/discover/RequestServers.tsx',
+    'pages/AdminSettingsArrAppsPage.tsx', 'components/discover/RequestApps.tsx',
     readFile(new URL('../server/discover_settings.go', import.meta.url), 'utf8')].map(p => typeof p === 'string' ? source(p) : p));
-  assert.match(router, /path: 'settings\/discover\/\$kind', component: AdminSettingsArrServersPage/);
-  assert.match(links, /arrServers: '\/admin\/settings\/discover\/\$kind'/);
-  // Each request switch sits on the servers it sends to.
-  assert.match(page, /id="requests-movies"[\s\S]*?<RequestServers kind="radarr"/);
-  assert.match(page, /id="requests-tv"[\s\S]*?<RequestServers kind="sonarr"/);
+  assert.match(router, /path: 'settings\/arr-apps', component: AdminSettingsArrAppsPage/);
+  assert.match(links, /arrAppsSettings: '\/admin\/settings\/arr-apps'/);
+  assert.match(page, /<RequestApps /);
   assert.doesNotMatch(page, /\{form\.enabled \? \(/);
   assert.doesNotMatch(integrations, /Arr|Radarr|Sonarr/);
-  assert.match(block, /Manage \$\{app\.name\}|`Manage \$\{app\.name\}`/);
-  assert.match(servers, /Back to Discover/);
+  // Without apps, the way to add them.
+  assert.match(block, /No Arr apps yet/);
+  assert.match(block, /Add apps/);
+  assert.match(block, /appLinks\.arrAppsSettings\(\)/);
+  assert.match(servers, /title="Arr Apps"/);
   assert.doesNotMatch(servers, /Integrations/);
   assert.doesNotMatch(goServer, /on Integrations/);
+});
+
+test('Requests have their own switch beside Discover', async () => {
+  const page = await source('pages/AdminSettingsDiscoverPage.tsx');
+  assert.match(page, /<Switch id="requests-enabled" checked=\{form\.requestsEnabled\}/);
+  assert.match(page, /Turn on requests/);
+  assert.match(page, /appLinks\.arrAppsSettings\(\)[\s\S]*Manage Arr Apps/);
+});
+
+test('Discover lists every app with its Takes requests switch and request settings', async () => {
+  const [block, dialog] = await Promise.all(['components/discover/RequestApps.tsx', 'components/discover/RequestSettingsDialog.tsx'].map(source));
+  // One card per app in a grid, not rows in a list.
+  assert.match(block, /grid gap-4 sm:grid-cols-2 xl:grid-cols-3/);
+  assert.doesNotMatch(block, /divide-y/);
+  assert.match(block, /ARR_LOOK\[app\.kind\]\.tint/, 'the type badge takes the app colour');
+  assert.match(block, /Off: this app gets no requests\./);
+  assert.match(block, /Takes requests/);
+  assert.match(block, /setArrTakesRequests\(/);
+  assert.match(block, /'Movies' : 'TV shows'/);
+  assert.match(block, /app\.is_4k \? <Badge[^>]*>4K<\/Badge>/);
+  assert.match(block, /arrRequestSettingsSummary\(app\)/);
+  assert.match(block, /Request settings/);
+  assert.match(block, /<RequestSettingsDialog /);
+  for (const label of ['Quality profile', 'Root folder', 'Minimum availability', 'Series type', 'Season folders', 'Tags \\(optional\\)', 'Search when added', 'Tag requests', '4K app'])
+    assert.match(dialog, new RegExp(label), label);
+  // Only what MUM sends when it adds a title; the connection lives on the app's own page.
+  assert.doesNotMatch(dialog, /label[^\n]*(Address|API key|Link address)|>Name</);
+  assert.match(dialog, /saveArrApp\(/);
+  assert.match(dialog, /footer=\{\[[\s\S]*Cancel[\s\S]*Save[\s\S]*\]\}/);
+  const {existsSync} = await import('node:fs');
+  assert.equal(existsSync(new URL('../frontend/src/components/discover/ArrAppDialog.tsx', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../frontend/src/components/discover/RequestServers.tsx', import.meta.url)), false);
 });
 
 test('Discover title places the icon-only report link before Block requests and the management cog', async () => {
@@ -114,4 +138,18 @@ test('Discover title places the icon-only report link before Block requests and 
   assert.match(page, /\{request4K\.canRequest \? 'Request in 4K' : 'Request 4K for someone'\}/);
   // Someone else's open request can be followed, in either quality.
   assert.match(page, /<FollowRequestButton title=\{details\} allowed=\{request\.allowed\} \/>\s*<FollowRequestButton title=\{details\} allowed=\{request4K\.allowed\} fourK \/>/);
+});
+
+test('on-screen text speaks of Arr apps, not just Radarr and Sonarr', async () => {
+  const files = ['components/dashboard/KeepSearchingCard.tsx', 'components/discover/RequestApps.tsx', 'components/integrations/TMDBIntegrationCard.tsx',
+    'components/users/RequestNotificationsCard.tsx', 'pages/AdminSettingsArrAppsPage.tsx', 'pages/AdminSettingsDiscoverPage.tsx', 'pages/AdminSettingsPage.tsx',
+    'pages/ArrAppsOverviewPage.tsx', 'pages/DiscoverPage.tsx'];
+  for (const file of files) {
+    const text = (await source(file)).split('\n').filter(line => !/^\s*(\/\/|\*|\/\*\*)/.test(line)).join('\n');
+    assert.doesNotMatch(text, /Radarr (or|and) Sonarr/, file);
+  }
+  const block = await source('components/discover/RequestApps.tsx');
+  assert.match(block, /aria-label="Takes requests"/, 'the switch keeps its name for screen readers');
+  assert.doesNotMatch(block, /<Label[^>]*>Takes requests<\/Label>/, 'no visible Takes requests text');
+  assert.doesNotMatch(block, /border-primary/, 'no blue border on the app that takes requests');
 });

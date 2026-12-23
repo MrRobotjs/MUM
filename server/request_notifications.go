@@ -118,7 +118,7 @@ func requestNoticeText(kind, title string, year *int64, who, reason string) (str
 	case noticeRequestPending:
 		return "New request", fmt.Sprintf("%s asked for %s.", who, name)
 	case noticeRequestFailed:
-		return "Request not sent", fmt.Sprintf("%s couldn't be sent to Radarr or Sonarr. Retry or decline it on Requests.", name)
+		return "Request not sent", fmt.Sprintf("%s couldn't be sent to its Arr app. Retry or decline it on Requests.", name)
 	case noticeRequestApproved:
 		return "Request approved", fmt.Sprintf("%s was approved and is on its way.", name)
 	case noticeRequestDeclined:

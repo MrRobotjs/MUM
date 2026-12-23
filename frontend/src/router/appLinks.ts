@@ -20,7 +20,10 @@ export const appPaths = {
   discoverSettings: '/admin/settings/discover',
   destinations: '/admin/settings/destinations',
   discordSettings: '/admin/settings/integrations/discord',
-  arrServers: '/admin/settings/discover/$kind',
+  arrAppsOverview: '/admin/arr-apps',
+  arrApp: '/admin/arr-apps/$appId',
+  arrAppsSettings: '/admin/settings/arr-apps',
+  arrAppSettings: '/admin/settings/arr-apps/$appId',
   discover: '/discover',
   discoverTitle: '/discover/$mediaType/$tmdbId',
   issues: '/issues',
@@ -37,6 +40,9 @@ export const appPaths = {
 } as const;
 
 type ID = string | number;
+/** The tabs of an Arr app's settings page. */
+export const ARR_APP_SETTINGS_TABS = ['connection', 'keep-searching', 'stuck-downloads'] as const;
+export type ArrAppSettingsTab = typeof ARR_APP_SETTINGS_TABS[number];
 export const serverAddress = (type:string, slug:string) => `${type}/${slug}`;
 const serverParams = (address:string) => { const [serverType,serverId] = address.split('/'); return {serverType,serverId}; };
 export const appLinks = {
@@ -54,7 +60,11 @@ export const appLinks = {
   episode: (serverId: string, libraryId: ID, mediaId: ID, episodeId: ID) => ({to: appPaths.episode, params: {...serverParams(serverId), libraryId: String(libraryId), mediaId: String(mediaId), episodeId: String(episodeId)}}),
   mediaService: (serviceId: string) => ({to: appPaths.mediaService, params: {serviceId}}),
   serverAdd: (serviceId: string) => ({to: appPaths.serverAdd, params: {serviceId}}),
-  arrServers: (kind: 'radarr' | 'sonarr') => ({to: appPaths.arrServers, params: {kind}}),
+  // Arr apps are addressed by their page slug (arrAppSlug).
+  arrAppsOverview: () => ({to: appPaths.arrAppsOverview}),
+  arrApp: (appId: string) => ({to: appPaths.arrApp, params: {appId}}),
+  arrAppsSettings: () => ({to: appPaths.arrAppsSettings}),
+  arrAppSettings: (appId: string, tab?: ArrAppSettingsTab) => ({to: appPaths.arrAppSettings, params: {appId}, search: tab && tab !== 'connection' ? {tab} : {}}),
   serverEdit: (serviceId: string, serverId: string) => ({to: appPaths.serverEdit, params: {serviceId, serverId}}),
   // A show's TVDB ID lets Sonarr describe it when TMDB can't.
   discoverCredits: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}, part: 'cast' | 'crew') => ({to: appPaths.discoverCredits, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id), part}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
@@ -67,6 +77,9 @@ export const appLinks = {
   newIssue: (title?: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.newIssue, search: title ? {media_type: title.media_type, tmdb_id: title.tmdb_id, ...(title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {})} : {}}),
   discoverTitle: (title: {media_type: 'movie' | 'tv'; tmdb_id: number; tvdb_id?: number | null}) => ({to: appPaths.discoverTitle, params: {mediaType: title.media_type, tmdbId: String(title.tmdb_id)}, search: title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {}}),
 };
+
+/** An Arr app's page when it's known, otherwise Settings → Arr Apps. */
+export const arrAppPageLink = (arrAppSlug: string | undefined) => arrAppSlug ? appLinks.arrApp(arrAppSlug) : appLinks.arrAppsSettings();
 
 export const LOGIN_PATH = "/login";
 export const HOME_PATH = "/home";

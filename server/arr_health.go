@@ -46,7 +46,7 @@ type integrationUptimeHour struct {
 func readIntegrationTargets(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }) ([]integrationHealthTarget, error) {
-	rows, err := q.QueryContext(ctx, "SELECT id,revision,kind,name,url,api_key,enabled FROM arr_servers ORDER BY kind,name COLLATE NOCASE,id LIMIT 1001")
+	rows, err := q.QueryContext(ctx, "SELECT id,revision,kind,name,url,api_key,enabled FROM arr_apps ORDER BY kind,name COLLATE NOCASE,id LIMIT 1001")
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func readIntegrationTargets(ctx context.Context, q interface {
 }
 
 // sweepIntegrationHealth reads provider status without holding a database
-// transaction. A revision fence prevents results applying to changed servers.
+// transaction. A revision fence prevents results applying to changed apps.
 func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 	locked := a.arrHealth.run.TryLock()
 	if !locked {
@@ -156,9 +156,9 @@ func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 	}
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
 		for index, result := range results {
-			recorded, err := tx.ExecContext(ctx, `INSERT INTO arr_uptime_hours(server_id,hour,checks,up)
-			 SELECT id,?,1,? FROM arr_servers WHERE id=? AND revision=? AND enabled=1
-			 ON CONFLICT(server_id,hour) DO UPDATE SET checks=checks+1,up=up+excluded.up`,
+			recorded, err := tx.ExecContext(ctx, `INSERT INTO arr_uptime_hours(app_id,hour,checks,up)
+			 SELECT id,?,1,? FROM arr_apps WHERE id=? AND revision=? AND enabled=1
+			 ON CONFLICT(app_id,hour) DO UPDATE SET checks=checks+1,up=up+excluded.up`,
 				uptimeHourKey(result.checked), result.online, due[index].id, result.revision)
 			if err != nil {
 				return err
@@ -188,8 +188,8 @@ func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 }
 
 func readIntegrationUptime(ctx context.Context, tx *sql.Tx, now time.Time) (map[int64][]integrationUptimeHour, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT server_id,hour,checks,up FROM arr_uptime_hours
-	 WHERE hour BETWEEN ? AND ? ORDER BY server_id,hour`, uptimeHourKey(now.Add(-(uptimeSummaryHours-1)*time.Hour)), uptimeHourKey(now))
+	rows, err := tx.QueryContext(ctx, `SELECT app_id,hour,checks,up FROM arr_uptime_hours
+	 WHERE hour BETWEEN ? AND ? ORDER BY app_id,hour`, uptimeHourKey(now.Add(-(uptimeSummaryHours-1)*time.Hour)), uptimeHourKey(now))
 	if err != nil {
 		return nil, err
 	}

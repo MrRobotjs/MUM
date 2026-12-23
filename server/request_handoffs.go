@@ -13,8 +13,8 @@ import (
 )
 
 // Approved requests are handed to the default standard Radarr (movies) or
-// Sonarr (shows) server by a background worker. Each step that changes the remote
-// server is recorded first, so a reply lost to a timeout or a restart is
+// Sonarr (shows) app by a background worker. Each step that changes the remote
+// app is recorded first, so a reply lost to a timeout or a restart is
 // settled by looking the title up again rather than by sending the add twice.
 
 const (
@@ -23,14 +23,14 @@ const (
 	handoffMaxAttempts = 6
 )
 
-// handoffBackoff is the wait before attempt n+1 after a server could not be
+// handoffBackoff is the wait before attempt n+1 after an app could not be
 // reached on attempt n.
 var handoffBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour}
 
 // Failure codes stored on a request. They are fixed values; remote replies
 // are never stored or shown.
 const (
-	handoffNoServer       = "ARR_SERVER_MISSING"
+	handoffNoApp       = "ARR_APP_MISSING"
 	handoffUnreachable    = "ARR_UNREACHABLE"
 	handoffUnauthorized   = "ARR_UNAUTHORIZED"
 	handoffRejected       = "ARR_REJECTED"
@@ -44,7 +44,7 @@ const (
 type handoffJob struct {
 	RequestID                       int64
 	Kind                            string
-	ServerID                        int64
+	AppID                        int64
 	URL, Key                        string
 	Stage                           string
 	RemoteID                        int64
@@ -57,12 +57,12 @@ type handoffJob struct {
 	Tags                            []int64
 	MinimumAvailability, SeriesType string
 	SeasonFolders, SearchOnAdd      bool
-	// RequesterTag is the tag label naming who asked, when the server tags
+	// RequesterTag is the tag label naming who asked, when the app tags
 	// requests; empty otherwise.
 	RequesterTag string
 }
 
-// handoffOutcome is what an attempt ended with: done, retry (the server
+// handoffOutcome is what an attempt ended with: done, retry (the app
 // could not be reached) or failed. Stage is the stage to keep.
 type handoffOutcome struct {
 	Result   string
@@ -79,7 +79,7 @@ func handoffFailed(stage, code string) handoffOutcome {
 	return handoffOutcome{Result: "failed", Stage: stage, Code: code}
 }
 
-// handoffError sorts a remote failure: a server that can't be reached or
+// handoffError sorts a remote failure: an app that can't be reached or
 // answers with a server error is tried again later; anything else fails.
 func handoffError(stage string, err error) handoffOutcome {
 	if status, ok := errors.AsType[*providerHTTPError](err); ok {
@@ -97,7 +97,7 @@ func handoffError(stage string, err error) handoffOutcome {
 	return handoffOutcome{Result: "retry", Stage: stage, Code: handoffUnreachable}
 }
 
-// rejected reports whether the server answered a write with a client error,
+// rejected reports whether the app answered a write with a client error,
 // so the write did not happen.
 func rejected(err error) bool {
 	status, ok := errors.AsType[*providerHTTPError](err)
@@ -109,14 +109,14 @@ var errHandoffLost = errors.New("hand-off no longer held")
 // queueHandoff records an approved request for the worker.
 func queueHandoff(ctx context.Context, tx *sql.Tx, request int64, now time.Time) error {
 	stamp := utcTimestamp(now)
-	// The request's chosen server settings go with it while that server is
+	// The request's chosen app settings go with it while that app is
 	// still on and of the request's kind and quality; otherwise (deleted,
-	// turned off or changed) the default server's own settings apply.
-	_, err := tx.ExecContext(ctx, `INSERT INTO request_handoffs(request_id,kind,server_id,quality_profile_id,root_folder,tags,next_attempt_at,created_at,updated_at)
+	// turned off or changed) the default app's own settings apply.
+	_, err := tx.ExecContext(ctx, `INSERT INTO request_handoffs(request_id,kind,app_id,quality_profile_id,root_folder,tags,next_attempt_at,created_at,updated_at)
 	 SELECT m.id,CASE m.media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END,s.id,
 	  CASE WHEN s.id IS NOT NULL THEN m.quality_profile_id END,CASE WHEN s.id IS NOT NULL THEN m.root_folder END,CASE WHEN s.id IS NOT NULL THEN m.tags END,
 	  ?,?,? FROM media_requests m
-	 LEFT JOIN arr_servers s ON s.id=m.server_id AND s.enabled=1 AND s.is_4k=m.is_4k AND s.kind=CASE m.media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END
+	 LEFT JOIN arr_apps s ON s.id=m.app_id AND s.enabled=1 AND s.is_4k=m.is_4k AND s.kind=CASE m.media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END
 	 WHERE m.id=?
 	 ON CONFLICT(request_id) DO UPDATE SET attempts=0,next_attempt_at=excluded.next_attempt_at,runner_id=NULL,lease_until=NULL,updated_at=excluded.updated_at`,
 		stamp, stamp, stamp, request)
@@ -131,13 +131,13 @@ func (a *App) wakeHandoffs() {
 	}
 }
 
-// handoffServerWait is how often a request with no server to go to looks
+// handoffAppWait is how often a request with no app to go to looks
 // for one again.
-const handoffServerWait = time.Minute
+const handoffAppWait = time.Minute
 
 // claimHandoff takes the most overdue hand-off of an approved request, or one
 // whose runner stopped holding it, and reads everything the attempt needs.
-// A request with no default server waits; one whose chosen server is gone
+// A request with no default app waits; one whose chosen app is gone
 // fails here.
 func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, bool, error) {
 	var job *handoffJob
@@ -155,7 +155,7 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		var profile sql.NullInt64
 		var folder, chosenTags sql.NullString
 		stamp := utcTimestamp(now)
-		err := tx.QueryRowContext(ctx, `SELECT h.request_id,h.kind,h.server_id,h.stage,coalesce(h.remote_id,0),h.attempts,t.tmdb_id,t.tvdb_id,r.requested_by,coalesce(`+humanNameSQL("u")+`,''),
+		err := tx.QueryRowContext(ctx, `SELECT h.request_id,h.kind,h.app_id,h.stage,coalesce(h.remote_id,0),h.attempts,t.tmdb_id,t.tvdb_id,r.requested_by,coalesce(`+humanNameSQL("u")+`,''),
 		 r.is_4k,h.quality_profile_id,h.root_folder,h.tags
 		 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id LEFT JOIN user_accounts u ON u.uuid=r.requested_by
 		 WHERE r.status='approved' AND h.stage<>'done' AND (h.runner_id IS NULL AND h.next_attempt_at<=? OR h.runner_id IS NOT NULL AND h.lease_until<?)
@@ -169,9 +169,9 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		}
 		ran = true
 		j.TVDBID = tvdb.Int64
-		// The server is chosen once: the one picked at approval, or the kind's
+		// The app is chosen once: the one picked at approval, or the kind's
 		// default of the request's quality when the hand-off starts.
-		query := "SELECT id,url,api_key,quality_profile_id,root_folder,tags,coalesce(minimum_availability,''),coalesce(series_type,''),coalesce(season_folders,0),search_on_add,tag_requests FROM arr_servers WHERE enabled=1 AND "
+		query := "SELECT id,url,api_key,quality_profile_id,root_folder,tags,coalesce(minimum_availability,''),coalesce(series_type,''),coalesce(season_folders,0),search_on_add,tag_requests FROM arr_apps WHERE enabled=1 AND "
 		args := []any{}
 		if server.Valid {
 			query += "id=?"
@@ -182,20 +182,20 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		}
 		var tags string
 		var tagRequests bool
-		err = tx.QueryRowContext(ctx, query, args...).Scan(&j.ServerID, &j.URL, &j.Key, &j.Profile, &j.RootFolder, &tags, &j.MinimumAvailability, &j.SeriesType, &j.SeasonFolders, &j.SearchOnAdd, &tagRequests)
+		err = tx.QueryRowContext(ctx, query, args...).Scan(&j.AppID, &j.URL, &j.Key, &j.Profile, &j.RootFolder, &tags, &j.MinimumAvailability, &j.SeriesType, &j.SeasonFolders, &j.SearchOnAdd, &tagRequests)
 		if errors.Is(err, sql.ErrNoRows) && !server.Valid {
-			// No default server yet: the request waits until one is connected.
-			_, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET next_attempt_at=? WHERE request_id=?", utcTimestamp(now.Add(handoffServerWait)), j.RequestID)
+			// No default app yet: the request waits until one is connected.
+			_, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET next_attempt_at=? WHERE request_id=?", utcTimestamp(now.Add(handoffAppWait)), j.RequestID)
 			ran = false
 			return err
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			return failHandoff(ctx, tx, j.RequestID, j.Stage, handoffNoServer, now)
+			return failHandoff(ctx, tx, j.RequestID, j.Stage, handoffNoApp, now)
 		}
 		if err != nil {
 			return err
 		}
-		// Choices made at approval replace the server's own.
+		// Choices made at approval replace the app's own.
 		if chosenTags.Valid {
 			tags = chosenTags.String
 		}
@@ -227,8 +227,8 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 			return err
 		}
 		j.Attempts++
-		if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET server_id=?,runner_id=?,lease_until=?,attempts=?,updated_at=? WHERE request_id=?",
-			j.ServerID, a.scheduler.runner, utcTimestamp(now.Add(handoffLease)), j.Attempts, stamp, j.RequestID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET app_id=?,runner_id=?,lease_until=?,attempts=?,updated_at=? WHERE request_id=?",
+			j.AppID, a.scheduler.runner, utcTimestamp(now.Add(handoffLease)), j.Attempts, stamp, j.RequestID); err != nil {
 			return err
 		}
 		job = &j
@@ -307,7 +307,7 @@ func (a *App) finishHandoff(ctx context.Context, job *handoffJob, out handoffOut
 }
 
 // arrRecord is a movie or series as Radarr or Sonarr return it. It is kept
-// whole so a PUT sends back every field the server gave.
+// whole so a PUT sends back every field the app gave.
 type arrRecord map[string]any
 
 func (r arrRecord) id() int64 {
@@ -323,8 +323,8 @@ func (r arrRecord) flag(name string) bool {
 	return b
 }
 
-// find looks a title up in the server's library by its TMDB (Radarr) or
-// TVDB (Sonarr) ID; nil means the server doesn't have it.
+// find looks a title up in the app's library by its TMDB (Radarr) or
+// TVDB (Sonarr) ID; nil means the app doesn't have it.
 func (c *arrClient) find(ctx context.Context, id int64) (arrRecord, error) {
 	path := "/api/v3/movie?tmdbId=" + strconv.FormatInt(id, 10)
 	if c.kind == "sonarr" {
@@ -342,7 +342,7 @@ func (c *arrClient) find(ctx context.Context, id int64) (arrRecord, error) {
 	return nil, nil
 }
 
-// lookup reads a title the server doesn't have yet, as the base of an add.
+// lookup reads a title the app doesn't have yet, as the base of an add.
 func (c *arrClient) lookup(ctx context.Context, id int64) (arrRecord, error) {
 	if c.kind == "radarr" {
 		var movie arrRecord
@@ -392,7 +392,7 @@ func markSeasons(record arrRecord, requested []int, others bool) bool {
 func (a *App) executeHandoff(ctx context.Context, job *handoffJob) handoffOutcome {
 	client, err := newArrClient(job.Kind, job.URL, job.Key, a.ProviderHTTP)
 	if err != nil {
-		return handoffFailed(job.Stage, handoffNoServer)
+		return handoffFailed(job.Stage, handoffNoApp)
 	}
 	id := job.TMDBID
 	if job.Kind == "sonarr" {
@@ -416,7 +416,7 @@ func (a *App) executeHandoff(ctx context.Context, job *handoffJob) handoffOutcom
 	return a.monitorTitle(ctx, client, job, record)
 }
 
-// addTitle sends a title the server doesn't have, recording the add first.
+// addTitle sends a title the app doesn't have, recording the add first.
 func (a *App) addTitle(ctx context.Context, client *arrClient, job *handoffJob, id int64) handoffOutcome {
 	body, err := client.lookup(ctx, id)
 	if err != nil {
@@ -471,8 +471,8 @@ func (a *App) addTitle(ctx context.Context, client *arrClient, job *handoffJob, 
 	return handoffFailed("queued", handoffAddUnconfirmed)
 }
 
-// monitorTitle makes sure a title the server already has is monitored, with
-// the requested seasons for a show, and starts a search when the server is
+// monitorTitle makes sure a title the app already has is monitored, with
+// the requested seasons for a show, and starts a search when the app is
 // set to search on add. Setting monitored again is harmless, so a restart
 // in this step simply repeats it.
 func (a *App) monitorTitle(ctx context.Context, client *arrClient, job *handoffJob, record arrRecord) handoffOutcome {
@@ -691,7 +691,7 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 		if status != "failed" {
 			return ErrConflict
 		}
-		if err := requireHandoffServer(r.Context(), tx, id, kind); err != nil {
+		if err := requireHandoffApp(r.Context(), tx, id, kind); err != nil {
 			return err
 		}
 		now := time.Now()
@@ -725,13 +725,13 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 
 // handoffFailureText describes a failure code for administrators.
 var handoffFailureText = map[string]string{
-	handoffNoServer:       "No enabled default server to send it to",
-	handoffUnreachable:    "The server could not be reached",
-	handoffUnauthorized:   "The server refused MUM's API key",
-	handoffRejected:       "The server refused the request",
-	handoffUnexpected:     "The server gave an unexpected answer",
-	handoffNotFound:       "The server couldn't find this title",
-	handoffAddUnconfirmed: "The add couldn't be confirmed and the title isn't on the server; retry to send it again",
+	handoffNoApp:       "No Arr app that takes requests is on to send it to",
+	handoffUnreachable:    "The app could not be reached",
+	handoffUnauthorized:   "The app refused MUM's API key",
+	handoffRejected:       "The app refused the request",
+	handoffUnexpected:     "The app gave an unexpected answer",
+	handoffNotFound:       "The app couldn't find this title",
+	handoffAddUnconfirmed: "The add couldn't be confirmed and the title isn't in the app; retry to send it again",
 	handoffNoTVDB:         "The show has no TVDB ID, which Sonarr needs",
 	handoffNoSeasons:      "Sonarr doesn't list the requested seasons",
 }

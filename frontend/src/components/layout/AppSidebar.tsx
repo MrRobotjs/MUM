@@ -17,6 +17,7 @@ import {
   faRotate,
   faCheck,
   faTriangleExclamation,
+  faGaugeHigh,
 } from "@fortawesome/free-solid-svg-icons"
 import { useLocation } from "@tanstack/react-router"
 
@@ -43,9 +44,9 @@ import { useWaitingRequestCount } from "@/hooks/useRequestReview"
 import { useOpenIssueCount } from "@/hooks/useIssues"
 import { useStuckDownloads } from "@/hooks/useStuckDownloads"
 import { stuckAttentionCount } from "@/lib/stuckDownloads"
-import { useArrServers } from "@/hooks/useArrServers"
-import { arrAppSlug } from "@/lib/arrServers"
-import { ArrMark } from "@/components/discover/RequestServers"
+import { useArrApps } from "@/hooks/useArrApps"
+import { arrAppSlug } from "@/lib/arrApps"
+import { ArrMark } from "@/components/arrApps/ArrMark"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -55,7 +56,7 @@ import { NavDiscover } from "@/components/layout/NavDiscover"
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, hasAdminAccess, hasPermission, hasAnyPermission } = useAuth()
   const { discover } = useDiscoverFeature()
-  const { servers: arrApps } = useArrServers(isAdministrator)
+  const { apps: arrApps } = useArrApps(isAdministrator)
   const { stuck } = useStuckDownloads(isAdministrator && arrApps.length > 0)
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
@@ -264,7 +265,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // Arr Apps: one link per Radarr or Sonarr app, with what needs attention on it.
   const arrAppItems = [...arrApps].sort((a, b) => a.name.localeCompare(b.name)).map((app) => {
     const url = `/admin/arr-apps/${arrAppSlug(arrApps, app)}`
-    const count = stuckAttentionCount(stuck.filter((view) => view.server_id === app.id))
+    const count = stuckAttentionCount(stuck.filter((view) => view.app_id === app.id))
     return {
       title: app.name,
       url,
@@ -273,6 +274,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       count: count ? <SidebarCount value={count} singular="download needs attention" plural="downloads need attention" /> : null,
     }
   })
+  const overviewItem = { title: 'Overview', url: '/admin/arr-apps', icon: faGaugeHigh, isActive: location.pathname === '/admin/arr-apps' }
   const navMainItems = isAdministrator ? (isFocusedRoute ? [dashboardItem] : adminItems) : []
 
   return (
@@ -298,7 +300,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         {homeItems.length > 0 && <NavMain items={homeItems}>{isFocusedRoute || !discover ? null : <NavDiscover />}</NavMain>}
         {(hasAdminAccess || navMainItems.length > 0) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
         {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
-        {isAdministrator && !isFocusedRoute && arrAppItems.length > 0 ? <NavMain items={arrAppItems} label="Arr Apps" /> : null}
+        {isAdministrator && !isFocusedRoute && arrAppItems.length > 0 ? <NavMain items={[overviewItem, ...arrAppItems]} label="Arr Apps" /> : null}
         {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
         {isAccountRoute ? <NavAccount /> : null}
       </SidebarContent>

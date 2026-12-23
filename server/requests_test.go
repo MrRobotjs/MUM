@@ -15,7 +15,7 @@ func requestMember(t *testing.T, a *App, s *Store, ownerToken, name string, perm
 	// with a Radarr and Sonarr to send to.
 	standInArr(t, s, "radarr")
 	standInArr(t, s, "sonarr")
-	activityExec(t, s, "UPDATE discover_settings SET enabled=1,request_movies=1,request_tv=1 WHERE singleton=1 AND revision=1")
+	activityExec(t, s, "UPDATE discover_settings SET enabled=1 WHERE singleton=1 AND revision=1")
 	owner, _ := s.Authenticate(t.Context(), ownerToken)
 	user, err := s.CreateAccount(t.Context(), owner.UUID, name, "fixture-hash", false)
 	if err != nil {
@@ -378,8 +378,8 @@ func TestRequestsFallBackToRadarrAndSonarr(t *testing.T) {
 	sonarr := newWantedFixture(t, "Sonarr")
 	sonarr.lookup = []map[string]any{{"title": "Thrones", "year": 2011, "tmdbId": 1399, "tvdbId": 121361, "network": "HBO",
 		"seasons": []map[string]any{{"seasonNumber": 0}, {"seasonNumber": 1, "statistics": map[string]any{"totalEpisodeCount": 10}}, {"seasonNumber": 2}}}}
-	keepSearchingServer(t, a, owner, radarr, "radarr")
-	keepSearchingServer(t, a, owner, sonarr, "sonarr")
+	addKeepSearchingApp(t, a, owner, radarr, "radarr")
+	addKeepSearchingApp(t, a, owner, sonarr, "sonarr")
 
 	// The title page reads Radarr by TMDB ID and Sonarr by TVDB ID.
 	movie := responseData(t, apiRequest(a, "GET", "/api/discover/movie/603", viewer, nil, nil))

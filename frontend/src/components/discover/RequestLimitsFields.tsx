@@ -1,6 +1,6 @@
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { SwitchRow } from './KeepSearchingDialog'
+import { SwitchRow } from '../common/SwitchRow'
 import type { RequestLimits } from '../../lib/requestLimits'
 
 const START_LIMIT = 5

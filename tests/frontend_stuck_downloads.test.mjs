@@ -8,7 +8,7 @@ const run = (extra = {}) => ({started_at: '2026-12-10T10:00:00.123456789Z', fini
 const media = {name: '', detail: '', poster_url: null};
 const item = (extra = {}) => ({title: 'Some.Release.1080p', strikes: 2, failed_import: false, note: '', first_seen_at: '2026-12-10T09:00:00Z', checked_at: '2026-12-10T10:00:00Z', ...media, ...extra});
 const removal = (extra = {}) => ({title: 'Old.Release.720p', reason: 'stalled', outcome: 'would_remove', strikes: 3, occurred_at: '2026-12-10T09:50:00Z', note: '', ...media, ...extra});
-const view = (extra = {}) => ({...settings(), server_id: 3, revision: 2, state: 'scheduled', next_run_at: '2026-12-10T10:10:00Z', last_finished_at: '2026-12-10T10:00:01.5Z',
+const view = (extra = {}) => ({...settings(), app_id: 3, revision: 2, state: 'scheduled', next_run_at: '2026-12-10T10:10:00Z', last_finished_at: '2026-12-10T10:00:01.5Z',
   runs: [run()], items: [item()], removals: [removal()], ...extra});
 
 test('Stuck downloads adapters', async t => {
@@ -19,10 +19,10 @@ test('Stuck downloads adapters', async t => {
     assert.equal(a.parseStuckDownloads(view({revision: 0, enabled: false, state: 'off', next_run_at: null, runs: [], items: [], removals: []})).revision, 0);
     for (const bad of [view({state: 'waiting'}), view({strikes: 0}), view({strikes: 11}), view({interval_minutes: 4}), view({max_size_gb: 0}), view({max_download_minutes: -1}),
       view({next_run_at: 'soon'}), view({runs: [run({code: 'odd'})]}), view({items: [item({title: 'x'.repeat(301)})]}), view({removals: [removal({reason: 'slow'})]}),
-      view({removals: [removal({outcome: 'kept'})]}), view({items: [item({note: 'x'.repeat(301)})]}), view({removals: [removal({note: 7})]}), view({server_id: 0}), view({dry_run: 'yes'}), view({state: 'toString'})])
+      view({removals: [removal({outcome: 'kept'})]}), view({items: [item({note: 'x'.repeat(301)})]}), view({removals: [removal({note: 7})]}), view({app_id: 0}), view({dry_run: 'yes'}), view({state: 'toString'})])
       assert.throws(() => a.parseStuckDownloads(bad));
-    assert.throws(() => a.parseStuckDownloadsList({servers: [view(), view()]}));
-    assert.equal(a.parseStuckDownloadsList({servers: [view(), view({server_id: 4})]}).length, 2);
+    assert.throws(() => a.parseStuckDownloadsList({apps: [view(), view()]}));
+    assert.equal(a.parseStuckDownloadsList({apps: [view(), view({app_id: 4})]}).length, 2);
   });
 
   await t.test('values are checked before saving', () => {
@@ -36,6 +36,13 @@ test('Stuck downloads adapters', async t => {
     assert.equal(a.stuckChanged(saved, a.stuckValues(saved)), false);
     assert.equal(a.stuckChanged(saved, {...a.stuckValues(saved), strikes: 4}), true);
     assert.equal(a.stuckChanged({...saved, revision: 0}, a.stuckValues(saved)), true);
+  });
+
+  await t.test('the tab counts only edited values as unsaved', () => {
+    const saved = a.parseStuckDownloads(view());
+    assert.equal(a.stuckEdited(saved, a.stuckValues(saved)), false);
+    assert.equal(a.stuckEdited({...saved, revision: 0}, a.stuckValues(saved)), false, 'defaults nobody changed hold nothing');
+    assert.equal(a.stuckEdited(saved, {...a.stuckValues(saved), dry_run: false}), true);
   });
 
   await t.test('turning on removal needs a confirmation', () => {
@@ -97,8 +104,8 @@ test('Stuck downloads adapters', async t => {
 
   await t.test('recent actions from every server, newest first', () => {
     const one = a.parseStuckDownloads(view({removals: [removal({title: 'A', occurred_at: '2026-12-10T09:00:00Z'}), removal({title: 'C', occurred_at: '2026-12-08T09:00:00Z'})]}));
-    const two = a.parseStuckDownloads(view({server_id: 4, removals: [removal({title: 'B', occurred_at: '2026-12-09T09:00:00+02:00'})]}));
-    assert.deepEqual(a.recentStuckActions([one, two]).map(r => [r.title, r.server_id]), [['A', 3], ['B', 4], ['C', 3]]);
+    const two = a.parseStuckDownloads(view({app_id: 4, removals: [removal({title: 'B', occurred_at: '2026-12-09T09:00:00+02:00'})]}));
+    assert.deepEqual(a.recentStuckActions([one, two]).map(r => [r.title, r.app_id]), [['A', 3], ['B', 4], ['C', 3]]);
     assert.deepEqual(a.recentStuckActions([]), []);
   });
 
@@ -118,8 +125,25 @@ test('Stuck downloads adapters', async t => {
 
   await t.test('the sidebar counts every download that needs attention', () => {
     const one = a.parseStuckDownloads(view({items: [item(), item({failed_import: true, strikes: 0})]}));
-    const two = a.parseStuckDownloads(view({server_id: 4, items: [item()]}));
+    const two = a.parseStuckDownloads(view({app_id: 4, items: [item()]}));
     assert.equal(a.stuckAttentionCount([one, two]), 3);
     assert.equal(a.stuckAttentionCount([]), 0);
   });
+});
+
+test('the Stuck downloads tab saves with the unsaved-changes bar and keeps Check now in its card', async () => {
+  const {readFileSync, existsSync} = await import('node:fs');
+  const src = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
+  const form = src('components/arrApps/StuckDownloadsForm.tsx');
+  const page = src('pages/AdminSettingsArrAppPage.tsx');
+  assert.match(form, /<UnsavedChangesBar /);
+  assert.match(form, /stuckEdited\(/);
+  assert.match(form, /<CardActions>[\s\S]*Check now[\s\S]*<\/CardActions>/);
+  assert.match(form, /checkStuckNow\(/);
+  assert.match(form, /startsRemoving\(/);
+  assert.match(form, /confirmLabel="Start removing"/);
+  assert.doesNotMatch(form, /ResponsiveDialog/);
+  assert.match(page, /<StuckDownloadsForm /);
+  assert.doesNotMatch(page, /StuckDownloadsDialog/);
+  assert.equal(existsSync(new URL('../frontend/src/components/discover/StuckDownloadsDialog.tsx', import.meta.url)), false);
 });

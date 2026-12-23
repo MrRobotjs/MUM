@@ -102,10 +102,10 @@ func searchRequestSetup(t *testing.T, kind string) (*App, *Store, string, *arrLi
 	a, s, owner, f, id := handoffSetup(t, kind)
 	runHandoff(t, a)
 	var server, remote int64
-	if err := s.reader.QueryRow("SELECT server_id,remote_id FROM request_handoffs WHERE request_id=?", int64(id)).Scan(&server, &remote); err != nil {
+	if err := s.reader.QueryRow("SELECT app_id,remote_id FROM request_handoffs WHERE request_id=?", int64(id)).Scan(&server, &remote); err != nil {
 		t.Fatal(err)
 	}
-	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(server)+"/keep-searching", owner, searchSettings(0, map[string]any{"skip_tags": []int64{}}), nil); w.Code != 200 {
+	if w := apiRequest(a, "PUT", "/api/arr-apps/"+itoa(server)+"/keep-searching", owner, searchSettings(0, map[string]any{"tag_filter_exclude": []int64{}}), nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	return a, s, owner, f, id, server, remote
@@ -114,9 +114,9 @@ func searchRequestSetup(t *testing.T, kind string) (*App, *Store, string, *arrLi
 // searchRun runs Keep searching now and returns the commands it sent.
 func searchRun(t *testing.T, a *App, s *Store, f *arrLibraryFixture, server int64) []map[string]any {
 	t.Helper()
-	activityExec(t, s, "UPDATE arr_search_settings SET next_run_at=? WHERE server_id=?", utcTimestamp(time.Now()), server)
+	activityExec(t, s, "UPDATE keep_searching_settings SET next_run_at=? WHERE app_id=?", utcTimestamp(time.Now()), server)
 	before, _ := f.sent()
-	if ran, err := a.runDueArrSearch(t.Context()); err != nil || !ran {
+	if ran, err := a.runDueKeepSearching(t.Context()); err != nil || !ran {
 		t.Fatal("run", ran, err)
 	}
 	writes, bodies := f.sent()
@@ -148,7 +148,7 @@ func TestKeepSearchingSearchesRequestsFirst(t *testing.T) {
 	if searches != 1 || last == "" {
 		t.Fatal("search not recorded", searches, last)
 	}
-	if runs := keepSearchingView(t, a, owner, server)["runs"].([]any); !slices.Contains(runs[0].(map[string]any)["titles"].([]any), any("The Matrix (request)")) {
+	if runs := fetchKeepSearchingView(t, a, owner, server)["runs"].([]any); !slices.Contains(runs[0].(map[string]any)["titles"].([]any), any("The Matrix (request)")) {
 		t.Fatal("run log", runs[0])
 	}
 	// The next search waits six hours.
@@ -171,7 +171,7 @@ func TestKeepSearchingSearchesRequestsFirst(t *testing.T) {
 	if commands := searchRun(t, a, s, f, server); len(commands) != 0 {
 		t.Fatal("searched a removed movie", commands)
 	}
-	if view := keepSearchingView(t, a, owner, server)["runs"].([]any)[0].(map[string]any); view["code"] == "failed" {
+	if view := fetchKeepSearchingView(t, a, owner, server)["runs"].([]any)[0].(map[string]any); view["code"] == "failed" {
 		t.Fatal("a removed movie failed the run", view)
 	}
 }
@@ -209,7 +209,7 @@ func TestRequestsStillSearchingAfterTwoWeeksAreFlagged(t *testing.T) {
 		t.Fatal(view["searching"])
 	}
 	activityExec(t, s, "UPDATE request_handoffs SET sent_at=? WHERE request_id=?", utcTimestamp(time.Now().Add(-15*24*time.Hour)), int64(id))
-	activityExec(t, s, "UPDATE arr_search_settings SET enabled=0")
+	activityExec(t, s, "UPDATE keep_searching_settings SET enabled=0")
 	searching = reviewList(t, a, owner, "processing")[0].(map[string]any)["searching"].(map[string]any)
 	if searching["still_searching"] != true || searching["keep_searching"] != false {
 		t.Fatal(searching)
@@ -352,8 +352,8 @@ func TestSilentRadarrDoesNotHoldUpCompletion(t *testing.T) {
 	// A second sent movie on the same Radarr.
 	activityExec(t, s, "INSERT INTO request_titles(media_type,tmdb_id,title,created_at,updated_at) VALUES('movie',604,'Reloaded','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
 	activityExec(t, s, "INSERT INTO media_requests(title_id,media_type,requested_by,status,created_at,updated_at) SELECT id,'movie',(SELECT requested_by FROM media_requests LIMIT 1),'processing','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z' FROM request_titles WHERE tmdb_id=604")
-	activityExec(t, s, `INSERT INTO request_handoffs(request_id,kind,server_id,stage,remote_id,created_at,updated_at)
-	 SELECT r.id,'radarr',(SELECT server_id FROM request_handoffs LIMIT 1),'done',999,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z' FROM media_requests r JOIN request_titles t ON t.id=r.title_id WHERE t.tmdb_id=604`)
+	activityExec(t, s, `INSERT INTO request_handoffs(request_id,kind,app_id,stage,remote_id,created_at,updated_at)
+	 SELECT r.id,'radarr',(SELECT app_id FROM request_handoffs LIMIT 1),'done',999,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z' FROM media_requests r JOIN request_titles t ON t.id=r.title_id WHERE t.tmdb_id=604`)
 	// Radarr stops answering: requests hang instead of being refused.
 	var hits atomic.Int32
 	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -361,7 +361,7 @@ func TestSilentRadarrDoesNotHoldUpCompletion(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	t.Cleanup(silent.Close)
-	activityExec(t, s, "UPDATE arr_servers SET url=?", silent.URL)
+	activityExec(t, s, "UPDATE arr_apps SET url=?", silent.URL)
 	catalogueTitle(t, s, "movie", 603, nil)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)

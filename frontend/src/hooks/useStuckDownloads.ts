@@ -9,7 +9,7 @@ const empty: StuckDownloads[] = []
  * Radarr and Sonarr server. Off (enabled false) reads nothing.
  */
 export const useStuckDownloads = (enabled = true) => {
-  const { data, error, isLoading, mutate } = useSWR(enabled ? '/api/arr-servers/stuck-downloads' : null, async (url: string) => {
+  const { data, error, isLoading, mutate } = useSWR(enabled ? '/api/arr-apps/stuck-downloads' : null, async (url: string) => {
     const { data } = await requestJson<{ data: unknown }>(url)
     return parseStuckDownloadsList(data)
   }, { refreshInterval: 15000 })

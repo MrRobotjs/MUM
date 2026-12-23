@@ -65,8 +65,8 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
 
 /**
  * Requests: personal requests, the pending queue to approve or decline, and every
- * request with its status. Approved requests are sent to the default Radarr
- * or Sonarr server of their quality (standard or 4K), or to the server,
+ * request with its status. Approved requests are sent to the Radarr
+ * or Sonarr app that takes requests of their quality (standard or 4K), or to the app,
  * profile, folder and tags chosen with Approve with options; a failed one
  * says why and can be retried or declined. A
  * sent request shows how Keep searching has looked for it, and is flagged

@@ -33,7 +33,7 @@ export function RequestNotificationsCard() {
     <Card>
       <SettingHeader title="Notifications" info={<>
         <p>MUM tells you when a request you made or joined is approved, declined or ready to watch.</p>
-        {hasAdminAccess ? <p>As an administrator you also hear when someone makes a request and when sending one to Radarr or Sonarr fails.</p> : null}
+        {hasAdminAccess ? <p>As an administrator you also hear when someone makes a request and when sending one to an Arr app fails.</p> : null}
       </>} />
       <CardContent className="space-y-3">
         <div className="account-preference-row flex items-start justify-between gap-4">

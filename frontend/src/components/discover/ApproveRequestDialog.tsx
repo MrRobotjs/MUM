@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
 import { useRequestOptions } from '../../hooks/useRequestOptions'
-import { ARR_APPS } from '../../lib/arrServers'
+import { ARR_APPS } from '../../lib/arrApps'
 import { formatBytes } from '../../lib/plexResources'
 import { approvalStart, approveRequest, type ApprovalOptions, type ReviewRequest } from '../../lib/requestReview'
 import type { RequestServerChoice } from '../../lib/requests'
@@ -17,26 +17,26 @@ import { faCircleCheck } from '@fortawesome/free-solid-svg-icons'
 const serverLabel = (s: RequestServerChoice, fourK: boolean) => (s.is_default ? `${s.name} · ${fourK ? '4K default' : 'Default'}` : s.name)
 
 /**
- * Approve with options: send a request to another server of its kind and
+ * Approve with options: send a request to another app of its kind and
  * quality, with another quality profile, root folder or tags. The choices
- * start from the requester's choice or the server's own settings; the servers
- * and what they offer come from the request server list, which leaves out
- * servers that can't be reached.
+ * start from the requester's choice or the app's own settings; the apps
+ * and what they offer come from the request app list, which leaves out
+ * apps that can't be reached.
  */
 export const ApproveRequestDialog = ({ request, onOpenChange }: { request: ReviewRequest | null; onOpenChange: (open: boolean) => void }) => {
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
   const { data: servers, error: loadError, isLoading } = useRequestOptions(request?.media_type ?? 'movie', request?.is_4k ?? false, request !== null)
   // What was picked, and for which request: each opening starts from the
-  // server chosen with the request, or the default.
+  // app chosen with the request, or the default.
   const [picked, setPicked] = useState<{ request: number; options: ApprovalOptions } | null>(null)
   const chosen = picked && picked.request === request?.id ? picked.options : null
   const setChosen = (options: ApprovalOptions) => { if (request) setPicked({ request: request.id, options }) }
   const [busy, setBusy] = useState(false)
 
-  const first = servers?.find((s) => s.id === request?.options?.server_id) ?? servers?.[0]
+  const first = servers?.find((s) => s.id === request?.options?.app_id) ?? servers?.[0]
   const options = chosen ?? (first ? approvalStart(first, request?.options) : null)
-  const server = servers?.find((s) => s.id === options?.server_id)
+  const server = servers?.find((s) => s.id === options?.app_id)
   const app = ARR_APPS[request?.media_type === 'tv' ? 'sonarr' : 'radarr']
 
   const set = <K extends keyof ApprovalOptions>(key: K, value: ApprovalOptions[K]) => options && setChosen({ ...options, [key]: value })
@@ -72,17 +72,17 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
         </>
       }>
       {isLoading ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading {app.name} servers</p>
+        <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading {app.name} apps</p>
       ) : loadError ? (
         <p className="text-sm text-destructive">{(loadError as Error).message}</p>
       ) : !servers || !server || !options ? (
-        <p className="text-sm text-muted-foreground">There’s no {quality} {app.name} server on that can be reached to send this request to.</p>
+        <p className="text-sm text-muted-foreground">There’s no {quality} {app.name} app on that can be reached to send this request to.</p>
       ) : (
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>Server</Label>
+            <Label>App</Label>
             <Select value={String(server.id)} onValueChange={(v) => { const next = servers.find((s) => s.id === Number(v)); if (next) setChosen(approvalStart(next, request?.options)) }}>
-              <SelectTrigger className="w-full" aria-label="Server"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full" aria-label="App"><SelectValue /></SelectTrigger>
               <SelectContent>{servers.map((s) => <SelectItem key={s.id} value={String(s.id)}>{serverLabel(s, Boolean(request?.is_4k))}</SelectItem>)}</SelectContent>
             </Select>
           </div>
@@ -118,7 +118,7 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            These start from the server’s own settings. Only {quality} {app.name} servers are listed{request?.is_4k ? ': 4K requests go to 4K servers only' : ''}.
+            These start from the app’s own settings. Only {quality} {app.name} apps are listed{request?.is_4k ? ': 4K requests go to 4K apps only' : ''}.
           </p>
         </div>
       )}

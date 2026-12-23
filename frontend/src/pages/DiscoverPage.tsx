@@ -108,7 +108,7 @@ export const DiscoverPage = () => {
       {(query && search?.source === 'tmdb') || (browsing && trending.titles) ? (
         <p className="border-t pt-4 text-xs text-muted-foreground">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
       ) : query && search?.source === 'arr' ? (
-        <p className="border-t pt-4 text-xs text-muted-foreground">Results come from Radarr and Sonarr because TMDB isn’t available.</p>
+        <p className="border-t pt-4 text-xs text-muted-foreground">Results come from your Arr apps because TMDB isn’t available.</p>
       ) : null}
     </div>
   )

@@ -544,7 +544,7 @@ var errSearchUnavailable = errors.New("no search source")
 // searchArr searches the default Radarr and Sonarr servers. Results without
 // a TMDB ID are left out because requests are keyed by it.
 func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, error) {
-	rows, err := a.store.reader.QueryContext(ctx, "SELECT kind,url,api_key FROM arr_servers WHERE enabled=1 AND is_default=1 AND is_4k=0 ORDER BY kind")
+	rows, err := a.store.reader.QueryContext(ctx, "SELECT kind,url,api_key FROM arr_apps WHERE enabled=1 AND is_default=1 AND is_4k=0 ORDER BY kind")
 	if err != nil {
 		return nil, err
 	}
@@ -661,7 +661,7 @@ func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, errSearchUnavailable):
-			fail(w, 503, "SEARCH_UNAVAILABLE", "Search needs TMDB or a default Radarr or Sonarr server that answers")
+			fail(w, 503, "SEARCH_UNAVAILABLE", "Search needs TMDB or an Arr app that takes requests and answers")
 		case r.Context().Err() != nil:
 			fail(w, 503, "SEARCH_UNAVAILABLE", "The search was cancelled")
 		default:
@@ -984,7 +984,7 @@ func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
 			fail(w, 404, "TITLE_NOT_FOUND", "No such title")
 			return
 		case errors.Is(err, errTMDBOff):
-			fail(w, 503, "TMDB_UNAVAILABLE", "Title details need TMDB, or a default Radarr or Sonarr server")
+			fail(w, 503, "TMDB_UNAVAILABLE", "Title details need TMDB, or an Arr app that takes requests")
 			return
 		case err != nil:
 			fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now")

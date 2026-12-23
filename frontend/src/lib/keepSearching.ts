@@ -1,38 +1,62 @@
+import { faArrowUp, faBullseye, faInbox, faMagnifyingGlass, type IconDefinition } from '@fortawesome/free-solid-svg-icons'
 import { requestJson } from '../util/apiClient'
-import type { ArrKind } from './arrServers'
+import type { ArrKind } from './arrApps'
 import { parseOffsetTimestamp } from '../util/calendarDates'
 
-/** How Sonarr searches for missing episodes. Radarr always searches per movie. */
-export const SEARCH_BY = [
-  { value: 'season', label: 'A whole season' },
-  { value: 'show', label: 'The whole show' },
-  { value: 'episode', label: 'Single episodes' },
+/** How Sonarr searches: one episode at a time, or the episode's season. Radarr always searches per movie. */
+export const SEARCH_MODES = [
+  { value: 'episode', label: 'Episode search (default)' },
+  { value: 'season_context', label: 'Season-context search (advanced)' },
 ] as const
 
+export const SEARCH_ORDERS = [
+  { value: 'random', label: 'Random (default)' },
+  { value: 'chronological', label: 'Chronological' },
+] as const
+
+/**
+ * One app's Keep searching settings: three passes (missing, below cutoff,
+ * upgrades), each with its own batch, cooldown, rolling-hour cap (0 means no
+ * cap) and tag filter, and what applies to them all. Tag filters hold the
+ * app's tag IDs.
+ */
 export type KeepSearchingSettings = {
   enabled: boolean
-  missing_per_run: number
-  upgrades_per_run: number
-  interval_minutes: number
+  missing_enabled: boolean
+  batch_size: number
+  sleep_interval_mins: number
   hourly_cap: number
-  monitored_only: boolean
-  skip_unreleased: boolean
-  release_delay_days: number
-  forget_hours: number
-  queue_limit: number | null
-  skip_tags: number[]
-  search_by: string
-  schedule: SearchScheduleRule[]
+  cooldown_days: number
+  post_release_grace_hrs: number
+  missing_hot_retry_window_hrs: number
+  missing_hot_retry_interval_hrs: number
+  queue_limit: number
+  allowed_time_window: string
+  search_order: string
+  tag_filter_include: number[]
+  tag_filter_exclude: number[]
+  tag_filter_missing_exclude: number[]
+  sonarr_search_mode: string
+  cutoff_enabled: boolean
+  cutoff_batch_size: number
+  cutoff_cooldown_days: number
+  cutoff_hourly_cap: number
+  tag_filter_cutoff_exclude: number[]
+  upgrade_enabled: boolean
+  upgrade_batch_size: number
+  upgrade_cooldown_days: number
+  upgrade_hourly_cap: number
+  tag_filter_upgrade_exclude: number[]
+  upgrade_sonarr_search_mode: string
+  upgrade_series_window_size: number
 }
-
-export type SearchScheduleRule = { minute: number; action: 'enable' | 'disable' | 'limit'; limit: number }
 
 export type KeepSearchingRun = {
   started_at: string
   finished_at: string
   missing_searched: number
   upgrades_searched: number
-  code: 'searched' | 'nothing_to_search' | 'cap_reached' | 'queue_full' | 'failed' | 'stopped'
+  code: 'searched' | 'nothing_to_search' | 'cap_reached' | 'queue_full' | 'outside_window' | 'failed' | 'stopped'
   message: string
   titles: string[]
 }
@@ -40,54 +64,83 @@ export type KeepSearchingRun = {
 export type KeepSearchingState = 'off' | 'running' | 'paused' | 'scheduled'
 
 export type KeepSearching = KeepSearchingSettings & {
-  server_id: number
+  app_id: number
   /** 0 until the settings are first saved; the values are then the defaults. */
   revision: number
   state: KeepSearchingState
   next_run_at: string | null
   last_finished_at: string | null
   searches_24h: number
+  /** Each search's sends in the last hour, against its hourly cap. */
+  searches_1h: Record<KeepSearchingPass, number>
   runs: KeepSearchingRun[]
 }
 
-/** The limits the server accepts for each number. */
+export type KeepSearchingPass = 'missing' | 'cutoff' | 'upgrade'
+
+/** The limits the server accepts for each number. Upgrade batch and cap above 5, and cooldown below 7, are held to those. */
 export const KEEP_SEARCHING_LIMITS = {
-  missing_per_run: [0, 50],
-  upgrades_per_run: [0, 50],
-  interval_minutes: [1, 10080],
-  hourly_cap: [1, 200],
-  release_delay_days: [0, 365],
-  forget_hours: [1, 2160],
+  batch_size: [1, 250],
+  sleep_interval_mins: [1, 525600],
+  hourly_cap: [0, 10000],
+  cooldown_days: [0, 3650],
+  post_release_grace_hrs: [0, 8760],
+  missing_hot_retry_window_hrs: [0, 8760],
+  missing_hot_retry_interval_hrs: [0, 8760],
   queue_limit: [0, 10000],
+  cutoff_batch_size: [1, 250],
+  cutoff_cooldown_days: [0, 3650],
+  cutoff_hourly_cap: [0, 10000],
+  upgrade_batch_size: [1, 250],
+  upgrade_cooldown_days: [0, 3650],
+  upgrade_hourly_cap: [0, 10000],
+  upgrade_series_window_size: [1, 100],
 } as const
 
-const RUN_CODES = ['searched', 'nothing_to_search', 'cap_reached', 'queue_full', 'failed', 'stopped']
+export type KeepSearchingNumber = keyof typeof KEEP_SEARCHING_LIMITS
+export type KeepSearchingTagFilter = 'tag_filter_include' | 'tag_filter_exclude' | 'tag_filter_missing_exclude' | 'tag_filter_cutoff_exclude' | 'tag_filter_upgrade_exclude'
+const TAG_FILTERS: KeepSearchingTagFilter[] = ['tag_filter_include', 'tag_filter_exclude', 'tag_filter_missing_exclude', 'tag_filter_cutoff_exclude', 'tag_filter_upgrade_exclude']
+const NUMBERS = Object.keys(KEEP_SEARCHING_LIMITS) as KeepSearchingNumber[]
+
+/** What a new app starts with. */
+export const KEEP_SEARCHING_DEFAULTS: KeepSearchingSettings = {
+  enabled: false, missing_enabled: true, batch_size: 2, sleep_interval_mins: 30, hourly_cap: 4, cooldown_days: 14,
+  post_release_grace_hrs: 6, missing_hot_retry_window_hrs: 0, missing_hot_retry_interval_hrs: 2, queue_limit: 0, allowed_time_window: '', search_order: 'random',
+  tag_filter_include: [], tag_filter_exclude: [], tag_filter_missing_exclude: [], sonarr_search_mode: 'episode',
+  cutoff_enabled: false, cutoff_batch_size: 1, cutoff_cooldown_days: 21, cutoff_hourly_cap: 1, tag_filter_cutoff_exclude: [],
+  upgrade_enabled: false, upgrade_batch_size: 1, upgrade_cooldown_days: 90, upgrade_hourly_cap: 1, tag_filter_upgrade_exclude: [],
+  upgrade_sonarr_search_mode: 'episode', upgrade_series_window_size: 5,
+}
+
+const PASSES: KeepSearchingPass[] = ['missing', 'cutoff', 'upgrade']
+const RUN_CODES = ['searched', 'nothing_to_search', 'cap_reached', 'queue_full', 'outside_window', 'failed', 'stopped']
 const STATES = ['off', 'running', 'paused', 'scheduled']
 
 const whole = (v: unknown, [min, max]: readonly [number, number]) => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max
 const stamp = (v: unknown) => typeof v === 'string' && v.length <= 64 && parseOffsetTimestamp(v) !== null
-const L = KEEP_SEARCHING_LIMITS
+const tagList = (v: unknown) => Array.isArray(v) && v.length <= 32 && v.every((t) => Number.isSafeInteger(t) && t > 0) && new Set(v).size === v.length
 
 function validSettings(s: KeepSearchingSettings) {
-  return typeof s.enabled === 'boolean' && typeof s.monitored_only === 'boolean' && typeof s.skip_unreleased === 'boolean' &&
-    whole(s.missing_per_run, L.missing_per_run) && whole(s.upgrades_per_run, L.upgrades_per_run) && whole(s.interval_minutes, L.interval_minutes) &&
-    whole(s.hourly_cap, L.hourly_cap) && whole(s.release_delay_days, L.release_delay_days) && whole(s.forget_hours, L.forget_hours) &&
-    (s.queue_limit === null || whole(s.queue_limit, L.queue_limit)) &&
-    Array.isArray(s.skip_tags) && s.skip_tags.length <= 20 && s.skip_tags.every((t) => Number.isSafeInteger(t) && t > 0) && new Set(s.skip_tags).size === s.skip_tags.length &&
-    SEARCH_BY.some((o) => o.value === s.search_by) && Array.isArray(s.schedule) && s.schedule.length <= 24 &&
-    s.schedule.every((r, i) => whole(r.minute, [0, 1439]) && ['enable', 'disable', 'limit'].includes(r.action) && (r.action === 'limit' ? whole(r.limit, [1, 200]) : r.limit === 0) &&
-      !s.schedule.slice(0, i).some(p => p.minute === r.minute && (p.action === 'limit') === (r.action === 'limit')))
+  return ['enabled', 'missing_enabled', 'cutoff_enabled', 'upgrade_enabled'].every((k) => typeof s[k as keyof KeepSearchingSettings] === 'boolean') &&
+    NUMBERS.every((k) => whole(s[k], KEEP_SEARCHING_LIMITS[k])) && TAG_FILTERS.every((k) => tagList(s[k])) &&
+    typeof s.allowed_time_window === 'string' && s.allowed_time_window.length <= 200 && SEARCH_ORDERS.some((o) => o.value === s.search_order) &&
+    SEARCH_MODES.some((o) => o.value === s.sonarr_search_mode) && SEARCH_MODES.some((o) => o.value === s.upgrade_sonarr_search_mode)
 }
 
 const settingsOf = (s: KeepSearchingSettings): KeepSearchingSettings => ({
-  enabled: s.enabled, missing_per_run: s.missing_per_run, upgrades_per_run: s.upgrades_per_run, interval_minutes: s.interval_minutes, hourly_cap: s.hourly_cap,
-  monitored_only: s.monitored_only, skip_unreleased: s.skip_unreleased, release_delay_days: s.release_delay_days, forget_hours: s.forget_hours,
-  queue_limit: s.queue_limit, skip_tags: [...s.skip_tags], search_by: s.search_by, schedule: s.schedule.map(r => ({ ...r })),
+  enabled: s.enabled, missing_enabled: s.missing_enabled, batch_size: s.batch_size, sleep_interval_mins: s.sleep_interval_mins, hourly_cap: s.hourly_cap,
+  cooldown_days: s.cooldown_days, post_release_grace_hrs: s.post_release_grace_hrs, missing_hot_retry_window_hrs: s.missing_hot_retry_window_hrs,
+  missing_hot_retry_interval_hrs: s.missing_hot_retry_interval_hrs, queue_limit: s.queue_limit, allowed_time_window: s.allowed_time_window, search_order: s.search_order,
+  tag_filter_include: [...s.tag_filter_include], tag_filter_exclude: [...s.tag_filter_exclude], tag_filter_missing_exclude: [...s.tag_filter_missing_exclude],
+  sonarr_search_mode: s.sonarr_search_mode, cutoff_enabled: s.cutoff_enabled, cutoff_batch_size: s.cutoff_batch_size, cutoff_cooldown_days: s.cutoff_cooldown_days,
+  cutoff_hourly_cap: s.cutoff_hourly_cap, tag_filter_cutoff_exclude: [...s.tag_filter_cutoff_exclude], upgrade_enabled: s.upgrade_enabled,
+  upgrade_batch_size: s.upgrade_batch_size, upgrade_cooldown_days: s.upgrade_cooldown_days, upgrade_hourly_cap: s.upgrade_hourly_cap,
+  tag_filter_upgrade_exclude: [...s.tag_filter_upgrade_exclude], upgrade_sonarr_search_mode: s.upgrade_sonarr_search_mode, upgrade_series_window_size: s.upgrade_series_window_size,
 })
 
 function parseRun(value: unknown): KeepSearchingRun {
   const r = value as KeepSearchingRun
-  if (!r || !stamp(r.started_at) || !stamp(r.finished_at) || !whole(r.missing_searched, [0, 50]) || !whole(r.upgrades_searched, [0, 50]) ||
+  if (!r || !stamp(r.started_at) || !stamp(r.finished_at) || !whole(r.missing_searched, [0, 10000]) || !whole(r.upgrades_searched, [0, 10000]) ||
     !RUN_CODES.includes(r.code) || typeof r.message !== 'string' || r.message.length > 200 ||
     !Array.isArray(r.titles) || r.titles.length > 100 || !r.titles.every((t) => typeof t === 'string' && t.length <= 300))
     throw Error('Invalid Keep searching run')
@@ -96,47 +149,74 @@ function parseRun(value: unknown): KeepSearchingRun {
 
 export function parseKeepSearching(value: unknown): KeepSearching {
   const v = value as KeepSearching
-  if (!v || !Number.isSafeInteger(v.server_id) || v.server_id < 1 || !Number.isSafeInteger(v.revision) || v.revision < 0 || !validSettings(v) ||
+  if (!v || !Number.isSafeInteger(v.app_id) || v.app_id < 1 || !Number.isSafeInteger(v.revision) || v.revision < 0 || !validSettings(v) ||
     !STATES.includes(v.state) || (v.next_run_at !== null && !stamp(v.next_run_at)) || (v.last_finished_at !== null && !stamp(v.last_finished_at)) ||
-    !Number.isSafeInteger(v.searches_24h) || v.searches_24h < 0 || !Array.isArray(v.runs) || v.runs.length > 10)
+    !Number.isSafeInteger(v.searches_24h) || v.searches_24h < 0 || !v.searches_1h || !PASSES.every((p) => whole(v.searches_1h[p], [0, 1_000_000])) ||
+    !Array.isArray(v.runs) || v.runs.length > 10)
     throw Error('Invalid Keep searching settings')
-  return { ...settingsOf(v), server_id: v.server_id, revision: v.revision, state: v.state, next_run_at: v.next_run_at, last_finished_at: v.last_finished_at,
-    searches_24h: v.searches_24h, runs: v.runs.map(parseRun) }
+  return { ...settingsOf(v), app_id: v.app_id, revision: v.revision, state: v.state, next_run_at: v.next_run_at, last_finished_at: v.last_finished_at,
+    searches_24h: v.searches_24h, searches_1h: { missing: v.searches_1h.missing, cutoff: v.searches_1h.cutoff, upgrade: v.searches_1h.upgrade }, runs: v.runs.map(parseRun) }
 }
 
 export function parseKeepSearchingList(value: unknown): KeepSearching[] {
-  const servers = (value as { servers?: unknown })?.servers
+  const servers = (value as { apps?: unknown })?.apps
   if (!Array.isArray(servers) || servers.length > 1001) throw Error('Invalid Keep searching list')
   const parsed = servers.map(parseKeepSearching)
-  if (new Set(parsed.map((s) => s.server_id)).size !== parsed.length) throw Error('Repeated Keep searching server')
+  if (new Set(parsed.map((s) => s.app_id)).size !== parsed.length) throw Error('Repeated Keep searching app')
   return parsed
 }
 
 export const keepSearchingValues = (view: KeepSearching): KeepSearchingSettings => settingsOf(view)
 
-/** Whether the values can be saved for this kind of server; returns the first problem, or null. */
-export function keepSearchingProblem(kind: ArrKind, s: KeepSearchingSettings): string | null {
+/**
+ * What's wrong with an Allowed Search Window, or null: comma-separated
+ * HH:MM-HH:MM ranges of the server's local time (a range may run over
+ * midnight); blank means any time. The server checks the same rules.
+ */
+export function allowedWindowProblem(spec: string): string | null {
+  const trimmed = spec.trim()
+  if (!trimmed) return null
+  const pieces = trimmed.split(',')
+  if (pieces.length > 24) return 'Use at most 24 time ranges.'
+  for (const raw of pieces) {
+    const piece = raw.trim()
+    if (!piece) return 'Empty time range in the search window.'
+    const m = /^(\d{2}):(\d{2})-(\d{2}):(\d{2})$/.exec(piece)
+    if (!m) return `Invalid time range "${piece}". Use HH:MM-HH:MM, for example 09:00-23:00.`
+    const [sh, sm, eh, em] = m.slice(1).map(Number)
+    if (sh > 23 || eh > 23 || sm > 59 || em > 59) return `Out-of-range time in "${piece}". Hours 00-23, minutes 00-59.`
+    if (sh * 60 + sm === eh * 60 + em) return `Time range "${piece}" has no length (start equals end).`
+  }
+  return null
+}
+
+/** Whether the values can be saved; returns the first problem, or null. */
+export function keepSearchingProblem(s: KeepSearchingSettings): string | null {
+  if (typeof s.allowed_time_window === 'string' && s.allowed_time_window.length > 200) return 'Keep the search window to 200 characters.'
   if (!validSettings(s)) return 'Check the numbers: one is outside what’s allowed.'
-  if (kind === 'radarr' && s.search_by !== 'season') return 'Radarr searches one movie at a time.'
-  if (s.enabled && s.missing_per_run === 0 && s.upgrades_per_run === 0) return 'Search for at least one missing title or upgrade per run.'
+  const window = allowedWindowProblem(s.allowed_time_window)
+  if (window) return window
+  if (s.enabled && !s.missing_enabled && !s.cutoff_enabled && !s.upgrade_enabled) return 'Turn on at least one search: missing, cutoff or upgrade.'
   return null
 }
 
 const sameSettings = (a: KeepSearchingSettings, b: KeepSearchingSettings) => JSON.stringify(settingsOf(a)) === JSON.stringify(settingsOf(b))
-export const keepSearchingChanged = (view: KeepSearching, values: KeepSearchingSettings) => view.revision === 0 || !sameSettings(keepSearchingValues(view), values)
 
-export async function saveKeepSearching(kind: ArrKind, view: KeepSearching, values: KeepSearchingSettings): Promise<void> {
-  const problem = keepSearchingProblem(kind, values)
+/** Whether the values differ from what's saved; defaults nobody changed don't count. */
+export const keepSearchingEdited = (view: KeepSearching, values: KeepSearchingSettings) => !sameSettings(keepSearchingValues(view), values)
+
+export async function saveKeepSearching(view: KeepSearching, values: KeepSearchingSettings): Promise<void> {
+  const problem = keepSearchingProblem(values)
   if (problem) throw Error(problem)
-  await requestJson(`/api/arr-servers/${view.server_id}/keep-searching`, {
+  await requestJson(`/api/arr-apps/${view.app_id}/keep-searching`, {
     method: 'PUT',
     retryAuthentication: false,
     body: JSON.stringify({ revision: view.revision, ...settingsOf(values) }),
   })
 }
 
-export async function searchNow(view: KeepSearching): Promise<void> {
-  await requestJson(`/api/arr-servers/${view.server_id}/keep-searching/run`, { method: 'POST', retryAuthentication: false, body: '{}' })
+export async function searchNow(view: Pick<KeepSearching, 'app_id'>): Promise<void> {
+  await requestJson(`/api/arr-apps/${view.app_id}/keep-searching/run`, { method: 'POST', retryAuthentication: false, body: '{}' })
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -147,11 +227,53 @@ export function describeInterval(minutes: number) {
   return `${minutes} minutes`
 }
 
-/** One line saying what each run does, for the server card. */
+/** One line saying what each run does, for the app card. */
 export function describeKeepSearching(kind: ArrKind, s: KeepSearchingSettings) {
-  const item = kind === 'radarr' ? 'movie' : s.search_by === 'show' ? 'show' : s.search_by === 'episode' ? 'episode' : 'season'
-  const parts = [s.missing_per_run ? `${plural(s.missing_per_run, `missing ${item}`)}` : '', s.upgrades_per_run ? plural(s.upgrades_per_run, 'upgrade') : ''].filter(Boolean)
-  return `${parts.join(' and ') || 'Nothing'} every ${describeInterval(s.interval_minutes)}, at most ${s.hourly_cap} an hour`
+  const item = kind === 'radarr' ? 'movie' : s.sonarr_search_mode === 'season_context' ? 'season' : 'episode'
+  const parts = [
+    s.missing_enabled ? plural(s.batch_size, `missing ${item}`) : '',
+    s.cutoff_enabled ? `${s.cutoff_batch_size} below cutoff` : '',
+    s.upgrade_enabled ? plural(Math.min(s.upgrade_batch_size, 5), 'upgrade') : '',
+  ].filter(Boolean)
+  return `${parts.join(' and ') || 'Nothing'} every ${describeInterval(s.sleep_interval_mins)}`
+}
+
+export type KeepSearchingBudget = { pass: KeepSearchingPass; label: string; used: number; cap: number }
+
+/**
+ * The hourly budget of each search that is on and has a cap (0 means no cap),
+ * for the activity card. The upgrade cap is held to 5, as the server does.
+ */
+export function keepSearchingBudgets(view: KeepSearching): KeepSearchingBudget[] {
+  if (!view.enabled) return []
+  const passes: [KeepSearchingPass, string, boolean, number][] = [
+    ['missing', 'Missing', view.missing_enabled, view.hourly_cap],
+    ['cutoff', 'Cutoff', view.cutoff_enabled, view.cutoff_hourly_cap],
+    ['upgrade', 'Upgrade', view.upgrade_enabled, Math.min(view.upgrade_hourly_cap, 5)],
+  ]
+  return passes.filter(([, , on, cap]) => on && cap > 0).map(([pass, label, , cap]) => ({ pass, label, used: view.searches_1h[pass], cap }))
+}
+
+/** Where a searched title came from: one of the searches, or a request. */
+export type SearchedFrom = KeepSearchingPass | 'request'
+
+/** One icon per search, wherever searched titles are listed. */
+export const PASS_ICONS: Record<SearchedFrom, IconDefinition> = { missing: faMagnifyingGlass, cutoff: faBullseye, upgrade: faArrowUp, request: faInbox }
+export const PASS_NAMES: Record<SearchedFrom, string> = { missing: 'Missing', cutoff: 'Cutoff', upgrade: 'Upgrade', request: 'Request' }
+/** Each search's icon colour, matching its part of the Overview's library bar. */
+export const PASS_TINTS: Record<SearchedFrom, string> = {
+  missing: 'text-sky-600 dark:text-sky-400',
+  cutoff: 'text-amber-600 dark:text-amber-400',
+  upgrade: 'text-violet-600 dark:text-violet-400',
+  request: 'text-rose-600 dark:text-rose-400',
+}
+
+/** A run log title split into the title and where it came from. */
+export function splitRunTitle(title: string): { title: string; pass: SearchedFrom } {
+  for (const pass of ['request', 'cutoff', 'upgrade'] as const) {
+    if (title.endsWith(` (${pass})`)) return { title: title.slice(0, -(pass.length + 3)), pass }
+  }
+  return { title, pass: 'missing' }
 }
 
 /** How many titles the runs searched for. */
@@ -162,6 +284,7 @@ export const RUN_OUTCOMES: Record<KeepSearchingRun['code'], string> = {
   nothing_to_search: 'Nothing to search',
   cap_reached: 'Hourly limit reached',
   queue_full: 'Download queue full',
+  outside_window: 'Outside the search window',
   failed: 'Failed',
   stopped: 'Stopped',
 }
@@ -169,6 +292,6 @@ export const RUN_OUTCOMES: Record<KeepSearchingRun['code'], string> = {
 export const KEEP_SEARCHING_STATES: Record<KeepSearchingState, string> = {
   off: 'Off',
   running: 'Searching now',
-  paused: 'Paused while the server is off',
+  paused: 'Paused while the app is off',
   scheduled: 'On',
 }

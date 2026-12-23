@@ -105,24 +105,24 @@ func stuckSetup(t *testing.T) (*App, *Store, string, *queueFixture, int64) {
 	f := newQueueFixture(t)
 	body := radarrBody("Main", f.URL, arrFixtureKey, 0, true)
 	body["root_folder"], body["tags"] = "/media", []int64{}
-	w := apiRequest(a, "POST", "/api/arr-servers", owner, body, nil)
+	w := apiRequest(a, "POST", "/api/arr-apps", owner, body, nil)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	return a, s, owner, f, int64(responseData(t, w)["server"].(map[string]any)["id"].(float64))
+	return a, s, owner, f, int64(responseData(t, w)["app"].(map[string]any)["id"].(float64))
 }
 
 func saveStuck(t *testing.T, a *App, token string, id int64, body map[string]any) {
 	t.Helper()
-	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", token, body, nil); w.Code != 200 {
+	if w := apiRequest(a, "PUT", "/api/arr-apps/"+itoa(id)+"/stuck-downloads", token, body, nil); w.Code != 200 {
 		t.Fatal("save", w.Code, w.Body.String())
 	}
 }
 
 func stuckServer(t *testing.T, a *App, token string, id int64) map[string]any {
 	t.Helper()
-	for _, item := range responseData(t, apiRequest(a, "GET", "/api/arr-servers/stuck-downloads", token, nil, nil))["servers"].([]any) {
-		if v := item.(map[string]any); int64(v["server_id"].(float64)) == id {
+	for _, item := range responseData(t, apiRequest(a, "GET", "/api/arr-apps/stuck-downloads", token, nil, nil))["apps"].([]any) {
+		if v := item.(map[string]any); int64(v["app_id"].(float64)) == id {
 			return v
 		}
 	}
@@ -135,8 +135,8 @@ func stuckServer(t *testing.T, a *App, token string, id int64) map[string]any {
 // usual interval apart.
 func runStuck(t *testing.T, a *App, token string, id int64) {
 	t.Helper()
-	activityExec(t, a.store, "UPDATE arr_stuck_items SET seen_at=?", utcTimestamp(time.Now().Add(-10*time.Minute)))
-	if w := apiRequest(a, "POST", "/api/arr-servers/"+itoa(id)+"/stuck-downloads/run", token, map[string]any{}, nil); w.Code != 200 {
+	activityExec(t, a.store, "UPDATE stuck_downloads_items SET seen_at=?", utcTimestamp(time.Now().Add(-10*time.Minute)))
+	if w := apiRequest(a, "POST", "/api/arr-apps/"+itoa(id)+"/stuck-downloads/run", token, map[string]any{}, nil); w.Code != 200 {
 		t.Fatal("run now", w.Code, w.Body.String())
 	}
 	if ran, err := a.runDueStuck(t.Context()); err != nil || !ran {
@@ -286,7 +286,7 @@ func TestStuckRemovalNeedsItsAdministrator(t *testing.T) {
 	f.set(download(1, "aaa", map[string]any{"errorMessage": "stalled"}))
 	saveStuck(t, a, owner, id, stuckBody(0, map[string]any{"dry_run": false}))
 	// The account that turned removal on is no longer an administrator.
-	activityExec(t, s, "UPDATE arr_stuck_settings SET authorized_by=NULL")
+	activityExec(t, s, "UPDATE stuck_downloads_settings SET authorized_by=NULL")
 	runStuck(t, a, owner, id)
 	if got := f.removals(); len(got) != 0 {
 		t.Fatal(got)
@@ -309,19 +309,19 @@ func TestStuckDownloadSettingsAreAdminOnlyAndBounded(t *testing.T) {
 		t.Fatal("unsaved settings show the defaults", v)
 	}
 	for _, bad := range []map[string]any{stuckBody(0, map[string]any{"strikes": 0}), stuckBody(0, map[string]any{"interval_minutes": 1}), stuckBody(0, map[string]any{"max_size_gb": 0})} {
-		if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", owner, bad, nil); w.Code != 400 {
+		if w := apiRequest(a, "PUT", "/api/arr-apps/"+itoa(id)+"/stuck-downloads", owner, bad, nil); w.Code != 400 {
 			t.Fatal(w.Code, bad)
 		}
 	}
 	member, _ := requestMember(t, a, s, owner, "member", "request_movies")
-	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", member, stuckBody(0, nil), nil); w.Code != 403 {
+	if w := apiRequest(a, "PUT", "/api/arr-apps/"+itoa(id)+"/stuck-downloads", member, stuckBody(0, nil), nil); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
-	if w := apiRequest(a, "GET", "/api/arr-servers/stuck-downloads", member, nil, nil); w.Code != 403 {
+	if w := apiRequest(a, "GET", "/api/arr-apps/stuck-downloads", member, nil, nil); w.Code != 403 {
 		t.Fatal(w.Code)
 	}
 	saveStuck(t, a, owner, id, stuckBody(0, nil))
-	if w := apiRequest(a, "PUT", "/api/arr-servers/"+itoa(id)+"/stuck-downloads", owner, stuckBody(0, nil), nil); w.Code != 409 {
+	if w := apiRequest(a, "PUT", "/api/arr-apps/"+itoa(id)+"/stuck-downloads", owner, stuckBody(0, nil), nil); w.Code != 409 {
 		t.Fatal("a stale revision", w.Code)
 	}
 }
@@ -329,9 +329,9 @@ func TestStuckDownloadSettingsAreAdminOnlyAndBounded(t *testing.T) {
 func TestStuckDownloadsMigrate(t *testing.T) {
 	s := storeBefore(t, "043", `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,version,created_at,updated_at)
 	 VALUES('radarr','Main','http://radarr','key',1,1,4,'/movies','[]','released','5.14','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
-	activityExec(t, s, "INSERT INTO arr_stuck_settings(server_id,updated_at) VALUES(1,'2026-01-01T00:00:00Z')")
+	activityExec(t, s, "INSERT INTO stuck_downloads_settings(app_id,updated_at) VALUES(1,'2026-01-01T00:00:00Z')")
 	var enabled, dryRun bool
-	if err := s.reader.QueryRow("SELECT enabled,dry_run FROM arr_stuck_settings").Scan(&enabled, &dryRun); err != nil || enabled || !dryRun {
+	if err := s.reader.QueryRow("SELECT enabled,dry_run FROM stuck_downloads_settings").Scan(&enabled, &dryRun); err != nil || enabled || !dryRun {
 		t.Fatal("stuck downloads start off and in dry run", err, enabled, dryRun)
 	}
 }
@@ -431,7 +431,7 @@ func TestStuckDownloadsLookUpUnknownTitlesOnTMDB(t *testing.T) {
 		download(2, "bbb", map[string]any{"title": "Nothing.Like.It.2001.1080p", "status": "warning", "errorMessage": "The download is stalled"}))
 	saveStuck(t, a, owner, id, stuckBody(0, map[string]any{"strikes": 2}))
 	runStuck(t, a, owner, id)
-	activityExec(t, a.store, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at) VALUES(?,'old','Thrones.S01E02.720p.HDTV','no_progress','would_remove',3,?)", id, utcTimestamp(time.Now()))
+	activityExec(t, a.store, "INSERT INTO stuck_downloads_removals(app_id,download_key,title,reason,outcome,strikes,occurred_at) VALUES(?,'old','Thrones.S01E02.720p.HDTV','no_progress','would_remove',3,?)", id, utcTimestamp(time.Now()))
 	v := stuckServer(t, a, owner, id)
 	byTitle := map[string]map[string]any{}
 	for _, item := range append(v["items"].([]any), v["removals"].([]any)...) {

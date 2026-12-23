@@ -147,7 +147,7 @@ func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "TITLE_NOT_FOUND", "No such title")
 		return
 	case err != nil:
-		fail(w, 503, "TMDB_UNAVAILABLE", "Blocking needs TMDB or a default Radarr or Sonarr server, and neither can be reached right now")
+		fail(w, 503, "TMDB_UNAVAILABLE", "Blocking needs TMDB or an Arr app that takes requests, and neither can be reached right now")
 		return
 	}
 	var reason any

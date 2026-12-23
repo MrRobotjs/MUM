@@ -502,8 +502,8 @@ func TestDiscoverFallsBackToRadarrAndSonarr(t *testing.T) {
 	sonarr := newWantedFixture(t, "Sonarr")
 	sonarr.lookup = []map[string]any{{"title": "Thrones", "year": 2011, "tmdbId": 1399, "tvdbId": 121361,
 		"images": []map[string]any{{"coverType": "poster", "remoteUrl": "https://artworks.thetvdb.com/banners/posters/81189-1.jpg"}, {"coverType": "fanart", "remoteUrl": "http://evil.example/x.jpg"}}}}
-	keepSearchingServer(t, a, owner, radarr, "radarr")
-	keepSearchingServer(t, a, owner, sonarr, "sonarr")
+	addKeepSearchingApp(t, a, owner, radarr, "radarr")
+	addKeepSearchingApp(t, a, owner, sonarr, "sonarr")
 	catalogueTitle(t, s, "show", nil, 121361)
 
 	data := search(t, a, owner, "matrix")

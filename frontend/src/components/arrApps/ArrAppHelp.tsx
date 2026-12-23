@@ -1,35 +1,47 @@
 import { useState, type ReactNode } from 'react'
+import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleQuestion } from '@fortawesome/free-solid-svg-icons'
 import { useStuckDownloads } from '../../hooks/useStuckDownloads'
 import { useKeepSearching } from '../../hooks/useKeepSearching'
-import { ARR_APPS, type ArrServer } from '../../lib/arrServers'
+import { ARR_APPS, type ArrApp } from '../../lib/arrApps'
 import { STUCK_OUTCOME_NOTES, STUCK_OUTCOMES, describeStuckDownloads } from '../../lib/stuckDownloads'
-import { RUN_OUTCOMES, describeKeepSearching, type KeepSearchingRun } from '../../lib/keepSearching'
+import { PASS_ICONS, PASS_NAMES, PASS_TINTS, RUN_OUTCOMES, describeKeepSearching, type KeepSearchingRun, type SearchedFrom } from '../../lib/keepSearching'
+import { appLinks } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
+import { cn } from '@/lib/utils'
 
 /** What each Keep searching run outcome means. */
 const RUN_NOTES: Record<KeepSearchingRun['code'], string> = {
   searched: 'It asked the app to search for the titles listed.',
   nothing_to_search: 'Everything wanted is downloaded or was searched for recently.',
-  cap_reached: 'It already searched as many times this hour as allowed, so it waits for the next hour.',
+  cap_reached: 'Every search it may make has used up its hourly limit, so it waits until searches from an hour ago drop off.',
   queue_full: 'The download queue already holds as many downloads as allowed, so it waits for it to empty.',
+  outside_window: 'The time is outside the allowed search window, so it waits for the window to open.',
   failed: 'The app couldn’t be reached or answered with an error.',
   stopped: 'MUM was shutting down during the run.',
+}
+
+/** Which search a searched title came from, as the icon beside it shows. */
+const PASS_NOTES: Record<SearchedFrom, string> = {
+  missing: 'Searched because it has no file yet.',
+  cutoff: 'Searched because its file is below the cutoff of its quality profile.',
+  upgrade: 'Searched for a better release although its file already meets the cutoff.',
+  request: 'Searched because someone requested it in MUM.',
 }
 
 /**
  * Help for one Arr app's page: what MUM does with the app, what each part of
  * the page means, and how this app is set up right now.
  */
-export const ArrAppHelp = ({ app }: { app: ArrServer }) => {
+export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
   const [open, setOpen] = useState(false)
   const { stuck } = useStuckDownloads()
   const { searches } = useKeepSearching()
   const appName = ARR_APPS[app.kind].name
-  const view = stuck.find((v) => v.server_id === app.id)
-  const search = searches.find((s) => s.server_id === app.id)
+  const view = stuck.find((v) => v.app_id === app.id)
+  const search = searches.find((s) => s.app_id === app.id)
   const wanted = app.kind === 'radarr' ? 'movies' : 'episodes'
   return (
     <>
@@ -91,14 +103,22 @@ export const ArrAppHelp = ({ app }: { app: ArrServer }) => {
           <Topic title="Keep searching">
             <p>
               {appName} only searches on its own when something is added or a new release shows up in its feeds. Keep searching makes it look again, a few titles
-              at a time, for {wanted} still missing and for ones that could be upgraded to a better quality. Titles searched recently are skipped for a while,
-              and an hourly limit keeps indexers from being flooded.
+              at a time, in up to three searches: <strong>missing</strong> {wanted}, ones <strong>below the cutoff</strong> of their quality profile, and
+              <strong>upgrades</strong> of ones that already meet it. Each has its own batch, cooldown and hourly limit, and the bars on the card show how much
+              of each hour’s limit is used. Titles already downloading are skipped, and runs can be kept to an allowed time window.
             </p>
+            <p>The <Link {...appLinks.arrAppsOverview()} className="font-medium underline underline-offset-4">Overview</Link> shows Keep searching for every app together.</p>
             {search?.enabled ? <Now>{describeKeepSearching(app.kind, search)}.</Now> : <Now>Keep searching is off for {app.name}.</Now>}
           </Topic>
 
           <Topic title="Searched lately">
-            <p>Each run, newest first, with what it searched for. A run ends in one of these:</p>
+            <p>Each run, newest first, with what it searched for. The icon beside a title shows which search picked it:</p>
+            <dl className="space-y-1.5">
+              {(Object.keys(PASS_NOTES) as SearchedFrom[]).map((pass) => (
+                <Term key={pass} name={<span className="inline-flex items-center gap-1.5"><FontAwesomeIcon icon={PASS_ICONS[pass]} className={cn('text-xs', PASS_TINTS[pass])} />{PASS_NAMES[pass]}</span>}>{PASS_NOTES[pass]}</Term>
+              ))}
+            </dl>
+            <p>A run ends in one of these:</p>
             <dl className="space-y-1.5">
               {(Object.keys(RUN_OUTCOMES) as KeepSearchingRun['code'][]).map((code) => (
                 <Term key={code} name={RUN_OUTCOMES[code]}>{RUN_NOTES[code]}</Term>
@@ -125,7 +145,7 @@ const Topic = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 )
 
-const Term = ({ name, children }: { name: string; children: ReactNode }) => (
+const Term = ({ name, children }: { name: ReactNode; children: ReactNode }) => (
   <div className="grid gap-x-3 sm:grid-cols-[9rem_1fr]">
     <dt className="font-medium">{name}</dt>
     <dd className="text-muted-foreground">{children}</dd>

@@ -50,7 +50,7 @@ export type StuckRemoval = StuckMedia & {
 export type StuckState = 'off' | 'running' | 'paused' | 'scheduled'
 
 export type StuckDownloads = StuckSettings & {
-  server_id: number
+  app_id: number
   /** 0 until the settings are first saved; the values are then the defaults. */
   revision: number
   state: StuckState
@@ -103,7 +103,7 @@ export const STUCK_OUTCOME_NOTES: Record<StuckRemoval['outcome'], string> = {
 export const STUCK_STATES: Record<StuckState, string> = {
   off: 'Off',
   running: 'Checking now',
-  paused: 'Paused while the server is off',
+  paused: 'Paused while the app is off',
   scheduled: 'On',
 }
 
@@ -153,19 +153,19 @@ function parseRemoval(value: unknown): StuckRemoval {
 
 export function parseStuckDownloads(value: unknown): StuckDownloads {
   const v = value as StuckDownloads
-  if (!v || !Number.isSafeInteger(v.server_id) || v.server_id < 1 || !Number.isSafeInteger(v.revision) || v.revision < 0 || !validSettings(v) ||
+  if (!v || !Number.isSafeInteger(v.app_id) || v.app_id < 1 || !Number.isSafeInteger(v.revision) || v.revision < 0 || !validSettings(v) ||
     !Object.keys(STUCK_STATES).includes(v.state) || (v.next_run_at !== null && !stamp(v.next_run_at)) || (v.last_finished_at !== null && !stamp(v.last_finished_at)) ||
     !Array.isArray(v.runs) || v.runs.length > 10 || !Array.isArray(v.items) || v.items.length > 50 || !Array.isArray(v.removals) || v.removals.length > 20)
     throw Error('Invalid Stuck downloads settings')
-  return { ...settingsOf(v), server_id: v.server_id, revision: v.revision, state: v.state, next_run_at: v.next_run_at, last_finished_at: v.last_finished_at,
+  return { ...settingsOf(v), app_id: v.app_id, revision: v.revision, state: v.state, next_run_at: v.next_run_at, last_finished_at: v.last_finished_at,
     runs: v.runs.map(parseRun), items: v.items.map(parseItem), removals: v.removals.map(parseRemoval) }
 }
 
 export function parseStuckDownloadsList(value: unknown): StuckDownloads[] {
-  const servers = (value as { servers?: unknown })?.servers
+  const servers = (value as { apps?: unknown })?.apps
   if (!Array.isArray(servers) || servers.length > 1000) throw Error('Invalid Stuck downloads list')
   const parsed = servers.map(parseStuckDownloads)
-  if (new Set(parsed.map((s) => s.server_id)).size !== parsed.length) throw Error('Repeated Stuck downloads server')
+  if (new Set(parsed.map((s) => s.app_id)).size !== parsed.length) throw Error('Repeated Stuck downloads app')
   return parsed
 }
 
@@ -177,6 +177,9 @@ export const stuckProblem = (s: StuckSettings): string | null => (validSettings(
 const sameSettings = (a: StuckSettings, b: StuckSettings) => JSON.stringify(settingsOf(a)) === JSON.stringify(settingsOf(b))
 export const stuckChanged = (view: StuckDownloads, values: StuckSettings) => view.revision === 0 || !sameSettings(stuckValues(view), values)
 
+/** Whether the values differ from what's saved; defaults nobody changed don't count. */
+export const stuckEdited = (view: StuckDownloads, values: StuckSettings) => !sameSettings(stuckValues(view), values)
+
 /** Whether saving these values starts removing downloads that weren't being removed before. */
 export const startsRemoving = (view: StuckDownloads, values: StuckSettings) =>
   values.enabled && !values.dry_run && (view.revision === 0 || !view.enabled || view.dry_run)
@@ -184,7 +187,7 @@ export const startsRemoving = (view: StuckDownloads, values: StuckSettings) =>
 export async function saveStuckDownloads(view: StuckDownloads, values: StuckSettings): Promise<void> {
   const problem = stuckProblem(values)
   if (problem) throw Error(problem)
-  await requestJson(`/api/arr-servers/${view.server_id}/stuck-downloads`, {
+  await requestJson(`/api/arr-apps/${view.app_id}/stuck-downloads`, {
     method: 'PUT',
     retryAuthentication: false,
     body: JSON.stringify({ revision: view.revision, ...settingsOf(values) }),
@@ -192,7 +195,7 @@ export async function saveStuckDownloads(view: StuckDownloads, values: StuckSett
 }
 
 export async function checkStuckNow(view: StuckDownloads): Promise<void> {
-  await requestJson(`/api/arr-servers/${view.server_id}/stuck-downloads/run`, { method: 'POST', retryAuthentication: false, body: '{}' })
+  await requestJson(`/api/arr-apps/${view.app_id}/stuck-downloads/run`, { method: 'POST', retryAuthentication: false, body: '{}' })
 }
 
 /** One line saying what each check does, for the server card. */
@@ -241,12 +244,12 @@ export function releaseName(title: string): { name: string; detail: string } {
   return { name: text.slice(0, year.index).replace(TITLE_END, ''), detail: year[0] }
 }
 
-export type StuckAction = StuckRemoval & { server_id: number }
+export type StuckAction = StuckRemoval & { app_id: number }
 
 /** What every server removed, or would remove in a dry run, newest first. */
 export function recentStuckActions(views: StuckDownloads[]): StuckAction[] {
   const when = (r: StuckRemoval) => parseOffsetTimestamp(r.occurred_at)?.getTime() ?? 0
-  return views.flatMap((v) => v.removals.map((r) => ({ ...r, server_id: v.server_id }))).sort((x, y) => when(y) - when(x))
+  return views.flatMap((v) => v.removals.map((r) => ({ ...r, app_id: v.app_id }))).sort((x, y) => when(y) - when(x))
 }
 
 /** Actions grouped by the day dayOf names for their time, in their order. */

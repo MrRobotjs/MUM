@@ -10,7 +10,7 @@ const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.me
 const app = (id, name, kind = 'sonarr') => ({id, name, kind});
 
 test('arr app addresses use the name, or the id when names clash', async () => {
-  const m = await loadFrontend("export {arrAppSlug, findArrApp} from './src/lib/arrServers';");
+  const m = await loadFrontend("export {arrAppSlug, findArrApp} from './src/lib/arrApps';");
   const apps = [app(1, 'Radarr++', 'radarr'), app(2, 'Sonarr++'), app(3, 'Sonarr 4K'), app(4, 'Sonarr 4K')];
   assert.equal(m.arrAppSlug(apps, apps[0]), 'radarr++');
   assert.equal(m.arrAppSlug(apps, apps[1]), 'sonarr++');
@@ -26,9 +26,9 @@ test('arr app addresses use the name, or the id when names clash', async () => {
 test('the sidebar lists Arr Apps for administrators instead of Downloads', () => {
   const sidebar = source('components/layout/AppSidebar.tsx');
   assert.doesNotMatch(sidebar, /title: 'Downloads'|\/admin\/downloads/);
-  assert.match(sidebar, /const \{ servers: arrApps \} = useArrServers\(isAdministrator\)/);
+  assert.match(sidebar, /const \{ apps: arrApps \} = useArrApps\(isAdministrator\)/);
   assert.match(sidebar, /const \{ stuck \} = useStuckDownloads\(isAdministrator && arrApps\.length > 0\)/);
-  assert.match(sidebar, /<NavMain items=\{arrAppItems\} label="Arr Apps" \/>/);
+  assert.match(sidebar, /<NavMain items=\{\[overviewItem, \.\.\.arrAppItems\]\} label="Arr Apps" \/>/);
   assert.match(sidebar, /isAdministrator && !isFocusedRoute && arrAppItems\.length > 0/);
   const nav = source('components/layout/NavMain.tsx');
   assert.match(nav, /<SidebarMenuItem key=\{item\.url\}>/, 'apps may share a name, so items are keyed by address');
@@ -54,7 +54,8 @@ test('the page header shows the app, its health and version, with Help and setti
   assert.doesNotMatch(page, /InfoButton|info=\{/, 'Help replaces the (i) beside the name');
   assert.doesNotMatch(page, />Open \{ARR_APPS/, 'Help takes the place of the Open button');
   assert.match(page, /aria-label=\{`\$\{app\.name\} settings`\}/);
-  assert.match(page, /app\.version \? `v\$\{app\.version\}` : ''/);
+  assert.match(page, /description=\{<ArrAppStatusLine app=\{app\} \/>\}/);
+  assert.match(source('components/arrApps/ArrAppStatusLine.tsx'), /app\.version \? <>/);
   assert.match(source('components/common/PageHeader.tsx'), /icon\?: ReactNode/);
 });
 
@@ -66,19 +67,27 @@ test('Help explains every part of the page', () => {
   assert.match(help, /RUN_OUTCOMES/);
 });
 
+test('Help names the icon each searched title carries and points to the Overview', () => {
+  const help = source('components/arrApps/ArrAppHelp.tsx');
+  assert.match(help, /PASS_NOTES: Record<SearchedFrom, string>/, 'one note per search a title can come from');
+  assert.match(help, /<FontAwesomeIcon icon=\{PASS_ICONS\[pass\]\}/, 'the same icons as the run rows');
+  assert.match(help, /PASS_NAMES\[pass\]/);
+  assert.match(help, /appLinks\.arrAppsOverview\(\)/, 'links to the Arr Apps Overview');
+});
+
 test('arr health reads as connected, unreachable, off or not checked', async () => {
-  const m = await loadFrontend("export {ARR_HEALTH} from './src/lib/arrServers';");
+  const m = await loadFrontend("export {ARR_HEALTH} from './src/lib/arrApps';");
   assert.deepEqual(Object.fromEntries(Object.entries(m.ARR_HEALTH).map(([k, v]) => [k, v.label])),
     {online: 'Connected', offline: 'Unreachable', disabled: 'Turned off', unchecked: 'Not checked yet'});
 });
 
 test('radarr sits sits on a grey disc in the dark theme only, so its dark outline shows', () => {
-  const look = source('components/discover/RequestServers.tsx');
+  const look = source('components/arrApps/ArrMark.tsx');
   assert.match(look, /rounded-full dark:bg-zinc-400/);
   assert.doesNotMatch(look, /bg-\[#ececec\]/, 'no white disc');
   assert.match(look, /className="size-full object-contain dark:size-3\/4"/, 'full size in the light theme');
-  assert.match(look, /radarr: \{ image: '\/images\/arr\/radarr\.png', tint: '[^']+', disc: true \}/);
-  assert.match(look, /sonarr: \{ image: '\/images\/arr\/sonarr\.png', tint: '[^']+', disc: false \}/);
+  assert.match(look, /radarr: \{ image: '\/images\/arr\/radarr\.png', tint: '[^']+', text: 'text-amber-700 dark:text-amber-400', disc: true \}/);
+  assert.match(look, /sonarr: \{ image: '\/images\/arr\/sonarr\.png', tint: '[^']+', text: 'text-sky-700 dark:text-sky-400', disc: false \}/);
   assert.match(look, /export const ArrMark = /);
   assert.match(look, /<SettingIcon className=\{ARR_LOOK\[kind\]\.tint\}><ArrMark kind=\{kind\} className="size-6" \/><\/SettingIcon>/);
   assert.match(source('components/layout/AppSidebar.tsx'), /iconNode: <ArrMark kind=\{app\.kind\} className="size-4" \/>/);

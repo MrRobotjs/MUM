@@ -10,17 +10,18 @@ import (
 
 // Discover is off until an administrator turns it on in Settings → Discover.
 // Off, Discover, requests and request notices are unavailable and the
-// requests worker waits. Requests are turned on per media type, and a type
-// can only be requested while its Radarr or Sonarr is connected; its titles
-// can still be looked up either way.
+// requests worker waits. With Discover on, the requests switch decides
+// whether new requests can be made; off, people browse only and requests
+// made earlier carry on. A media type can be requested while an enabled
+// Radarr (movies) or Sonarr (shows) takes requests; its titles can still be
+// looked up either way.
 
 type discoverSettings struct {
-	Enabled     bool
-	Movies      bool
-	TV          bool
-	RadarrReady bool
-	SonarrReady bool
-	// Radarr4KReady and Sonarr4KReady: a default 4K server takes 4K requests.
+	Enabled         bool
+	RequestsEnabled bool
+	RadarrReady     bool
+	SonarrReady     bool
+	// Radarr4KReady and Sonarr4KReady: a default 4K app takes 4K requests.
 	Radarr4KReady bool
 	Sonarr4KReady bool
 	Revision      int64
@@ -30,28 +31,34 @@ type discoverSettings struct {
 // request.
 var errArrNotSetUp = errors.New("radarr or sonarr not set up")
 
-// arrReadySQL is true while the kind has an enabled default server of the
+// arrReadySQL is true while the kind has an enabled default app of the
 // quality (is_4k 0 or 1).
-const arrReadySQL = "EXISTS(SELECT 1 FROM arr_servers WHERE kind=? AND enabled=1 AND is_default=1 AND is_4k=?)"
+const arrReadySQL = "EXISTS(SELECT 1 FROM arr_apps WHERE kind=? AND enabled=1 AND is_default=1 AND is_4k=?)"
 
 func readDiscoverSettings(ctx context.Context, q queryRower) (discoverSettings, error) {
 	var d discoverSettings
-	err := q.QueryRowContext(ctx, "SELECT enabled,request_movies,request_tv,revision,"+arrReadySQL+","+arrReadySQL+","+arrReadySQL+","+arrReadySQL+" FROM discover_settings WHERE singleton=1",
+	err := q.QueryRowContext(ctx, "SELECT enabled,requests_enabled,revision,"+arrReadySQL+","+arrReadySQL+","+arrReadySQL+","+arrReadySQL+" FROM discover_settings WHERE singleton=1",
 		"radarr", false, "sonarr", false, "radarr", true, "sonarr", true).
-		Scan(&d.Enabled, &d.Movies, &d.TV, &d.Revision, &d.RadarrReady, &d.SonarrReady, &d.Radarr4KReady, &d.Sonarr4KReady)
+		Scan(&d.Enabled, &d.RequestsEnabled, &d.Revision, &d.RadarrReady, &d.SonarrReady, &d.Radarr4KReady, &d.Sonarr4KReady)
 	return d, err
 }
 
 // allows reports whether a title of this kind ("movie" or "tv") can be
 // requested now.
 func (d discoverSettings) allows(kind string) bool {
-	return d.Enabled && (kind == "movie" && d.Movies && d.RadarrReady || kind == "tv" && d.TV && d.SonarrReady)
+	return d.Enabled && d.RequestsEnabled && (kind == "movie" && d.RadarrReady || kind == "tv" && d.SonarrReady)
 }
 
 // allows4K reports whether a title of this kind can be requested in 4K now:
-// its requests are on and a default 4K server takes them.
+// its standard requests are on and a 4K app takes them.
 func (d discoverSettings) allows4K(kind string) bool {
 	return d.allows(kind) && (kind == "movie" && d.Radarr4KReady || kind == "tv" && d.Sonarr4KReady)
+}
+
+// reviewable reports whether requests can be looked at and decided: Discover
+// is on and an app takes them, even while new requests are switched off.
+func (d discoverSettings) reviewable() bool {
+	return d.Enabled && (d.RadarrReady || d.SonarrReady)
 }
 
 func (d discoverSettings) flags() map[string]bool {
@@ -76,13 +83,13 @@ func requireArrReady(ctx context.Context, q queryRower, kind string, fourK bool)
 	return nil
 }
 
-// requireHandoffServer checks that the server a retried hand-off goes to is
+// requireHandoffApp checks that the app a retried hand-off goes to is
 // switched on: the one it already chose, or the kind's default when it
 // hasn't chosen one.
-func requireHandoffServer(ctx context.Context, q queryRower, request int64, kind string) error {
+func requireHandoffApp(ctx context.Context, q queryRower, request int64, kind string) error {
 	var server sql.NullInt64
 	var fourK bool
-	err := q.QueryRowContext(ctx, "SELECT h.server_id,r.is_4k FROM media_requests r LEFT JOIN request_handoffs h ON h.request_id=r.id WHERE r.id=?", request).Scan(&server, &fourK)
+	err := q.QueryRowContext(ctx, "SELECT h.app_id,r.is_4k FROM media_requests r LEFT JOIN request_handoffs h ON h.request_id=r.id WHERE r.id=?", request).Scan(&server, &fourK)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
@@ -90,7 +97,7 @@ func requireHandoffServer(ctx context.Context, q queryRower, request int64, kind
 		return requireArrReady(ctx, q, kind, fourK)
 	}
 	var enabled bool
-	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=? AND enabled=1)", server.Int64).Scan(&enabled); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1)", server.Int64).Scan(&enabled); err != nil {
 		return err
 	}
 	if !enabled {
@@ -103,10 +110,10 @@ func requireHandoffServer(ctx context.Context, q queryRower, request int64, kind
 // request.
 func arrNotSetUp(w http.ResponseWriter, kind string) {
 	if kind == "tv" {
-		fail(w, 409, "ARR_NOT_SET_UP", "Sonarr isn't set up; add a server in Settings → Discover")
+		fail(w, 409, "ARR_NOT_SET_UP", "Sonarr isn't set up; add it in Settings → Arr Apps")
 		return
 	}
-	fail(w, 409, "ARR_NOT_SET_UP", "Radarr isn't set up; add a server in Settings → Discover")
+	fail(w, 409, "ARR_NOT_SET_UP", "Radarr isn't set up; add it in Settings → Arr Apps")
 }
 
 // discoverAvailable answers 404 while Discover is off.
@@ -144,64 +151,43 @@ func (a *App) discoverSettingsView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"enabled": d.Enabled, "movies": d.Movies, "tv": d.TV, "revision": d.Revision,
+	respond(w, 200, map[string]any{"enabled": d.Enabled, "requests_enabled": d.RequestsEnabled, "revision": d.Revision,
 		"radarr_ready": d.RadarrReady, "sonarr_ready": d.SonarrReady, "tmdb": a.tmdb.key() != ""})
 }
 
-// saveDiscoverSettings serves PUT /api/settings/discover. A media type's
-// requests can only be turned on while its Radarr or Sonarr is connected.
+// saveDiscoverSettings serves PUT /api/settings/discover.
 func (a *App) saveDiscoverSettings(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
 	var in struct {
-		Revision int64 `json:"revision"`
-		Enabled  *bool `json:"enabled"`
-		Movies   *bool `json:"movies"`
-		TV       *bool `json:"tv"`
+		Revision        int64 `json:"revision"`
+		Enabled         *bool `json:"enabled"`
+		RequestsEnabled *bool `json:"requests_enabled"`
 	}
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	if in.Revision < 1 || in.Enabled == nil || in.Movies == nil || in.TV == nil {
-		fail(w, 400, "INVALID_DISCOVER_SETTINGS", "Give the revision and every switch")
+	if in.Revision < 1 || in.Enabled == nil || in.RequestsEnabled == nil {
+		fail(w, 400, "INVALID_DISCOVER_SETTINGS", "Give the revision and both switches")
 		return
 	}
-	var missing string
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
-		current, err := readDiscoverSettings(r.Context(), tx)
+		result, err := tx.ExecContext(r.Context(), "UPDATE discover_settings SET enabled=?,requests_enabled=?,revision=revision+1,updated_at=? WHERE singleton=1 AND revision=?",
+			*in.Enabled, *in.RequestsEnabled, utcTimestamp(time.Now()), in.Revision)
 		if err != nil {
 			return err
 		}
-		if current.Revision != in.Revision {
-			return ErrConflict
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			return errors.Join(err, ErrConflict)
 		}
-		// A type already on may stay on after its Radarr or Sonarr goes away
-		// (it just can't be requested); turning one on needs it connected.
-		switch {
-		case *in.Movies && !current.Movies && !current.RadarrReady:
-			missing = "radarr"
-		case *in.TV && !current.TV && !current.SonarrReady:
-			missing = "sonarr"
-		}
-		if missing != "" {
-			return errArrNotSetUp
-		}
-		if _, err := tx.ExecContext(r.Context(), "UPDATE discover_settings SET enabled=?,request_movies=?,request_tv=?,revision=revision+1,updated_at=? WHERE singleton=1",
-			*in.Enabled, *in.Movies, *in.TV, utcTimestamp(time.Now())); err != nil {
-			return err
-		}
-		return auditDetails(r.Context(), tx, actor.UUID, "settings.discover", map[string]any{"enabled": *in.Enabled, "movies": *in.Movies, "tv": *in.TV})
+		return auditDetails(r.Context(), tx, actor.UUID, "settings.discover", map[string]any{"enabled": *in.Enabled, "requests_enabled": *in.RequestsEnabled})
 	})
 	switch {
-	case missing == "radarr":
-		fail(w, 400, "RADARR_NOT_SET_UP", "Add a Radarr server first")
-	case missing == "sonarr":
-		fail(w, 400, "SONARR_NOT_SET_UP", "Add a Sonarr server first")
 	case errors.Is(err, ErrConflict):
 		fail(w, 409, "DISCOVER_SETTINGS_CHANGED", "These settings changed since you opened them; reload and try again")
 	case err != nil:

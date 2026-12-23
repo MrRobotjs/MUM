@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -17,7 +16,7 @@ func (a *App) announceKeepSearching() {
 }
 
 type keepSearchingDashboardRow struct {
-	ServerID     int64   `json:"server_id"`
+	AppID        int64   `json:"app_id"`
 	Kind         string  `json:"kind"`
 	Name         string  `json:"name"`
 	State        string  `json:"state"`
@@ -42,8 +41,12 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(r.Context(), `SELECT a.id,a.kind,a.name,a.enabled,coalesce(s.enabled,0),coalesce(s.run_state,'idle'),s.next_run_at,coalesce(s.hourly_cap,20),coalesce(c.searches,0),t.missing_total,t.upgrade_total,t.revision,t.since_at,coalesce(s.schedule,'[]')
-	 FROM arr_servers a JOIN arr_search_totals t ON t.server_id=a.id LEFT JOIN arr_search_settings s ON s.server_id=a.id LEFT JOIN arr_search_counts c ON c.server_id=a.id AND c.hour=? ORDER BY a.kind,a.name COLLATE NOCASE,a.id LIMIT 1001`, arrHour(time.Now()))
+	// The hourly figures are the missing search's: its cap and what it sent in
+	// the last hour.
+	rows, err := tx.QueryContext(r.Context(), `SELECT a.id,a.kind,a.name,a.enabled,coalesce(s.enabled,0),coalesce(s.run_state,'idle'),s.next_run_at,coalesce(s.hourly_cap,?),
+	 (SELECT count(*) FROM keep_searching_sends c WHERE c.app_id=a.id AND c.pass='missing' AND c.sent_at>?),t.missing_total,t.upgrade_total,t.revision,t.since_at
+	 FROM arr_apps a JOIN keep_searching_totals t ON t.app_id=a.id LEFT JOIN keep_searching_settings s ON s.app_id=a.id ORDER BY a.kind,a.name COLLATE NOCASE,a.id LIMIT 1001`,
+		defaultKeepSearchingSettings().HourlyCap, utcTimestamp(time.Now().Add(-time.Hour)))
 	if err != nil {
 		domainError(w, err)
 		return
@@ -54,18 +57,10 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 		var row keepSearchingDashboardRow
 		var serverOn, searchOn bool
 		var run string
-		var schedule string
-		if err := rows.Scan(&row.ServerID, &row.Kind, &row.Name, &serverOn, &searchOn, &run, &row.NextRunAt, &row.HourlyCap, &row.HourlyUsed, &row.MissingTotal, &row.UpgradeTotal, &row.Revision, &row.SinceAt, &schedule); err != nil {
+		if err := rows.Scan(&row.AppID, &row.Kind, &row.Name, &serverOn, &searchOn, &run, &row.NextRunAt, &row.HourlyCap, &row.HourlyUsed, &row.MissingTotal, &row.UpgradeTotal, &row.Revision, &row.SinceAt); err != nil {
 			domainError(w, err)
 			return
 		}
-		var rules []arrSearchScheduleRule
-		if err := json.Unmarshal([]byte(schedule), &rules); err != nil || rules == nil {
-			domainError(w, errors.New("invalid search schedule"))
-			return
-		}
-		allowed, cap := scheduledArrValues(rules, time.Now().Local(), true, int(row.HourlyCap))
-		row.HourlyCap = int64(cap)
 		row.ResetAllowed = run != "running"
 		switch {
 		case run == "running":
@@ -73,7 +68,7 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 		case !searchOn:
 			row.State = "off"
 			row.NextRunAt = nil
-		case !serverOn || !allowed:
+		case !serverOn:
 			row.State = "paused"
 			row.NextRunAt = nil
 		default:
@@ -89,7 +84,7 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 		domainError(w, ErrConflict)
 		return
 	}
-	respond(w, 200, map[string]any{"servers": result})
+	respond(w, 200, map[string]any{"apps": result})
 }
 
 func (a *App) resetKeepSearchingTotals(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +92,7 @@ func (a *App) resetKeepSearchingTotals(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := arrPathServer(w, r)
+	id, ok := arrPathApp(w, r)
 	if !ok {
 		return
 	}
@@ -116,20 +111,20 @@ func (a *App) resetKeepSearchingTotals(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var running bool
-		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_search_settings WHERE server_id=? AND run_state='running')", id).Scan(&running); err != nil {
+		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM keep_searching_settings WHERE app_id=? AND run_state='running')", id).Scan(&running); err != nil {
 			return err
 		}
 		if running {
 			return ErrConflict
 		}
-		result, err := tx.ExecContext(r.Context(), "UPDATE arr_search_totals SET missing_total=0,upgrade_total=0,since_at=?,revision=revision+1 WHERE server_id=? AND revision=?", utcTimestamp(time.Now()), id, input.Revision)
+		result, err := tx.ExecContext(r.Context(), "UPDATE keep_searching_totals SET missing_total=0,upgrade_total=0,since_at=?,revision=revision+1 WHERE app_id=? AND revision=?", utcTimestamp(time.Now()), id, input.Revision)
 		if err != nil {
 			return err
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrConflict)
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "arr.keep_searching.reset_totals", map[string]any{"server_id": id})
+		return auditDetails(r.Context(), tx, actor.UUID, "arr.keep_searching.reset_totals", map[string]any{"app_id": id})
 	})
 	if err != nil {
 		domainError(w, err)

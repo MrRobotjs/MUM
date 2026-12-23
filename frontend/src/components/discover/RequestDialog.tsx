@@ -34,7 +34,7 @@ const MAX_TAGS = 20
  * approved straight away or reviewed, and a show's seasons. People who may
  * request for others pick who it's for ("Request as" starts on you);
  * administrators can let it past that person's limit. Request Advanced
- * holders can choose the server, quality profile, root folder and tags where
+ * holders can choose the app, quality profile, root folder and tags where
  * there is more than one choice.
  */
 export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
@@ -61,7 +61,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   // The picked person stays in view when a new search no longer finds them.
   const people = person && listed && !listed.some((p) => p.uuid === person.uuid) ? [person, ...listed] : listed
   const { setSelected } = self
-  // Every opening starts on you and on the default server; lists are asked for again, so allowances are fresh.
+  // Every opening starts on you and on the default app; lists are asked for again, so allowances are fresh.
   useEffect(() => {
     if (!open) return
     setPerson(null)
@@ -96,7 +96,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   const over = limit !== null && !ignoreLimit && cost > limit.left
   const auto = autoApproves(hasPermission, details.media_type, fourK)
   const base = person && !over ? behalfInput(details, seasons, person.uuid, { fourK, ignoreLimit }) : forYou ? self.input : null
-  // Options go with the request only when they differ from what the default server would do.
+  // Options go with the request only when they differ from what the default app would do.
   const input = base && showAdvanced && changed && options ? { ...base, options } : base
 
   const submit = async () => {
@@ -184,7 +184,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
             <SeasonTable choices={seasonChoices(details, fourK)} selected={self.selected} setSelected={self.setSelected} pickable={(c) => c.state === 'open'} />
           )
         ) : null}
-        {waiting ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading servers</p> : null}
+        {waiting ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading apps</p> : null}
         {advanced && optionsError ? <p className="text-sm text-destructive">{(optionsError as Error).message}</p> : null}
         {showAdvanced && server && options ? (
           <div className="space-y-4">
@@ -192,9 +192,9 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
             <div className="grid gap-4 sm:grid-cols-2">
               {pick.server ? (
                 <div className="space-y-2">
-                  <Label>Server</Label>
+                  <Label>App</Label>
                   <Select value={String(server.id)} onValueChange={(v) => { const next = servers?.find((s) => s.id === Number(v)); if (next) setChosen(optionsStart(next)) }}>
-                    <SelectTrigger className="w-full" aria-label="Server"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="w-full" aria-label="App"><SelectValue /></SelectTrigger>
                     <SelectContent>{servers?.map((s) => <SelectItem key={s.id} value={String(s.id)}>{s.is_default ? `${s.name} · Default` : s.name}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>

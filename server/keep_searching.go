@@ -6,71 +6,106 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // Keep searching asks Radarr and Sonarr to search for missing and
-// below-cutoff titles in small batches, within an hourly cap, because they
+// below-cutoff titles in small batches, within rolling-hour caps, because they
 // only grab what their RSS feeds announce after a title is added. Each run
-// reads a random page of the wanted list, skips titles searched within the
-// forget period, sends search commands one at a time and records what it
+// reads a random page of the wanted list, skips titles searched within their
+// pass's cooldown, sends search commands one at a time and records what it
 // searched. Database writes are short and never wrap a remote call.
 
-type arrSearchSettings struct {
-	Enabled          bool                    `json:"enabled"`
-	MissingPerRun    int                     `json:"missing_per_run"`
-	UpgradesPerRun   int                     `json:"upgrades_per_run"`
-	IntervalMinutes  int                     `json:"interval_minutes"`
-	HourlyCap        int                     `json:"hourly_cap"`
-	MonitoredOnly    bool                    `json:"monitored_only"`
-	SkipUnreleased   bool                    `json:"skip_unreleased"`
-	ReleaseDelayDays int                     `json:"release_delay_days"`
-	ForgetHours      int                     `json:"forget_hours"`
-	QueueLimit       *int                    `json:"queue_limit"`
-	SkipTags         []int64                 `json:"skip_tags"`
-	SearchBy         string                  `json:"search_by"`
-	Schedule         []arrSearchScheduleRule `json:"schedule"`
+// keepSearchingSettings are one app's Keep searching settings. The missing
+// pass searches titles the app is missing, the cutoff pass titles below their
+// quality cutoff and the upgrade pass titles that already meet it. Each pass
+// has its own batch, cooldown, rolling-hour cap (0 means no cap) and tag
+// filter; tag filters hold the app's tag IDs.
+type keepSearchingSettings struct {
+	Enabled                    bool    `json:"enabled"`
+	MissingEnabled             bool    `json:"missing_enabled"`
+	BatchSize                  int     `json:"batch_size"`
+	SleepIntervalMins          int     `json:"sleep_interval_mins"`
+	HourlyCap                  int     `json:"hourly_cap"`
+	CooldownDays               int     `json:"cooldown_days"`
+	PostReleaseGraceHrs        int     `json:"post_release_grace_hrs"`
+	MissingHotRetryWindowHrs   int     `json:"missing_hot_retry_window_hrs"`
+	MissingHotRetryIntervalHrs int     `json:"missing_hot_retry_interval_hrs"`
+	QueueLimit                 int     `json:"queue_limit"`
+	AllowedTimeWindow          string  `json:"allowed_time_window"`
+	SearchOrder                string  `json:"search_order"`
+	TagFilterInclude           []int64 `json:"tag_filter_include"`
+	TagFilterExclude           []int64 `json:"tag_filter_exclude"`
+	TagFilterMissingExclude    []int64 `json:"tag_filter_missing_exclude"`
+	SonarrSearchMode           string  `json:"sonarr_search_mode"`
+	CutoffEnabled              bool    `json:"cutoff_enabled"`
+	CutoffBatchSize            int     `json:"cutoff_batch_size"`
+	CutoffCooldownDays         int     `json:"cutoff_cooldown_days"`
+	CutoffHourlyCap            int     `json:"cutoff_hourly_cap"`
+	TagFilterCutoffExclude     []int64 `json:"tag_filter_cutoff_exclude"`
+	UpgradeEnabled             bool    `json:"upgrade_enabled"`
+	UpgradeBatchSize           int     `json:"upgrade_batch_size"`
+	UpgradeCooldownDays        int     `json:"upgrade_cooldown_days"`
+	UpgradeHourlyCap           int     `json:"upgrade_hourly_cap"`
+	TagFilterUpgradeExclude    []int64 `json:"tag_filter_upgrade_exclude"`
+	UpgradeSonarrSearchMode    string  `json:"upgrade_sonarr_search_mode"`
+	UpgradeSeriesWindowSize    int     `json:"upgrade_series_window_size"`
 }
 
-func defaultArrSearchSettings() arrSearchSettings {
-	return arrSearchSettings{MissingPerRun: 1, IntervalMinutes: 15, HourlyCap: 20, MonitoredOnly: true, SkipUnreleased: true, ForgetHours: 72, SkipTags: []int64{}, SearchBy: "season", Schedule: []arrSearchScheduleRule{}}
+// The upgrade pass searches titles that already meet their cutoff, so it is
+// held to small batches and caps and a long cooldown whatever is saved.
+const (
+	upgradeMaxBatch       = 5
+	upgradeMaxHourlyCap   = 5
+	upgradeMinCooldownDay = 7
+)
+
+func defaultKeepSearchingSettings() keepSearchingSettings {
+	return keepSearchingSettings{MissingEnabled: true, BatchSize: 2, SleepIntervalMins: 30, HourlyCap: 4, CooldownDays: 14, PostReleaseGraceHrs: 6,
+		MissingHotRetryIntervalHrs: 2, SearchOrder: "random", TagFilterInclude: []int64{}, TagFilterExclude: []int64{}, TagFilterMissingExclude: []int64{},
+		SonarrSearchMode: "episode", CutoffBatchSize: 1, CutoffCooldownDays: 21, CutoffHourlyCap: 1, TagFilterCutoffExclude: []int64{},
+		UpgradeBatchSize: 1, UpgradeCooldownDays: 90, UpgradeHourlyCap: 1, TagFilterUpgradeExclude: []int64{}, UpgradeSonarrSearchMode: "episode", UpgradeSeriesWindowSize: 5}
 }
 
-func (s arrSearchSettings) valid(kind string) bool {
-	if s.MissingPerRun < 0 || s.MissingPerRun > 50 || s.UpgradesPerRun < 0 || s.UpgradesPerRun > 50 || s.IntervalMinutes < 1 || s.IntervalMinutes > 10080 ||
-		s.HourlyCap < 1 || s.HourlyCap > 200 || s.ReleaseDelayDays < 0 || s.ReleaseDelayDays > 365 || s.ForgetHours < 1 || s.ForgetHours > 2160 ||
-		s.QueueLimit != nil && (*s.QueueLimit < 0 || *s.QueueLimit > 10000) || s.SkipTags == nil || len(s.SkipTags) > 20 {
+func validTagFilter(tags []int64) bool {
+	if tags == nil || len(tags) > 32 {
 		return false
 	}
-	for i, tag := range s.SkipTags {
-		if tag < 1 || slices.Contains(s.SkipTags[:i], tag) {
+	for i, tag := range tags {
+		if tag < 1 || slices.Contains(tags[:i], tag) {
 			return false
 		}
 	}
-	if len(s.Schedule) > 24 {
-		return false
-	}
-	for i, rule := range s.Schedule {
-		if rule.Minute < 0 || rule.Minute >= 1440 || !slices.Contains([]string{"enable", "disable", "limit"}, rule.Action) || (rule.Action == "limit" && (rule.Limit < 1 || rule.Limit > 200)) || (rule.Action != "limit" && rule.Limit != 0) {
-			return false
-		}
-		for _, previous := range s.Schedule[:i] {
-			if previous.Minute == rule.Minute && ((previous.Action == "limit") == (rule.Action == "limit")) {
-				return false
-			}
-		}
-	}
-	if kind == "radarr" {
-		return s.SearchBy == "season"
-	}
-	return slices.Contains([]string{"season", "show", "episode"}, s.SearchBy)
+	return true
 }
 
-type arrSearchRunView struct {
+func within(value, low, high int) bool { return value >= low && value <= high }
+
+func (s keepSearchingSettings) valid() bool {
+	modes := []string{"episode", "season_context"}
+	return within(s.BatchSize, 1, 250) && within(s.SleepIntervalMins, 1, 525600) && within(s.HourlyCap, 0, 10000) && within(s.CooldownDays, 0, 3650) &&
+		within(s.PostReleaseGraceHrs, 0, 8760) && within(s.MissingHotRetryWindowHrs, 0, 8760) && within(s.MissingHotRetryIntervalHrs, 0, 8760) &&
+		within(s.QueueLimit, 0, 10000) && len(s.AllowedTimeWindow) <= 200 && validAllowedWindow(s.AllowedTimeWindow) && slices.Contains([]string{"random", "chronological"}, s.SearchOrder) &&
+		validTagFilter(s.TagFilterInclude) && validTagFilter(s.TagFilterExclude) && validTagFilter(s.TagFilterMissingExclude) &&
+		validTagFilter(s.TagFilterCutoffExclude) && validTagFilter(s.TagFilterUpgradeExclude) &&
+		slices.Contains(modes, s.SonarrSearchMode) && slices.Contains(modes, s.UpgradeSonarrSearchMode) &&
+		within(s.CutoffBatchSize, 1, 250) && within(s.CutoffCooldownDays, 0, 3650) && within(s.CutoffHourlyCap, 0, 10000) &&
+		within(s.UpgradeBatchSize, 1, 250) && within(s.UpgradeCooldownDays, 0, 3650) && within(s.UpgradeHourlyCap, 0, 10000) && within(s.UpgradeSeriesWindowSize, 1, 100)
+}
+
+// clamped holds the upgrade pass to its limits.
+func (s keepSearchingSettings) clamped() keepSearchingSettings {
+	s.UpgradeBatchSize = min(s.UpgradeBatchSize, upgradeMaxBatch)
+	s.UpgradeHourlyCap = min(s.UpgradeHourlyCap, upgradeMaxHourlyCap)
+	s.UpgradeCooldownDays = max(s.UpgradeCooldownDays, upgradeMinCooldownDay)
+	return s
+}
+
+type keepSearchingRunView struct {
 	StartedAt  string   `json:"started_at"`
 	FinishedAt string   `json:"finished_at"`
 	Missing    int      `json:"missing_searched"`
@@ -80,26 +115,62 @@ type arrSearchRunView struct {
 	Titles     []string `json:"titles"`
 }
 
-// arrSearchView is one server's Keep searching settings and activity.
+// keepSearchingView is one app's Keep searching settings and activity.
 // Revision 0 means the settings were never saved and show the defaults.
-type arrSearchView struct {
-	ServerID int64 `json:"server_id"`
-	arrSearchSettings
-	Revision    int64              `json:"revision"`
-	State       string             `json:"state"`
-	NextRunAt   *string            `json:"next_run_at"`
-	LastRunAt   *string            `json:"last_finished_at"`
-	Searches24h int                `json:"searches_24h"`
-	Runs        []arrSearchRunView `json:"runs"`
+type keepSearchingView struct {
+	AppID int64 `json:"app_id"`
+	keepSearchingSettings
+	Revision    int64                  `json:"revision"`
+	State       string                 `json:"state"`
+	NextRunAt   *string                `json:"next_run_at"`
+	LastRunAt   *string                `json:"last_finished_at"`
+	Searches24h int                    `json:"searches_24h"`
+	Searches1h  keepSearchingHour      `json:"searches_1h"`
+	Runs        []keepSearchingRunView `json:"runs"`
 }
 
-const arrSearchSettingsColumns = `s.enabled,s.missing_per_run,s.upgrades_per_run,s.interval_minutes,s.hourly_cap,s.monitored_only,s.skip_unreleased,s.release_delay_days,s.forget_hours,s.queue_limit,s.skip_tags,s.search_by`
-
-func scanArrSearchSettings(dest *arrSearchSettings, tags *string) []any {
-	return []any{&dest.Enabled, &dest.MissingPerRun, &dest.UpgradesPerRun, &dest.IntervalMinutes, &dest.HourlyCap, &dest.MonitoredOnly, &dest.SkipUnreleased, &dest.ReleaseDelayDays, &dest.ForgetHours, &dest.QueueLimit, tags, &dest.SearchBy}
+// keepSearchingHour is each pass's searches in the last hour, against its
+// hourly cap.
+type keepSearchingHour struct {
+	Missing int `json:"missing"`
+	Cutoff  int `json:"cutoff"`
+	Upgrade int `json:"upgrade"`
 }
 
-func arrHour(t time.Time) string { return t.UTC().Format("2006-01-02T15") }
+// keepSearchingSettingsColumns lists the settings in scanKeepSearchingSettings order.
+const keepSearchingSettingsColumns = `s.enabled,s.missing_enabled,s.batch_size,s.sleep_interval_mins,s.hourly_cap,s.cooldown_days,s.post_release_grace_hrs,s.missing_hot_retry_window_hrs,s.missing_hot_retry_interval_hrs,
+ s.queue_limit,s.allowed_time_window,s.search_order,s.tag_filter_include,s.tag_filter_exclude,s.tag_filter_missing_exclude,s.sonarr_search_mode,
+ s.cutoff_enabled,s.cutoff_batch_size,s.cutoff_cooldown_days,s.cutoff_hourly_cap,s.tag_filter_cutoff_exclude,
+ s.upgrade_enabled,s.upgrade_batch_size,s.upgrade_cooldown_days,s.upgrade_hourly_cap,s.tag_filter_upgrade_exclude,s.upgrade_sonarr_search_mode,s.upgrade_series_window_size`
+
+// keepSearchingTagColumns are the stored JSON tag filters, read as text.
+type keepSearchingTagColumns [5]string
+
+func scanKeepSearchingSettings(s *keepSearchingSettings, tags *keepSearchingTagColumns) []any {
+	return []any{&s.Enabled, &s.MissingEnabled, &s.BatchSize, &s.SleepIntervalMins, &s.HourlyCap, &s.CooldownDays, &s.PostReleaseGraceHrs, &s.MissingHotRetryWindowHrs, &s.MissingHotRetryIntervalHrs,
+		&s.QueueLimit, &s.AllowedTimeWindow, &s.SearchOrder, &tags[0], &tags[1], &tags[2], &s.SonarrSearchMode,
+		&s.CutoffEnabled, &s.CutoffBatchSize, &s.CutoffCooldownDays, &s.CutoffHourlyCap, &tags[3],
+		&s.UpgradeEnabled, &s.UpgradeBatchSize, &s.UpgradeCooldownDays, &s.UpgradeHourlyCap, &tags[4], &s.UpgradeSonarrSearchMode, &s.UpgradeSeriesWindowSize}
+}
+
+// decodeInto fills the tag filters from their stored JSON.
+func (tags keepSearchingTagColumns) decodeInto(s *keepSearchingSettings) error {
+	for i, dest := range []*[]int64{&s.TagFilterInclude, &s.TagFilterExclude, &s.TagFilterMissingExclude, &s.TagFilterCutoffExclude, &s.TagFilterUpgradeExclude} {
+		if err := json.Unmarshal([]byte(tags[i]), dest); err != nil || *dest == nil {
+			return errors.New("invalid Keep searching tag filter")
+		}
+	}
+	return nil
+}
+
+func (s keepSearchingSettings) encodedTags() []any {
+	out := []any{}
+	for _, tags := range [][]int64{s.TagFilterInclude, s.TagFilterExclude, s.TagFilterMissingExclude, s.TagFilterCutoffExclude, s.TagFilterUpgradeExclude} {
+		encoded, _ := json.Marshal(tags)
+		out = append(out, string(encoded))
+	}
+	return out
+}
 
 func (a *App) listKeepSearching(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "administrator")
@@ -117,61 +188,27 @@ func (a *App) listKeepSearching(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"servers": views})
+	respond(w, 200, map[string]any{"apps": views})
 }
 
-func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]arrSearchView, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,s.server_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,`+arrSearchSettingsColumns+`,coalesce(s.schedule,'[]')
-	 FROM arr_servers a LEFT JOIN arr_search_settings s ON s.server_id=a.id ORDER BY a.id LIMIT 1001`)
+func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]keepSearchingView, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at FROM arr_apps a
+	 LEFT JOIN keep_searching_settings s ON s.app_id=a.id ORDER BY a.id LIMIT 1001`)
 	if err != nil {
 		return nil, err
 	}
-	views := []arrSearchView{}
+	views := []keepSearchingView{}
+	appOn := map[int64]bool{}
+	runStates := map[int64]string{}
 	for rows.Next() {
-		var v arrSearchView
-		var serverOn, saved bool
+		var v keepSearchingView
+		var on bool
 		var runState string
-		var tags sql.NullString
-		var schedule string
-		var settings struct {
-			Enabled, MonitoredOnly, SkipUnreleased                                                   sql.NullBool
-			MissingPerRun, UpgradesPerRun, IntervalMinutes, HourlyCap, ReleaseDelayDays, ForgetHours sql.NullInt64
-			QueueLimit                                                                               sql.NullInt64
-			SearchBy                                                                                 sql.NullString
-		}
-		if err := rows.Scan(&v.ServerID, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt, &settings.Enabled, &settings.MissingPerRun, &settings.UpgradesPerRun, &settings.IntervalMinutes, &settings.HourlyCap, &settings.MonitoredOnly, &settings.SkipUnreleased, &settings.ReleaseDelayDays, &settings.ForgetHours, &settings.QueueLimit, &tags, &settings.SearchBy, &schedule); err != nil {
+		if err := rows.Scan(&v.AppID, &on, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		v.arrSearchSettings = defaultArrSearchSettings()
-		if err := json.Unmarshal([]byte(schedule), &v.Schedule); err != nil || v.Schedule == nil {
-			rows.Close()
-			return nil, errors.New("invalid search schedule")
-		}
-		if saved {
-			s := &v.arrSearchSettings
-			s.Enabled, s.MonitoredOnly, s.SkipUnreleased = settings.Enabled.Bool, settings.MonitoredOnly.Bool, settings.SkipUnreleased.Bool
-			s.MissingPerRun, s.UpgradesPerRun, s.IntervalMinutes = int(settings.MissingPerRun.Int64), int(settings.UpgradesPerRun.Int64), int(settings.IntervalMinutes.Int64)
-			s.HourlyCap, s.ReleaseDelayDays, s.ForgetHours, s.SearchBy = int(settings.HourlyCap.Int64), int(settings.ReleaseDelayDays.Int64), int(settings.ForgetHours.Int64), settings.SearchBy.String
-			if settings.QueueLimit.Valid {
-				limit := int(settings.QueueLimit.Int64)
-				s.QueueLimit = &limit
-			}
-			if json.Unmarshal([]byte(tags.String), &s.SkipTags) != nil || s.SkipTags == nil {
-				s.SkipTags = []int64{}
-			}
-		}
-		allowed, _ := scheduledArrValues(v.Schedule, now.Local(), true, v.HourlyCap)
-		switch {
-		case !v.Enabled:
-			v.State, v.NextRunAt = "off", nil
-		case runState == "running":
-			v.State = "running"
-		case !serverOn || !allowed:
-			v.State, v.NextRunAt = "paused", nil
-		default:
-			v.State = "scheduled"
-		}
+		appOn[v.AppID], runStates[v.AppID] = on, runState
 		views = append(views, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -184,19 +221,41 @@ func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]arrSea
 	if len(views) > 1000 {
 		return nil, ErrConflict
 	}
-	since := arrHour(now.Add(-23 * time.Hour))
+	since := utcTimestamp(now.Add(-24 * time.Hour))
 	for i := range views {
 		v := &views[i]
-		if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum(searches),0) FROM arr_search_counts WHERE server_id=? AND hour>=?", v.ServerID, since).Scan(&v.Searches24h); err != nil {
+		v.keepSearchingSettings = defaultKeepSearchingSettings()
+		if v.Revision > 0 {
+			var tags keepSearchingTagColumns
+			if err := tx.QueryRowContext(ctx, "SELECT "+keepSearchingSettingsColumns+" FROM keep_searching_settings s WHERE s.app_id=?", v.AppID).Scan(scanKeepSearchingSettings(&v.keepSearchingSettings, &tags)...); err != nil {
+				return nil, err
+			}
+			if err := tags.decodeInto(&v.keepSearchingSettings); err != nil {
+				return nil, err
+			}
+		}
+		switch {
+		case !v.Enabled:
+			v.State, v.NextRunAt = "off", nil
+		case runStates[v.AppID] == "running":
+			v.State = "running"
+		case !appOn[v.AppID]:
+			v.State, v.NextRunAt = "paused", nil
+		default:
+			v.State = "scheduled"
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE pass='missing' AND sent_at>?1),count(*) FILTER (WHERE pass='cutoff' AND sent_at>?1),
+		 count(*) FILTER (WHERE pass='upgrade' AND sent_at>?1) FROM keep_searching_sends WHERE app_id=?2 AND sent_at>?3`, utcTimestamp(now.Add(-time.Hour)), v.AppID, since).
+			Scan(&v.Searches24h, &v.Searches1h.Missing, &v.Searches1h.Cutoff, &v.Searches1h.Upgrade); err != nil {
 			return nil, err
 		}
-		runs, err := tx.QueryContext(ctx, "SELECT started_at,finished_at,missing_searched,upgrades_searched,code,message,titles FROM arr_search_runs WHERE server_id=? ORDER BY id DESC LIMIT 10", v.ServerID)
+		runs, err := tx.QueryContext(ctx, "SELECT started_at,finished_at,missing_searched,upgrades_searched,code,message,titles FROM keep_searching_runs WHERE app_id=? ORDER BY id DESC LIMIT 10", v.AppID)
 		if err != nil {
 			return nil, err
 		}
-		v.Runs = []arrSearchRunView{}
+		v.Runs = []keepSearchingRunView{}
 		for runs.Next() {
-			var run arrSearchRunView
+			var run keepSearchingRunView
 			var titles string
 			if err := runs.Scan(&run.StartedAt, &run.FinishedAt, &run.Missing, &run.Upgrades, &run.Code, &run.Message, &titles); err != nil {
 				runs.Close()
@@ -218,8 +277,8 @@ func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]arrSea
 	return views, nil
 }
 
-func arrPathServer(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("server"), 10, 64)
+func arrPathApp(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("app"), 10, 64)
 	if err != nil || id < 1 {
 		fail(w, 404, "NOT_FOUND", "Resource not found")
 		return 0, false
@@ -227,18 +286,30 @@ func arrPathServer(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
+// keepSearchingWriteColumns are the editable settings in encodedSettings order.
+const keepSearchingWriteColumns = `enabled,missing_enabled,batch_size,sleep_interval_mins,hourly_cap,cooldown_days,post_release_grace_hrs,missing_hot_retry_window_hrs,missing_hot_retry_interval_hrs,
+ queue_limit,allowed_time_window,search_order,sonarr_search_mode,cutoff_enabled,cutoff_batch_size,cutoff_cooldown_days,cutoff_hourly_cap,
+ upgrade_enabled,upgrade_batch_size,upgrade_cooldown_days,upgrade_hourly_cap,upgrade_sonarr_search_mode,upgrade_series_window_size,
+ tag_filter_include,tag_filter_exclude,tag_filter_missing_exclude,tag_filter_cutoff_exclude,tag_filter_upgrade_exclude`
+
+func (s keepSearchingSettings) encodedSettings() []any {
+	return append([]any{s.Enabled, s.MissingEnabled, s.BatchSize, s.SleepIntervalMins, s.HourlyCap, s.CooldownDays, s.PostReleaseGraceHrs, s.MissingHotRetryWindowHrs, s.MissingHotRetryIntervalHrs,
+		s.QueueLimit, s.AllowedTimeWindow, s.SearchOrder, s.SonarrSearchMode, s.CutoffEnabled, s.CutoffBatchSize, s.CutoffCooldownDays, s.CutoffHourlyCap,
+		s.UpgradeEnabled, s.UpgradeBatchSize, s.UpgradeCooldownDays, s.UpgradeHourlyCap, s.UpgradeSonarrSearchMode, s.UpgradeSeriesWindowSize}, s.encodedTags()...)
+}
+
 func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
-	id, ok := arrPathServer(w, r)
+	id, ok := arrPathApp(w, r)
 	if !ok {
 		return
 	}
 	var input struct {
 		Revision *int64 `json:"revision"`
-		arrSearchSettings
+		keepSearchingSettings
 	}
 	if !decodeStrictBody(w, r, &input) {
 		return
@@ -247,29 +318,32 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_KEEP_SEARCHING", "Provide the settings revision")
 		return
 	}
+	if len(input.AllowedTimeWindow) > 200 {
+		fail(w, 400, "INVALID_KEEP_SEARCHING", "Keep the search window to 200 characters.")
+		return
+	}
+	if _, err := parseAllowedWindow(input.AllowedTimeWindow); err != nil {
+		fail(w, 400, "INVALID_KEEP_SEARCHING", err.Error())
+		return
+	}
+	if !input.valid() {
+		fail(w, 400, "INVALID_KEEP_SEARCHING", "Use values within the allowed ranges")
+		return
+	}
+	s := input.clamped()
 	now := utcTimestamp(time.Now())
-	invalid := false
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
 			return err
 		}
-		var kind string
-		if err := tx.QueryRowContext(r.Context(), "SELECT kind FROM arr_servers WHERE id=?", id).Scan(&kind); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
+		var exists bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=?)", id).Scan(&exists); err != nil {
 			return err
 		}
-		if !input.valid(kind) {
-			invalid = true
-			return ErrConflict
+		if !exists {
+			return ErrNotFound
 		}
-		s := input.arrSearchSettings
-		tags, _ := json.Marshal(s.SkipTags)
-		if s.Schedule == nil {
-			s.Schedule = []arrSearchScheduleRule{}
-		}
-		schedule, _ := json.Marshal(s.Schedule)
+		values := s.encodedSettings()
 		var result sql.Result
 		var err error
 		if *input.Revision == 0 {
@@ -277,15 +351,15 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 			if s.Enabled {
 				next = now
 			}
-			result, err = tx.ExecContext(r.Context(), `INSERT INTO arr_search_settings(server_id,enabled,missing_per_run,upgrades_per_run,interval_minutes,hourly_cap,monitored_only,skip_unreleased,release_delay_days,forget_hours,queue_limit,skip_tags,search_by,next_run_at,updated_at)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(server_id) DO NOTHING`,
-				id, s.Enabled, s.MissingPerRun, s.UpgradesPerRun, s.IntervalMinutes, s.HourlyCap, s.MonitoredOnly, s.SkipUnreleased, s.ReleaseDelayDays, s.ForgetHours, s.QueueLimit, string(tags), s.SearchBy, next, now)
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO keep_searching_settings(app_id,`+keepSearchingWriteColumns+`,next_run_at,updated_at)
+			 VALUES(?`+strings.Repeat(",?", len(values)+2)+`) ON CONFLICT(app_id) DO NOTHING`, append(append([]any{id}, values...), next, now)...)
 		} else {
 			// Turning it on runs soon; turning it off clears the next run; a running
 			// search finishes and then follows the new settings.
-			result, err = tx.ExecContext(r.Context(), `UPDATE arr_search_settings SET enabled=?,missing_per_run=?,upgrades_per_run=?,interval_minutes=?,hourly_cap=?,monitored_only=?,skip_unreleased=?,release_delay_days=?,forget_hours=?,queue_limit=?,skip_tags=?,search_by=?,
-			 next_run_at=CASE WHEN ?=0 THEN NULL WHEN enabled=0 OR next_run_at IS NULL THEN ? ELSE next_run_at END,revision=revision+1,updated_at=? WHERE server_id=? AND revision=?`,
-				s.Enabled, s.MissingPerRun, s.UpgradesPerRun, s.IntervalMinutes, s.HourlyCap, s.MonitoredOnly, s.SkipUnreleased, s.ReleaseDelayDays, s.ForgetHours, s.QueueLimit, string(tags), s.SearchBy, s.Enabled, now, now, id, *input.Revision)
+			set := strings.ReplaceAll(strings.ReplaceAll(keepSearchingWriteColumns, "\n ", ""), ",", "=?,") + "=?"
+			result, err = tx.ExecContext(r.Context(), `UPDATE keep_searching_settings SET `+set+`,
+			 next_run_at=CASE WHEN ?=0 THEN NULL WHEN enabled=0 OR next_run_at IS NULL THEN ? ELSE next_run_at END,revision=revision+1,updated_at=? WHERE app_id=? AND revision=?`,
+				append(values, s.Enabled, now, now, id, *input.Revision)...)
 		}
 		if err != nil {
 			return err
@@ -293,15 +367,9 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrConflict)
 		}
-		if _, err := tx.ExecContext(r.Context(), "UPDATE arr_search_settings SET schedule=? WHERE server_id=?", string(schedule), id); err != nil {
-			return err
-		}
-		return auditDetails(r.Context(), tx, actor.UUID, "arr.keep_searching.update", map[string]any{"server_id": id, "enabled": s.Enabled, "missing_per_run": s.MissingPerRun, "upgrades_per_run": s.UpgradesPerRun, "interval_minutes": s.IntervalMinutes, "hourly_cap": s.HourlyCap})
+		return auditDetails(r.Context(), tx, actor.UUID, "arr.keep_searching.update", map[string]any{"app_id": id, "enabled": s.Enabled,
+			"missing_enabled": s.MissingEnabled, "cutoff_enabled": s.CutoffEnabled, "upgrade_enabled": s.UpgradeEnabled, "sleep_interval_mins": s.SleepIntervalMins})
 	})
-	if invalid {
-		fail(w, 400, "INVALID_KEEP_SEARCHING", "Use values within the allowed ranges")
-		return
-	}
 	if err != nil {
 		domainError(w, err)
 		return
@@ -310,13 +378,13 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"saved": true})
 }
 
-// runKeepSearchingNow moves the next run of an enabled, idle server to now.
+// runKeepSearchingNow moves the next run of an enabled, idle app to now.
 func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
-	id, ok := arrPathServer(w, r)
+	id, ok := arrPathApp(w, r)
 	if !ok {
 		return
 	}
@@ -328,14 +396,14 @@ func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
 		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(r.Context(), "UPDATE arr_search_settings SET next_run_at=? WHERE server_id=? AND enabled=1 AND run_state='idle' AND server_id IN (SELECT id FROM arr_servers WHERE enabled=1)", utcTimestamp(time.Now()), id)
+		result, err := tx.ExecContext(r.Context(), "UPDATE keep_searching_settings SET next_run_at=?,run_now=1 WHERE app_id=? AND enabled=1 AND run_state='idle' AND app_id IN (SELECT id FROM arr_apps WHERE enabled=1)", utcTimestamp(time.Now()), id)
 		if err != nil {
 			return err
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrConflict)
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "arr.keep_searching.run", map[string]any{"server_id": id})
+		return auditDetails(r.Context(), tx, actor.UUID, "arr.keep_searching.run", map[string]any{"app_id": id})
 	})
 	if err != nil {
 		domainError(w, err)
@@ -345,113 +413,78 @@ func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"queued": true})
 }
 
-// arrSearchCandidate is one search to send: the key it is remembered by, a
-// title for the run log, the command and, for a request, its ID.
-type arrSearchCandidate struct {
-	Key     string
-	Title   string
-	Command map[string]any
-	Request int64
-}
-
-// arrLogTitle shortens a title for the run log.
-func arrLogTitle(title string) string {
-	if runes := []rune(title); len(runes) > 120 {
-		return string(runes[:120])
-	}
-	return title
-}
-
-func arrParseTime(value *string) (time.Time, bool) {
-	if value == nil || *value == "" {
-		return time.Time{}, false
-	}
-	t, err := time.Parse(time.RFC3339, *value)
-	return t, err == nil
-}
-
-// arrCandidates filters a wanted page by the settings and turns it into
-// searches: one per movie on Radarr, and per season, show or episode on
-// Sonarr. Titles without a release date are skipped while unreleased titles
-// are skipped.
-func arrCandidates(kind string, s arrSearchSettings, records []arrWantedRecord, now time.Time) []arrSearchCandidate {
-	result := []arrSearchCandidate{}
-	seen := map[string]bool{}
-	delay := time.Duration(s.ReleaseDelayDays) * 24 * time.Hour
-	for _, r := range records {
-		tags, monitored := r.Tags, r.Monitored
-		var released time.Time
-		var dated bool
-		if kind == "radarr" {
-			released, dated = arrParseTime(r.DigitalRelease)
-			if physical, ok := arrParseTime(r.PhysicalRelease); ok && (!dated || physical.Before(released)) {
-				released, dated = physical, true
-			}
-			if !dated {
-				released, dated = arrParseTime(r.InCinemas)
-			}
-			if s.SkipUnreleased && !r.IsAvailable {
-				continue
-			}
-		} else {
-			tags, monitored = r.Series.Tags, r.Monitored && r.Series.Monitored
-			released, dated = arrParseTime(r.AirDateUTC)
-		}
-		if s.MonitoredOnly && !monitored || slices.ContainsFunc(tags, func(t int64) bool { return slices.Contains(s.SkipTags, t) }) ||
-			s.SkipUnreleased && (!dated || released.Add(delay).After(now)) {
-			continue
-		}
-		var c arrSearchCandidate
-		switch {
-		case kind == "radarr":
-			c = arrSearchCandidate{Key: "m" + strconv.FormatInt(r.ID, 10), Title: r.Title, Command: map[string]any{"name": "MoviesSearch", "movieIds": []int64{r.ID}}}
-		case s.SearchBy == "show":
-			c = arrSearchCandidate{Key: "t" + strconv.FormatInt(r.SeriesID, 10), Title: r.Series.Title, Command: map[string]any{"name": "SeriesSearch", "seriesId": r.SeriesID}}
-		case s.SearchBy == "episode":
-			c = arrSearchCandidate{Key: "e" + strconv.FormatInt(r.ID, 10), Title: fmt.Sprintf("%s S%02dE%02d", r.Series.Title, r.SeasonNumber, r.EpisodeNumber), Command: map[string]any{"name": "EpisodeSearch", "episodeIds": []int64{r.ID}}}
-		default:
-			c = arrSearchCandidate{Key: fmt.Sprintf("s%d:%d", r.SeriesID, r.SeasonNumber), Title: fmt.Sprintf("%s S%02d", r.Series.Title, r.SeasonNumber), Command: map[string]any{"name": "SeasonSearch", "seriesId": r.SeriesID, "seasonNumber": r.SeasonNumber}}
-		}
-		c.Title = arrLogTitle(c.Title)
-		if !seen[c.Key] {
-			seen[c.Key] = true
-			result = append(result, c)
-		}
-	}
-	return result
-}
-
-// arrSearchJob is a claimed run: the server's connection, its settings and
-// what it may still search.
-type arrSearchJob struct {
-	ServerID  int64
+// keepSearchingJob is a claimed run: the app's connection, its settings
+// (held to the upgrade limits), when each title was last searched, what each
+// capped pass may still send this hour and where chronological order carries
+// on.
+type keepSearchingJob struct {
+	AppID     int64
 	Kind      string
 	URL, Key  string
-	Settings  arrSearchSettings
-	Searched  map[string]bool // "list:key" searched within the forget period
-	Requests  []requestSearch // sent requests due for a search
-	Budget    int
+	Settings  keepSearchingSettings
+	Searched  map[string]time.Time // "pass:key" → last searched
+	Requests  []requestSearch      // sent requests due for a search
+	Budget    map[string]int       // searches each capped pass may still send this hour
+	RunNow    bool                 // started with Run now
+	Offsets   keepSearchingOffsets
 	StartedAt time.Time
 }
 
-type arrSearchOutcome struct {
-	Code     string
-	Message  string
-	Missing  []arrSearchCandidate
-	Upgrades []arrSearchCandidate
+// budget is what a pass may send now: its batch, held to what is left of
+// its hourly cap.
+func (j *keepSearchingJob) budget(pass string, batch int) int {
+	if left, capped := j.Budget[pass]; capped {
+		return min(batch, left)
+	}
+	return batch
 }
 
-// claimArrSearch takes the most overdue enabled, idle server and marks it
+func (j *keepSearchingJob) cooldown(pass string) time.Duration {
+	days := map[string]int{"missing": j.Settings.CooldownDays, "cutoff": j.Settings.CutoffCooldownDays, "upgrade": j.Settings.UpgradeCooldownDays}[pass]
+	return time.Duration(days) * 24 * time.Hour
+}
+
+// resting reports whether a title is in its pass's cooldown. A missing title
+// still inside its hot retry window (release + grace + window) waits the hot
+// retry interval instead, and Run now doesn't wait for that.
+func (j *keepSearchingJob) resting(pass string, c keepSearchingCandidate, now time.Time) bool {
+	last, ok := j.Searched[pass+":"+c.Key]
+	if !ok {
+		return false
+	}
+	s := j.Settings
+	if pass == "missing" && s.MissingHotRetryWindowHrs > 0 && !c.Released.IsZero() &&
+		now.Before(c.Released.Add(time.Duration(s.PostReleaseGraceHrs+s.MissingHotRetryWindowHrs)*time.Hour)) {
+		return last.Equal(j.StartedAt) || !j.RunNow && now.Sub(last) < time.Duration(s.MissingHotRetryIntervalHrs)*time.Hour
+	}
+	return now.Sub(last) < j.cooldown(pass)
+}
+
+type keepSearchingOutcome struct {
+	Code    string
+	Message string
+	Missing []keepSearchingCandidate
+	Cutoff  []keepSearchingCandidate
+	Upgrade []keepSearchingCandidate
+	Offsets keepSearchingOffsets
+	// What the run saw of the app; a list it didn't read is missing, and
+	// Unreleased is -1 when the missing list wasn't read.
+	Seen       map[string]int
+	Unreleased int
+}
+
+// claimKeepSearching takes the most overdue enabled, idle app and marks it
 // running under this runner, reading everything the run needs in the same
 // transaction.
-func (a *App) claimArrSearch(ctx context.Context, now time.Time) (*arrSearchJob, error) {
-	var job *arrSearchJob
+func (a *App) claimKeepSearching(ctx context.Context, now time.Time) (*keepSearchingJob, error) {
+	var job *keepSearchingJob
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		var j arrSearchJob
-		var tags, schedule string
-		args := append([]any{&j.ServerID, &j.Kind, &j.URL, &j.Key}, scanArrSearchSettings(&j.Settings, &tags)...)
-		args = append(args, &schedule)
-		err := tx.QueryRowContext(ctx, `SELECT a.id,a.kind,a.url,a.api_key,`+arrSearchSettingsColumns+`,s.schedule FROM arr_search_settings s JOIN arr_servers a ON a.id=s.server_id
+		var j keepSearchingJob
+		var tags keepSearchingTagColumns
+		args := append([]any{&j.AppID, &j.Kind, &j.URL, &j.Key, &j.RunNow, &j.Offsets.MissingPage, &j.Offsets.CutoffPage, &j.Offsets.UpgradeItem, &j.Offsets.UpgradeSeries},
+			scanKeepSearchingSettings(&j.Settings, &tags)...)
+		err := tx.QueryRowContext(ctx, `SELECT a.id,a.kind,a.url,a.api_key,s.run_now,s.missing_page_offset,s.cutoff_page_offset,s.upgrade_item_offset,s.upgrade_series_offset,`+keepSearchingSettingsColumns+`
+		 FROM keep_searching_settings s JOIN arr_apps a ON a.id=s.app_id
 		 WHERE s.enabled=1 AND a.enabled=1 AND s.run_state='idle' AND s.next_run_at IS NOT NULL AND s.next_run_at<=? ORDER BY s.next_run_at LIMIT 1`, utcTimestamp(now)).Scan(args...)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -459,43 +492,46 @@ func (a *App) claimArrSearch(ctx context.Context, now time.Time) (*arrSearchJob,
 		if err != nil {
 			return err
 		}
-		if err := json.Unmarshal([]byte(schedule), &j.Settings.Schedule); err != nil || j.Settings.Schedule == nil {
-			return errors.New("invalid search schedule")
-		}
-		allowed, cap := scheduledArrValues(j.Settings.Schedule, now.Local(), true, j.Settings.HourlyCap)
-		if !allowed {
-			_, err := tx.ExecContext(ctx, "UPDATE arr_search_settings SET next_run_at=? WHERE server_id=?", utcTimestamp(now.Add(time.Minute)), j.ServerID)
+		if err := tags.decodeInto(&j.Settings); err != nil {
 			return err
 		}
-		j.Settings.HourlyCap = cap
-		if json.Unmarshal([]byte(tags), &j.Settings.SkipTags) != nil {
-			j.Settings.SkipTags = []int64{}
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE arr_search_settings SET run_state='running',runner_id=?,last_started_at=? WHERE server_id=?", a.scheduler.runner, utcTimestamp(now), j.ServerID); err != nil {
+		j.Settings = j.Settings.clamped()
+		if _, err := tx.ExecContext(ctx, "UPDATE keep_searching_settings SET run_state='running',runner_id=?,last_started_at=?,run_now=0 WHERE app_id=?", a.scheduler.runner, utcTimestamp(now), j.AppID); err != nil {
 			return err
 		}
-		var used int
-		if err := tx.QueryRowContext(ctx, "SELECT coalesce(sum(searches),0) FROM arr_search_counts WHERE server_id=? AND hour=?", j.ServerID, arrHour(now)).Scan(&used); err != nil {
-			return err
+		j.Budget = map[string]int{}
+		hourAgo := utcTimestamp(now.Add(-time.Hour))
+		for pass, cap := range map[string]int{"missing": j.Settings.HourlyCap, "cutoff": j.Settings.CutoffHourlyCap, "upgrade": j.Settings.UpgradeHourlyCap} {
+			if cap == 0 {
+				continue // no cap
+			}
+			var used int
+			if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM keep_searching_sends WHERE app_id=? AND pass=? AND sent_at>?", j.AppID, pass, hourAgo).Scan(&used); err != nil {
+				return err
+			}
+			j.Budget[pass] = max(cap-used, 0)
 		}
-		j.Budget = max(j.Settings.HourlyCap-used, 0)
-		j.Searched = map[string]bool{}
-		rows, err := tx.QueryContext(ctx, "SELECT list,remote_key FROM arr_search_state WHERE server_id=? AND searched_at>?", j.ServerID, utcTimestamp(now.Add(-time.Duration(j.Settings.ForgetHours)*time.Hour)))
+		j.Searched = map[string]time.Time{}
+		rows, err := tx.QueryContext(ctx, "SELECT list,remote_key,searched_at FROM keep_searching_state WHERE app_id=?", j.AppID)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var list, key string
-			if err := rows.Scan(&list, &key); err != nil {
+			var list, key, at string
+			if err := rows.Scan(&list, &key, &at); err != nil {
 				return err
 			}
-			j.Searched[list+":"+key] = true
+			searched, err := time.Parse(time.RFC3339Nano, at)
+			if err != nil {
+				return err
+			}
+			j.Searched[list+":"+key] = searched
 		}
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if j.Requests, err = loadRequestSearches(ctx, tx, j.ServerID, now); err != nil {
+		if j.Requests, err = loadRequestSearches(ctx, tx, j.AppID, now); err != nil {
 			return err
 		}
 		j.StartedAt = now
@@ -508,100 +544,153 @@ func (a *App) claimArrSearch(ctx context.Context, now time.Time) (*arrSearchJob,
 	return job, err
 }
 
-// pickArrCandidates reads up to three random pages of a wanted list and
-// returns up to want searches not searched within the forget period.
-func pickArrCandidates(ctx context.Context, client *arrClient, job *arrSearchJob, list string, want int, now time.Time) ([]arrSearchCandidate, error) {
-	picked := []arrSearchCandidate{}
-	if want <= 0 {
-		return picked, nil
-	}
-	first, err := client.wanted(ctx, list, 1, job.Settings.MonitoredOnly)
-	if err != nil {
-		return nil, err
-	}
-	pages := max((first.TotalRecords+arrWantedPageSize-1)/arrWantedPageSize, 1)
-	order := rand.Perm(pages)
-	for _, index := range order[:min(3, pages)] {
-		page := first
-		if index != 0 {
-			if page, err = client.wanted(ctx, list, index+1, job.Settings.MonitoredOnly); err != nil {
-				return nil, err
-			}
-		}
-		for _, c := range arrCandidates(job.Kind, job.Settings, page.Records, now) {
-			if len(picked) == want {
-				return picked, nil
-			}
-			if !job.Searched[list+":"+c.Key] && !slices.ContainsFunc(picked, func(p arrSearchCandidate) bool { return p.Key == c.Key }) {
-				picked = append(picked, c)
-			}
-		}
-	}
-	return picked, nil
+// capMessage words a pass's used-up hourly cap for the run log.
+func capMessage(pass string, cap int) string {
+	prefix := map[string]string{"missing": "", "cutoff": "cutoff ", "upgrade": "upgrade "}[pass]
+	return fmt.Sprintf("%shourly limit reached (%d/hr)", prefix, cap)
 }
 
-// executeArrSearch does the remote part of a run. Searches that were sent
-// before a failure still count and are recorded.
-func (a *App) executeArrSearch(ctx context.Context, job *arrSearchJob) arrSearchOutcome {
-	out := arrSearchOutcome{Code: "nothing_to_search"}
+// cutMessage holds a run log message to its 200 characters.
+func cutMessage(text string) string {
+	if runes := []rune(text); len(runes) > 200 {
+		return string(runes[:200])
+	}
+	return text
+}
+
+// executeKeepSearching does the remote part of a run: the allowed window
+// and queue limit first, then requests, missing, cutoff and upgrade, each
+// with its own batch and cap. Searches that were sent before a failure still
+// count and are recorded.
+func (a *App) executeKeepSearching(ctx context.Context, job *keepSearchingJob) keepSearchingOutcome {
+	s := job.Settings
+	// A search that is off has nothing to count.
+	seen := map[string]int{}
+	for pass, on := range map[string]bool{"missing": s.MissingEnabled, "cutoff": s.CutoffEnabled, "upgrade": s.UpgradeEnabled} {
+		if !on {
+			seen[pass] = 0
+		}
+	}
+	unreleased := -1
+	if !s.MissingEnabled {
+		unreleased = 0
+	}
+	out := keepSearchingOutcome{Code: "nothing_to_search", Offsets: job.Offsets, Seen: seen, Unreleased: unreleased}
+	if ranges, err := parseAllowedWindow(s.AllowedTimeWindow); err == nil && !inAllowedWindow(ranges, job.StartedAt) {
+		out.Code, out.Message = "outside_window", cutMessage("outside allowed search window ("+strings.TrimSpace(s.AllowedTimeWindow)+")")
+		return out
+	}
 	client, err := newArrClient(job.Kind, job.URL, job.Key, a.ProviderHTTP)
 	if err != nil {
-		return arrSearchOutcome{Code: "failed", Message: arrMessage(job.Kind, err)}
+		out.Code, out.Message = "failed", arrMessage(job.Kind, err)
+		return out
 	}
-	if job.Budget == 0 {
-		return arrSearchOutcome{Code: "cap_reached", Message: "The hourly search limit is used up"}
+	run := &keepSearchingPass{client: client, job: job, now: job.StartedAt, seen: seen}
+	finish := func(out keepSearchingOutcome) keepSearchingOutcome {
+		if run.sawMissing {
+			out.Unreleased = run.unreleased
+		}
+		notes := slices.Clone(run.notes)
+		if out.Code == "nothing_to_search" && run.queuedSkips > 0 {
+			notes = append(notes, "already in download queue")
+		}
+		if out.Message == "" {
+			out.Message = cutMessage(strings.Join(notes, "; "))
+		}
+		return out
 	}
-	if job.Settings.QueueLimit != nil {
+	budgets := map[string]int{}
+	capped := []string{}
+	for _, pass := range []struct {
+		name    string
+		enabled bool
+		batch   int
+		cap     int
+	}{{"missing", s.MissingEnabled, s.BatchSize, s.HourlyCap}, {"cutoff", s.CutoffEnabled, s.CutoffBatchSize, s.CutoffHourlyCap}, {"upgrade", s.UpgradeEnabled, s.UpgradeBatchSize, s.UpgradeHourlyCap}} {
+		if !pass.enabled {
+			continue
+		}
+		budgets[pass.name] = job.budget(pass.name, pass.batch)
+		if budgets[pass.name] == 0 {
+			capped = append(capped, capMessage(pass.name, pass.cap))
+		}
+	}
+	if len(budgets) == 0 {
+		return out
+	}
+	if budgets["missing"] == 0 && budgets["cutoff"] == 0 && budgets["upgrade"] == 0 {
+		out.Code, out.Message = "cap_reached", cutMessage(strings.Join(capped, "; "))
+		return out
+	}
+	if s.QueueLimit > 0 {
 		size, err := client.queueSize(ctx)
-		if err != nil {
-			return a.arrSearchFailure(ctx, job.Kind, err, out)
-		}
-		if size > *job.Settings.QueueLimit {
-			return arrSearchOutcome{Code: "queue_full", Message: fmt.Sprintf("%d downloads queued; the limit is %d", size, *job.Settings.QueueLimit)}
+		switch {
+		case ctx.Err() != nil:
+			return a.keepSearchingFailure(ctx, job.Kind, ctx.Err(), out)
+		case err != nil:
+			// An unreadable queue lets the run go ahead.
+			run.note("download queue check (fetch failed)")
+		case size >= s.QueueLimit:
+			out.Code, out.Message = "queue_full", fmt.Sprintf("%d downloads queued; the limit is %d", size, s.QueueLimit)
+			return out
 		}
 	}
-	// Requests come first and use the run's missing searches.
-	requested, err := requestCandidates(ctx, client, job, min(job.Settings.MissingPerRun, job.Budget))
-	if err != nil {
-		return a.arrSearchFailure(ctx, job.Kind, err, out)
-	}
-	sent := 0
-	for _, c := range requested {
-		if err := client.post(ctx, "/api/v3/command", c.Command); err != nil {
-			return a.arrSearchFailure(ctx, job.Kind, err, out)
-		}
-		sent++
-		job.Searched["missing:"+c.Key] = true
-		out.Missing = append(out.Missing, c)
-		out.Code = "searched"
-	}
-	for _, list := range []string{"missing", "upgrade"} {
-		want := job.Settings.MissingPerRun - len(out.Missing)
-		if list == "upgrade" {
-			want = job.Settings.UpgradesPerRun
-		}
-		want = min(want, job.Budget-sent)
-		candidates, err := pickArrCandidates(ctx, client, job, list, want, job.StartedAt)
-		if err != nil {
-			return a.arrSearchFailure(ctx, job.Kind, err, out)
-		}
-		for _, c := range candidates {
+	send := func(list *[]keepSearchingCandidate, picked []keepSearchingCandidate) error {
+		for _, c := range picked {
 			if err := client.post(ctx, "/api/v3/command", c.Command); err != nil {
-				return a.arrSearchFailure(ctx, job.Kind, err, out)
+				return err
 			}
-			sent++
-			if list == "missing" {
-				out.Missing = append(out.Missing, c)
-			} else {
-				out.Upgrades = append(out.Upgrades, c)
-			}
+			*list = append(*list, c)
 			out.Code = "searched"
 		}
+		return nil
 	}
-	return out
+	// Requests come first and use the run's missing searches.
+	requested, err := requestCandidates(ctx, client, job, budgets["missing"])
+	if err != nil {
+		return finish(a.keepSearchingFailure(ctx, job.Kind, err, out))
+	}
+	requested = slices.DeleteFunc(requested, func(c keepSearchingCandidate) bool {
+		if run.inQueue(ctx, c) {
+			run.queuedSkips++
+			return true
+		}
+		return false
+	})
+	if err := send(&out.Missing, requested); err != nil {
+		return finish(a.keepSearchingFailure(ctx, job.Kind, err, out))
+	}
+	for _, c := range requested {
+		job.Searched["missing:"+c.Key] = job.StartedAt
+	}
+	for _, list := range []string{"missing", "cutoff"} {
+		want, offset, target := budgets["missing"]-len(out.Missing), &out.Offsets.MissingPage, &out.Missing
+		if list == "cutoff" {
+			want, offset, target = budgets["cutoff"], &out.Offsets.CutoffPage, &out.Cutoff
+		}
+		picked, next, err := run.pickWanted(ctx, list, want, *offset)
+		if err != nil {
+			return finish(a.keepSearchingFailure(ctx, job.Kind, err, out))
+		}
+		*offset = next
+		if err := send(target, picked); err != nil {
+			return finish(a.keepSearchingFailure(ctx, job.Kind, err, out))
+		}
+	}
+	picked, err := run.pickUpgrades(ctx, budgets["upgrade"], &out.Offsets)
+	if err != nil {
+		return finish(a.keepSearchingFailure(ctx, job.Kind, err, out))
+	}
+	if err := send(&out.Upgrade, picked); err != nil {
+		return finish(a.keepSearchingFailure(ctx, job.Kind, err, out))
+	}
+	if out.Code == "nothing_to_search" && len(capped) > 0 {
+		out.Code, out.Message = "cap_reached", cutMessage(strings.Join(capped, "; "))
+	}
+	return finish(out)
 }
 
-func (a *App) arrSearchFailure(ctx context.Context, kind string, err error, out arrSearchOutcome) arrSearchOutcome {
+func (a *App) keepSearchingFailure(ctx context.Context, kind string, err error, out keepSearchingOutcome) keepSearchingOutcome {
 	out.Code, out.Message = "failed", arrMessage(kind, err)
 	if ctx.Err() != nil {
 		out.Code, out.Message = "stopped", "MUM stopped during the run"
@@ -609,25 +698,32 @@ func (a *App) arrSearchFailure(ctx context.Context, kind string, err error, out 
 	return out
 }
 
-// finishArrSearch records the run, remembers what was searched, counts it
-// against the hour and schedules the next run from the current settings.
-// It only applies while this runner still holds the run.
-func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSearchOutcome, now time.Time) error {
+// finishKeepSearching records the run, remembers what was searched, counts it
+// against each pass's hour, keeps where chronological order carries on and
+// schedules the next run from the current settings. It only applies while
+// this runner still holds the run.
+func (a *App) finishKeepSearching(ctx context.Context, job *keepSearchingJob, out keepSearchingOutcome, now time.Time) error {
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		var interval, forget int
+		var interval int
 		var enabled bool
-		err := tx.QueryRowContext(ctx, "SELECT enabled,interval_minutes,forget_hours FROM arr_search_settings WHERE server_id=? AND run_state='running' AND runner_id=?", job.ServerID, a.scheduler.runner).Scan(&enabled, &interval, &forget)
+		err := tx.QueryRowContext(ctx, "SELECT enabled,sleep_interval_mins FROM keep_searching_settings WHERE app_id=? AND run_state='running' AND runner_id=?", job.AppID, a.scheduler.runner).Scan(&enabled, &interval)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil // the server was removed, or recovery reset the run
+			return nil // the app was removed, or recovery reset the run
 		}
 		if err != nil {
 			return err
 		}
 		stamp := utcTimestamp(now)
 		titles := []string{}
-		for list, items := range map[string][]arrSearchCandidate{"missing": out.Missing, "upgrade": out.Upgrades} {
-			for _, c := range items {
-				if _, err := tx.ExecContext(ctx, "INSERT INTO arr_search_state(server_id,list,remote_key,searched_at) VALUES(?,?,?,?) ON CONFLICT(server_id,list,remote_key) DO UPDATE SET searched_at=excluded.searched_at", job.ServerID, list, c.Key, stamp); err != nil {
+		for _, pass := range []struct {
+			list  string
+			items []keepSearchingCandidate
+		}{{"missing", out.Missing}, {"cutoff", out.Cutoff}, {"upgrade", out.Upgrade}} {
+			for _, c := range pass.items {
+				if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_state(app_id,list,remote_key,searched_at,title) VALUES(?,?,?,?,?) ON CONFLICT(app_id,list,remote_key) DO UPDATE SET searched_at=excluded.searched_at,title=excluded.title", job.AppID, pass.list, c.Key, stamp, c.Title); err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_sends(app_id,pass,sent_at) VALUES(?,?,?)", job.AppID, pass.list, stamp); err != nil {
 					return err
 				}
 			}
@@ -641,20 +737,20 @@ func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSea
 			titles = append(titles, c.Title+" (request)")
 			if !requests[c.Request] {
 				requests[c.Request] = true
-				if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET searches=searches+1,last_searched_at=? WHERE request_id=? AND server_id=?", stamp, c.Request, job.ServerID); err != nil {
+				if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET searches=searches+1,last_searched_at=? WHERE request_id=? AND app_id=?", stamp, c.Request, job.AppID); err != nil {
 					return err
 				}
 			}
 		}
-		for _, c := range out.Upgrades {
+		for _, c := range out.Cutoff {
+			titles = append(titles, c.Title+" (cutoff)")
+		}
+		for _, c := range out.Upgrade {
 			titles = append(titles, c.Title+" (upgrade)")
 		}
-		sent := len(out.Missing) + len(out.Upgrades)
-		if sent > 0 {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO arr_search_counts(server_id,hour,searches) VALUES(?,?,?) ON CONFLICT(server_id,hour) DO UPDATE SET searches=searches+excluded.searches", job.ServerID, arrHour(job.StartedAt), sent); err != nil {
-				return err
-			}
-			result, err := tx.ExecContext(ctx, "UPDATE arr_search_totals SET missing_total=missing_total+?,upgrade_total=upgrade_total+?,revision=revision+1 WHERE server_id=?", len(out.Missing), len(out.Upgrades), job.ServerID)
+		better := len(out.Cutoff) + len(out.Upgrade)
+		if len(out.Missing)+better > 0 {
+			result, err := tx.ExecContext(ctx, "UPDATE keep_searching_totals SET missing_total=missing_total+?,upgrade_total=upgrade_total+?,revision=revision+1 WHERE app_id=?", len(out.Missing), better, job.AppID)
 			if err != nil {
 				return err
 			}
@@ -662,17 +758,27 @@ func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSea
 				return errors.Join(err, ErrConflict)
 			}
 		}
-		encoded, _ := json.Marshal(titles)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO arr_search_runs(server_id,started_at,finished_at,missing_searched,upgrades_searched,code,message,titles) VALUES(?,?,?,?,?,?,?,?)", job.ServerID, utcTimestamp(job.StartedAt), stamp, len(out.Missing), len(out.Upgrades), out.Code, out.Message, string(encoded)); err != nil {
+		// The run log keeps the first 100 titles; the counts cover them all.
+		encoded, _ := json.Marshal(titles[:min(len(titles), 100)])
+		if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_runs(app_id,started_at,finished_at,missing_searched,upgrades_searched,code,message,titles) VALUES(?,?,?,?,?,?,?,?)", job.AppID, utcTimestamp(job.StartedAt), stamp, len(out.Missing), better, out.Code, out.Message, string(encoded)); err != nil {
 			return err
 		}
+		if err := saveKeepSearchingSnapshot(ctx, tx, job.AppID, out, stamp); err != nil {
+			return err
+		}
+		// A missing title is kept for its cooldown or its hot retry interval,
+		// whichever is longer.
+		missingKeep := max(job.cooldown("missing"), time.Duration(job.Settings.MissingHotRetryIntervalHrs)*time.Hour)
 		for _, q := range []struct {
 			sql  string
 			args []any
 		}{
-			{"DELETE FROM arr_search_runs WHERE server_id=? AND id NOT IN (SELECT id FROM arr_search_runs WHERE server_id=? ORDER BY id DESC LIMIT 50)", []any{job.ServerID, job.ServerID}},
-			{"DELETE FROM arr_search_counts WHERE server_id=? AND hour<?", []any{job.ServerID, arrHour(now.Add(-48 * time.Hour))}},
-			{"DELETE FROM arr_search_state WHERE server_id=? AND searched_at<=?", []any{job.ServerID, utcTimestamp(now.Add(-time.Duration(forget) * time.Hour))}},
+			{"DELETE FROM keep_searching_runs WHERE app_id=? AND id NOT IN (SELECT id FROM keep_searching_runs WHERE app_id=? ORDER BY id DESC LIMIT 50)", []any{job.AppID, job.AppID}},
+			{"DELETE FROM keep_searching_sends WHERE app_id=? AND sent_at<?", []any{job.AppID, utcTimestamp(now.Add(-24 * time.Hour))}},
+			{"DELETE FROM keep_searching_state WHERE app_id=? AND (list='missing' AND searched_at<=? OR list='cutoff' AND searched_at<=? OR list='upgrade' AND searched_at<=?)",
+				[]any{job.AppID, utcTimestamp(now.Add(-missingKeep)), utcTimestamp(now.Add(-job.cooldown("cutoff"))), utcTimestamp(now.Add(-job.cooldown("upgrade")))}},
+			{"UPDATE keep_searching_settings SET missing_page_offset=?,cutoff_page_offset=?,upgrade_item_offset=?,upgrade_series_offset=? WHERE app_id=?",
+				[]any{max(out.Offsets.MissingPage, 1), max(out.Offsets.CutoffPage, 1), max(out.Offsets.UpgradeItem, 0), max(out.Offsets.UpgradeSeries, 0), job.AppID}},
 		} {
 			if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
 				return err
@@ -682,7 +788,7 @@ func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSea
 		if enabled {
 			next = utcTimestamp(now.Add(time.Duration(interval) * time.Minute))
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE arr_search_settings SET run_state='idle',runner_id=NULL,next_run_at=?,last_finished_at=? WHERE server_id=?", next, stamp, job.ServerID)
+		_, err = tx.ExecContext(ctx, "UPDATE keep_searching_settings SET run_state='idle',runner_id=NULL,next_run_at=?,last_finished_at=? WHERE app_id=?", next, stamp, job.AppID)
 		return err
 	})
 	if err == nil {
@@ -691,41 +797,41 @@ func (a *App) finishArrSearch(ctx context.Context, job *arrSearchJob, out arrSea
 	return err
 }
 
-// runDueArrSearch runs at most one due server. It reports whether one ran.
-func (a *App) runDueArrSearch(ctx context.Context) (bool, error) {
-	job, err := a.claimArrSearch(ctx, time.Now())
+// runDueKeepSearching runs at most one due app. It reports whether one ran.
+func (a *App) runDueKeepSearching(ctx context.Context) (bool, error) {
+	job, err := a.claimKeepSearching(ctx, time.Now())
 	if err != nil || job == nil {
 		return false, err
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	out := a.executeArrSearch(runCtx, job)
+	out := a.executeKeepSearching(runCtx, job)
 	cancel()
 	// The outcome is recorded even while MUM is stopping.
 	finishCtx, finishCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer finishCancel()
-	if err := a.finishArrSearch(finishCtx, job, out, time.Now()); err != nil {
+	if err := a.finishKeepSearching(finishCtx, job, out, time.Now()); err != nil {
 		return true, err
 	}
 	if a.logger != nil && (out.Code == "searched" || out.Code == "failed") {
-		a.logger.Info("Keep searching run finished", "arr_server_id", job.ServerID, "kind", job.Kind, "code", out.Code, "searched", len(out.Missing)+len(out.Upgrades))
+		a.logger.Info("Keep searching run finished", "arr_app_id", job.AppID, "kind", job.Kind, "code", out.Code, "searched", len(out.Missing)+len(out.Cutoff)+len(out.Upgrade))
 	}
 	return true, nil
 }
 
-// recoverArrSearch resets runs left running by an earlier process. Search
-// commands are safe to send again, so the server simply runs again soon.
-func (a *App) recoverArrSearch(ctx context.Context) error {
+// recoverKeepSearching resets runs left running by an earlier process. Search
+// commands are safe to send again, so the app simply runs again soon.
+func (a *App) recoverKeepSearching(ctx context.Context) error {
 	return a.store.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE arr_search_settings SET run_state='idle',runner_id=NULL,next_run_at=CASE WHEN enabled=1 THEN ? ELSE NULL END WHERE run_state='running' AND runner_id IS NOT ?", utcTimestamp(time.Now()), a.scheduler.runner)
+		_, err := tx.ExecContext(ctx, "UPDATE keep_searching_settings SET run_state='idle',runner_id=NULL,next_run_at=CASE WHEN enabled=1 THEN ? ELSE NULL END WHERE run_state='running' AND runner_id IS NOT ?", utcTimestamp(time.Now()), a.scheduler.runner)
 		return err
 	})
 }
 
-// runArrSearchLoop is the scheduler's Radarr/Sonarr worker: Keep searching
+// runKeepSearchingLoop is the scheduler's Radarr/Sonarr worker: Keep searching
 // and Stuck downloads runs.
-func (a *App) runArrSearchLoop(ctx context.Context) {
+func (a *App) runKeepSearchingLoop(ctx context.Context) {
 	for ctx.Err() == nil {
-		if err := errors.Join(a.recoverArrSearch(ctx), a.recoverStuckRuns(ctx)); err == nil {
+		if err := errors.Join(a.recoverKeepSearching(ctx), a.recoverStuckRuns(ctx)); err == nil {
 			break
 		}
 		select {
@@ -737,7 +843,7 @@ func (a *App) runArrSearchLoop(ctx context.Context) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
-		for _, run := range []func(context.Context) (bool, error){a.runDueArrSearch, a.runDueStuck} {
+		for _, run := range []func(context.Context) (bool, error){a.runDueKeepSearching, a.runDueStuck} {
 			for range 10 {
 				ran, err := run(ctx)
 				if err != nil && ctx.Err() == nil {

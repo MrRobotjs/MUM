@@ -15,7 +15,7 @@ type syncScheduler struct {
 	done              chan struct{}
 	healthDone        chan struct{} // closed when the server health monitor stops
 	refreshDone       chan struct{}
-	arrSearchDone     chan struct{} // closed when the Keep searching worker stops
+	keepSearchingDone     chan struct{} // closed when the Keep searching worker stops
 	autoLanguagesDone chan struct{} // closed when the Auto Languages worker stops
 	handoffDone       chan struct{} // closed when the request hand-off worker stops
 	handoffWake       chan struct{} // nudges the hand-off worker after an approval
@@ -60,8 +60,8 @@ func (a *App) StartScheduler() error {
 	s.started = true
 	go a.superviseProviderSockets(s.ctx)
 	go func() {
-		defer close(s.arrSearchDone)
-		a.runArrSearchLoop(s.ctx)
+		defer close(s.keepSearchingDone)
+		a.runKeepSearchingLoop(s.ctx)
 	}()
 	go func() {
 		defer close(s.autoLanguagesDone)
@@ -135,7 +135,7 @@ func (a *App) StartScheduler() error {
 			<-a.providerSockets.done
 			<-s.healthDone
 			<-s.refreshDone
-			<-s.arrSearchDone
+			<-s.keepSearchingDone
 			<-s.autoLanguagesDone
 			<-s.handoffDone
 		}()

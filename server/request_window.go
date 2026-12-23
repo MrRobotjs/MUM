@@ -9,13 +9,13 @@ import (
 	"time"
 )
 
-// requestOptionsWait bounds how long the list waits for every server together.
+// requestOptionsWait bounds how long the list waits for every app together.
 var requestOptionsWait = 10 * time.Second
 
-// requestServerChoice is one Radarr or Sonarr server a Request Advanced holder
+// requestAppChoice is one Radarr or Sonarr app a Request Advanced holder
 // can send a request to: what it offers and its own settings, which start the
 // choice. Its address and key are never shown.
-type requestServerChoice struct {
+type requestAppChoice struct {
 	ID               int64               `json:"id"`
 	Name             string              `json:"name"`
 	IsDefault        bool                `json:"is_default"`
@@ -29,8 +29,8 @@ type requestServerChoice struct {
 
 // requestOptions serves GET /api/requests/options?media_type=&is_4k= to
 // people with request_advanced who may request that kind and quality, and to
-// request managers: the enabled servers of that kind and quality, default
-// first, read from every server at once. One that doesn't answer in time is
+// request managers: the enabled apps of that kind and quality, default
+// first, read from every app at once. One that doesn't answer in time is
 // left out.
 func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 	actor, _, ok := a.discoverPrincipal(w, r)
@@ -44,12 +44,12 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
-		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
+		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title")
 		return
 	}
 	// Request managers approve every kind of request, including ones made
 	// before requests of that kind or quality were turned off, so they see
-	// every server; others only those for requests they could make.
+	// every app; others only those for requests they could make.
 	manager, err := hasPermission(r.Context(), a.store.reader, actor.UUID, "manage_requests")
 	if err != nil {
 		domainError(w, err)
@@ -57,8 +57,8 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := requireRequestPermission(r.Context(), a.store.reader, actor.UUID, kind, fourK == "1"); err != nil && !manager {
 		switch {
-		case errors.Is(err, errNo4KServer):
-			fail(w, 409, "NO_4K_SERVER", "There's no default 4K server for this kind of request")
+		case errors.Is(err, errNo4KApp):
+			fail(w, 409, "NO_4K_APP", "There's no default 4K app for this kind of request")
 		case errors.Is(err, ErrForbidden):
 			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request this")
 		default:
@@ -67,12 +67,12 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type stored struct {
-		choice       requestServerChoice
+		choice       requestAppChoice
 		url, key     string
 		tags         string
 		providerKind string
 	}
-	rows, err := a.store.reader.QueryContext(r.Context(), `SELECT id,name,is_default,url,api_key,quality_profile_id,root_folder,tags,kind FROM arr_servers
+	rows, err := a.store.reader.QueryContext(r.Context(), `SELECT id,name,is_default,url,api_key,quality_profile_id,root_folder,tags,kind FROM arr_apps
 	 WHERE enabled=1 AND kind=? AND is_4k=? ORDER BY is_default DESC,lower(name),id`, arrKindFor(kind), fourK == "1")
 	if err != nil {
 		domainError(w, err)
@@ -93,11 +93,11 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	// The servers are asked together after the read is finished, never inside
+	// The apps are asked together after the read is finished, never inside
 	// it; each answer keeps its place so the default stays first.
 	ctx, cancel := context.WithTimeout(r.Context(), requestOptionsWait)
 	defer cancel()
-	answers := make([]*requestServerChoice, len(servers))
+	answers := make([]*requestAppChoice, len(servers))
 	var wg sync.WaitGroup
 	for i, s := range servers {
 		wg.Go(func() {
@@ -121,11 +121,11 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	wg.Wait()
-	out := []requestServerChoice{}
+	out := []requestAppChoice{}
 	for _, c := range answers {
 		if c != nil {
 			out = append(out, *c)
 		}
 	}
-	respond(w, 200, map[string]any{"servers": out})
+	respond(w, 200, map[string]any{"apps": out})
 }

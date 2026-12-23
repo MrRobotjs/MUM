@@ -23,11 +23,11 @@ test('Request review adapters', async t => {
   });
 
   await t.test('requests carry the server settings chosen with them', () => {
-    const options = {server_id: 3, quality_profile_id: 4, root_folder: '/media', tags: [2]};
+    const options = {app_id: 3, quality_profile_id: 4, root_folder: '/media', tags: [2]};
     assert.deepEqual(a.parseReviewRequest(item({options})), item({options}));
     const {options: _, ...old} = item();
     assert.equal(a.parseReviewRequest(old).options, null);
-    for (const bad of [{...options, server_id: 0}, {...options, root_folder: ''}, {...options, tags: [0]}, 'options'])
+    for (const bad of [{...options, app_id: 0}, {...options, root_folder: ''}, {...options, tags: [0]}, 'options'])
       assert.throws(() => a.parseReviewRequest(item({options: bad})));
   });
 
@@ -63,13 +63,13 @@ test('Request review adapters', async t => {
     const server = (extra) => ({id: 1, name: 'Main', is_default: true, quality_profiles: [{id: 4, name: 'HD'}, {id: 7, name: 'UHD'}], root_folders: [{path: '/movies', free_space: 1}],
       tags: [{id: 2, label: 'mum'}], quality_profile_id: 4, root_folder: '/movies', default_tags: [2, 9], ...extra});
     // The server's own settings start the choices; what it no longer offers falls back.
-    assert.deepEqual(a.approvalStart(server()), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
-    assert.deepEqual(a.approvalStart(server({quality_profile_id: 99, root_folder: '/gone'})), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.deepEqual(a.approvalStart(server()), {app_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.deepEqual(a.approvalStart(server({quality_profile_id: 99, root_folder: '/gone'})), {app_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
     // The requester's choice starts the choices on its own server, as far as the server still offers it.
-    const requested = {server_id: 1, quality_profile_id: 7, root_folder: '/movies', tags: []};
+    const requested = {app_id: 1, quality_profile_id: 7, root_folder: '/movies', tags: []};
     assert.deepEqual(a.approvalStart(server(), requested), requested);
-    assert.deepEqual(a.approvalStart(server(), {...requested, quality_profile_id: 99}), {server_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: []});
-    assert.deepEqual(a.approvalStart(server({id: 2}), requested), {server_id: 2, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
+    assert.deepEqual(a.approvalStart(server(), {...requested, quality_profile_id: 99}), {app_id: 1, quality_profile_id: 4, root_folder: '/movies', tags: []});
+    assert.deepEqual(a.approvalStart(server({id: 2}), requested), {app_id: 2, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
     assert.equal(a.approvalServers, undefined, 'the server list comes filtered from the server');
     assert.equal(a.titleReviewPath({media_type: 'movie', tmdb_id: 603}), '/api/admin-requests?status=all&media_type=movie&tmdb_id=603');
   });
@@ -81,9 +81,9 @@ test('Request review adapters', async t => {
     const sent = [];
     globalThis.fetch = async r => { sent.push([new URL(r.url).pathname, await r.json()]); return Response.json({data: {status: 'approved'}}); };
     await a.approveRequest(item());
-    await a.approveRequest(item(), {server_id: 3, quality_profile_id: 7, root_folder: '/uhd', tags: []});
-    assert.deepEqual(sent, [['/api/admin-requests/3/approve', {revision: 2}], ['/api/admin-requests/3/approve', {revision: 2, options: {server_id: 3, quality_profile_id: 7, root_folder: '/uhd', tags: []}}]]);
-    await assert.rejects(a.approveRequest(item(), {server_id: 3, quality_profile_id: null, root_folder: '/uhd', tags: []}));
+    await a.approveRequest(item(), {app_id: 3, quality_profile_id: 7, root_folder: '/uhd', tags: []});
+    assert.deepEqual(sent, [['/api/admin-requests/3/approve', {revision: 2}], ['/api/admin-requests/3/approve', {revision: 2, options: {app_id: 3, quality_profile_id: 7, root_folder: '/uhd', tags: []}}]]);
+    await assert.rejects(a.approveRequest(item(), {app_id: 3, quality_profile_id: null, root_folder: '/uhd', tags: []}));
     assert.equal(sent.length, 2);
   });
 

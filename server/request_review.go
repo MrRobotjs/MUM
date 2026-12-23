@@ -34,9 +34,9 @@ type reviewRequestView struct {
 	// Arr is whether Radarr or Sonarr has the files of a request that was
 	// sent and hasn't been marked ready yet.
 	Arr *requestArrView `json:"arr"`
-	// Options are the server settings chosen with the request, where
+	// Options are the app settings chosen with the request, where
 	// approving with options starts; null when none were chosen or the
-	// server is gone.
+	// app is gone.
 	Options *approvalOptions `json:"options"`
 }
 
@@ -49,7 +49,7 @@ type requestSearchingView struct {
 	SentAt         string  `json:"sent_at"`
 	Searches       int     `json:"searches"`
 	LastSearchedAt *string `json:"last_searched_at"`
-	// KeepSearching is whether Keep searching is on for the server it went to.
+	// KeepSearching is whether Keep searching is on for the app it went to.
 	KeepSearching bool `json:"keep_searching"`
 	// StillSearching flags a request that hasn't arrived 14 days after it was sent.
 	StillSearching bool `json:"still_searching"`
@@ -145,8 +145,8 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		var server, profile sql.NullInt64
 		var folder, tags sql.NullString
 		err := tx.QueryRowContext(r.Context(), `SELECT r.requested_by,coalesce(`+humanNameSQL("u")+`,''),r.decided_by,`+humanNameSQL("d")+`,r.decided_at,r.failure_code,
-		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM arr_search_settings k WHERE k.server_id=h.server_id AND k.enabled=1),h.arr_ready_at IS NOT NULL,
-		 r.server_id,r.quality_profile_id,r.root_folder,r.tags
+		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM keep_searching_settings k WHERE k.app_id=h.app_id AND k.enabled=1),h.arr_ready_at IS NOT NULL,
+		 r.app_id,r.quality_profile_id,r.root_folder,r.tags
 		 FROM media_requests r JOIN user_accounts u ON u.uuid=r.requested_by LEFT JOIN user_accounts d ON d.uuid=r.decided_by
 		 LEFT JOIN request_handoffs h ON h.request_id=r.id AND h.stage='done' WHERE r.id=?`, v.ID).
 			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &sentAt, &searches, &lastSearched, &keepSearching, &arrReady, &server, &profile, &folder, &tags)
@@ -155,7 +155,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if server.Valid && profile.Valid && folder.Valid {
-			o := &approvalOptions{ServerID: server.Int64, QualityProfileID: profile.Int64, RootFolder: folder.String, Tags: []int64{}}
+			o := &approvalOptions{AppID: server.Int64, QualityProfileID: profile.Int64, RootFolder: folder.String, Tags: []int64{}}
 			if tags.Valid && json.Unmarshal([]byte(tags.String), &o.Tags) != nil {
 				domainError(w, errors.New("could not read a request's chosen tags"))
 				return
@@ -228,7 +228,7 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			return
 		}
 		if input.Options != nil && (decision != "approved" || !input.Options.valid()) {
-			fail(w, 400, "INVALID_DECISION", "Only an approval takes options: a server, a quality profile, a root folder and up to 20 tags")
+			fail(w, 400, "INVALID_DECISION", "Only an approval takes options: an app, a quality profile, a root folder and up to 20 tags")
 			return
 		}
 		var reason any
@@ -246,8 +246,8 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			fail(w, 400, "INVALID_DECISION", "Give the request's revision")
 			return
 		}
-		// Chosen options are checked against the server before the write, which
-		// checks the server again.
+		// Chosen options are checked against the app before the write, which
+		// checks the app again.
 		if input.Options != nil && !a.approvalOffered(w, r, id, *input.Options) {
 			return
 		}
@@ -276,12 +276,12 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			// send the request to: the chosen one, or the default.
 			if decision == "approved" && input.Options != nil {
 				var fits bool
-				if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)",
-					input.Options.ServerID, arrKindFor(kind), fourK).Scan(&fits); err != nil {
+				if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)",
+					input.Options.AppID, arrKindFor(kind), fourK).Scan(&fits); err != nil {
 					return err
 				}
 				if !fits {
-					return errApprovalServer
+					return errApprovalApp
 				}
 			} else if decision == "approved" {
 				if err := requireArrReady(r.Context(), tx, kind, fourK); err != nil {
@@ -303,13 +303,13 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 					if err != nil {
 						return err
 					}
-					if _, err := tx.ExecContext(r.Context(), "UPDATE request_handoffs SET server_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE request_id=?",
-						o.ServerID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
+					if _, err := tx.ExecContext(r.Context(), "UPDATE request_handoffs SET app_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE request_id=?",
+						o.AppID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
 						return err
 					}
 					// The request keeps what was sent, so the list shows the approval's choice.
-					if _, err := tx.ExecContext(r.Context(), "UPDATE media_requests SET server_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE id=?",
-						o.ServerID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
+					if _, err := tx.ExecContext(r.Context(), "UPDATE media_requests SET app_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE id=?",
+						o.AppID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
 						return err
 					}
 				}
@@ -342,7 +342,7 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			fail(w, 409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again")
 		case errors.Is(err, errArrNotSetUp):
 			arrNotSetUp(w, kind)
-		case errors.Is(err, errApprovalServer):
+		case errors.Is(err, errApprovalApp):
 			approvalServerMismatch(w)
 		case errors.Is(err, ErrConflict):
 			fail(w, 409, "REQUEST_NOT_PENDING", "Only a pending request can be approved, or a pending or failed one declined")
@@ -359,20 +359,20 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 
 var (
 	errRequestChanged = errors.New("request changed")
-	errApprovalServer = errors.New("server doesn't fit the request")
+	errApprovalApp = errors.New("app doesn't fit the request")
 )
 
-// approvalOptions are an administrator's choices when approving: the server
-// and how it adds the title, in place of the default server's settings.
+// approvalOptions are an administrator's choices when approving: the app
+// and how it adds the title, in place of the default app's settings.
 type approvalOptions struct {
-	ServerID         int64   `json:"server_id"`
+	AppID         int64   `json:"app_id"`
 	QualityProfileID int64   `json:"quality_profile_id"`
 	RootFolder       string  `json:"root_folder"`
 	Tags             []int64 `json:"tags"`
 }
 
 func (o approvalOptions) valid() bool {
-	if o.ServerID < 1 || o.QualityProfileID < 1 || o.RootFolder == "" || len(o.RootFolder) > 1024 || len(o.Tags) > 20 {
+	if o.AppID < 1 || o.QualityProfileID < 1 || o.RootFolder == "" || len(o.RootFolder) > 1024 || len(o.Tags) > 20 {
 		return false
 	}
 	for i, tag := range o.Tags {
@@ -392,10 +392,10 @@ func arrKindFor(mediaType string) string {
 }
 
 func approvalServerMismatch(w http.ResponseWriter) {
-	fail(w, 400, "INVALID_SERVER", "Choose an enabled server of the request's kind and quality: a 4K server for a 4K request, a standard one otherwise")
+	fail(w, 400, "INVALID_APP", "Choose an enabled app of the request's kind and quality: a 4K app for a 4K request, a standard one otherwise")
 }
 
-// approvalOffered checks that the chosen server fits the request and offers
+// approvalOffered checks that the chosen app fits the request and offers
 // the chosen profile, folder and tags. It writes the failure and returns
 // false when they don't.
 func (a *App) approvalOffered(w http.ResponseWriter, r *http.Request, request int64, o approvalOptions) bool {
@@ -413,14 +413,14 @@ func (a *App) approvalOffered(w http.ResponseWriter, r *http.Request, request in
 	return a.optionsOffered(w, r, mediaType, fourK, o)
 }
 
-// optionsOffered checks, outside any transaction, that a server fits a
+// optionsOffered checks, outside any transaction, that an app fits a
 // request of this kind and quality and offers the chosen profile, folder and
-// tags, asking the server itself. It writes the failure and returns false
+// tags, asking the app itself. It writes the failure and returns false
 // when they don't.
 func (a *App) optionsOffered(w http.ResponseWriter, r *http.Request, mediaType string, fourK bool, o approvalOptions) bool {
 	var kind, address, key string
 	var serverFourK, enabled bool
-	err := a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled FROM arr_servers WHERE id=?", o.ServerID).Scan(&kind, &address, &key, &serverFourK, &enabled)
+	err := a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled FROM arr_apps WHERE id=?", o.AppID).Scan(&kind, &address, &key, &serverFourK, &enabled)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (kind != arrKindFor(mediaType) || serverFourK != fourK || !enabled) {
 		approvalServerMismatch(w)
 		return false
@@ -441,9 +441,9 @@ func (a *App) optionsOffered(w http.ResponseWriter, r *http.Request, mediaType s
 		arrFailure(w, kind, err)
 		return false
 	}
-	chosen := arrServerInput{QualityProfileID: o.QualityProfileID, RootFolder: o.RootFolder, Tags: o.Tags}
+	chosen := arrAppInput{QualityProfileID: o.QualityProfileID, RootFolder: o.RootFolder, Tags: o.Tags}
 	if !chosen.offeredBy(inspection) {
-		fail(w, 409, "OPTION_NOT_OFFERED", "The server no longer offers that quality profile, root folder or tag; test it again and choose")
+		fail(w, 409, "OPTION_NOT_OFFERED", "The app no longer offers that quality profile, root folder or tag; test it again and choose")
 		return false
 	}
 	return true

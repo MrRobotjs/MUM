@@ -10,6 +10,7 @@ import {
   faUserCircle,
   faTags,
   faServer,
+  faCloudArrowDown,
   faCode,
   faClock,
   faClockRotateLeft,
@@ -131,6 +132,12 @@ export function NavSettings() {
       title: 'Media Servers',
       url: '/admin/settings/media-servers',
       icon: faServer,
+    },
+    {
+      title: 'Arr Apps',
+      url: appPaths.arrAppsSettings,
+      icon: faCloudArrowDown,
+      permission: 'administrator',
     },
     {
       title: 'Integrations',

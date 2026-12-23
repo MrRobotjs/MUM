@@ -3,11 +3,12 @@ import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleCheck, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { useStuckDownloads } from '../../hooks/useStuckDownloads'
+import { useArrApps } from '../../hooks/useArrApps'
 import { useKeepSearching } from '../../hooks/useKeepSearching'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
-import type { ArrServer } from '../../lib/arrServers'
+import { arrAppSlug, type ArrApp } from '../../lib/arrApps'
 import { STUCK_STATES, describeStuckDownloads, groupByDay, recentStuckActions, stuckShownTitle, type StuckDownloads, type StuckState } from '../../lib/stuckDownloads'
-import { KEEP_SEARCHING_STATES, RUN_OUTCOMES, describeKeepSearching, searchedTitleCount, type KeepSearching } from '../../lib/keepSearching'
+import { KEEP_SEARCHING_STATES, PASS_ICONS, PASS_NAMES, PASS_TINTS, RUN_OUTCOMES, describeKeepSearching, keepSearchingBudgets, searchedTitleCount, splitRunTitle, type KeepSearching } from '../../lib/keepSearching'
 import { appLinks } from '../../router/appLinks'
 import { Poster } from '../library/LibraryOverview'
 import { PosterStatusBadge } from '../discover/StatusBadges'
@@ -17,6 +18,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Progress } from '@/components/ui/progress'
 import { cn } from '@/lib/utils'
 
 /** Recent actions shown before Show more. */
@@ -39,8 +41,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * are doing, then what needs attention now, what was removed lately (or would
  * be, in a dry run) and what was searched for lately.
  */
-export const ArrAppActivity = ({ app }: { app: ArrServer }) => {
+export const ArrAppActivity = ({ app }: { app: ArrApp }) => {
   const { stuck, loading, error } = useStuckDownloads()
+  const { apps } = useArrApps()
   const { searches, error: searchError } = useKeepSearching()
   const { formatRelative, formatTimestamp } = useAccountDisplay()
   const [tab, setTab] = useState<'attention' | 'removed' | 'searched'>('attention')
@@ -48,8 +51,8 @@ export const ArrAppActivity = ({ app }: { app: ArrServer }) => {
 
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
   if (loading) return <div className="grid gap-3 sm:grid-cols-2">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}</div>
-  const view = stuck.find((v) => v.server_id === app.id)
-  const search = searches.find((s) => s.server_id === app.id)
+  const view = stuck.find((v) => v.app_id === app.id)
+  const search = searches.find((s) => s.app_id === app.id)
   const attention = view?.items ?? []
   const failed = attention.filter((i) => i.failed_import)
   const struck = attention.filter((i) => !i.failed_import)
@@ -62,7 +65,7 @@ export const ArrAppActivity = ({ app }: { app: ArrServer }) => {
     return { ...day, shown }
   }).filter((day) => day.shown.length > 0)
   const runs = [...(search?.runs ?? [])].sort((a, b) => Date.parse(b.finished_at) - Date.parse(a.finished_at))
-  const settings = appLinks.arrServers(app.kind)
+  const settings = appLinks.arrAppSettings(arrAppSlug(apps, app), 'stuck-downloads')
 
   return (
     <div className="space-y-8">
@@ -140,7 +143,14 @@ export const ArrAppActivity = ({ app }: { app: ArrServer }) => {
                       <span className="text-muted-foreground">· {[run.missing_searched ? `${run.missing_searched} missing` : '', run.upgrades_searched ? plural(run.upgrades_searched, 'upgrade', 'upgrades') : ''].filter(Boolean).join(', ')}</span>
                     ) : null}
                   </div>
-                  {run.titles.length ? <p className="text-sm wrap-break-word">{run.titles.join(', ')}</p> : run.message ? <p className="text-sm text-muted-foreground">{run.message}</p> : null}
+                  {run.titles.length ? (
+                    <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm wrap-break-word">
+                      {run.titles.map((raw, i) => {
+                        const { title, pass } = splitRunTitle(raw)
+                        return <span key={i} className="inline-flex items-center gap-1.5"><FontAwesomeIcon icon={PASS_ICONS[pass]} className={cn('text-xs', PASS_TINTS[pass])} title={PASS_NAMES[pass]} />{title}</span>
+                      })}
+                    </p>
+                  ) : run.message ? <p className="text-sm text-muted-foreground">{run.message}</p> : null}
                 </li>
               ))}
             </ul>
@@ -184,7 +194,7 @@ const StuckCard = ({ view }: { view: StuckDownloads | undefined }) => {
 
 /** Keep searching: how much it searched in the last day, and when it runs. */
 const KeepSearchingCard = ({ app, search, failed, formatRelative, formatTime }: {
-  app: ArrServer; search: KeepSearching | undefined; failed: boolean; formatRelative: (at: string) => string; formatTime: (at: string) => string
+  app: ArrApp; search: KeepSearching | undefined; failed: boolean; formatRelative: (at: string) => string; formatTime: (at: string) => string
 }) => {
   if (!search) return <StatusCard title="Keep searching" state="off" stateLabel={KEEP_SEARCHING_STATES.off}><p className="text-sm text-muted-foreground">{failed ? 'Couldn’t load Keep searching.' : 'Not set up yet.'}</p></StatusCard>
   const when = [
@@ -195,6 +205,12 @@ const KeepSearchingCard = ({ app, search, failed, formatRelative, formatTime }: 
     <StatusCard title="Keep searching" state={search.state} stateLabel={KEEP_SEARCHING_STATES[search.state]}>
       <p className="text-sm">{plural(search.searches_24h, 'search', 'searches')} in the last day</p>
       <p className="text-xs text-muted-foreground">{search.enabled ? `${when} · ${describeKeepSearching(app.kind, search)}` : when}</p>
+      {keepSearchingBudgets(search).map((b) => (
+        <div key={b.pass} className="space-y-1">
+          <div className="flex justify-between gap-2 text-xs text-muted-foreground"><span>{b.label} this hour</span><span>{b.used} of {b.cap}</span></div>
+          <Progress value={Math.min(100, (b.used / b.cap) * 100)} aria-label={`${b.label} searches this hour: ${b.used} of ${b.cap}`} />
+        </div>
+      ))}
     </StatusCard>
   )
 }
@@ -216,7 +232,7 @@ const PosterGroup = ({ title, count, note, children }: { title: string; count: n
  * download that counts toward removal shows its checks in a row under the
  * poster, so nothing covers the artwork.
  */
-const DetailsPoster = ({ app, subject }: { app: ArrServer; subject: StuckDetailsSubject }) => {
+const DetailsPoster = ({ app, subject }: { app: ArrApp; subject: StuckDetailsSubject }) => {
   const [open, setOpen] = useState(false)
   const media = subject.kind === 'item' ? subject.item : subject.removal
   const { name, detail } = stuckShownTitle(media)

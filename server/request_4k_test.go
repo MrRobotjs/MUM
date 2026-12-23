@@ -12,7 +12,7 @@ func standIn4K(t *testing.T, s *Store, kind string) {
 	if kind == "sonarr" {
 		availability, seriesType, folders = nil, "standard", 1
 	}
-	activityExec(t, s, `INSERT INTO arr_servers(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,series_type,season_folders,version,created_at,updated_at,is_4k)
+	activityExec(t, s, `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,series_type,season_folders,version,created_at,updated_at,is_4k)
 	 VALUES(?,'Stand-in 4K','http://127.0.0.1:9','stand-in-key',1,1,1,'/media',?,?,?,'5.0.0','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z',1)`, kind, availability, seriesType, folders)
 }
 
@@ -102,7 +102,7 @@ func fourKSetup(t *testing.T) (*App, *Store, string, *arrLibraryFixture, *arrLib
 	for name, f := range map[string]*arrLibraryFixture{"Main": standard, "UHD": uhd} {
 		body := radarrBody(name, f.URL, arrFixtureKey, 0, true)
 		body["root_folder"], body["is_4k"] = "/media", name == "UHD"
-		if w := apiRequest(a, "POST", "/api/arr-servers", owner, body, nil); w.Code != 201 {
+		if w := apiRequest(a, "POST", "/api/arr-apps", owner, body, nil); w.Code != 201 {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
@@ -133,19 +133,19 @@ func TestApproved4KRequestsGoToThe4KServer(t *testing.T) {
 func TestApprovalCanChooseTheServerProfileAndFolder(t *testing.T) {
 	a, s, owner, standard, uhd, pending := fourKSetup(t)
 	var standardID, uhdID int64
-	s.reader.QueryRow("SELECT id FROM arr_servers WHERE name='Main'").Scan(&standardID)
-	s.reader.QueryRow("SELECT id FROM arr_servers WHERE name='UHD'").Scan(&uhdID)
+	s.reader.QueryRow("SELECT id FROM arr_apps WHERE name='Main'").Scan(&standardID)
+	s.reader.QueryRow("SELECT id FROM arr_apps WHERE name='UHD'").Scan(&uhdID)
 	approve := func(options map[string]any) int {
 		return decide(a, owner, pending["id"], "approve", map[string]any{"revision": pending["revision"], "options": options}).Code
 	}
 	// A 4K request can't go to a standard server, and the choices must be on the server.
-	if code := approve(map[string]any{"server_id": standardID, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}}); code != 400 {
+	if code := approve(map[string]any{"app_id": standardID, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{}}); code != 400 {
 		t.Fatal("a standard server for a 4K request", code)
 	}
-	if code := approve(map[string]any{"server_id": uhdID, "quality_profile_id": 99, "root_folder": "/media", "tags": []int64{}}); code != 409 {
+	if code := approve(map[string]any{"app_id": uhdID, "quality_profile_id": 99, "root_folder": "/media", "tags": []int64{}}); code != 409 {
 		t.Fatal("a profile the server doesn't have", code)
 	}
-	if code := approve(map[string]any{"server_id": uhdID, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}); code != 200 {
+	if code := approve(map[string]any{"app_id": uhdID, "quality_profile_id": 4, "root_folder": "/media", "tags": []int64{2}}); code != 200 {
 		t.Fatal(code)
 	}
 	runHandoff(t, a)

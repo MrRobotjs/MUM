@@ -34,7 +34,7 @@ type arrivalCheck struct {
 
 // checkArrArrivals asks Radarr and Sonarr whether the files of sent requests
 // are there and records the answer. A title it can't read is left as it was.
-// The questions get at most half of the check's time, and a server that
+// The questions get at most half of the check's time, and an app that
 // doesn't answer isn't asked again in the same check, so a silent Radarr
 // can't hold up completion from media servers.
 func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
@@ -98,7 +98,7 @@ func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 func loadArrivalChecks(ctx context.Context, q *sql.DB, after int64) ([]arrivalCheck, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.request_id,h.remote_id,s.kind,s.url,s.api_key,
 	 coalesce((SELECT group_concat(season_number) FROM media_request_seasons m WHERE m.request_id=r.id),'')
-	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN arr_servers s ON s.id=h.server_id
+	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN arr_apps s ON s.id=h.app_id
 	 WHERE h.stage='done' AND r.status='processing' AND h.remote_id IS NOT NULL AND s.enabled=1 AND h.request_id>?
 	 ORDER BY h.request_id LIMIT ?`, after, requestArrivalReads)
 	if err != nil {

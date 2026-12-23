@@ -36,9 +36,9 @@ export const generateBreadcrumbs = (pathname: string) => {
       return;
     }
 
-    // An Arr app's page is named by the app; Arr Apps has no page of its own.
+    // Arr Apps opens its overview; an app's page is named by the app.
     if (paths[0] === 'arr-apps') {
-      if (index === 1) breadcrumbs.push({ label, href: currentPath });
+      if (index <= 1) breadcrumbs.push({ label, href: currentPath });
       return;
     }
 

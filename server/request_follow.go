@@ -92,8 +92,8 @@ func (a *App) followRequests(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, errNothingToFollow):
 		fail(w, 409, "NOTHING_TO_FOLLOW", "There's no request of someone else's to follow")
 		return
-	case errors.Is(err, errNo4KServer):
-		fail(w, 409, "NO_4K_SERVER", "4K requests need a default 4K server")
+	case errors.Is(err, errNo4KApp):
+		fail(w, 409, "NO_4K_APP", "4K requests need a default 4K app")
 		return
 	case errors.Is(err, ErrForbidden):
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't follow this request")

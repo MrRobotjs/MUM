@@ -10,7 +10,7 @@ import (
 // queueRecord is one download in a Radarr or Sonarr queue.
 func queueRecord(extra map[string]any) map[string]any {
 	r := map[string]any{"id": 1, "title": "Release", "size": 1000, "sizeleft": 250, "status": "downloading", "trackedDownloadStatus": "ok",
-		"trackedDownloadState": "downloading", "downloadId": "abc", "protocol": "torrent", "estimatedCompletionTime": "2026-12-10T13:00:00Z"}
+		"trackedDownloadState": "downloading", "downloadId": "download-id-secret", "protocol": "torrent", "estimatedCompletionTime": "2026-12-10T13:00:00Z"}
 	maps.Copy(r, extra)
 	return r
 }
@@ -60,7 +60,7 @@ func TestRadarrDownloadProgressShowsOnTheRequest(t *testing.T) {
 			}
 		}
 	}
-	if raw := apiRequest(a, "GET", "/api/requests", mustSession(t, s, id), nil, nil).Body.String(); strings.Contains(raw, "Release") || strings.Contains(raw, "abc") {
+	if raw := apiRequest(a, "GET", "/api/requests", mustSession(t, s, id), nil, nil).Body.String(); strings.Contains(raw, "Release") || strings.Contains(raw, "download-id-secret") {
 		t.Fatal("release names or download IDs reach the requester", raw)
 	}
 

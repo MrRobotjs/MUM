@@ -108,7 +108,7 @@ export const TMDBIntegrationCard = ({ settings, onChanged }: { settings: TMDBSet
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
         <p className="text-sm text-muted-foreground">
-          Titles, posters and details for Discover. {on ? '' : 'Without a key, Discover searches through Radarr and Sonarr.'}
+          Titles, posters and details for Discover. {on ? '' : 'Without a key, Discover searches through your Arr apps.'}
         </p>
         {settings.can_edit ? (
           <div className="mt-auto flex flex-wrap gap-2">
@@ -123,7 +123,7 @@ export const TMDBIntegrationCard = ({ settings, onChanged }: { settings: TMDBSet
       </CardContent>
       {settings.can_edit ? <TMDBKeyDialog settings={settings} open={editing} onOpenChange={setEditing} onSaved={() => onChanged()} /> : null}
       <ConfirmAction open={removing} onOpenChange={(open) => { if (!open) setRemoving(false) }} title="Remove your TMDB key?" confirmLabel="Remove key" destructive busy={busy} onConfirm={() => void remove()}>
-        <p>{settings.built_in ? 'Discover goes back to MUM’s key.' : 'Discover searches through Radarr and Sonarr until another key is added.'}</p>
+        <p>{settings.built_in ? 'Discover goes back to MUM’s key.' : 'Discover searches through your Arr apps until another key is added.'}</p>
       </ConfirmAction>
     </Card>
   )

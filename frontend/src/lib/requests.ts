@@ -22,7 +22,7 @@ export type MediaRequest = {
   year: number | null
   poster_url: string | null
   seasons: number[]
-  /** A 4K request goes to the default 4K server and is separate from the standard one. */
+  /** A 4K request goes to the 4K app that takes requests and is separate from the standard one. */
   is_4k: boolean
   status: RequestStatus
   decline_reason: string | null
@@ -118,16 +118,16 @@ export type RequestInput = ({ media_type: 'movie'; tmdb_id: number }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string; ignore_limit?: true; options?: RequestedOptions }
 
 /** The server and how it adds the title, chosen with Request Advanced or when approving. */
-export type RequestedOptions = { server_id: number; quality_profile_id: number; root_folder: string; tags: number[] }
+export type RequestedOptions = { app_id: number; quality_profile_id: number; root_folder: string; tags: number[] }
 
 /** Chosen server settings; null when absent. */
 export function parseRequestedOptions(value: unknown): RequestedOptions | null {
   if (value === null || value === undefined) return null
   const o = value as RequestedOptions
-  if (!o || typeof o !== 'object' || !id(o.server_id) || !id(o.quality_profile_id) || !text(o.root_folder, 1024) || o.root_folder === '' ||
+  if (!o || typeof o !== 'object' || !id(o.app_id) || !id(o.quality_profile_id) || !text(o.root_folder, 1024) || o.root_folder === '' ||
     !Array.isArray(o.tags) || o.tags.length > 20 || !o.tags.every((t) => id(t)))
     throw Error('Invalid options')
-  return { server_id: o.server_id, quality_profile_id: o.quality_profile_id, root_folder: o.root_folder, tags: [...o.tags] }
+  return { app_id: o.app_id, quality_profile_id: o.quality_profile_id, root_folder: o.root_folder, tags: [...o.tags] }
 }
 
 /** A Radarr or Sonarr server a request can go to: what it offers and its own settings. */
@@ -146,9 +146,9 @@ export type RequestServerChoice = {
 const MAX_CHOICES = 500
 
 export function parseRequestOptions(value: unknown): RequestServerChoice[] {
-  const servers = (value as { servers: unknown } | null)?.servers
-  if (!Array.isArray(servers) || servers.length > 50) throw Error('Invalid servers')
-  return servers.map((raw) => {
+  const apps = (value as { apps: unknown } | null)?.apps
+  if (!Array.isArray(apps) || apps.length > 50) throw Error('Invalid apps')
+  return apps.map((raw) => {
     const s = raw as RequestServerChoice
     const list = (v: unknown) => Array.isArray(v) && v.length <= MAX_CHOICES
     if (!s || !id(s.id) || !text(s.name, 200) || s.name === '' || typeof s.is_default !== 'boolean' || !id(s.quality_profile_id) || !text(s.root_folder, 1024) ||
@@ -178,30 +178,30 @@ export async function fetchRequestOptions(path: string): Promise<RequestServerCh
 /** A server's own settings as the starting choice; what it no longer offers falls back to its first profile or folder. */
 export function optionsStart(server: RequestServerChoice): RequestedOptions {
   return {
-    server_id: server.id,
+    app_id: server.id,
     quality_profile_id: server.quality_profiles.some((p) => p.id === server.quality_profile_id) ? server.quality_profile_id : server.quality_profiles[0]?.id ?? server.quality_profile_id,
     root_folder: server.root_folders.some((f) => f.path === server.root_folder) ? server.root_folder : server.root_folders[0]?.path ?? server.root_folder,
     tags: server.default_tags.filter((tag) => server.tags.some((t) => t.id === tag)),
   }
 }
 
-const sameOptions = (a: RequestedOptions, b: RequestedOptions) => a.server_id === b.server_id && a.quality_profile_id === b.quality_profile_id &&
+const sameOptions = (a: RequestedOptions, b: RequestedOptions) => a.app_id === b.app_id && a.quality_profile_id === b.quality_profile_id &&
   a.root_folder === b.root_folder && a.tags.length === b.tags.length && a.tags.every((t) => b.tags.includes(t))
 
 /**
  * What Request Advanced offers: the choice in force (what was chosen, or the
- * default server's own settings; a choice for a server no longer offered
+ * app's own request settings; a choice for an app no longer offered
  * starts over, and a profile, folder or tag it no longer offers falls back to
- * its own settings), its server, which fields have more than one option
+ * its own settings), its app, which fields have more than one option
  * (tags: any), whether there is anything to choose at all, and whether the
- * choice differs from what the default server would do anyway.
+ * choice differs from what the app that takes requests would do anyway.
  */
 export function advancedChoices(servers: RequestServerChoice[], chosen: RequestedOptions | null) {
   const first = servers.find((s) => s.is_default) ?? servers[0]
-  const server = servers.find((s) => s.id === chosen?.server_id) ?? first
+  const server = servers.find((s) => s.id === chosen?.app_id) ?? first
   const start = server ? optionsStart(server) : null
-  const options = chosen && start && server && chosen.server_id === server.id ? {
-    server_id: server.id,
+  const options = chosen && start && server && chosen.app_id === server.id ? {
+    app_id: server.id,
     quality_profile_id: server.quality_profiles.some((p) => p.id === chosen.quality_profile_id) ? chosen.quality_profile_id : start.quality_profile_id,
     root_folder: server.root_folders.some((f) => f.path === chosen.root_folder) ? chosen.root_folder : start.root_folder,
     tags: chosen.tags.filter((tag) => server.tags.some((t) => t.id === tag)),

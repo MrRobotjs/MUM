@@ -12,14 +12,14 @@ import (
 )
 
 // Keep searching spends each run's missing searches on requests first. A
-// request handed to the server is searched again 1 hour, 6 hours and 24 hours
+// request handed to the app is searched again 1 hour, 6 hours and 24 hours
 // after it was sent or last searched, then daily, until a library has it.
-// Titles the server already has files for, or no longer monitors, are skipped.
+// Titles the app already has files for, or no longer monitors, are skipped.
 
 var requestSearchWaits = []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour}
 
 const (
-	requestSearchReads = 10                  // request titles read from the server per run
+	requestSearchReads = 10                  // request titles read from the app per run
 	requestStillAfter  = 14 * 24 * time.Hour // when a request is flagged as still searching
 )
 
@@ -35,7 +35,7 @@ type requestSearch struct {
 	Seasons   []int
 }
 
-// loadRequestSearches reads the requests sent to a server that are due for a
+// loadRequestSearches reads the requests sent to an app that are due for a
 // search, the longest waiting first.
 func loadRequestSearches(ctx context.Context, tx *sql.Tx, server int64, now time.Time) ([]requestSearch, error) {
 	if feature, err := readDiscoverSettings(ctx, tx); err != nil || !feature.Enabled {
@@ -44,7 +44,7 @@ func loadRequestSearches(ctx context.Context, tx *sql.Tx, server int64, now time
 	rows, err := tx.QueryContext(ctx, `SELECT h.request_id,h.remote_id,t.title,h.searches,coalesce(h.last_searched_at,h.sent_at),
 	 coalesce((SELECT group_concat(season_number) FROM media_request_seasons s WHERE s.request_id=r.id),'')
 	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id
-	 WHERE h.server_id=? AND h.stage='done' AND r.status='processing' AND h.remote_id IS NOT NULL AND h.sent_at IS NOT NULL
+	 WHERE h.app_id=? AND h.stage='done' AND r.status='processing' AND h.remote_id IS NOT NULL AND h.sent_at IS NOT NULL
 	 ORDER BY coalesce(h.last_searched_at,h.sent_at),h.request_id LIMIT 200`, server)
 	if err != nil {
 		return nil, err
@@ -86,10 +86,10 @@ type arrSeasonStats struct {
 	} `json:"statistics"`
 }
 
-// requestCandidates reads each due request's title from the server and
+// requestCandidates reads each due request's title from the app and
 // returns up to want searches for those still missing something.
-func requestCandidates(ctx context.Context, client *arrClient, job *arrSearchJob, want int) ([]arrSearchCandidate, error) {
-	picked := []arrSearchCandidate{}
+func requestCandidates(ctx context.Context, client *arrClient, job *keepSearchingJob, want int) ([]keepSearchingCandidate, error) {
+	picked := []keepSearchingCandidate{}
 	for _, r := range job.Requests {
 		if len(picked) >= want {
 			break
@@ -107,10 +107,10 @@ func requestCandidates(ctx context.Context, client *arrClient, job *arrSearchJob
 				}
 				return nil, err
 			}
-			if !movie.Monitored || movie.HasFile || job.Settings.SkipUnreleased && !movie.IsAvailable {
+			if !movie.Monitored || movie.HasFile || !movie.IsAvailable {
 				continue
 			}
-			picked = append(picked, arrSearchCandidate{Key: "m" + remote, Title: arrLogTitle(r.Title), Request: r.RequestID,
+			picked = append(picked, keepSearchingCandidate{Key: "m" + remote, Title: arrLogTitle(r.Title), Request: r.RequestID,
 				Command: map[string]any{"name": "MoviesSearch", "movieIds": []int64{r.RemoteID}}})
 			continue
 		}
@@ -132,14 +132,14 @@ func requestCandidates(ctx context.Context, client *arrClient, job *arrSearchJob
 			if len(picked) >= want || !season.Monitored || s.Episodes == 0 || s.Files >= s.Episodes || !slices.Contains(r.Seasons, season.Number) {
 				continue
 			}
-			picked = append(picked, arrSearchCandidate{Key: fmt.Sprintf("s%d:%d", r.RemoteID, season.Number), Title: arrLogTitle(fmt.Sprintf("%s S%02d", r.Title, season.Number)), Request: r.RequestID,
+			picked = append(picked, keepSearchingCandidate{Key: fmt.Sprintf("s%d:%d", r.RemoteID, season.Number), Title: arrLogTitle(fmt.Sprintf("%s S%02d", r.Title, season.Number)), Request: r.RequestID,
 				Command: map[string]any{"name": "SeasonSearch", "seriesId": r.RemoteID, "seasonNumber": season.Number}})
 		}
 	}
 	return picked, nil
 }
 
-// gone reports whether the server answered that the title no longer exists.
+// gone reports whether the app answered that the title no longer exists.
 func gone(err error) bool {
 	status, ok := errors.AsType[*providerHTTPError](err)
 	return ok && status.StatusCode == 404

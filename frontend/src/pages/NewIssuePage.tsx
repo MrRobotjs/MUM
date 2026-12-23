@@ -12,7 +12,7 @@ import {
   type IssueInput, type IssueKind, type IssueVisibility,
 } from '../lib/issues'
 import { IssueTitlePicker, type IssueTitleRef } from '../components/issues/IssueTitlePicker'
-import { SwitchRow } from '../components/discover/KeepSearchingDialog'
+import { SwitchRow } from '../components/common/SwitchRow'
 import { SimilarIssues } from '../components/issues/SimilarIssues'
 import { CardActions } from '../components/common/CardActions'
 import { PageHeader } from '../components/common/PageHeader'

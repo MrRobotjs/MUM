@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -117,7 +118,7 @@ func arrMessage(kind string, err error) string {
 	case errors.Is(err, errArrVersion):
 		return "This " + name + " version is not supported; update to " + name + " " + strconv.Itoa(arrMinimumMajor[kind]) + " or newer"
 	case errors.Is(err, errArrWrongApp):
-		return "This address is not a " + name + " server"
+		return "This address is not a " + name + " app"
 	case errors.Is(err, errArrInput):
 		return "Use an HTTP or HTTPS address without credentials, query or fragment, and a valid API key"
 	}
@@ -293,10 +294,10 @@ type arrWantedPage struct {
 }
 
 // wanted reads one page of Wanted → Missing ("missing") or Cutoff Unmet
-// ("upgrade").
-func (c *arrClient) wanted(ctx context.Context, list string, page int, monitoredOnly bool) (arrWantedPage, error) {
+// ("cutoff"); oldest first sorts it by release date, oldest first.
+func (c *arrClient) wanted(ctx context.Context, list string, page int, monitoredOnly, oldestFirst bool) (arrWantedPage, error) {
 	path := "/api/v3/wanted/missing"
-	if list == "upgrade" {
+	if list == "cutoff" {
 		path = "/api/v3/wanted/cutoff"
 	}
 	query := url.Values{"page": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(arrWantedPageSize)}}
@@ -305,6 +306,10 @@ func (c *arrClient) wanted(ctx context.Context, list string, page int, monitored
 	}
 	if c.kind == "sonarr" {
 		query.Set("includeSeries", "true")
+	}
+	if oldestFirst {
+		query.Set("sortKey", map[string]string{"radarr": "movieMetadata.inCinemas", "sonarr": "airDateUtc"}[c.kind])
+		query.Set("sortDirection", "ascending")
 	}
 	var result arrWantedPage
 	if err := c.get(ctx, path+"?"+query.Encode(), &result); err != nil {
@@ -319,6 +324,77 @@ func (c *arrClient) wanted(ctx context.Context, list string, page int, monitored
 		}
 	}
 	return result, nil
+}
+
+// arrCutoffFile is the file a movie or episode has, and whether it is below
+// the quality profile's cutoff.
+type arrCutoffFile struct {
+	QualityCutoffNotMet *bool `json:"qualityCutoffNotMet"`
+}
+
+type arrLibraryMovie struct {
+	ID        int64          `json:"id"`
+	Title     string         `json:"title"`
+	Monitored bool           `json:"monitored"`
+	HasFile   bool           `json:"hasFile"`
+	Tags      []int64        `json:"tags"`
+	MovieFile *arrCutoffFile `json:"movieFile"`
+}
+
+type arrSeries struct {
+	ID        int64   `json:"id"`
+	Title     string  `json:"title"`
+	Monitored bool    `json:"monitored"`
+	Tags      []int64 `json:"tags"`
+}
+
+type arrEpisode struct {
+	ID            int64          `json:"id"`
+	SeriesID      int64          `json:"seriesId"`
+	SeasonNumber  int            `json:"seasonNumber"`
+	EpisodeNumber int            `json:"episodeNumber"`
+	Monitored     bool           `json:"monitored"`
+	HasFile       bool           `json:"hasFile"`
+	EpisodeFile   *arrCutoffFile `json:"episodeFile"`
+}
+
+// arrListLimit bounds the library, series and episode lists MUM reads.
+const arrListLimit = 200_000
+
+// library reads every movie in Radarr.
+func (c *arrClient) library(ctx context.Context) ([]arrLibraryMovie, error) {
+	var movies []arrLibraryMovie
+	if err := c.get(ctx, "/api/v3/movie", &movies); err != nil {
+		return nil, err
+	}
+	if movies == nil || len(movies) > arrListLimit || slices.ContainsFunc(movies, func(m arrLibraryMovie) bool { return m.ID < 1 || len(m.Title) > 500 || len(m.Tags) > 100 }) {
+		return nil, errArrMalformed
+	}
+	return movies, nil
+}
+
+// allSeries reads every series in Sonarr.
+func (c *arrClient) allSeries(ctx context.Context) ([]arrSeries, error) {
+	var series []arrSeries
+	if err := c.get(ctx, "/api/v3/series", &series); err != nil {
+		return nil, err
+	}
+	if series == nil || len(series) > arrListLimit || slices.ContainsFunc(series, func(s arrSeries) bool { return s.ID < 1 || len(s.Title) > 500 || len(s.Tags) > 100 }) {
+		return nil, errArrMalformed
+	}
+	return series, nil
+}
+
+// episodes reads one series' episodes with their files.
+func (c *arrClient) episodes(ctx context.Context, series int64) ([]arrEpisode, error) {
+	var episodes []arrEpisode
+	if err := c.get(ctx, "/api/v3/episode?"+url.Values{"seriesId": {strconv.FormatInt(series, 10)}, "includeEpisodeFile": {"true"}}.Encode(), &episodes); err != nil {
+		return nil, err
+	}
+	if episodes == nil || len(episodes) > arrListLimit || slices.ContainsFunc(episodes, func(e arrEpisode) bool { return e.ID < 1 || e.SeriesID != series }) {
+		return nil, errArrMalformed
+	}
+	return episodes, nil
 }
 
 // queueSize is how many items the download queue holds.
@@ -353,6 +429,7 @@ type arrQueueRecord struct {
 	Added                 *string `json:"added"`
 	MovieID               int64   `json:"movieId"`
 	SeriesID              int64   `json:"seriesId"`
+	EpisodeID             int64   `json:"episodeId"`
 	SeasonNumber          *int    `json:"seasonNumber"`
 	EstimatedCompletion   *string `json:"estimatedCompletionTime"`
 	// Why an import is blocked or failed, per file or release.

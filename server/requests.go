@@ -32,7 +32,7 @@ const openRequestStatuses = `('pending','approved','processing')`
 var (
 	errAlreadyAvailable = errors.New("title already available")
 	errUnknownSeason    = errors.New("season not listed by TMDB")
-	errNo4KServer       = errors.New("no default 4K server")
+	errNo4KApp       = errors.New("no default 4K app")
 )
 
 // shownPermissions leaves out request permissions for kinds of request
@@ -57,8 +57,10 @@ func shownPermissions(ctx context.Context, db queryRower, held []string) ([]stri
 			offered = feature.allows4K("movie")
 		case "request_4k_series", "auto_approve_4k_series":
 			offered = feature.allows4K("tv")
-		case "request_for_others", "request_advanced", "manage_requests", "view_requests":
+		case "request_for_others", "request_advanced":
 			offered = feature.allows("movie") || feature.allows("tv")
+		case "manage_requests", "view_requests":
+			offered = feature.reviewable()
 		}
 		if offered {
 			shown = append(shown, name)
@@ -71,7 +73,7 @@ func shownPermissions(ctx context.Context, db queryRower, held []string) ([]stri
 // @everyone's), that an active account may request this kind of title. Media
 // server sign-ins without a MUM password count; Administrator counts only with
 // a password, as everywhere else. A 4K request also needs the kind's 4K
-// permission and a default 4K server (errNo4KServer).
+// permission and a default 4K server (errNo4KApp).
 func requireRequestPermission(ctx context.Context, db queryRower, user, kind string, fourK bool) error {
 	feature, err := readDiscoverSettings(ctx, db)
 	if err != nil {
@@ -81,7 +83,7 @@ func requireRequestPermission(ctx context.Context, db queryRower, user, kind str
 		return ErrForbidden
 	}
 	if fourK && !feature.allows4K(kind) {
-		return errNo4KServer
+		return errNo4KApp
 	}
 	if err := requirePermission(ctx, db, user, requestPermissionFor[kind]); err != nil || !fourK {
 		return err
@@ -348,8 +350,8 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			who = "They"
 		}
 		switch {
-		case errors.Is(err, errNo4KServer):
-			fail(w, 409, "NO_4K_SERVER", map[string]string{"movie": "4K movies can't be requested; there's no default 4K Radarr server", "tv": "4K shows can't be requested; there's no default 4K Sonarr server"}[in.MediaType])
+		case errors.Is(err, errNo4KApp):
+			fail(w, 409, "NO_4K_APP", map[string]string{"movie": "4K movies can't be requested; there's no default 4K Radarr app", "tv": "4K shows can't be requested; there's no default 4K Sonarr app"}[in.MediaType])
 		case in.Is4K:
 			fail(w, 403, "REQUEST_NOT_ALLOWED", who+map[string]string{"movie": " can't request movies in 4K", "tv": " can't request shows in 4K"}[in.MediaType])
 		default:
@@ -359,7 +361,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Options != nil {
 		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
-			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the server or how it adds the title")
+			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title")
 			return
 		}
 	}
@@ -378,7 +380,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "TITLE_NOT_FOUND", "No such title")
 		return
 	case err != nil:
-		fail(w, 503, "TMDB_UNAVAILABLE", "Requests need TMDB or a default Radarr or Sonarr server, and neither can be reached right now")
+		fail(w, 503, "TMDB_UNAVAILABLE", "Requests need TMDB or an Arr app that takes requests, and neither can be reached right now")
 		return
 	}
 	// Availability is read before the write; a library sync in between only
@@ -432,11 +434,11 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			var fits bool
-			if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)", o.ServerID, arrKindFor(in.MediaType), in.Is4K).Scan(&fits); err != nil {
+			if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)", o.AppID, arrKindFor(in.MediaType), in.Is4K).Scan(&fits); err != nil {
 				return err
 			}
 			if !fits {
-				return errApprovalServer
+				return errApprovalApp
 			}
 			tags, err := json.Marshal(o.Tags)
 			if err != nil {
@@ -531,9 +533,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			var server, profile, folder any
 			if o := in.Options; o != nil {
-				server, profile, folder = o.ServerID, o.QualityProfileID, o.RootFolder
+				server, profile, folder = o.AppID, o.QualityProfileID, o.RootFolder
 			}
-			if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k,status,decided_by,decided_at,server_id,quality_profile_id,root_folder,tags)
+			if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_requests(title_id,media_type,requested_by,created_at,updated_at,is_4k,status,decided_by,decided_at,app_id,quality_profile_id,root_folder,tags)
 			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, titleID, in.MediaType, requester, now, now, in.Is4K, status, decidedBy, decidedAt, server, profile, folder, optionTags).Scan(&created); err != nil {
 				return err
 			}
@@ -586,10 +588,10 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, ErrForbidden):
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't make this request")
 		return
-	case errors.Is(err, errNo4KServer):
-		fail(w, 409, "NO_4K_SERVER", "4K requests need a default 4K server")
+	case errors.Is(err, errNo4KApp):
+		fail(w, 409, "NO_4K_APP", "4K requests need a default 4K app")
 		return
-	case errors.Is(err, errApprovalServer):
+	case errors.Is(err, errApprovalApp):
 		approvalServerMismatch(w)
 		return
 	case err != nil:

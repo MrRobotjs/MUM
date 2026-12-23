@@ -11,9 +11,9 @@ import (
 )
 
 // Download progress for sent requests. About once a minute the requests
-// worker reads the download queue of each Radarr and Sonarr server that has
-// sent requests, once per server, and records per request how much is left,
-// what state the downloads are in and when they should finish. A server that
+// worker reads the download queue of each Radarr and Sonarr app that has
+// sent requests, once per app, and records per request how much is left,
+// what state the downloads are in and when they should finish. An app that
 // can't be read keeps what it last said; progress older than a few minutes
 // isn't shown.
 
@@ -72,7 +72,7 @@ func downloadState(rec arrQueueRecord) string {
 	return "queued"
 }
 
-// summarizeDownloads matches a server's queue to its sent requests: Radarr
+// summarizeDownloads matches an app's queue to its sent requests: Radarr
 // by movie, Sonarr by series and requested season. Each download counts
 // once, however many episodes it holds.
 func summarizeDownloads(kind string, targets []downloadTarget, records []arrQueueRecord) []requestDownloadRow {
@@ -118,7 +118,7 @@ func summarizeDownloads(kind string, targets []downloadTarget, records []arrQueu
 func loadDownloadServers(ctx context.Context, q *sql.DB) ([]downloadServer, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.request_id,h.remote_id,s.id,s.kind,s.url,s.api_key,
 	 coalesce((SELECT group_concat(season_number) FROM media_request_seasons m WHERE m.request_id=r.id),'')
-	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN arr_servers s ON s.id=h.server_id
+	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN arr_apps s ON s.id=h.app_id
 	 WHERE h.stage='done' AND r.status='processing' AND h.remote_id IS NOT NULL AND s.enabled=1
 	 ORDER BY s.id,h.request_id LIMIT ?`, requestDownloadsLimit)
 	if err != nil {
@@ -172,7 +172,7 @@ func (a *App) refreshRequestDownloads(ctx context.Context, now time.Time) error 
 		}
 		records, more, err := client.queue(askCtx)
 		if err != nil {
-			continue // keeps what the server last said
+			continue // keeps what the app last said
 		}
 		results = append(results, result{server: s, complete: !more, rows: summarizeDownloads(s.Kind, s.Targets, records)})
 	}

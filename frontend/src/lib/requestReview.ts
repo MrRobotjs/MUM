@@ -102,20 +102,20 @@ export function declineReason(text: string): string | null {
 export const DECLINE_REASON_LIMIT = 500
 
 /** What an administrator can change when approving: the server and how it adds the title. */
-export type ApprovalOptions = { server_id: number; quality_profile_id: number | null; root_folder: string; tags: number[] }
+export type ApprovalOptions = { app_id: number; quality_profile_id: number | null; root_folder: string; tags: number[] }
 
 /** The starting choices: the requester's on their chosen server, otherwise the server's own settings. What the server no longer offers falls back to its first profile or folder. */
 export function approvalStart(server: RequestServerChoice, requested?: RequestedOptions | null): ApprovalOptions {
-  const from = requested && requested.server_id === server.id ? requested : { ...server, tags: server.default_tags }
+  const from = requested && requested.app_id === server.id ? requested : { ...server, tags: server.default_tags }
   return {
-    server_id: server.id,
+    app_id: server.id,
     quality_profile_id: server.quality_profiles.some((p) => p.id === from.quality_profile_id) ? from.quality_profile_id : server.quality_profiles[0]?.id ?? null,
     root_folder: server.root_folders.some((f) => f.path === from.root_folder) ? from.root_folder : server.root_folders[0]?.path ?? '',
     tags: from.tags.filter((tag) => server.tags.some((t) => t.id === tag)),
   }
 }
 
-/** Approves with the default server's settings, or with the options chosen. */
+/** Approves with the request settings of the app that takes requests, or with the options chosen. */
 export async function approveRequest(request: Pick<ReviewRequest, 'id' | 'revision'>, options?: ApprovalOptions) {
   if (options && (options.quality_profile_id === null || options.root_folder === '')) throw Error('Choose a quality profile and a root folder.')
   await requestJson(`/api/admin-requests/${request.id}/approve`, { method: 'POST', retryAuthentication: false,

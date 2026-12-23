@@ -105,7 +105,7 @@ func (a *App) requesters(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		switch err := requireRequestPermission(r.Context(), tx, v.UUID, kind, fourK); {
-		case errors.Is(err, ErrForbidden), errors.Is(err, errNo4KServer):
+		case errors.Is(err, ErrForbidden), errors.Is(err, errNo4KApp):
 			continue
 		case err != nil:
 			domainError(w, err)

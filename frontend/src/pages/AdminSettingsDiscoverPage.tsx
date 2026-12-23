@@ -12,13 +12,14 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Spinner } from '@/components/ui/spinner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { appPaths } from '../router/appLinks'
+import { appLinks, appPaths } from '../router/appLinks'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { useArrServers } from '../hooks/useArrServers'
-import { RequestServers } from '../components/discover/RequestServers'
+import { useArrApps } from '../hooks/useArrApps'
+import { RequestApps } from '../components/discover/RequestApps'
 import { RequestLimitsCard } from '../components/discover/RequestLimitsCard'
 import {
-  DISCOVER_SETTINGS_PATH, discoverSettingsChanged, discoverSettingsForm, discoverSettingsProblem, fetchDiscoverSettings, saveDiscoverSettings,
+  DISCOVER_SETTINGS_PATH, discoverSettingsChanged, discoverSettingsForm, fetchDiscoverSettings, saveDiscoverSettings,
   type DiscoverSettings, type DiscoverSettingsForm,
 } from '../lib/discoverSettings'
 
@@ -43,27 +44,17 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
   const { refresh: refreshSession } = useAuth()
   const [form, setForm] = useState<DiscoverSettingsForm>(() => discoverSettingsForm(saved))
   const [saving, setSaving] = useState(false)
-  const arr = useArrServers()
-  // Requests need a default server that is on; say which part is missing.
-  const arrMissing = (kind: 'radarr' | 'sonarr') => {
-    const name = kind === 'radarr' ? 'Radarr' : 'Sonarr'
-    return arr.servers.some((s) => s.kind === kind) ? `Turn on a default ${name} server first.` : `Add a ${name} server below first.`
-  }
-  const problem = discoverSettingsProblem(form, saved)
+  const arr = useArrApps()
   const dirty = discoverSettingsChanged(form, saved)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!dirty || saving) return
-    if (problem) {
-      showError(problem)
-      return
-    }
     setSaving(true)
     try {
       await saveDiscoverSettings(form, saved.revision)
       await Promise.all([refresh(), refreshSession()])
-      success(form.enabled ? 'Discover saved.' : 'Discover turned off.')
+      success(!form.enabled ? 'Discover turned off.' : form.requestsEnabled ? 'Discover saved.' : 'Discover saved. Requests are off.')
     } catch (err) {
       showError((err as Error).message)
     } finally {
@@ -94,38 +85,33 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
       </Card>
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <CardIcon icon={faInbox} />
-            <div>
+            <div className="min-w-0 flex-1">
               <CardTitle className="mb-1 text-xl font-semibold">Requests</CardTitle>
-              <CardDescription>Let people ask for what’s missing; approved requests go to Radarr or Sonarr</CardDescription>
+              <CardDescription>Let people ask for what’s missing; approved requests go to your Arr apps</CardDescription>
             </div>
+            <Button type="button" variant="outline" size="sm" className="basis-full sm:basis-auto" asChild><Link {...appLinks.arrAppsSettings()}>Manage Arr Apps</Link></Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {form.enabled ? null : <p className="rounded-lg bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Discover is off, so nobody can request. Radarr and Sonarr stay connected for Keep searching.</p>}
-          <div className="overflow-hidden rounded-lg border border-border/70">
-            <div className="space-y-2 border-b border-border/70 bg-muted/40 p-4">
-              <div className="flex items-center gap-3">
-                <Switch id="requests-movies" checked={form.movies} disabled={saving || !form.enabled || (!form.movies && !saved.radarrReady)} onCheckedChange={(movies) => setForm((prev) => ({ ...prev, movies }))} />
-                <Label htmlFor="requests-movies" className="font-normal cursor-pointer">Movies</Label>
-              </div>
-              <Readiness ready={saved.radarrReady}>{saved.radarrReady ? 'Approved movie requests go to Radarr.' : `${arrMissing('radarr')}${form.movies ? ' Until then, movies can’t be requested.' : ''}`}</Readiness>
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <Switch id="requests-enabled" checked={form.requestsEnabled} disabled={saving || !form.enabled} onCheckedChange={(requestsEnabled) => setForm((prev) => ({ ...prev, requestsEnabled }))} />
+              <Label htmlFor="requests-enabled" className="cursor-pointer font-normal">Turn on requests</Label>
             </div>
-            <RequestServers kind="radarr" servers={arr.servers} loading={arr.loading} error={arr.error} />
+            <p className="text-xs text-muted-foreground">Off, people can still browse Discover but can’t make new requests. Requests made earlier stay, and approved ones still go to your Arr apps.</p>
           </div>
-          <div className="overflow-hidden rounded-lg border border-border/70">
-            <div className="space-y-2 border-b border-border/70 bg-muted/40 p-4">
-              <div className="flex items-center gap-3">
-                <Switch id="requests-tv" checked={form.tv} disabled={saving || !form.enabled || (!form.tv && !saved.sonarrReady)} onCheckedChange={(tv) => setForm((prev) => ({ ...prev, tv }))} />
-                <Label htmlFor="requests-tv" className="font-normal cursor-pointer">TV Shows</Label>
-              </div>
-              <Readiness ready={saved.sonarrReady}>{saved.sonarrReady ? 'Approved show requests go to Sonarr.' : `${arrMissing('sonarr')}${form.tv ? ' Until then, shows can’t be requested.' : ''}`}</Readiness>
+          {!form.enabled ? (
+            <p className="rounded-lg bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Discover is off, so nobody can request. Arr apps stay connected for Keep searching.</p>
+          ) : saved.requestsEnabled ? (
+            <div className="space-y-2">
+              <Readiness ready={saved.radarrReady}>{saved.radarrReady ? 'Movies can be requested: they go to the Radarr app that takes requests.' : 'Movies can’t be requested until a Radarr app that’s on takes requests.'}</Readiness>
+              <Readiness ready={saved.sonarrReady}>{saved.sonarrReady ? 'TV shows can be requested: they go to the Sonarr app that takes requests.' : 'TV shows can’t be requested until a Sonarr app that’s on takes requests.'}</Readiness>
             </div>
-            <RequestServers kind="sonarr" servers={arr.servers} loading={arr.loading} error={arr.error} />
-          </div>
-          {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
-          <p className="text-xs text-muted-foreground">With both off, people can browse without requesting. Roles decide who may request. Without a media server library for a type, MUM marks requests ready when Radarr or Sonarr has the files.</p>
+          ) : null}
+          <RequestApps apps={arr.apps} loading={arr.loading} error={arr.error} onChanged={() => Promise.all([arr.refresh(), refresh(), refreshSession()])} />
+          <p className="text-xs text-muted-foreground">One app of each type takes standard requests and one takes 4K requests; turning one on turns the other off. With none taking requests, people can browse without requesting. Roles decide who may request. Without a media server library for a type, MUM marks requests ready when the Arr app has the files.</p>
         </CardContent>
       </Card>
       <UnsavedChangesBar dirty={dirty} saving={saving} onReset={() => setForm(discoverSettingsForm(saved))} formId="discover-settings-form" />
@@ -134,8 +120,8 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
 }
 
 /**
- * Settings → Discover: browsing, which media types can be requested, and the
- * Radarr and Sonarr servers requests go to, and how much each person may request.
+ * Settings → Discover: browsing, the Radarr and Sonarr apps that take
+ * requests and what MUM sends them, and how much each person may request.
  */
 export const AdminSettingsDiscoverPage = () => {
   const { data, error, mutate } = useSWR(DISCOVER_SETTINGS_PATH, fetchDiscoverSettings)

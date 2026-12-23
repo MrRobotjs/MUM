@@ -12,6 +12,7 @@ import AppShell from './AppShell';
 import AdminGuard from './AdminGuard';
 import SignedInGuard from './SignedInGuard';
 import { HOME_PATH } from './routePaths';
+import { ARR_APP_SETTINGS_TABS, type ArrAppSettingsTab } from './appLinks';
 import DashboardPage from '../pages/DashboardPage';
 import GraphsPage from '../pages/GraphsPage';
 import HomePage from '../pages/HomePage';
@@ -33,6 +34,7 @@ import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
 import HistoryPage from '../pages/HistoryPage';
 import ArrAppPage from '../pages/ArrAppPage';
+import ArrAppsOverviewPage from '../pages/ArrAppsOverviewPage';
 import InvitesPage from '../pages/InvitesPage';
 import InviteWizardPage from '../pages/InviteWizardPage';
 import InviteLandingPage from '../pages/InviteLandingPage';
@@ -53,7 +55,8 @@ import AdminSettingsMediaServicePage from '../pages/AdminSettingsMediaServicePag
 import { AdminSettingsMediaServerAddPage } from '../pages/AdminSettingsMediaServerAddPage';
 import { AdminSettingsMediaServerEditPage } from '../pages/AdminSettingsMediaServerEditPage';
 import AdminSettingsDiscordPage from '../pages/AdminSettingsDiscordPage';
-import AdminSettingsArrServersPage from '../pages/AdminSettingsArrServersPage';
+import AdminSettingsArrAppsPage from '../pages/AdminSettingsArrAppsPage';
+import AdminSettingsArrAppPage from '../pages/AdminSettingsArrAppPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
 import AdminSettingsDestinationsPage from '../pages/AdminSettingsDestinationsPage';
 import AdminSettingsDiscoverPage from '../pages/AdminSettingsDiscoverPage';
@@ -187,6 +190,7 @@ const accountRoute = createRoute({
 const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'streaming', component: StreamingPage })
 const adminHistory = createRoute({ getParentRoute: () => adminRoute, path: 'history', component: HistoryPage })
 // Arr Apps: one page per Radarr or Sonarr app; the old Downloads address opens the first.
+const adminArrAppsOverview = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps', component: ArrAppsOverviewPage })
 const adminArrApp = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId', component: ArrAppPage })
 const adminUsers = createRoute({
   getParentRoute: () => adminRoute,
@@ -306,7 +310,15 @@ const adminDiscoverSettings = createRoute({ getParentRoute: () => adminRoute, pa
 const adminDestinations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/destinations', component: AdminSettingsDestinationsPage })
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
 // Radarr and Sonarr; the page answers any other value with a notice.
-const adminArrServers = createRoute({ getParentRoute: () => adminRoute, path: 'settings/discover/$kind', component: AdminSettingsArrServersPage })
+const adminArrApps = createRoute({ getParentRoute: () => adminRoute, path: 'settings/arr-apps', component: AdminSettingsArrAppsPage })
+const adminArrAppSettings = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'settings/arr-apps/$appId',
+  component: AdminSettingsArrAppPage,
+  validateSearch: (search): { tab?: ArrAppSettingsTab } => ({
+    tab: typeof search.tab === 'string' && (ARR_APP_SETTINGS_TABS as readonly string[]).includes(search.tab) ? search.tab as ArrAppSettingsTab : undefined,
+  }),
+})
 const adminApiDebug = createRoute({ getParentRoute: () => adminRoute, path: 'settings/api-debug', component: AdminSettingsApiDebugPage })
 const adminUsersGeneral = createRoute({ getParentRoute: () => adminRoute, path: 'settings/users/general', component: AdminSettingsUserGeneralPage })
 // API Docs is a standalone administrator page.
@@ -368,6 +380,7 @@ const routeTree = rootRoute.addChildren([
     adminNotifications,
     adminStreaming,
     adminHistory,
+    adminArrAppsOverview,
     adminArrApp,
     adminUsers,
     adminUserByUuid,
@@ -402,7 +415,8 @@ const routeTree = rootRoute.addChildren([
     adminDiscoverSettings,
     adminDestinations,
     adminDiscord,
-    adminArrServers,
+    adminArrApps,
+    adminArrAppSettings,
     adminApiDebug,
     adminUsersGeneral,
   ]),

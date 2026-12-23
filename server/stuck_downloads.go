@@ -13,7 +13,7 @@ import (
 )
 
 // Stuck downloads keeps Radarr and Sonarr from waiting forever on a release
-// that never finishes. Each run reads a server's download queue; a download
+// that never finishes. Each run reads an app's download queue; a download
 // that has run longer than the maximum download time and is stalled, or has
 // not moved since the last run, gets a strike, and one that moves loses its
 // strikes. At the strike limit MUM asks Radarr/Sonarr to remove it from the
@@ -269,10 +269,10 @@ type stuckRemovalView struct {
 	stuckTitleView
 }
 
-// stuckView is one server's Stuck downloads settings and activity. Revision 0
+// stuckView is one app's Stuck downloads settings and activity. Revision 0
 // means the settings were never saved and show the defaults.
 type stuckView struct {
-	ServerID int64 `json:"server_id"`
+	AppID int64 `json:"app_id"`
 	stuckSettings
 	Revision  int64              `json:"revision"`
 	State     string             `json:"state"`
@@ -318,13 +318,13 @@ func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
 			views[i].Removals[j].PosterURL = a.discoverImageURL(session, views[i].Removals[j].poster, now)
 		}
 	}
-	respond(w, 200, map[string]any{"servers": views})
+	respond(w, 200, map[string]any{"apps": views})
 }
 
 func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,s.server_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,s.app_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,
 	 coalesce(s.enabled,0),coalesce(s.dry_run,1),coalesce(s.strikes,3),coalesce(s.max_size_gb,25),coalesce(s.max_download_minutes,120),coalesce(s.search_again,1),coalesce(s.remove_failed_imports,0),coalesce(s.interval_minutes,10)
-	 FROM arr_servers a LEFT JOIN arr_stuck_settings s ON s.server_id=a.id ORDER BY a.id LIMIT 1001`)
+	 FROM arr_apps a LEFT JOIN stuck_downloads_settings s ON s.app_id=a.id ORDER BY a.id LIMIT 1001`)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +333,7 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		var v stuckView
 		var serverOn, saved bool
 		var runState string
-		if err := rows.Scan(append([]any{&v.ServerID, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt}, scanStuckSettings(&v.stuckSettings)...)...); err != nil {
+		if err := rows.Scan(append([]any{&v.AppID, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt}, scanStuckSettings(&v.stuckSettings)...)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -358,7 +358,7 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 	for i := range views {
 		v := &views[i]
 		v.Runs, v.Items, v.Removals = []stuckRunView{}, []stuckItemView{}, []stuckRemovalView{}
-		runs, err := tx.QueryContext(ctx, "SELECT started_at,finished_at,checked,struck,removed,failed_imports,code,message FROM arr_stuck_runs WHERE server_id=? ORDER BY id DESC LIMIT 10", v.ServerID)
+		runs, err := tx.QueryContext(ctx, "SELECT started_at,finished_at,checked,struck,removed,failed_imports,code,message FROM stuck_downloads_runs WHERE app_id=? ORDER BY id DESC LIMIT 10", v.AppID)
 		if err != nil {
 			return nil, err
 		}
@@ -373,7 +373,7 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		if err := errors.Join(runs.Err(), runs.Close()); err != nil {
 			return nil, err
 		}
-		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(note,''),first_seen_at,seen_at,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_items WHERE server_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.ServerID)
+		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(note,''),first_seen_at,seen_at,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM stuck_downloads_items WHERE app_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.AppID)
 		if err != nil {
 			return nil, err
 		}
@@ -388,7 +388,7 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		if err := errors.Join(items.Err(), items.Close()); err != nil {
 			return nil, err
 		}
-		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at,coalesce(note,''),coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 20", v.ServerID)
+		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at,coalesce(note,''),coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM stuck_downloads_removals WHERE app_id=? ORDER BY id DESC LIMIT 20", v.AppID)
 		if err != nil {
 			return nil, err
 		}
@@ -407,7 +407,7 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 	return views, nil
 }
 
-// saveStuckDownloads serves PUT /api/arr-servers/{server}/stuck-downloads.
+// saveStuckDownloads serves PUT /api/arr-apps/{app}/stuck-downloads.
 // Saving with removal on (enabled and not a dry run) makes the saving
 // administrator the account removals act for.
 func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
@@ -415,7 +415,7 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	id, ok := arrPathServer(w, r)
+	id, ok := arrPathApp(w, r)
 	if !ok {
 		return
 	}
@@ -441,7 +441,7 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var exists bool
-		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_servers WHERE id=?)", id).Scan(&exists); err != nil {
+		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=?)", id).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
@@ -454,12 +454,12 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 			if s.Enabled {
 				next = now
 			}
-			result, err = tx.ExecContext(r.Context(), `INSERT INTO arr_stuck_settings(server_id,enabled,dry_run,strikes,max_size_gb,max_download_minutes,search_again,remove_failed_imports,interval_minutes,authorized_by,next_run_at,updated_at)
-			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(server_id) DO NOTHING`,
+			result, err = tx.ExecContext(r.Context(), `INSERT INTO stuck_downloads_settings(app_id,enabled,dry_run,strikes,max_size_gb,max_download_minutes,search_again,remove_failed_imports,interval_minutes,authorized_by,next_run_at,updated_at)
+			 VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(app_id) DO NOTHING`,
 				id, s.Enabled, s.DryRun, s.Strikes, s.MaxSizeGB, s.MaxDownloadMinutes, s.SearchAgain, s.RemoveFailedImports, s.IntervalMinutes, authorizer, next, now)
 		} else {
-			result, err = tx.ExecContext(r.Context(), `UPDATE arr_stuck_settings SET enabled=?,dry_run=?,strikes=?,max_size_gb=?,max_download_minutes=?,search_again=?,remove_failed_imports=?,interval_minutes=?,
-			 authorized_by=coalesce(?,authorized_by),next_run_at=CASE WHEN ?=0 THEN NULL WHEN enabled=0 OR next_run_at IS NULL THEN ? ELSE next_run_at END,revision=revision+1,updated_at=? WHERE server_id=? AND revision=?`,
+			result, err = tx.ExecContext(r.Context(), `UPDATE stuck_downloads_settings SET enabled=?,dry_run=?,strikes=?,max_size_gb=?,max_download_minutes=?,search_again=?,remove_failed_imports=?,interval_minutes=?,
+			 authorized_by=coalesce(?,authorized_by),next_run_at=CASE WHEN ?=0 THEN NULL WHEN enabled=0 OR next_run_at IS NULL THEN ? ELSE next_run_at END,revision=revision+1,updated_at=? WHERE app_id=? AND revision=?`,
 				s.Enabled, s.DryRun, s.Strikes, s.MaxSizeGB, s.MaxDownloadMinutes, s.SearchAgain, s.RemoveFailedImports, s.IntervalMinutes, authorizer, s.Enabled, now, now, id, *input.Revision)
 		}
 		if err != nil {
@@ -468,7 +468,7 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrConflict)
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "arr.stuck_downloads.update", map[string]any{"server_id": id, "enabled": s.Enabled, "dry_run": s.DryRun, "strikes": s.Strikes,
+		return auditDetails(r.Context(), tx, actor.UUID, "arr.stuck_downloads.update", map[string]any{"app_id": id, "enabled": s.Enabled, "dry_run": s.DryRun, "strikes": s.Strikes,
 			"max_size_gb": s.MaxSizeGB, "max_download_minutes": s.MaxDownloadMinutes, "search_again": s.SearchAgain, "remove_failed_imports": s.RemoveFailedImports, "interval_minutes": s.IntervalMinutes})
 	})
 	if err != nil {
@@ -478,13 +478,13 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"saved": true})
 }
 
-// runStuckDownloadsNow moves the next run of an enabled, idle server to now.
+// runStuckDownloadsNow moves the next run of an enabled, idle app to now.
 func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "administrator")
 	if !ok {
 		return
 	}
-	id, ok := arrPathServer(w, r)
+	id, ok := arrPathApp(w, r)
 	if !ok {
 		return
 	}
@@ -496,14 +496,14 @@ func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
 		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(r.Context(), "UPDATE arr_stuck_settings SET next_run_at=? WHERE server_id=? AND enabled=1 AND run_state='idle' AND server_id IN (SELECT id FROM arr_servers WHERE enabled=1)", utcTimestamp(time.Now()), id)
+		result, err := tx.ExecContext(r.Context(), "UPDATE stuck_downloads_settings SET next_run_at=? WHERE app_id=? AND enabled=1 AND run_state='idle' AND app_id IN (SELECT id FROM arr_apps WHERE enabled=1)", utcTimestamp(time.Now()), id)
 		if err != nil {
 			return err
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrConflict)
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "arr.stuck_downloads.run", map[string]any{"server_id": id})
+		return auditDetails(r.Context(), tx, actor.UUID, "arr.stuck_downloads.run", map[string]any{"app_id": id})
 	})
 	if err != nil {
 		domainError(w, err)
@@ -512,10 +512,10 @@ func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"queued": true})
 }
 
-// stuckJob is a claimed run: the server's connection, its settings, what the
+// stuckJob is a claimed run: the app's connection, its settings, what the
 // last run saw and the releases removed lately.
 type stuckJob struct {
-	ServerID  int64
+	AppID  int64
 	Kind      string
 	URL, Key  string
 	Settings  stuckSettings
@@ -538,19 +538,19 @@ func (a *App) claimStuckRun(ctx context.Context, now time.Time) (*stuckJob, erro
 	var job *stuckJob
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
 		j := stuckJob{Memory: map[string]stuckMemory{}, Returned: map[string]bool{}, StartedAt: now}
-		err := tx.QueryRowContext(ctx, `SELECT a.id,a.kind,a.url,a.api_key,s.revision,`+stuckSettingsColumns+` FROM arr_stuck_settings s JOIN arr_servers a ON a.id=s.server_id
+		err := tx.QueryRowContext(ctx, `SELECT a.id,a.kind,a.url,a.api_key,s.revision,`+stuckSettingsColumns+` FROM stuck_downloads_settings s JOIN arr_apps a ON a.id=s.app_id
 		 WHERE s.enabled=1 AND a.enabled=1 AND s.run_state='idle' AND s.next_run_at IS NOT NULL AND s.next_run_at<=? ORDER BY s.next_run_at LIMIT 1`, utcTimestamp(now)).
-			Scan(append([]any{&j.ServerID, &j.Kind, &j.URL, &j.Key, &j.Revision}, scanStuckSettings(&j.Settings)...)...)
+			Scan(append([]any{&j.AppID, &j.Kind, &j.URL, &j.Key, &j.Revision}, scanStuckSettings(&j.Settings)...)...)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE arr_stuck_settings SET run_state='running',runner_id=?,last_started_at=? WHERE server_id=?", a.scheduler.runner, utcTimestamp(now), j.ServerID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE stuck_downloads_settings SET run_state='running',runner_id=?,last_started_at=? WHERE app_id=?", a.scheduler.runner, utcTimestamp(now), j.AppID); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT download_key,size_left,strikes,first_seen_at,seen_at FROM arr_stuck_items WHERE server_id=?", j.ServerID)
+		rows, err := tx.QueryContext(ctx, "SELECT download_key,size_left,strikes,first_seen_at,seen_at FROM stuck_downloads_items WHERE app_id=?", j.AppID)
 		if err != nil {
 			return err
 		}
@@ -572,7 +572,7 @@ func (a *App) claimStuckRun(ctx context.Context, now time.Time) (*stuckJob, erro
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return err
 		}
-		returned, err := tx.QueryContext(ctx, "SELECT DISTINCT download_key FROM arr_stuck_removals WHERE server_id=? AND outcome='removed' AND occurred_at>?", j.ServerID, utcTimestamp(now.Add(-stuckReturnWindow)))
+		returned, err := tx.QueryContext(ctx, "SELECT DISTINCT download_key FROM stuck_downloads_removals WHERE app_id=? AND outcome='removed' AND occurred_at>?", j.AppID, utcTimestamp(now.Add(-stuckReturnWindow)))
 		if err != nil {
 			return err
 		}
@@ -603,8 +603,8 @@ func (a *App) removalAuthorized(ctx context.Context, job *stuckJob) (string, str
 		var revision int64
 		var enabled, dryRun bool
 		var by sql.NullString
-		err := tx.QueryRowContext(ctx, "SELECT s.revision,s.enabled AND a.enabled,s.dry_run,s.authorized_by FROM arr_stuck_settings s JOIN arr_servers a ON a.id=s.server_id WHERE s.server_id=? AND s.run_state='running' AND s.runner_id=?",
-			job.ServerID, a.scheduler.runner).Scan(&revision, &enabled, &dryRun, &by)
+		err := tx.QueryRowContext(ctx, "SELECT s.revision,s.enabled AND a.enabled,s.dry_run,s.authorized_by FROM stuck_downloads_settings s JOIN arr_apps a ON a.id=s.app_id WHERE s.app_id=? AND s.run_state='running' AND s.runner_id=?",
+			job.AppID, a.scheduler.runner).Scan(&revision, &enabled, &dryRun, &by)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			message = "The run was taken over; nothing removed"
@@ -734,7 +734,7 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 	return a.store.write(ctx, func(tx *sql.Tx) error {
 		var interval int
 		var enabled bool
-		err := tx.QueryRowContext(ctx, "SELECT enabled,interval_minutes FROM arr_stuck_settings WHERE server_id=? AND run_state='running' AND runner_id=?", job.ServerID, a.scheduler.runner).Scan(&enabled, &interval)
+		err := tx.QueryRowContext(ctx, "SELECT enabled,interval_minutes FROM stuck_downloads_settings WHERE app_id=? AND run_state='running' AND runner_id=?", job.AppID, a.scheduler.runner).Scan(&enabled, &interval)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -744,7 +744,7 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 		stamp := utcTimestamp(now)
 		struck, removed, failedImports := 0, 0, 0
 		if out.Checked {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM arr_stuck_items WHERE server_id=?", job.ServerID); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM stuck_downloads_items WHERE app_id=?", job.AppID); err != nil {
 				return err
 			}
 		}
@@ -760,12 +760,12 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 				if outcome == "removed" {
 					removed++
 				}
-				if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_removals(server_id,download_key,title,reason,outcome,strikes,occurred_at,note,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''))",
-					job.ServerID, d.Key, d.Title, d.Reason, outcome, d.Strikes, stamp, d.Note, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
+				if _, err := tx.ExecContext(ctx, "INSERT INTO stuck_downloads_removals(app_id,download_key,title,reason,outcome,strikes,occurred_at,note,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''))",
+					job.AppID, d.Key, d.Title, d.Reason, outcome, d.Strikes, stamp, d.Note, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
 					return err
 				}
 				if outcome != "would_remove" {
-					if err := auditDetails(ctx, tx, out.Actor, "arr.stuck_downloads.remove", map[string]any{"server_id": job.ServerID, "title": d.Title, "reason": d.Reason, "outcome": outcome, "strikes": d.Strikes}); err != nil {
+					if err := auditDetails(ctx, tx, out.Actor, "arr.stuck_downloads.remove", map[string]any{"app_id": job.AppID, "title": d.Title, "reason": d.Reason, "outcome": outcome, "strikes": d.Strikes}); err != nil {
 						return err
 					}
 				}
@@ -781,10 +781,10 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 			if m, ok := job.Memory[d.Key]; ok {
 				first = m.FirstSeen
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO arr_stuck_items(server_id,download_key,title,size_left,strikes,failed_import,first_seen_at,seen_at,note,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''))
-			 ON CONFLICT(server_id,download_key) DO UPDATE SET title=excluded.title,size_left=excluded.size_left,strikes=excluded.strikes,failed_import=excluded.failed_import,seen_at=excluded.seen_at,
+			if _, err := tx.ExecContext(ctx, `INSERT INTO stuck_downloads_items(app_id,download_key,title,size_left,strikes,failed_import,first_seen_at,seen_at,note,media_name,media_detail,poster) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),nullif(?,''),nullif(?,''))
+			 ON CONFLICT(app_id,download_key) DO UPDATE SET title=excluded.title,size_left=excluded.size_left,strikes=excluded.strikes,failed_import=excluded.failed_import,seen_at=excluded.seen_at,
 			 note=excluded.note,media_name=excluded.media_name,media_detail=excluded.media_detail,poster=excluded.poster`,
-				job.ServerID, d.Key, d.Title, d.SizeLeft, strikes, d.FailedImport, utcTimestamp(first), utcTimestamp(d.SeenAt), d.Note, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
+				job.AppID, d.Key, d.Title, d.SizeLeft, strikes, d.FailedImport, utcTimestamp(first), utcTimestamp(d.SeenAt), d.Note, d.Media.Name, d.Media.Detail, d.Media.Poster); err != nil {
 				return err
 			}
 		}
@@ -792,16 +792,16 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 		if code == "removed" && removed == 0 {
 			code = "checked"
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO arr_stuck_runs(server_id,started_at,finished_at,checked,struck,removed,failed_imports,code,message) VALUES(?,?,?,?,?,?,?,?,?)",
-			job.ServerID, utcTimestamp(job.StartedAt), stamp, len(out.Decisions), struck, removed, failedImports, code, out.Message); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO stuck_downloads_runs(app_id,started_at,finished_at,checked,struck,removed,failed_imports,code,message) VALUES(?,?,?,?,?,?,?,?,?)",
+			job.AppID, utcTimestamp(job.StartedAt), stamp, len(out.Decisions), struck, removed, failedImports, code, out.Message); err != nil {
 			return err
 		}
 		for _, q := range []struct {
 			sql  string
 			args []any
 		}{
-			{"DELETE FROM arr_stuck_runs WHERE server_id=? AND id NOT IN (SELECT id FROM arr_stuck_runs WHERE server_id=? ORDER BY id DESC LIMIT 50)", []any{job.ServerID, job.ServerID}},
-			{"DELETE FROM arr_stuck_removals WHERE server_id=? AND occurred_at<? AND id NOT IN (SELECT id FROM arr_stuck_removals WHERE server_id=? ORDER BY id DESC LIMIT 50)", []any{job.ServerID, utcTimestamp(now.Add(-30 * 24 * time.Hour)), job.ServerID}},
+			{"DELETE FROM stuck_downloads_runs WHERE app_id=? AND id NOT IN (SELECT id FROM stuck_downloads_runs WHERE app_id=? ORDER BY id DESC LIMIT 50)", []any{job.AppID, job.AppID}},
+			{"DELETE FROM stuck_downloads_removals WHERE app_id=? AND occurred_at<? AND id NOT IN (SELECT id FROM stuck_downloads_removals WHERE app_id=? ORDER BY id DESC LIMIT 50)", []any{job.AppID, utcTimestamp(now.Add(-30 * 24 * time.Hour)), job.AppID}},
 		} {
 			if _, err := tx.ExecContext(ctx, q.sql, q.args...); err != nil {
 				return err
@@ -811,12 +811,12 @@ func (a *App) finishStuckRun(ctx context.Context, job *stuckJob, out stuckOutcom
 		if enabled {
 			next = utcTimestamp(now.Add(time.Duration(interval) * time.Minute))
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE arr_stuck_settings SET run_state='idle',runner_id=NULL,next_run_at=?,last_finished_at=? WHERE server_id=?", next, stamp, job.ServerID)
+		_, err = tx.ExecContext(ctx, "UPDATE stuck_downloads_settings SET run_state='idle',runner_id=NULL,next_run_at=?,last_finished_at=? WHERE app_id=?", next, stamp, job.AppID)
 		return err
 	})
 }
 
-// runDueStuck runs at most one due server. It reports whether one ran.
+// runDueStuck runs at most one due app. It reports whether one ran.
 func (a *App) runDueStuck(ctx context.Context) (bool, error) {
 	job, err := a.claimStuckRun(ctx, time.Now())
 	if err != nil || job == nil {
@@ -831,7 +831,7 @@ func (a *App) runDueStuck(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	if a.logger != nil && out.Code != "checked" {
-		a.logger.Info("Stuck downloads run finished", "arr_server_id", job.ServerID, "kind", job.Kind, "code", out.Code, "message", out.Message)
+		a.logger.Info("Stuck downloads run finished", "arr_app_id", job.AppID, "kind", job.Kind, "code", out.Code, "message", out.Message)
 	}
 	return true, nil
 }
@@ -840,7 +840,7 @@ func (a *App) runDueStuck(ctx context.Context) (bool, error) {
 // whose reply was lost is not sent again: the next run reads the queue anew.
 func (a *App) recoverStuckRuns(ctx context.Context) error {
 	return a.store.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE arr_stuck_settings SET run_state='idle',runner_id=NULL,next_run_at=CASE WHEN enabled=1 THEN ? ELSE NULL END WHERE run_state='running' AND runner_id IS NOT ?", utcTimestamp(time.Now()), a.scheduler.runner)
+		_, err := tx.ExecContext(ctx, "UPDATE stuck_downloads_settings SET run_state='idle',runner_id=NULL,next_run_at=CASE WHEN enabled=1 THEN ? ELSE NULL END WHERE run_state='running' AND runner_id IS NOT ?", utcTimestamp(time.Now()), a.scheduler.runner)
 		return err
 	})
 }

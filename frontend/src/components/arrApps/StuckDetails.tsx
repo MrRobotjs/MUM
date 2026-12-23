@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUpRightFromSquare, faCircleInfo } from '@fortawesome/free-solid-svg-icons'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
-import { ARR_APPS, arrOpenURL, type ArrServer } from '../../lib/arrServers'
+import { ARR_APPS, arrOpenURL, type ArrApp } from '../../lib/arrApps'
 import { STUCK_OUTCOME_NOTES, STUCK_OUTCOMES, STUCK_REASONS, stuckProgress, stuckShownTitle, type StuckAction, type StuckItem, type StuckSettings } from '../../lib/stuckDownloads'
 import { Poster } from '../library/LibraryOverview'
 import { PosterStatusBadge } from '../discover/StatusBadges'
@@ -23,7 +23,7 @@ export function stuckBadge(subject: StuckDetailsSubject): { tone: 'warning' | 'd
  * Everything MUM knows about one download: why it's here, how close it is to
  * removal or what happened when it was removed, when, and its release name.
  */
-export const StuckDetails = ({ app, subject, open, onOpenChange }: { app: ArrServer; subject: StuckDetailsSubject; open: boolean; onOpenChange: (open: boolean) => void }) => {
+export const StuckDetails = ({ app, subject, open, onOpenChange }: { app: ArrApp; subject: StuckDetailsSubject; open: boolean; onOpenChange: (open: boolean) => void }) => {
   const { formatTimestamp } = useAccountDisplay()
   const media = subject.kind === 'item' ? subject.item : subject.removal
   const { name, detail } = stuckShownTitle(media)

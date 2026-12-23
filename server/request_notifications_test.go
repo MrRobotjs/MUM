@@ -188,7 +188,7 @@ func failHandoffNow(t *testing.T, a *App, request int64) {
 		if err := tx.QueryRow("SELECT stage FROM request_handoffs WHERE request_id=?", request).Scan(&stage); err != nil {
 			return err
 		}
-		return failHandoff(t.Context(), tx, request, stage, handoffNoServer, time.Now())
+		return failHandoff(t.Context(), tx, request, stage, handoffNoApp, time.Now())
 	})
 	if err != nil {
 		t.Fatal(err)

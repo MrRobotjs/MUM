@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Keep searching asks Radarr and Sonarr to search for missing and
+// Keep searching asks Arr apps to search for missing and
 // below-cutoff titles in small batches, within rolling-hour caps, because they
 // only grab what their RSS feeds announce after a title is added. Each run
 // reads a random page of the wanted list, skips titles searched within their
@@ -54,6 +54,8 @@ type keepSearchingSettings struct {
 	TagFilterUpgradeExclude    []int64 `json:"tag_filter_upgrade_exclude"`
 	UpgradeSonarrSearchMode    string  `json:"upgrade_sonarr_search_mode"`
 	UpgradeSeriesWindowSize    int     `json:"upgrade_series_window_size"`
+	LidarrSearchMode           string  `json:"lidarr_search_mode"`
+	UpgradeLidarrSearchMode    string  `json:"upgrade_lidarr_search_mode"`
 }
 
 // The upgrade pass searches titles that already meet their cutoff, so it is
@@ -68,7 +70,8 @@ func defaultKeepSearchingSettings() keepSearchingSettings {
 	return keepSearchingSettings{MissingEnabled: true, BatchSize: 2, SleepIntervalMins: 30, HourlyCap: 4, CooldownDays: 14, PostReleaseGraceHrs: 6,
 		MissingHotRetryIntervalHrs: 2, SearchOrder: "random", TagFilterInclude: []int64{}, TagFilterExclude: []int64{}, TagFilterMissingExclude: []int64{},
 		SonarrSearchMode: "episode", CutoffBatchSize: 1, CutoffCooldownDays: 21, CutoffHourlyCap: 1, TagFilterCutoffExclude: []int64{},
-		UpgradeBatchSize: 1, UpgradeCooldownDays: 90, UpgradeHourlyCap: 1, TagFilterUpgradeExclude: []int64{}, UpgradeSonarrSearchMode: "episode", UpgradeSeriesWindowSize: 5}
+		UpgradeBatchSize: 1, UpgradeCooldownDays: 90, UpgradeHourlyCap: 1, TagFilterUpgradeExclude: []int64{}, UpgradeSonarrSearchMode: "episode", UpgradeSeriesWindowSize: 5,
+		LidarrSearchMode: "album", UpgradeLidarrSearchMode: "album"}
 }
 
 func validTagFilter(tags []int64) bool {
@@ -87,12 +90,14 @@ func within(value, low, high int) bool { return value >= low && value <= high }
 
 func (s keepSearchingSettings) valid() bool {
 	modes := []string{"episode", "season_context"}
+	albumModes := []string{"album", "artist_context"}
 	return within(s.BatchSize, 1, 250) && within(s.SleepIntervalMins, 1, 525600) && within(s.HourlyCap, 0, 10000) && within(s.CooldownDays, 0, 3650) &&
 		within(s.PostReleaseGraceHrs, 0, 8760) && within(s.MissingHotRetryWindowHrs, 0, 8760) && within(s.MissingHotRetryIntervalHrs, 0, 8760) &&
 		within(s.QueueLimit, 0, 10000) && len(s.AllowedTimeWindow) <= 200 && validAllowedWindow(s.AllowedTimeWindow) && slices.Contains([]string{"random", "chronological"}, s.SearchOrder) &&
 		validTagFilter(s.TagFilterInclude) && validTagFilter(s.TagFilterExclude) && validTagFilter(s.TagFilterMissingExclude) &&
 		validTagFilter(s.TagFilterCutoffExclude) && validTagFilter(s.TagFilterUpgradeExclude) &&
 		slices.Contains(modes, s.SonarrSearchMode) && slices.Contains(modes, s.UpgradeSonarrSearchMode) &&
+		slices.Contains(albumModes, s.LidarrSearchMode) && slices.Contains(albumModes, s.UpgradeLidarrSearchMode) &&
 		within(s.CutoffBatchSize, 1, 250) && within(s.CutoffCooldownDays, 0, 3650) && within(s.CutoffHourlyCap, 0, 10000) &&
 		within(s.UpgradeBatchSize, 1, 250) && within(s.UpgradeCooldownDays, 0, 3650) && within(s.UpgradeHourlyCap, 0, 10000) && within(s.UpgradeSeriesWindowSize, 1, 100)
 }
@@ -141,7 +146,8 @@ type keepSearchingHour struct {
 const keepSearchingSettingsColumns = `s.enabled,s.missing_enabled,s.batch_size,s.sleep_interval_mins,s.hourly_cap,s.cooldown_days,s.post_release_grace_hrs,s.missing_hot_retry_window_hrs,s.missing_hot_retry_interval_hrs,
  s.queue_limit,s.allowed_time_window,s.search_order,s.tag_filter_include,s.tag_filter_exclude,s.tag_filter_missing_exclude,s.sonarr_search_mode,
  s.cutoff_enabled,s.cutoff_batch_size,s.cutoff_cooldown_days,s.cutoff_hourly_cap,s.tag_filter_cutoff_exclude,
- s.upgrade_enabled,s.upgrade_batch_size,s.upgrade_cooldown_days,s.upgrade_hourly_cap,s.tag_filter_upgrade_exclude,s.upgrade_sonarr_search_mode,s.upgrade_series_window_size`
+ s.upgrade_enabled,s.upgrade_batch_size,s.upgrade_cooldown_days,s.upgrade_hourly_cap,s.tag_filter_upgrade_exclude,s.upgrade_sonarr_search_mode,s.upgrade_series_window_size,
+ s.lidarr_search_mode,s.upgrade_lidarr_search_mode`
 
 // keepSearchingTagColumns are the stored JSON tag filters, read as text.
 type keepSearchingTagColumns [5]string
@@ -150,7 +156,8 @@ func scanKeepSearchingSettings(s *keepSearchingSettings, tags *keepSearchingTagC
 	return []any{&s.Enabled, &s.MissingEnabled, &s.BatchSize, &s.SleepIntervalMins, &s.HourlyCap, &s.CooldownDays, &s.PostReleaseGraceHrs, &s.MissingHotRetryWindowHrs, &s.MissingHotRetryIntervalHrs,
 		&s.QueueLimit, &s.AllowedTimeWindow, &s.SearchOrder, &tags[0], &tags[1], &tags[2], &s.SonarrSearchMode,
 		&s.CutoffEnabled, &s.CutoffBatchSize, &s.CutoffCooldownDays, &s.CutoffHourlyCap, &tags[3],
-		&s.UpgradeEnabled, &s.UpgradeBatchSize, &s.UpgradeCooldownDays, &s.UpgradeHourlyCap, &tags[4], &s.UpgradeSonarrSearchMode, &s.UpgradeSeriesWindowSize}
+		&s.UpgradeEnabled, &s.UpgradeBatchSize, &s.UpgradeCooldownDays, &s.UpgradeHourlyCap, &tags[4], &s.UpgradeSonarrSearchMode, &s.UpgradeSeriesWindowSize,
+		&s.LidarrSearchMode, &s.UpgradeLidarrSearchMode}
 }
 
 // decodeInto fills the tag filters from their stored JSON.
@@ -289,13 +296,13 @@ func arrPathApp(w http.ResponseWriter, r *http.Request) (int64, bool) {
 // keepSearchingWriteColumns are the editable settings in encodedSettings order.
 const keepSearchingWriteColumns = `enabled,missing_enabled,batch_size,sleep_interval_mins,hourly_cap,cooldown_days,post_release_grace_hrs,missing_hot_retry_window_hrs,missing_hot_retry_interval_hrs,
  queue_limit,allowed_time_window,search_order,sonarr_search_mode,cutoff_enabled,cutoff_batch_size,cutoff_cooldown_days,cutoff_hourly_cap,
- upgrade_enabled,upgrade_batch_size,upgrade_cooldown_days,upgrade_hourly_cap,upgrade_sonarr_search_mode,upgrade_series_window_size,
+ upgrade_enabled,upgrade_batch_size,upgrade_cooldown_days,upgrade_hourly_cap,upgrade_sonarr_search_mode,upgrade_series_window_size,lidarr_search_mode,upgrade_lidarr_search_mode,
  tag_filter_include,tag_filter_exclude,tag_filter_missing_exclude,tag_filter_cutoff_exclude,tag_filter_upgrade_exclude`
 
 func (s keepSearchingSettings) encodedSettings() []any {
 	return append([]any{s.Enabled, s.MissingEnabled, s.BatchSize, s.SleepIntervalMins, s.HourlyCap, s.CooldownDays, s.PostReleaseGraceHrs, s.MissingHotRetryWindowHrs, s.MissingHotRetryIntervalHrs,
 		s.QueueLimit, s.AllowedTimeWindow, s.SearchOrder, s.SonarrSearchMode, s.CutoffEnabled, s.CutoffBatchSize, s.CutoffCooldownDays, s.CutoffHourlyCap,
-		s.UpgradeEnabled, s.UpgradeBatchSize, s.UpgradeCooldownDays, s.UpgradeHourlyCap, s.UpgradeSonarrSearchMode, s.UpgradeSeriesWindowSize}, s.encodedTags()...)
+		s.UpgradeEnabled, s.UpgradeBatchSize, s.UpgradeCooldownDays, s.UpgradeHourlyCap, s.UpgradeSonarrSearchMode, s.UpgradeSeriesWindowSize, s.LidarrSearchMode, s.UpgradeLidarrSearchMode}, s.encodedTags()...)
 }
 
 func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
@@ -471,6 +478,9 @@ type keepSearchingOutcome struct {
 	// Unreleased is -1 when the missing list wasn't read.
 	Seen       map[string]int
 	Unreleased int
+	// The titles the upgrade search looked at; see keepSearchingPass.
+	UpgradeSeen  map[string]bool
+	UpgradeWhole bool
 }
 
 // claimKeepSearching takes the most overdue enabled, idle app and marks it
@@ -590,6 +600,7 @@ func (a *App) executeKeepSearching(ctx context.Context, job *keepSearchingJob) k
 		if run.sawMissing {
 			out.Unreleased = run.unreleased
 		}
+		out.UpgradeSeen, out.UpgradeWhole = run.upgradeSeen, run.upgradeWhole
 		notes := slices.Clone(run.notes)
 		if out.Code == "nothing_to_search" && run.queuedSkips > 0 {
 			notes = append(notes, "already in download queue")
@@ -637,7 +648,7 @@ func (a *App) executeKeepSearching(ctx context.Context, job *keepSearchingJob) k
 	}
 	send := func(list *[]keepSearchingCandidate, picked []keepSearchingCandidate) error {
 		for _, c := range picked {
-			if err := client.post(ctx, "/api/v3/command", c.Command); err != nil {
+			if err := client.post(ctx, client.api+"/command", c.Command); err != nil {
 				return err
 			}
 			*list = append(*list, c)
@@ -720,7 +731,7 @@ func (a *App) finishKeepSearching(ctx context.Context, job *keepSearchingJob, ou
 			items []keepSearchingCandidate
 		}{{"missing", out.Missing}, {"cutoff", out.Cutoff}, {"upgrade", out.Upgrade}} {
 			for _, c := range pass.items {
-				if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_state(app_id,list,remote_key,searched_at,title) VALUES(?,?,?,?,?) ON CONFLICT(app_id,list,remote_key) DO UPDATE SET searched_at=excluded.searched_at,title=excluded.title", job.AppID, pass.list, c.Key, stamp, c.Title); err != nil {
+				if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_state(app_id,list,remote_key,searched_at,title) VALUES(?,?,?,?,?) ON CONFLICT(app_id,list,remote_key) DO UPDATE SET searched_at=excluded.searched_at,title=excluded.title,wanted=1", job.AppID, pass.list, c.Key, stamp, c.Title); err != nil {
 					return err
 				}
 				if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_sends(app_id,pass,sent_at) VALUES(?,?,?)", job.AppID, pass.list, stamp); err != nil {
@@ -765,6 +776,11 @@ func (a *App) finishKeepSearching(ctx context.Context, job *keepSearchingJob, ou
 		}
 		if err := saveKeepSearchingSnapshot(ctx, tx, job.AppID, out, stamp); err != nil {
 			return err
+		}
+		if out.UpgradeSeen != nil {
+			if err := markWanted(ctx, tx, job.AppID, "upgrade", out.UpgradeSeen, out.UpgradeWhole); err != nil {
+				return err
+			}
 		}
 		// A missing title is kept for its cooldown or its hot retry interval,
 		// whichever is longer.
@@ -827,8 +843,8 @@ func (a *App) recoverKeepSearching(ctx context.Context) error {
 	})
 }
 
-// runKeepSearchingLoop is the scheduler's Radarr/Sonarr worker: Keep searching
-// and Stuck downloads runs.
+// runKeepSearchingLoop is the scheduler's Arr app worker: Keep searching
+// and Stuck downloads runs, and the looks between runs.
 func (a *App) runKeepSearchingLoop(ctx context.Context) {
 	for ctx.Err() == nil {
 		if err := errors.Join(a.recoverKeepSearching(ctx), a.recoverStuckRuns(ctx)); err == nil {
@@ -842,8 +858,10 @@ func (a *App) runKeepSearchingLoop(ctx context.Context) {
 	}
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
+	looked := map[int64]time.Time{}
+	refresh := func(ctx context.Context) (bool, error) { return a.refreshDueKeepSearching(ctx, looked) }
 	for {
-		for _, run := range []func(context.Context) (bool, error){a.runDueKeepSearching, a.runDueStuck} {
+		for _, run := range []func(context.Context) (bool, error){a.runDueKeepSearching, a.runDueStuck, refresh} {
 			for range 10 {
 				ran, err := run(ctx)
 				if err != nil && ctx.Err() == nil {

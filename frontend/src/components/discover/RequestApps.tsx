@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faPlus, faSliders } from '@fortawesome/free-solid-svg-icons'
 import { useNavigate } from '@tanstack/react-router'
 import { useAlerts } from '../../contexts'
-import { ARR_APPS, arrRequestSettingsSummary, setArrTakesRequests, type ArrApp } from '../../lib/arrApps'
+import { ARR_APPS, arrRequestSettingsSummary, setArrTakesRequests, takesRequests, type ArrApp } from '../../lib/arrApps'
 import { appLinks } from '../../router/appLinks'
 import { ARR_LOOK, ArrIcon } from '../arrApps/ArrMark'
 import { RequestSettingsDialog } from './RequestSettingsDialog'
@@ -18,14 +18,15 @@ type Props = { apps: ArrApp[]; loading: boolean; error?: unknown; onChanged: () 
 const order = (a: ArrApp, b: ArrApp) => a.kind.localeCompare(b.kind) || Number(a.is_4k) - Number(b.is_4k) || a.name.localeCompare(b.name)
 
 /**
- * Settings → Discover → Requests: a card for every Radarr and Sonarr app, whether it
+ * Settings → Discover → Requests: a card for every app that can take requests, whether it
  * takes its type's requests (one app per type and quality does), and the way
  * into what MUM sends it.
  */
-export const RequestApps = ({ apps, loading, error, onChanged }: Props) => {
+export const RequestApps = ({ apps: all, loading, error, onChanged }: Props) => {
   const navigate = useNavigate()
   const { success, error: showError } = useAlerts()
   const [busy, setBusy] = useState<number | null>(null)
+  const apps = all.filter((app) => takesRequests(app.kind))
   const [editing, setEditing] = useState<ArrApp | null>(null)
 
   const toggle = async (app: ArrApp, on: boolean) => {
@@ -68,7 +69,7 @@ export const RequestApps = ({ apps, loading, error, onChanged }: Props) => {
                 <div className="min-w-0 flex-1 space-y-1">
                   <h3 className="truncate font-semibold">{app.name}</h3>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant="secondary" className={cn('px-1.5 py-0 text-[11px]', ARR_LOOK[app.kind].tint, ARR_LOOK[app.kind].text)}>{app.kind === 'radarr' ? 'Movies' : 'TV shows'}</Badge>
+                    <Badge variant="secondary" className={cn('px-1.5 py-0 text-[11px]', ARR_LOOK[app.kind].tint, ARR_LOOK[app.kind].text)}>{ARR_APPS[app.kind].requests}</Badge>
                     {app.is_4k ? <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">4K</Badge> : null}
                     {app.enabled ? null : <span className="text-xs text-muted-foreground">App off</span>}
                   </div>

@@ -14,7 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 
-/** Settings → Arr Apps: the Radarr and Sonarr apps MUM connects to, and adding one. */
+/** Settings → Arr Apps: the Arr apps MUM connects to, and adding one. */
 export const AdminSettingsArrAppsPage = () => {
   const { apps, loading, error } = useArrApps()
   const { searches } = useKeepSearching()
@@ -36,7 +36,7 @@ export const AdminSettingsArrAppsPage = () => {
         <div className="grid gap-4 lg:grid-cols-2">{Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-56 w-full rounded-xl" />)}</div>
       ) : apps.length === 0 ? (
         <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-          No Arr apps yet. Add Radarr for movies or Sonarr for TV shows; requests, Keep searching and Stuck downloads start working once one is here.
+          No Arr apps yet. Add Radarr for movies, Sonarr for TV shows or Lidarr for music; requests, Keep searching and Stuck downloads start working once one is here.
         </div>
       ) : (
         <>

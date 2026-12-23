@@ -6,7 +6,7 @@ const empty: StuckDownloads[] = []
 
 /**
  * Stuck downloads settings, current strikes and recent removals for every
- * Radarr and Sonarr server. Off (enabled false) reads nothing.
+ * Arr app. Off (enabled false) reads nothing.
  */
 export const useStuckDownloads = (enabled = true) => {
   const { data, error, isLoading, mutate } = useSWR(enabled ? '/api/arr-apps/stuck-downloads' : null, async (url: string) => {

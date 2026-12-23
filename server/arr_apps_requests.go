@@ -48,6 +48,9 @@ func (a *App) setArrTakesRequests(w http.ResponseWriter, r *http.Request) {
 			}
 			return err
 		}
+		if kind == "lidarr" {
+			return errArrInput
+		}
 		if revision != input.Revision {
 			return ErrConflict
 		}
@@ -65,6 +68,10 @@ func (a *App) setArrTakesRequests(w http.ResponseWriter, r *http.Request) {
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "arr.app.requests", map[string]any{"app_id": id, "kind": kind, "name": name, "is_4k": fourK, "takes_requests": *input.TakesRequests})
 	})
+	if errors.Is(err, errArrInput) {
+		fail(w, 400, "INVALID_ARR_APP", "This type of app can't take requests")
+		return
+	}
 	if err != nil {
 		domainError(w, err)
 		return

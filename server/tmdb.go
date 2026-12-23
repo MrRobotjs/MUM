@@ -25,6 +25,9 @@ const (
 	tmdbAPI    = "https://api.themoviedb.org/3"
 	tmdbImages = "https://image.tmdb.org/t/p"
 	tvdbImages = "https://artworks.thetvdb.com"
+	// Album covers come through the copies Lidarr itself links to, which
+	// answer without a redirect.
+	coverImages = "https://images.lidarr.audio/cache/https://coverartarchive.org"
 	// Titles and descriptions are requested in this language.
 	tmdbLanguage = "en-US"
 )
@@ -78,7 +81,7 @@ func newTMDBClient(key string) *tmdbClient {
 	refuse := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &tmdbClient{
 		base:     tmdbAPI,
-		images:   map[string]string{"tmdb": tmdbImages, "tvdb": tvdbImages},
+		images:   map[string]string{"tmdb": tmdbImages, "tvdb": tvdbImages, "covers": coverImages},
 		builtIn:  strings.TrimSpace(key),
 		http:     &http.Client{Timeout: 5 * time.Second, CheckRedirect: refuse},
 		entries:  map[string]*list.Element{},
@@ -273,15 +276,18 @@ func (c *tmdbClient) check(ctx context.Context, apiKey string) error {
 }
 
 // Image references name a picture on one of the fixed image hosts:
-// "tmdb/<size>/<file>" or "tvdb/<path>". Only these are ever fetched.
+// "tmdb/<size>/<file>", "tvdb/<path>" or "covers/<release>/<file>". Only these are ever fetched.
 var (
 	tmdbImageFile = regexp.MustCompile(`^/[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
 	tmdbImageRef  = regexp.MustCompile(`^tmdb/(w92|w185|w342|w780|w1280)/[A-Za-z0-9_-]{1,64}\.(jpg|png)$`)
 	tvdbImageRef  = regexp.MustCompile(`^tvdb(/[A-Za-z0-9_-]{1,80}){1,6}\.(jpg|png)$`)
+	coverImageRef = regexp.MustCompile(`^covers/(?:release|release-group)/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/[0-9]{1,20}\.jpg$`)
+	// coverFile is a cover as Lidarr reports it; the size is left out.
+	coverFile = regexp.MustCompile(`^/cache/https://coverartarchive\.org/([^.]+?)(?:-[0-9]{2,4})?\.jpg$`)
 )
 
 func validImageRef(ref string) bool {
-	return tmdbImageRef.MatchString(ref) || tvdbImageRef.MatchString(ref)
+	return tmdbImageRef.MatchString(ref) || tvdbImageRef.MatchString(ref) || coverImageRef.MatchString(ref)
 }
 
 // tmdbImage turns a TMDB file path such as "/abc.jpg" into a reference.
@@ -292,7 +298,7 @@ func tmdbImage(path, size string) string {
 	return "tmdb/" + size + path
 }
 
-// remoteImage turns a poster address reported by Radarr or Sonarr into a
+// remoteImage turns a poster or cover address reported by an Arr app into a
 // reference when it is on one of the fixed image hosts.
 func remoteImage(raw, size string) string {
 	u, err := url.Parse(raw)
@@ -309,6 +315,12 @@ func remoteImage(raw, size string) string {
 		if ref := "tvdb" + u.Path; tvdbImageRef.MatchString(ref) {
 			return ref
 		}
+	case "images.lidarr.audio":
+		if m := coverFile.FindStringSubmatch(u.Path); m != nil {
+			if ref := "covers/" + m[1] + ".jpg"; coverImageRef.MatchString(ref) {
+				return ref
+			}
+		}
 	}
 	return ""
 }
@@ -316,8 +328,11 @@ func remoteImage(raw, size string) string {
 // imageURL is the upstream address for a validated reference.
 func (c *tmdbClient) imageURL(ref string) string {
 	source, rest, _ := strings.Cut(ref, "/")
-	if source == "tvdb" {
+	switch source {
+	case "tvdb":
 		return c.images["tvdb"] + "/" + rest
+	case "covers":
+		return c.images["covers"] + "/" + strings.TrimSuffix(rest, ".jpg") + "-500.jpg"
 	}
 	return c.images["tmdb"] + "/" + rest
 }

@@ -9,6 +9,12 @@ export const SEARCH_MODES = [
   { value: 'season_context', label: 'Season-context search (advanced)' },
 ] as const
 
+/** How Lidarr searches: one album at a time, or all of the artist's albums. */
+export const ALBUM_SEARCH_MODES = [
+  { value: 'album', label: 'Album search (default)' },
+  { value: 'artist_context', label: 'Artist-context search (advanced)' },
+] as const
+
 export const SEARCH_ORDERS = [
   { value: 'random', label: 'Random (default)' },
   { value: 'chronological', label: 'Chronological' },
@@ -49,6 +55,8 @@ export type KeepSearchingSettings = {
   tag_filter_upgrade_exclude: number[]
   upgrade_sonarr_search_mode: string
   upgrade_series_window_size: number
+  lidarr_search_mode: string
+  upgrade_lidarr_search_mode: string
 }
 
 export type KeepSearchingRun = {
@@ -110,6 +118,7 @@ export const KEEP_SEARCHING_DEFAULTS: KeepSearchingSettings = {
   cutoff_enabled: false, cutoff_batch_size: 1, cutoff_cooldown_days: 21, cutoff_hourly_cap: 1, tag_filter_cutoff_exclude: [],
   upgrade_enabled: false, upgrade_batch_size: 1, upgrade_cooldown_days: 90, upgrade_hourly_cap: 1, tag_filter_upgrade_exclude: [],
   upgrade_sonarr_search_mode: 'episode', upgrade_series_window_size: 5,
+  lidarr_search_mode: 'album', upgrade_lidarr_search_mode: 'album',
 }
 
 const PASSES: KeepSearchingPass[] = ['missing', 'cutoff', 'upgrade']
@@ -124,7 +133,8 @@ function validSettings(s: KeepSearchingSettings) {
   return ['enabled', 'missing_enabled', 'cutoff_enabled', 'upgrade_enabled'].every((k) => typeof s[k as keyof KeepSearchingSettings] === 'boolean') &&
     NUMBERS.every((k) => whole(s[k], KEEP_SEARCHING_LIMITS[k])) && TAG_FILTERS.every((k) => tagList(s[k])) &&
     typeof s.allowed_time_window === 'string' && s.allowed_time_window.length <= 200 && SEARCH_ORDERS.some((o) => o.value === s.search_order) &&
-    SEARCH_MODES.some((o) => o.value === s.sonarr_search_mode) && SEARCH_MODES.some((o) => o.value === s.upgrade_sonarr_search_mode)
+    SEARCH_MODES.some((o) => o.value === s.sonarr_search_mode) && SEARCH_MODES.some((o) => o.value === s.upgrade_sonarr_search_mode) &&
+    ALBUM_SEARCH_MODES.some((o) => o.value === s.lidarr_search_mode) && ALBUM_SEARCH_MODES.some((o) => o.value === s.upgrade_lidarr_search_mode)
 }
 
 const settingsOf = (s: KeepSearchingSettings): KeepSearchingSettings => ({
@@ -136,6 +146,7 @@ const settingsOf = (s: KeepSearchingSettings): KeepSearchingSettings => ({
   cutoff_hourly_cap: s.cutoff_hourly_cap, tag_filter_cutoff_exclude: [...s.tag_filter_cutoff_exclude], upgrade_enabled: s.upgrade_enabled,
   upgrade_batch_size: s.upgrade_batch_size, upgrade_cooldown_days: s.upgrade_cooldown_days, upgrade_hourly_cap: s.upgrade_hourly_cap,
   tag_filter_upgrade_exclude: [...s.tag_filter_upgrade_exclude], upgrade_sonarr_search_mode: s.upgrade_sonarr_search_mode, upgrade_series_window_size: s.upgrade_series_window_size,
+  lidarr_search_mode: s.lidarr_search_mode, upgrade_lidarr_search_mode: s.upgrade_lidarr_search_mode,
 })
 
 function parseRun(value: unknown): KeepSearchingRun {
@@ -229,7 +240,11 @@ export function describeInterval(minutes: number) {
 
 /** One line saying what each run does, for the app card. */
 export function describeKeepSearching(kind: ArrKind, s: KeepSearchingSettings) {
-  const item = kind === 'radarr' ? 'movie' : s.sonarr_search_mode === 'season_context' ? 'season' : 'episode'
+  const item = {
+    radarr: 'movie',
+    sonarr: s.sonarr_search_mode === 'season_context' ? 'season' : 'episode',
+    lidarr: s.lidarr_search_mode === 'artist_context' ? 'artist' : 'album',
+  }[kind]
   const parts = [
     s.missing_enabled ? plural(s.batch_size, `missing ${item}`) : '',
     s.cutoff_enabled ? `${s.cutoff_batch_size} below cutoff` : '',

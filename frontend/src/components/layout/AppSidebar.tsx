@@ -262,7 +262,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       isActive: isNavItemActive('/admin/graphs'),
     },
   ]
-  // Arr Apps: one link per Radarr or Sonarr app, with what needs attention on it.
+  // Arr Apps: one link per app, with what needs attention on it.
   const arrAppItems = [...arrApps].sort((a, b) => a.name.localeCompare(b.name)).map((app) => {
     const url = `/admin/arr-apps/${arrAppSlug(arrApps, app)}`
     const count = stuckAttentionCount(stuck.filter((view) => view.app_id === app.id))

@@ -1,4 +1,4 @@
-import type { ArrKind } from './arrApps'
+import { isArrKind, type ArrKind } from './arrApps'
 import { parseOffsetTimestamp } from '../util/calendarDates'
 
 /** Where a searched title came from: a Keep searching pass, or a request. */
@@ -65,7 +65,6 @@ const count = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0 && (
 const stamp = (v: unknown) => typeof v === 'string' && v.length <= 64 && parseOffsetTimestamp(v) !== null
 const maybeStamp = (v: unknown) => v === null || stamp(v)
 const text = (v: unknown, max: number) => typeof v === 'string' && v.length <= max
-const KINDS = ['radarr', 'sonarr']
 const PASSES = ['missing', 'cutoff', 'upgrade', 'request']
 
 function parseLibrary(value: unknown): OverviewLibrary {
@@ -80,7 +79,7 @@ function parseLibrary(value: unknown): OverviewLibrary {
 function parseRecent(value: unknown): OverviewRecent {
   const r = value as OverviewRecent
   if (!r || !text(r.title, 300) || !PASSES.includes(r.pass) || !Number.isSafeInteger(r.app_id) || r.app_id < 1 || !text(r.app_name, 200) ||
-    !KINDS.includes(r.app_type) || typeof r.is_4k !== 'boolean' || !stamp(r.searched_at))
+    !isArrKind(r.app_type) || typeof r.is_4k !== 'boolean' || !stamp(r.searched_at))
     throw Error('Invalid recent search')
   return { title: r.title, pass: r.pass, app_id: r.app_id, app_name: r.app_name, app_type: r.app_type, is_4k: r.is_4k, searched_at: r.searched_at }
 }
@@ -89,7 +88,7 @@ function parseApp(value: unknown): OverviewApp {
   const a = value as OverviewApp
   const c = a?.chips
   const next = a?.cooldown_next
-  if (!a || !Number.isSafeInteger(a.app_id) || a.app_id < 1 || !text(a.name, 200) || !KINDS.includes(a.type) || typeof a.is_4k !== 'boolean' ||
+  if (!a || !Number.isSafeInteger(a.app_id) || a.app_id < 1 || !text(a.name, 200) || !isArrKind(a.type) || typeof a.is_4k !== 'boolean' ||
     typeof a.enabled !== 'boolean' || typeof a.app_enabled !== 'boolean' || typeof a.running !== 'boolean' ||
     !(a.wanted === null || count(a.wanted)) || !(a.eligible === null || count(a.eligible)) || (a.wanted === null) !== (a.eligible === null) ||
     !count(a.searched) || !count(a.cooldown_total) || !count(a.hourly_used) || !count(a.hourly_cap) || !maybeStamp(a.last_search_at) || !maybeStamp(a.next_run_at) ||

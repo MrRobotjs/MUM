@@ -8,7 +8,7 @@ const settings = (extra = {}) => ({enabled: true, missing_enabled: true, batch_s
   tag_filter_include: [], tag_filter_exclude: [9], tag_filter_missing_exclude: [], sonarr_search_mode: 'episode',
   cutoff_enabled: false, cutoff_batch_size: 1, cutoff_cooldown_days: 21, cutoff_hourly_cap: 1, tag_filter_cutoff_exclude: [],
   upgrade_enabled: false, upgrade_batch_size: 1, upgrade_cooldown_days: 90, upgrade_hourly_cap: 1, tag_filter_upgrade_exclude: [],
-  upgrade_sonarr_search_mode: 'episode', upgrade_series_window_size: 5, ...extra});
+  upgrade_sonarr_search_mode: 'episode', upgrade_series_window_size: 5, lidarr_search_mode: 'album', upgrade_lidarr_search_mode: 'album', ...extra});
 const run = (extra = {}) => ({started_at: '2026-12-06T10:00:00.123456789Z', finished_at: '2026-12-06T10:00:01.5Z', missing_searched: 1, upgrades_searched: 1, code: 'searched', message: '', titles: ['Wanted A', 'Upgrade me (cutoff)'], ...extra});
 const view = (extra = {}) => ({...settings(), app_id: 3, revision: 2, state: 'scheduled', next_run_at: '2026-12-06T10:15:00.000000000Z', last_finished_at: '2026-12-06T10:00:01.5Z', searches_24h: 2, searches_1h: {missing: 1, cutoff: 1, upgrade: 0}, runs: [run()], ...extra});
 
@@ -20,7 +20,7 @@ test('Keep searching adapters', async t => {
     assert.equal(a.parseKeepSearching(view({revision: 0, enabled: false, state: 'off', next_run_at: null, runs: []})).revision, 0);
     assert.equal(a.parseKeepSearching(view({runs: [run({missing_searched: 250})]})).runs[0].missing_searched, 250);
     for (const bad of [view({state: 'waiting'}), view({hourly_cap: -1}), view({sleep_interval_mins: 0}), view({queue_limit: -1}), view({tag_filter_exclude: [9, 9]}),
-      view({sonarr_search_mode: 'show'}), view({search_order: 'newest'}), view({batch_size: 251}), view({upgrade_series_window_size: 0}),
+      view({sonarr_search_mode: 'show'}), view({lidarr_search_mode: 'episode'}), view({upgrade_lidarr_search_mode: 'artist'}), view({search_order: 'newest'}), view({batch_size: 251}), view({upgrade_series_window_size: 0}),
       view({tag_filter_include: Array.from({length: 33}, (_, i) => i + 1)}), view({next_run_at: 'soon'}), view({runs: [run({code: 'odd'})]}),
       view({runs: [run({titles: ['x'.repeat(301)]})]}), view({app_id: 0}), view({searches_1h: {missing: -1, cutoff: 0, upgrade: 0}}), view({searches_1h: undefined}), view({missing_per_run: 1, batch_size: undefined})])
       assert.throws(() => a.parseKeepSearching(bad));
@@ -79,6 +79,8 @@ test('Keep searching adapters', async t => {
     assert.equal(a.describeKeepSearching('radarr', settings({cutoff_enabled: true})), '2 missing movies and 1 below cutoff every 30 minutes');
     assert.equal(a.describeKeepSearching('sonarr', settings({sleep_interval_mins: 120})), '2 missing episodes every 2 hours');
     assert.equal(a.describeKeepSearching('sonarr', settings({sonarr_search_mode: 'season_context', batch_size: 1})), '1 missing season every 30 minutes');
+    assert.equal(a.describeKeepSearching('lidarr', settings()), '2 missing albums every 30 minutes');
+    assert.equal(a.describeKeepSearching('lidarr', settings({lidarr_search_mode: 'artist_context'})), '2 missing artists every 30 minutes');
     assert.equal(a.describeKeepSearching('radarr', settings({missing_enabled: false, upgrade_enabled: true, upgrade_batch_size: 3, sleep_interval_mins: 1440})), '3 upgrades every day');
   });
 });
@@ -89,12 +91,12 @@ test('the Keep searching tab is one settings form with the settings table labels
   const form = src('components/arrApps/KeepSearchingForm.tsx');
   for (const label of ['Enable missing search', 'Batch Size', 'Sleep \\(minutes\\)', 'Hourly Cap', 'Cooldown \\(days\\)', 'Post-Release Grace \\(hrs\\)', 'Hot Retry Window \\(hrs\\)',
     'Hot Retry Interval \\(hrs\\)', 'Sonarr missing search mode', 'Missing Tag Exclude', 'Enable cutoff search', 'Cutoff Batch', 'Cutoff Cooldown', 'Cutoff Cap', 'Cutoff Tag Exclude',
-    'Enable upgrade search', 'Upgrade Batch', 'Upgrade Cooldown \\(days\\)', 'Upgrade Hourly Cap', 'Sonarr upgrade search mode', 'Upgrade Series Window \\(per cycle\\)', 'Upgrade Tag Exclude',
+    'Enable upgrade search', 'Upgrade Batch', 'Upgrade Cooldown \\(days\\)', 'Upgrade Hourly Cap', 'Sonarr upgrade search mode', 'Lidarr missing search mode', 'Lidarr upgrade search mode', 'Upgrade Series Window \\(per cycle\\)', 'Upgrade Tag Exclude',
     'Queue Limit', 'Allowed Search Window', 'Search Order', 'Tag Filter · Include', 'Tag Filter · Exclude'])
     assert.match(form, new RegExp(label), label);
   // The choices' labels sit with the values the settings are checked against.
   const lib = src('lib/keepSearching.ts');
-  for (const label of ['Episode search \\(default\\)', 'Season-context search \\(advanced\\)', 'Random \\(default\\)', 'Chronological'])
+  for (const label of ['Episode search \\(default\\)', 'Season-context search \\(advanced\\)', 'Album search \\(default\\)', 'Artist-context search \\(advanced\\)', 'Random \\(default\\)', 'Chronological'])
     assert.match(lib, new RegExp(label), label);
   assert.match(form, /SEARCH_MODES/);
   assert.match(form, /SEARCH_ORDERS/);
@@ -109,8 +111,9 @@ test('the Keep searching tab is one settings form with the settings table labels
   assert.match(form, /keepSearchingEdited\(/);
   assert.match(form, /<CardActions>[\s\S]*Run now[\s\S]*<\/CardActions>/);
   assert.doesNotMatch(form, /ResponsiveDialog/);
-  // Sonarr-only settings hide on Radarr.
+  // Each type of app shows only its own settings.
   assert.match(form, /app\.kind === 'sonarr' \?/);
+  assert.match(form, /app\.kind === 'lidarr' \?/);
   assert.match(src('pages/AdminSettingsArrAppPage.tsx'), /<KeepSearchingForm /);
   assert.equal(existsSync(new URL('../frontend/src/components/discover/KeepSearchingDialog.tsx', import.meta.url)), false);
 });

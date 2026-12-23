@@ -16,20 +16,28 @@ import (
 )
 
 // arrMinimumMajor is the oldest supported major version per kind: only
-// current Radarr and Sonarr releases are supported.
-var arrMinimumMajor = map[string]int{"radarr": 5, "sonarr": 4}
+// current releases are supported.
+var arrMinimumMajor = map[string]int{"radarr": 5, "sonarr": 4, "lidarr": 3}
 
-var arrAppName = map[string]string{"radarr": "Radarr", "sonarr": "Sonarr"}
+var arrAppName = map[string]string{"radarr": "Radarr", "sonarr": "Sonarr", "lidarr": "Lidarr"}
 
-// arrClient reads one Radarr or Sonarr server. Requests go only to the
+// arrAPIPath is where each kind's API lives under its address.
+var arrAPIPath = map[string]string{"radarr": "/api/v3", "sonarr": "/api/v3", "lidarr": "/api/v1"}
+
+// arrClient reads one Arr app. Requests go only to the
 // configured origin plus fixed API paths, redirects are refused so the key
 // never leaves that origin, and every response is size-bounded.
 type arrClient struct {
 	kind   string
 	base   string
+	api    string // the API's path, such as /api/v3
 	key    string
 	client *http.Client
+	slow   *http.Client // for whole-library lists, which take an app longer
 }
+
+// arrSlowTimeout is how long an app may take over a whole-library list.
+const arrSlowTimeout = 90 * time.Second
 
 // validArrURL accepts an HTTP(S) base URL without credentials, query or
 // fragment. Trailing slashes are removed by the caller.
@@ -65,36 +73,87 @@ func newArrClient(kind, rawURL, key string, client *http.Client) (*arrClient, er
 	}
 	copied := *client
 	copied.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &arrClient{kind: kind, base: rawURL, key: key, client: &copied}, nil
+	slow := copied
+	slow.Timeout = max(slow.Timeout, arrSlowTimeout)
+	return &arrClient{kind: kind, base: rawURL, api: arrAPIPath[kind], key: key, client: &copied, slow: &slow}, nil
 }
 
 var (
-	errArrInput       = errors.New("invalid Radarr/Sonarr connection details")
+	errArrInput       = errors.New("invalid Arr app connection details")
 	errArrUnreachable = errors.New("unreachable")
 	errArrMalformed   = errors.New("malformed")
 )
 
 func (c *arrClient) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	return c.getWith(ctx, c.client, path, out)
+}
+
+func (c *arrClient) getWith(ctx context.Context, client *http.Client, path string, out any) error {
+	reply, err := c.open(ctx, client, path)
 	if err != nil {
-		return errArrInput
+		return err
 	}
-	req.Header.Set("X-Api-Key", c.key)
-	req.Header.Set("Accept", "application/json")
-	response, err := c.client.Do(req)
-	if err != nil {
-		return errArrUnreachable
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return &providerHTTPError{StatusCode: response.StatusCode}
-	}
-	const limit = 4 << 20
-	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	defer reply.Close()
+	// A page of the queue or a Wanted list carries every title's details, up
+	// to about 20 KB each.
+	const limit = 32 << 20
+	body, err := io.ReadAll(io.LimitReader(reply, limit+1))
 	if err != nil || len(body) > limit {
 		return errArrMalformed
 	}
 	if json.Unmarshal(body, out) != nil {
+		return errArrMalformed
+	}
+	return nil
+}
+
+// open sends a GET and returns the reply's body, which the caller closes.
+func (c *arrClient) open(ctx context.Context, client *http.Client, path string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	if err != nil {
+		return nil, errArrInput
+	}
+	req.Header.Set("X-Api-Key", c.key)
+	req.Header.Set("Accept", "application/json")
+	response, err := client.Do(req)
+	if err != nil {
+		return nil, errArrUnreachable
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		response.Body.Close()
+		return nil, &providerHTTPError{StatusCode: response.StatusCode}
+	}
+	return response.Body, nil
+}
+
+// list reads a whole-library list, calling each once per item. These lists
+// carry every title's details and run to hundreds of megabytes, so they are
+// read an item at a time and never held whole.
+func (c *arrClient) list(ctx context.Context, path string, each func(decode func(any) error) error) error {
+	reply, err := c.open(ctx, c.slow, path)
+	if err != nil {
+		return err
+	}
+	defer reply.Close()
+	return decodeArrList(io.LimitReader(reply, 1<<30), each)
+}
+
+// decodeArrList reads one JSON array, calling each once per item with the
+// function that decodes it.
+func decodeArrList(r io.Reader, each func(decode func(any) error) error) error {
+	decoder := json.NewDecoder(r)
+	if start, err := decoder.Token(); err != nil || start != json.Delim('[') {
+		return errArrMalformed
+	}
+	for count := 0; decoder.More(); count++ {
+		if count >= arrListLimit || each(decoder.Decode) != nil {
+			return errArrMalformed
+		}
+	}
+	if end, err := decoder.Token(); err != nil || end != json.Delim(']') {
+		return errArrMalformed
+	}
+	if _, err := decoder.Token(); err != io.EOF {
 		return errArrMalformed
 	}
 	return nil
@@ -161,7 +220,7 @@ func (c *arrClient) inspect(ctx context.Context) (arrInspection, error) {
 		AppName string `json:"appName"`
 		Version string `json:"version"`
 	}
-	if err := c.get(ctx, "/api/v3/system/status", &status); err != nil {
+	if err := c.get(ctx, c.api+"/system/status", &status); err != nil {
 		return result, err
 	}
 	if !strings.EqualFold(status.AppName, arrAppName[c.kind]) {
@@ -178,7 +237,7 @@ func (c *arrClient) inspect(ctx context.Context) (arrInspection, error) {
 	result.Version = status.Version
 
 	var profiles []arrQualityProfile
-	if err := c.get(ctx, "/api/v3/qualityprofile", &profiles); err != nil {
+	if err := c.get(ctx, c.api+"/qualityprofile", &profiles); err != nil {
 		return result, err
 	}
 	var folders []struct {
@@ -186,11 +245,11 @@ func (c *arrClient) inspect(ctx context.Context) (arrInspection, error) {
 		Accessible *bool  `json:"accessible"`
 		FreeSpace  int64  `json:"freeSpace"`
 	}
-	if err := c.get(ctx, "/api/v3/rootfolder", &folders); err != nil {
+	if err := c.get(ctx, c.api+"/rootfolder", &folders); err != nil {
 		return result, err
 	}
 	var tags []arrTag
-	if err := c.get(ctx, "/api/v3/tag", &tags); err != nil {
+	if err := c.get(ctx, c.api+"/tag", &tags); err != nil {
 		return result, err
 	}
 	if len(profiles) > 500 || len(folders) > 500 || len(tags) > 1000 {
@@ -264,7 +323,8 @@ func (c *arrClient) send(ctx context.Context, method, path string, body, out any
 }
 
 // arrWantedRecord is one entry of Wanted → Missing or Cutoff Unmet: a movie
-// on Radarr, an episode (with its series) on Sonarr.
+// on Radarr, an episode (with its series) on Sonarr, an album (with its
+// artist) on Lidarr.
 type arrWantedRecord struct {
 	ID              int64   `json:"id"`
 	Title           string  `json:"title"`
@@ -284,6 +344,16 @@ type arrWantedRecord struct {
 		Monitored bool    `json:"monitored"`
 		Tags      []int64 `json:"tags"`
 	} `json:"series"`
+	ArtistID    int64      `json:"artistId"`
+	ReleaseDate *string    `json:"releaseDate"`
+	Artist      *arrArtist `json:"artist"`
+}
+
+type arrArtist struct {
+	ID        int64   `json:"id"`
+	Name      string  `json:"artistName"`
+	Monitored bool    `json:"monitored"`
+	Tags      []int64 `json:"tags"`
 }
 
 const arrWantedPageSize = 50
@@ -296,34 +366,82 @@ type arrWantedPage struct {
 // wanted reads one page of Wanted → Missing ("missing") or Cutoff Unmet
 // ("cutoff"); oldest first sorts it by release date, oldest first.
 func (c *arrClient) wanted(ctx context.Context, list string, page int, monitoredOnly, oldestFirst bool) (arrWantedPage, error) {
-	path := "/api/v3/wanted/missing"
-	if list == "cutoff" {
-		path = "/api/v3/wanted/cutoff"
+	return c.wantedPage(ctx, c.client, list, page, arrWantedPageSize, monitoredOnly, oldestFirst)
+}
+
+// A whole Wanted list is read in larger pages, up to 50,000 titles.
+const (
+	arrWholePageSize = 500
+	arrWholePages    = 100
+)
+
+// wantedAll reads every monitored title on a Wanted list. Complete is false
+// when the list is longer than that, or changed while it was read so that
+// its pages don't add up.
+func (c *arrClient) wantedAll(ctx context.Context, list string) (records []arrWantedRecord, complete bool, err error) {
+	seen := map[int64]bool{}
+	total := 0
+	for page := 1; page <= arrWholePages; page++ {
+		result, err := c.wantedPage(ctx, c.slow, list, page, arrWholePageSize, true, true)
+		if err != nil {
+			return nil, false, err
+		}
+		if page == 1 {
+			total = result.TotalRecords
+		} else if result.TotalRecords != total {
+			return records, false, nil
+		}
+		for _, r := range result.Records {
+			if seen[r.ID] {
+				return records, false, nil
+			}
+			seen[r.ID] = true
+		}
+		records = append(records, result.Records...)
+		if len(result.Records) < arrWholePageSize || len(records) >= total {
+			break
+		}
 	}
-	query := url.Values{"page": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(arrWantedPageSize)}}
+	return records, len(records) == total, nil
+}
+
+func (c *arrClient) wantedPage(ctx context.Context, client *http.Client, list string, page, size int, monitoredOnly, oldestFirst bool) (arrWantedPage, error) {
+	path := c.api + "/wanted/missing"
+	if list == "cutoff" {
+		path = c.api + "/wanted/cutoff"
+	}
+	query := url.Values{"page": {strconv.Itoa(page)}, "pageSize": {strconv.Itoa(size)}}
 	if monitoredOnly {
 		query.Set("monitored", "true")
 	}
-	if c.kind == "sonarr" {
+	switch c.kind {
+	case "sonarr":
 		query.Set("includeSeries", "true")
+	case "lidarr":
+		query.Set("includeArtist", "true")
 	}
 	if oldestFirst {
-		query.Set("sortKey", map[string]string{"radarr": "movieMetadata.inCinemas", "sonarr": "airDateUtc"}[c.kind])
+		query.Set("sortKey", map[string]string{"radarr": "movieMetadata.inCinemas", "sonarr": "airDateUtc", "lidarr": "releaseDate"}[c.kind])
 		query.Set("sortDirection", "ascending")
 	}
 	var result arrWantedPage
-	if err := c.get(ctx, path+"?"+query.Encode(), &result); err != nil {
+	if err := c.getWith(ctx, client, path+"?"+query.Encode(), &result); err != nil {
 		return result, err
 	}
-	if result.TotalRecords < 0 || result.TotalRecords > 10_000_000 || len(result.Records) > arrWantedPageSize {
+	if result.TotalRecords < 0 || result.TotalRecords > 10_000_000 || len(result.Records) > size {
 		return result, errArrMalformed
 	}
 	for _, r := range result.Records {
-		if r.ID < 1 || len(r.Title) > 500 || len(r.Tags) > 100 || c.kind == "sonarr" && (r.SeriesID < 1 || r.Series == nil || r.Series.ID != r.SeriesID || len(r.Series.Tags) > 100) {
+		if r.ID < 1 || len(r.Title) > 2000 || len(r.Tags) > 100 || c.kind == "sonarr" && (r.SeriesID < 1 || r.Series == nil || r.Series.ID != r.SeriesID || len(r.Series.Tags) > 100) ||
+			c.kind == "lidarr" && !validAlbumArtist(r.ArtistID, r.Artist) {
 			return result, errArrMalformed
 		}
 	}
 	return result, nil
+}
+
+func validAlbumArtist(id int64, artist *arrArtist) bool {
+	return id > 0 && artist != nil && artist.ID == id && len(artist.Tags) <= 100
 }
 
 // arrCutoffFile is the file a movie or episode has, and whether it is below
@@ -358,31 +476,78 @@ type arrEpisode struct {
 	EpisodeFile   *arrCutoffFile `json:"episodeFile"`
 }
 
+// arrAlbum is an album in Lidarr, with how many of its tracks have files.
+type arrAlbum struct {
+	ID         int64      `json:"id"`
+	Title      string     `json:"title"`
+	Monitored  bool       `json:"monitored"`
+	ArtistID   int64      `json:"artistId"`
+	Artist     *arrArtist `json:"artist"`
+	Statistics struct {
+		TrackFiles int `json:"trackFileCount"`
+		Tracks     int `json:"trackCount"`
+	} `json:"statistics"`
+}
+
 // arrListLimit bounds the library, series and episode lists MUM reads.
 const arrListLimit = 200_000
 
 // library reads every movie in Radarr.
 func (c *arrClient) library(ctx context.Context) ([]arrLibraryMovie, error) {
-	var movies []arrLibraryMovie
-	if err := c.get(ctx, "/api/v3/movie", &movies); err != nil {
+	movies := []arrLibraryMovie{}
+	err := c.list(ctx, "/api/v3/movie", func(decode func(any) error) error {
+		var m arrLibraryMovie
+		if err := decode(&m); err != nil || m.ID < 1 || len(m.Title) > 500 || len(m.Tags) > 100 {
+			return errArrMalformed
+		}
+		movies = append(movies, m)
+		return nil
+	})
+	return movies, err
+}
+
+// albums reads every album in Lidarr with its artist.
+func (c *arrClient) albums(ctx context.Context) ([]arrAlbum, error) {
+	albums := []arrAlbum{}
+	err := c.list(ctx, c.api+"/album", func(decode func(any) error) error {
+		var album arrAlbum
+		if err := decode(&album); err != nil || album.ID < 1 || len(album.Title) > 2000 || !validAlbumArtist(album.ArtistID, album.Artist) {
+			return errArrMalformed
+		}
+		albums = append(albums, album)
+		return nil
+	})
+	return albums, err
+}
+
+// albumsBelowCutoff reads the whole Cutoff Unmet list in Lidarr, as album IDs.
+func (c *arrClient) albumsBelowCutoff(ctx context.Context) (map[int64]bool, error) {
+	records, complete, err := c.wantedAll(ctx, "cutoff")
+	if err != nil {
 		return nil, err
 	}
-	if movies == nil || len(movies) > arrListLimit || slices.ContainsFunc(movies, func(m arrLibraryMovie) bool { return m.ID < 1 || len(m.Title) > 500 || len(m.Tags) > 100 }) {
+	if !complete {
 		return nil, errArrMalformed
 	}
-	return movies, nil
+	below := map[int64]bool{}
+	for _, r := range records {
+		below[r.ID] = true
+	}
+	return below, nil
 }
 
 // allSeries reads every series in Sonarr.
 func (c *arrClient) allSeries(ctx context.Context) ([]arrSeries, error) {
-	var series []arrSeries
-	if err := c.get(ctx, "/api/v3/series", &series); err != nil {
-		return nil, err
-	}
-	if series == nil || len(series) > arrListLimit || slices.ContainsFunc(series, func(s arrSeries) bool { return s.ID < 1 || len(s.Title) > 500 || len(s.Tags) > 100 }) {
-		return nil, errArrMalformed
-	}
-	return series, nil
+	series := []arrSeries{}
+	err := c.list(ctx, "/api/v3/series", func(decode func(any) error) error {
+		var s arrSeries
+		if err := decode(&s); err != nil || s.ID < 1 || len(s.Title) > 500 || len(s.Tags) > 100 {
+			return errArrMalformed
+		}
+		series = append(series, s)
+		return nil
+	})
+	return series, err
 }
 
 // episodes reads one series' episodes with their files.
@@ -402,7 +567,7 @@ func (c *arrClient) queueSize(ctx context.Context) (int, error) {
 	var result struct {
 		TotalRecords *int `json:"totalRecords"`
 	}
-	if err := c.get(ctx, "/api/v3/queue?page=1&pageSize=1", &result); err != nil {
+	if err := c.get(ctx, c.api+"/queue?page=1&pageSize=1", &result); err != nil {
 		return 0, err
 	}
 	if result.TotalRecords == nil || *result.TotalRecords < 0 {
@@ -414,7 +579,7 @@ func (c *arrClient) queueSize(ctx context.Context) (int, error) {
 // arrQueueRecord is one download in the queue. Sizes are bytes; added is when
 // the release was grabbed. Radarr fills MovieID; Sonarr SeriesID and
 // SeasonNumber, one record per episode, so a season pack is listed once per
-// episode with the same DownloadID.
+// episode with the same DownloadID; Lidarr AlbumID, one record per album.
 type arrQueueRecord struct {
 	ID                    int64   `json:"id"`
 	Title                 string  `json:"title"`
@@ -431,23 +596,29 @@ type arrQueueRecord struct {
 	SeriesID              int64   `json:"seriesId"`
 	EpisodeID             int64   `json:"episodeId"`
 	SeasonNumber          *int    `json:"seasonNumber"`
+	AlbumID               int64   `json:"albumId"`
 	EstimatedCompletion   *string `json:"estimatedCompletionTime"`
 	// Why an import is blocked or failed, per file or release.
 	StatusMessages []struct {
 		Title    string   `json:"title"`
 		Messages []string `json:"messages"`
 	} `json:"statusMessages"`
-	// The movie (Radarr) or series and episode (Sonarr) the download is for,
-	// when the queue is read with them.
+	// The movie (Radarr), series and episode (Sonarr) or artist and album
+	// (Lidarr) the download is for, when the queue is read with them.
 	Movie   *arrQueueTitle   `json:"movie"`
 	Series  *arrQueueTitle   `json:"series"`
 	Episode *arrQueueEpisode `json:"episode"`
+	Album   *arrQueueTitle   `json:"album"`
+	Artist  *struct {
+		Name string `json:"artistName"`
+	} `json:"artist"`
 }
 
 type arrQueueTitle struct {
-	Title  string `json:"title"`
-	Year   int    `json:"year"`
-	Images []struct {
+	Title       string  `json:"title"`
+	Year        int     `json:"year"`
+	ReleaseDate *string `json:"releaseDate"` // albums, which have no year
+	Images      []struct {
 		CoverType string `json:"coverType"`
 		RemoteURL string `json:"remoteUrl"`
 	} `json:"images"`
@@ -463,21 +634,18 @@ const (
 	arrQueuePages    = 5
 )
 
-// queue reads the download queue, up to 1,000 downloads, with the movie or
-// series and episode each is for. More reports whether the queue holds more
+// queue reads the download queue, up to 1,000 downloads, with the title each
+// is for. More reports whether the queue holds more
 // than were read.
 func (c *arrClient) queue(ctx context.Context) (records []arrQueueRecord, more bool, err error) {
 	records = []arrQueueRecord{}
-	include := "&includeMovie=true"
-	if c.kind == "sonarr" {
-		include = "&includeSeries=true&includeEpisode=true"
-	}
+	include := map[string]string{"radarr": "&includeMovie=true", "sonarr": "&includeSeries=true&includeEpisode=true", "lidarr": "&includeArtist=true&includeAlbum=true"}[c.kind]
 	for page := 1; page <= arrQueuePages; page++ {
 		var result struct {
 			TotalRecords *int             `json:"totalRecords"`
 			Records      []arrQueueRecord `json:"records"`
 		}
-		if err := c.get(ctx, fmt.Sprintf("/api/v3/queue?page=%d&pageSize=%d", page, arrQueuePageSize)+include, &result); err != nil {
+		if err := c.get(ctx, fmt.Sprintf("%s/queue?page=%d&pageSize=%d", c.api, page, arrQueuePageSize)+include, &result); err != nil {
 			return nil, false, err
 		}
 		if result.TotalRecords == nil || *result.TotalRecords < 0 || result.Records == nil {
@@ -492,11 +660,11 @@ func (c *arrClient) queue(ctx context.Context) (records []arrQueueRecord, more b
 }
 
 // removeDownload removes a download from the queue and the download client
-// and blocklists its release; searchAgain lets Radarr/Sonarr look for another.
+// and blocklists its release; searchAgain lets the app look for another.
 // A download already gone answers 404 (a *providerHTTPError).
 func (c *arrClient) removeDownload(ctx context.Context, id int64, searchAgain bool) error {
 	query := url.Values{"removeFromClient": {"true"}, "blocklist": {"true"}, "skipRedownload": {strconv.FormatBool(!searchAgain)}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.base+"/api/v3/queue/"+strconv.FormatInt(id, 10)+"?"+query.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.base+c.api+"/queue/"+strconv.FormatInt(id, 10)+"?"+query.Encode(), nil)
 	if err != nil {
 		return errArrInput
 	}
@@ -520,7 +688,7 @@ func (c *arrClient) removeDownload(ctx context.Context, id int64, searchAgain bo
 func (c *arrClient) requesterTag(ctx context.Context, label string) (int64, error) {
 	find := func() (int64, error) {
 		var tags []arrTag
-		if err := c.get(ctx, "/api/v3/tag", &tags); err != nil {
+		if err := c.get(ctx, c.api+"/tag", &tags); err != nil {
 			return 0, err
 		}
 		for _, t := range tags {
@@ -534,7 +702,7 @@ func (c *arrClient) requesterTag(ctx context.Context, label string) (int64, erro
 		return id, err
 	}
 	var created arrTag
-	sendErr := c.send(ctx, http.MethodPost, "/api/v3/tag", map[string]string{"label": label}, &created)
+	sendErr := c.send(ctx, http.MethodPost, c.api+"/tag", map[string]string{"label": label}, &created)
 	if sendErr == nil && created.ID > 0 {
 		return created.ID, nil
 	}

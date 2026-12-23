@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// wantedFixture is a fake Radarr/Sonarr with Wanted lists and a queue. It
+// wantedFixture is a fake Arr app with Wanted lists and a queue. It
 // records every search command it receives and answers title lookups.
 type wantedFixture struct {
 	*httptest.Server
@@ -29,7 +29,10 @@ type wantedFixture struct {
 	// queued downloads; failQueue makes the queue unreadable
 	queued    []map[string]any
 	failQueue bool
-	// the library for the upgrade pass, and the episodes of each series
+	// failCutoff makes the cutoff list unreadable; slow holds up the library
+	failCutoff bool
+	slow       time.Duration
+	// the library (movies or albums) for the upgrade pass, and the episodes of each series
 	library  []map[string]any
 	series   []map[string]any
 	episodes map[int64][]map[string]any
@@ -50,49 +53,65 @@ func newWantedFixture(t *testing.T, app string) *wantedFixture {
 		w.Header().Set("Content-Type", "application/json")
 		page := func(records []map[string]any) {
 			number, size := 1, 50
+			if n, err := strconv.Atoi(r.URL.Query().Get("pageSize")); err == nil && n > 0 {
+				size = n
+			}
 			if n, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && n > 0 {
 				number = n
 			}
 			start := min((number-1)*size, len(records))
 			json.NewEncoder(w).Encode(map[string]any{"page": number, "pageSize": size, "totalRecords": len(records), "records": records[start:min(start+size, len(records))]})
 		}
+		path, ok := strings.CutPrefix(r.URL.Path, arrAPIPath[strings.ToLower(f.app)])
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
 		switch {
-		case r.URL.Path == "/api/v3/system/status":
+		case path == "/system/status":
 			version := "5.14.0"
 			if f.app == "Sonarr" {
 				version = "4.0.10"
 			}
+			if f.app == "Lidarr" {
+				version = "3.1.6"
+			}
 			w.Write([]byte(`{"appName":"` + f.app + `","version":"` + version + `"}`))
-		case r.URL.Path == "/api/v3/qualityprofile":
+		case path == "/qualityprofile":
 			w.Write([]byte(`[{"id":4,"name":"HD"}]`))
-		case r.URL.Path == "/api/v3/rootfolder":
+		case path == "/rootfolder":
 			w.Write([]byte(`[{"path":"/media","accessible":true,"freeSpace":1}]`))
-		case r.URL.Path == "/api/v3/tag":
+		case path == "/tag":
 			w.Write([]byte(`[{"id":2,"label":"mum"},{"id":9,"label":"no-search"}]`))
-		case r.URL.Path == "/api/v3/wanted/missing":
+		case path == "/wanted/missing":
 			f.reads = append(f.reads, "missing?"+r.URL.RawQuery)
 			page(f.missing)
-		case r.URL.Path == "/api/v3/wanted/cutoff":
+		case path == "/wanted/cutoff":
 			f.reads = append(f.reads, "cutoff?"+r.URL.RawQuery)
+			if f.failCutoff {
+				w.WriteHeader(500)
+				return
+			}
 			page(f.cutoff)
-		case r.URL.Path == "/api/v3/movie":
+		case path == "/movie" || path == "/album":
+			time.Sleep(f.slow)
 			json.NewEncoder(w).Encode(append([]map[string]any{}, f.library...))
-		case r.URL.Path == "/api/v3/series":
+		case path == "/series":
 			json.NewEncoder(w).Encode(append([]map[string]any{}, f.series...))
-		case r.URL.Path == "/api/v3/episode":
+		case path == "/episode":
 			f.reads = append(f.reads, "episode?"+r.URL.RawQuery)
 			series, _ := strconv.ParseInt(r.URL.Query().Get("seriesId"), 10, 64)
 			json.NewEncoder(w).Encode(append([]map[string]any{}, f.episodes[series]...))
-		case r.URL.Path == "/api/v3/movie/lookup" || r.URL.Path == "/api/v3/series/lookup":
+		case path == "/movie/lookup" || path == "/series/lookup":
 			f.terms = append(f.terms, r.URL.Query().Get("term"))
 			json.NewEncoder(w).Encode(append([]map[string]any{}, f.lookup...))
-		case r.URL.Path == "/api/v3/queue":
+		case path == "/queue":
 			if f.failQueue {
 				w.WriteHeader(500)
 				return
 			}
 			json.NewEncoder(w).Encode(map[string]any{"totalRecords": max(f.queue, len(f.queued)), "records": append([]map[string]any{}, f.queued...)})
-		case r.URL.Path == "/api/v3/command" && r.Method == "POST":
+		case path == "/command" && r.Method == "POST":
 			if f.failPost {
 				w.WriteHeader(500)
 				return
@@ -136,7 +155,7 @@ func searchSettings(revision int64, extra map[string]any) map[string]any {
 		"allowed_time_window": "", "search_order": "random", "tag_filter_include": []int64{}, "tag_filter_exclude": []int64{9}, "tag_filter_missing_exclude": []int64{},
 		"sonarr_search_mode": "season_context", "cutoff_enabled": false, "cutoff_batch_size": 1, "cutoff_cooldown_days": 21, "cutoff_hourly_cap": 20, "tag_filter_cutoff_exclude": []int64{},
 		"upgrade_enabled": false, "upgrade_batch_size": 1, "upgrade_cooldown_days": 90, "upgrade_hourly_cap": 1, "tag_filter_upgrade_exclude": []int64{},
-		"upgrade_sonarr_search_mode": "episode", "upgrade_series_window_size": 5}
+		"upgrade_sonarr_search_mode": "episode", "upgrade_series_window_size": 5, "lidarr_search_mode": "album", "upgrade_lidarr_search_mode": "album"}
 	maps.Copy(s, extra)
 	return s
 }
@@ -145,7 +164,12 @@ func searchSettings(revision int64, extra map[string]any) map[string]any {
 func addKeepSearchingApp(t *testing.T, a *App, token string, f *wantedFixture, kind string) int64 {
 	t.Helper()
 	body := radarrBody("Main", f.URL, arrFixtureKey, 0, true)
-	body["kind"], body["root_folder"], body["tags"] = kind, "/media", []int64{}
+	if kind == "lidarr" {
+		body = lidarrBody("Main", f.URL, arrFixtureKey, 0)
+	} else {
+		body["root_folder"] = "/media"
+	}
+	body["kind"], body["tags"] = kind, []int64{}
 	if kind == "sonarr" {
 		body["minimum_availability"], body["series_type"], body["season_folders"] = nil, "standard", true
 	}
@@ -411,7 +435,8 @@ func TestKeepSearchingDefaultsMatchTheSettingsTable(t *testing.T) {
 	want := map[string]any{"enabled": false, "missing_enabled": true, "batch_size": 2.0, "sleep_interval_mins": 30.0, "hourly_cap": 4.0, "cooldown_days": 14.0,
 		"post_release_grace_hrs": 6.0, "missing_hot_retry_window_hrs": 0.0, "missing_hot_retry_interval_hrs": 2.0, "queue_limit": 0.0, "allowed_time_window": "",
 		"search_order": "random", "sonarr_search_mode": "episode", "cutoff_enabled": false, "cutoff_batch_size": 1.0, "cutoff_cooldown_days": 21.0, "cutoff_hourly_cap": 1.0,
-		"upgrade_enabled": false, "upgrade_batch_size": 1.0, "upgrade_cooldown_days": 90.0, "upgrade_hourly_cap": 1.0, "upgrade_sonarr_search_mode": "episode", "upgrade_series_window_size": 5.0}
+		"upgrade_enabled": false, "upgrade_batch_size": 1.0, "upgrade_cooldown_days": 90.0, "upgrade_hourly_cap": 1.0, "upgrade_sonarr_search_mode": "episode", "upgrade_series_window_size": 5.0,
+		"lidarr_search_mode": "album", "upgrade_lidarr_search_mode": "album"}
 	for key, value := range want {
 		if view[key] != value {
 			t.Errorf("%s: got %v, want %v", key, view[key], value)

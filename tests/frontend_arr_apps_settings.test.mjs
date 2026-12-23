@@ -63,6 +63,18 @@ test("an app's settings page has Connection, Keep searching and Stuck downloads 
   for (const label of ['Name', 'Address', 'API key', 'Link address \\(optional\\)']) assert.match(form, new RegExp(label));
 });
 
+test('Lidarr can be added and has every job, but takes no requests', () => {
+  const dialog = source('components/arrApps/AddArrAppDialog.tsx');
+  assert.match(dialog, /ARR_KINDS\.map\(/, 'the types come from one list');
+  const page = source('pages/AdminSettingsArrAppPage.tsx');
+  assert.doesNotMatch(page, /hasArrJobs/, 'every type of app has every tab');
+  const card = source('components/arrApps/ArrAppSettingsCard.tsx');
+  assert.doesNotMatch(card, /yet/);
+  assert.match(card, /takesRequests\(app\.kind\) \? <Row label="Requests">/);
+  const discover = source('components/discover/RequestApps.tsx');
+  assert.match(discover, /takesRequests\(app\.kind\)/, 'Discover lists only apps that can take requests');
+});
+
 test('the app page gear opens its settings', () => {
   const page = source('pages/ArrAppPage.tsx');
   assert.match(page, /appLinks\.arrAppSettings\(/);
@@ -78,11 +90,11 @@ test('connection values and a new app', async () => {
   assert.equal(a.arrConnectionChanged(app, {...form, url: 'http://sonarr.lan:8989/'}), false, 'a trailing slash is not a change');
   assert.equal(a.arrConnectionChanged(app, {...form, api_key: 'new'}), true);
   assert.deepEqual(a.withArrConnection(app, {...form, name: 'Shows'}).root_folder, '/tv', 'request settings stay');
-  const values = a.newArrAppValues({name: 'Sonarr', url: 'http://s', api_key: 'k'}, inspection, true);
+  const values = a.newArrAppValues('sonarr', {name: 'Sonarr', url: 'http://s', api_key: 'k'}, inspection, true);
   assert.equal(values.quality_profile_id, 6);
   assert.equal(values.root_folder, '/tv');
   assert.equal(values.is_default, true);
-  assert.throws(() => a.newArrAppValues({name: 'S', url: 'http://s', api_key: 'k'}, {...inspection, root_folders: []}, false));
+  assert.throws(() => a.newArrAppValues('sonarr', {name: 'S', url: 'http://s', api_key: 'k'}, {...inspection, root_folders: []}, false));
   assert.equal(a.arrRequestsSummary(app), 'TV shows · on');
   assert.equal(a.arrRequestsSummary(sonarr({is_4k: true, is_default: false})), 'TV shows in 4K · off');
 });

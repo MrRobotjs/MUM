@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faFlask, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
 import { useArrApps } from '../../hooks/useArrApps'
-import { ARR_APPS, arrAppSlug, newArrAppValues, normalArrURL, saveArrApp, testArrConnection, type ArrInspection, type ArrKind } from '../../lib/arrApps'
+import { ARR_APPS, ARR_KINDS, arrAppSlug, newArrAppValues, normalArrURL, saveArrApp, testArrConnection, type ArrInspection, type ArrKind } from '../../lib/arrApps'
 import { appLinks } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,10 +17,10 @@ type Form = { kind: ArrKind; name: string; url: string; api_key: string }
 const start: Form = { kind: 'radarr', name: 'Radarr', url: '', api_key: '' }
 
 /**
- * Adds a Radarr or Sonarr app: its type, name, address and API key. Test
+ * Adds an Arr app: its type, name, address and API key. Test
  * must reach it first; the app then opens on its own settings page, where
  * everything else can be changed. Its first quality profile and root folder
- * become its request settings until they're changed in Discover.
+ * become its request settings, if it takes requests, until they're changed in Discover.
  */
 export const AddArrAppDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
   const navigate = useNavigate()
@@ -83,7 +83,7 @@ export const AddArrAppDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
     setAdding(true)
     try {
       const first = !apps.some((a) => a.kind === form.kind && !a.is_4k)
-      const saved = await saveArrApp(form.kind, newArrAppValues({ ...form, name: form.name.trim() }, inspection, first))
+      const saved = await saveArrApp(form.kind, newArrAppValues(form.kind, { ...form, name: form.name.trim() }, inspection, first))
       const list = (await refresh()) ?? [...apps, saved]
       success(`${saved.name} added.`)
       onOpenChange(false)
@@ -98,7 +98,7 @@ export const AddArrAppDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
   const formId = 'add-arr-app'
   return (
     <ResponsiveDialog icon={faPlus} size="sm" open={open} onOpenChange={close} title="Add app"
-      description="Connect Radarr for movies or Sonarr for TV shows. Everything else is set on the app’s page afterwards."
+      description="Connect Radarr for movies, Sonarr for TV shows or Lidarr for music. Everything else is set on the app’s page afterwards."
       footer={[
         <Button key="cancel" variant="outline" onClick={() => close(false)} disabled={adding}>Cancel</Button>,
         <Button key="add" type="submit" form={formId} disabled={!ready}>{adding ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faPlus} />}Add</Button>,
@@ -109,8 +109,7 @@ export const AddArrAppDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
           <Select value={form.kind} onValueChange={(v) => change({ kind: v as ArrKind })}>
             <SelectTrigger className="w-full" aria-label="Type"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="radarr">Radarr (movies)</SelectItem>
-              <SelectItem value="sonarr">Sonarr (TV shows)</SelectItem>
+              {ARR_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{ARR_APPS[kind].name} ({ARR_APPS[kind].media})</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -121,7 +120,7 @@ export const AddArrAppDialog = ({ open, onOpenChange }: { open: boolean; onOpenC
         <div className="space-y-2">
           <Label htmlFor={`${formId}-url`}>Address</Label>
           <Input id={`${formId}-url`} type="url" maxLength={512} value={form.url} onChange={(e) => change({ url: e.target.value })}
-            placeholder={form.kind === 'radarr' ? 'http://192.168.1.10:7878' : 'http://192.168.1.10:8989'} required />
+            placeholder={`http://192.168.1.10:${app.port}`} required />
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${formId}-key`}>API key</Label>

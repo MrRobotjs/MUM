@@ -20,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 /**
- * Arr Apps → Overview: Keep searching over every Radarr and Sonarr app,
+ * Arr Apps → Overview: Keep searching over every Arr app,
  * with library health, the latest searches and a card per app. It reads
  * MUM's own records, so opening it asks nothing of the apps.
  */

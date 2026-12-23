@@ -87,6 +87,7 @@ test('radarr sits sits on a grey disc in the dark theme only, so its dark outlin
   assert.doesNotMatch(look, /bg-\[#ececec\]/, 'no white disc');
   assert.match(look, /className="size-full object-contain dark:size-3\/4"/, 'full size in the light theme');
   assert.match(look, /radarr: \{ image: '\/images\/arr\/radarr\.png', tint: '[^']+', text: 'text-amber-700 dark:text-amber-400', disc: true \}/);
+  assert.match(look, /lidarr: \{ image: '\/images\/arr\/lidarr\.png'/);
   assert.match(look, /sonarr: \{ image: '\/images\/arr\/sonarr\.png', tint: '[^']+', text: 'text-sky-700 dark:text-sky-400', disc: false \}/);
   assert.match(look, /export const ArrMark = /);
   assert.match(look, /<SettingIcon className=\{ARR_LOOK\[kind\]\.tint\}><ArrMark kind=\{kind\} className="size-6" \/><\/SettingIcon>/);

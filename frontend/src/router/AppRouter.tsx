@@ -189,7 +189,7 @@ const accountRoute = createRoute({
 })
 const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'streaming', component: StreamingPage })
 const adminHistory = createRoute({ getParentRoute: () => adminRoute, path: 'history', component: HistoryPage })
-// Arr Apps: one page per Radarr or Sonarr app; the old Downloads address opens the first.
+// Arr Apps: one page per app; the old Downloads address opens the first.
 const adminArrAppsOverview = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps', component: ArrAppsOverviewPage })
 const adminArrApp = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId', component: ArrAppPage })
 const adminUsers = createRoute({

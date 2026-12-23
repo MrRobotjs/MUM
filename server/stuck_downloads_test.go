@@ -13,10 +13,11 @@ import (
 	"time"
 )
 
-// queueFixture is a fake Radarr with a download queue. It records every
+// queueFixture is a fake Arr app, Radarr unless app says otherwise, with a download queue. It records every
 // removal and drops the download from the queue.
 type queueFixture struct {
 	*httptest.Server
+	app     string
 	mu      sync.Mutex
 	queue   []map[string]any
 	removed []string
@@ -25,7 +26,7 @@ type queueFixture struct {
 
 func newQueueFixture(t *testing.T) *queueFixture {
 	t.Helper()
-	f := &queueFixture{}
+	f := &queueFixture{app: "Radarr"}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Api-Key") != arrFixtureKey {
 			w.WriteHeader(401)
@@ -34,20 +35,25 @@ func newQueueFixture(t *testing.T) *queueFixture {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		path, ok := strings.CutPrefix(r.URL.Path, arrAPIPath[strings.ToLower(f.app)])
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
 		switch {
-		case r.URL.Path == "/api/v3/system/status":
-			w.Write([]byte(`{"appName":"Radarr","version":"5.14.0"}`))
-		case r.URL.Path == "/api/v3/qualityprofile":
+		case path == "/system/status":
+			w.Write([]byte(`{"appName":"` + f.app + `","version":"5.14.0"}`))
+		case path == "/qualityprofile":
 			w.Write([]byte(`[{"id":4,"name":"HD"}]`))
-		case r.URL.Path == "/api/v3/rootfolder":
+		case path == "/rootfolder":
 			w.Write([]byte(`[{"path":"/media","accessible":true,"freeSpace":1}]`))
-		case r.URL.Path == "/api/v3/tag":
+		case path == "/tag":
 			w.Write([]byte(`[]`))
-		case r.URL.Path == "/api/v3/queue" && r.Method == "GET":
+		case path == "/queue" && r.Method == "GET":
 			f.query = r.URL.RawQuery
 			json.NewEncoder(w).Encode(map[string]any{"page": 1, "pageSize": 200, "totalRecords": len(f.queue), "records": f.queue})
-		case strings.HasPrefix(r.URL.Path, "/api/v3/queue/") && r.Method == "DELETE":
-			id, _ := strconv.ParseInt(strings.TrimPrefix(r.URL.Path, "/api/v3/queue/"), 10, 64)
+		case strings.HasPrefix(path, "/queue/") && r.Method == "DELETE":
+			id, _ := strconv.ParseInt(strings.TrimPrefix(path, "/queue/"), 10, 64)
 			for i, item := range f.queue {
 				if int64(item["id"].(int)) == id {
 					f.queue = append(f.queue[:i], f.queue[i+1:]...)

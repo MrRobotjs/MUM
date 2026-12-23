@@ -107,7 +107,7 @@ test('Discover lists every app with its Takes requests switch and request settin
   assert.match(block, /Off: this app gets no requests\./);
   assert.match(block, /Takes requests/);
   assert.match(block, /setArrTakesRequests\(/);
-  assert.match(block, /'Movies' : 'TV shows'/);
+  assert.match(block, /ARR_APPS\[app\.kind\]\.requests/);
   assert.match(block, /app\.is_4k \? <Badge[^>]*>4K<\/Badge>/);
   assert.match(block, /arrRequestSettingsSummary\(app\)/);
   assert.match(block, /Request settings/);

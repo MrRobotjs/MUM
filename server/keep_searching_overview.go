@@ -13,11 +13,12 @@ import (
 )
 
 // The Arr Apps overview: every app's Keep searching at a glance. It reads the
-// database only. List sizes come from each app's latest run (the snapshot);
-// cooldowns are counted from what was searched, as they stand now.
+// database only. List sizes come from the latest run or look at each app (the
+// snapshot); cooldowns are counted from what was searched and is still
+// wanted, as they stand now.
 
-// saveKeepSearchingSnapshot keeps what a run saw of the app. A list the run
-// didn't read keeps the number from the run before.
+// saveKeepSearchingSnapshot keeps what a run or a look between runs saw of the
+// app. A list it didn't read keeps the number from before.
 func saveKeepSearchingSnapshot(ctx context.Context, tx *sql.Tx, app int64, out keepSearchingOutcome, stamp string) error {
 	var missing, cutoff, upgrade, unreleased int
 	err := tx.QueryRowContext(ctx, "SELECT missing_wanted,cutoff_wanted,upgrade_pool,unreleased FROM keep_searching_snapshots WHERE app_id=?", app).Scan(&missing, &cutoff, &upgrade, &unreleased)
@@ -227,7 +228,7 @@ func readOverview(ctx context.Context, tx *sql.Tx, now time.Time) (overviewView,
 			"cutoff": time.Duration(s.CutoffCooldownDays) * 24 * time.Hour, "upgrade": time.Duration(s.UpgradeCooldownDays) * 24 * time.Hour}
 		resting := map[string]int{}
 		waiting := []overviewCooldown{}
-		rows, err := tx.QueryContext(ctx, "SELECT list,searched_at,title FROM keep_searching_state WHERE app_id=?", search.AppID)
+		rows, err := tx.QueryContext(ctx, "SELECT list,searched_at,title FROM keep_searching_state WHERE app_id=? AND wanted=1", search.AppID)
 		if err != nil {
 			return v, err
 		}

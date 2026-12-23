@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -12,15 +13,15 @@ import (
 	"time"
 )
 
-// Stuck downloads keeps Radarr and Sonarr from waiting forever on a release
+// Stuck downloads keeps Arr apps from waiting forever on a release
 // that never finishes. Each run reads an app's download queue; a download
 // that has run longer than the maximum download time and is stalled, or has
 // not moved since the last run, gets a strike, and one that moves loses its
-// strikes. At the strike limit MUM asks Radarr/Sonarr to remove it from the
+// strikes. At the strike limit MUM asks the app to remove it from the
 // queue and the download client and blocklist the release, so the next
 // search picks another. Delayed, queued, paused and completed downloads,
 // usenet downloads still waiting at 0% and downloads above the size limit
-// are never struck. Downloads Radarr/Sonarr couldn't import are listed, and
+// are never struck. Downloads the app couldn't import are listed, and
 // removed only when that switch is on. Dry run reports what would be removed
 // and removes nothing. Removals act for the administrator who turned them on
 // and are audited under that account.
@@ -65,27 +66,30 @@ type stuckMemory struct {
 }
 
 // stuckCheckGap is the least time between two looks at a download for the
-// second to count. Radarr and Sonarr refresh download sizes from the client
+// second to count. Arr apps refresh download sizes from the client
 // about once a minute, so a quicker check would see no progress where there
 // was some.
 const stuckCheckGap = 5 * time.Minute
 
-// stuckMedia is the movie or series a download is for: its name, the year
-// or episode (S03E04, or S03 for a season), and a poster reference on one of
+// stuckMedia is the movie, series or album a download is for: its name
+// (an album's with its artist), the year or episode (S03E04, or S03 for a
+// season), and a poster or cover reference on one of
 // the fixed image hosts. Empty fields are unknown.
 type stuckMedia struct {
 	Name, Detail, Poster string
 }
 
 func stuckMediaOf(rec arrQueueRecord) stuckMedia {
-	title := rec.Movie
+	title := cmp.Or(rec.Movie, rec.Series, rec.Album)
 	if title == nil {
-		title = rec.Series
+		title = &arrQueueTitle{}
 	}
-	if title == nil {
-		return stuckMedia{}
+	name := title.Title
+	if rec.Artist != nil {
+		name = albumTitle(rec.Artist.Name, name)
 	}
-	m := stuckMedia{Name: strings.TrimSpace(stuckTitle(title.Title))}
+	m := stuckMedia{Name: strings.TrimSpace(stuckTitle(name))}
+	released, dated := arrParseTime(title.ReleaseDate)
 	switch {
 	case rec.Series != nil && rec.Episode != nil && rec.Episode.SeasonNumber >= 0 && rec.Episode.SeasonNumber < 1000 && rec.Episode.EpisodeNumber > 0 && rec.Episode.EpisodeNumber < 10000:
 		m.Detail = fmt.Sprintf("S%02dE%02d", rec.Episode.SeasonNumber, rec.Episode.EpisodeNumber)
@@ -93,9 +97,11 @@ func stuckMediaOf(rec arrQueueRecord) stuckMedia {
 		m.Detail = fmt.Sprintf("S%02d", *rec.SeasonNumber)
 	case rec.Movie != nil && title.Year >= 1800 && title.Year <= 9999:
 		m.Detail = strconv.Itoa(title.Year)
+	case rec.Album != nil && dated && released.Year() >= 1000 && released.Year() <= 9999:
+		m.Detail = strconv.Itoa(released.Year())
 	}
 	for _, image := range title.Images {
-		if image.CoverType == "poster" {
+		if image.CoverType == "poster" || rec.Album != nil && image.CoverType == "cover" {
 			if ref := remoteImage(image.RemoteURL, "w342"); ref != "" && len(ref) <= 300 {
 				m.Poster = ref
 				break
@@ -120,7 +126,7 @@ type stuckDecision struct {
 	Struck       bool
 	Remove       bool
 	Reason       string // why it is removed: stalled, no_progress, failed_import or returned
-	Note         string // what Radarr or Sonarr said about it, if anything
+	Note         string // what the app said about it, if anything
 }
 
 func stuckKey(rec arrQueueRecord) string {
@@ -133,7 +139,7 @@ func stuckKey(rec arrQueueRecord) string {
 // stuckNoteParts is how many different import messages a note keeps.
 const stuckNoteParts = 2
 
-// stuckNote is what Radarr or Sonarr said about a download: its first
+// stuckNote is what the app said about a download: its first
 // different import messages, else the download client's message, with spaces
 // tidied and cut to 300 characters.
 func stuckNote(rec arrQueueRecord) string {
@@ -240,8 +246,7 @@ type stuckRunView struct {
 	Message       string `json:"message"`
 }
 
-// stuckTitleView is the movie or series a download is for, when Radarr or
-// Sonarr reported it: Name and Detail are empty, and PosterURL nil, otherwise.
+// stuckTitleView is the title a download is for, when the app reported it: Name and Detail are empty, and PosterURL nil, otherwise.
 type stuckTitleView struct {
 	Name      string  `json:"name"`
 	Detail    string  `json:"detail"`
@@ -274,6 +279,7 @@ type stuckRemovalView struct {
 type stuckView struct {
 	AppID int64 `json:"app_id"`
 	stuckSettings
+	kind      string
 	Revision  int64              `json:"revision"`
 	State     string             `json:"state"`
 	NextRunAt *string            `json:"next_run_at"`
@@ -299,8 +305,8 @@ func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	// The read ends before TMDB is asked about titles Radarr or Sonarr
-	// didn't describe.
+	// The read ends before TMDB is asked about titles the apps didn't
+	// describe.
 	tx.Rollback()
 	a.matchStuckTitles(r.Context(), views)
 	// Posters are signed for this session, as on the Discover pages.
@@ -322,7 +328,7 @@ func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
 }
 
 func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,s.app_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.kind,a.enabled,s.app_id IS NOT NULL,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at,
 	 coalesce(s.enabled,0),coalesce(s.dry_run,1),coalesce(s.strikes,3),coalesce(s.max_size_gb,25),coalesce(s.max_download_minutes,120),coalesce(s.search_again,1),coalesce(s.remove_failed_imports,0),coalesce(s.interval_minutes,10)
 	 FROM arr_apps a LEFT JOIN stuck_downloads_settings s ON s.app_id=a.id ORDER BY a.id LIMIT 1001`)
 	if err != nil {
@@ -333,7 +339,7 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 		var v stuckView
 		var serverOn, saved bool
 		var runState string
-		if err := rows.Scan(append([]any{&v.AppID, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt}, scanStuckSettings(&v.stuckSettings)...)...); err != nil {
+		if err := rows.Scan(append([]any{&v.AppID, &v.kind, &serverOn, &saved, &v.Revision, &runState, &v.NextRunAt, &v.LastRunAt}, scanStuckSettings(&v.stuckSettings)...)...); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -515,7 +521,7 @@ func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
 // stuckJob is a claimed run: the app's connection, its settings, what the
 // last run saw and the releases removed lately.
 type stuckJob struct {
-	AppID  int64
+	AppID     int64
 	Kind      string
 	URL, Key  string
 	Settings  stuckSettings

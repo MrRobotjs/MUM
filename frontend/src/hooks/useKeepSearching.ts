@@ -4,7 +4,7 @@ import { parseKeepSearchingList, type KeepSearching } from '../lib/keepSearching
 
 const empty: KeepSearching[] = []
 
-/** Keep searching settings and recent runs for every Radarr and Sonarr server. */
+/** Keep searching settings and recent runs for every Arr app. */
 export const useKeepSearching = () => {
   const { data, error, isLoading, mutate } = useSWR('/api/arr-apps/keep-searching', async (url: string) => {
     const { data } = await requestJson<{ data: unknown }>(url)

@@ -125,8 +125,9 @@ func (a *App) stuckTMDBMatch(ctx context.Context, title string) (stuckMedia, boo
 }
 
 // matchStuckTitles fills in, from TMDB, the downloads and removals Radarr
-// or Sonarr didn't describe. It runs outside any transaction and stops
-// waiting after stuckLookupBudget.
+// or Sonarr didn't describe. TMDB has no music, so Lidarr's keep their
+// release names. It runs outside any transaction and stops waiting after
+// stuckLookupBudget.
 func (a *App) matchStuckTitles(ctx context.Context, views []stuckView) {
 	ctx, cancel := context.WithTimeout(ctx, stuckLookupBudget)
 	defer cancel()
@@ -139,6 +140,9 @@ func (a *App) matchStuckTitles(ctx context.Context, views []stuckView) {
 		}
 	}
 	for i := range views {
+		if views[i].kind == "lidarr" {
+			continue
+		}
 		for j := range views[i].Items {
 			match(views[i].Items[j].Title, &views[i].Items[j].stuckTitleView)
 		}

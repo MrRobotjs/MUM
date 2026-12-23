@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChartLine, faGear } from '@fortawesome/free-solid-svg-icons'
-import { arrRequestsSummary, type ArrApp } from '../../lib/arrApps'
+import { arrRequestsSummary, takesRequests, type ArrApp } from '../../lib/arrApps'
 import { KEEP_SEARCHING_STATES, type KeepSearching } from '../../lib/keepSearching'
 import { STUCK_STATES, type StuckDownloads } from '../../lib/stuckDownloads'
 import { appLinks } from '../../router/appLinks'
@@ -28,7 +28,7 @@ export const ArrAppSettingsCard = ({ app, slug, search, stuck }: { app: ArrApp; 
     </CardHeader>
     <CardContent className="flex flex-1 flex-col gap-4">
       <div className="space-y-2 text-sm">
-        <Row label="Requests">{arrRequestsSummary(app)}</Row>
+        {takesRequests(app.kind) ? <Row label="Requests">{arrRequestsSummary(app)}</Row> : null}
         <Row label="Keep searching">{search ? KEEP_SEARCHING_STATES[search.state] : '…'}</Row>
         <Row label="Stuck downloads">{stuck ? `${STUCK_STATES[stuck.state]}${stuck.enabled && stuck.dry_run ? ' · dry run' : ''}` : '…'}</Row>
       </div>

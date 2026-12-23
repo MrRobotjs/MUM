@@ -6,6 +6,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/arrApps';");
 const radarr = (extra = {}) => ({id: 3, kind: 'radarr', name: 'Movies', url: 'http://radarr.lan:7878', key_set: true, is_default: true, enabled: true, quality_profile_id: 4, root_folder: '/media/movies', tags: [2], minimum_availability: 'released', series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, link_url: '', version: '5.14.0', revision: 2, ...extra});
+const lidarr = (extra = {}) => radarr({kind: 'lidarr', name: 'Music', url: 'http://lidarr.lan:8686', is_default: false, quality_profile_id: 0, root_folder: '', tags: [], minimum_availability: null, version: '3.1.0', ...extra});
 const sonarr = (extra = {}) => ({...radarr({kind: 'sonarr', name: 'Series', minimum_availability: null, series_type: 'standard', season_folders: true}), ...extra});
 
 test('Radarr and Sonarr app adapters', async t => {
@@ -14,8 +15,9 @@ test('Radarr and Sonarr app adapters', async t => {
   await t.test('app records are strict and never carry a key', () => {
     assert.deepEqual(a.parseArrApp({...radarr(), api_key: 'secret'}), radarr());
     assert.equal(a.parseArrApp(sonarr()).series_type, 'standard');
-    for (const bad of [radarr({kind: 'lidarr'}), radarr({key_set: false}), radarr({series_type: 'standard'}), sonarr({season_folders: null}), radarr({tags: [2, 0]}), radarr({minimum_availability: 'tba'}), radarr({version: ''}), radarr({is_4k: 'yes'}), radarr({tag_requests: undefined}), radarr({link_url: null})])
+    for (const bad of [radarr({kind: 'lidarr'}), radarr({kind: 'readarr'}), lidarr({is_default: true}), lidarr({quality_profile_id: 4}), lidarr({root_folder: '/m'}), radarr({key_set: false}), radarr({series_type: 'standard'}), sonarr({season_folders: null}), radarr({tags: [2, 0]}), radarr({minimum_availability: 'tba'}), radarr({version: ''}), radarr({is_4k: 'yes'}), radarr({tag_requests: undefined}), radarr({link_url: null})])
       assert.throws(() => a.parseArrApp(bad));
+    assert.deepEqual(a.parseArrApp(lidarr()), lidarr());
     assert.throws(() => a.parseArrApps({apps: [radarr(), radarr()]}));
     assert.equal(a.parseArrApps({apps: [radarr(), sonarr({id: 4})]}).length, 2);
   });
@@ -51,6 +53,17 @@ test('Radarr and Sonarr app adapters', async t => {
     assert.equal(series.season_folders, true);
     assert.throws(() => a.arrAppPayload('radarr', {...values, quality_profile_id: null}));
   });
+});
+
+test('Lidarr takes no requests, so it needs no profile or root folder', async () => {
+  const a = await load();
+  const values = a.newArrAppValues('lidarr', {name: 'Lidarr', url: 'http://l', api_key: 'k'}, {version: '3.1.0', quality_profiles: [], root_folders: [], tags: []}, true);
+  assert.deepEqual(a.arrAppPayload('lidarr', values), {kind: 'lidarr', name: 'Lidarr', url: 'http://l', api_key: 'k', is_default: false, enabled: true, quality_profile_id: 0, root_folder: '', tags: [], minimum_availability: null, series_type: null, season_folders: null, search_on_add: true, is_4k: false, tag_requests: false, link_url: ''});
+  const app = a.parseArrApp(lidarr());
+  const renamed = a.arrAppPayload('lidarr', a.withArrConnection(app, {...a.arrConnectionOf(app), name: 'Albums'}), app);
+  assert.deepEqual([renamed.name, renamed.quality_profile_id, renamed.root_folder, renamed.revision], ['Albums', 0, '', 2]);
+  assert.equal(a.takesRequests('lidarr'), false);
+  assert.equal(a.takesRequests('radarr'), true);
 });
 
 test('Takes requests and the request settings summary', async t => {

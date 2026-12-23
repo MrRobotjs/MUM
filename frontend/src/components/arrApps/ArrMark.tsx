@@ -5,11 +5,12 @@ import { cn } from '@/lib/utils'
 /**
  * Each app's icon and colour, used in Discover settings, the sidebar and its
  * page; text is its name in coloured text. disc: in the dark theme the icon's dark outline needs a grey disc
- * behind it to show; Sonarr's icon has its own.
+ * behind it to show; Sonarr's and Lidarr's icons have their own.
  */
 export const ARR_LOOK: Record<ArrKind, { image: string; tint: string; text: string; disc: boolean }> = {
   radarr: { image: '/images/arr/radarr.png', tint: 'bg-amber-500/10 text-amber-500', text: 'text-amber-700 dark:text-amber-400', disc: true },
   sonarr: { image: '/images/arr/sonarr.png', tint: 'bg-sky-500/10 text-sky-500', text: 'text-sky-700 dark:text-sky-400', disc: false },
+  lidarr: { image: '/images/arr/lidarr.png', tint: 'bg-emerald-500/10 text-emerald-500', text: 'text-emerald-700 dark:text-emerald-400', disc: false },
 }
 
 /** An app's own icon at the size className gives. */

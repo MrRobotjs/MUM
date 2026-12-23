@@ -558,20 +558,27 @@ func TestDiscoverLimitsAndValidation(t *testing.T) {
 
 func TestDiscoverImageReferencesStayOnFixedHosts(t *testing.T) {
 	for raw, want := range map[string]string{
-		"https://image.tmdb.org/t/p/original/abc.jpg":              "tmdb/w342/abc.jpg",
-		"https://artworks.thetvdb.com/banners/posters/81189-1.jpg": "tvdb/banners/posters/81189-1.jpg",
-		"http://image.tmdb.org/t/p/original/abc.jpg":               "",
-		"https://image.tmdb.org.evil.example/t/p/original/abc.jpg": "",
-		"https://user@image.tmdb.org/t/p/original/abc.jpg":         "",
-		"https://image.tmdb.org:8443/t/p/original/abc.jpg":         "",
-		"https://artworks.thetvdb.com/banners/../secret.jpg":       "",
-		"https://artworks.thetvdb.com/banners/x.svg":               "",
+		"https://image.tmdb.org/t/p/original/abc.jpg":                                                                              "tmdb/w342/abc.jpg",
+		"https://artworks.thetvdb.com/banners/posters/81189-1.jpg":                                                                 "tvdb/banners/posters/81189-1.jpg",
+		"http://image.tmdb.org/t/p/original/abc.jpg":                                                                               "",
+		"https://image.tmdb.org.evil.example/t/p/original/abc.jpg":                                                                 "",
+		"https://user@image.tmdb.org/t/p/original/abc.jpg":                                                                         "",
+		"https://image.tmdb.org:8443/t/p/original/abc.jpg":                                                                         "",
+		"https://artworks.thetvdb.com/banners/../secret.jpg":                                                                       "",
+		"https://artworks.thetvdb.com/banners/x.svg":                                                                               "",
+		"https://images.lidarr.audio/cache/https://coverartarchive.org/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123-1200.jpg":  "covers/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg",
+		"https://images.lidarr.audio/cache/https://coverartarchive.org/release-group/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg": "covers/release-group/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg",
+		"https://images.lidarr.audio/cache/https://example.com/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123-1200.jpg":          "",
+		"https://images.lidarr.audio/cache/http://127.0.0.1/x.jpg":                                                                 "",
 	} {
 		if got := remoteImage(raw, "w342"); got != want {
 			t.Fatal(raw, got)
 		}
 	}
-	if tmdbImage("/../x.jpg", "w342") != "" || validImageRef("tmdb/original/abc.jpg") || validImageRef("tvdb/a/../b.jpg") {
+	if url := newTMDBClient("").imageURL("covers/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg"); url != "https://images.lidarr.audio/cache/https://coverartarchive.org/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123-500.jpg" {
+		t.Fatal(url)
+	}
+	if tmdbImage("/../x.jpg", "w342") != "" || validImageRef("covers/release/../123.jpg") || !validImageRef("covers/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg") || validImageRef("tmdb/original/abc.jpg") || validImageRef("tvdb/a/../b.jpg") {
 		t.Fatal("unsafe reference accepted")
 	}
 }

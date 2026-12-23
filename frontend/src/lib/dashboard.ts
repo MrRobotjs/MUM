@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getAccessToken, getAuthSnapshot, subscribeToAuthStore } from '../store/authStore';
 import { requestJson, ApiError, type ApiRequestInit } from '../util/apiClient';
 import { fetchActivityCurrent } from './activityHistory';
+import { isArrKind, type ArrKind } from './arrApps';
 import { isPlayPoster } from './playPosters';
 import { parseUptimeSummaryHours, type UptimeSummaryHour } from './serverUptime';
 
@@ -55,8 +56,8 @@ async function readServers(token = getAccessToken()): Promise<ServerDTO[]> {
 export type ServerHealthStatus = 'online' | 'offline' | 'disabled' | 'unchecked';
 export type ServerHealth = { id: number; name: string; service_type: string; status: ServerHealthStatus; version?: string; checked_at: string | null };
 export type ServerHealthSummary = { total_servers: number; online: number; offline: number; disabled: number; unchecked: number };
-export type IntegrationHealth = { id: number; kind: 'radarr' | 'sonarr'; name: string; status: ServerHealthStatus; checked_at: string | null; hours: UptimeSummaryHour[] };
-export type KeepSearchingDashboardRow = { app_id: number; kind: 'radarr' | 'sonarr'; name: string; state: 'off' | 'running' | 'paused' | 'scheduled'; next_run_at: string | null; hourly_used: number; hourly_cap: number; missing_total: number; upgrade_total: number; revision: number; since_at: string; reset_allowed: boolean };
+export type IntegrationHealth = { id: number; kind: ArrKind; name: string; status: ServerHealthStatus; checked_at: string | null; hours: UptimeSummaryHour[] };
+export type KeepSearchingDashboardRow = { app_id: number; kind: ArrKind; name: string; state: 'off' | 'running' | 'paused' | 'scheduled'; next_run_at: string | null; hourly_used: number; hourly_cap: number; missing_total: number; upgrade_total: number; revision: number; since_at: string; reset_allowed: boolean };
 
 export async function fetchKeepSearchingDashboard(): Promise<KeepSearchingDashboardRow[]> {
   const { data } = await dashboardRequest<{ data: { apps: unknown } }>('/api/arr-apps/keep-searching/summary');
@@ -65,7 +66,7 @@ export async function fetchKeepSearchingDashboard(): Promise<KeepSearchingDashbo
   return data.apps.map((row: KeepSearchingDashboardRow) => {
     const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
     const stamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
-    if (!row || !integer(row.app_id) || seen.has(row.app_id) || !['radarr', 'sonarr'].includes(row.kind) || !text(row.name, 100) || !['off', 'running', 'paused', 'scheduled'].includes(row.state) || !(row.next_run_at === null || stamp(row.next_run_at)) || !count(row.hourly_used) || !integer(row.hourly_cap) || !count(row.missing_total) || !count(row.upgrade_total) || !integer(row.revision) || !stamp(row.since_at) || typeof row.reset_allowed !== 'boolean') throw new Error('Invalid Keep Searching summary');
+    if (!row || !integer(row.app_id) || seen.has(row.app_id) || !isArrKind(row.kind) || !text(row.name, 100) || !['off', 'running', 'paused', 'scheduled'].includes(row.state) || !(row.next_run_at === null || stamp(row.next_run_at)) || !count(row.hourly_used) || !integer(row.hourly_cap) || !count(row.missing_total) || !count(row.upgrade_total) || !integer(row.revision) || !stamp(row.since_at) || typeof row.reset_allowed !== 'boolean') throw new Error('Invalid Keep Searching summary');
     seen.add(row.app_id);
     return { app_id:row.app_id, kind:row.kind, name:row.name, state:row.state, next_run_at:row.next_run_at, hourly_used:row.hourly_used, hourly_cap:row.hourly_cap, missing_total:row.missing_total, upgrade_total:row.upgrade_total, revision:row.revision, since_at:row.since_at, reset_allowed:row.reset_allowed };
   });
@@ -81,7 +82,7 @@ export async function fetchIntegrationHealth(probe = false): Promise<Integration
   if (!Array.isArray(data?.integrations) || data.integrations.length > 1000) throw new Error('Invalid integration health');
   const seen = new Set<number>();
   return data.integrations.map((row: IntegrationHealth) => {
-    if (!row || !integer(row.id) || seen.has(row.id) || !['radarr', 'sonarr'].includes(row.kind) || !text(row.name, 100) || !['online', 'offline', 'disabled', 'unchecked'].includes(row.status) || !(row.checked_at === null || typeof row.checked_at === 'string' && Number.isFinite(Date.parse(row.checked_at)))) throw new Error('Invalid integration health');
+    if (!row || !integer(row.id) || seen.has(row.id) || !isArrKind(row.kind) || !text(row.name, 100) || !['online', 'offline', 'disabled', 'unchecked'].includes(row.status) || !(row.checked_at === null || typeof row.checked_at === 'string' && Number.isFinite(Date.parse(row.checked_at)))) throw new Error('Invalid integration health');
     seen.add(row.id);
     return { id: row.id, kind: row.kind, name: row.name, status: row.status, checked_at: row.checked_at, hours: parseUptimeSummaryHours(row.hours ?? []) };
   });

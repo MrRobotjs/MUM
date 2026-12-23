@@ -10,7 +10,7 @@ import (
 
 const arrFixtureKey = "fixture-arr-key-0123456789"
 
-// arrFixture is a fake Radarr/Sonarr server. It counts every request so tests
+// arrFixture is a fake Arr app; Lidarr answers at /api/v1, the others at /api/v3. It counts every request so tests
 // can prove MUM made none.
 type arrFixture struct {
 	*httptest.Server
@@ -30,14 +30,18 @@ func newArrFixture(t *testing.T, app, version string) *arrFixture {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		api := "/api/v3"
+		if app == "Lidarr" {
+			api = "/api/v1"
+		}
 		switch r.URL.Path {
-		case "/api/v3/system/status":
+		case api + "/system/status":
 			w.Write([]byte(`{"appName":"` + f.app + `","version":"` + f.version + `"}`))
-		case "/api/v3/qualityprofile":
+		case api + "/qualityprofile":
 			w.Write([]byte(`[{"id":4,"name":"HD-1080p"},{"id":7,"name":"Ultra-HD"}]`))
-		case "/api/v3/rootfolder":
+		case api + "/rootfolder":
 			w.Write([]byte(`[{"path":"/media/movies","accessible":true,"freeSpace":1000},{"path":"/offline","accessible":false,"freeSpace":0}]`))
-		case "/api/v3/tag":
+		case api + "/tag":
 			w.Write([]byte(`[{"id":2,"label":"mum"}]`))
 		default:
 			w.WriteHeader(404)

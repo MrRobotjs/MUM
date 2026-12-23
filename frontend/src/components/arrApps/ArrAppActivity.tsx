@@ -6,7 +6,7 @@ import { useStuckDownloads } from '../../hooks/useStuckDownloads'
 import { useArrApps } from '../../hooks/useArrApps'
 import { useKeepSearching } from '../../hooks/useKeepSearching'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
-import { arrAppSlug, type ArrApp } from '../../lib/arrApps'
+import { ARR_APPS, arrAppSlug, type ArrApp } from '../../lib/arrApps'
 import { STUCK_STATES, describeStuckDownloads, groupByDay, recentStuckActions, stuckShownTitle, type StuckDownloads, type StuckState } from '../../lib/stuckDownloads'
 import { KEEP_SEARCHING_STATES, PASS_ICONS, PASS_NAMES, PASS_TINTS, RUN_OUTCOMES, describeKeepSearching, keepSearchingBudgets, searchedTitleCount, splitRunTitle, type KeepSearching } from '../../lib/keepSearching'
 import { appLinks } from '../../router/appLinks'
@@ -37,7 +37,7 @@ const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-x-5 gap-
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**
- * One Radarr or Sonarr app's activity: how Stuck downloads and Keep searching
+ * One Arr app's activity: how Stuck downloads and Keep searching
  * are doing, then what needs attention now, what was removed lately (or would
  * be, in a dry run) and what was searched for lately.
  */
@@ -241,7 +241,7 @@ const DetailsPoster = ({ app, subject }: { app: ArrApp; subject: StuckDetailsSub
     <li>
       <button type="button" className="group w-full space-y-2.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setOpen(true)}>
         <div className="relative overflow-hidden rounded-lg shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30">
-          <Poster url={media.poster_url} title={name} className="aspect-2/3 w-full" />
+          <Poster url={media.poster_url} title={name} className={cn(ARR_APPS[app.kind].art, 'w-full')} />
           <PosterStatusBadge className="absolute top-2 left-2" tone={badge.tone}>{badge.label}</PosterStatusBadge>
         </div>
         {subject.kind === 'item' && (!subject.item.failed_import || subject.settings.remove_failed_imports)

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -222,14 +223,19 @@ func (s *Store) write(ctx context.Context, action func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-func (s *Store) migrate(ctx context.Context) (result error) {
-	files, err := migrationFiles.ReadDir("go_migrations")
+// migrate applies the migrations this database doesn't have yet. The 095
+// migration rebuilds a table others point at, so it runs in a transaction of
+// its own; the ones before it rely on foreign keys being enforced.
+func (s *Store) migrate(ctx context.Context) error {
+	entries, err := migrationFiles.ReadDir("go_migrations")
 	if err != nil {
 		return err
 	}
-	// SQLite requires foreign keys to be disabled outside the transaction while
-	// rebuilding a referenced table. This is the only startup connection; check
-	// the complete graph before commit and restore enforcement before release.
+	files := make([]string, len(entries))
+	for i, entry := range entries {
+		files[i] = entry.Name()
+	}
+	// This is the only startup connection.
 	conn, err := s.writer.Conn(ctx)
 	if err != nil {
 		return err
@@ -239,14 +245,36 @@ func (s *Store) migrate(ctx context.Context) (result error) {
 	if err = conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='schema_migrations'`).Scan(&versioned); err != nil {
 		return err
 	}
+	last := ""
 	if versioned != 0 {
-		if err = conn.QueryRowContext(ctx, `SELECT count(*) FROM schema_migrations WHERE version='005_tofa.sql'`).Scan(&applied); err != nil {
+		if err = conn.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE version='005_tofa.sql'),coalesce(max(version),'') FROM schema_migrations`).Scan(&applied, &last); err != nil {
 			return err
 		}
 	}
-	rebuild := applied == 0
+	const lidarr = "095_lidarr_apps.sql"
+	at := slices.Index(files, lidarr)
+	if at < 0 {
+		return fmt.Errorf("migration %s is missing", lidarr)
+	}
+	if err := migrateThrough(ctx, conn, files, at, applied == 0); err != nil {
+		return err
+	}
+	if last < lidarr {
+		if err := migrateThrough(ctx, conn, files, at+1, true); err != nil {
+			return err
+		}
+	}
+	return migrateThrough(ctx, conn, files, len(files), false)
+}
+
+// migrateThrough applies the missing migrations among the first count files in
+// one transaction, after checking the whole history. SQLite requires foreign
+// keys to be disabled outside the transaction while rebuilding a referenced
+// table: rebuild does that, checks the complete graph before commit and
+// restores enforcement before release.
+func migrateThrough(ctx context.Context, conn *sql.Conn, files []string, count int, rebuild bool) (result error) {
 	if rebuild {
-		if _, err = conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
+		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
 			return err
 		}
 		defer func() {
@@ -261,76 +289,66 @@ func (s *Store) migrate(ctx context.Context) (result error) {
 		return err
 	}
 	defer tx.Rollback()
-	err = func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
-			version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
-			return err
-		}
-		rows, err := tx.QueryContext(ctx, "SELECT version, checksum FROM schema_migrations ORDER BY version")
-		if err != nil {
-			return err
-		}
-		applied := make(map[string]string)
-		for rows.Next() {
-			var version, checksum string
-			if err := rows.Scan(&version, &checksum); err != nil {
-				rows.Close()
-				return err
-			}
-			applied[version] = checksum
-		}
-		err = errors.Join(rows.Err(), rows.Close())
-		if err != nil {
-			return err
-		}
-		known := make(map[string]bool)
-		for _, file := range files {
-			known[file.Name()] = true
-		}
-		for version := range applied {
-			if !known[version] {
-				return fmt.Errorf("database has unsupported migration %q", version)
-			}
-		}
-		missing := false
-		for _, file := range files {
-			body, err := migrationFiles.ReadFile("go_migrations/" + file.Name())
-			if err != nil {
-				return err
-			}
-			checksum := migrationChecksum(body)
-			if previous, ok := applied[file.Name()]; ok {
-				if previous != checksum || missing {
-					return fmt.Errorf("migration %s has changed or its history has a gap", file.Name())
-				}
-				continue
-			}
-			missing = true
-			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
-				return fmt.Errorf("migration %s: %w", file.Name(), err)
-			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations VALUES (?, ?, ?)", file.Name(), checksum, utcTimestamp(time.Now())); err != nil {
-				return err
-			}
-		}
-		if rebuild {
-			rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
-			if err != nil {
-				return err
-			}
-			invalid := rows.Next()
-			err = errors.Join(rows.Err(), rows.Close())
-			if err != nil {
-				return err
-			}
-			if invalid {
-				return errors.New("migration violates foreign key integrity")
-			}
-		}
-		return nil
-	}(tx)
+	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+		version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT version, checksum FROM schema_migrations ORDER BY version")
 	if err != nil {
 		return err
+	}
+	applied := make(map[string]string)
+	for rows.Next() {
+		var version, checksum string
+		if err := rows.Scan(&version, &checksum); err != nil {
+			rows.Close()
+			return err
+		}
+		applied[version] = checksum
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for version := range applied {
+		if !slices.Contains(files, version) {
+			return fmt.Errorf("database has unsupported migration %q", version)
+		}
+	}
+	missing := false
+	bodies := make([][]byte, len(files))
+	for i, file := range files {
+		if bodies[i], err = migrationFiles.ReadFile("go_migrations/" + file); err != nil {
+			return err
+		}
+		previous, ok := applied[file]
+		if ok && (missing || previous != migrationChecksum(bodies[i])) {
+			return fmt.Errorf("migration %s has changed or its history has a gap", file)
+		}
+		missing = missing || !ok
+	}
+	for i, file := range files[:count] {
+		if _, ok := applied[file]; ok {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, string(bodies[i])); err != nil {
+			return fmt.Errorf("migration %s: %w", file, err)
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO schema_migrations VALUES (?, ?, ?)", file, migrationChecksum(bodies[i]), utcTimestamp(time.Now())); err != nil {
+			return err
+		}
+	}
+	if rebuild {
+		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+		if err != nil {
+			return err
+		}
+		invalid := rows.Next()
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		if invalid {
+			return errors.New("migration violates foreign key integrity")
+		}
 	}
 	return tx.Commit()
 }

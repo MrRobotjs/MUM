@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faMagnifyingGlass, faPlay } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
-import { ARR_APPS, arrValuesFromApp, testArrConnection, type ArrApp } from '../../lib/arrApps'
+import { ARR_APPS, arrValuesFromApp, takesRequests, testArrConnection, type ArrApp } from '../../lib/arrApps'
 import {
+  ALBUM_SEARCH_MODES,
   KEEP_SEARCHING_LIMITS,
   KEEP_SEARCHING_STATES,
   SEARCH_MODES,
@@ -43,8 +44,10 @@ type Tag = { id: number; label: string }
  */
 export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: KeepSearching; onSaved: () => unknown }) => {
   const name = ARR_APPS[app.kind].name
-  // Searches are per movie on Radarr and per episode on Sonarr.
-  const media = app.kind === 'radarr' ? 'movies' : 'episodes'
+  const media = ARR_APPS[app.kind].searches
+  // An album can have some of its tracks; a movie or episode is there or not.
+  const missing = app.kind === 'lidarr' ? 'that aren’t complete yet' : 'that have no file yet'
+  const requests = takesRequests(app.kind)
   const { success, error: showError } = useAlerts()
   const [values, setValues] = useState<KeepSearchingSettings>(() => keepSearchingValues(view))
   const [tags, setTags] = useState<Tag[] | null>(null)
@@ -124,7 +127,7 @@ export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: K
     )
   }
 
-  const choice = (key: 'sonarr_search_mode' | 'upgrade_sonarr_search_mode' | 'search_order', label: string, options: readonly { value: string; label: string }[], hint: string) => (
+  const choice = (key: 'sonarr_search_mode' | 'upgrade_sonarr_search_mode' | 'lidarr_search_mode' | 'upgrade_lidarr_search_mode' | 'search_order', label: string, options: readonly { value: string; label: string }[], hint: string) => (
     <div className="space-y-2">
       <Label>{label}</Label>
       <Select value={values[key]} onValueChange={(v) => set(key, v)}>
@@ -188,12 +191,13 @@ export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: K
             checked={values.enabled} onChange={(on) => set('enabled', on)} />
 
           {section('Missing', { title: 'Missing search', body: <>
-            <p>Each run asks {name} to search for a few monitored {media} that have no file yet. Requests that haven’t arrived are searched first and use the same batch.</p>
+            <p>Each run asks {name} to search for a few monitored {media} {missing}.{requests ? ' Requests that haven’t arrived are searched first and use the same batch.' : ''}</p>
             <p>A searched title waits for its cooldown before it’s searched again. New releases wait for the post-release grace first, so indexers have time to list them.</p>
             <p>The hot retry window searches brand-new releases more often: for that many hours after the grace, a title waits the hot retry interval instead of its cooldown. Run now doesn’t wait for the interval.</p>
             {app.kind === 'sonarr' ? <p>Episode search asks for each missing episode. Season-context search asks for the episode’s whole season, which suits releases that come as season packs.</p> : null}
+            {app.kind === 'lidarr' ? <p>Album search asks for each missing album. Artist-context search asks for all of the artist’s monitored albums at once, which suits discographies but uses more of the indexers’ limits. Albums without a release date are searched too.</p> : null}
           </> }, <>
-            <SwitchRow id={`${formId}-missing`} label="Enable missing search" hint={`Search for monitored ${media} that have no file yet. Requests that haven’t arrived go first.`}
+            <SwitchRow id={`${formId}-missing`} label="Enable missing search" hint={`Search for monitored ${media} ${missing}.${requests ? ' Requests that haven’t arrived go first.' : ''}`}
               checked={values.missing_enabled} onChange={(on) => set('missing_enabled', on)} />
             <div className="grid gap-4 sm:grid-cols-2">
               {number('batch_size', 'Batch Size', 'Searched per run, 1 to 250.')}
@@ -205,12 +209,13 @@ export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: K
               {number('missing_hot_retry_interval_hrs', 'Hot Retry Interval (hrs)', 'How often a new release is retried during the window.')}
             </div>
             {app.kind === 'sonarr' ? choice('sonarr_search_mode', 'Sonarr missing search mode', SEARCH_MODES, 'Season-context search asks for the episode’s whole season, which suits season packs.') : null}
+            {app.kind === 'lidarr' ? choice('lidarr_search_mode', 'Lidarr missing search mode', ALBUM_SEARCH_MODES, 'Artist-context search asks for all of the artist’s monitored albums at once.') : null}
             {tagFilter('tag_filter_missing_exclude', 'Missing Tag Exclude', 'Titles with these tags are left out of the missing search.')}
           </>)}
 
           {section('Cutoff', { title: 'Cutoff search', body: <>
             <p>Looks for {media} whose file is below the quality profile’s cutoff, so {name} can grab a better release.</p>
-            <p>It has its own batch, cooldown and hourly cap, so it never uses up the missing search’s.</p>
+            <p>It has its own batch, cooldown and hourly cap, so it never uses up the missing search’s.{app.kind === 'lidarr' ? ' It always searches one album at a time.' : ''}</p>
           </> }, <>
             <SwitchRow id={`${formId}-cutoff`} label="Enable cutoff search" hint="Search for titles whose file is below the quality profile’s cutoff."
               checked={values.cutoff_enabled} onChange={(on) => set('cutoff_enabled', on)} />
@@ -236,6 +241,7 @@ export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: K
               {app.kind === 'sonarr' ? number('upgrade_series_window_size', 'Upgrade Series Window (per cycle)', 'Series looked at per run, 1 to 100.') : null}
             </div>
             {app.kind === 'sonarr' ? choice('upgrade_sonarr_search_mode', 'Sonarr upgrade search mode', SEARCH_MODES, 'Season-context search asks for the episode’s whole season.') : null}
+            {app.kind === 'lidarr' ? choice('upgrade_lidarr_search_mode', 'Lidarr upgrade search mode', ALBUM_SEARCH_MODES, 'Artist-context search asks for all of the artist’s monitored albums at once.') : null}
             {tagFilter('tag_filter_upgrade_exclude', 'Upgrade Tag Exclude', 'Titles with these tags are left out of the upgrade search.')}
           </>)}
 
@@ -243,7 +249,7 @@ export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: K
             <p>Queue Limit skips a run while {name}’s download queue holds that many items. Titles already downloading are always skipped, without a cooldown.</p>
             <p>Allowed Search Window takes ranges such as 09:00-12:00,18:00-23:00 in the MUM server’s local time. The start is included and the end isn’t; 22:00-06:00 runs over midnight.</p>
             <p>Random order spreads searches across the whole list. Chronological starts with the oldest releases and carries on from where the last run stopped.</p>
-            <p>Tag Filter · Include searches only titles with one of its tags; Exclude leaves titles out of every search. Each search can exclude more tags of its own.</p>
+            <p>Tag Filter · Include searches only titles with one of its tags; Exclude leaves titles out of every search. Each search can exclude more tags of its own.{app.kind === 'lidarr' ? ' Lidarr’s tags belong to artists, so they cover all of an artist’s albums.' : ''}</p>
           </> }, <>
             <div className="grid gap-4 sm:grid-cols-2">
               {number('queue_limit', 'Queue Limit', `Skip a run while ${name}’s download queue holds this many items; 0 turns it off.`)}

@@ -28,13 +28,13 @@ export type StuckRun = {
 }
 
 /**
- * The movie or series a download is for, as Radarr or Sonarr reported it:
+ * The movie, series or album a download is for, as the app reported it:
  * empty name and detail, and no poster, when it didn't. Detail is the year,
  * or the episode (S03E04) or season (S03).
  */
 export type StuckMedia = { name: string; detail: string; poster_url: string | null }
 
-/** A download with strikes, or one whose import failed; note: what Radarr or Sonarr said about it, or ''. */
+/** A download with strikes, or one whose import failed; note: what the app said about it, or ''. */
 export type StuckItem = StuckMedia & { title: string; strikes: number; failed_import: boolean; note: string; first_seen_at: string; checked_at: string }
 
 export type StuckRemoval = StuckMedia & {
@@ -43,7 +43,7 @@ export type StuckRemoval = StuckMedia & {
   outcome: 'removed' | 'would_remove' | 'gone' | 'failed' | 'unconfirmed'
   strikes: number
   occurred_at: string
-  /** What Radarr or Sonarr said about it, or ''. */
+  /** What the app said about it, or ''. */
   note: string
 }
 
@@ -264,7 +264,7 @@ export function groupByDay(actions: readonly StuckAction[], dayOf: (occurredAt: 
   return groups
 }
 
-/** The name and year or episode to show: Radarr's or Sonarr's, else read from the release name. */
+/** The name and year or episode to show: the app's, else read from the release name. */
 export function stuckShownTitle(d: StuckMedia & { title: string }): { name: string; detail: string } {
   return d.name ? { name: d.name, detail: d.detail } : releaseName(d.title)
 }

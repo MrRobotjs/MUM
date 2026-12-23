@@ -32,7 +32,7 @@ const TABS: { key: ArrAppSettingsTab; label: string }[] = [
 export const AdminSettingsArrAppPage = () => {
   const { isAdministrator } = useAuth()
   const { appId } = useParams({ strict: false }) as { appId?: string }
-  const { tab = 'connection' } = useSearch({ strict: false }) as { tab?: ArrAppSettingsTab }
+  const { tab: asked = 'connection' } = useSearch({ strict: false }) as { tab?: ArrAppSettingsTab }
   const navigate = useNavigate()
   const { success, error: showError } = useAlerts()
   const { apps, loading, error, refresh } = useArrApps(isAdministrator)
@@ -44,6 +44,7 @@ export const AdminSettingsArrAppPage = () => {
   const app = appId ? findArrApp(apps, appId) : undefined
   if (!app) return <Alert><AlertDescription>This Arr app wasn't found. It may have been renamed or removed.</AlertDescription></Alert>
   const slug = arrAppSlug(apps, app)
+  const tab = TABS.some((t) => t.key === asked) ? asked : 'connection'
 
   const saved = async (next: ArrApp) => {
     const list = (await refresh()) ?? apps

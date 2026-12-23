@@ -8,6 +8,7 @@ import { Poster } from '../library/LibraryOverview'
 import { PosterStatusBadge } from '../discover/StatusBadges'
 import { Button } from '@/components/ui/button'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
+import { cn } from '@/lib/utils'
 
 /** What the dialog shows: a download that needs attention now, or one removed lately. */
 export type StuckDetailsSubject = { kind: 'item'; item: StuckItem; settings: StuckSettings } | { kind: 'removal'; removal: StuckAction }
@@ -44,7 +45,7 @@ export const StuckDetails = ({ app, subject, open, onOpenChange }: { app: ArrApp
       }>
       <div className="flex flex-col gap-5 sm:flex-row">
         <div className="relative w-32 shrink-0 self-center sm:self-start">
-          <Poster url={media.poster_url} title={name} className="aspect-2/3 w-full rounded-lg shadow-md" />
+          <Poster url={media.poster_url} title={name} className={cn(ARR_APPS[app.kind].art, 'w-full rounded-lg shadow-md')} />
         </div>
         <div className="min-w-0 flex-1 space-y-4 text-sm">
           <PosterStatusBadge tone={badge.tone}>{badge.label}</PosterStatusBadge>

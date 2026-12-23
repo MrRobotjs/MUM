@@ -13,7 +13,8 @@ import (
 	"unicode"
 )
 
-// arrApp is one Radarr or Sonarr app as the settings pages show it.
+// arrApp is one Arr app as the settings pages show it. Lidarr takes no
+// requests: its quality profile is 0 and its root folder empty.
 // The API key is never part of it: key_set only says one is stored.
 type arrApp struct {
 	ID                  int64   `json:"id"`
@@ -37,7 +38,7 @@ type arrApp struct {
 	Revision            int64   `json:"revision"`
 }
 
-const arrAppColumns = `id,kind,name,url,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,revision`
+const arrAppColumns = `id,kind,name,url,is_default,enabled,coalesce(quality_profile_id,0),coalesce(root_folder,''),tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,revision`
 
 func scanArrApp(row interface{ Scan(...any) error }) (arrApp, error) {
 	var s arrApp
@@ -171,7 +172,7 @@ func (a *App) testArrApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, known := arrAppName[input.Kind]; !known || input.AppID < 0 {
-		fail(w, 400, "INVALID_ARR_APP", "Choose Radarr or Sonarr")
+		fail(w, 400, "INVALID_ARR_APP", "Choose the type of app")
 		return
 	}
 	if err := a.arrAuthority(r.Context(), actor, bearer(r)); err != nil {
@@ -222,8 +223,7 @@ type arrAppInput struct {
 func (in *arrAppInput) valid() bool {
 	in.Name = strings.TrimSpace(in.Name)
 	if _, known := arrAppName[in.Kind]; !known || in.Name == "" || len(in.Name) > 100 || strings.ContainsFunc(in.Name, unicode.IsControl) ||
-		in.Default == nil || in.Enabled == nil || in.SearchOnAdd == nil || in.QualityProfileID < 1 ||
-		in.RootFolder == "" || len(in.RootFolder) > 1024 || in.Tags == nil || len(in.Tags) > 20 || len(in.APIKey) > 256 {
+		in.Default == nil || in.Enabled == nil || in.SearchOnAdd == nil || len(in.RootFolder) > 1024 || in.Tags == nil || len(in.Tags) > 20 || len(in.APIKey) > 256 {
 		return false
 	}
 	// The link address is optional; when given it must be a plain HTTP(S)
@@ -236,15 +236,25 @@ func (in *arrAppInput) valid() bool {
 			return false
 		}
 	}
+	if in.Kind == "lidarr" {
+		return !*in.Default && !in.Is4K && !in.TagRequests && in.QualityProfileID == 0 && in.RootFolder == "" && len(in.Tags) == 0 &&
+			in.MinimumAvailability == nil && in.SeriesType == nil && in.SeasonFolders == nil
+	}
+	if in.QualityProfileID < 1 || in.RootFolder == "" {
+		return false
+	}
 	if in.Kind == "radarr" {
 		return in.MinimumAvailability != nil && slices.Contains([]string{"announced", "inCinemas", "released"}, *in.MinimumAvailability) && in.SeriesType == nil && in.SeasonFolders == nil
 	}
 	return in.MinimumAvailability == nil && in.SeriesType != nil && slices.Contains([]string{"standard", "daily", "anime"}, *in.SeriesType) && in.SeasonFolders != nil
 }
 
-// offers reports whether the app still has the chosen profile, folder
-// and tags.
+// offeredBy reports whether the app still has the chosen profile, folder
+// and tags. Lidarr is saved without them.
 func (in *arrAppInput) offeredBy(inspection arrInspection) bool {
+	if in.Kind == "lidarr" {
+		return true
+	}
 	if !slices.ContainsFunc(inspection.QualityProfiles, func(p arrQualityProfile) bool { return p.ID == in.QualityProfileID }) ||
 		!slices.ContainsFunc(inspection.RootFolders, func(f arrRootFolder) bool { return f.Path == in.RootFolder }) {
 		return false
@@ -337,7 +347,7 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 			}
 		}
 		if id == 0 {
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,tags,minimum_availability,series_type,season_folders,search_on_add,is_4k,tag_requests,link_url,version,created_at,updated_at) VALUES(?,?,?,?,?,?,nullif(?,0),nullif(?,''),?,?,?,?,?,?,?,?,?,?,?)`,
 				input.Kind, input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.LinkURL, inspection.Version, now, now)
 			if err != nil {
 				return err
@@ -348,7 +358,7 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 		} else {
 			// The key and address were checked at this revision; any change since
 			// then (including the key) makes this save a conflict.
-			result, err := tx.ExecContext(r.Context(), `UPDATE arr_apps SET name=?,url=?,api_key=?,is_default=?,enabled=?,quality_profile_id=?,root_folder=?,tags=?,minimum_availability=?,series_type=?,season_folders=?,search_on_add=?,is_4k=?,tag_requests=?,link_url=?,version=?,revision=revision+1,updated_at=? WHERE id=? AND kind=? AND revision=?`,
+			result, err := tx.ExecContext(r.Context(), `UPDATE arr_apps SET name=?,url=?,api_key=?,is_default=?,enabled=?,quality_profile_id=nullif(?,0),root_folder=nullif(?,''),tags=?,minimum_availability=?,series_type=?,season_folders=?,search_on_add=?,is_4k=?,tag_requests=?,link_url=?,version=?,revision=revision+1,updated_at=? WHERE id=? AND kind=? AND revision=?`,
 				input.Name, address, key, *input.Default, *input.Enabled, input.QualityProfileID, input.RootFolder, string(tags), input.MinimumAvailability, input.SeriesType, input.SeasonFolders, *input.SearchOnAdd, input.Is4K, input.TagRequests, input.LinkURL, inspection.Version, now, id, input.Kind, input.Revision)
 			if err != nil {
 				return err

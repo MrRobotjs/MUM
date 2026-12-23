@@ -129,7 +129,7 @@ func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 					Version string `json:"version"`
 				}
 				if err == nil {
-					err = client.get(probe, "/api/v3/system/status", &status)
+					err = client.get(probe, client.api+"/system/status", &status)
 				}
 				cancel()
 				if ctx.Err() != nil {

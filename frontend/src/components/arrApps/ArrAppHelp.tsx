@@ -42,7 +42,7 @@ export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
   const appName = ARR_APPS[app.kind].name
   const view = stuck.find((v) => v.app_id === app.id)
   const search = searches.find((s) => s.app_id === app.id)
-  const wanted = app.kind === 'radarr' ? 'movies' : 'episodes'
+  const wanted = ARR_APPS[app.kind].searches
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}><FontAwesomeIcon icon={faCircleQuestion} />Help</Button>
@@ -71,8 +71,8 @@ export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
               download client, and finished ones waiting to be imported.
             </p>
             <p>
-              <strong>Import failed</strong> means the file downloaded but {appName} couldn’t import it, for example because it didn’t match the episode or
-              movie it expected. These get strikes only when <strong>Remove failed imports</strong> is on; otherwise they’re <strong>Listed only</strong> and stay until
+              <strong>Import failed</strong> means the file downloaded but {appName} couldn’t import it, for example because it didn’t match what it
+              expected. These get strikes only when <strong>Remove failed imports</strong> is on; otherwise they’re <strong>Listed only</strong> and stay until
               they’re sorted out in {appName}.
             </p>
             <p>
@@ -128,8 +128,8 @@ export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
 
           <Topic title="Titles and posters">
             <p>
-              The title is what {appName} matched the download to. When it couldn’t match it, MUM reads the title from the release name instead and finds a
-              poster for it, so it can still show something recognisable. The details show the release name as it is.
+              The title is what {appName} matched the download to. When it couldn’t match it, MUM reads the title from the release name
+              instead{app.kind === 'lidarr' ? '' : ' and finds a poster for it'}, so it can still show something recognisable. The details show the release name as it is.
             </p>
           </Topic>
         </div>

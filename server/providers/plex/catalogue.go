@@ -117,10 +117,17 @@ type CatalogueEntry struct {
 	} `xml:"Guid"`
 }
 
-// externalIDs reads the entry's TMDB, TVDB and IMDb IDs.
+// externalIDs reads the entry's TMDB, TVDB and IMDb IDs, and an album's
+// MusicBrainz release.
 func (e CatalogueEntry) externalIDs() provider.ExternalIDs {
 	var ids provider.ExternalIDs
 	for _, guid := range e.Guids {
+		if release, ok := strings.CutPrefix(guid.ID, "mbid://"); ok {
+			if e.Kind == "album" {
+				ids.Set("MusicBrainzAlbum", release)
+			}
+			continue
+		}
 		ids.SetGuid(guid.ID)
 	}
 	return ids

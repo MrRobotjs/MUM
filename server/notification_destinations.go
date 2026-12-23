@@ -65,18 +65,10 @@ func parseDiscordWebhook(raw string) (string, string, bool) {
 	return m[1], m[2], true
 }
 
-// publicAddressTx is MUM's public address read in a transaction, or "".
-func publicAddressTx(ctx context.Context, q queryRower) string {
-	var value string
-	if err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key='APP_BASE_URL'").Scan(&value); err != nil {
-		return ""
-	}
-	return strings.TrimRight(value, "/")
-}
-
 // queueNotification queues the event for every destination that is on, has its
 // trigger and whose conditions it passes. The message is written in full
-// now, inside the event's own transaction; the worker only sends it.
+// now, inside the event's own transaction; the worker only adds a poster or
+// summary that has to come from TMDB, and sends it.
 func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) error {
 	trigger, ok := findTrigger(ev.Trigger)
 	if !ok {
@@ -109,8 +101,16 @@ func queueNotification(ctx context.Context, tx *sql.Tx, ev notificationEvent) er
 		if err != nil {
 			return err
 		}
+		var lookup any
+		if look := destination.missingFrom(ev.Card); look != nil {
+			encoded, err := json.Marshal(look)
+			if err != nil {
+				return err
+			}
+			lookup = string(encoded)
+		}
 		stamp := utcTimestamp(now)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_deliveries(destination_id,trigger,body,next_attempt_at,created_at,issue_id) VALUES(?,?,?,?,?,nullif(?,0))", destination.ID, ev.Trigger, string(body), stamp, stamp, ev.IssueID); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO notification_deliveries(destination_id,trigger,body,next_attempt_at,created_at,issue_id,card_lookup) VALUES(?,?,?,?,?,nullif(?,0),?)", destination.ID, ev.Trigger, string(body), stamp, stamp, ev.IssueID, lookup); err != nil {
 			return err
 		}
 	}
@@ -130,14 +130,9 @@ func webhookMessage(destination notificationDestination, trigger notificationTri
 	if ev.PrivateIssue {
 		title, message = "Private issue {number}", "A private issue was reported."
 	}
-	embed := map[string]any{"title": renderNotificationText(title, ev.Values, 256), "description": renderNotificationText(message, ev.Values, 4096),
+	embed := map[string]any{"title": renderNotificationText(title, ev.Values, 256), "description": renderNotificationText(message, ev.Values, discordTextLimit),
 		"color": destination.Colour, "timestamp": at.UTC().Format(time.RFC3339)}
-	if ev.URL != "" {
-		embed["url"] = ev.URL
-	}
-	if ev.Thumbnail != "" {
-		embed["thumbnail"] = map[string]any{"url": ev.Thumbnail}
-	}
+	addCard(embed, destination.infoCardSettings, ev)
 	body := map[string]any{"embeds": []any{embed}, "allowed_mentions": map[string]any{"parse": []string{}}}
 	if destination.Username != nil {
 		body["username"] = *destination.Username
@@ -184,20 +179,13 @@ func queueChannelNotice(ctx context.Context, tx *sql.Tx, request int64, kind str
 		"full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show"}[mediaType],
 		"requester": requester, "reason": reason, "seasons": seasonNames(seasons),
 	}}
-	if public := publicAddressTx(ctx, tx); public != "" {
-		ev.URL = public + "/discover/" + mediaType + "/" + strconv.FormatInt(tmdbID, 10)
-		if kind == noticeRequestPending || kind == noticeRequestFailed {
-			ev.URL = public + "/requests"
-		}
-		ev.Values["link"] = ev.URL
-	}
-	ev.Thumbnail = posterThumbnail(poster)
+	ev.Card = titleCard{MediaType: mediaType, TMDB: tmdbID, Poster: publicPoster(poster)}
 	return queueNotification(ctx, tx, ev)
 }
 
-// posterThumbnail is the public image address of a stored poster, for channel
+// publicPoster is the public image address of a stored poster, for channel
 // messages; empty when there is none.
-func posterThumbnail(poster string) string {
+func publicPoster(poster string) string {
 	if !validImageRef(poster) {
 		return ""
 	}
@@ -259,6 +247,7 @@ type deliveryJob struct {
 	Attempts    int
 	WebhookID   string
 	Token       string
+	CardLookup  string
 }
 
 // claimDelivery takes the next due message. A message left mid-send by a
@@ -272,10 +261,10 @@ func (a *App) claimDelivery(ctx context.Context, now time.Time) (*deliveryJob, b
 		var j deliveryJob
 		var held, enabled bool
 		var id, token sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT d.id,d.destination_id,d.body,d.attempts,d.runner_id IS NOT NULL,a.enabled,a.webhook_id,a.webhook_token,d.issue_id
+		err := tx.QueryRowContext(ctx, `SELECT d.id,d.destination_id,d.body,d.attempts,d.runner_id IS NOT NULL,a.enabled,a.webhook_id,a.webhook_token,d.issue_id,coalesce(d.card_lookup,'')
 		 FROM notification_deliveries d JOIN notification_destinations a ON a.id=d.destination_id
 		 WHERE d.runner_id IS NULL AND d.next_attempt_at<=? OR d.runner_id IS NOT NULL AND d.lease_until<? ORDER BY d.next_attempt_at,d.id LIMIT 1`, stamp, stamp).
-			Scan(&j.ID, &j.Destination, &j.Body, &j.Attempts, &held, &enabled, &id, &token, &j.IssueID)
+			Scan(&j.ID, &j.Destination, &j.Body, &j.Attempts, &held, &enabled, &id, &token, &j.IssueID, &j.CardLookup)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -304,7 +293,7 @@ func (a *App) claimDelivery(ctx context.Context, now time.Time) (*deliveryJob, b
 }
 
 func (a *App) sendNotificationDelivery(ctx context.Context, job *deliveryJob) (deliveryResult, error) {
-	body := []byte(job.Body)
+	body := a.filledDelivery(ctx, job.Body, job.CardLookup)
 	if job.IssueID.Valid {
 		a.issueWebhookMu.Lock()
 		defer a.issueWebhookMu.Unlock()
@@ -316,8 +305,7 @@ func (a *App) sendNotificationDelivery(ctx context.Context, job *deliveryJob) (d
 			return deliveryResult{}, err
 		}
 		if visibility == "private" {
-			url := routedIssueURL(ctx, a.store.reader, job.IssueID.Int64)
-			ev := privateIssueNotification(url, job.IssueID.Int64)
+			ev := privateIssueNotification(job.IssueID.Int64)
 			var err error
 			body, err = json.Marshal(webhookMessage(notificationDestination{}, notificationTrigger{}, destinationTrigger{}, ev, time.Now()))
 			if err != nil {
@@ -400,8 +388,7 @@ func (a *App) notificationDestinations(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"destinations": views, "triggers": notificationTriggers, "condition_fields": conditionFields, "servers": servers,
-		"public_address": publicAddressTx(r.Context(), tx) != ""})
+	respond(w, 200, map[string]any{"destinations": views, "triggers": notificationTriggers, "condition_fields": conditionFields, "servers": servers})
 }
 
 // destinationServer is a server an destination can be limited to, and whether it
@@ -433,15 +420,16 @@ func destinationServerChoices(ctx context.Context, q destinationReader) ([]desti
 }
 
 type destinationInput struct {
-	Revision   int64                  `json:"revision"` // ignored when adding
-	Type       string                 `json:"type"`
-	Name       string                 `json:"name"`
-	Enabled    bool                   `json:"enabled"`
-	MatchAll   bool                   `json:"match_all"`
-	Webhook    string                 `json:"webhook_url"` // empty keeps the saved webhook
-	Username   string                 `json:"username"`
-	AvatarURL  string                 `json:"avatar_url"`
-	Colour     int                    `json:"colour"`
+	Revision  int64  `json:"revision"` // ignored when adding
+	Type      string `json:"type"`
+	Name      string `json:"name"`
+	Enabled   bool   `json:"enabled"`
+	MatchAll  bool   `json:"match_all"`
+	Webhook   string `json:"webhook_url"` // empty keeps the saved webhook
+	Username  string `json:"username"`
+	AvatarURL string `json:"avatar_url"`
+	Colour    int    `json:"colour"`
+	infoCardSettings
 	Triggers   []destinationTrigger   `json:"triggers"`
 	Conditions []destinationCondition `json:"conditions"`
 	// AllServers, or only Servers, for playback and server events.
@@ -488,6 +476,8 @@ func checkDestinationInput(in *destinationInput) (id, token string, problem *inp
 		return "", "", &inputProblem{"INVALID_AVATAR", "Use an https:// address for the avatar"}
 	case in.Colour < 0 || in.Colour > 0xffffff:
 		return "", "", &inputProblem{"INVALID_COLOUR", "Choose a colour such as #3B82F6"}
+	case !in.infoCardSettings.valid():
+		return "", "", &inputProblem{"INVALID_INFO_CARD", "Choose a poster size and a title link from the lists"}
 	case in.Triggers == nil || len(in.Triggers) > len(notificationTriggers):
 		return "", "", &inputProblem{"INVALID_TRIGGERS", "Choose triggers from the list"}
 	case in.Conditions == nil || validateConditions(in.Conditions) != nil:
@@ -583,7 +573,8 @@ func destinationAudit(in destinationInput, webhookChanged bool) map[string]any {
 	for i, t := range in.Triggers {
 		triggers[i] = t.Trigger
 	}
-	return map[string]any{"name": in.Name, "enabled": in.Enabled, "triggers": triggers, "conditions": len(in.Conditions), "all_servers": in.AllServers, "service_types": in.ServiceTypes, "servers": in.Servers, "webhook_changed": webhookChanged}
+	return map[string]any{"name": in.Name, "enabled": in.Enabled, "triggers": triggers, "conditions": len(in.Conditions), "all_servers": in.AllServers, "service_types": in.ServiceTypes, "servers": in.Servers, "webhook_changed": webhookChanged,
+		"poster": in.Poster, "summary": in.Summary, "title_link": in.TitleLink}
 }
 
 func nullIfEmpty(s string) any {
@@ -643,8 +634,8 @@ func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request
 				missing = true
 				return ErrConflict
 			}
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO notification_destinations(type,name,enabled,match_all,all_servers,webhook_id,webhook_token,username,avatar_url,colour,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-				in.Type, in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, now)
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO notification_destinations(type,name,enabled,match_all,all_servers,webhook_id,webhook_token,username,avatar_url,colour,poster,summary,title_link,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+				in.Type, in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, in.Poster, in.Summary, in.TitleLink, now, now)
 			if err != nil {
 				return err
 			}
@@ -666,8 +657,8 @@ func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request
 				missing = true
 				return ErrConflict
 			}
-			if _, err := tx.ExecContext(r.Context(), `UPDATE notification_destinations SET name=?,enabled=?,match_all=?,all_servers=?,webhook_id=?,webhook_token=?,username=?,avatar_url=?,colour=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`,
-				in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, now, destinationID, in.Revision); err != nil {
+			if _, err := tx.ExecContext(r.Context(), `UPDATE notification_destinations SET name=?,enabled=?,match_all=?,all_servers=?,webhook_id=?,webhook_token=?,username=?,avatar_url=?,colour=?,poster=?,summary=?,title_link=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?`,
+				in.Name, in.Enabled, in.MatchAll, in.AllServers, nullIfEmpty(id), nullIfEmpty(token), nullIfEmpty(in.Username), nullIfEmpty(in.AvatarURL), in.Colour, in.Poster, in.Summary, in.TitleLink, now, destinationID, in.Revision); err != nil {
 				return err
 			}
 		}
@@ -780,8 +771,8 @@ var testGate struct {
 var sampleValues = map[string]string{
 	"user": "Sample User", "server": "Sample Server", "full_title": "Big Buck Bunny (2008)", "title": "Big Buck Bunny", "show": "", "media_type": "Movie",
 	"library": "Movies", "player": "Living Room TV", "platform": "Android", "play_method": "Direct play", "quality": "1080p", "year": "2008",
-	"requester": "Sample User", "reason": "", "seasons": "", "link": "", "invitation": "Friends", "servers": "Sample Server",
-	"subject": "No sound", "reporter": "Sample User", "problem": "Audio · The Matrix (1999)", "message": "No sound after the first scene", "number": "#1",
+	"requester": "Sample User", "reason": "", "seasons": "", "invitation": "Friends", "servers": "Sample Server",
+	"subject": "No sound", "reporter": "Sample User", "problem": "Audio · Big Buck Bunny (2008)", "message": "No sound after the first scene", "number": "#1",
 }
 
 // sampleMessage is what the editor's Test tab works with: one trigger's text
@@ -792,15 +783,16 @@ type sampleMessage struct {
 	Username      string `json:"username"`
 	AvatarURL     string `json:"avatar_url"`
 	Colour        int    `json:"colour"`
-	Trigger       string `json:"trigger"`
-	Title         string `json:"title"`
-	Message       string `json:"message"`
+	infoCardSettings
+	Trigger string `json:"trigger"`
+	Title   string `json:"title"`
+	Message string `json:"message"`
 }
 
 // checked validates the sample as a destination would be, returning the
 // typed webhook's ID and token when one is given.
 func (in sampleMessage) checked() (destinationInput, string, string, *inputProblem) {
-	form := destinationInput{Type: "discord", Name: "Test", AllServers: true, Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour,
+	form := destinationInput{Type: "discord", Name: "Test", AllServers: true, Webhook: in.Webhook, Username: in.Username, AvatarURL: in.AvatarURL, Colour: in.Colour, infoCardSettings: in.infoCardSettings,
 		Triggers: []destinationTrigger{{Trigger: in.Trigger}}, Conditions: []destinationCondition{}}
 	if in.Title != "" {
 		form.Triggers[0].Title = &in.Title
@@ -812,10 +804,14 @@ func (in sampleMessage) checked() (destinationInput, string, string, *inputProbl
 	return form, id, token, problem
 }
 
-// body is the webhook message the sample sends, with sample values in its text.
-func (in sampleMessage) body(form destinationInput, now time.Time) map[string]any {
+// sampleTitle is the film a sample message is about.
+var sampleTitle = titleCard{MediaType: "movie", TMDB: 10378}
+
+// sampleBody is the webhook message the sample sends, with sample values in
+// its text.
+func (a *App) sampleBody(ctx context.Context, in sampleMessage, form destinationInput, now time.Time) map[string]any {
 	trigger, _ := findTrigger(in.Trigger)
-	destination := notificationDestination{Colour: form.Colour}
+	destination := notificationDestination{Colour: form.Colour, infoCardSettings: form.infoCardSettings}
 	if form.Username != "" {
 		destination.Username = &form.Username
 	}
@@ -824,7 +820,13 @@ func (in sampleMessage) body(form destinationInput, now time.Time) map[string]an
 	}
 	values := maps.Clone(sampleValues)
 	values["datetime"] = now.UTC().Format("2006-01-02 15:04 UTC")
-	return webhookMessage(destination, trigger, form.Triggers[0], notificationEvent{Trigger: in.Trigger, Values: values}, now)
+	ev := notificationEvent{Trigger: in.Trigger, Values: values}
+	if trigger.Group == "Playback" || trigger.Group == "Requests" || trigger.Group == "Issues" {
+		ev.Card = sampleTitle
+	}
+	message := webhookMessage(destination, trigger, form.Triggers[0], ev, now)
+	a.fillCard(ctx, message, destination.missingFrom(ev.Card))
+	return message
 }
 
 // previewNotificationDestination serves POST /api/settings/destinations/preview:
@@ -849,12 +851,13 @@ func (a *App) previewNotificationDestination(w http.ResponseWriter, r *http.Requ
 		domainError(w, err)
 		return
 	}
-	defer tx.Rollback()
-	if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	err = notificationAuthority(r.Context(), tx, actor.UUID, bearer(r))
+	tx.Rollback()
+	if err != nil {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, in.body(form, time.Now()))
+	respond(w, 200, a.sampleBody(r.Context(), in, form, time.Now()))
 }
 
 // testNotificationDestination serves POST /api/settings/destinations/test:
@@ -908,7 +911,7 @@ func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request
 	}
 	testGate.last = time.Now()
 	testGate.Unlock()
-	encoded, _ := json.Marshal(in.body(form, time.Now()))
+	encoded, _ := json.Marshal(a.sampleBody(r.Context(), in, form, time.Now()))
 	ctx, cancel := context.WithTimeout(r.Context(), deliveryTimeout)
 	result := a.postDiscord(ctx, id, token, encoded)
 	cancel()

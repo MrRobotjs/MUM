@@ -32,12 +32,16 @@ func queuePlaybackNotice(ctx context.Context, tx *sql.Tx, n playbackNotice) erro
 	if err != nil {
 		return err
 	}
+	card, err := playedTitle(ctx, tx, n.History)
+	if err != nil {
+		return err
+	}
 	full := title
 	if show != "" && kind == "episode" {
 		full = show + " – " + title
 	}
 	return queueNotification(ctx, tx, notificationEvent{
-		Trigger: n.Trigger, Person: person, Account: account, ServerID: server, ServiceType: serviceType, MediaType: kind, Library: library, PlayMethod: method,
+		Trigger: n.Trigger, Person: person, Account: account, ServerID: server, ServiceType: serviceType, MediaType: kind, Library: library, PlayMethod: method, Card: card,
 		Values: map[string]string{
 			"user": user, "server": serverName, "full_title": full, "title": title, "show": show, "media_type": mediaTypeLabels[kind],
 			"library": library, "player": player, "platform": platform, "play_method": playMethodLabels[method], "quality": quality,

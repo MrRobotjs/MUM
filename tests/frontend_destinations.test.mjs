@@ -14,12 +14,12 @@ const fields = [
   {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]},
   {id: 'library', label: 'Library', text: true},
 ];
-const destination = {id: 4, type: 'discord', name: 'Playback', enabled: true, match_all: false, all_servers: false, service_types: ['kavita'], servers: [2], has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x00ff00, revision: 3,
+const destination = {id: 4, type: 'discord', name: 'Playback', enabled: true, match_all: false, all_servers: false, service_types: ['kavita'], servers: [2], has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', revision: 3,
   last_delivery_at: '2026-12-01T10:00:00Z', last_delivery_code: 'WEBHOOK_INVALID', queued: 2,
   triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'SOMETHING_NEW', title: null, message: null}],
   conditions: [{field: 'user', operator: 'is', value: 'u1', label: 'sam'}]};
 const servers = [{id: 1, name: 'Home Plex', service_type: 'plex', color: '#FF0000', playback: true}, {id: 2, name: 'Books', service_type: 'kavita', playback: false}];
-const settings = {destinations: [destination], triggers, servers, condition_fields: fields, public_address: true};
+const settings = {destinations: [destination], triggers, servers, condition_fields: fields};
 
 test('Notification destinations', async t => {
   const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
@@ -31,7 +31,6 @@ test('Notification destinations', async t => {
   await t.test('reads destinations, triggers and condition details', async () => {
     globalThis.fetch = async () => Response.json({data: settings});
     const s = await a.fetchDestinationSettings(a.DESTINATIONS_PATH);
-    assert.equal(s.publicAddress, true);
     assert.deepEqual(s.destinations[0].triggers.map(x => x.trigger), ['PLAYBACK_START'], 'unknown triggers are left out');
     assert.deepEqual(s.destinations[0].lastDelivery, {code: 'WEBHOOK_INVALID', text: 'Discord doesn’t recognise this webhook; it may have been deleted', ok: false});
     assert.equal(s.destinations[0].conditions[0].label, 'sam');
@@ -40,7 +39,7 @@ test('Notification destinations', async t => {
     assert.deepEqual(s.triggers.map(x => x.servers), ['playback', 'playback', ''], 'a trigger with no servers kind is not tied to a server');
     assert.deepEqual(s.servers, [{id: 1, name: 'Home Plex', serviceType: 'plex', color: '#FF0000', playback: true}, {id: 2, name: 'Books', serviceType: 'kavita', color: null, playback: false}]);
     assert.deepEqual([s.destinations[0].allServers, s.destinations[0].serviceTypes, s.destinations[0].servers], [false, ['kavita'], [2]]);
-    for (const bad of [null, {...settings, destinations: 'x'}, {...settings, destinations: [{...destination, revision: 0}]}, {...settings, destinations: [{...destination, type: 'slack'}]}, {...settings, destinations: [{...destination, servers: [0]}]}, {...settings, servers: [{id: 'x'}]},
+    for (const bad of [null, {...settings, destinations: 'x'}, {...settings, destinations: [{...destination, revision: 0}]}, {...settings, destinations: [{...destination, poster: 'huge'}]}, {...settings, destinations: [{...destination, title_link: undefined}]}, {...settings, destinations: [{...destination, type: 'slack'}]}, {...settings, destinations: [{...destination, servers: [0]}]}, {...settings, servers: [{id: 'x'}]},
       {...settings, destinations: [{...destination, conditions: [{field: 'user', operator: 'like', value: 'x'}]}]}, {...settings, triggers: [{id: 'X'}]}]) {
       globalThis.fetch = async () => Response.json({data: bad});
       await assert.rejects(a.fetchDestinationSettings(a.DESTINATIONS_PATH));
@@ -53,6 +52,9 @@ test('Notification destinations', async t => {
     const draft = a.destinationDraft(s.destinations[0], s.triggers);
     assert.equal(draft.webhookUrl, '');
     assert.equal(draft.colour, '#00FF00');
+    assert.deepEqual([draft.poster, draft.summary, draft.titleLink], ['large', true, 'none']);
+    const fresh = a.newDestinationDraft(s.triggers);
+    assert.deepEqual([fresh.poster, fresh.summary, fresh.titleLink], ['large', true, 'info']);
     assert.deepEqual(draft.text.PLAYBACK_START, {title: '{user} started playing', message: 'Now: {title}'});
     assert.deepEqual(draft.text.REQUEST_PENDING, {title: 'New request', message: '{requester} asked for {title}.'});
     assert.equal(a.draftChanged(draft, a.destinationDraft(s.destinations[0], s.triggers), s.triggers), false);
@@ -68,6 +70,7 @@ test('Notification destinations', async t => {
     assert.equal(changed({text: {...saved.text, PLAYBACK_START: {title: '{user} started playing', message: '{title}'}}}), true);
     assert.equal(changed({webhookUrl: hook}), true);
     assert.equal(changed({matchAll: true}), true);
+    for (const patch of [{poster: 'off'}, {summary: false}, {titleLink: 'info'}]) assert.equal(changed(patch), true, JSON.stringify(patch));
     assert.equal(changed({servers: [2, 2]}), false, 'a server picked twice is sent once');
     assert.equal(changed({servers: [1, 2]}), true);
     assert.equal(changed({allServers: true}), true);
@@ -104,7 +107,7 @@ test('Notification destinations', async t => {
       return Response.json({data: {id: 9, saved: true, sent: true}}, {status: r.method === 'POST' ? 201 : 200});
     };
     const draft = {...a.destinationDraft(s.destinations[0], s.triggers), webhookUrl: ` ${hook} `, username: ' MUM ', triggers: ['REQUEST_PENDING', 'PLAYBACK_START']};
-    const body = {type: 'discord', name: 'Playback', enabled: true, match_all: false, all_servers: false, service_types: ['kavita'], servers: [2], webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00,
+    const body = {type: 'discord', name: 'Playback', enabled: true, match_all: false, all_servers: false, service_types: ['kavita'], servers: [2], webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none',
       triggers: [{trigger: 'PLAYBACK_START', title: null, message: 'Now: {title}'}, {trigger: 'REQUEST_PENDING', title: null, message: null}],
       conditions: [{field: 'user', operator: 'is', value: 'u1'}]};
     assert.equal(await a.createDestination(draft, s.triggers), 9);
@@ -120,7 +123,7 @@ test('Notification destinations', async t => {
       ['PUT', '/api/settings/destinations/4', {revision: 3, ...body}],
       ['PUT', '/api/settings/destinations/4/enabled', {revision: 3, enabled: false}],
       ['DELETE', '/api/settings/destinations/4?revision=3', null],
-      ['POST', '/api/settings/destinations/test', {destination_id: 4, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}],
+      ['POST', '/api/settings/destinations/test', {destination_id: 4, webhook_url: hook, username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}],
       ['POST', '/api/settings/destinations', {...body, name: 'Copy of Playback', webhook_url: '', triggers: [body.triggers[0]], webhook_from: 4}],
       ['POST', '/api/settings/destinations', body],
     ], 'a copy with a blank webhook uses the original destination’s; a pasted webhook wins');
@@ -161,13 +164,18 @@ test('the Test tab previews the message Discord would show', async t => {
     globalThis.fetch = async r => { sent.push([r.method, new URL(r.url).pathname, await r.json()]); return Response.json({data: message}); };
     const draft = {...a.destinationDraft(s.destinations[0], s.triggers), webhookUrl: hook};
     assert.deepEqual(await a.previewDestination(draft, s.triggers[0]),
-      {username: 'MUM', avatarUrl: null, title: 'Sample User started playing', description: 'Big Buck Bunny', colour: 0x00ff00, timestamp: '2026-12-22T19:15:00Z'});
-    assert.deepEqual(sent, [['POST', '/api/settings/destinations/preview', {webhook_url: '', username: 'MUM', avatar_url: '', colour: 0x00ff00, trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}]],
+      {username: 'MUM', avatarUrl: null, title: 'Sample User started playing', description: 'Big Buck Bunny', colour: 0x00ff00, timestamp: '2026-12-22T19:15:00Z', url: null, thumbnail: null, image: null, fields: []});
+    assert.deepEqual(sent, [['POST', '/api/settings/destinations/preview', {webhook_url: '', username: 'MUM', avatar_url: '', colour: 0x00ff00, poster: 'large', summary: true, title_link: 'none', trigger: 'PLAYBACK_START', title: '', message: 'Now: {title}'}]],
       'the webhook stays out of a preview');
-    for (const bad of [{...message, embeds: []}, {...message, embeds: [{...message.embeds[0], color: 'red'}]}, {...message, username: 4}]) {
+    for (const bad of [{...message, embeds: []}, {...message, embeds: [{...message.embeds[0], color: 'red'}]}, {...message, username: 4},
+      {...message, embeds: [{...message.embeds[0], url: 'javascript:alert(1)'}]}, {...message, embeds: [{...message.embeds[0], image: {url: 'http://plex.local/a.jpg'}}]}, {...message, embeds: [{...message.embeds[0], fields: [{name: 'MUM'}]}]}]) {
       globalThis.fetch = async () => Response.json({data: bad});
       await assert.rejects(a.previewDestination(draft, s.triggers[0]));
     }
+    const card = {...message.embeds[0], url: 'https://www.themoviedb.org/movie/10378', image: {url: 'https://image.tmdb.org/t/p/w342/bunny.jpg'}, fields: [{name: 'View Details', value: '[The Movie Database](https://www.themoviedb.org/movie/10378)'}]};
+    globalThis.fetch = async () => Response.json({data: {...message, embeds: [card]}});
+    const shown = await a.previewDestination(draft, s.triggers[0]);
+    assert.deepEqual([shown.url, shown.thumbnail, shown.image, shown.fields], [card.url, null, card.image.url, card.fields]);
   });
 
   await t.test('Discord formatting is read the way Discord reads it', () => {

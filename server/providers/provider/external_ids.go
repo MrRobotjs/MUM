@@ -12,9 +12,15 @@ type ExternalIDs struct {
 	TMDB int64
 	TVDB int64
 	IMDb string
+	// MusicBrainz is an album's "release-group/<id>", which covers every
+	// edition of it, or "release/<id>" when only its edition is known.
+	MusicBrainz string
 }
 
-var imdbID = regexp.MustCompile(`^tt[0-9]{6,10}$`)
+var (
+	imdbID        = regexp.MustCompile(`^tt[0-9]{6,10}$`)
+	musicBrainzID = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+)
 
 // externalNumber accepts a positive database ID.
 func externalNumber(value string) int64 {
@@ -40,6 +46,14 @@ func (ids *ExternalIDs) Set(database, value string) {
 	case "imdb":
 		if v := strings.TrimSpace(value); ids.IMDb == "" && imdbID.MatchString(v) {
 			ids.IMDb = v
+		}
+	case "musicbrainzreleasegroup":
+		if v := strings.ToLower(strings.TrimSpace(value)); musicBrainzID.MatchString(v) {
+			ids.MusicBrainz = "release-group/" + v
+		}
+	case "musicbrainzalbum":
+		if v := strings.ToLower(strings.TrimSpace(value)); ids.MusicBrainz == "" && musicBrainzID.MatchString(v) {
+			ids.MusicBrainz = "release/" + v
 		}
 	}
 }

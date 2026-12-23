@@ -84,7 +84,7 @@ func destinationList(t *testing.T, a *App, token string) []any {
 func destinationBody(changes map[string]any) map[string]any {
 	body := map[string]any{"type": "discord", "name": "Requests", "enabled": true, "match_all": true, "webhook_url": webhookURL, "username": "", "avatar_url": "",
 		"colour": 0x3b82f6, "triggers": []map[string]any{{"trigger": noticeRequestPending}}, "conditions": []map[string]any{},
-		"all_servers": true, "servers": []int64{}}
+		"all_servers": true, "servers": []int64{}, "poster": "small", "summary": false, "title_link": "info"}
 	maps.Copy(body, changes)
 	return body
 }
@@ -354,7 +354,7 @@ func TestDiscordTestMessage(t *testing.T) {
 		return apiRequest(a, "POST", "/api/settings/destinations/test", token, body, nil)
 	}
 	sample := func(changes map[string]any) map[string]any {
-		body := map[string]any{"webhook_url": webhookURL, "username": "", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": ""}
+		body := map[string]any{"webhook_url": webhookURL, "username": "", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": "", "poster": "small", "summary": false, "title_link": "info"}
 		maps.Copy(body, changes)
 		return body
 	}
@@ -409,7 +409,7 @@ func TestDiscordPreviewIsTheTestMessageUnsent(t *testing.T) {
 	preview := func(token string, body map[string]any) *httptest.ResponseRecorder {
 		return apiRequest(a, "POST", "/api/settings/destinations/preview", token, body, nil)
 	}
-	body := map[string]any{"webhook_url": "", "username": "MUM", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": ""}
+	body := map[string]any{"webhook_url": "", "username": "MUM", "avatar_url": "", "colour": 0x3b82f6, "trigger": triggerPlaybackStart, "title": "{user} is watching", "message": "", "poster": "small", "summary": false, "title_link": "info"}
 
 	if w := preview(member, body); w.Code != 403 {
 		t.Fatal("a member previewed a message", w.Code)

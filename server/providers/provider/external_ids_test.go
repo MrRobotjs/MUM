@@ -1,6 +1,9 @@
 package provider
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestExternalIDsKeepOnlyWellFormedValues(t *testing.T) {
 	var ids ExternalIDs
@@ -18,6 +21,27 @@ func TestExternalIDsKeepOnlyWellFormedValues(t *testing.T) {
 		if none != (ExternalIDs{}) {
 			t.Fatalf("%v accepted: %+v", bad, none)
 		}
+	}
+	const id = "f5093c06-23e3-404f-aeaa-40f72885ee3a"
+	for _, order := range [][]string{{"MusicBrainzAlbum", "MusicBrainzReleaseGroup"}, {"MusicBrainzReleaseGroup", "MusicBrainzAlbum"}} {
+		var album ExternalIDs
+		for _, database := range order {
+			album.Set(database, " "+strings.ToUpper(id)+" ")
+		}
+		if album != (ExternalIDs{MusicBrainz: "release-group/" + id}) {
+			t.Fatalf("%v: %+v", order, album)
+		}
+	}
+	var release ExternalIDs
+	release.Set("MusicBrainzAlbum", id)
+	release.Set("MusicBrainzArtist", "11111111-2222-3333-4444-555555555555")
+	if release.MusicBrainz != "release/"+id {
+		t.Fatalf("%+v", release)
+	}
+	var malformed ExternalIDs
+	malformed.Set("MusicBrainzAlbum", "../"+id)
+	if malformed != (ExternalIDs{}) {
+		t.Fatalf("%+v", malformed)
 	}
 	var spaced ExternalIDs
 	spaced.Set(" Imdb ", " tt10872600 ")

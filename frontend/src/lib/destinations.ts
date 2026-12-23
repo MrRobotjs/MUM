@@ -26,7 +26,14 @@ export type ConditionOperator = 'is' | 'is_not' | 'contains'
 export type DestinationCondition = { field: string; operator: ConditionOperator; value: string; label: string | null }
 export type DestinationTrigger = { trigger: string; title: string | null; message: string | null }
 
-export type Destination = {
+export type PosterSize = 'off' | 'small' | 'large'
+export type TitleLink = 'none' | 'info'
+const POSTER_SIZES: PosterSize[] = ['off', 'small', 'large']
+const TITLE_LINKS: TitleLink[] = ['none', 'info']
+/** What a destination's messages show about a title. */
+export type InfoCard = { poster: PosterSize; summary: boolean; titleLink: TitleLink }
+
+export type Destination = InfoCard & {
   id: number
   type: 'discord'
   name: string
@@ -52,7 +59,6 @@ export type DestinationSettings = {
   triggers: NotificationTrigger[]
   servers: DestinationServer[]
   conditionFields: ConditionField[]
-  publicAddress: boolean
 }
 
 const DELIVERY_TEXT: Record<string, string> = {
@@ -105,6 +111,7 @@ function parseDestination(value: unknown, known: Set<string>): Destination {
   const a = value as Json
   if (!isObject(a) || a.type !== 'discord' || !Number.isSafeInteger(a.id) || !isText(a.name) || typeof a.enabled !== 'boolean' || typeof a.match_all !== 'boolean'
     || typeof a.has_webhook !== 'boolean' || !Number.isSafeInteger(a.colour) || !Number.isSafeInteger(a.revision) || (a.revision as number) < 1
+    || !POSTER_SIZES.includes(a.poster as PosterSize) || typeof a.summary !== 'boolean' || !TITLE_LINKS.includes(a.title_link as TitleLink)
     || typeof a.queued !== 'number' || !Array.isArray(a.triggers) || !Array.isArray(a.conditions)) return invalid()
   const code = isText(a.last_delivery_code) ? a.last_delivery_code : null
   const triggers = a.triggers.map((t) => (isObject(t) && isText(t.trigger) && (t.title === null || isText(t.title)) && (t.message === null || isText(t.message))
@@ -124,6 +131,9 @@ function parseDestination(value: unknown, known: Set<string>): Destination {
     username: isText(a.username) ? a.username : '',
     avatarUrl: isText(a.avatar_url) ? a.avatar_url : '',
     colour: a.colour as number,
+    poster: a.poster as PosterSize,
+    summary: a.summary,
+    titleLink: a.title_link as TitleLink,
     revision: a.revision as number,
     lastDeliveryAt: isText(a.last_delivery_at) ? a.last_delivery_at : null,
     lastDelivery: code ? { code, text: DELIVERY_TEXT[code] ?? 'Unknown result', ok: code === 'SENT' } : null,
@@ -143,7 +153,6 @@ export function parseDestinationSettings(value: unknown): DestinationSettings {
     triggers,
     servers: Array.isArray(value.servers) ? value.servers.map(parseServer) : [],
     conditionFields: value.condition_fields.map(parseField),
-    publicAddress: value.public_address === true,
   }
 }
 
@@ -163,7 +172,7 @@ const COLOUR = /^#[0-9A-Fa-f]{6}$/
 export const DEFAULT_COLOUR = 0x3b82f6
 
 /** The editor's form. Every trigger has text, prefilled with its default. */
-export type DestinationDraft = {
+export type DestinationDraft = InfoCard & {
   name: string
   enabled: boolean
   matchAll: boolean
@@ -185,6 +194,7 @@ function defaultText(triggers: NotificationTrigger[]) {
 
 export const newDestinationDraft = (triggers: NotificationTrigger[]): DestinationDraft => ({
   name: 'Discord', enabled: true, matchAll: true, allServers: true, serviceTypes: [], servers: [], webhookUrl: '', username: '', avatarUrl: '', colour: colourText(DEFAULT_COLOUR),
+  poster: 'large', summary: true, titleLink: 'info',
   triggers: [], text: defaultText(triggers), conditions: [],
 })
 
@@ -197,7 +207,8 @@ export function destinationDraft(destination: Destination, triggers: Notificatio
   }
   return {
     name: destination.name, enabled: destination.enabled, matchAll: destination.matchAll, allServers: destination.allServers, serviceTypes: [...destination.serviceTypes], servers: [...destination.servers], webhookUrl: '', username: destination.username, avatarUrl: destination.avatarUrl,
-    colour: colourText(destination.colour), triggers: destination.triggers.map((t) => t.trigger), text, conditions: destination.conditions.map((c) => ({ ...c })),
+    colour: colourText(destination.colour), poster: destination.poster, summary: destination.summary, titleLink: destination.titleLink,
+    triggers: destination.triggers.map((t) => t.trigger), text, conditions: destination.conditions.map((c) => ({ ...c })),
   }
 }
 
@@ -205,6 +216,8 @@ export function destinationDraft(destination: Destination, triggers: Notificatio
 export function duplicateDraft(destination: Destination, triggers: NotificationTrigger[]): DestinationDraft {
   return { ...destinationDraft(destination, triggers), name: `Copy of ${destination.name}`.slice(0, 80) }
 }
+
+const cardPayload = (card: InfoCard) => ({ poster: card.poster, summary: card.summary, title_link: card.titleLink })
 
 /** What would be saved: trimmed, triggers in settings order, default text as null. */
 export function destinationPayload(draft: DestinationDraft, triggers: NotificationTrigger[]) {
@@ -220,6 +233,7 @@ export function destinationPayload(draft: DestinationDraft, triggers: Notificati
     username: draft.username.trim(),
     avatar_url: draft.avatarUrl.trim(),
     colour: COLOUR.test(draft.colour.trim()) ? Number.parseInt(draft.colour.trim().slice(1), 16) : -1,
+    ...cardPayload(draft),
     triggers: triggers.filter((t) => draft.triggers.includes(t.id)).map((t) => {
       const text = draft.text[t.id] ?? { title: t.defaultTitle, message: t.defaultMessage }
       return { trigger: t.id, title: text.title === t.defaultTitle ? null : text.title, message: text.message === t.defaultMessage ? null : text.message }
@@ -316,7 +330,7 @@ function sampleMessage(draft: DestinationDraft, trigger: NotificationTrigger) {
   const payload = destinationPayload(draft, [trigger])
   const text = draft.text[trigger.id] ?? { title: '', message: '' }
   return {
-    webhook_url: payload.webhook_url, username: payload.username, avatar_url: payload.avatar_url, colour: payload.colour,
+    webhook_url: payload.webhook_url, username: payload.username, avatar_url: payload.avatar_url, colour: payload.colour, ...cardPayload(draft),
     trigger: trigger.id, title: text.title === trigger.defaultTitle ? '' : text.title, message: text.message === trigger.defaultMessage ? '' : text.message,
   }
 }
@@ -334,7 +348,26 @@ export async function testDestination(draft: DestinationDraft, trigger: Notifica
 }
 
 /** The message a test would post: who posts it and its one embed. */
-export type DiscordPreview = { username: string | null; avatarUrl: string | null; title: string; description: string; colour: number; timestamp: string }
+export type DiscordPreview = {
+  username: string | null
+  avatarUrl: string | null
+  title: string
+  description: string
+  colour: number
+  timestamp: string
+  url: string | null // where the title links
+  thumbnail: string | null // a small picture beside the text
+  image: string | null // a large picture under it
+  fields: { name: string; value: string }[]
+}
+
+// An optional https address in the message: null when absent.
+function httpsAddress(value: unknown): string | null {
+  if (value === undefined) return null
+  if (typeof value !== 'string' || !/^https:\/\/[^\s/]+/.test(value)) throw Error('Invalid message preview')
+  return value
+}
+const pictureAddress = (value: unknown) => httpsAddress(value === undefined ? undefined : (value as { url?: unknown } | null)?.url ?? null)
 
 export function parseDiscordPreview(value: unknown): DiscordPreview {
   const m = value as { username?: unknown; avatar_url?: unknown; embeds?: unknown } | null
@@ -344,8 +377,11 @@ export function parseDiscordPreview(value: unknown): DiscordPreview {
     || typeof embed.color !== 'number' || !Number.isInteger(embed.color) || embed.color < 0 || embed.color > 0xffffff) {
     throw Error('Invalid message preview')
   }
+  const fields = embed.fields === undefined ? [] : embed.fields
+  if (!Array.isArray(fields) || !fields.every((f) => isObject(f) && isText(f.name) && isText(f.value))) throw Error('Invalid message preview')
   return { username: (m.username as string | undefined) ?? null, avatarUrl: (m.avatar_url as string | undefined) ?? null,
-    title: embed.title, description: embed.description, colour: embed.color, timestamp: embed.timestamp }
+    title: embed.title, description: embed.description, colour: embed.color, timestamp: embed.timestamp,
+    url: httpsAddress(embed.url), thumbnail: pictureAddress(embed.thumbnail), image: pictureAddress(embed.image), fields: fields.map((f) => ({ name: f.name, value: f.value })) }
 }
 
 /** The message a test would post for the trigger, built by the server but not sent. The webhook stays out of it. */

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDiscord } from '@fortawesome/free-brands-svg-icons'
 import { discordMarkdown, type DiscordPreview as Preview } from '../../lib/destinations'
@@ -20,9 +21,15 @@ const Formatted = ({ text }: { text: string }) => (
   </>
 )
 
+// Discord leaves out a picture it can't load, such as an album with no cover.
+const Picture = ({ src, className }: { src: string; className: string }) => {
+  const [failed, setFailed] = useState(false)
+  return failed ? null : <img src={src} alt="" onError={() => setFailed(true)} className={className} />
+}
+
 /**
  * One webhook message as Discord shows it in a channel: the poster's name and
- * picture, then the embed with its colour bar, title, text and time.
+ * picture, then the embed with its colour bar, title, text, poster, links and time.
  */
 export const DiscordPreview = ({ preview }: { preview: Preview }) => {
   const time = `Today at ${new Date(preview.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
@@ -41,8 +48,20 @@ export const DiscordPreview = ({ preview }: { preview: Preview }) => {
               <span className={cn('text-xs', DISCORD_MUTED)}>{time}</span>
             </div>
             <div className={cn('mt-1 max-w-130 rounded border-l-4 py-2 pr-4 pl-3', DISCORD_EMBED)} style={{ borderLeftColor: bar }}>
-              {preview.title ? <p className={cn('font-semibold wrap-break-word', DISCORD_NAME)}><Formatted text={preview.title} /></p> : null}
-              {preview.description ? <p className="mt-2 text-sm wrap-break-word whitespace-pre-wrap"><Formatted text={preview.description} /></p> : null}
+              <div className="flex items-start gap-4">
+                <div className="min-w-0 flex-1">
+                  {preview.title ? <p title={preview.url ?? undefined} className={cn('font-semibold wrap-break-word', preview.url ? 'text-[#00a8fc]' : DISCORD_NAME)}><Formatted text={preview.title} /></p> : null}
+                  {preview.description ? <p className="mt-2 text-sm wrap-break-word whitespace-pre-wrap"><Formatted text={preview.description} /></p> : null}
+                  {preview.fields.map((field) => (
+                    <div key={field.name} className="mt-2 text-sm">
+                      <p className={cn('font-semibold', DISCORD_NAME)}>{field.name}</p>
+                      <p className="wrap-break-word"><Formatted text={field.value} /></p>
+                    </div>
+                  ))}
+                </div>
+                {preview.thumbnail ? <Picture key={preview.thumbnail} src={preview.thumbnail} className="mt-1 max-h-20 max-w-20 shrink-0 rounded object-contain" /> : null}
+              </div>
+              {preview.image ? <Picture key={preview.image} src={preview.image} className="mt-4 max-h-75 max-w-full rounded object-contain" /> : null}
               <p className={cn('mt-2 text-xs', DISCORD_MUTED)}>{time}</p>
             </div>
           </div>

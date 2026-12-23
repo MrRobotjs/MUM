@@ -32,7 +32,7 @@ const triggers = [
   {id: 'REQUEST_PENDING', group: 'Requests', label: 'Request Pending', placeholders: ['requester', 'title'], fields: ['user', 'media_type'], default_title: 'New request', default_message: '{requester} asked for {title}.'},
 ];
 const fields = [{id: 'user', label: 'User'}, {id: 'media_type', label: 'Media type', options: [{value: 'movie', label: 'Movie'}]}, {id: 'library', label: 'Library', text: true}];
-const destination = {id: 4, type: 'discord', name: 'Now playing', enabled: true, match_all: true, has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x3b82f6, revision: 2,
+const destination = {id: 4, type: 'discord', name: 'Now playing', enabled: true, match_all: true, has_webhook: true, username: 'MUM', avatar_url: null, colour: 0x3b82f6, poster: 'small', summary: false, title_link: 'info', revision: 2,
   last_delivery_at: '2026-12-01T10:00:00Z', last_delivery_code: 'SENT', queued: 1,
   triggers: [{trigger: 'PLAYBACK_START', title: null, message: null}, {trigger: 'PLAYBACK_PAUSE', title: null, message: null}],
   conditions: [{field: 'user', operator: 'is', value: 'u1', label: 'sam'}, {field: 'media_type', operator: 'is_not', value: 'movie', label: null}]};
@@ -43,7 +43,7 @@ test('notification destination editor', async t => {
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.requestsOn; });
   const m = await load();
-  const settings = m.parseDestinationSettings({destinations: [destination, {...destination, id: 5, name: 'Broken', has_webhook: false, enabled: false, triggers: []}], triggers, servers, condition_fields: fields, public_address: false});
+  const settings = m.parseDestinationSettings({destinations: [destination, {...destination, id: 5, name: 'Broken', has_webhook: false, enabled: false, triggers: []}], triggers, servers, condition_fields: fields});
   const draft = m.destinationDraft(settings.destinations[0], settings.triggers);
   const noop = () => {};
 
@@ -60,16 +60,18 @@ test('notification destination editor', async t => {
   });
 
   await t.test('configuration keeps the saved webhook hidden', () => {
-    const html = m.render('ConfigurationSection', {draft, update: noop, problems: m.draftProblems(draft, settings.triggers, settings.conditionFields, true), hasWebhook: true, publicAddress: false});
+    const html = m.render('ConfigurationSection', {draft, update: noop, problems: m.draftProblems(draft, settings.triggers, settings.conditionFields, true), hasWebhook: true});
     assert.match(html, /A webhook is saved; paste a new URL to replace it/);
     assert.match(html, /value="#3B82F6"/);
-    assert.match(html, /Set MUM’s public address/);
+    assert.match(html, /Info card/);
+    for (const label of ['Poster', 'Title link', 'Summary']) assert.match(html, new RegExp(`<label[^>]*>${label}</label>`));
+    assert.doesNotMatch(html, /Link to MUM|public address/);
     const fresh = m.newDestinationDraft(settings.triggers);
     const problems = m.draftProblems(fresh, settings.triggers, settings.conditionFields, false);
-    assert.match(m.render('ConfigurationSection', {draft: fresh, update: noop, problems, hasWebhook: false, publicAddress: true}), /Add a webhook URL to turn this destination on/);
-    const copy = m.render('ConfigurationSection', {draft, update: noop, problems: {text: {}}, hasWebhook: true, webhookFrom: 'Now playing', publicAddress: true});
+    assert.match(m.render('ConfigurationSection', {draft: fresh, update: noop, problems, hasWebhook: false}), /Add a webhook URL to turn this destination on/);
+    const copy = m.render('ConfigurationSection', {draft, update: noop, problems: {text: {}}, hasWebhook: true, webhookFrom: 'Now playing'});
     assert.match(copy, /Uses the webhook saved on Now playing/);
-    assert.doesNotMatch(m.render('ConfigurationSection', {draft: {...draft, webhookUrl: 'x'}, update: noop, problems: {text: {}}, hasWebhook: true, webhookFrom: 'Now playing', publicAddress: true}), /Uses the webhook saved/);
+    assert.doesNotMatch(m.render('ConfigurationSection', {draft: {...draft, webhookUrl: 'x'}, update: noop, problems: {text: {}}, hasWebhook: true, webhookFrom: 'Now playing'}), /Uses the webhook saved/);
   });
 
   await t.test('server types show their servers; choices in every type are kept', () => {
@@ -165,6 +167,23 @@ test('notification destination editor', async t => {
     assert.match(m.render('TestSection', {draft, triggers: settings.triggers, destination: settings.destinations[1], blocked: false}), /Add a webhook URL in Configuration/);
     assert.match(m.render('TestSection', {draft, triggers: settings.triggers, destination: settings.destinations[0], blocked: true}), /Fix the problems in Configuration/);
   });
+});
+
+test('the preview shows the info card', async t => {
+  const Original = globalThis.MessageChannel, channels = [];
+  globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
+  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } });
+  const m = await loadFrontend(`
+import React from 'react';import {renderToString} from 'react-dom/server';
+import {DiscordPreview} from './src/components/notifications/DiscordPreview';
+export const render=preview=>renderToString(React.createElement(DiscordPreview,{preview})).replace(/<!-- -->/g,'');`);
+  const plain = {username: 'MUM', avatarUrl: null, title: 'Sample User started playing', description: 'Big Buck Bunny', colour: 1, timestamp: '2026-12-22T19:15:00Z', url: null, thumbnail: null, image: null, fields: []};
+  assert.doesNotMatch(m.render(plain), /<img/);
+  const html = m.render({...plain, url: 'https://www.themoviedb.org/movie/10378', thumbnail: 'https://image.tmdb.org/t/p/w342/bunny.jpg', fields: [{name: 'View Details', value: '[The Movie Database](https://www.themoviedb.org/movie/10378)'}]});
+  assert.match(html, /<img[^>]*src="https:\/\/image\.tmdb\.org\/t\/p\/w342\/bunny\.jpg"/);
+  assert.match(html, /title="https:\/\/www\.themoviedb\.org\/movie\/10378"/, 'the title shows where it links');
+  assert.match(html, />The Movie Database</);
+  assert.match(m.render({...plain, image: 'https://image.tmdb.org/t/p/w342/bunny.jpg'}), /<img/);
 });
 
 test('the Test tab shows a Discord preview for the chosen trigger', async () => {

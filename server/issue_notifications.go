@@ -149,18 +149,18 @@ func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error
 	if err := tx.QueryRowContext(ctx, "SELECT visibility FROM media_issues WHERE id=?", issue).Scan(&visibility); err != nil {
 		return err
 	}
-	url := routedIssueURL(ctx, tx, issue)
 	if visibility == "private" {
-		return queueNotification(ctx, tx, privateIssueNotification(url, issue))
+		return queueNotification(ctx, tx, privateIssueNotification(issue))
 	}
 	var subject, mediaType, title, poster, reporter, reporterUUID, kind, message, server string
+	var tmdbID int64
 	var anonymous bool
 	var year, season, episode *int64
-	err := tx.QueryRowContext(ctx, `SELECT i.subject,coalesce(t.media_type,''),coalesce(t.title,''),t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by,i.anonymous,
+	err := tx.QueryRowContext(ctx, `SELECT i.subject,coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.title,''),t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by,i.anonymous,
 	 i.kind,i.season_number,i.episode_number,coalesce(s.server_nickname,''),
 	 coalesce((SELECT body FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message' ORDER BY p.id LIMIT 1),'')
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id LEFT JOIN media_servers s ON s.id=i.server_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by WHERE i.id=?`, issue).
-		Scan(&subject, &mediaType, &title, &year, &poster, &reporter, &reporterUUID, &anonymous, &kind, &season, &episode, &server, &message)
+		Scan(&subject, &mediaType, &tmdbID, &title, &year, &poster, &reporter, &reporterUUID, &anonymous, &kind, &season, &episode, &server, &message)
 	if err != nil {
 		return err
 	}
@@ -185,23 +185,15 @@ func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error
 	if anonymous {
 		reporter = anonymousName
 	}
-	ev := notificationEvent{Trigger: noticeIssueOpened, IssueID: issue, URL: url, Person: reporterUUID, MediaType: mediaType, Values: map[string]string{
+	ev := notificationEvent{Trigger: noticeIssueOpened, IssueID: issue, Person: reporterUUID, MediaType: mediaType, Values: map[string]string{
 		"subject": subject, "full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show"}[mediaType],
 		"reporter": reporter, "problem": problem, "message": message, "number": "#" + strconv.FormatInt(issue, 10),
 	}}
-	ev.Values["link"] = url
-	ev.Thumbnail = posterThumbnail(poster)
+	ev.Card = titleCard{MediaType: mediaType, TMDB: tmdbID, Poster: publicPoster(poster)}
 	return queueNotification(ctx, tx, ev)
 }
 
-func routedIssueURL(ctx context.Context, q queryRower, issue int64) string {
-	if public := publicAddressTx(ctx, q); public != "" {
-		return public + "/issues/" + strconv.FormatInt(issue, 10)
-	}
-	return ""
-}
-
-func privateIssueNotification(url string, issue int64) notificationEvent {
-	return notificationEvent{Trigger: noticeIssueOpened, IssueID: issue, PrivateIssue: true, URL: url,
+func privateIssueNotification(issue int64) notificationEvent {
+	return notificationEvent{Trigger: noticeIssueOpened, IssueID: issue, PrivateIssue: true,
 		Values: map[string]string{"number": "#" + strconv.FormatInt(issue, 10)}}
 }

@@ -38,10 +38,10 @@ type notificationTrigger struct {
 var (
 	playbackPlaceholders   = []string{"user", "server", "full_title", "title", "show", "media_type", "library", "player", "platform", "play_method", "quality", "datetime"}
 	playbackFields         = []string{"user", "media_type", "library", "play_method"}
-	requestPlaceholders    = []string{"full_title", "title", "year", "media_type", "requester", "reason", "seasons", "link", "datetime"}
+	requestPlaceholders    = []string{"full_title", "title", "year", "media_type", "requester", "reason", "seasons", "datetime"}
 	serverPlaceholders     = []string{"server", "datetime"}
 	invitationPlaceholders = []string{"user", "invitation", "servers", "datetime"}
-	issuePlaceholders      = []string{"number", "subject", "full_title", "title", "year", "media_type", "reporter", "problem", "message", "link", "datetime"}
+	issuePlaceholders      = []string{"number", "subject", "full_title", "title", "year", "media_type", "reporter", "problem", "message", "datetime"}
 )
 
 // notificationTriggers in the order the settings show them.
@@ -69,7 +69,7 @@ var notificationTriggers = []notificationTrigger{
 	{ID: noticeRequestFailed, Group: "Requests", Label: "Request Failed", Placeholders: requestPlaceholders, Fields: []string{"user", "media_type"},
 		Title: "Request not sent", Message: "{full_title} couldn't be sent to its Arr app. Retry or decline it on Requests."},
 	{ID: noticeIssueOpened, Group: "Issues", Label: "Issue Reported", Placeholders: issuePlaceholders, Fields: []string{"user", "media_type"},
-		Note: "Private issues include only their issue number and a link when configured.", Title: "Issue {number}: {subject}", Message: "{reporter} reported a problem: {problem}\n{message}"},
+		Note: "Private issues include only their issue number.", Title: "Issue {number}: {subject}", Message: "{reporter} reported a problem: {problem}\n{message}"},
 	{ID: triggerInvitationUsed, Group: "Invitations", Label: "Invitation Used", Placeholders: invitationPlaceholders, Fields: []string{"user"},
 		Title: "{user} joined", Message: "{user} used the invitation {invitation} and can now use {servers}."},
 }

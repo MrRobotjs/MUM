@@ -81,8 +81,10 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 7, "results": []map[string]any{{"media_type": "movie", "id": 603, "title": "The Matrix"}, {"media_type": "person", "id": 5, "name": "Someone"}, {"media_type": "tv", "id": 1399, "name": "Thrones"}}})
 		case "/tv/popular":
 			json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17"}}})
+		case "/movie/10378":
+			json.NewEncoder(w).Encode(map[string]any{"id": 10378, "title": "Big Buck Bunny", "release_date": "2008-04-10", "overview": "A giant rabbit.", "poster_path": "/bunny.jpg"})
 		case "/movie/603":
-			json.NewEncoder(w).Encode(map[string]any{"id": 603, "title": "The Matrix", "release_date": "1999-03-31", "runtime": 136, "vote_average": 8.24, "status": "Released",
+			json.NewEncoder(w).Encode(map[string]any{"id": 603, "title": "The Matrix", "overview": "A hacker learns the truth.", "release_date": "1999-03-31", "runtime": 136, "vote_average": 8.24, "status": "Released",
 				"poster_path": "/poster.jpg", "backdrop_path": "/back.jpg", "genres": []map[string]any{{"name": "Action"}},
 				"external_ids":      map[string]any{"imdb_id": "tt0133093"},
 				"original_language": "en", "production_countries": []map[string]any{{"name": "United States of America"}},

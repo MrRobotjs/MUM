@@ -21,8 +21,7 @@ type notificationEvent struct {
 	MediaType    string
 	Library      string
 	PlayMethod   string
-	URL          string // the embed's link, when there is one
-	Thumbnail    string // the embed's picture, when there is one
+	Card         titleCard
 }
 
 type conditionOption struct {

@@ -23,7 +23,7 @@ import { requestJson } from '../../util/apiClient'
 import { cn } from '@/lib/utils'
 import {
   OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, newDestinationDraft, previewDestination, saveDestination, testDestination,
-  type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationTrigger, type DiscordPreview as DiscordPreviewMessage,
+  type InfoCard, type PosterSize, type TitleLink, type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationTrigger, type DiscordPreview as DiscordPreviewMessage,
 } from '../../lib/destinations'
 
 export type DestinationSection = 'configuration' | 'triggers' | 'conditions' | 'text' | 'test'
@@ -41,7 +41,7 @@ function changedSections(draft: DestinationDraft, saved: DestinationDraft, trigg
   const now = destinationPayload(draft, triggers), was = destinationPayload(saved, triggers)
   const same = (keys: (keyof typeof now)[]) => keys.every((key) => JSON.stringify(now[key]) === JSON.stringify(was[key]))
   const out: DestinationSection[] = []
-  if (!same(['name', 'enabled', 'webhook_url', 'username', 'avatar_url', 'colour'])) out.push('configuration')
+  if (!same(['name', 'enabled', 'webhook_url', 'username', 'avatar_url', 'colour', 'poster', 'summary', 'title_link'])) out.push('configuration')
   if (JSON.stringify(now.triggers.map((t) => t.trigger)) !== JSON.stringify(was.triggers.map((t) => t.trigger)) || !same(['all_servers', 'service_types', 'servers'])) out.push('triggers')
   if (!same(['conditions', 'match_all'])) out.push('conditions')
   // Text is compared for the same triggers, so choosing a trigger alone
@@ -137,7 +137,7 @@ export function DestinationEditor({ open, destination, source = null, settings, 
         <p className="text-sm text-muted-foreground">{current.hint}</p>
       </div>
       <div className="rounded-lg border border-border bg-surface p-4">
-        {section === 'configuration' ? <ConfigurationSection draft={draft} update={update} problems={problems} hasWebhook={hasWebhook} webhookFrom={copyOf?.hasWebhook ? copyOf.name : null} publicAddress={settings.publicAddress} />
+        {section === 'configuration' ? <ConfigurationSection draft={draft} update={update} problems={problems} hasWebhook={hasWebhook} webhookFrom={copyOf?.hasWebhook ? copyOf.name : null} />
           : section === 'triggers' ? <TriggersSection draft={draft} update={update} triggers={triggers} servers={settings.servers} problem={problems.servers} />
           : section === 'conditions' ? <ConditionsSection draft={draft} update={update} fields={conditionFields} triggers={triggers} problem={problems.conditions} />
           : section === 'text' ? <TextSection draft={draft} update={update} triggers={triggers} problems={problems.text} />
@@ -240,11 +240,10 @@ function FieldError({ text }: { text?: string }) {
   return text ? <p className="text-sm text-destructive">{text}</p> : null
 }
 
-export function ConfigurationSection({ draft, update, problems, hasWebhook, webhookFrom = null, publicAddress }: SectionProps & {
+export function ConfigurationSection({ draft, update, problems, hasWebhook, webhookFrom = null }: SectionProps & {
   problems: ReturnType<typeof draftProblems>
   hasWebhook: boolean
   webhookFrom?: string | null // a copy uses this destination's saved webhook
-  publicAddress: boolean
 }) {
   const swatch = /^#[0-9A-Fa-f]{6}$/.test(draft.colour.trim()) ? draft.colour.trim() : '#000000'
   return (
@@ -252,7 +251,7 @@ export function ConfigurationSection({ draft, update, problems, hasWebhook, webh
       <div className="flex items-center justify-between gap-4">
         <div className="space-y-0.5">
           <Label htmlFor="destination-enabled">On</Label>
-          <p className="text-sm text-muted-foreground">An destination that’s off posts nothing and drops messages still waiting.</p>
+          <p className="text-sm text-muted-foreground">A destination that’s off posts nothing and drops messages still waiting.</p>
         </div>
         <Switch id="destination-enabled" checked={draft.enabled} onCheckedChange={(enabled) => update({ enabled })} />
       </div>
@@ -299,8 +298,51 @@ export function ConfigurationSection({ draft, update, problems, hasWebhook, webh
         <Input id="destination-avatar" type="url" placeholder="The webhook’s own picture" value={draft.avatarUrl} onChange={(e) => update({ avatarUrl: e.target.value })} aria-invalid={Boolean(problems.avatar)} />
         <FieldError text={problems.avatar} />
       </div>
-      {!publicAddress ? <p className="text-sm text-muted-foreground">Set MUM’s public address in General settings to link request messages to MUM.</p> : null}
+      <InfoCardFields card={draft} update={update} />
     </div>
+  )
+}
+
+/** What messages about a title show: its poster, summary and links. */
+function InfoCardFields({ card, update }: { card: InfoCard; update: (patch: Partial<InfoCard>) => void }) {
+  return (
+    <fieldset className="space-y-5 border-t border-border pt-5">
+      <legend className="sr-only">Info card</legend>
+      <div className="space-y-0.5">
+        <p className="text-sm font-medium" aria-hidden="true">Info card</p>
+        <p className="text-sm text-muted-foreground">What playback, request and issue messages show about the title. Posters and title pages come from TMDB, or MusicBrainz for music, never from your servers.</p>
+      </div>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div className="space-y-2">
+          <Label htmlFor="destination-poster">Poster</Label>
+          <Select value={card.poster} onValueChange={(value) => update({ poster: value as PosterSize })}>
+            <SelectTrigger id="destination-poster" className="h-9 w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="off">Off</SelectItem>
+              <SelectItem value="small">Small, beside the text</SelectItem>
+              <SelectItem value="large">Large, under the text</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="destination-title-link">Title link</Label>
+          <Select value={card.titleLink} onValueChange={(value) => update({ titleLink: value as TitleLink })}>
+            <SelectTrigger id="destination-title-link" className="h-9 w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">None</SelectItem>
+              <SelectItem value="info">TMDB or MusicBrainz page</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <Label htmlFor="destination-summary">Summary</Label>
+          <p className="text-sm text-muted-foreground">A short description under the message, with a View Details link.</p>
+        </div>
+        <Switch id="destination-summary" checked={card.summary} onCheckedChange={(summary) => update({ summary })} />
+      </div>
+    </fieldset>
   )
 }
 
@@ -542,7 +584,7 @@ export function TestSection({ draft, triggers, destination, blocked }: { draft: 
   const [preview, setPreview] = useState<DiscordPreviewMessage | null>(null)
   const [previewError, setPreviewError] = useState('')
   // Only what the message is built from; the webhook and the rest of the form don't change it.
-  const previewKey = trigger ? JSON.stringify([trigger.id, draft.text[trigger.id], draft.username, draft.avatarUrl, draft.colour]) : ''
+  const previewKey = trigger ? JSON.stringify([trigger.id, draft.text[trigger.id], draft.username, draft.avatarUrl, draft.colour, draft.poster, draft.summary, draft.titleLink]) : ''
   useEffect(() => {
     if (!trigger) return
     const controller = new AbortController()

@@ -167,7 +167,7 @@ func TestQueuedIssueWebhookUsesCurrentVisibility(t *testing.T) {
 	}
 	embed := messages[0]["embeds"].([]any)[0].(map[string]any)
 	if embed["title"] != "Private issue #"+strconv.FormatInt(id, 10) || embed["description"] != "A private issue was reported." ||
-		embed["url"] != "https://mum.example/issues/"+strconv.FormatInt(id, 10) || embed["thumbnail"] != nil {
+		embed["url"] != nil || embed["fields"] != nil || embed["thumbnail"] != nil {
 		t.Fatalf("private issue webhook: %v", embed)
 	}
 }

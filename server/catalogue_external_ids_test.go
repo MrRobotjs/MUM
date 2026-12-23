@@ -65,10 +65,17 @@ func TestCatalogueSyncSavesExternalIDs(t *testing.T) {
 	if _, updated := sync(provider.ExternalIDs{TMDB: 603, TVDB: 169, IMDb: "tt0133093"}); updated != 1 || read().TVDB == nil || *read().TVDB != 169 {
 		t.Fatal("added ID not saved", read())
 	}
+	const album = "release/f5093c06-23e3-404f-aeaa-40f72885ee3a"
+	if _, updated := sync(provider.ExternalIDs{TMDB: 603, MusicBrainz: album}); updated != 1 || countRows(t, s, "SELECT count(*) FROM media_items WHERE musicbrainz_ref=?", album) != 1 {
+		t.Fatal("album ID not saved")
+	}
+	if _, updated := sync(provider.ExternalIDs{TMDB: 603, MusicBrainz: album}); updated != 0 {
+		t.Fatal("an unchanged album ID counted as an update")
+	}
 	if _, updated := sync(provider.ExternalIDs{}); updated != 1 || read() != (catalogueExternalIDs{}) {
 		t.Fatal("IDs not cleared", read())
 	}
-	for _, bad := range []string{"tmdb_id=0", "tvdb_id=-1", "tmdb_id='abc'", "tmdb_id=1.5", "imdb_id='0133093'", "imdb_id='tt12'", "imdb_id='tt01330x3'"} {
+	for _, bad := range []string{"tmdb_id=0", "tvdb_id=-1", "tmdb_id='abc'", "tmdb_id=1.5", "imdb_id='0133093'", "imdb_id='tt12'", "imdb_id='tt01330x3'", "musicbrainz_ref='f5093c06-23e3-404f-aeaa-40f72885ee3a'", "musicbrainz_ref='artist/f5093c06-23e3-404f-aeaa-40f72885ee3a'", "musicbrainz_ref='release/../x'"} {
 		if _, err := s.writer.Exec("UPDATE media_items SET "+bad+" WHERE external_id='film'"); err == nil {
 			t.Fatalf("%s accepted", bad)
 		}

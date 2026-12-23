@@ -63,10 +63,8 @@ export const ArrAppOverviewCard = ({ app, slug, now, onRan }: { app: OverviewApp
             <span>Cooldown schedule</span>
             {on ? <span>{app.cooldown_next.length} of {app.cooldown_total} in cooldown</span> : null}
           </div>
-          {!on ? (
-            <p className="flex min-h-20 items-center justify-center text-sm text-muted-foreground italic">{off}</p>
-          ) : app.cooldown_next.length ? (
-            <ul className="space-y-1.5">
+          {on && app.cooldown_next.length ? (
+            <ul className="min-h-20 space-y-1.5">
               {app.cooldown_next.map((c, i) => (
                 <li key={i} className="flex items-center gap-2 text-sm">
                   <FontAwesomeIcon icon={PASS_ICONS[c.pass]} className={cn('text-xs', PASS_TINTS[c.pass])} title={PASS_NAMES[c.pass]} />
@@ -75,7 +73,7 @@ export const ArrAppOverviewCard = ({ app, slug, now, onRan }: { app: OverviewApp
                 </li>
               ))}
             </ul>
-          ) : <p className="text-sm text-muted-foreground">Nothing is in cooldown.</p>}
+          ) : <p className="flex min-h-20 items-center justify-center text-center text-sm text-muted-foreground italic">{on ? 'Nothing is in cooldown.' : off}</p>}
         </div>
 
         <div className="space-y-2 rounded-lg border p-3">

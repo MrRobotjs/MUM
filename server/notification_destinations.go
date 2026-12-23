@@ -160,41 +160,50 @@ func seasonNames(list string) string {
 
 // queueChannelNotice queues a request notice for the destinations that post it.
 func queueChannelNotice(ctx context.Context, tx *sql.Tx, request int64, kind string) error {
-	var mediaType, title, poster, requester, requesterUUID, reason, seasons string
+	var mediaType, album, artist, title, poster, requester, requesterUUID, reason, seasons string
 	var tmdbID int64
 	var year *int64
-	err := tx.QueryRowContext(ctx, `SELECT t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),coalesce(r.requested_by,''),coalesce(r.decline_reason,''),
+	err := tx.QueryRowContext(ctx, `SELECT t.media_type,coalesce(t.tmdb_id,0),coalesce(t.album_id,''),coalesce(t.artist,''),t.title,t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),coalesce(r.requested_by,''),coalesce(r.decline_reason,''),
 	 coalesce((SELECT group_concat(season_number) FROM (SELECT season_number FROM media_request_seasons WHERE request_id=r.id ORDER BY season_number)),'')
 	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id LEFT JOIN user_accounts u ON u.uuid=r.requested_by WHERE r.id=?`, request).
-		Scan(&mediaType, &tmdbID, &title, &year, &poster, &requester, &requesterUUID, &reason, &seasons)
+		Scan(&mediaType, &tmdbID, &album, &artist, &title, &year, &poster, &requester, &requesterUUID, &reason, &seasons)
 	if err != nil {
 		return err
 	}
 	full, yearText := title, ""
+	if artist != "" {
+		full = artist + " – " + title
+	}
 	if year != nil {
 		yearText = strconv.FormatInt(*year, 10)
-		full = title + " (" + yearText + ")"
+		full += " (" + yearText + ")"
 	}
 	ev := notificationEvent{Trigger: kind, Person: requesterUUID, MediaType: mediaType, Values: map[string]string{
-		"full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show"}[mediaType],
+		"full_title": full, "title": title, "year": yearText, "media_type": map[string]string{"movie": "Movie", "tv": "TV show", "album": "Album"}[mediaType],
 		"requester": requester, "reason": reason, "seasons": seasonNames(seasons),
 	}}
 	ev.Card = titleCard{MediaType: mediaType, TMDB: tmdbID, Poster: publicPoster(poster)}
+	if album != "" {
+		ev.Card.Album = "release-group/" + album
+	}
 	return queueNotification(ctx, tx, ev)
 }
 
 // publicPoster is the public image address of a stored poster, for channel
-// messages; empty when there is none.
+// messages; empty when there is none, or for an album's cover, whose address
+// comes from its MusicBrainz ID.
 func publicPoster(poster string) string {
 	if !validImageRef(poster) {
 		return ""
 	}
 	source, rest, _ := strings.Cut(poster, "/")
-	base := tmdbImages
-	if source == "tvdb" {
-		base = tvdbImages
+	switch source {
+	case "covers":
+		return ""
+	case "tvdb":
+		return tvdbImages + "/" + rest
 	}
-	return base + "/" + rest
+	return tmdbImages + "/" + rest
 }
 
 // deliveryResult is how a send went: sent, try again after Wait, or given up

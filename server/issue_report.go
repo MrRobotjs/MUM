@@ -126,7 +126,7 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		now := utcTimestamp(time.Now())
 		var title any
 		if in.MediaType != "" {
-			if title, err = saveRequestTitle(r.Context(), tx, in.MediaType, details, now); err != nil {
+			if title, err = saveRequestTitle(r.Context(), tx, details.requestTitle(in.MediaType), now); err != nil {
 				return err
 			}
 		}

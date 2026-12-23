@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// Request limits: how many movies and seasons a person may request in a
+// Request limits: how many movies, seasons and albums a person may request in a
 // number of days. Settings → Discover holds the default; a person's own
 // limits replace it. Administrators have no limit. Requests that were
 // declined don't count, and following someone else's request costs nothing.
@@ -21,27 +21,21 @@ type requestLimits struct {
 	MovieDays   int  `json:"movie_days"`
 	SeasonLimit *int `json:"season_limit"`
 	SeasonDays  int  `json:"season_days"`
+	AlbumLimit  *int `json:"album_limit"`
+	AlbumDays   int  `json:"album_days"`
 }
 
 func (l requestLimits) valid() bool {
 	limit := func(n *int) bool { return n == nil || *n >= 1 && *n <= 1000 }
-	return limit(l.MovieLimit) && limit(l.SeasonLimit) && l.MovieDays >= 1 && l.MovieDays <= 365 && l.SeasonDays >= 1 && l.SeasonDays <= 365
+	days := func(n int) bool { return n >= 1 && n <= 365 }
+	return limit(l.MovieLimit) && limit(l.SeasonLimit) && limit(l.AlbumLimit) && days(l.MovieDays) && days(l.SeasonDays) && days(l.AlbumDays)
 }
 
-const requestLimitColumns = "movie_limit,movie_days,season_limit,season_days"
+const requestLimitColumns = "movie_limit,movie_days,season_limit,season_days,album_limit,album_days"
 
 func scanRequestLimits(row *sql.Row, extra ...any) (requestLimits, error) {
 	var l requestLimits
-	var movie, season sql.NullInt64
-	err := row.Scan(append([]any{&movie, &l.MovieDays, &season, &l.SeasonDays}, extra...)...)
-	if movie.Valid {
-		n := int(movie.Int64)
-		l.MovieLimit = &n
-	}
-	if season.Valid {
-		n := int(season.Int64)
-		l.SeasonLimit = &n
-	}
+	err := row.Scan(append([]any{&l.MovieLimit, &l.MovieDays, &l.SeasonLimit, &l.SeasonDays, &l.AlbumLimit, &l.AlbumDays}, extra...)...)
 	return l, err
 }
 
@@ -70,16 +64,24 @@ func effectiveLimits(ctx context.Context, q queryRower, user string) (requestLim
 	return l, err
 }
 
-// requestUsage counts a person's movies and seasons requested within the
-// given days that weren't declined.
-func requestUsage(ctx context.Context, q queryRower, user string, l requestLimits, now time.Time) (movies, seasons int, err error) {
+// requestUse is how much of each kind a person requested.
+type requestUse struct {
+	Movies  int `json:"movies"`
+	Seasons int `json:"seasons"`
+	Albums  int `json:"albums"`
+}
+
+// requestUsage counts what a person requested within each limit's days that
+// wasn't declined.
+func requestUsage(ctx context.Context, q queryRower, user string, l requestLimits, now time.Time) (requestUse, error) {
+	var used requestUse
 	since := func(days int) string { return utcTimestamp(now.Add(-time.Duration(days) * 24 * time.Hour)) }
-	if err = q.QueryRowContext(ctx, "SELECT count(*) FROM media_requests WHERE requested_by=? AND media_type='movie' AND status<>'declined' AND created_at>?", user, since(l.MovieDays)).Scan(&movies); err != nil {
-		return
-	}
-	err = q.QueryRowContext(ctx, `SELECT count(*) FROM media_request_seasons s JOIN media_requests r ON r.id=s.request_id
-	 WHERE r.requested_by=? AND r.media_type='tv' AND r.status<>'declined' AND r.created_at>?`, user, since(l.SeasonDays)).Scan(&seasons)
-	return
+	err := q.QueryRowContext(ctx, `SELECT
+	 (SELECT count(*) FROM media_requests WHERE requested_by=?1 AND media_type='movie' AND status<>'declined' AND created_at>?2),
+	 (SELECT count(*) FROM media_request_seasons s JOIN media_requests r ON r.id=s.request_id WHERE r.requested_by=?1 AND r.media_type='tv' AND r.status<>'declined' AND r.created_at>?3),
+	 (SELECT count(*) FROM media_requests WHERE requested_by=?1 AND media_type='album' AND status<>'declined' AND created_at>?4)`,
+		user, since(l.MovieDays), since(l.SeasonDays), since(l.AlbumDays)).Scan(&used.Movies, &used.Seasons, &used.Albums)
+	return used, err
 }
 
 // errRequestLimit says which allowance a request would go past.
@@ -87,7 +89,7 @@ type errRequestLimit struct{ message string }
 
 func (e errRequestLimit) Error() string { return e.message }
 
-// checkRequestLimit refuses a new request of count movies or seasons that
+// checkRequestLimit refuses a new request of count movies, seasons or albums that
 // would take the person past their allowance.
 func checkRequestLimit(ctx context.Context, q queryRower, user, kind string, count int, now time.Time) error {
 	if count == 0 {
@@ -97,20 +99,19 @@ func checkRequestLimit(ctx context.Context, q queryRower, user, kind string, cou
 	if err != nil {
 		return err
 	}
-	limit, days, word := l.MovieLimit, l.MovieDays, "movie"
-	if kind == "tv" {
-		limit, days, word = l.SeasonLimit, l.SeasonDays, "season"
-	}
-	if limit == nil {
-		return nil
-	}
-	movies, seasons, err := requestUsage(ctx, q, user, l, now)
+	use, err := requestUsage(ctx, q, user, l, now)
 	if err != nil {
 		return err
 	}
-	used := movies
-	if kind == "tv" {
-		used = seasons
+	limit, days, used, word := l.MovieLimit, l.MovieDays, use.Movies, "movie"
+	switch kind {
+	case "tv":
+		limit, days, used, word = l.SeasonLimit, l.SeasonDays, use.Seasons, "season"
+	case "album":
+		limit, days, used, word = l.AlbumLimit, l.AlbumDays, use.Albums, "album"
+	}
+	if limit == nil {
+		return nil
 	}
 	if used+count <= *limit {
 		return nil
@@ -147,16 +148,9 @@ func (a *App) requestAllowance(w http.ResponseWriter, r *http.Request) {
 }
 
 type limitsInput struct {
-	Revision    int64 `json:"revision"`
-	Custom      *bool `json:"custom"`
-	MovieLimit  *int  `json:"movie_limit"`
-	MovieDays   int   `json:"movie_days"`
-	SeasonLimit *int  `json:"season_limit"`
-	SeasonDays  int   `json:"season_days"`
-}
-
-func (in limitsInput) limits() requestLimits {
-	return requestLimits{MovieLimit: in.MovieLimit, MovieDays: in.MovieDays, SeasonLimit: in.SeasonLimit, SeasonDays: in.SeasonDays}
+	Revision int64 `json:"revision"`
+	Custom   *bool `json:"custom"`
+	requestLimits
 }
 
 func badLimits(w http.ResponseWriter) {
@@ -184,7 +178,10 @@ func (a *App) defaultLimitsView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"revision": revision, "movie_limit": l.MovieLimit, "movie_days": l.MovieDays, "season_limit": l.SeasonLimit, "season_days": l.SeasonDays})
+	respond(w, 200, struct {
+		Revision int64 `json:"revision"`
+		requestLimits
+	}{revision, l})
 }
 
 // saveDefaultLimits serves PUT /api/settings/request-limits.
@@ -197,7 +194,7 @@ func (a *App) saveDefaultLimits(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	if in.Custom != nil || in.Revision < 1 || !in.limits().valid() {
+	if in.Custom != nil || in.Revision < 1 || !in.requestLimits.valid() {
 		badLimits(w)
 		return
 	}
@@ -205,15 +202,15 @@ func (a *App) saveDefaultLimits(w http.ResponseWriter, r *http.Request) {
 		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(r.Context(), "UPDATE request_limit_defaults SET movie_limit=?,movie_days=?,season_limit=?,season_days=?,revision=revision+1,updated_at=? WHERE singleton=1 AND revision=?",
-			in.MovieLimit, in.MovieDays, in.SeasonLimit, in.SeasonDays, utcTimestamp(time.Now()), in.Revision)
+		result, err := tx.ExecContext(r.Context(), "UPDATE request_limit_defaults SET movie_limit=?,movie_days=?,season_limit=?,season_days=?,album_limit=?,album_days=?,revision=revision+1,updated_at=? WHERE singleton=1 AND revision=?",
+			in.MovieLimit, in.MovieDays, in.SeasonLimit, in.SeasonDays, in.AlbumLimit, in.AlbumDays, utcTimestamp(time.Now()), in.Revision)
 		if err != nil {
 			return err
 		}
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errors.Join(err, ErrConflict)
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "settings.request_limits", map[string]any{"limits": in.limits()})
+		return auditDetails(r.Context(), tx, actor.UUID, "settings.request_limits", map[string]any{"limits": in.requestLimits})
 	})
 	limitsSaved(w, err)
 }
@@ -277,7 +274,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	movies, seasons, err := requestUsage(r.Context(), tx, user, effective, time.Now())
+	used, err := requestUsage(r.Context(), tx, user, effective, time.Now())
 	if err != nil {
 		domainError(w, err)
 		return
@@ -287,7 +284,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 		limits = own
 	}
 	respond(w, 200, map[string]any{"custom": custom, "revision": revision, "limits": limits, "defaults": defaults, "exempt": exempt,
-		"used": map[string]int{"movies": movies, "seasons": seasons}})
+		"used": used})
 }
 
 // saveUserLimits serves PUT /api/users/{user}/request-limits. Custom false
@@ -303,7 +300,7 @@ func (a *App) saveUserLimits(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &in) {
 		return
 	}
-	if !uuidPattern.MatchString(user) || in.Custom == nil || in.Revision < 0 || *in.Custom && !in.limits().valid() {
+	if !uuidPattern.MatchString(user) || in.Custom == nil || in.Revision < 0 || *in.Custom && !in.requestLimits.valid() {
 		badLimits(w)
 		return
 	}
@@ -329,11 +326,11 @@ func (a *App) saveUserLimits(w http.ResponseWriter, r *http.Request) {
 		if !*in.Custom {
 			_, err = tx.ExecContext(r.Context(), "DELETE FROM user_request_limits WHERE user_uuid=?", user)
 		} else {
-			details["limits"] = in.limits()
-			_, err = tx.ExecContext(r.Context(), `INSERT INTO user_request_limits(user_uuid,movie_limit,movie_days,season_limit,season_days,revision,updated_at) VALUES(?,?,?,?,?,1,?)
+			details["limits"] = in.requestLimits
+			_, err = tx.ExecContext(r.Context(), `INSERT INTO user_request_limits(user_uuid,movie_limit,movie_days,season_limit,season_days,album_limit,album_days,revision,updated_at) VALUES(?,?,?,?,?,?,?,1,?)
 			 ON CONFLICT(user_uuid) DO UPDATE SET movie_limit=excluded.movie_limit,movie_days=excluded.movie_days,season_limit=excluded.season_limit,
-			 season_days=excluded.season_days,revision=user_request_limits.revision+1,updated_at=excluded.updated_at`,
-				user, in.MovieLimit, in.MovieDays, in.SeasonLimit, in.SeasonDays, utcTimestamp(time.Now()))
+			 season_days=excluded.season_days,album_limit=excluded.album_limit,album_days=excluded.album_days,revision=user_request_limits.revision+1,updated_at=excluded.updated_at`,
+				user, in.MovieLimit, in.MovieDays, in.SeasonLimit, in.SeasonDays, in.AlbumLimit, in.AlbumDays, utcTimestamp(time.Now()))
 		}
 		if err != nil {
 			return err

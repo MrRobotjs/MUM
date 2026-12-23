@@ -170,26 +170,15 @@ func TestArrLibraryListsCanBeLargeAndSlow(t *testing.T) {
 	f := newWantedFixture(t, "Radarr")
 	overview := strings.Repeat("x", 40_000)
 	for i := range int64(300) {
-		f.library = append(f.library, movie(i+1, "Movie", map[string]any{"overview": overview}))
+		f.library = append(f.library, movie(i+1, "Movie", map[string]any{"overview": overview, "hasFile": true, "movieFile": map[string]any{"qualityCutoffNotMet": false}}))
 	}
 	f.slow = 300 * time.Millisecond
 	client, err := newArrClient("radarr", f.URL, arrFixtureKey, &http.Client{Timeout: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	movies, err := client.library(t.Context())
+	movies, err := client.(libraryUpgrades).Upgrades(t.Context())
 	if err != nil || len(movies) != 300 {
 		t.Fatal(len(movies), err)
-	}
-}
-
-func TestArrListsMustBeLists(t *testing.T) {
-	for _, body := range []string{`{}`, `null`, `[{"id":1}`, `[{"id":"x"}]`, `[] []`, ``} {
-		if err := decodeArrList(strings.NewReader(body), func(decode func(any) error) error {
-			var m arrLibraryMovie
-			return decode(&m)
-		}); err == nil {
-			t.Fatal("accepted", body)
-		}
 	}
 }

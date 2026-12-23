@@ -4,6 +4,7 @@ import { faDownload, faEye, faEyeSlash } from '@fortawesome/free-solid-svg-icons
 import { useAlerts } from '../../contexts/AlertContext'
 import { useDiscoverDetails } from '../../hooks/useDiscover'
 import { posterRequestable, type DiscoverTitle } from '../../lib/discover'
+import type { RequestableTitle } from '../../lib/requests'
 import { BlockTitleDialog, useUnblockTitle } from './BlockTitleDialog'
 import { RequestDialog } from './RequestDialog'
 import { useTitleRequest } from './TitleRequest'
@@ -33,10 +34,10 @@ const PosterRequestWindow = ({ title, onClose }: { title: DiscoverTitle; onClose
 }
 
 /**
- * The Request button on a hovered poster, for a title nobody has asked for
+ * The Request button on a hovered poster or cover, for a title nobody has asked for
  * that no media server has. It opens the request window the title page uses.
  */
-export const PosterRequestButton = ({ title }: { title: DiscoverTitle }) => {
+export const PosterRequestButton = ({ title }: { title: RequestableTitle }) => {
   const request = useTitleRequest(title, undefined)
   const [picking, setPicking] = useState(false)
   if (!(request.allowed || request.forOthers) || !posterRequestable(title)) return null
@@ -47,7 +48,9 @@ export const PosterRequestButton = ({ title }: { title: DiscoverTitle }) => {
         title={noneLeft ? request.limit?.text : undefined} onClick={() => setPicking(true)}>
         {picking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faDownload} />}Request
       </Button>
-      {picking ? <PosterRequestWindow title={title} onClose={() => setPicking(false)} /> : null}
+      {!picking ? null : title.media_type === 'album'
+        ? <RequestDialog details={title} open onOpenChange={(open) => { if (!open) setPicking(false) }} />
+        : <PosterRequestWindow title={title} onClose={() => setPicking(false)} />}
     </>
   )
 }

@@ -1,12 +1,18 @@
+import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faDownload } from '@fortawesome/free-solid-svg-icons'
 import { AlbumTypeBadge, StatusPill } from '../components/discover/StatusBadges'
 import { Fact, FactSection } from '../components/discover/Facts'
-import { AvailabilityList } from '../components/discover/TitleRequest'
+import { FollowRequestButton } from '../components/discover/FollowRequestButton'
+import { ManageTitleButtons } from '../components/discover/ManageTitlePanel'
+import { RequestDialog } from '../components/discover/RequestDialog'
+import { AvailabilityList, useTitleRequest } from '../components/discover/TitleRequest'
 import { Poster } from '../components/library/LibraryOverview'
 import { useDiscoverAlbum } from '../hooks/useDiscover'
 import { albumDiscs, albumId, describeTracks, trackLength, type AlbumTrack, type DiscoverAlbumDetails } from '../lib/music'
+import { requestedStatus } from '../lib/discover'
+import { requestableAlbum } from '../lib/requests'
 import { formatCalendarDate } from '../util/calendarDates'
 import { appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -72,14 +78,17 @@ const PageSkeleton = () => (
   </div>
 )
 
-/** One album from the Music page: its cover, tracks and facts, and which media servers already have it. */
+/** One album from the Music page: its cover, tracks and facts, which media servers already have it, and requesting it when the account may. */
 export const DiscoverAlbumPage = () => {
   const { albumId: id } = useParams({ strict: false }) as { albumId?: string }
   const valid = albumId(id)
   const { album, error, loading } = useDiscoverAlbum(valid ? id : null)
+  const title = album ? requestableAlbum(album) : undefined
+  const request = useTitleRequest(title, undefined)
+  const [picking, setPicking] = useState(false)
 
   if (loading && !album) return <PageSkeleton />
-  if (!album) {
+  if (!album || !title) {
     return (
       <div className="space-y-4">
         <BackToMusic />
@@ -92,9 +101,15 @@ export const DiscoverAlbumPage = () => {
     )
   }
 
+  const { limit } = request
+  // Someone who may request for others can still pick a person with requests left.
+  const noneLeft = limit?.left === 0 && !request.forOthers
+
   return (
     <div className="space-y-6">
       <BackToMusic />
+      {/* An open window stays until it closes, even once its request makes the album look requested. */}
+      {request.offered || picking ? <RequestDialog details={title} open={picking} onOpenChange={setPicking} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
         {album.cover_url ? <img src={album.cover_url} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" /> : null}
         <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
@@ -104,12 +119,24 @@ export const DiscoverAlbumPage = () => {
             <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
               <AlbumTypeBadge type={album.type} size="md" />
               {album.availability.length ? <StatusPill status="available" label="Available" /> : null}
+              {album.request ? <StatusPill {...requestedStatus(album.request)} /> : null}
             </div>
             <h1 className="text-3xl font-bold wrap-break-word sm:text-4xl">
               {album.title}{album.year ? <span className="ml-2 text-2xl font-normal whitespace-nowrap text-muted-foreground">({album.year})</span> : null}
             </h1>
             <p className="text-lg wrap-break-word">{album.artist}</p>
             <p className="text-sm text-muted-foreground">{[describeTracks(album.tracks), album.genres.join(', ')].filter(Boolean).join(' · ')}</p>
+            {limit ? <p className={noneLeft ? 'text-sm text-status-warning' : 'text-sm text-muted-foreground'}>{limit.text}</p> : null}
+          </div>
+          <div className="flex flex-wrap justify-center gap-2 sm:max-w-md sm:justify-end">
+            <ManageTitleButtons title={title} showsIssues={false}>
+              {request.offered ? (
+                <Button onClick={() => setPicking(true)} disabled={noneLeft}>
+                  <FontAwesomeIcon icon={faDownload} />{request.canRequest ? 'Request' : 'Request for someone'}
+                </Button>
+              ) : null}
+              <FollowRequestButton title={title} allowed={request.allowed} />
+            </ManageTitleButtons>
           </div>
         </div>
       </div>

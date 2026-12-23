@@ -3,11 +3,11 @@ package main
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"math/rand/v2"
 	"slices"
-	"strconv"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
 // The three Keep searching passes. Missing and cutoff read the app's Wanted
@@ -16,18 +16,12 @@ import (
 // cutoff. Every pass skips titles in their cooldown and titles already in
 // the download queue.
 
-// keepSearchingCandidate is one search to send: the key it is remembered by, a
-// title for the run log, the command and, for a request, its ID. Released is
-// when the title came out (zero when unknown); Items are the movies, episodes
-// or albums the search covers, to compare with the download queue.
+// keepSearchingCandidate is one search to send and, for a request, its ID.
+// Released is when the title came out (zero when unknown).
 type keepSearchingCandidate struct {
-	Key      string
-	Title    string
-	Command  map[string]any
+	arrapp.Search
 	Request  int64
 	Released time.Time
-	Items    []int64
-	order    int64 // sort key for chronological upgrades
 }
 
 // keepSearchingOffsets are where chronological order carries on: the next
@@ -35,22 +29,6 @@ type keepSearchingCandidate struct {
 // the series list.
 type keepSearchingOffsets struct {
 	MissingPage, CutoffPage, UpgradeItem, UpgradeSeries int
-}
-
-// arrLogTitle shortens a title for the run log.
-func arrLogTitle(title string) string {
-	if runes := []rune(title); len(runes) > 120 {
-		return string(runes[:120])
-	}
-	return title
-}
-
-func arrParseTime(value *string) (time.Time, bool) {
-	if value == nil || *value == "" {
-		return time.Time{}, false
-	}
-	t, err := time.Parse(time.RFC3339, *value)
-	return t, err == nil
 }
 
 // passExclude is the tags a pass leaves out: the shared exclude plus its own.
@@ -68,127 +46,88 @@ func tagsAllowed(s keepSearchingSettings, pass string, tags []int64) bool {
 	return !tagged(passExclude(s, pass)) && (len(s.TagFilterInclude) == 0 || tagged(s.TagFilterInclude))
 }
 
-func episodeCandidate(seriesTitle string, id int64, season, number int) keepSearchingCandidate {
-	return keepSearchingCandidate{Key: "e" + strconv.FormatInt(id, 10), Title: arrLogTitle(fmt.Sprintf("%s S%02dE%02d", seriesTitle, season, number)),
-		Command: map[string]any{"name": "EpisodeSearch", "episodeIds": []int64{id}}, Items: []int64{id}, order: id}
-}
-
-func seasonCandidate(seriesTitle string, series int64, season int) keepSearchingCandidate {
-	return keepSearchingCandidate{Key: fmt.Sprintf("s%d:%d", series, season), Title: arrLogTitle(fmt.Sprintf("%s S%02d", seriesTitle, season)),
-		Command: map[string]any{"name": "SeasonSearch", "seriesId": series, "seasonNumber": season}}
-}
-
-func movieCandidate(title string, id int64) keepSearchingCandidate {
-	return keepSearchingCandidate{Key: "m" + strconv.FormatInt(id, 10), Title: arrLogTitle(title),
-		Command: map[string]any{"name": "MoviesSearch", "movieIds": []int64{id}}, Items: []int64{id}, order: id}
-}
-
-func albumCandidate(artist, title string, id int64) keepSearchingCandidate {
-	return keepSearchingCandidate{Key: "a" + strconv.FormatInt(id, 10), Title: arrLogTitle(albumTitle(artist, title)),
-		Command: map[string]any{"name": "AlbumSearch", "albumIds": []int64{id}}, Items: []int64{id}, order: id}
-}
-
-// artistCandidate searches all of an artist's monitored albums, for album.
-func artistCandidate(artist *arrArtist, album int64) keepSearchingCandidate {
-	return keepSearchingCandidate{Key: "r" + strconv.FormatInt(artist.ID, 10), Title: arrLogTitle(artist.Name),
-		Command: map[string]any{"name": "ArtistSearch", "artistId": artist.ID}, Items: []int64{album}, order: album}
-}
-
-// albumTitle names an album with its artist; either may be unknown.
-func albumTitle(artist, title string) string {
-	if artist == "" || title == "" {
-		return artist + title
+// together reports whether a pass searches a title with the rest of its
+// season or artist. Cutoff searches are always for the title alone, and so is
+// every search for a movie.
+func (s keepSearchingSettings) together(kind, pass string) bool {
+	switch {
+	case kind == "sonarr" && pass == "missing":
+		return s.SonarrSearchMode != "episode"
+	case kind == "sonarr" && pass == "upgrade":
+		return s.UpgradeSonarrSearchMode == "season_context"
+	case kind == "lidarr" && pass == "missing":
+		return s.LidarrSearchMode != "album"
+	case kind == "lidarr" && pass == "upgrade":
+		return s.UpgradeLidarrSearchMode != "album"
 	}
-	return artist + " - " + title
+	return false
 }
 
-// addCandidate appends c, or, for a season or artist already listed, adds
-// c's episodes or albums to it.
-func addCandidate(result []keepSearchingCandidate, c keepSearchingCandidate) []keepSearchingCandidate {
-	if i := slices.IndexFunc(result, func(p keepSearchingCandidate) bool { return p.Key == c.Key }); i >= 0 {
-		result[i].Items = append(result[i].Items, c.Items...)
-		return result
-	}
-	return append(result, c)
+// candidateList collects searches. A season or artist is listed once, for all
+// of its episodes or albums.
+type candidateList struct {
+	items []keepSearchingCandidate
+	place map[string]int // key → place in items
 }
 
-// judgeWanted decides about one title on a Wanted list: when it came out
-// (zero when unknown), whether the pass may search it, and, when it may not,
-// whether that is because it isn't out yet. Only monitored titles count, and a
-// title waits until its release is older than the grace period. Movies and
-// episodes without a date wait too; many albums never get one, so those are
-// searched.
-func judgeWanted(kind, pass string, s keepSearchingSettings, r arrWantedRecord, now time.Time) (released time.Time, search, waiting bool) {
-	tags, monitored := r.Tags, r.Monitored
-	var dated bool
-	switch kind {
-	case "radarr":
-		released, dated = arrParseTime(r.DigitalRelease)
-		if physical, ok := arrParseTime(r.PhysicalRelease); ok && (!dated || physical.Before(released)) {
-			released, dated = physical, true
-		}
-		if !dated {
-			released, dated = arrParseTime(r.InCinemas)
-		}
-		if !r.IsAvailable {
-			return released, false, true
-		}
-	case "lidarr":
-		tags, monitored = r.Artist.Tags, r.Monitored && r.Artist.Monitored
-		released, dated = arrParseTime(r.ReleaseDate)
-	default:
-		tags, monitored = r.Series.Tags, r.Monitored && r.Series.Monitored
-		released, dated = arrParseTime(r.AirDateUTC)
+func newCandidateList() *candidateList {
+	return &candidateList{items: []keepSearchingCandidate{}, place: map[string]int{}}
+}
+
+// add lists a title's search, alone or with the rest of its season or artist.
+func (l *candidateList) add(t arrapp.Title, together bool, released time.Time) {
+	search := t.Alone
+	if together {
+		search = t.Together
 	}
-	if !monitored || !tagsAllowed(s, pass, tags) {
-		return released, false, false
+	if i, listed := l.place[search.Key]; listed {
+		l.items[i].Items = append(l.items[i].Items, search.Items...)
+		return
+	}
+	l.place[search.Key] = len(l.items)
+	l.items = append(l.items, keepSearchingCandidate{Search: search, Released: released})
+}
+
+// judgeWanted decides about one title on a Wanted list: whether the pass may
+// search it and, when it may not, whether that is because it isn't out yet.
+// Only monitored titles count, and a title waits until its release is older
+// than the grace period. One without a date waits too, unless its kind often
+// has none.
+func judgeWanted(pass string, s keepSearchingSettings, t arrapp.Title, now time.Time) (search, waiting bool) {
+	if t.Unavailable {
+		return false, true
+	}
+	if !t.Monitored || !tagsAllowed(s, pass, t.Tags) {
+		return false, false
 	}
 	grace := time.Duration(s.PostReleaseGraceHrs) * time.Hour
-	if !dated && kind != "lidarr" || dated && released.Add(grace).After(now) {
-		return released, false, true
+	if !t.Dated && !t.DateOptional || t.Dated && t.Released.Add(grace).After(now) {
+		return false, true
 	}
-	return released, true, false
+	return true, false
 }
 
-// arrCandidates turns a wanted page into searches for the missing or cutoff
-// pass: one per movie on Radarr, per episode or season on Sonarr (cutoff is
-// always per episode) and per album or artist on Lidarr (cutoff is always per
-// album). It also counts the titles left because they aren't out yet.
-func arrCandidates(kind, pass string, s keepSearchingSettings, records []arrWantedRecord, now time.Time) (result []keepSearchingCandidate, unreleased int) {
-	result = []keepSearchingCandidate{}
-	for _, r := range records {
-		released, search, waiting := judgeWanted(kind, pass, s, r, now)
+// wantedCandidates turns a Wanted page into searches for the missing or
+// cutoff pass. It also counts the titles left because they aren't out yet.
+func wantedCandidates(kind, pass string, s keepSearchingSettings, titles []arrapp.Title, now time.Time) (result []keepSearchingCandidate, unreleased int) {
+	list, together := newCandidateList(), s.together(kind, pass)
+	for _, t := range titles {
+		search, waiting := judgeWanted(pass, s, t, now)
 		if waiting {
 			unreleased++
 		}
-		if !search {
-			continue
+		if search {
+			list.add(t, together, t.Released)
 		}
-		var c keepSearchingCandidate
-		switch {
-		case kind == "radarr":
-			c = movieCandidate(r.Title, r.ID)
-		case kind == "lidarr" && (pass == "cutoff" || s.LidarrSearchMode == "album"):
-			c = albumCandidate(r.Artist.Name, r.Title, r.ID)
-		case kind == "lidarr":
-			c = artistCandidate(r.Artist, r.ID)
-		case pass == "cutoff" || s.SonarrSearchMode == "episode":
-			c = episodeCandidate(r.Series.Title, r.ID, r.SeasonNumber, r.EpisodeNumber)
-		default:
-			c = seasonCandidate(r.Series.Title, r.SeriesID, r.SeasonNumber)
-			c.Items = []int64{r.ID}
-		}
-		c.Released = released
-		result = addCandidate(result, c)
 	}
-	return result, unreleased
+	return list.items, unreleased
 }
 
 // keepSearchingPass is one run's remote work: the client, the claimed job,
 // the download queue (read once, when something is first about to be
 // searched) and notes for the run log.
 type keepSearchingPass struct {
-	client      *arrClient
+	client      arrClient
 	job         *keepSearchingJob
 	now         time.Time
 	queueRead   bool
@@ -218,7 +157,7 @@ func (p *keepSearchingPass) note(text string) {
 func (p *keepSearchingPass) inQueue(ctx context.Context, c keepSearchingCandidate) bool {
 	if !p.queueRead {
 		p.queueRead = true
-		records, _, err := p.client.queue(ctx)
+		records, _, err := p.client.Queue(ctx)
 		if err != nil {
 			p.queueFailed = true
 			p.note("download queue check (fetch failed)")
@@ -267,17 +206,17 @@ func (p *keepSearchingPass) pickWanted(ctx context.Context, list string, want, o
 	if chronological {
 		start = max(offset, 1)
 	}
-	first, err := p.client.wanted(ctx, list, start, true, chronological)
+	first, err := p.client.Wanted(ctx, list, start, chronological)
 	if err != nil {
 		return nil, offset, err
 	}
-	pages := max((first.TotalRecords+arrWantedPageSize-1)/arrWantedPageSize, 1)
-	p.seen[list] = first.TotalRecords
+	pages := max((first.Total+arrapp.WantedPageSize-1)/arrapp.WantedPageSize, 1)
+	p.seen[list] = first.Total
 	order := []int{}
 	if chronological {
 		if start > pages {
 			start = 1
-			if first, err = p.client.wanted(ctx, list, 1, true, true); err != nil {
+			if first, err = p.client.Wanted(ctx, list, 1, true); err != nil {
 				return nil, offset, err
 			}
 		}
@@ -293,16 +232,16 @@ func (p *keepSearchingPass) pickWanted(ctx context.Context, list string, want, o
 	for i, number := range order {
 		page := first
 		if number != start {
-			if page, err = p.client.wanted(ctx, list, number, true, chronological); err != nil {
+			if page, err = p.client.Wanted(ctx, list, number, chronological); err != nil {
 				return nil, offset, err
 			}
 		}
-		records := page.Records
+		titles := page.Titles
 		if !chronological {
-			records = slices.Clone(records)
-			rand.Shuffle(len(records), func(i, j int) { records[i], records[j] = records[j], records[i] })
+			titles = slices.Clone(titles)
+			rand.Shuffle(len(titles), func(i, j int) { titles[i], titles[j] = titles[j], titles[i] })
 		}
-		candidates, unreleased := arrCandidates(p.job.Kind, list, p.job.Settings, records, p.now)
+		candidates, unreleased := wantedCandidates(p.job.Kind, list, p.job.Settings, titles, p.now)
 		if list == "missing" {
 			p.unreleased += unreleased
 			p.sawMissing = i+1 == pages
@@ -327,39 +266,37 @@ func (p *keepSearchingPass) pickWanted(ctx context.Context, list string, want, o
 	return picked, next, nil
 }
 
-// upgradePool lists the titles the upgrade pass may search: Radarr movies
-// that are monitored, have a file and meet their cutoff; on Lidarr monitored
-// albums with every track that aren't on its cutoff list; on Sonarr the same
-// as Radarr for episodes of the next window of monitored series, which moves
-// on by the window every run.
+// upgradePool lists the titles the upgrade pass may search: those that are
+// monitored, have every file and meet their cutoff. Sonarr is read a window of
+// monitored series at a time, which moves on by the window every run; other
+// apps' libraries are read whole.
 func (p *keepSearchingPass) upgradePool(ctx context.Context, offsets *keepSearchingOffsets) ([]keepSearchingCandidate, error) {
 	s := p.job.Settings
-	pool := []keepSearchingCandidate{}
-	if p.job.Kind == "radarr" {
-		movies, err := p.client.library(ctx)
+	pool, together := newCandidateList(), s.together(p.job.Kind, "upgrade")
+	if app, ok := p.client.(libraryUpgrades); ok {
+		titles, err := app.Upgrades(ctx)
 		if err != nil {
 			return nil, err
 		}
-		for _, m := range movies {
-			if m.Monitored && m.HasFile && m.MovieFile != nil && m.MovieFile.QualityCutoffNotMet != nil && !*m.MovieFile.QualityCutoffNotMet && tagsAllowed(s, "upgrade", m.Tags) {
-				pool = append(pool, movieCandidate(m.Title, m.ID))
+		for _, t := range titles {
+			if tagsAllowed(s, "upgrade", t.Tags) {
+				pool.add(t, together, time.Time{})
 			}
 		}
-		return pool, nil
+		return pool.items, nil
 	}
-	if p.job.Kind == "lidarr" {
-		return p.albumUpgradePool(ctx)
+	app, ok := p.client.(seriesUpgrades)
+	if !ok {
+		return pool.items, nil
 	}
-	all, err := p.client.allSeries(ctx)
+	monitored, err := app.MonitoredSeries(ctx)
 	if err != nil {
 		return nil, err
 	}
-	monitored := slices.DeleteFunc(all, func(series arrSeries) bool { return !series.Monitored })
-	slices.SortFunc(monitored, func(a, b arrSeries) int { return cmp.Compare(a.ID, b.ID) })
 	window := max(s.UpgradeSeriesWindowSize, 1)
 	offsets.UpgradeSeries += window
 	if len(monitored) == 0 {
-		return pool, nil
+		return pool.items, nil
 	}
 	start := (offsets.UpgradeSeries - window) % len(monitored)
 	for i := range min(window, len(monitored)) {
@@ -367,7 +304,7 @@ func (p *keepSearchingPass) upgradePool(ctx context.Context, offsets *keepSearch
 		if !tagsAllowed(s, "upgrade", series.Tags) {
 			continue
 		}
-		episodes, err := p.client.episodes(ctx, series.ID)
+		episodes, err := app.Episodes(ctx, series)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -378,57 +315,13 @@ func (p *keepSearchingPass) upgradePool(ctx context.Context, offsets *keepSearch
 		}
 		for _, e := range episodes {
 			// Not in the pool unless found to be, below.
-			for _, key := range []string{episodeCandidate("", e.ID, 0, 0).Key, seasonCandidate("", series.ID, e.SeasonNumber).Key} {
-				p.upgradeSeen[key] = false
+			p.upgradeSeen[e.Alone.Key], p.upgradeSeen[e.Together.Key] = false, false
+			if e.Upgradable {
+				pool.add(e, together, time.Time{})
 			}
-			if !e.Monitored || !e.HasFile || e.EpisodeFile == nil || e.EpisodeFile.QualityCutoffNotMet == nil || *e.EpisodeFile.QualityCutoffNotMet {
-				continue
-			}
-			c := episodeCandidate(series.Title, e.ID, e.SeasonNumber, e.EpisodeNumber)
-			if s.UpgradeSonarrSearchMode == "season_context" {
-				season := seasonCandidate(series.Title, series.ID, e.SeasonNumber)
-				season.Items, season.order = c.Items, c.order
-				c = season
-			}
-			pool = addCandidate(pool, c)
 		}
 	}
-	return pool, nil
-}
-
-// albumUpgradePool is upgradePool on Lidarr. An album doesn't say whether it
-// is below its cutoff, so both lists are read; without the cutoff list the
-// pass fails rather than search albums the cutoff pass covers. Albums
-// missing some tracks belong to the missing pass.
-func (p *keepSearchingPass) albumUpgradePool(ctx context.Context) ([]keepSearchingCandidate, error) {
-	s := p.job.Settings
-	albums, err := p.client.albums(ctx)
-	if err != nil {
-		return nil, err
-	}
-	below, err := p.client.albumsBelowCutoff(ctx)
-	if err != nil {
-		return nil, err
-	}
-	pool := []keepSearchingCandidate{}
-	artists := map[int64]int{} // artist ID → place in pool
-	for _, album := range albums {
-		complete := album.Statistics.Tracks > 0 && album.Statistics.TrackFiles >= album.Statistics.Tracks
-		if !album.Monitored || !album.Artist.Monitored || !complete || below[album.ID] || !tagsAllowed(s, "upgrade", album.Artist.Tags) {
-			continue
-		}
-		if s.UpgradeLidarrSearchMode == "album" {
-			pool = append(pool, albumCandidate(album.Artist.Name, album.Title, album.ID))
-			continue
-		}
-		if i, listed := artists[album.ArtistID]; listed {
-			pool[i].Items = append(pool[i].Items, album.ID)
-			continue
-		}
-		artists[album.ArtistID] = len(pool)
-		pool = append(pool, artistCandidate(album.Artist, album.ID))
-	}
-	return pool, nil
+	return pool.items, nil
 }
 
 // pickUpgrades returns up to want upgrade searches. Random order shuffles
@@ -449,14 +342,14 @@ func (p *keepSearchingPass) pickUpgrades(ctx context.Context, want int, offsets 
 	for _, c := range pool {
 		seen[c.Key] = true
 	}
-	p.upgradeWhole = p.job.Kind != "sonarr"
+	_, p.upgradeWhole = p.client.(libraryUpgrades)
 	p.seen["upgrade"] = len(pool)
 	if len(pool) == 0 {
 		return picked, nil
 	}
 	start := 0
 	if p.job.Settings.SearchOrder == "chronological" {
-		slices.SortFunc(pool, func(a, b keepSearchingCandidate) int { return cmp.Compare(a.order, b.order) })
+		slices.SortFunc(pool, func(a, b keepSearchingCandidate) int { return cmp.Compare(a.Order, b.Order) })
 		start = offsets.UpgradeItem % len(pool)
 		pool = slices.Concat(pool[start:], pool[:start])
 	} else {

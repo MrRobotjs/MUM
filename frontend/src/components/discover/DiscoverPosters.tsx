@@ -5,7 +5,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCompactDisc, faFilm, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
 import type { DiscoverAlbum } from '../../lib/music'
-import { requestBadge } from '../../lib/requests'
+import { requestBadge, requestableAlbum } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { useAuth } from '../../contexts/AuthContext'
 import { PosterBlockButton, PosterRequestButton } from './PosterActions'
@@ -137,14 +137,17 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
 
 /** An album's cover that opens its page, square but otherwise like a poster. */
 export const AlbumCover = ({ album }: { album: DiscoverAlbum }) => {
-  const available = availabilityLabel(album.availability)
+  const [active, setActive] = useState(false)
+  const title = requestableAlbum(album)
+  const status = posterStatus(title)
   return (
     <PosterFrame link={appLinks.discoverAlbum(album.id)} label={`${album.title} by ${album.artist}${album.year ? ` (${album.year})` : ''}`} picture={album.cover_url} pictureName="cover" icon={faCompactDisc} square
-      year={album.year} title={album.title} subtitle={album.artist}
+      year={album.year} title={album.title} subtitle={album.artist} onActive={() => setActive(true)}
+      details={active ? <PosterRequestButton title={title} /> : null}
       corners={
         <>
           <AlbumTypeBadge type={album.type} className="pointer-events-none absolute left-2 top-2 shadow-sm" />
-          {available ? <StatusIcon status="available" label={available} className="absolute right-2 top-2" /> : null}
+          {status ? <StatusIcon status={status} label={status === 'available' ? availabilityLabel(album.availability) ?? 'Available' : requestBadge(title) ?? ''} className="absolute right-2 top-2" /> : null}
         </>
       } />
   )
@@ -168,7 +171,7 @@ export const PersonCard = ({ personId, name, role, photo, className }: { personI
       </div>
     </>
   )
-  // People from Radarr or Sonarr have no TMDB page to open.
+  // People an Arr app names have no TMDB page to open.
   return personId > 0
     ? <Link {...appLinks.discoverPerson(personId)} className={cn('group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)} title={role ? `${name} · ${role}` : name}>{card}</Link>
     : <div className={cn('group', className)} title={role ? `${name} · ${role}` : name}>{card}</div>

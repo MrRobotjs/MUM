@@ -7,6 +7,7 @@ import {
   MINIMUM_AVAILABILITY,
   SERIES_TYPES,
   arrValuesFromApp,
+  requestSettingsChosen,
   saveArrApp,
   testArrConnection,
   type ArrApp,
@@ -31,7 +32,7 @@ type Props = {
 
 /**
  * What MUM sends when it adds a requested title to an app: quality profile,
- * root folder, tags and the app's own options, and whether the app takes 4K
+ * Lidarr's metadata profile, root folder, tags and the app's own options, and whether the app takes 4K
  * requests. Opening it reads what the app offers with the stored key; Save
  * checks again before storing anything.
  */
@@ -61,6 +62,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
       setValues((v) => ({
         ...v,
         quality_profile_id: result.quality_profiles.some((p) => p.id === v.quality_profile_id) ? v.quality_profile_id : result.quality_profiles[0]?.id ?? null,
+        metadata_profile_id: result.metadata_profiles.some((p) => p.id === v.metadata_profile_id) ? v.metadata_profile_id : result.metadata_profiles[0]?.id ?? null,
         root_folder: result.root_folders.some((f) => f.path === v.root_folder) ? v.root_folder : result.root_folders[0]?.path ?? '',
         tags: v.tags.filter((tag) => result.tags.some((t) => t.id === tag)),
       }))
@@ -86,7 +88,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, app])
 
-  const ready = inspection !== null && !loading && values.quality_profile_id !== null && values.root_folder !== ''
+  const ready = inspection !== null && !loading && requestSettingsChosen(kind, values)
 
   const close = (next: boolean) => {
     if (saving) return
@@ -119,7 +121,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
       open={open}
       onOpenChange={close}
       title={`${app.name} request settings`}
-      description={`What MUM sends when it adds a requested ${item === 'movie' ? 'movie' : 'show'} to ${name}.`}
+      description={`What MUM sends when it adds a requested ${item === 'series' ? 'show' : item} to ${name}.`}
       footer={[
         <Button key="cancel" variant="outline" onClick={() => close(false)} disabled={saving}>
           Cancel
@@ -149,6 +151,17 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
               </SelectContent>
             </Select>
           </div>
+          {kind === 'lidarr' ? (
+            <div className="space-y-2">
+              <Label>Metadata profile</Label>
+              <Select value={inspection && values.metadata_profile_id ? String(values.metadata_profile_id) : undefined} onValueChange={(v) => set('metadata_profile_id', Number(v))} disabled={!inspection}>
+                <SelectTrigger className="w-full" aria-label="Metadata profile"><SelectValue placeholder={inspection ? 'Choose a profile' : placeholder} /></SelectTrigger>
+                <SelectContent>
+                  {inspection?.metadata_profiles.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <div className="space-y-2">
             <Label>Root folder</Label>
             <Select value={inspection && values.root_folder ? values.root_folder : undefined} onValueChange={(v) => set('root_folder', v)} disabled={!inspection}>
@@ -168,7 +181,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
                 </SelectContent>
               </Select>
             </div>
-          ) : (
+          ) : kind === 'sonarr' ? (
             <div className="space-y-2">
               <Label>Series type</Label>
               <Select value={values.series_type} onValueChange={(v) => set('series_type', v)}>
@@ -178,7 +191,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
                 </SelectContent>
               </Select>
             </div>
-          )}
+          ) : null}
         </div>
         {inspection && inspection.root_folders.length === 0 ? <p className="text-xs text-destructive">{name} has no reachable root folder. Add one in {name} first.</p> : null}
         <div className="space-y-2">
@@ -204,7 +217,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
           ) : null}
           <SwitchRow id={`${formId}-search`} label="Search when added" hint={`Ask ${name} to search as soon as a title is added.`} checked={values.search_on_add} onChange={(on) => set('search_on_add', on)} />
           <SwitchRow id={`${formId}-tag-requests`} label="Tag requests" hint="Add a tag with the requester’s name to each title MUM adds." checked={values.tag_requests} onChange={(on) => set('tag_requests', on)} />
-          <SwitchRow id={`${formId}-4k`} label="4K app" hint={values.is_4k ? `Takes 4K ${item} requests instead of standard ones.` : `Takes standard ${item} requests.`} checked={values.is_4k} onChange={(on) => set('is_4k', on)} />
+          {kind === 'lidarr' ? null : <SwitchRow id={`${formId}-4k`} label="4K app" hint={values.is_4k ? `Takes 4K ${item} requests instead of standard ones.` : `Takes standard ${item} requests.`} checked={values.is_4k} onChange={(on) => set('is_4k', on)} />}
         </div>
       </form>
     </ResponsiveDialog>

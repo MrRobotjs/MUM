@@ -5,8 +5,8 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const source = (path) => readFileSync(`frontend/src/${path}`, 'utf8');
 const load = () => loadFrontend("export * from './src/lib/arrApps';");
-const sonarr = (extra = {}) => ({id: 4, kind: 'sonarr', name: 'Sonarr++', url: 'http://sonarr.lan:8989', key_set: true, is_default: true, enabled: true, quality_profile_id: 4, root_folder: '/tv', tags: [], minimum_availability: null, series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, link_url: '', version: '4.0.20', revision: 3, ...extra});
-const inspection = {version: '4.0.20', quality_profiles: [{id: 6, name: 'HD-1080p'}, {id: 7, name: 'Ultra-HD'}], root_folders: [{path: '/tv', free_space: 10}, {path: '/anime', free_space: 5}], tags: []};
+const sonarr = (extra = {}) => ({id: 4, kind: 'sonarr', name: 'Sonarr++', url: 'http://sonarr.lan:8989', key_set: true, is_default: true, enabled: true, quality_profile_id: 4, metadata_profile_id: 0, root_folder: '/tv', tags: [], minimum_availability: null, series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, link_url: '', version: '4.0.20', revision: 3, ...extra});
+const inspection = {version: '4.0.20', quality_profiles: [{id: 6, name: 'HD-1080p'}, {id: 7, name: 'Ultra-HD'}], metadata_profiles: [], root_folders: [{path: '/tv', free_space: 10}, {path: '/anime', free_space: 5}], tags: []};
 
 test('Settings > Arr Apps has a list and a page per app, and the old per-kind page is gone', () => {
   const router = source('router/AppRouter.tsx');
@@ -63,16 +63,17 @@ test("an app's settings page has Connection, Keep searching and Stuck downloads 
   for (const label of ['Name', 'Address', 'API key', 'Link address \\(optional\\)']) assert.match(form, new RegExp(label));
 });
 
-test('Lidarr can be added and has every job, but takes no requests', () => {
+test('every type of app can be added, has every job and can take requests', () => {
   const dialog = source('components/arrApps/AddArrAppDialog.tsx');
   assert.match(dialog, /ARR_KINDS\.map\(/, 'the types come from one list');
   const page = source('pages/AdminSettingsArrAppPage.tsx');
   assert.doesNotMatch(page, /hasArrJobs/, 'every type of app has every tab');
   const card = source('components/arrApps/ArrAppSettingsCard.tsx');
   assert.doesNotMatch(card, /yet/);
-  assert.match(card, /takesRequests\(app\.kind\) \? <Row label="Requests">/);
+  assert.match(card, /<Row label="Requests">\{arrRequestsSummary\(app\)\}/);
   const discover = source('components/discover/RequestApps.tsx');
-  assert.match(discover, /takesRequests\(app\.kind\)/, 'Discover lists only apps that can take requests');
+  assert.match(discover, /hasRequestSettings\(app\)/, 'an app without request settings can’t be turned on');
+  assert.match(discover, /Choose its request settings first/);
 });
 
 test('the app page gear opens its settings', () => {

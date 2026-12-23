@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
 // queueFixture is a fake Arr app, Radarr unless app says otherwise, with a download queue. It records every
@@ -35,7 +37,7 @@ func newQueueFixture(t *testing.T) *queueFixture {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		path, ok := strings.CutPrefix(r.URL.Path, arrAPIPath[strings.ToLower(f.app)])
+		path, ok := strings.CutPrefix(r.URL.Path, arrDefinition(strings.ToLower(f.app)).APIPath)
 		if !ok {
 			w.WriteHeader(404)
 			return
@@ -45,6 +47,8 @@ func newQueueFixture(t *testing.T) *queueFixture {
 			w.Write([]byte(`{"appName":"` + f.app + `","version":"5.14.0"}`))
 		case path == "/qualityprofile":
 			w.Write([]byte(`[{"id":4,"name":"HD"}]`))
+		case path == "/metadataprofile":
+			w.Write([]byte(`[{"id":5,"name":"Standard"}]`))
 		case path == "/rootfolder":
 			w.Write([]byte(`[{"path":"/media","accessible":true,"freeSpace":1}]`))
 		case path == "/tag":
@@ -153,9 +157,9 @@ func runStuck(t *testing.T, a *App, token string, id int64) {
 func TestStuckDecisionRules(t *testing.T) {
 	now := time.Now()
 	s := defaultStuckSettings()
-	rec := func(extra map[string]any) arrQueueRecord {
+	rec := func(extra map[string]any) arrapp.QueueRecord {
 		encoded, _ := json.Marshal(download(7, "abc", extra))
-		var r arrQueueRecord
+		var r arrapp.QueueRecord
 		json.Unmarshal(encoded, &r)
 		return r
 	}
@@ -163,7 +167,7 @@ func TestStuckDecisionRules(t *testing.T) {
 	stalled := map[string]any{"status": "warning", "errorMessage": "The download is stalled with no connections"}
 	cases := []struct {
 		name    string
-		rec     arrQueueRecord
+		rec     arrapp.QueueRecord
 		prev    *stuckMemory
 		strikes int
 		remove  bool
@@ -386,7 +390,7 @@ func TestStuckDownloadsShowTheMovie(t *testing.T) {
 }
 
 func TestStuckMediaReadsSeriesAndEpisodes(t *testing.T) {
-	var rec arrQueueRecord
+	var rec arrapp.QueueRecord
 	if err := json.Unmarshal([]byte(`{"title":"The.Bear.S03E04.1080p","series":{"title":"The Bear","year":2022,"images":[{"coverType":"poster","remoteUrl":"https://artworks.thetvdb.com/banners/v4/series/1/posters/abc.jpg"}]},"episode":{"seasonNumber":3,"episodeNumber":4}}`), &rec); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +403,7 @@ func TestStuckMediaReadsSeriesAndEpisodes(t *testing.T) {
 	if m := stuckMediaOf(rec); m.Detail != "S02" {
 		t.Fatal("a season pack", m)
 	}
-	if m := stuckMediaOf(arrQueueRecord{Title: "Unknown.Release"}); m != (stuckMedia{}) {
+	if m := stuckMediaOf(arrapp.QueueRecord{Title: "Unknown.Release"}); m != (stuckMedia{}) {
 		t.Fatal("a download with no movie or series", m)
 	}
 }
@@ -467,9 +471,9 @@ func TestStuckDownloadsLookUpUnknownTitlesOnTMDB(t *testing.T) {
 func TestStuckNotesSayWhy(t *testing.T) {
 	now := time.Now()
 	s := defaultStuckSettings()
-	rec := func(extra map[string]any) arrQueueRecord {
+	rec := func(extra map[string]any) arrapp.QueueRecord {
 		encoded, _ := json.Marshal(download(7, "abc", extra))
-		var r arrQueueRecord
+		var r arrapp.QueueRecord
 		json.Unmarshal(encoded, &r)
 		return r
 	}

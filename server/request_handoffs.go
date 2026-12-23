@@ -6,14 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
-// Approved requests are handed to the default standard Radarr (movies) or
-// Sonarr (shows) app by a background worker. Each step that changes the remote
+// Approved requests are handed to the default standard Radarr (movies), Sonarr
+// (shows) or Lidarr (albums) app by a background worker. Each step that changes the remote
 // app is recorded first, so a reply lost to a timeout or a restart is
 // settled by looking the title up again rather than by sending the add twice.
 
@@ -30,7 +31,7 @@ var handoffBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Min
 // Failure codes stored on a request. They are fixed values; remote replies
 // are never stored or shown.
 const (
-	handoffNoApp       = "ARR_APP_MISSING"
+	handoffNoApp          = "ARR_APP_MISSING"
 	handoffUnreachable    = "ARR_UNREACHABLE"
 	handoffUnauthorized   = "ARR_UNAUTHORIZED"
 	handoffRejected       = "ARR_REJECTED"
@@ -39,20 +40,23 @@ const (
 	handoffAddUnconfirmed = "ARR_ADD_UNCONFIRMED"
 	handoffNoTVDB         = "SONARR_NO_TVDB_ID"
 	handoffNoSeasons      = "SONARR_SEASONS_NOT_FOUND"
+	handoffNoMetadata     = "LIDARR_NO_METADATA_PROFILE"
+	handoffAdding         = "LIDARR_ADDING_ARTIST"
 )
 
 type handoffJob struct {
 	RequestID                       int64
 	Kind                            string
-	AppID                        int64
+	AppID                           int64
 	URL, Key                        string
 	Stage                           string
 	RemoteID                        int64
 	Attempts                        int
 	TMDBID                          int64
 	TVDBID                          int64
+	AlbumID                         string
 	Seasons                         []int
-	Profile                         int64
+	Profile, MetadataProfile        int64
 	RootFolder                      string
 	Tags                            []int64
 	MinimumAvailability, SeriesType string
@@ -91,15 +95,27 @@ func handoffError(stage string, err error) handoffOutcome {
 		}
 		return handoffFailed(stage, handoffRejected)
 	}
-	if errors.Is(err, errArrMalformed) {
+	switch {
+	case errors.Is(err, arrapp.ErrNoTVDB):
+		return handoffFailed(stage, handoffNoTVDB)
+	case errors.Is(err, arrapp.ErrNoSeasons):
+		return handoffFailed(stage, handoffNoSeasons)
+	case errors.Is(err, arrapp.ErrNoMetadataProfile):
+		return handoffFailed(stage, handoffNoMetadata)
+	case errors.Is(err, arrapp.ErrAdding):
+		return handoffOutcome{Result: "retry", Stage: stage, Code: handoffAdding}
+	case errors.Is(err, arrapp.ErrMalformed):
 		return handoffFailed(stage, handoffUnexpected)
 	}
 	return handoffOutcome{Result: "retry", Stage: stage, Code: handoffUnreachable}
 }
 
-// rejected reports whether the app answered a write with a client error,
-// so the write did not happen.
+// rejected reports whether the write did not happen: it was never sent, or the
+// app answered it with a client error.
 func rejected(err error) bool {
+	if errors.Is(err, arrapp.ErrNotSent) {
+		return true
+	}
 	status, ok := errors.AsType[*providerHTTPError](err)
 	return ok && status.StatusCode >= 400 && status.StatusCode < 500 && status.StatusCode != 408 && status.StatusCode != 429
 }
@@ -113,10 +129,10 @@ func queueHandoff(ctx context.Context, tx *sql.Tx, request int64, now time.Time)
 	// still on and of the request's kind and quality; otherwise (deleted,
 	// turned off or changed) the default app's own settings apply.
 	_, err := tx.ExecContext(ctx, `INSERT INTO request_handoffs(request_id,kind,app_id,quality_profile_id,root_folder,tags,next_attempt_at,created_at,updated_at)
-	 SELECT m.id,CASE m.media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END,s.id,
+	 SELECT m.id,`+arrKindSQL("m.media_type")+`,s.id,
 	  CASE WHEN s.id IS NOT NULL THEN m.quality_profile_id END,CASE WHEN s.id IS NOT NULL THEN m.root_folder END,CASE WHEN s.id IS NOT NULL THEN m.tags END,
 	  ?,?,? FROM media_requests m
-	 LEFT JOIN arr_apps s ON s.id=m.app_id AND s.enabled=1 AND s.is_4k=m.is_4k AND s.kind=CASE m.media_type WHEN 'movie' THEN 'radarr' ELSE 'sonarr' END
+	 LEFT JOIN arr_apps s ON s.id=m.app_id AND s.enabled=1 AND s.is_4k=m.is_4k AND s.kind=`+arrKindSQL("m.media_type")+` AND `+arrCanAddSQL+`
 	 WHERE m.id=?
 	 ON CONFLICT(request_id) DO UPDATE SET attempts=0,next_attempt_at=excluded.next_attempt_at,runner_id=NULL,lease_until=NULL,updated_at=excluded.updated_at`,
 		stamp, stamp, stamp, request)
@@ -155,12 +171,12 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		var profile sql.NullInt64
 		var folder, chosenTags sql.NullString
 		stamp := utcTimestamp(now)
-		err := tx.QueryRowContext(ctx, `SELECT h.request_id,h.kind,h.app_id,h.stage,coalesce(h.remote_id,0),h.attempts,t.tmdb_id,t.tvdb_id,r.requested_by,coalesce(`+humanNameSQL("u")+`,''),
+		err := tx.QueryRowContext(ctx, `SELECT h.request_id,h.kind,h.app_id,h.stage,coalesce(h.remote_id,0),h.attempts,coalesce(t.tmdb_id,0),t.tvdb_id,coalesce(t.album_id,''),r.requested_by,coalesce(`+humanNameSQL("u")+`,''),
 		 r.is_4k,h.quality_profile_id,h.root_folder,h.tags
 		 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id LEFT JOIN user_accounts u ON u.uuid=r.requested_by
 		 WHERE r.status='approved' AND h.stage<>'done' AND (h.runner_id IS NULL AND h.next_attempt_at<=? OR h.runner_id IS NOT NULL AND h.lease_until<?)
 		 ORDER BY h.next_attempt_at,h.request_id LIMIT 1`, stamp, stamp).
-			Scan(&j.RequestID, &j.Kind, &server, &j.Stage, &j.RemoteID, &j.Attempts, &j.TMDBID, &tvdb, &asker, &askerName, &fourK, &profile, &folder, &chosenTags)
+			Scan(&j.RequestID, &j.Kind, &server, &j.Stage, &j.RemoteID, &j.Attempts, &j.TMDBID, &tvdb, &j.AlbumID, &asker, &askerName, &fourK, &profile, &folder, &chosenTags)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -171,7 +187,7 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		j.TVDBID = tvdb.Int64
 		// The app is chosen once: the one picked at approval, or the kind's
 		// default of the request's quality when the hand-off starts.
-		query := "SELECT id,url,api_key,quality_profile_id,root_folder,tags,coalesce(minimum_availability,''),coalesce(series_type,''),coalesce(season_folders,0),search_on_add,tag_requests FROM arr_apps WHERE enabled=1 AND "
+		query := "SELECT id,url,api_key,coalesce(quality_profile_id,0),coalesce(metadata_profile_id,0),coalesce(root_folder,''),tags,coalesce(minimum_availability,''),coalesce(series_type,''),coalesce(season_folders,0),search_on_add,tag_requests FROM arr_apps WHERE enabled=1 AND "
 		args := []any{}
 		if server.Valid {
 			query += "id=?"
@@ -182,7 +198,7 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 		}
 		var tags string
 		var tagRequests bool
-		err = tx.QueryRowContext(ctx, query, args...).Scan(&j.AppID, &j.URL, &j.Key, &j.Profile, &j.RootFolder, &tags, &j.MinimumAvailability, &j.SeriesType, &j.SeasonFolders, &j.SearchOnAdd, &tagRequests)
+		err = tx.QueryRowContext(ctx, query, args...).Scan(&j.AppID, &j.URL, &j.Key, &j.Profile, &j.MetadataProfile, &j.RootFolder, &tags, &j.MinimumAvailability, &j.SeriesType, &j.SeasonFolders, &j.SearchOnAdd, &tagRequests)
 		if errors.Is(err, sql.ErrNoRows) && !server.Valid {
 			// No default app yet: the request waits until one is connected.
 			_, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET next_attempt_at=? WHERE request_id=?", utcTimestamp(now.Add(handoffAppWait)), j.RequestID)
@@ -209,7 +225,7 @@ func (a *App) claimHandoff(ctx context.Context, now time.Time) (*handoffJob, boo
 			j.RootFolder = folder.String
 		}
 		if tagRequests {
-			j.RequesterTag = requesterTagLabel(askerName, asker)
+			j.RequesterTag = arrapp.RequesterTagLabel(askerName, asker)
 		}
 		rows, err := tx.QueryContext(ctx, "SELECT season_number FROM media_request_seasons WHERE request_id=? ORDER BY season_number", j.RequestID)
 		if err != nil {
@@ -306,163 +322,68 @@ func (a *App) finishHandoff(ctx context.Context, job *handoffJob, out handoffOut
 	})
 }
 
-// arrRecord is a movie or series as Radarr or Sonarr return it. It is kept
-// whole so a PUT sends back every field the app gave.
-type arrRecord map[string]any
-
-func (r arrRecord) id() int64 {
-	n, _ := r["id"].(float64)
-	if n < 1 || n > 1<<53 {
-		return 0
-	}
-	return int64(n)
-}
-
-func (r arrRecord) flag(name string) bool {
-	b, _ := r[name].(bool)
-	return b
-}
-
-// find looks a title up in the app's library by its TMDB (Radarr) or
-// TVDB (Sonarr) ID; nil means the app doesn't have it.
-func (c *arrClient) find(ctx context.Context, id int64) (arrRecord, error) {
-	path := "/api/v3/movie?tmdbId=" + strconv.FormatInt(id, 10)
-	if c.kind == "sonarr" {
-		path = "/api/v3/series?tvdbId=" + strconv.FormatInt(id, 10)
-	}
-	var found []arrRecord
-	if err := c.get(ctx, path, &found); err != nil {
-		return nil, err
-	}
-	for _, r := range found {
-		if r.id() > 0 {
-			return r, nil
-		}
-	}
-	return nil, nil
-}
-
-// lookup reads a title the app doesn't have yet, as the base of an add.
-func (c *arrClient) lookup(ctx context.Context, id int64) (arrRecord, error) {
-	if c.kind == "radarr" {
-		var movie arrRecord
-		if err := c.get(ctx, "/api/v3/movie/lookup/tmdb?tmdbId="+strconv.FormatInt(id, 10), &movie); err != nil {
-			return nil, err
-		}
-		if tmdb, _ := movie["tmdbId"].(float64); int64(tmdb) != id {
-			return nil, nil
-		}
-		return movie, nil
-	}
-	var series []arrRecord
-	if err := c.get(ctx, "/api/v3/series/lookup?term="+url.QueryEscape("tvdb:"+strconv.FormatInt(id, 10)), &series); err != nil {
-		return nil, err
-	}
-	for _, s := range series {
-		if tvdb, _ := s["tvdbId"].(float64); int64(tvdb) == id {
-			return s, nil
-		}
-	}
-	return nil, nil
-}
-
-// markSeasons sets the requested seasons of a Sonarr record to monitored and,
-// for a new series, every other season to unmonitored. It reports whether
-// any requested season exists.
-func markSeasons(record arrRecord, requested []int, others bool) bool {
-	seasons, _ := record["seasons"].([]any)
-	found := false
-	for _, raw := range seasons {
-		season, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		number, _ := season["seasonNumber"].(float64)
-		if slices.Contains(requested, int(number)) {
-			season["monitored"] = true
-			found = true
-		} else if others {
-			season["monitored"] = false
-		}
-	}
-	return found
+// request is what the app is asked for.
+func (j *handoffJob) request() arrapp.Request {
+	return arrapp.Request{TMDBID: j.TMDBID, TVDBID: j.TVDBID, AlbumID: j.AlbumID, Seasons: j.Seasons, QualityProfile: j.Profile, MetadataProfile: j.MetadataProfile, RootFolder: j.RootFolder, Tags: slices.Clone(j.Tags),
+		SearchOnAdd: j.SearchOnAdd, MinimumAvailability: j.MinimumAvailability, SeriesType: j.SeriesType, SeasonFolders: j.SeasonFolders}
 }
 
 // executeHandoff does the remote part of one attempt.
 func (a *App) executeHandoff(ctx context.Context, job *handoffJob) handoffOutcome {
-	client, err := newArrClient(job.Kind, job.URL, job.Key, a.ProviderHTTP)
+	client, err := newArrRequests(job.Kind, job.URL, job.Key, a.ProviderHTTP)
 	if err != nil {
 		return handoffFailed(job.Stage, handoffNoApp)
 	}
-	id := job.TMDBID
-	if job.Kind == "sonarr" {
-		if job.TVDBID == 0 {
-			return handoffFailed(job.Stage, handoffNoTVDB)
-		}
-		id = job.TVDBID
-	}
-	record, err := client.find(ctx, id)
+	want := job.request()
+	title, err := client.Find(ctx, want)
 	if err != nil {
 		return handoffError(job.Stage, err)
 	}
-	if record == nil {
+	if title == nil {
 		if job.Stage == "adding" {
 			// An earlier add's reply was lost and the title isn't there: an
 			// administrator decides whether to send it again.
 			return handoffFailed("queued", handoffAddUnconfirmed)
 		}
-		return a.addTitle(ctx, client, job, id)
+		return a.addTitle(ctx, client, job, want)
 	}
-	return a.monitorTitle(ctx, client, job, record)
+	return a.monitorTitle(ctx, client, job, want, title)
 }
 
 // addTitle sends a title the app doesn't have, recording the add first.
-func (a *App) addTitle(ctx context.Context, client *arrClient, job *handoffJob, id int64) handoffOutcome {
-	body, err := client.lookup(ctx, id)
+func (a *App) addTitle(ctx context.Context, client arrRequests, job *handoffJob, want arrapp.Request) handoffOutcome {
+	title, err := client.Describe(ctx, want)
 	if err != nil {
 		return handoffError("queued", err)
 	}
-	if body == nil {
+	if title == nil {
 		return handoffFailed("queued", handoffNotFound)
 	}
-	tags := slices.Clone(job.Tags)
 	if job.RequesterTag != "" {
 		// Looking the tag up before creating it makes a repeat harmless.
-		tag, err := client.requesterTag(ctx, job.RequesterTag)
+		tag, err := client.RequesterTag(ctx, job.RequesterTag)
 		if err != nil {
 			return handoffError("queued", err)
 		}
-		if !slices.Contains(tags, tag) {
-			tags = append(tags, tag)
+		if !slices.Contains(want.Tags, tag) {
+			want.Tags = append(want.Tags, tag)
 		}
 	}
-	delete(body, "id")
-	body["qualityProfileId"], body["rootFolderPath"], body["monitored"], body["tags"] = job.Profile, job.RootFolder, true, tags
-	path := "/api/v3/movie"
-	if job.Kind == "radarr" {
-		body["minimumAvailability"] = job.MinimumAvailability
-		body["addOptions"] = map[string]any{"searchForMovie": job.SearchOnAdd}
-	} else {
-		path = "/api/v3/series"
-		if !markSeasons(body, job.Seasons, true) {
-			return handoffFailed("queued", handoffNoSeasons)
-		}
-		body["seriesType"], body["seasonFolder"], body["monitorNewItems"] = job.SeriesType, job.SeasonFolders, "none"
-		body["addOptions"] = map[string]any{"ignoreEpisodesWithFiles": true, "searchForMissingEpisodes": job.SearchOnAdd}
+	if err := client.Prepare(title, want); err != nil {
+		return handoffError("queued", err)
 	}
 	if err := a.checkpointHandoff(ctx, job, "adding", 0); err != nil {
 		return handoffOutcome{Result: "lost"}
 	}
-	var added arrRecord
-	sendErr := client.send(ctx, http.MethodPost, path, body, &added)
-	if sendErr == nil && added.id() > 0 {
-		return handoffDone(added.id())
+	added, sendErr := client.Add(ctx, title)
+	if sendErr == nil && added > 0 {
+		return handoffDone(added)
 	}
 	// The add may or may not have happened: look again.
-	again, findErr := client.find(ctx, id)
+	again, findErr := client.Find(ctx, want)
 	switch {
 	case findErr == nil && again != nil:
-		return handoffDone(again.id())
+		return handoffDone(again.ID())
 	case findErr != nil:
 		return handoffError("adding", findErr)
 	case sendErr != nil && rejected(sendErr):
@@ -475,69 +396,16 @@ func (a *App) addTitle(ctx context.Context, client *arrClient, job *handoffJob, 
 // the requested seasons for a show, and starts a search when the app is
 // set to search on add. Setting monitored again is harmless, so a restart
 // in this step simply repeats it.
-func (a *App) monitorTitle(ctx context.Context, client *arrClient, job *handoffJob, record arrRecord) handoffOutcome {
-	remote := record.id()
-	if job.Kind == "radarr" {
-		if record.flag("monitored") {
-			if job.SearchOnAdd && !record.flag("hasFile") {
-				_ = client.post(ctx, "/api/v3/command", map[string]any{"name": "MoviesSearch", "movieIds": []int64{remote}})
-			}
-			return handoffDone(remote)
-		}
+func (a *App) monitorTitle(ctx context.Context, client arrRequests, job *handoffJob, want arrapp.Request, title arrapp.Record) handoffOutcome {
+	remote := title.ID()
+	if client.Watching(ctx, title, want) {
+		return handoffDone(remote)
 	}
 	if err := a.checkpointHandoff(ctx, job, "monitoring", remote); err != nil {
 		return handoffOutcome{Result: "lost"}
 	}
-	path := "/api/v3/movie/" + strconv.FormatInt(remote, 10)
-	if job.Kind == "sonarr" {
-		path = "/api/v3/series/" + strconv.FormatInt(remote, 10)
-	}
-	var full arrRecord
-	if err := client.get(ctx, path, &full); err != nil {
+	if err := client.Monitor(ctx, remote, want); err != nil {
 		return handoffError("monitoring", err)
-	}
-	if full.id() != remote {
-		return handoffFailed("monitoring", handoffUnexpected)
-	}
-	full["monitored"] = true
-	if job.Kind == "sonarr" && !markSeasons(full, job.Seasons, false) {
-		return handoffFailed("monitoring", handoffNoSeasons)
-	}
-	if err := client.send(ctx, http.MethodPut, path, full, nil); err != nil {
-		return handoffError("monitoring", err)
-	}
-	if job.Kind == "radarr" {
-		if job.SearchOnAdd && !full.flag("hasFile") {
-			_ = client.post(ctx, "/api/v3/command", map[string]any{"name": "MoviesSearch", "movieIds": []int64{remote}})
-		}
-		return handoffDone(remote)
-	}
-	// Episodes of a requested season may still be unmonitored on their own.
-	var episodes []struct {
-		ID        int64 `json:"id"`
-		Season    int   `json:"seasonNumber"`
-		Monitored bool  `json:"monitored"`
-	}
-	if err := client.get(ctx, "/api/v3/episode?seriesId="+strconv.FormatInt(remote, 10), &episodes); err != nil {
-		return handoffError("monitoring", err)
-	}
-	ids := []int64{}
-	for _, e := range episodes {
-		if e.ID > 0 && !e.Monitored && slices.Contains(job.Seasons, e.Season) {
-			ids = append(ids, e.ID)
-		}
-	}
-	if len(ids) > 0 {
-		if err := client.send(ctx, http.MethodPut, "/api/v3/episode/monitor", map[string]any{"episodeIds": ids, "monitored": true}, nil); err != nil {
-			return handoffError("monitoring", err)
-		}
-	}
-	if job.SearchOnAdd {
-		for _, season := range job.Seasons {
-			if client.post(ctx, "/api/v3/command", map[string]any{"name": "SeasonSearch", "seriesId": remote, "seasonNumber": season}) != nil {
-				break
-			}
-		}
 	}
 	return handoffDone(remote)
 }
@@ -725,7 +593,7 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 
 // handoffFailureText describes a failure code for administrators.
 var handoffFailureText = map[string]string{
-	handoffNoApp:       "No Arr app that takes requests is on to send it to",
+	handoffNoApp:          "No Arr app that takes requests is on to send it to",
 	handoffUnreachable:    "The app could not be reached",
 	handoffUnauthorized:   "The app refused MUM's API key",
 	handoffRejected:       "The app refused the request",
@@ -734,6 +602,8 @@ var handoffFailureText = map[string]string{
 	handoffAddUnconfirmed: "The add couldn't be confirmed and the title isn't in the app; retry to send it again",
 	handoffNoTVDB:         "The show has no TVDB ID, which Sonarr needs",
 	handoffNoSeasons:      "Sonarr doesn't list the requested seasons",
+	handoffNoMetadata:     "Lidarr needs a metadata profile to add the artist; choose one in its request settings",
+	handoffAdding:         "Lidarr was still adding the artist; retry to send it again",
 }
 
 func handoffFailureMessage(code string) string {

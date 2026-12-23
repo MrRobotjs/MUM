@@ -223,9 +223,11 @@ func (s *Store) write(ctx context.Context, action func(*sql.Tx) error) error {
 	return tx.Commit()
 }
 
-// migrate applies the migrations this database doesn't have yet. The 095
-// migration rebuilds a table others point at, so it runs in a transaction of
-// its own; the ones before it rely on foreign keys being enforced.
+// rebuildMigrations rebuild tables others point at. Each runs in a transaction
+// of its own, as the ones around them rely on foreign keys being enforced.
+var rebuildMigrations = []string{"095_lidarr_apps.sql", "100_album_requests.sql"}
+
+// migrate applies the migrations this database doesn't have yet.
 func (s *Store) migrate(ctx context.Context) error {
 	entries, err := migrationFiles.ReadDir("go_migrations")
 	if err != nil {
@@ -251,17 +253,19 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	const lidarr = "095_lidarr_apps.sql"
-	at := slices.Index(files, lidarr)
-	if at < 0 {
-		return fmt.Errorf("migration %s is missing", lidarr)
-	}
-	if err := migrateThrough(ctx, conn, files, at, applied == 0); err != nil {
-		return err
-	}
-	if last < lidarr {
-		if err := migrateThrough(ctx, conn, files, at+1, true); err != nil {
+	for i, rebuild := range rebuildMigrations {
+		at := slices.Index(files, rebuild)
+		if at < 0 {
+			return fmt.Errorf("migration %s is missing", rebuild)
+		}
+		// The first migrations rebuild tables too, on a database without them.
+		if err := migrateThrough(ctx, conn, files, at, i == 0 && applied == 0); err != nil {
 			return err
+		}
+		if last < rebuild {
+			if err := migrateThrough(ctx, conn, files, at+1, true); err != nil {
+				return err
+			}
 		}
 	}
 	return migrateThrough(ctx, conn, files, len(files), false)

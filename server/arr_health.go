@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 )
@@ -124,19 +123,14 @@ func (a *App) sweepIntegrationHealth(ctx context.Context, force bool) error {
 				target := due[index]
 				client, err := newArrClient(target.kind, target.url, target.key, a.ProviderHTTP)
 				probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-				var status struct {
-					AppName string `json:"appName"`
-					Version string `json:"version"`
-				}
 				if err == nil {
-					err = client.get(probe, client.api+"/system/status", &status)
+					_, err = client.Status(probe)
 				}
 				cancel()
 				if ctx.Err() != nil {
 					continue
 				}
-				online := err == nil && strings.EqualFold(status.AppName, arrAppName[target.kind]) && status.Version != "" && len(status.Version) <= 64
-				results[index] = integrationHealthResult{revision: target.revision, online: online, checked: time.Now()}
+				results[index] = integrationHealthResult{revision: target.revision, online: err == nil, checked: time.Now()}
 			}
 		})
 	}

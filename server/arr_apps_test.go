@@ -39,6 +39,8 @@ func newArrFixture(t *testing.T, app, version string) *arrFixture {
 			w.Write([]byte(`{"appName":"` + f.app + `","version":"` + f.version + `"}`))
 		case api + "/qualityprofile":
 			w.Write([]byte(`[{"id":4,"name":"HD-1080p"},{"id":7,"name":"Ultra-HD"}]`))
+		case api + "/metadataprofile":
+			w.Write([]byte(`[{"id":5,"name":"Standard"}]`))
 		case api + "/rootfolder":
 			w.Write([]byte(`[{"path":"/media/movies","accessible":true,"freeSpace":1000},{"path":"/offline","accessible":false,"freeSpace":0}]`))
 		case api + "/tag":

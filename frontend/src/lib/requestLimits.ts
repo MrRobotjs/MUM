@@ -1,11 +1,13 @@
 import { requestJson } from '../util/apiClient'
 
-/** How many movies and seasons someone may request in a number of days; a null limit is no limit. */
+/** How many movies, seasons and albums someone may request in a number of days; a null limit is no limit. */
 export type RequestLimits = {
   movie_limit: number | null
   movie_days: number
   season_limit: number | null
   season_days: number
+  album_limit: number | null
+  album_days: number
 }
 
 export type DefaultLimits = RequestLimits & { revision: number }
@@ -19,22 +21,23 @@ export type UserLimits = {
   defaults: RequestLimits
   /** Administrators have no limits. */
   exempt: boolean
-  used: { movies: number; seasons: number }
+  used: { movies: number; seasons: number; albums: number }
 }
 
 export type Allowance = { limit: number; days: number; used: number }
 
 /** What the signed-in person may still request; null for no limit. */
-export type RequestAllowance = { exempt: boolean; movies: Allowance | null; seasons: Allowance | null }
+export type RequestAllowance = { exempt: boolean; movies: Allowance | null; seasons: Allowance | null; albums: Allowance | null }
 
 const whole = (v: unknown, min: number, max: number): v is number => Number.isSafeInteger(v) && (v as number) >= min && (v as number) <= max
 const limitOk = (v: unknown) => v === null || whole(v, 1, 1000)
 
 function validLimits(l: RequestLimits) {
-  return Boolean(l) && limitOk(l.movie_limit) && limitOk(l.season_limit) && whole(l.movie_days, 1, 365) && whole(l.season_days, 1, 365)
+  return Boolean(l) && limitsProblem(l) === null
 }
 
-const copy = (l: RequestLimits): RequestLimits => ({ movie_limit: l.movie_limit, movie_days: l.movie_days, season_limit: l.season_limit, season_days: l.season_days })
+const copy = (l: RequestLimits): RequestLimits => ({ movie_limit: l.movie_limit, movie_days: l.movie_days, season_limit: l.season_limit, season_days: l.season_days,
+  album_limit: l.album_limit, album_days: l.album_days })
 
 function parseLimits(value: unknown): RequestLimits {
   const l = value as RequestLimits
@@ -51,10 +54,10 @@ export function parseDefaultLimits(value: unknown): DefaultLimits {
 export function parseUserLimits(value: unknown): UserLimits {
   const v = value as UserLimits
   if (!v || typeof v.custom !== 'boolean' || !whole(v.revision, 0, Number.MAX_SAFE_INTEGER) || typeof v.exempt !== 'boolean' ||
-    (v.custom ? v.limits === null : v.limits !== null) || !v.used || !whole(v.used.movies, 0, 1_000_000) || !whole(v.used.seasons, 0, 1_000_000))
+    (v.custom ? v.limits === null : v.limits !== null) || !v.used || !whole(v.used.movies, 0, 1_000_000) || !whole(v.used.seasons, 0, 1_000_000) || !whole(v.used.albums, 0, 1_000_000))
     throw Error('Invalid request limits')
   return { custom: v.custom, revision: v.revision, limits: v.limits === null ? null : parseLimits(v.limits), defaults: parseLimits(v.defaults), exempt: v.exempt,
-    used: { movies: v.used.movies, seasons: v.used.seasons } }
+    used: { movies: v.used.movies, seasons: v.used.seasons, albums: v.used.albums } }
 }
 
 function parseAllowanceOf(value: unknown): Allowance | null {
@@ -67,13 +70,13 @@ function parseAllowanceOf(value: unknown): Allowance | null {
 export function parseAllowance(value: unknown): RequestAllowance {
   const v = value as RequestAllowance
   if (!v || typeof v.exempt !== 'boolean') throw Error('Invalid allowance')
-  return { exempt: v.exempt, movies: parseAllowanceOf(v.movies), seasons: parseAllowanceOf(v.seasons) }
+  return { exempt: v.exempt, movies: parseAllowanceOf(v.movies), seasons: parseAllowanceOf(v.seasons), albums: parseAllowanceOf(v.albums) }
 }
 
 /** Whether the limits can be saved; returns the problem, or null. */
 export function limitsProblem(l: RequestLimits): string | null {
-  if (!limitOk(l.movie_limit) || !limitOk(l.season_limit)) return 'A limit is 1 to 1,000 requests.'
-  if (!whole(l.movie_days, 1, 365) || !whole(l.season_days, 1, 365)) return 'A period is 1 to 365 days.'
+  if (![l.movie_limit, l.season_limit, l.album_limit].every(limitOk)) return 'A limit is 1 to 1,000 requests.'
+  if (![l.movie_days, l.season_days, l.album_days].every((days) => whole(days, 1, 365))) return 'A period is 1 to 365 days.'
   return null
 }
 
@@ -85,15 +88,15 @@ const period = (days: number) => (days === 1 ? 'today' : days === 7 ? 'this week
 
 /** One line naming the limits, for a card's summary. */
 export function describeLimits(l: RequestLimits) {
-  if (l.movie_limit === null && l.season_limit === null) return 'No limits'
+  if (l.movie_limit === null && l.season_limit === null && l.album_limit === null) return 'No limits'
   const part = (limit: number | null, days: number, word: string) => (limit === null ? `no limit on ${word}s` : `${count(limit, word)} ${every(days)}`)
-  const text = `${part(l.movie_limit, l.movie_days, 'movie')} · ${part(l.season_limit, l.season_days, 'season')}`
+  const text = [part(l.movie_limit, l.movie_days, 'movie'), part(l.season_limit, l.season_days, 'season'), part(l.album_limit, l.album_days, 'album')].join(' · ')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
 /** What the signed-in person may still request of one type, or null when no limit applies. */
-export function allowanceFor(a: RequestAllowance | undefined, kind: 'movie' | 'season'): { text: string; left: number } | null {
-  const x = a && !a.exempt ? (kind === 'movie' ? a.movies : a.seasons) : null
+export function allowanceFor(a: RequestAllowance | undefined, kind: 'movie' | 'season' | 'album'): { text: string; left: number } | null {
+  const x = a && !a.exempt ? a[`${kind}s`] : null
   if (!x) return null
   const left = Math.max(x.limit - x.used, 0)
   return { left, text: left === 0 ? `No ${kind} requests left; ${x.limit} ${every(x.days)}` : `${left} of ${x.limit} ${kind} request${x.limit === 1 ? '' : 's'} left ${period(x.days)}` }
@@ -101,7 +104,7 @@ export function allowanceFor(a: RequestAllowance | undefined, kind: 'movie' | 's
 
 /** Lines saying what the signed-in person may still request. */
 export function describeAllowance(a: RequestAllowance): string[] {
-  return (['movie', 'season'] as const).flatMap((kind) => allowanceFor(a, kind)?.text ?? [])
+  return (['movie', 'season', 'album'] as const).flatMap((kind) => allowanceFor(a, kind)?.text ?? [])
 }
 
 export const DEFAULT_LIMITS_PATH = '/api/settings/request-limits'

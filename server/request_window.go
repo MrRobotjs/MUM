@@ -7,21 +7,23 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
 // requestOptionsWait bounds how long the list waits for every app together.
 var requestOptionsWait = 10 * time.Second
 
-// requestAppChoice is one Radarr or Sonarr app a Request Advanced holder
+// requestAppChoice is one Arr app a Request Advanced holder
 // can send a request to: what it offers and its own settings, which start the
 // choice. Its address and key are never shown.
 type requestAppChoice struct {
 	ID               int64               `json:"id"`
 	Name             string              `json:"name"`
 	IsDefault        bool                `json:"is_default"`
-	QualityProfiles  []arrQualityProfile `json:"quality_profiles"`
-	RootFolders      []arrRootFolder     `json:"root_folders"`
-	Tags             []arrTag            `json:"tags"`
+	QualityProfiles  []arrapp.Profile    `json:"quality_profiles"`
+	RootFolders      []arrapp.RootFolder `json:"root_folders"`
+	Tags             []arrapp.Tag        `json:"tags"`
 	QualityProfileID int64               `json:"quality_profile_id"`
 	RootFolder       string              `json:"root_folder"`
 	DefaultTags      []int64             `json:"default_tags"`
@@ -40,7 +42,7 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	kind, fourK := query.Get("media_type"), query.Get("is_4k")
 	if requestPermissionFor[kind] == "" || !(fourK == "" || fourK == "0" || fourK == "1") {
-		fail(w, 400, "INVALID_REQUEST", "Choose movies or shows")
+		fail(w, 400, "INVALID_REQUEST", "Choose movies, shows or albums")
 		return
 	}
 	if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_advanced"); err != nil {
@@ -73,7 +75,7 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 		providerKind string
 	}
 	rows, err := a.store.reader.QueryContext(r.Context(), `SELECT id,name,is_default,url,api_key,quality_profile_id,root_folder,tags,kind FROM arr_apps
-	 WHERE enabled=1 AND kind=? AND is_4k=? ORDER BY is_default DESC,lower(name),id`, arrKindFor(kind), fourK == "1")
+	 WHERE enabled=1 AND kind=? AND is_4k=? AND `+arrCanAddSQL+` ORDER BY is_default DESC,lower(name),id`, arrKindFor(kind), fourK == "1")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -105,7 +107,7 @@ func (a *App) requestOptions(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return
 			}
-			inspection, err := client.inspect(ctx)
+			inspection, err := client.Inspect(ctx)
 			if err != nil {
 				return
 			}

@@ -5,6 +5,7 @@ import { Poster } from '../library/LibraryOverview'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { describeDownload, type MediaRequest, type RequestDownload, type RequestStatus } from '../../lib/requests'
 import type { RequestArr, RequestPerson, RequestSearching } from '../../lib/requestReview'
+import { ARR_APPS } from '../../lib/arrApps'
 import { appLinks } from '../../router/appLinks'
 import { cn } from '@/lib/utils'
 import { Progress } from '@/components/ui/progress'
@@ -25,7 +26,7 @@ export const DownloadProgress = ({ download }: { download: RequestDownload }) =>
 /** Marks a 4K request. */
 
 /**
- * One request as a card: poster, year, title and the seasons asked for; its
+ * One request as a card: poster or cover, year, title, artist and the seasons asked for; its
  * status, who asked and when; and the actions the page offers on the right.
  */
 export const RequestCard = ({ request, requestedBy, decided, failure, searching, arr, actions }: {
@@ -33,26 +34,27 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
   /** Who asked; left out on your own requests. */
   requestedBy?: RequestPerson
   decided?: { by: RequestPerson; at: string } | null
-  /** Why sending it to Radarr or Sonarr failed; administrators only. */
+  /** Why sending it to the Arr app failed; administrators only. */
   failure?: string | null
   /** When it was sent and how Keep searching has looked for it since; administrators only. */
   searching?: RequestSearching | null
-  /** Whether Radarr or Sonarr has the files; administrators only. */
+  /** Whether the Arr app has the files; administrators only. */
   arr?: RequestArr | null
   actions?: ReactNode
 }) => {
   const { formatRelative } = useAccountDisplay()
-  const arrName = arr?.kind === 'sonarr' ? 'Sonarr' : 'Radarr'
-  const link = appLinks.discoverTitle(request)
+  const arrName = arr ? ARR_APPS[arr.kind].name : ''
+  const link = appLinks.requestedTitle(request)
   return (
     <li className="flex flex-col gap-4 rounded-xl border bg-surface p-4 shadow-sm lg:flex-row lg:items-center">
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <Link {...link} className="shrink-0">
-          <Poster url={request.poster_url} title={request.title} className="aspect-2/3 w-12 shadow-sm sm:w-16" />
+          <Poster url={request.poster_url} title={request.title} className={cn('w-12 shadow-sm sm:w-16', request.media_type === 'album' ? 'aspect-square' : 'aspect-2/3')} />
         </Link>
         <div className="min-w-0 space-y-1">
           {request.year ? <div className="text-xs font-medium text-muted-foreground">{request.year}</div> : null}
           <Link {...link} className="block truncate text-lg font-bold underline-offset-4 hover:underline" title={request.title}>{request.title}</Link>
+          {request.artist ? <div className="truncate text-sm text-muted-foreground">{request.artist}</div> : null}
           {request.media_type === 'tv' && request.seasons.length ? (
             <div className="flex flex-wrap items-center gap-1.5 text-sm">
               <Label>Seasons</Label>
@@ -102,7 +104,7 @@ export const RequestCard = ({ request, requestedBy, decided, failure, searching,
             ) : null}
             {searching.still_searching ? (
               <div className="text-status-warning">
-                Still searching after 14 days{searching.keep_searching ? '' : '; Keep searching is off for this server'}
+                Still searching after 14 days{searching.keep_searching ? '' : '; Keep searching is off for this app'}
               </div>
             ) : null}
           </>

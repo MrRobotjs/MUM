@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+var errArrNoRequestSettings = errors.New("no request settings chosen")
+
 // setArrTakesRequests serves PUT /api/arr-apps/{app}/requests: whether the
 // app takes its type's requests (standard or 4K, by the app). At most one app
 // of a type and quality takes them, so turning one on turns the other off;
@@ -40,19 +42,19 @@ func (a *App) setArrTakesRequests(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var kind, name string
-		var fourK bool
+		var fourK, canAdd bool
 		var revision int64
-		if err := tx.QueryRowContext(r.Context(), "SELECT kind,name,is_4k,revision FROM arr_apps WHERE id=?", id).Scan(&kind, &name, &fourK, &revision); err != nil {
+		if err := tx.QueryRowContext(r.Context(), "SELECT kind,name,is_4k,revision,"+arrCanAddSQL+" FROM arr_apps WHERE id=?", id).Scan(&kind, &name, &fourK, &revision, &canAdd); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrNotFound
 			}
 			return err
 		}
-		if kind == "lidarr" {
-			return errArrInput
-		}
 		if revision != input.Revision {
 			return ErrConflict
+		}
+		if *input.TakesRequests && !canAdd {
+			return errArrNoRequestSettings
 		}
 		now := utcTimestamp(time.Now())
 		if *input.TakesRequests {
@@ -68,8 +70,8 @@ func (a *App) setArrTakesRequests(w http.ResponseWriter, r *http.Request) {
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "arr.app.requests", map[string]any{"app_id": id, "kind": kind, "name": name, "is_4k": fourK, "takes_requests": *input.TakesRequests})
 	})
-	if errors.Is(err, errArrInput) {
-		fail(w, 400, "INVALID_ARR_APP", "This type of app can't take requests")
+	if errors.Is(err, errArrNoRequestSettings) {
+		fail(w, 409, "ARR_REQUEST_SETTINGS_NEEDED", "Choose its quality profile, metadata profile and root folder first, in its request settings")
 		return
 	}
 	if err != nil {

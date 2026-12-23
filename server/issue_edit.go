@@ -117,7 +117,7 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 		if attachment := in.Attachment; attachment != nil {
 			next = sql.NullInt64{}
 			if attachment.MediaType != "" {
-				next.Int64, err = saveRequestTitle(ctx, tx, attachment.MediaType, details, now)
+				next.Int64, err = saveRequestTitle(ctx, tx, details.requestTitle(attachment.MediaType), now)
 				if err != nil {
 					return err
 				}

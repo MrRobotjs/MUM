@@ -26,12 +26,12 @@ type reviewRequestView struct {
 	RequestedBy requestPerson  `json:"requested_by"`
 	DecidedBy   *requestPerson `json:"decided_by"`
 	DecidedAt   *string        `json:"decided_at"`
-	// Failure says why a hand-off to Radarr or Sonarr failed, in fixed words.
+	// Failure says why a hand-off to an Arr app failed, in fixed words.
 	Failure *string `json:"failure"`
 	// Searching is how Keep searching has looked for a request that was
 	// sent and hasn't reached a library yet.
 	Searching *requestSearchingView `json:"searching"`
-	// Arr is whether Radarr or Sonarr has the files of a request that was
+	// Arr is whether the Arr app has the files of a request that was
 	// sent and hasn't been marked ready yet.
 	Arr *requestArrView `json:"arr"`
 	// Options are the app settings chosen with the request, where
@@ -77,7 +77,7 @@ func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 }
 
 // reviewRequests serves GET /api/admin-requests?status=&before= (and
-// optionally media_type=&tmdb_id= for one title) to administrators and
+// optionally media_type= with tmdb_id= or album_id= for one title) to administrators and
 // View Requests holders, newest first, 25 a page.
 func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "view_requests")
@@ -115,14 +115,19 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	// One title's requests, for its Manage panel.
 	where, args := "r.id<? AND "+filter, []any{before}
-	if kind := query.Get("media_type"); kind != "" || query.Get("tmdb_id") != "" {
-		tmdb, err := strconv.ParseInt(query.Get("tmdb_id"), 10, 64)
-		if requestPermissionFor[kind] == "" || err != nil || tmdb < 1 {
-			fail(w, 400, "INVALID_REQUEST", "Give a movie or show and its TMDB ID")
+	if query.Has("media_type") || query.Has("tmdb_id") || query.Has("album_id") {
+		title := titleRef{MediaType: query.Get("media_type"), AlbumID: query.Get("album_id")}
+		if raw := query.Get("tmdb_id"); raw != "" {
+			if title.TMDBID, err = strconv.ParseInt(raw, 10, 64); err != nil {
+				title.TMDBID = -1
+			}
+		}
+		if !title.valid() {
+			fail(w, 400, "INVALID_REQUEST", "Give a movie or show and its TMDB ID, or an album and its MusicBrainz ID")
 			return
 		}
-		where += " AND t.media_type=? AND t.tmdb_id=?"
-		args = append(args, kind, tmdb)
+		where += " AND " + titleRefSQL
+		args = append(args, title.args()...)
 	}
 	views, err := a.readRequests(r.Context(), tx, actor.UUID, session, page+1, where, args...)
 	if err != nil {
@@ -181,11 +186,7 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 			sent, err := time.Parse(time.RFC3339Nano, sentAt.String)
 			s.StillSearching = err == nil && now.Sub(sent) >= requestStillAfter
 			out[i].Searching = s
-			kind := "radarr"
-			if v.MediaType == "tv" {
-				kind = "sonarr"
-			}
-			out[i].Arr = &requestArrView{Kind: kind, Ready: arrReady}
+			out[i].Arr = &requestArrView{Kind: arrKindFor(v.MediaType), Ready: arrReady}
 		}
 	}
 	respond(w, 200, map[string]any{"requests": out, "next_before": next})
@@ -272,11 +273,11 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 			if status != "pending" && !(status == "failed" && decision == "declined") {
 				return ErrConflict
 			}
-			// An approval needs a Radarr or Sonarr of the request's quality to
-			// send the request to: the chosen one, or the default.
+			// An approval needs an Arr app of the request's kind and quality to
+			// send it to: the chosen one, or the default.
 			if decision == "approved" && input.Options != nil {
 				var fits bool
-				if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)",
+				if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=? AND "+arrCanAddSQL+")",
 					input.Options.AppID, arrKindFor(kind), fourK).Scan(&fits); err != nil {
 					return err
 				}
@@ -359,13 +360,13 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 
 var (
 	errRequestChanged = errors.New("request changed")
-	errApprovalApp = errors.New("app doesn't fit the request")
+	errApprovalApp    = errors.New("app doesn't fit the request")
 )
 
 // approvalOptions are an administrator's choices when approving: the app
 // and how it adds the title, in place of the default app's settings.
 type approvalOptions struct {
-	AppID         int64   `json:"app_id"`
+	AppID            int64   `json:"app_id"`
 	QualityProfileID int64   `json:"quality_profile_id"`
 	RootFolder       string  `json:"root_folder"`
 	Tags             []int64 `json:"tags"`
@@ -381,14 +382,6 @@ func (o approvalOptions) valid() bool {
 		}
 	}
 	return true
-}
-
-// arrKindFor names the application that takes requests of a media type.
-func arrKindFor(mediaType string) string {
-	if mediaType == "tv" {
-		return "sonarr"
-	}
-	return "radarr"
 }
 
 func approvalServerMismatch(w http.ResponseWriter) {
@@ -420,7 +413,7 @@ func (a *App) approvalOffered(w http.ResponseWriter, r *http.Request, request in
 func (a *App) optionsOffered(w http.ResponseWriter, r *http.Request, mediaType string, fourK bool, o approvalOptions) bool {
 	var kind, address, key string
 	var serverFourK, enabled bool
-	err := a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled FROM arr_apps WHERE id=?", o.AppID).Scan(&kind, &address, &key, &serverFourK, &enabled)
+	err := a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled AND "+arrCanAddSQL+" FROM arr_apps WHERE id=?", o.AppID).Scan(&kind, &address, &key, &serverFourK, &enabled)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (kind != arrKindFor(mediaType) || serverFourK != fourK || !enabled) {
 		approvalServerMismatch(w)
 		return false
@@ -436,12 +429,12 @@ func (a *App) optionsOffered(w http.ResponseWriter, r *http.Request, mediaType s
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	inspection, err := client.inspect(ctx)
+	inspection, err := client.Inspect(ctx)
 	if err != nil {
 		arrFailure(w, kind, err)
 		return false
 	}
-	chosen := arrAppInput{QualityProfileID: o.QualityProfileID, RootFolder: o.RootFolder, Tags: o.Tags}
+	chosen := arrAppInput{Kind: kind, QualityProfileID: o.QualityProfileID, RootFolder: o.RootFolder, Tags: o.Tags}
 	if !chosen.offeredBy(inspection) {
 		fail(w, 409, "OPTION_NOT_OFFERED", "The app no longer offers that quality profile, root folder or tag; test it again and choose")
 		return false

@@ -16,7 +16,7 @@ export function DiscoverOffPage() {
       <EmptyHeader>
         <EmptyMedia variant="icon"><FontAwesomeIcon icon={faCompass} /></EmptyMedia>
         <EmptyTitle>Discover is turned off</EmptyTitle>
-        <EmptyDescription>{isAdministrator ? 'Turn it on in Settings → Discover to browse movies and shows and take requests.' : 'An administrator hasn’t turned on Discover.'}</EmptyDescription>
+        <EmptyDescription>{isAdministrator ? 'Turn it on in Settings → Discover to browse movies, shows and music and take requests.' : 'An administrator hasn’t turned on Discover.'}</EmptyDescription>
       </EmptyHeader>
       {isAdministrator ? <EmptyContent><Button asChild><Link to={appPaths.discoverSettings}>Open Settings → Discover</Link></Button></EmptyContent> : null}
     </Empty>

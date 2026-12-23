@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
 // Between runs, MUM looks at each app's Wanted lists again so the overview
@@ -56,19 +58,19 @@ func (a *App) refreshDueKeepSearching(ctx context.Context, checked map[int64]tim
 		out.Unreleased = 0
 	}
 	for _, list := range look.Lists {
-		records, complete, err := client.wantedAll(readCtx, list)
+		titles, complete, err := client.WantedAll(readCtx, list)
 		if err != nil || !complete {
 			continue
 		}
-		keys[list] = wantedKeys(look.Kind, records)
+		keys[list] = wantedKeys(titles)
 		if _, off := out.Seen[list]; off {
 			continue
 		}
-		out.Seen[list] = len(records)
+		out.Seen[list] = len(titles)
 		if list == "missing" {
 			out.Unreleased = 0
-			for _, r := range records {
-				if _, _, waiting := judgeWanted(look.Kind, list, look.Settings, r, now); waiting {
+			for _, t := range titles {
+				if _, waiting := judgeWanted(list, look.Settings, t, now); waiting {
 					out.Unreleased++
 				}
 			}
@@ -130,18 +132,12 @@ func (a *App) dueKeepSearchingLook(ctx context.Context, checked map[int64]time.T
 
 // wantedKeys are the keys a list's titles may have been searched by, in
 // either search mode.
-func wantedKeys(kind string, records []arrWantedRecord) map[string]bool {
+func wantedKeys(titles []arrapp.Title) map[string]bool {
 	keys := map[string]bool{}
-	for _, r := range records {
-		switch kind {
-		case "radarr":
-			keys[movieCandidate("", r.ID).Key] = true
-		case "lidarr":
-			keys[albumCandidate("", "", r.ID).Key] = true
-			keys[artistCandidate(r.Artist, r.ID).Key] = true
-		default:
-			keys[episodeCandidate("", r.ID, 0, 0).Key] = true
-			keys[seasonCandidate("", r.SeriesID, r.SeasonNumber).Key] = true
+	for _, t := range titles {
+		keys[t.Alone.Key] = true
+		if t.Together.Key != "" {
+			keys[t.Together.Key] = true
 		}
 	}
 	return keys

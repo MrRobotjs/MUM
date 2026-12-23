@@ -16,13 +16,12 @@ import (
 
 // followInput names the title and quality to follow or leave.
 type followInput struct {
-	MediaType string `json:"media_type"`
-	TMDBID    int64  `json:"tmdb_id"`
-	Is4K      bool   `json:"is_4k"`
+	titleRef
+	Is4K bool `json:"is_4k"`
 }
 
 func (in followInput) valid() bool {
-	return (in.MediaType == "movie" || in.MediaType == "tv") && validTMDBID(in.TMDBID)
+	return in.titleRef.valid() && !(in.MediaType == "album" && in.Is4K)
 }
 
 var errNothingToFollow = errors.New("no open request to follow")
@@ -39,7 +38,7 @@ func (a *App) followRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.valid() {
-		fail(w, 400, "INVALID_REQUEST", "Choose a movie or a show")
+		fail(w, 400, "INVALID_REQUEST", "Choose a movie, a show or an album")
 		return
 	}
 	if !a.requestLimits.allow(actor.UUID, time.Now()) {
@@ -57,8 +56,8 @@ func (a *App) followRequests(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		rows, err := tx.QueryContext(r.Context(), `SELECT r.id FROM media_requests r JOIN request_titles t ON t.id=r.title_id
-		 WHERE t.media_type=? AND t.tmdb_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses+` AND r.requested_by<>? ORDER BY r.id`,
-			in.MediaType, in.TMDBID, in.Is4K, actor.UUID)
+		 WHERE `+titleRefSQL+` AND r.is_4k=? AND r.status IN `+openRequestStatuses+` AND r.requested_by<>? ORDER BY r.id`,
+			append(in.args(), in.Is4K, actor.UUID)...)
 		if err != nil {
 			return err
 		}
@@ -86,7 +85,7 @@ func (a *App) followRequests(w http.ResponseWriter, r *http.Request) {
 			}
 			followed = append(followed, id)
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "request.follow", map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "is_4k": in.Is4K, "request_ids": followed})
+		return auditDetails(r.Context(), tx, actor.UUID, "request.follow", in.describe(map[string]any{"is_4k": in.Is4K, "request_ids": followed}))
 	})
 	switch {
 	case errors.Is(err, errNothingToFollow):
@@ -122,7 +121,7 @@ func (a *App) unfollowRequests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.valid() {
-		fail(w, 400, "INVALID_REQUEST", "Choose a movie or a show")
+		fail(w, 400, "INVALID_REQUEST", "Choose a movie, a show or an album")
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
@@ -131,7 +130,7 @@ func (a *App) unfollowRequests(w http.ResponseWriter, r *http.Request) {
 		}
 		result, err := tx.ExecContext(r.Context(), `DELETE FROM media_request_followers WHERE user_uuid=? AND request_id IN (
 		 SELECT r.id FROM media_requests r JOIN request_titles t ON t.id=r.title_id
-		 WHERE t.media_type=? AND t.tmdb_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses+`)`, actor.UUID, in.MediaType, in.TMDBID, in.Is4K)
+		 WHERE `+titleRefSQL+` AND r.is_4k=? AND r.status IN `+openRequestStatuses+`)`, append(append([]any{actor.UUID}, in.args()...), in.Is4K)...)
 		if err != nil {
 			return err
 		}
@@ -140,7 +139,7 @@ func (a *App) unfollowRequests(w http.ResponseWriter, r *http.Request) {
 		} else if n == 0 {
 			return ErrNotFound
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "request.unfollow", map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "is_4k": in.Is4K})
+		return auditDetails(r.Context(), tx, actor.UUID, "request.unfollow", in.describe(map[string]any{"is_4k": in.Is4K}))
 	})
 	switch {
 	case errors.Is(err, ErrNotFound):

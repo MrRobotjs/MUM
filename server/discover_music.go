@@ -33,6 +33,8 @@ type discoverAlbum struct {
 	Year         *int                   `json:"year"`
 	CoverURL     *string                `json:"cover_url"`
 	Availability []discoverAvailability `json:"availability"`
+	// Request is the album's open request, if it has one.
+	Request *discoverRequestState `json:"request"`
 }
 
 // discoverAlbumPage is an album with what only its own page shows.
@@ -47,8 +49,8 @@ type discoverAlbumPage struct {
 	Tracks      []albumTrack `json:"tracks"`
 }
 
-// discoverAlbums turns catalogue albums into results: signed covers, and the
-// servers that have each one.
+// discoverAlbums turns catalogue albums into results: signed covers, the
+// servers that have each one and its open request.
 func (a *App) discoverAlbums(ctx context.Context, actor Principal, session string, albums []catalogueAlbum) ([]discoverAlbum, error) {
 	now := time.Now()
 	out := []discoverAlbum{}
@@ -93,7 +95,28 @@ func (a *App) discoverAlbums(ctx context.Context, actor Principal, session strin
 		}
 		out[i].Availability = append(out[i].Availability, entry)
 	}
-	return out, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	requests, err := a.store.reader.QueryContext(ctx, `SELECT t.album_id,r.status,r.requested_by=?,EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?)
+	 FROM request_titles t JOIN media_requests r ON r.title_id=t.id WHERE t.album_id IN (`+marks+`) AND r.status IN `+openRequestStatuses, append([]any{actor.UUID, actor.UUID}, ids...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer requests.Close()
+	for requests.Next() {
+		var album, status string
+		var mine, following bool
+		if err := requests.Scan(&album, &status, &mine, &following); err != nil {
+			return nil, err
+		}
+		for i := range out {
+			if out[i].ID == album {
+				out[i].Request = out[i].Request.add(status, mine, following, -1)
+			}
+		}
+	}
+	return out, requests.Err()
 }
 
 // discoverMusic serves GET /api/discover/music?sort=&page= and, for a
@@ -162,26 +185,29 @@ func (a *App) musicUnavailable(w http.ResponseWriter, musicBrainz bool) {
 	fail(w, 503, "MUSIC_UNAVAILABLE", name+" can't be reached right now. Try again in a moment")
 }
 
+// albumOrFail reads an album from MusicBrainz, answering itself when it can't.
+func (a *App) albumOrFail(w http.ResponseWriter, r *http.Request, id string) (albumDetails, bool) {
+	d, err := albumDetails{}, errAlbumNotFound
+	if musicBrainzID.MatchString(id) {
+		d, err = a.music.album(r.Context(), id)
+	}
+	switch {
+	case errors.Is(err, errAlbumNotFound):
+		fail(w, 404, "ALBUM_NOT_FOUND", "No such album")
+	case err != nil && r.Context().Err() == nil:
+		a.musicUnavailable(w, true)
+	}
+	return d, err == nil
+}
+
 // discoverAlbumHandler serves GET /api/discover/music/{album}.
 func (a *App) discoverAlbumHandler(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
 	if !ok {
 		return
 	}
-	id := r.PathValue("album")
-	if !musicBrainzID.MatchString(id) {
-		fail(w, 404, "ALBUM_NOT_FOUND", "No such album")
-		return
-	}
-	d, err := a.music.album(r.Context(), id)
-	switch {
-	case errors.Is(err, errAlbumNotFound):
-		fail(w, 404, "ALBUM_NOT_FOUND", "No such album")
-		return
-	case err != nil:
-		if r.Context().Err() == nil {
-			a.musicUnavailable(w, true)
-		}
+	d, ok := a.albumOrFail(w, r, r.PathValue("album"))
+	if !ok {
 		return
 	}
 	found, err := a.discoverAlbums(r.Context(), actor, session, []catalogueAlbum{d.catalogueAlbum})

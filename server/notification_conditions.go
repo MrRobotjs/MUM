@@ -41,7 +41,7 @@ type conditionField struct {
 var conditionFields = []conditionField{
 	{ID: "user", Label: "User"},
 	{ID: "media_type", Label: "Media type", Options: []conditionOption{
-		{"movie", "Movie"}, {"episode", "Episode"}, {"tv", "TV show (request)"}, {"track", "Track"}, {"audiobook", "Audiobook"},
+		{"movie", "Movie"}, {"episode", "Episode"}, {"tv", "TV show (request)"}, {"album", "Album (request)"}, {"track", "Track"}, {"audiobook", "Audiobook"},
 		{"podcast", "Podcast"}, {"book", "Book"}, {"comic", "Comic"}, {"manga", "Manga"}, {"video", "Video"},
 	}},
 	{ID: "library", Label: "Library", Text: true},

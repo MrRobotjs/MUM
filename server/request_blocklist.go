@@ -161,7 +161,7 @@ func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		now := utcTimestamp(time.Now())
-		title, err := saveRequestTitle(r.Context(), tx, in.MediaType, details, now)
+		title, err := saveRequestTitle(r.Context(), tx, details.requestTitle(in.MediaType), now)
 		if err != nil {
 			return err
 		}

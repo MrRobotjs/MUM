@@ -14,8 +14,8 @@ func lidarrBody(name, address, key string, revision int64) map[string]any {
 	return body
 }
 
-// Lidarr answers at /api/v1 and takes no requests, so it is saved without
-// the settings requests use.
+// Lidarr answers at /api/v1 and can be saved without the settings requests
+// use; it takes none until they are chosen.
 func TestLidarrConnects(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
@@ -38,7 +38,7 @@ func TestLidarrConnects(t *testing.T) {
 	if w.Code != 200 || arrAppFromResponse(t, w)["name"] != "Music" {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if w := apiRequest(a, "PUT", path+"/requests", token, map[string]any{"revision": 2, "takes_requests": true}, nil); w.Code != 400 {
+	if w := apiRequest(a, "PUT", path+"/requests", token, map[string]any{"revision": 2, "takes_requests": true}, nil); w.Code != 409 {
 		t.Fatal("Lidarr took requests", w.Code, w.Body.String())
 	}
 	if countRows(t, s, "SELECT count(*) FROM arr_apps WHERE is_default=1") != 0 {
@@ -53,7 +53,7 @@ func TestLidarrConnects(t *testing.T) {
 	}
 }
 
-func TestLidarrRefusesOtherAppsAndRequestSettings(t *testing.T) {
+func TestLidarrRefusesOtherAppsAndSettings(t *testing.T) {
 	a, _ := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	for name, c := range map[string]struct{ app, version, want string }{
@@ -67,7 +67,7 @@ func TestLidarrRefusesOtherAppsAndRequestSettings(t *testing.T) {
 		}
 	}
 	lidarr := newArrFixture(t, "Lidarr", "3.1.0.4875")
-	for field, value := range map[string]any{"is_default": true, "is_4k": true, "tag_requests": true, "quality_profile_id": 4, "root_folder": "/media/movies",
+	for field, value := range map[string]any{"is_default": true, "is_4k": true, "tag_requests": true, "quality_profile_id": 4, "metadata_profile_id": 4, "root_folder": "/media/movies",
 		"tags": []int64{2}, "minimum_availability": "released", "series_type": "standard", "season_folders": true} {
 		body := lidarrBody("Lidarr", lidarr.URL, arrFixtureKey, 0)
 		body[field] = value

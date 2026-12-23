@@ -70,7 +70,7 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
             <CardIcon icon={faCompass} />
             <div>
               <CardTitle className="mb-1 text-xl font-semibold">Discover</CardTitle>
-              <CardDescription>Browse and search movies and shows</CardDescription>
+              <CardDescription>Browse and search movies, shows and music</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -108,10 +108,11 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
             <div className="space-y-2">
               <Readiness ready={saved.radarrReady}>{saved.radarrReady ? 'Movies can be requested: they go to the Radarr app that takes requests.' : 'Movies can’t be requested until a Radarr app that’s on takes requests.'}</Readiness>
               <Readiness ready={saved.sonarrReady}>{saved.sonarrReady ? 'TV shows can be requested: they go to the Sonarr app that takes requests.' : 'TV shows can’t be requested until a Sonarr app that’s on takes requests.'}</Readiness>
+              <Readiness ready={saved.lidarrReady}>{saved.lidarrReady ? 'Albums can be requested: they go to the Lidarr app that takes requests.' : 'Albums can’t be requested until a Lidarr app that’s on takes requests.'}</Readiness>
             </div>
           ) : null}
           <RequestApps apps={arr.apps} loading={arr.loading} error={arr.error} onChanged={() => Promise.all([arr.refresh(), refresh(), refreshSession()])} />
-          <p className="text-xs text-muted-foreground">One app of each type takes standard requests and one takes 4K requests; turning one on turns the other off. With none taking requests, people can browse without requesting. Roles decide who may request. Without a media server library for a type, MUM marks requests ready when the Arr app has the files.</p>
+          <p className="text-xs text-muted-foreground">One app of each type takes standard requests and one takes 4K requests (albums have no 4K); turning one on turns the other off. With none taking requests, people can browse without requesting. Roles decide who may request. Without a media server library for a type, MUM marks requests ready when the Arr app has the files; albums a media server doesn’t recognise are marked ready a day after Lidarr has them.</p>
         </CardContent>
       </Card>
       <UnsavedChangesBar dirty={dirty} saving={saving} onReset={() => setForm(discoverSettingsForm(saved))} formId="discover-settings-form" />
@@ -120,14 +121,14 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
 }
 
 /**
- * Settings → Discover: browsing, the Radarr and Sonarr apps that take
+ * Settings → Discover: browsing, the Arr apps that take
  * requests and what MUM sends them, and how much each person may request.
  */
 export const AdminSettingsDiscoverPage = () => {
   const { data, error, mutate } = useSWR(DISCOVER_SETTINGS_PATH, fetchDiscoverSettings)
   return (
     <div className="space-y-6">
-      <PageHeader title="Discover" description="Whether people can browse movies and shows, which they can request, and where requests go." />
+      <PageHeader title="Discover" description="Whether people can browse movies, shows and music, which they can request, and where requests go." />
       {error ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />

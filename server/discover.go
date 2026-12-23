@@ -78,6 +78,27 @@ type discoverRequestState struct {
 	Following bool   `json:"following"`
 }
 
+// requestStatusRank orders open requests by how far along they are.
+var requestStatusRank = map[string]int{"pending": 1, "approved": 2, "processing": 3}
+
+// add counts one open request, or one of its seasons (-1 for none), into a
+// title's state, which starts empty.
+func (s *discoverRequestState) add(status string, mine, following bool, season int) *discoverRequestState {
+	if s == nil {
+		s = &discoverRequestState{Status: status, Seasons: []int{}}
+	}
+	if requestStatusRank[status] > requestStatusRank[s.Status] {
+		s.Status = status
+	}
+	s.Mine = s.Mine || mine
+	s.Following = s.Following || following
+	if season >= 0 && !slices.Contains(s.Seasons, season) {
+		s.Seasons = append(s.Seasons, season)
+		slices.Sort(s.Seasons)
+	}
+	return s
+}
+
 // A person's ID is 0 when the title came from Radarr or Sonarr, which
 // don't link people to TMDB.
 type discoverCast struct {
@@ -374,7 +395,6 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 		return err
 	}
 	defer rows.Close()
-	rank := map[string]int{"pending": 1, "approved": 2, "processing": 3}
 	for rows.Next() {
 		var kind, status string
 		var tmdb int64
@@ -387,22 +407,10 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 			if t.MediaType != kind || t.TMDBID != tmdb {
 				continue
 			}
-			state := &t.Request
 			if fourK {
-				state = &t.Request4K
-			}
-			if *state == nil {
-				*state = &discoverRequestState{Status: status, Seasons: []int{}}
-			}
-			request := *state
-			if rank[status] > rank[request.Status] {
-				request.Status = status
-			}
-			request.Mine = request.Mine || mine
-			request.Following = request.Following || following
-			if season >= 0 && !slices.Contains(request.Seasons, season) {
-				request.Seasons = append(request.Seasons, season)
-				slices.Sort(request.Seasons)
+				t.Request4K = t.Request4K.add(status, mine, following, season)
+			} else {
+				t.Request = t.Request.add(status, mine, following, season)
 			}
 		}
 	}
@@ -527,18 +535,6 @@ func (a *App) discoverList(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"source": "tmdb", "page": page, "total_pages": pages, "results": titles})
 }
 
-type arrLookupRecord struct {
-	Title    string `json:"title"`
-	Year     int    `json:"year"`
-	Overview string `json:"overview"`
-	TMDBID   int64  `json:"tmdbId"`
-	TVDBID   int64  `json:"tvdbId"`
-	Images   []struct {
-		CoverType string `json:"coverType"`
-		RemoteURL string `json:"remoteUrl"`
-	} `json:"images"`
-}
-
 var errSearchUnavailable = errors.New("no search source")
 
 // searchArr searches the default Radarr and Sonarr servers. Results without
@@ -548,15 +544,25 @@ func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, er
 	if err != nil {
 		return nil, err
 	}
-	type target struct{ kind, url, key string }
+	type target struct {
+		kind string
+		app  arrLookup
+	}
 	targets := []target{}
 	for rows.Next() {
-		var t target
+		var t struct{ kind, url, key string }
 		if err := rows.Scan(&t.kind, &t.url, &t.key); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		targets = append(targets, t)
+		client, err := newArrClient(t.kind, t.url, t.key, a.ProviderHTTP)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if app, ok := client.(arrLookup); ok {
+			targets = append(targets, target{t.kind, app})
+		}
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -571,17 +577,8 @@ func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, er
 	var wg sync.WaitGroup
 	for i, t := range targets {
 		wg.Go(func() {
-			client, err := newArrClient(t.kind, t.url, t.key, a.ProviderHTTP)
+			records, err := t.app.Lookup(ctx, query)
 			if err != nil {
-				failures[i] = err
-				return
-			}
-			path := "/api/v3/movie/lookup?term="
-			if t.kind == "sonarr" {
-				path = "/api/v3/series/lookup?term="
-			}
-			var records []arrLookupRecord
-			if err := client.get(ctx, path+url.QueryEscape(query), &records); err != nil {
 				failures[i] = err
 				return
 			}
@@ -592,17 +589,14 @@ func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, er
 				if r.TMDBID < 1 || r.TMDBID > 2147483648 || clip(r.Title, 300) == "" {
 					continue
 				}
-				title := &discoverTitle{MediaType: "movie", TMDBID: r.TMDBID, Title: clip(r.Title, 300), Overview: clip(r.Overview, 2000)}
+				title := &discoverTitle{MediaType: arrDefinition(t.kind).MediaType, TMDBID: r.TMDBID, Title: clip(r.Title, 300), Overview: clip(r.Overview, 2000)}
 				if r.Year >= 1870 && r.Year <= 2200 {
 					year := r.Year
 					title.Year = &year
 				}
-				if t.kind == "sonarr" {
-					title.MediaType = "tv"
-					if r.TVDBID > 0 && r.TVDBID <= 2147483648 {
-						id := r.TVDBID
-						title.TVDBID = &id
-					}
+				if title.MediaType == "tv" && r.TVDBID > 0 && r.TVDBID <= 2147483648 {
+					id := r.TVDBID
+					title.TVDBID = &id
 				}
 				for _, image := range r.Images {
 					if image.CoverType == "poster" && title.poster == "" {

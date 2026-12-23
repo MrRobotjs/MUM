@@ -3,12 +3,11 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
 // Keep searching spends each run's missing searches on requests first. A
@@ -74,73 +73,28 @@ func loadRequestSearches(ctx context.Context, tx *sql.Tx, server int64, now time
 	return due, rows.Err()
 }
 
-// arrSeasonStats is a Sonarr season with the counts that tell whether it is
-// still missing episodes. episodeCount counts monitored episodes that have
-// aired, so a season that hasn't started yet has none.
-type arrSeasonStats struct {
-	Number     int  `json:"seasonNumber"`
-	Monitored  bool `json:"monitored"`
-	Statistics struct {
-		Episodes int `json:"episodeCount"`
-		Files    int `json:"episodeFileCount"`
-	} `json:"statistics"`
-}
-
 // requestCandidates reads each due request's title from the app and
 // returns up to want searches for those still missing something.
-func requestCandidates(ctx context.Context, client *arrClient, job *keepSearchingJob, want int) ([]keepSearchingCandidate, error) {
+func requestCandidates(ctx context.Context, client arrClient, job *keepSearchingJob, want int) ([]keepSearchingCandidate, error) {
 	picked := []keepSearchingCandidate{}
+	app, ok := client.(arrRequests)
+	if !ok {
+		return picked, nil
+	}
 	for _, r := range job.Requests {
 		if len(picked) >= want {
 			break
 		}
-		remote := strconv.FormatInt(r.RemoteID, 10)
-		if job.Kind == "radarr" {
-			var movie struct {
-				Monitored   bool `json:"monitored"`
-				HasFile     bool `json:"hasFile"`
-				IsAvailable bool `json:"isAvailable"`
-			}
-			if err := client.get(ctx, "/api/v3/movie/"+remote, &movie); err != nil {
-				if gone(err) {
-					continue
-				}
-				return nil, err
-			}
-			if !movie.Monitored || movie.HasFile || !movie.IsAvailable {
-				continue
-			}
-			picked = append(picked, keepSearchingCandidate{Key: "m" + remote, Title: arrLogTitle(r.Title), Request: r.RequestID,
-				Command: map[string]any{"name": "MoviesSearch", "movieIds": []int64{r.RemoteID}}})
+		searches, err := app.Missing(ctx, r.RemoteID, r.Title, r.Seasons)
+		if arrapp.Gone(err) {
 			continue
 		}
-		var series struct {
-			Monitored bool             `json:"monitored"`
-			Seasons   []arrSeasonStats `json:"seasons"`
-		}
-		if err := client.get(ctx, "/api/v3/series/"+remote, &series); err != nil {
-			if gone(err) {
-				continue
-			}
+		if err != nil {
 			return nil, err
 		}
-		if !series.Monitored {
-			continue
-		}
-		for _, season := range series.Seasons {
-			s := season.Statistics
-			if len(picked) >= want || !season.Monitored || s.Episodes == 0 || s.Files >= s.Episodes || !slices.Contains(r.Seasons, season.Number) {
-				continue
-			}
-			picked = append(picked, keepSearchingCandidate{Key: fmt.Sprintf("s%d:%d", r.RemoteID, season.Number), Title: arrLogTitle(fmt.Sprintf("%s S%02d", r.Title, season.Number)), Request: r.RequestID,
-				Command: map[string]any{"name": "SeasonSearch", "seriesId": r.RemoteID, "seasonNumber": season.Number}})
+		for _, s := range searches[:min(len(searches), want-len(picked))] {
+			picked = append(picked, keepSearchingCandidate{Search: s, Request: r.RequestID})
 		}
 	}
 	return picked, nil
-}
-
-// gone reports whether the app answered that the title no longer exists.
-func gone(err error) bool {
-	status, ok := errors.AsType[*providerHTTPError](err)
-	return ok && status.StatusCode == 404
 }

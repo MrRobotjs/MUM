@@ -8,10 +8,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
 // Download progress for sent requests. About once a minute the requests
-// worker reads the download queue of each Radarr and Sonarr app that has
+// worker reads the download queue of each Arr app that has
 // sent requests, once per app, and records per request how much is left,
 // what state the downloads are in and when they should finish. An app that
 // can't be read keeps what it last said; progress older than a few minutes
@@ -56,7 +58,7 @@ type requestDownloadView struct {
 // downloading makes the request downloading, and so on.
 var downloadStates = []string{"downloading", "importing", "import_failed", "stalled", "queued"}
 
-func downloadState(rec arrQueueRecord) string {
+func downloadState(rec arrapp.QueueRecord) string {
 	status, state := strings.ToLower(rec.Status), strings.ToLower(rec.TrackedDownloadState)
 	tracked := strings.ToLower(rec.TrackedDownloadStatus)
 	switch {
@@ -73,9 +75,9 @@ func downloadState(rec arrQueueRecord) string {
 }
 
 // summarizeDownloads matches an app's queue to its sent requests: Radarr
-// by movie, Sonarr by series and requested season. Each download counts
-// once, however many episodes it holds.
-func summarizeDownloads(kind string, targets []downloadTarget, records []arrQueueRecord) []requestDownloadRow {
+// by movie, Sonarr by series and requested season, Lidarr by album. Each
+// download counts once, however many episodes it holds.
+func summarizeDownloads(kind string, targets []downloadTarget, records []arrapp.QueueRecord) []requestDownloadRow {
 	rows := []requestDownloadRow{}
 	for _, t := range targets {
 		row := requestDownloadRow{RequestID: t.RequestID}
@@ -84,7 +86,8 @@ func summarizeDownloads(kind string, targets []downloadTarget, records []arrQueu
 		var eta time.Time
 		for _, rec := range records {
 			match := kind == "radarr" && rec.MovieID == t.RemoteID ||
-				kind == "sonarr" && rec.SeriesID == t.RemoteID && rec.SeasonNumber != nil && slices.Contains(t.Seasons, *rec.SeasonNumber)
+				kind == "sonarr" && rec.SeriesID == t.RemoteID && rec.SeasonNumber != nil && slices.Contains(t.Seasons, *rec.SeasonNumber) ||
+				kind == "lidarr" && rec.AlbumID == t.RemoteID
 			if !match {
 				continue
 			}
@@ -98,7 +101,7 @@ func summarizeDownloads(kind string, targets []downloadTarget, records []arrQueu
 			row.SizeLeft += min(int64(max(rec.SizeLeft, 0)), size)
 			row.Downloads++
 			state = min(state, slices.Index(downloadStates, downloadState(rec)))
-			if done, ok := arrParseTime(rec.EstimatedCompletion); ok && done.After(eta) {
+			if done, ok := arrapp.Date(rec.EstimatedCompletion); ok && done.After(eta) {
 				eta = done
 			}
 		}
@@ -170,7 +173,7 @@ func (a *App) refreshRequestDownloads(ctx context.Context, now time.Time) error 
 		if err != nil {
 			continue
 		}
-		records, more, err := client.queue(askCtx)
+		records, more, err := client.Queue(askCtx)
 		if err != nil {
 			continue // keeps what the app last said
 		}

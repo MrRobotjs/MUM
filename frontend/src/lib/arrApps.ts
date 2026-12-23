@@ -1,4 +1,5 @@
 import { requestJson } from '../util/apiClient'
+import type { RequestMediaType } from './requests'
 import { findServerBySettingsSlug, serverSettingsSlug } from './serverNickname'
 
 /** Every type of Arr app, in the order they're offered. */
@@ -8,19 +9,22 @@ export type ArrKind = (typeof ARR_KINDS)[number]
 /**
  * media: what it holds ("movies"); item: the word before "requests" ("movie requests");
  * searches: what Keep searching looks for; port: where it usually listens;
- * requests: what people can request from it, or null when it takes no requests;
+ * requests: what people can request from it, and requestType the type of those requests;
  * art: the shape of its artwork.
  */
-export const ARR_APPS: Record<ArrKind, { name: string; media: string; item: string; searches: string; port: number; requests: string | null; art: string }> = {
-  radarr: { name: 'Radarr', media: 'movies', item: 'movie', searches: 'movies', port: 7878, requests: 'Movies', art: 'aspect-2/3' },
-  sonarr: { name: 'Sonarr', media: 'TV shows', item: 'series', searches: 'episodes', port: 8989, requests: 'TV shows', art: 'aspect-2/3' },
-  lidarr: { name: 'Lidarr', media: 'music', item: 'album', searches: 'albums', port: 8686, requests: null, art: 'aspect-square' },
+export const ARR_APPS: Record<ArrKind, { name: string; media: string; item: string; searches: string; port: number; requests: string; requestType: RequestMediaType; art: string }> = {
+  radarr: { name: 'Radarr', media: 'movies', item: 'movie', searches: 'movies', port: 7878, requests: 'Movies', requestType: 'movie', art: 'aspect-2/3' },
+  sonarr: { name: 'Sonarr', media: 'TV shows', item: 'series', searches: 'episodes', port: 8989, requests: 'TV shows', requestType: 'tv', art: 'aspect-2/3' },
+  lidarr: { name: 'Lidarr', media: 'music', item: 'album', searches: 'albums', port: 8686, requests: 'Albums', requestType: 'album', art: 'aspect-square' },
 }
 
 export const isArrKind = (value: unknown): value is ArrKind => ARR_KINDS.includes(value as ArrKind)
 
-/** Whether requests can be sent to this type of app. */
-export const takesRequests = (kind: ArrKind) => ARR_APPS[kind].requests !== null
+/** The type of app that takes this type of request. */
+export const arrKindFor = (type: RequestMediaType) => ARR_KINDS.find((kind) => ARR_APPS[kind].requestType === type)!
+
+/** Whether what adding a title needs was chosen. A Lidarr app can be without it; it can't take requests until then. */
+export const hasRequestSettings = (app: Pick<ArrApp, 'quality_profile_id'>) => app.quality_profile_id !== 0
 
 export const MINIMUM_AVAILABILITY = [
   { value: 'announced', label: 'Announced' },
@@ -51,8 +55,10 @@ export type ArrApp = {
   key_set: boolean
   is_default: boolean
   enabled: boolean
-  /** 0, and root_folder '', on an app that takes no requests. */
+  /** 0, like metadata_profile_id and root_folder '', on a Lidarr app without request settings. */
   quality_profile_id: number
+  /** Which kinds of albums Lidarr gets for an artist MUM adds; 0 on other apps. */
+  metadata_profile_id: number
   root_folder: string
   tags: number[]
   minimum_availability: string | null
@@ -73,6 +79,8 @@ export type ArrApp = {
 export type ArrInspection = {
   version: string
   quality_profiles: { id: number; name: string }[]
+  /** Only Lidarr has them. */
+  metadata_profiles: { id: number; name: string }[]
   root_folders: { path: string; free_space: number }[]
   tags: { id: number; label: string }[]
 }
@@ -85,6 +93,7 @@ export type ArrAppValues = {
   is_default: boolean
   enabled: boolean
   quality_profile_id: number | null
+  metadata_profile_id: number | null
   root_folder: string
   tags: number[]
   minimum_availability: string
@@ -103,16 +112,16 @@ export function parseArrApp(value: unknown): ArrApp {
   const s = value as ArrApp
   if (!s || !positive(s.id) || !isArrKind(s.kind) || !text(s.name, 100) || !text(s.url, 512) || s.key_set !== true ||
     typeof s.is_default !== 'boolean' || typeof s.enabled !== 'boolean' ||
-    (takesRequests(s.kind)
-      ? !positive(s.quality_profile_id) || !text(s.root_folder, 1024)
-      : s.is_default || s.quality_profile_id !== 0 || s.root_folder !== '') ||
+    (s.kind === 'lidarr' && s.quality_profile_id === 0
+      ? s.is_default || s.metadata_profile_id !== 0 || s.root_folder !== ''
+      : !positive(s.quality_profile_id) || !text(s.root_folder, 1024) || (s.kind === 'lidarr' ? !positive(s.metadata_profile_id) : s.metadata_profile_id !== 0)) ||
     !Array.isArray(s.tags) || s.tags.length > 20 || !s.tags.every(positive) || typeof s.search_on_add !== 'boolean' || typeof s.is_4k !== 'boolean' || typeof s.tag_requests !== 'boolean' ||
     typeof s.link_url !== 'string' || s.link_url.length > 512 || !text(s.version, 64) || !positive(s.revision) ||
     (s.kind === 'radarr' ? !MINIMUM_AVAILABILITY.some((o) => o.value === s.minimum_availability) : s.minimum_availability !== null) ||
     (s.kind === 'sonarr' ? !SERIES_TYPES.some((o) => o.value === s.series_type) || typeof s.season_folders !== 'boolean' : s.series_type !== null || s.season_folders !== null))
     throw Error('Invalid Arr app')
   return { id: s.id, kind: s.kind, name: s.name, url: s.url, key_set: true, is_default: s.is_default, enabled: s.enabled, quality_profile_id: s.quality_profile_id,
-    root_folder: s.root_folder, tags: [...s.tags], minimum_availability: s.minimum_availability, series_type: s.series_type, season_folders: s.season_folders,
+    metadata_profile_id: s.metadata_profile_id, root_folder: s.root_folder, tags: [...s.tags], minimum_availability: s.minimum_availability, series_type: s.series_type, season_folders: s.season_folders,
     search_on_add: s.search_on_add, is_4k: s.is_4k, tag_requests: s.tag_requests, link_url: s.link_url, version: s.version, revision: s.revision }
 }
 
@@ -126,26 +135,28 @@ export function parseArrApps(value: unknown): ArrApp[] {
 
 export function parseArrInspection(value: unknown): ArrInspection {
   const v = value as ArrInspection
-  if (!v || !text(v.version, 64) || !Array.isArray(v.quality_profiles) || !Array.isArray(v.root_folders) || !Array.isArray(v.tags) ||
-    !v.quality_profiles.every((p) => positive(p?.id) && text(p.name, 200)) ||
+  if (!v || !text(v.version, 64) || !Array.isArray(v.quality_profiles) || !Array.isArray(v.metadata_profiles) || !Array.isArray(v.root_folders) || !Array.isArray(v.tags) ||
+    ![...v.quality_profiles, ...v.metadata_profiles].every((p) => positive(p?.id) && text(p.name, 200)) ||
     !v.root_folders.every((f) => text(f?.path, 1024) && Number.isSafeInteger(f.free_space) && f.free_space >= 0) ||
     !v.tags.every((t) => positive(t?.id) && text(t.label, 200)))
     throw Error('Invalid Arr app test result')
   return {
     version: v.version,
     quality_profiles: v.quality_profiles.map((p) => ({ id: p.id, name: p.name })),
+    metadata_profiles: v.metadata_profiles.map((p) => ({ id: p.id, name: p.name })),
     root_folders: v.root_folders.map((f) => ({ path: f.path, free_space: f.free_space })),
     tags: v.tags.map((t) => ({ id: t.id, label: t.label })),
   }
 }
 
 export const emptyArrValues = (first: boolean): ArrAppValues => ({
-  name: '', url: '', api_key: '', is_default: first, enabled: true, quality_profile_id: null, root_folder: '', tags: [],
+  name: '', url: '', api_key: '', is_default: first, enabled: true, quality_profile_id: null, metadata_profile_id: null, root_folder: '', tags: [],
   minimum_availability: 'released', series_type: 'standard', season_folders: true, search_on_add: true, is_4k: false, tag_requests: false, link_url: '',
 })
 
 export const arrValuesFromApp = (app: ArrApp): ArrAppValues => ({
-  name: app.name, url: app.url, api_key: '', is_default: app.is_default, enabled: app.enabled, quality_profile_id: app.quality_profile_id,
+  name: app.name, url: app.url, api_key: '', is_default: app.is_default, enabled: app.enabled, quality_profile_id: app.quality_profile_id || null,
+  metadata_profile_id: app.metadata_profile_id || null,
   root_folder: app.root_folder, tags: [...app.tags], minimum_availability: app.minimum_availability ?? 'released',
   series_type: app.series_type ?? 'standard', season_folders: app.season_folders ?? true, search_on_add: app.search_on_add,
   is_4k: app.is_4k, tag_requests: app.tag_requests, link_url: app.link_url,
@@ -165,16 +176,18 @@ export const withArrConnection = (app: ArrApp, form: ArrConnection): ArrAppValue
 
 /**
  * A new app from the Add dialog: what Test found decides its first request
- * settings (the first quality profile and root folder), which can be changed
- * later. The first app of a kind takes that kind's requests. An app that takes
- * no requests needs none of them.
+ * settings (the first quality profile, metadata profile and root folder), which
+ * can be changed later. The first app of a kind takes that kind's requests. A
+ * Lidarr app that offers none is added without them and takes no requests yet.
  */
 export function newArrAppValues(kind: ArrKind, form: Pick<ArrConnection, 'name' | 'url' | 'api_key'>, inspection: ArrInspection, first: boolean): ArrAppValues {
-  if (!takesRequests(kind)) return { ...emptyArrValues(false), name: form.name, url: form.url, api_key: form.api_key, quality_profile_id: 0 }
   const profile = inspection.quality_profiles[0]
+  const metadata = inspection.metadata_profiles[0]
   const folder = inspection.root_folders[0]
+  const connection = { name: form.name, url: form.url, api_key: form.api_key }
+  if (kind === 'lidarr' && !(profile && metadata && folder)) return { ...emptyArrValues(false), ...connection }
   if (!profile || !folder) throw Error('The app needs at least one quality profile and root folder.')
-  return { ...emptyArrValues(first), name: form.name, url: form.url, api_key: form.api_key, quality_profile_id: profile.id, root_folder: folder.path }
+  return { ...emptyArrValues(first), ...connection, quality_profile_id: profile.id, metadata_profile_id: kind === 'lidarr' ? metadata.id : null, root_folder: folder.path }
 }
 
 /** Address without trailing slashes, as the server stores it. */
@@ -184,9 +197,14 @@ export const normalArrURL = (url: string) => url.trim().replace(/\/+$/, '')
 export const arrKeyNeeded = (values: Pick<ArrAppValues, 'api_key' | 'url'>, app?: ArrApp) =>
   values.api_key === '' && (!app || normalArrURL(values.url) !== app.url)
 
+/** Whether everything adding a title needs is chosen. */
+export const requestSettingsChosen = (kind: ArrKind, v: Pick<ArrAppValues, 'quality_profile_id' | 'metadata_profile_id' | 'root_folder'>) =>
+  v.quality_profile_id !== null && v.root_folder !== '' && (kind !== 'lidarr' || v.metadata_profile_id !== null)
+
 /** The body for create or update; kind-specific fields only for their app. */
 export function arrAppPayload(kind: ArrKind, values: ArrAppValues, app?: ArrApp) {
-  if (takesRequests(kind) && (values.quality_profile_id === null || !values.root_folder) || arrKeyNeeded(values, app)) throw Error('Test the connection and choose the defaults first.')
+  const without = kind === 'lidarr' && !values.is_default && values.quality_profile_id === null && values.metadata_profile_id === null && values.root_folder === ''
+  if (!(without || requestSettingsChosen(kind, values)) || arrKeyNeeded(values, app)) throw Error('Test the connection and choose the defaults first.')
   return {
     ...(app ? { revision: app.revision } : {}),
     kind,
@@ -196,6 +214,7 @@ export function arrAppPayload(kind: ArrKind, values: ArrAppValues, app?: ArrApp)
     is_default: values.is_default,
     enabled: values.enabled,
     quality_profile_id: values.quality_profile_id ?? 0,
+    metadata_profile_id: values.metadata_profile_id ?? 0,
     root_folder: values.root_folder,
     tags: [...values.tags],
     minimum_availability: kind === 'radarr' ? values.minimum_availability : null,
@@ -256,9 +275,7 @@ export async function setArrTakesRequests(app: ArrApp, on: boolean): Promise<Arr
 
 /** One line on what MUM sends when it adds a title to this app. */
 export function arrRequestSettingsSummary(app: ArrApp): string {
-  const option = app.kind === 'radarr'
-    ? MINIMUM_AVAILABILITY.find((o) => o.value === app.minimum_availability)?.label
-    : SERIES_TYPES.find((o) => o.value === app.series_type)?.label
+  const option = MINIMUM_AVAILABILITY.find((o) => o.value === app.minimum_availability)?.label ?? SERIES_TYPES.find((o) => o.value === app.series_type)?.label
   return [app.root_folder, option, app.kind === 'sonarr' && app.season_folders ? 'Season folders' : null,
     app.search_on_add ? 'Searches when added' : 'Doesn’t search when added'].filter(Boolean).join(' · ')
 }

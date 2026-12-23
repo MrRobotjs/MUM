@@ -12,6 +12,7 @@ import { useIssueList } from '../../hooks/useIssues'
 import { useTitleRequests } from '../../hooks/useRequestReview'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { requestedSeasons, titleDownloads, type ReviewRequest } from '../../lib/requestReview'
+import type { TitleRef } from '../../lib/requests'
 import type { Issue } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,9 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
     {children}
   </section>
 )
+
+/** What the panel calls each type. */
+const MANAGED = { movie: 'movie', tv: 'series', album: 'album' }
 
 /** One request in the panel: who asked and when, its status, and the decisions it allows. */
 const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisions: RequestDecisions }) => {
@@ -55,12 +59,12 @@ const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisi
 }
 
 /**
- * Manage movie / Manage series: for people who manage requests, every request
+ * Manage movie / series / album: for people who manage requests, every request
  * for the title with Approve, Approve with options, Decline and Retry; what
- * Radarr or Sonarr reports downloading for it; and its open issues.
+ * the Arr app reports downloading for it; and its open issues.
  */
 export const ManageTitlePanel = ({ title, requests, issues, decisions, open, onOpenChange }: {
-  title: { media_type: 'movie' | 'tv'; title: string }
+  title: { media_type: TitleRef['media_type']; title: string }
   requests: ReviewRequest[]
   issues: Issue[]
   decisions: RequestDecisions
@@ -72,7 +76,7 @@ export const ManageTitlePanel = ({ title, requests, issues, decisions, open, onO
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>{title.media_type === 'tv' ? 'Manage series' : 'Manage movie'}</SheetTitle>
+          <SheetTitle>{`Manage ${MANAGED[title.media_type]}`}</SheetTitle>
           <SheetDescription>{title.title}</SheetDescription>
         </SheetHeader>
         <div className="space-y-6 px-4 pb-6">
@@ -118,18 +122,18 @@ export const ManageTitlePanel = ({ title, requests, issues, decisions, open, onO
  * holds the request decisions.
  */
 export const ManageTitleButtons = ({ title, showsIssues, children }: {
-  title: { media_type: 'movie' | 'tv'; tmdb_id: number; title: string }
+  title: TitleRef & { title: string }
   showsIssues: boolean
   children: ReactNode
 }) => {
   const canManageRequests = useAuth().hasPermission('manage_requests')
   const requests = useTitleRequests(title, canManageRequests)
-  const { issues } = useIssueList(canManageRequests && showsIssues ? { media_type: title.media_type, tmdb_id: title.tmdb_id, status: 'open' } : null)
+  const { issues } = useIssueList(canManageRequests && showsIssues && title.media_type !== 'album' ? { media_type: title.media_type, tmdb_id: title.tmdb_id, status: 'open' } : null)
   const decisions = useRequestDecisions()
   const [open, setOpen] = useState(false)
   const openIssues = issues ?? []
   if (!canManageRequests || (requests.length === 0 && openIssues.length === 0)) return <>{children}</>
-  const what = title.media_type === 'tv' ? 'series' : 'movie'
+  const what = MANAGED[title.media_type]
   return (
     <>
       {children}

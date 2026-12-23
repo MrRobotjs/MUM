@@ -11,7 +11,7 @@ import { formatBytes } from '../../lib/plexResources'
 import { allowanceFor } from '../../lib/requestLimits'
 import {
   advancedChoices, autoApproves, behalfInput, createRequest, optionsStart, seasonChoices,
-  type RequestedOptions, type Requester,
+  type RequestMediaType, type RequestableAlbum, type RequestedOptions, type Requester,
 } from '../../lib/requests'
 import { AvatarName } from '../users/AccountAvatar'
 import { SeasonTable, useTitleRequest } from './TitleRequest'
@@ -29,6 +29,9 @@ import { Spinner } from '@/components/ui/spinner'
 const pickerRow = (picked: boolean) => cn('flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50', picked && 'bg-muted font-semibold')
 const MAX_TAGS = 20
 
+/** What the window's title calls each type, and what its limit counts. */
+const TYPE_WORDS = { movie: { name: 'movie', counted: 'movie' }, tv: { name: 'show', counted: 'season' }, album: { name: 'album', counted: 'album' } } as const satisfies Record<RequestMediaType, unknown>
+
 /**
  * The request window: the title over its backdrop, whether the request is
  * approved straight away or reviewed, and a show's seasons. People who may
@@ -38,7 +41,7 @@ const MAX_TAGS = 20
  * there is more than one choice.
  */
 export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
-  details: DiscoverDetails
+  details: DiscoverDetails | RequestableAlbum
   fourK?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -46,7 +49,8 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   const { user, isAdministrator, hasPermission } = useAuth()
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
-  const self = useTitleRequest(details, details, fourK)
+  const show = details.media_type === 'tv' ? details : undefined
+  const self = useTitleRequest(details, show, fourK)
   const [person, setPerson] = useState<Requester | null>(null)
   const [listOpen, setListOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -71,8 +75,9 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
     setChosen(null)
     setSelected([])
   }, [open, setSelected])
-  const isShow = details.media_type === 'tv'
-  const kind = isShow ? 'season' : 'movie'
+  const isShow = show !== undefined
+  const words = TYPE_WORDS[details.media_type]
+  const kind = words.counted
   const myName = user?.display_name || user?.username || 'You'
   const mine = (fourK ? details.request_4k : details.request)?.mine
 
@@ -127,8 +132,8 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
   )
 
   return (
-    <ResponsiveDialog open={open} onOpenChange={(next) => { if (!sending) onOpenChange(next) }} size="md" backdrop={details.backdrop_url}
-      title={`${isShow ? 'Request show' : 'Request movie'}${fourK ? ' in 4K' : ''}`} description={details.year ? `${details.title} (${details.year})` : details.title}
+    <ResponsiveDialog open={open} onOpenChange={(next) => { if (!sending) onOpenChange(next) }} size="md" backdrop={details.media_type === 'album' ? null : details.backdrop_url}
+      title={`Request ${words.name}${fourK ? ' in 4K' : ''}`} description={`${details.title}${details.media_type === 'album' && details.artist ? ` by ${details.artist}` : ''}${details.year ? ` (${details.year})` : ''}`}
       footer={
         <>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>Cancel</Button>
@@ -176,12 +181,12 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
             <Checkbox checked={ignoreLimit} onCheckedChange={(on) => setIgnoreLimit(on === true)} />Ignore their limit
           </Label>
         ) : null}
-        {isShow ? (
+        {show ? (
           person ? (
-            <SeasonTable choices={seasonChoices(details, fourK)} selected={seasons} setSelected={setSeasons}
+            <SeasonTable choices={seasonChoices(show, fourK)} selected={seasons} setSelected={setSeasons}
               pickable={(c) => c.state === 'open'} />
           ) : (
-            <SeasonTable choices={seasonChoices(details, fourK)} selected={self.selected} setSelected={self.setSelected} pickable={(c) => c.state === 'open'} />
+            <SeasonTable choices={seasonChoices(show, fourK)} selected={self.selected} setSelected={self.setSelected} pickable={(c) => c.state === 'open'} />
           )
         ) : null}
         {waiting ? <p className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading apps</p> : null}

@@ -9,7 +9,7 @@ import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
 import { describeLimits, fetchUserLimits, limitsProblem, sameLimits, saveUserLimits, userLimitsPath, type RequestLimits, type UserLimits } from '../../lib/requestLimits'
 
-const used = (u: UserLimits['used']) => `${u.movies} movie${u.movies === 1 ? '' : 's'} and ${u.seasons} season${u.seasons === 1 ? '' : 's'}`
+const used = (u: UserLimits['used']) => `${u.movies} movie${u.movies === 1 ? '' : 's'}, ${u.seasons} season${u.seasons === 1 ? '' : 's'} and ${u.albums} album${u.albums === 1 ? '' : 's'}`
 
 function LimitsEditor({ target, saved, done }: { target: string; saved: UserLimits; done: (changed: boolean) => Promise<unknown> }) {
   const { success, error } = useAlerts()
@@ -58,7 +58,7 @@ export function UserRequestLimitsCard({ target }: { target: string }) {
   return (
     <Card>
       <SettingHeader title="Request limits" summary={summary}
-        info={<><p>How many movies and seasons this person may request. Declined requests don’t count, and administrators have no limits.</p>{data ? <p>Requested in the limit periods: {used(data.used)}.</p> : null}</>}
+        info={<><p>How many movies, seasons and albums this person may request. Declined requests don’t count, and administrators have no limits.</p>{data ? <p>Requested in the limit periods: {used(data.used)}.</p> : null}</>}
         action={data && !data.exempt ? <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Cancel' : 'Change'}</Button> : null} />
       {(open && data && !data.exempt) || error ? (
         <CardContent>

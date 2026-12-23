@@ -12,18 +12,19 @@ import (
 	"time"
 )
 
-// Requests: a signed-in account with Request Movies or Request Series asks for
-// a title. A title already on a media server is refused, and so is a movie or
-// season someone already asked for. Anyone who could request it may follow an
+// Requests: a signed-in account with Request Movies, Request Series or Request
+// Music asks for a title. A title already on a media server is refused, and so
+// is a movie, season or album someone already asked for. Anyone who could request it may follow an
 // open request instead: they get its notices and see it with their own
 // requests, but it stays the maker's. Members only ever see their own
 // requests, never who else asked.
 
 const requestAccountLimit = 30 // new requests per account per hour
 
-var requestPermissionFor = map[string]string{"movie": "request_movies", "tv": "request_series"}
+var requestPermissionFor = map[string]string{"movie": "request_movies", "tv": "request_series", "album": "request_music"}
 
-// request4KPermissionFor is the extra permission a 4K request needs.
+// request4KPermissionFor is the extra permission a 4K request needs; albums
+// have no 4K.
 var request4KPermissionFor = map[string]string{"movie": "request_4k_movies", "tv": "request_4k_series"}
 
 // openRequestStatuses are the states that still block a duplicate.
@@ -53,12 +54,14 @@ func shownPermissions(ctx context.Context, db queryRower, held []string) ([]stri
 			offered = feature.allows("movie")
 		case "request_series", "auto_approve_series":
 			offered = feature.allows("tv")
+		case "request_music", "auto_approve_music":
+			offered = feature.allows("album")
 		case "request_4k_movies", "auto_approve_4k_movies":
 			offered = feature.allows4K("movie")
 		case "request_4k_series", "auto_approve_4k_series":
 			offered = feature.allows4K("tv")
 		case "request_for_others", "request_advanced":
-			offered = feature.allows("movie") || feature.allows("tv")
+			offered = feature.allows("movie") || feature.allows("tv") || feature.allows("album")
 		case "manage_requests", "view_requests":
 			offered = feature.reviewable()
 		}
@@ -128,8 +131,10 @@ func seasonAvailable(have map[int]int, season discoverSeason) bool {
 type mediaRequestView struct {
 	ID            int64   `json:"id"`
 	MediaType     string  `json:"media_type"`
-	TMDBID        int64   `json:"tmdb_id"`
+	TMDBID        *int64  `json:"tmdb_id"`  // movies and shows
+	AlbumID       *string `json:"album_id"` // albums: the MusicBrainz ID
 	Title         string  `json:"title"`
+	Artist        *string `json:"artist"` // albums
 	Year          *int    `json:"year"`
 	PosterURL     *string `json:"poster_url"`
 	Seasons       []int   `json:"seasons"`
@@ -144,7 +149,7 @@ type mediaRequestView struct {
 	Revision  int64  `json:"revision"`
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
-	// Download is what Radarr or Sonarr is downloading for a sent request,
+	// Download is what its Arr app is downloading for a sent request,
 	// when it said so in the last few minutes.
 	Download *requestDownloadView `json:"download"`
 }
@@ -153,7 +158,7 @@ type mediaRequestView struct {
 func (a *App) readRequests(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, viewer, session string, limit int, where string, args ...any) ([]mediaRequestView, error) {
-	rows, err := q.QueryContext(ctx, `SELECT r.id,t.media_type,t.tmdb_id,t.title,t.year,coalesce(t.poster,''),r.status,r.decline_reason,r.requested_by=?,
+	rows, err := q.QueryContext(ctx, `SELECT r.id,t.media_type,t.tmdb_id,t.album_id,t.artist,t.title,t.year,coalesce(t.poster,''),r.status,r.decline_reason,r.requested_by=?,
 	 EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),
 	 (SELECT count(*) FROM media_request_followers f WHERE f.request_id=r.id),
 	 coalesce((SELECT group_concat(season_number) FROM (SELECT season_number FROM media_request_seasons s WHERE s.request_id=r.id ORDER BY season_number)),''),
@@ -174,7 +179,7 @@ func (a *App) readRequests(ctx context.Context, q interface {
 		var reason sql.NullString
 		var size, sizeLeft, downloads sql.NullInt64
 		var state, eta sql.NullString
-		if err := rows.Scan(&v.ID, &v.MediaType, &v.TMDBID, &v.Title, &year, &poster, &v.Status, &reason, &v.Mine, &v.Following, &v.Followers, &seasons, &v.Revision, &v.CreatedAt, &v.UpdatedAt, &v.Is4K,
+		if err := rows.Scan(&v.ID, &v.MediaType, &v.TMDBID, &v.AlbumID, &v.Artist, &v.Title, &year, &poster, &v.Status, &reason, &v.Mine, &v.Following, &v.Followers, &seasons, &v.Revision, &v.CreatedAt, &v.UpdatedAt, &v.Is4K,
 			&size, &sizeLeft, &downloads, &state, &eta); err != nil {
 			return nil, err
 		}
@@ -201,8 +206,7 @@ func (a *App) readRequests(ctx context.Context, q interface {
 }
 
 type requestInput struct {
-	MediaType  string `json:"media_type"`
-	TMDBID     int64  `json:"tmdb_id"`
+	titleRef
 	Seasons    []int  `json:"seasons"`
 	AllSeasons bool   `json:"all_seasons"`
 	// TVDBID lets Sonarr describe a show when TMDB can't.
@@ -221,14 +225,14 @@ type requestInput struct {
 }
 
 // autoApprovePermissionFor lets a person's requests of a kind skip review.
-var autoApprovePermissionFor = map[string]string{"movie": "auto_approve_movies", "tv": "auto_approve_series"}
+var autoApprovePermissionFor = map[string]string{"movie": "auto_approve_movies", "tv": "auto_approve_series", "album": "auto_approve_music"}
 
 // autoApprove4KPermissionFor does the same for 4K requests.
 var autoApprove4KPermissionFor = map[string]string{"movie": "auto_approve_4k_movies", "tv": "auto_approve_4k_series"}
 
 // autoApproves reports, inside the write, whether a new request by actor is
 // approved straight away: they hold the kind's auto-approve permission and
-// there's a Radarr or Sonarr to send it to (the chosen one, or the default).
+// there's an Arr app to send it to (the chosen one, or the default).
 func autoApproves(ctx context.Context, tx *sql.Tx, actor string, in requestInput) (bool, error) {
 	permission := autoApprovePermissionFor[in.MediaType]
 	if in.Is4K {
@@ -256,12 +260,14 @@ func (in requestInput) valid() bool {
 	if in.OnBehalfOf != nil && !uuidPattern.MatchString(*in.OnBehalfOf) || in.Options != nil && !in.Options.valid() {
 		return false
 	}
-	if in.TMDBID < 1 || in.TMDBID > 2147483648 || in.TVDBID != nil && (in.MediaType != "tv" || *in.TVDBID < 1 || *in.TVDBID > 2147483648) {
+	if !in.titleRef.valid() || in.TVDBID != nil && (in.MediaType != "tv" || !validTMDBID(*in.TVDBID)) {
 		return false
 	}
 	switch in.MediaType {
 	case "movie":
 		return len(in.Seasons) == 0 && !in.AllSeasons
+	case "album":
+		return len(in.Seasons) == 0 && !in.AllSeasons && !in.Is4K
 	case "tv":
 		if len(in.Seasons) > 100 || in.AllSeasons == (len(in.Seasons) > 0) {
 			return false
@@ -312,6 +318,77 @@ func wantedSeasons(in requestInput, details discoverDetails, have map[int]int) (
 	return wanted, nil
 }
 
+// wantedTitle describes the movie or show asked for, with the seasons no media
+// server has. It answers itself when there is nothing to request.
+func (a *App) wantedTitle(w http.ResponseWriter, r *http.Request, actor Principal, session string, in requestInput) (requestTitle, []int, bool) {
+	none := requestTitle{}
+	details, _, err := a.titleDetails(r.Context(), in.MediaType, in.TMDBID, in.TVDBID)
+	switch {
+	case errors.Is(err, errTMDBNotFound):
+		fail(w, 404, "TITLE_NOT_FOUND", "No such title")
+		return none, nil, false
+	case err != nil:
+		fail(w, 503, "TMDB_UNAVAILABLE", "Requests need TMDB or an Arr app that takes requests, and neither can be reached right now")
+		return none, nil, false
+	}
+	titles := []*discoverTitle{&details.discoverTitle}
+	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
+		domainError(w, err)
+		return none, nil, false
+	}
+	if details.Blocked {
+		fail(w, 409, "TITLE_BLOCKED", "This title can't be requested")
+		return none, nil, false
+	}
+	title := details.requestTitle(in.MediaType)
+	if in.MediaType == "movie" {
+		// A 4K request is refused only by a 4K copy; any copy refuses a standard one.
+		if i := slices.IndexFunc(details.Availability, func(v discoverAvailability) bool { return !in.Is4K || v.Is4K }); i >= 0 {
+			alreadyAvailable(w, details.Availability[i])
+			return none, nil, false
+		}
+		return title, nil, true
+	}
+	have, err := a.catalogueSeasons(r.Context(), details.TMDBID, details.TVDBID, in.Is4K)
+	if err != nil {
+		domainError(w, err)
+		return none, nil, false
+	}
+	seasons, err := wantedSeasons(in, details, have)
+	switch {
+	case errors.Is(err, errAlreadyAvailable):
+		fail(w, 409, "ALREADY_AVAILABLE", "Those seasons are already on a media server")
+		return none, nil, false
+	case err != nil:
+		fail(w, 400, "INVALID_REQUEST", "TMDB doesn't list one of those seasons")
+		return none, nil, false
+	}
+	return title, seasons, true
+}
+
+// wantedAlbum describes the album asked for, unless a media server has it. An
+// ID MusicBrainz has merged into another album's becomes that album's.
+func (a *App) wantedAlbum(w http.ResponseWriter, r *http.Request, actor Principal, session string, in requestInput) (requestTitle, bool) {
+	details, ok := a.albumOrFail(w, r, in.AlbumID)
+	if !ok {
+		return requestTitle{}, false
+	}
+	found, err := a.discoverAlbums(r.Context(), actor, session, []catalogueAlbum{details.catalogueAlbum})
+	if err != nil {
+		domainError(w, err)
+		return requestTitle{}, false
+	}
+	if len(found[0].Availability) > 0 {
+		alreadyAvailable(w, found[0].Availability[0])
+		return requestTitle{}, false
+	}
+	return details.requestTitle(), true
+}
+
+func alreadyAvailable(w http.ResponseWriter, place discoverAvailability) {
+	fail(w, 409, "ALREADY_AVAILABLE", "Already in "+place.Library+" on "+place.Server)
+}
+
 // createRequest serves POST /api/requests.
 func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
@@ -323,10 +400,10 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.valid() {
-		fail(w, 400, "INVALID_REQUEST", "Choose a movie, or a show with its seasons or the whole show")
+		fail(w, 400, "INVALID_REQUEST", "Choose a movie, an album, or a show with its seasons or the whole show")
 		return
 	}
-	// Refuse early, before TMDB or Radarr/Sonarr is asked; the write checks again.
+	// Refuse early, before TMDB, MusicBrainz or an Arr app is asked; the write checks again.
 	requester := actor.UUID
 	if in.OnBehalfOf != nil && *in.OnBehalfOf != actor.UUID {
 		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_for_others"); err != nil {
@@ -353,9 +430,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, errNo4KApp):
 			fail(w, 409, "NO_4K_APP", map[string]string{"movie": "4K movies can't be requested; there's no default 4K Radarr app", "tv": "4K shows can't be requested; there's no default 4K Sonarr app"}[in.MediaType])
 		case in.Is4K:
-			fail(w, 403, "REQUEST_NOT_ALLOWED", who+map[string]string{"movie": " can't request movies in 4K", "tv": " can't request shows in 4K"}[in.MediaType])
+			fail(w, 403, "REQUEST_NOT_ALLOWED", who+" can't request "+mediaTypeWords[in.MediaType].Many+" in 4K")
 		default:
-			fail(w, 403, "REQUEST_NOT_ALLOWED", who+map[string]string{"movie": " can't request movies", "tv": " can't request shows"}[in.MediaType])
+			fail(w, 403, "REQUEST_NOT_ALLOWED", who+" can't request "+mediaTypeWords[in.MediaType].Many)
 		}
 		return
 	}
@@ -365,7 +442,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// The hourly limit comes before anything asks Radarr, Sonarr or TMDB.
+	// The hourly limit comes before anything outside MUM is asked.
 	if !a.requestLimits.allow(actor.UUID, time.Now()) {
 		w.Header().Set("Retry-After", "3600")
 		fail(w, 429, "REQUEST_RATE_LIMITED", "Too many requests this hour; try again later")
@@ -374,53 +451,22 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	if in.Options != nil && !a.optionsOffered(w, r, in.MediaType, in.Is4K, *in.Options) {
 		return
 	}
-	details, _, err := a.titleDetails(r.Context(), in.MediaType, in.TMDBID, in.TVDBID)
-	switch {
-	case errors.Is(err, errTMDBNotFound):
-		fail(w, 404, "TITLE_NOT_FOUND", "No such title")
-		return
-	case err != nil:
-		fail(w, 503, "TMDB_UNAVAILABLE", "Requests need TMDB or an Arr app that takes requests, and neither can be reached right now")
-		return
-	}
-	// Availability is read before the write; a library sync in between only
-	// means a title that just arrived is still requested.
-	titles := []*discoverTitle{&details.discoverTitle}
-	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
-		domainError(w, err)
-		return
-	}
-	if details.Blocked {
-		fail(w, 409, "TITLE_BLOCKED", "This title can't be requested")
-		return
-	}
+	// What is already on a media server is read before the write; a library
+	// sync in between only means a title that just arrived is still requested.
+	var title requestTitle
 	var seasons []int
-	// A 4K request is refused only by a 4K copy; any copy refuses a standard one.
-	if in.MediaType == "movie" {
-		if i := slices.IndexFunc(details.Availability, func(v discoverAvailability) bool { return !in.Is4K || v.Is4K }); i >= 0 {
-			place := details.Availability[i]
-			fail(w, 409, "ALREADY_AVAILABLE", "Already in "+place.Library+" on "+place.Server)
-			return
-		}
+	if in.MediaType == "album" {
+		title, ok = a.wantedAlbum(w, r, actor, session, in)
 	} else {
-		have, err := a.catalogueSeasons(r.Context(), details.TMDBID, details.TVDBID, in.Is4K)
-		if err != nil {
-			domainError(w, err)
-			return
-		}
-		if seasons, err = wantedSeasons(in, details, have); err != nil {
-			if errors.Is(err, errAlreadyAvailable) {
-				fail(w, 409, "ALREADY_AVAILABLE", "Those seasons are already on a media server")
-			} else {
-				fail(w, 400, "INVALID_REQUEST", "TMDB doesn't list one of those seasons")
-			}
-			return
-		}
+		title, seasons, ok = a.wantedTitle(w, r, actor, session, in)
+	}
+	if !ok {
+		return
 	}
 
 	var created int64
 	var autoApproved, takenByOthers bool
-	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
+	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		autoApproved, takenByOthers = false, false
 		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
@@ -434,7 +480,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			var fits bool
-			if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=?)", o.AppID, arrKindFor(in.MediaType), in.Is4K).Scan(&fits); err != nil {
+			if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=? AND "+arrCanAddSQL+")", o.AppID, arrKindFor(in.MediaType), in.Is4K).Scan(&fits); err != nil {
 				return err
 			}
 			if !fits {
@@ -460,11 +506,11 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		now := utcTimestamp(time.Now())
-		titleID, err := saveRequestTitle(r.Context(), tx, in.MediaType, details, now)
+		titleID, err := saveRequestTitle(r.Context(), tx, title, now)
 		if err != nil {
 			return err
 		}
-		// The seasons (-1 for a movie) open requests of the same quality
+		// The seasons (-1 for a movie or album) open requests of the same quality
 		// already cover, and whether the person asked for each.
 		rows, err := tx.QueryContext(r.Context(), `SELECT r.requested_by=?,coalesce(s.season_number,-1)
 		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses, requester, titleID, in.Is4K)
@@ -487,7 +533,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		rows.Close()
 		wanted := seasons
-		if in.MediaType == "movie" {
+		if in.MediaType != "tv" {
 			wanted = []int{-1}
 		}
 		// Only what nobody asked for yet is requested; the rest is left alone.
@@ -511,12 +557,8 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			count := len(fresh)
-			if in.MediaType == "movie" {
-				count = 1
-			}
 			if !exempt {
-				if err := checkRequestLimit(r.Context(), tx, requester, in.MediaType, count, time.Now()); err != nil {
+				if err := checkRequestLimit(r.Context(), tx, requester, in.MediaType, len(fresh), time.Now()); err != nil {
 					return err
 				}
 			}
@@ -557,7 +599,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		audit := map[string]any{"media_type": in.MediaType, "tmdb_id": in.TMDBID, "title": details.Title, "request_id": created, "seasons": fresh, "is_4k": in.Is4K}
+		audit := title.describe(map[string]any{"title": title.Title, "request_id": created, "seasons": fresh, "is_4k": in.Is4K})
 		if autoApproved {
 			audit["auto_approved"] = true
 		}
@@ -613,29 +655,6 @@ var errNoRequestAccount = errors.New("no such active account")
 
 // requireActiveAccount checks that a request can be made for this account:
 // it exists and is active.
-// saveRequestTitle records a title with what TMDB says about it now, for
-// requests and issue reports, and returns its row.
-func saveRequestTitle(ctx context.Context, tx *sql.Tx, mediaType string, details discoverDetails, now string) (int64, error) {
-	var year, tvdb, imdb, poster any
-	if details.Year != nil {
-		year = *details.Year
-	}
-	if details.TVDBID != nil {
-		tvdb = *details.TVDBID
-	}
-	if details.IMDBID != nil {
-		imdb = *details.IMDBID
-	}
-	if details.poster != "" {
-		poster = details.poster
-	}
-	var id int64
-	err := tx.QueryRowContext(ctx, `INSERT INTO request_titles(media_type,tmdb_id,tvdb_id,imdb_id,title,year,poster,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)
-	 ON CONFLICT(media_type,tmdb_id) DO UPDATE SET tvdb_id=excluded.tvdb_id,imdb_id=excluded.imdb_id,title=excluded.title,year=excluded.year,poster=excluded.poster,updated_at=excluded.updated_at
-	 RETURNING id`, mediaType, details.TMDBID, tvdb, imdb, details.Title, year, poster, now, now).Scan(&id)
-	return id, err
-}
-
 func requireActiveAccount(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }, user string) error {

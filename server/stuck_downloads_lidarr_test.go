@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"app/server/arrapps/arrapp"
 )
 
 func TestStuckMediaReadsAlbums(t *testing.T) {
@@ -19,7 +21,7 @@ func TestStuckMediaReadsAlbums(t *testing.T) {
 		"only the album":  {`{"title":"x","album":{"title":"Blonde"}}`, stuckMedia{Name: "Blonde"}},
 		"only the artist": {`{"title":"x","artist":{"artistName":"Frank Ocean"}}`, stuckMedia{Name: "Frank Ocean"}},
 	} {
-		var rec arrQueueRecord
+		var rec arrapp.QueueRecord
 		if err := json.Unmarshal([]byte(c.record), &rec); err != nil {
 			t.Fatal(name, err)
 		}

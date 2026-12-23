@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faMagnifyingGlass, faPlay } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
-import { ARR_APPS, arrValuesFromApp, takesRequests, testArrConnection, type ArrApp } from '../../lib/arrApps'
+import { ARR_APPS, arrValuesFromApp, testArrConnection, type ArrApp } from '../../lib/arrApps'
 import {
   ALBUM_SEARCH_MODES,
   KEEP_SEARCHING_LIMITS,
@@ -47,7 +47,6 @@ export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: K
   const media = ARR_APPS[app.kind].searches
   // An album can have some of its tracks; a movie or episode is there or not.
   const missing = app.kind === 'lidarr' ? 'that aren’t complete yet' : 'that have no file yet'
-  const requests = takesRequests(app.kind)
   const { success, error: showError } = useAlerts()
   const [values, setValues] = useState<KeepSearchingSettings>(() => keepSearchingValues(view))
   const [tags, setTags] = useState<Tag[] | null>(null)
@@ -191,13 +190,13 @@ export const KeepSearchingForm = ({ app, view, onSaved }: { app: ArrApp; view: K
             checked={values.enabled} onChange={(on) => set('enabled', on)} />
 
           {section('Missing', { title: 'Missing search', body: <>
-            <p>Each run asks {name} to search for a few monitored {media} {missing}.{requests ? ' Requests that haven’t arrived are searched first and use the same batch.' : ''}</p>
+            <p>Each run asks {name} to search for a few monitored {media} {missing}. Requests that haven’t arrived are searched first and use the same batch.</p>
             <p>A searched title waits for its cooldown before it’s searched again. New releases wait for the post-release grace first, so indexers have time to list them.</p>
             <p>The hot retry window searches brand-new releases more often: for that many hours after the grace, a title waits the hot retry interval instead of its cooldown. Run now doesn’t wait for the interval.</p>
             {app.kind === 'sonarr' ? <p>Episode search asks for each missing episode. Season-context search asks for the episode’s whole season, which suits releases that come as season packs.</p> : null}
             {app.kind === 'lidarr' ? <p>Album search asks for each missing album. Artist-context search asks for all of the artist’s monitored albums at once, which suits discographies but uses more of the indexers’ limits. Albums without a release date are searched too.</p> : null}
           </> }, <>
-            <SwitchRow id={`${formId}-missing`} label="Enable missing search" hint={`Search for monitored ${media} ${missing}.${requests ? ' Requests that haven’t arrived go first.' : ''}`}
+            <SwitchRow id={`${formId}-missing`} label="Enable missing search" hint={`Search for monitored ${media} ${missing}. Requests that haven’t arrived go first.`}
               checked={values.missing_enabled} onChange={(on) => set('missing_enabled', on)} />
             <div className="grid gap-4 sm:grid-cols-2">
               {number('batch_size', 'Batch Size', 'Searched per run, 1 to 250.')}

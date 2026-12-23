@@ -8,7 +8,7 @@ import (
 )
 
 func limitsBody(revision int64, extra map[string]any) map[string]any {
-	body := map[string]any{"revision": revision, "movie_limit": nil, "movie_days": 7, "season_limit": nil, "season_days": 7}
+	body := map[string]any{"revision": revision, "movie_limit": nil, "movie_days": 7, "season_limit": nil, "season_days": 7, "album_limit": nil, "album_days": 7}
 	maps.Copy(body, extra)
 	return body
 }

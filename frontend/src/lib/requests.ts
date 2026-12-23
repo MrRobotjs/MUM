@@ -1,5 +1,6 @@
 import { requestJson } from '../util/apiClient'
 import type { DiscoverDetails, DiscoverMediaType, DiscoverRequestState, DiscoverTitle } from './discover'
+import { albumId, type DiscoverAlbum } from './music'
 import { parseAllowance, type RequestAllowance } from './requestLimits'
 
 export type RequestStatus = 'pending' | 'approved' | 'declined' | 'processing' | 'failed' | 'completed'
@@ -13,11 +14,31 @@ export const REQUEST_STATUS_LABELS: Record<RequestStatus, string> = {
   completed: 'Completed',
 }
 
+/** What can be requested: a movie, a show or an album. */
+export type RequestMediaType = DiscoverMediaType | 'album'
+
+/** Names a title: a movie or show by its TMDB ID, an album by its MusicBrainz ID. */
+export type TitleRef = { media_type: DiscoverMediaType; tmdb_id: number } | { media_type: 'album'; album_id: string }
+
+/** Only what names a title, for requests to the server. */
+export const titleRef = (t: TitleRef): TitleRef =>
+  t.media_type === 'album' ? { media_type: 'album', album_id: t.album_id } : { media_type: t.media_type, tmdb_id: t.tmdb_id }
+
+/** What the request button and window need to know about a title. */
+export type RequestableTitle = DiscoverTitle | RequestableAlbum
+export type RequestableAlbum = { media_type: 'album'; album_id: string; artist: string } &
+  Pick<DiscoverTitle, 'title' | 'year' | 'availability' | 'request' | 'request_4k' | 'available_4k' | 'blocked'>
+
+/** An album as something to request; albums have no 4K and can't be blocked. */
+export const requestableAlbum = (album: DiscoverAlbum): RequestableAlbum => ({ media_type: 'album', album_id: album.id, title: album.title, artist: album.artist, year: album.year,
+  availability: album.availability, request: album.request, request_4k: null, available_4k: false, blocked: false })
+
 /** One of your requests. Mine is true when you made it; Following when you asked for the same title later. */
-export type MediaRequest = {
+export type MediaRequest = (
+  { media_type: DiscoverMediaType; tmdb_id: number; album_id: null; artist: null } |
+  { media_type: 'album'; tmdb_id: null; album_id: string; artist: string | null }
+) & {
   id: number
-  media_type: DiscoverMediaType
-  tmdb_id: number
   title: string
   year: number | null
   poster_url: string | null
@@ -32,7 +53,7 @@ export type MediaRequest = {
   revision: number
   created_at: string
   updated_at: string
-  /** What Radarr or Sonarr is downloading for a sent request, when it said so lately. */
+  /** What the Arr app is downloading for a sent request, when it said so lately. */
   download: RequestDownload | null
 }
 
@@ -84,16 +105,24 @@ export function describeDownload(d: RequestDownload, now = Date.now()) {
   return d.eta ? `${what} · ${timeLeft(d.eta, now)}` : what
 }
 
+function parseRequestedTitle(v: MediaRequest) {
+  if (v.media_type === 'album' && v.tmdb_id === null && albumId(v.album_id) && (v.artist === null || text(v.artist, 300)))
+    return { media_type: v.media_type, tmdb_id: null, album_id: v.album_id, artist: v.artist }
+  if ((v.media_type === 'movie' || v.media_type === 'tv') && id(v.tmdb_id, 2147483648) && v.album_id === null && v.artist === null)
+    return { media_type: v.media_type, tmdb_id: v.tmdb_id, album_id: null, artist: null }
+  throw Error('Invalid request')
+}
+
 export function parseMediaRequest(value: unknown): MediaRequest {
   const v = value as MediaRequest
-  if (!v || !id(v.id) || (v.media_type !== 'movie' && v.media_type !== 'tv') || !id(v.tmdb_id, 2147483648) || !text(v.title, 300) || v.title === '' ||
+  if (!v || !id(v.id) || !text(v.title, 300) || v.title === '' ||
     (v.year !== null && !(Number.isSafeInteger(v.year) && v.year >= 1870 && v.year <= 2200)) ||
     (v.poster_url !== null && !(text(v.poster_url, 1024) && v.poster_url.startsWith('/api/discover/images?'))) ||
     !seasonList(v.seasons) || typeof v.is_4k !== 'boolean' || !STATUSES.includes(v.status) || (v.decline_reason !== null && !text(v.decline_reason, 500)) ||
     typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' || !Number.isSafeInteger(v.followers) || v.followers < 0 || !id(v.revision) ||
     !text(v.created_at, 64) || !text(v.updated_at, 64) || v.download === undefined)
     throw Error('Invalid request')
-  return { id: v.id, media_type: v.media_type, tmdb_id: v.tmdb_id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], is_4k: v.is_4k, status: v.status,
+  return { ...parseRequestedTitle(v), id: v.id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], is_4k: v.is_4k, status: v.status,
     decline_reason: v.decline_reason, mine: v.mine, following: v.following, followers: v.followers, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at,
     download: parseDownload(v.download) }
 }
@@ -112,8 +141,9 @@ export async function fetchRequestPage(path: string): Promise<RequestPage> {
   return parseRequestPage(data)
 }
 
-/** A show's TVDB ID lets Sonarr describe it when TMDB can't; is_4k asks for the 4K server. */
+/** A show's TVDB ID lets Sonarr describe it when TMDB can't; is_4k asks for the 4K app. */
 export type RequestInput = ({ media_type: 'movie'; tmdb_id: number }
+  | { media_type: 'album'; album_id: string }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; seasons: number[] }
   | { media_type: 'tv'; tmdb_id: number; tvdb_id?: number; all_seasons: true }) & { is_4k?: true; on_behalf_of?: string; ignore_limit?: true; options?: RequestedOptions }
 
@@ -130,7 +160,7 @@ export function parseRequestedOptions(value: unknown): RequestedOptions | null {
   return { app_id: o.app_id, quality_profile_id: o.quality_profile_id, root_folder: o.root_folder, tags: [...o.tags] }
 }
 
-/** A Radarr or Sonarr server a request can go to: what it offers and its own settings. */
+/** An Arr app a request can go to: what it offers and its own settings. */
 export type RequestServerChoice = {
   id: number
   name: string
@@ -167,7 +197,7 @@ export function parseRequestOptions(value: unknown): RequestServerChoice[] {
   })
 }
 
-export const requestOptionsPath = (kind: DiscoverMediaType, fourK: boolean) =>
+export const requestOptionsPath = (kind: RequestMediaType, fourK: boolean) =>
   `/api/requests/options?${new URLSearchParams({ media_type: kind, is_4k: fourK ? '1' : '0' })}`
 
 export async function fetchRequestOptions(path: string): Promise<RequestServerChoice[]> {
@@ -218,8 +248,11 @@ export function advancedChoices(servers: RequestServerChoice[], chosen: Requeste
 }
 
 /** Whether requests of this kind and quality made by this account are approved straight away. */
-export const autoApproves = (hasPermission: (name: string) => boolean, kind: DiscoverMediaType, fourK: boolean) =>
-  hasPermission(`auto_approve_${fourK ? '4k_' : ''}${kind === 'movie' ? 'movies' : 'series'}`)
+export const autoApproves = (hasPermission: (name: string) => boolean, kind: RequestMediaType, fourK: boolean) =>
+  hasPermission(`auto_approve_${fourK ? '4k_' : ''}${PERMISSION_WORDS[kind]}`)
+
+/** How permissions name each type of request. */
+const PERMISSION_WORDS: Record<RequestMediaType, string> = { movie: 'movies', tv: 'series', album: 'music' }
 
 /** Someone you can request for: they could request the title themselves. */
 export type Requester = { uuid: string; name: string; allowance: RequestAllowance }
@@ -238,7 +271,7 @@ export function parseRequesters(value: unknown): Requester[] {
 }
 
 /** People whose name matches search who could request this kind of title, in 4K or not. */
-export const requestersPath = (kind: DiscoverMediaType, fourK: boolean, search: string) =>
+export const requestersPath = (kind: RequestMediaType, fourK: boolean, search: string) =>
   `/api/requests/requesters?${new URLSearchParams({ media_type: kind, is_4k: fourK ? '1' : '0', search: search.trim() })}`
 
 export async function fetchRequesters(path: string): Promise<Requester[]> {
@@ -251,9 +284,10 @@ export const openSeasons = (details: Pick<DiscoverDetails, 'seasons' | 'request'
   seasonChoices(details, fourK).filter((c) => c.state === 'open').map((c) => c.season_number)
 
 /** The request you send for someone else; null until a show has seasons picked. ignoreLimit is for administrators. */
-export function behalfInput(title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id' | 'tvdb_id'>, seasons: number[], user: string,
+export function behalfInput(title: { media_type: DiscoverMediaType; tmdb_id: number; tvdb_id: number | null } | { media_type: 'album'; album_id: string }, seasons: number[], user: string,
   { fourK = false, ignoreLimit = false }: { fourK?: boolean; ignoreLimit?: boolean } = {}): RequestInput | null {
   const extra = { on_behalf_of: user, ...(fourK ? { is_4k: true as const } : {}), ...(ignoreLimit ? { ignore_limit: true as const } : {}) }
+  if (title.media_type === 'album') return { media_type: 'album', album_id: title.album_id, ...extra }
   if (title.media_type === 'movie') return { media_type: 'movie', tmdb_id: title.tmdb_id, ...extra }
   if (seasons.length === 0) return null
   return { media_type: 'tv', tmdb_id: title.tmdb_id, ...(title.tvdb_id ? { tvdb_id: title.tvdb_id } : {}), seasons, ...extra }
@@ -267,7 +301,7 @@ export async function createRequest(input: RequestInput): Promise<MediaRequest[]
 }
 
 /** A title and quality whose open requests you follow or leave. */
-export type FollowInput = { media_type: DiscoverMediaType; tmdb_id: number; is_4k: boolean }
+export type FollowInput = TitleRef & { is_4k: boolean }
 
 /** Follow someone else's open requests for a title: their notices, without making a request. */
 export async function followRequest(input: FollowInput): Promise<void> {
@@ -325,5 +359,4 @@ export function requestBadge(title: Pick<DiscoverTitle, 'request'>) {
 }
 
 /** The permission this account needs to request this kind of title; 4K needs its own as well. */
-export const requestPermission = (kind: DiscoverMediaType, fourK = false) =>
-  fourK ? (kind === 'movie' ? 'request_4k_movies' : 'request_4k_series') : (kind === 'movie' ? 'request_movies' : 'request_series')
+export const requestPermission = (kind: RequestMediaType, fourK = false) => `request_${fourK ? '4k_' : ''}${PERMISSION_WORDS[kind]}`

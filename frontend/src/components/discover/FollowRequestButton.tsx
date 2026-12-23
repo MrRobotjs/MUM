@@ -3,8 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBell, faCheck } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
-import type { DiscoverTitle } from '../../lib/discover'
-import { canFollow, followRequest, unfollowRequest } from '../../lib/requests'
+import { canFollow, followRequest, titleRef, unfollowRequest, type RequestableTitle } from '../../lib/requests'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 
@@ -13,14 +12,14 @@ import { Spinner } from '@/components/ui/spinner'
  * request the title follow it to get its notices. Following never makes a
  * request; Following stops it.
  */
-export const FollowRequestButton = ({ title, allowed, fourK = false }: { title: DiscoverTitle; allowed: boolean; fourK?: boolean }) => {
+export const FollowRequestButton = ({ title, allowed, fourK = false }: { title: RequestableTitle; allowed: boolean; fourK?: boolean }) => {
   const { success, error: showError } = useAlerts()
   const refresh = useRefreshRequests()
   const [busy, setBusy] = useState(false)
   const state = fourK ? title.request_4k : title.request
   const following = Boolean(state?.following)
   if (!following && !canFollow(state, allowed)) return null
-  const input = { media_type: title.media_type, tmdb_id: title.tmdb_id, is_4k: fourK }
+  const input = { ...titleRef(title), is_4k: fourK }
   const name = fourK ? `${title.title} in 4K` : title.title
   const toggle = async () => {
     setBusy(true)

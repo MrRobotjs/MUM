@@ -11,11 +11,12 @@ import (
 )
 
 // Check requests marks requests completed once a synced library holds what
-// they asked for: a movie with the same TMDB ID, or every requested season of
-// a show with as many episodes as TMDB lists. It runs every few minutes and
+// they asked for: a movie with the same TMDB ID, an album with the same
+// MusicBrainz ID, or every requested season of a show with as many episodes as
+// TMDB lists. It runs every few minutes and
 // soon after a library or episode sync is saved. A 4K request completes only
 // from a 4K copy. Completion only reads the
-// catalogue; Radarr and Sonarr having a file is not enough, because the
+// catalogue; an Arr app having a file is not enough, because the
 // member watches on a media server.
 
 const (
@@ -28,6 +29,18 @@ const (
 // completableStatuses are the requests a check may complete: sent, waiting to
 // be sent, or failed (an administrator may have added the title by hand).
 const completableStatuses = "('approved','processing','failed')"
+
+// movieArrivedSQL and albumArrivedSQL are the requested titles, of a request
+// media_requests, that an available library holds.
+var (
+	arrivedLibrarySQL = ` JOIN media_libraries l ON l.id=i.library_id JOIN media_servers s ON s.id=l.server_id JOIN provider_settings p ON p.provider_id=s.service_type
+	 WHERE l.is_available=1 AND s.is_active=1 AND p.enabled=1 AND `
+	movieArrivedSQL = `SELECT t.id FROM request_titles t JOIN media_items i ON i.item_type='movie' AND i.parent_id IS NULL AND i.tmdb_id=t.tmdb_id` +
+		arrivedLibrarySQL + `t.media_type='movie' AND (media_requests.is_4k=0 OR ` + is4KSQL("i") + `)`
+	albumArrivedSQL = `SELECT t.id FROM request_titles t JOIN media_items i ON i.parent_id IS NULL AND (i.musicbrainz_ref='release-group/'||t.album_id
+	  OR i.musicbrainz_ref IN (SELECT 'release/'||e.release_id FROM album_editions e WHERE e.release_group_id=t.album_id))` +
+		arrivedLibrarySQL + `t.media_type='album'`
+)
 
 // wakeRequestCheck asks for a check soon after a library sync is saved.
 func (a *App) wakeRequestCheck() {
@@ -44,33 +57,32 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 	if feature, err := readDiscoverSettings(ctx, a.store.reader); err != nil || !feature.Enabled {
 		return 0, err
 	}
-	// Radarr and Sonarr not answering doesn't stop completion from media
+	// Arr apps not answering doesn't stop completion from media
 	// servers; the error is reported after it.
 	arrErr := a.checkArrArrivals(ctx, now)
 	stamp := utcTimestamp(now)
 	completed := 0
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `UPDATE media_requests SET status='completed',failure_code=NULL,completed_at=?,revision=revision+1,updated_at=?
-		 WHERE media_type='movie' AND status IN `+completableStatuses+` AND title_id IN (
-		  SELECT t.id FROM request_titles t JOIN media_items i ON i.item_type='movie' AND i.parent_id IS NULL AND i.tmdb_id=t.tmdb_id
-		  JOIN media_libraries l ON l.id=i.library_id JOIN media_servers s ON s.id=l.server_id JOIN provider_settings p ON p.provider_id=s.service_type
-		  WHERE t.media_type='movie' AND l.is_available=1 AND s.is_active=1 AND p.enabled=1 AND (media_requests.is_4k=0 OR `+is4KSQL("i")+`)) RETURNING id`, stamp, stamp)
-		if err != nil {
-			return err
-		}
 		var ids []int64
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
+		for _, arrived := range []string{movieArrivedSQL, albumArrivedSQL} {
+			rows, err := tx.QueryContext(ctx, `UPDATE media_requests SET status='completed',failure_code=NULL,completed_at=?,revision=revision+1,updated_at=?
+			 WHERE status IN `+completableStatuses+` AND title_id IN (`+arrived+`) RETURNING id`, stamp, stamp)
+			if err != nil {
 				return err
 			}
-			ids = append(ids, id)
+			for rows.Next() {
+				var id int64
+				if err := rows.Scan(&id); err != nil {
+					rows.Close()
+					return err
+				}
+				ids = append(ids, id)
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+				return err
+			}
 		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return err
-		}
-		fromArr, err := completeFromArr(ctx, tx, stamp)
+		fromArr, err := completeFromArr(ctx, tx, now)
 		if err != nil {
 			return err
 		}

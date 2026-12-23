@@ -65,8 +65,8 @@ const ReviewList = ({ status, empty }: { status: ReviewFilter; empty: string }) 
 
 /**
  * Requests: personal requests, the pending queue to approve or decline, and every
- * request with its status. Approved requests are sent to the Radarr
- * or Sonarr app that takes requests of their quality (standard or 4K), or to the app,
+ * request with its status. Approved requests are sent to the Arr
+ * app that takes requests of their type and quality (standard or 4K), or to the app,
  * profile, folder and tags chosen with Approve with options; a failed one
  * says why and can be retried or declined. A
  * sent request shows how Keep searching has looked for it, and is flagged
@@ -88,7 +88,7 @@ export const RequestsPage = () => {
   const [filter, setFilter] = useState<ReviewFilter>('all')
   return (
     <div className="space-y-6">
-      <PageHeader title="Requests" description={canManageRequests ? 'Track your requests, approve or decline requests and see what happened to them.' : canViewRequests ? 'Track your requests and see requests from other people.' : 'Track the movies and shows you’ve requested or follow.'} />
+      <PageHeader title="Requests" description={canManageRequests ? 'Track your requests, approve or decline requests and see what happened to them.' : canViewRequests ? 'Track your requests and see requests from other people.' : 'Track the movies, shows and albums you’ve requested or follow.'} />
       <Tabs value={tab} onValueChange={(next) => setTab(next as RequestsTab)} className="space-y-6">
         <TabsList className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="mine">My requests</TabsTrigger>

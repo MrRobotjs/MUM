@@ -1,5 +1,6 @@
 import { requestJson } from '../util/apiClient'
-import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestServerChoice, type RequestedOptions } from './requests'
+import { isArrKind, type ArrKind } from './arrApps'
+import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type RequestServerChoice, type RequestedOptions, type TitleRef } from './requests'
 
 /** An account on the Requests page. */
 export type RequestPerson = { uuid: string; name: string }
@@ -11,12 +12,12 @@ export type RequestSearching = { sent_at: string; searches: number; last_searche
   /** Sent 14 days ago or more and still not in a library. */
   still_searching: boolean }
 
-/** Whether Radarr or Sonarr has the files of a request that was sent. */
-export type RequestArr = { kind: 'radarr' | 'sonarr'; ready: boolean }
+/** Whether the Arr app has the files of a request that was sent. */
+export type RequestArr = { kind: ArrKind; ready: boolean }
 
 /** A request as administrators see it: who asked and who decided. */
 export type ReviewRequest = MediaRequest & { requested_by: RequestPerson; decided_by: RequestPerson | null; decided_at: string | null
-  /** Why sending it to Radarr or Sonarr failed, for a failed request. */
+  /** Why sending it to the Arr app failed, for a failed request. */
   failure: string | null
   searching: RequestSearching | null
   arr: RequestArr | null
@@ -50,7 +51,7 @@ function parseSearching(value: unknown): RequestSearching | null {
 function parseArr(value: unknown): RequestArr | null {
   if (value === null || value === undefined) return null
   const v = value as RequestArr
-  if (typeof v !== 'object' || (v.kind !== 'radarr' && v.kind !== 'sonarr') || typeof v.ready !== 'boolean') throw Error('Invalid request')
+  if (typeof v !== 'object' || !isArrKind(v.kind) || typeof v.ready !== 'boolean') throw Error('Invalid request')
   return { kind: v.kind, ready: v.ready }
 }
 
@@ -74,8 +75,8 @@ export const reviewPath = (status: ReviewFilter, before?: number | null) =>
   `/api/admin-requests?${new URLSearchParams(before ? { status, before: String(before) } : { status })}`
 
 /** Every request for one title, for its Manage panel. */
-export const titleReviewPath = (title: Pick<MediaRequest, 'media_type' | 'tmdb_id'>) =>
-  `/api/admin-requests?${new URLSearchParams({ status: 'all', media_type: title.media_type, tmdb_id: String(title.tmdb_id) })}`
+export const titleReviewPath = (title: TitleRef) =>
+  `/api/admin-requests?${new URLSearchParams({ status: 'all', media_type: title.media_type, ...(title.media_type === 'album' ? { album_id: title.album_id } : { tmdb_id: String(title.tmdb_id) }) })}`
 
 export async function fetchReviewPage(path: string): Promise<ReviewPage> {
   const { data } = await requestJson<{ data: unknown }>(path)
@@ -131,10 +132,10 @@ export async function declineRequest(request: Pick<ReviewRequest, 'id' | 'revisi
     body: JSON.stringify(reason ? { revision: request.revision, reason } : { revision: request.revision }) })
 }
 
-/** A title's requests that Radarr or Sonarr reports a download for. */
+/** A title's requests that the Arr app reports a download for. */
 export const titleDownloads = (requests: ReviewRequest[]) => requests.filter((r) => r.download !== null)
 
-/** The seasons a show's request asks for, as a line; null for a movie or none. */
+/** The seasons a show's request asks for, as a line; null for a movie, an album or none. */
 export function requestedSeasons(seasons: number[]): string | null {
   const numbered = seasons.filter((n) => n > 0)
   const parts = [numbered.length ? `Season${numbered.length > 1 ? 's' : ''} ${numbered.join(', ')}` : null, seasons.includes(0) ? 'Specials' : null].filter(Boolean)

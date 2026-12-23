@@ -1,5 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import { isDiscoverImage, parseAvailability, searchText, type DiscoverAvailability } from './discover'
+import { isDiscoverImage, parseAvailability, parseRequestState, searchText, type DiscoverAvailability, type DiscoverRequestState } from './discover'
 
 /** An album on the Music page, by its MusicBrainz release group ID. */
 export type DiscoverAlbum = {
@@ -11,6 +11,8 @@ export type DiscoverAlbum = {
   year: number | null
   cover_url: string | null
   availability: DiscoverAvailability[]
+  /** The open request for it. */
+  request: DiscoverRequestState | null
 }
 
 /** The artist is set only when it isn't the album's. */
@@ -68,7 +70,7 @@ function parseAlbum(value: unknown): DiscoverAlbum {
   if (!v || !albumId(v.id) || !text(v.title, 600) || v.title === '' || !text(v.artist, 600) || !text(v.type, 40) || !(v.year === null || whole(v.year, 1870, 2200)) ||
     !(v.cover_url === null || isDiscoverImage(v.cover_url)) || !Array.isArray(v.availability) || v.availability.length > 100)
     throw Error('Invalid album')
-  return { id: v.id, title: v.title, artist: v.artist, type: v.type, year: v.year, cover_url: v.cover_url, availability: v.availability.map(parseAvailability) }
+  return { id: v.id, title: v.title, artist: v.artist, type: v.type, year: v.year, cover_url: v.cover_url, availability: v.availability.map(parseAvailability), request: parseRequestState(v.request) }
 }
 
 function parseTrack(value: unknown): AlbumTrack {

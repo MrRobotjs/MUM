@@ -105,7 +105,7 @@ export function parseAvailability(value: unknown): DiscoverAvailability {
   return { server: v.server, service_type: v.service_type, color: v.color, library: v.library, link: v.link ? { server_id: v.link.server_id, library_id: v.link.library_id, media_id: v.link.media_id } : null, is_4k: v.is_4k }
 }
 
-function parseRequestState(value: unknown): DiscoverRequestState | null {
+export function parseRequestState(value: unknown): DiscoverRequestState | null {
   if (value === null || value === undefined) return null
   const v = value as DiscoverRequestState
   if ((v.status !== 'pending' && v.status !== 'approved' && v.status !== 'processing') || typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' ||
@@ -293,6 +293,10 @@ export function externalLinks(details: Pick<DiscoverDetails, 'media_type' | 'tmd
   return links
 }
 
+/** The status pill for an open request. */
+export const requestedStatus = (state: DiscoverRequestState, prefix = '') => state.status === 'pending' ? { status: 'pending' as const, label: `${prefix}Pending` }
+  : { status: 'approved' as const, label: `${prefix}${state.status === 'processing' ? 'Processing' : 'Approved'}` }
+
 /** The status pills on a title page: whether media servers have all of it or
  * only some seasons, and where an open request stands; 4K has its own. */
 export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'availability' | 'request' | 'seasons' | 'request_4k' | 'available_4k' | 'blocked'>) {
@@ -303,12 +307,10 @@ export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'ava
     const missing = details.media_type === 'tv' && regular.some((s) => !s.available)
     statuses.push(missing ? { status: 'partial', label: 'Partially available' } : { status: 'available', label: 'Available' })
   }
-  const requested = (state: DiscoverRequestState, prefix: string) => state.status === 'pending' ? { status: 'pending' as const, label: `${prefix}Pending` }
-    : { status: 'approved' as const, label: `${prefix}${state.status === 'processing' ? 'Processing' : 'Approved'}` }
-  if (details.request) statuses.push(requested(details.request, ''))
+  if (details.request) statuses.push(requestedStatus(details.request))
   const fourK = details.media_type === 'movie' ? details.available_4k : regular.some((s) => s.available_4k)
   if (fourK) statuses.push(details.media_type === 'tv' && regular.some((s) => !s.available_4k) ? { status: 'partial', label: '4K partially available' } : { status: 'available', label: '4K available' })
-  if (details.request_4k) statuses.push(requested(details.request_4k, '4K '))
+  if (details.request_4k) statuses.push(requestedStatus(details.request_4k, '4K '))
   return statuses
 }
 

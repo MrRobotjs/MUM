@@ -96,7 +96,7 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.occurred_at,n.notification_type,n.resolved,(n.resolved=1 OR coalesce(r.is_read,0)=1),coalesce((SELECT local_username FROM user_accounts WHERE uuid=n.subject_uuid),(SELECT external_username FROM service_accounts WHERE uuid=n.subject_uuid),'Account'),
  coalesce((SELECT group_concat(r.name,', ') FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id JOIN admin_role_permissions rp ON rp.role_id=r.id AND rp.permission_id='admin' WHERE g.user_uuid=n.subject_uuid),''),
- n.notification_type LIKE 'REQUEST_%',coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.title,''),t.year,coalesce(`+humanNameSQL("asker")+`,'Someone'),coalesce(q.decline_reason,''),
+ n.notification_type LIKE 'REQUEST_%',coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.album_id,''),coalesce(t.artist,''),coalesce(t.title,''),t.year,coalesce(`+humanNameSQL("asker")+`,'Someone'),coalesce(q.decline_reason,''),
  coalesce(n.issue_id,0),coalesce(iss.kind,''),CASE WHEN iss.state='open' THEN 'open' WHEN iss.closure_reason='done' THEN 'fixed' WHEN iss.closure_reason='not_planned' THEN 'not_planned' WHEN iss.closure_reason='duplicate' THEN 'duplicate' ELSE '' END,coalesce(iss.subject,''),iss.duplicate_of,coalesce(iss.reported_by=n.recipient_uuid,0),coalesce(iss.progress,''),coalesce((SELECT kind FROM media_issue_posts WHERE issue_id=iss.id AND (n.notification_type<>'ISSUE_OPENED' OR created_at=n.occurred_at) ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT `+humanNameSQL("pu")+` FROM media_issue_posts p JOIN user_accounts pu ON pu.uuid=p.author_uuid WHERE p.issue_id=iss.id AND p.kind='message'
   AND (p.author_uuid=iss.reported_by OR EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=iss.id AND f.user_uuid=p.author_uuid)) ORDER BY p.id DESC LIMIT 1),'')`+
@@ -112,13 +112,13 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		var item adminNotification
 		var subject, roles string
 		var request bool
-		var mediaType, title, asker, reason string
+		var mediaType, albumID, artist, title, asker, reason string
 		var tmdb, issue int64
 		var year *int64
 		var problem, issueStatus, issueSubject, replier, issueProgress, issueLastKind string
 		var duplicateOf *int64
 		var yours bool
-		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &title, &year, &asker, &reason,
+		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &albumID, &artist, &title, &year, &asker, &reason,
 			&issue, &problem, &issueStatus, &issueSubject, &duplicateOf, &yours, &issueProgress, &issueLastKind, &replier); err != nil {
 			break
 		}
@@ -134,10 +134,13 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if request {
-			item.Title, item.Message = requestNoticeText(item.Kind, title, year, asker, reason)
+			item.Title, item.Message = requestNotice{Kind: item.Kind, MediaType: mediaType, Title: title, Artist: artist, Year: year, Who: asker, Reason: reason}.text()
 			link := "/requests"
 			if item.Kind != noticeRequestPending && item.Kind != noticeRequestFailed {
 				link = "/discover/" + mediaType + "/" + strconv.FormatInt(tmdb, 10)
+				if mediaType == "album" {
+					link = "/discover/music/" + albumID
+				}
 			}
 			item.Link = &link
 			items = append(items, item)

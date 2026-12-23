@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faPlus, faSliders } from '@fortawesome/free-solid-svg-icons'
 import { useNavigate } from '@tanstack/react-router'
 import { useAlerts } from '../../contexts'
-import { ARR_APPS, arrRequestSettingsSummary, setArrTakesRequests, takesRequests, type ArrApp } from '../../lib/arrApps'
+import { ARR_APPS, arrRequestSettingsSummary, hasRequestSettings, setArrTakesRequests, type ArrApp } from '../../lib/arrApps'
 import { appLinks } from '../../router/appLinks'
 import { ARR_LOOK, ArrIcon } from '../arrApps/ArrMark'
 import { RequestSettingsDialog } from './RequestSettingsDialog'
@@ -18,15 +18,14 @@ type Props = { apps: ArrApp[]; loading: boolean; error?: unknown; onChanged: () 
 const order = (a: ArrApp, b: ArrApp) => a.kind.localeCompare(b.kind) || Number(a.is_4k) - Number(b.is_4k) || a.name.localeCompare(b.name)
 
 /**
- * Settings → Discover → Requests: a card for every app that can take requests, whether it
+ * Settings → Discover → Requests: a card for every Arr app, whether it
  * takes its type's requests (one app per type and quality does), and the way
  * into what MUM sends it.
  */
-export const RequestApps = ({ apps: all, loading, error, onChanged }: Props) => {
+export const RequestApps = ({ apps, loading, error, onChanged }: Props) => {
   const navigate = useNavigate()
   const { success, error: showError } = useAlerts()
   const [busy, setBusy] = useState<number | null>(null)
-  const apps = all.filter((app) => takesRequests(app.kind))
   const [editing, setEditing] = useState<ArrApp | null>(null)
 
   const toggle = async (app: ArrApp, on: boolean) => {
@@ -74,11 +73,11 @@ export const RequestApps = ({ apps: all, loading, error, onChanged }: Props) => 
                     {app.enabled ? null : <span className="text-xs text-muted-foreground">App off</span>}
                   </div>
                 </div>
-                <Switch aria-label="Takes requests" checked={app.is_default} disabled={busy !== null || (!app.enabled && !app.is_default)} onCheckedChange={(on) => void toggle(app, on)} />
+                <Switch aria-label="Takes requests" checked={app.is_default} disabled={busy !== null || (!app.is_default && !(app.enabled && hasRequestSettings(app)))} onCheckedChange={(on) => void toggle(app, on)} />
               </div>
               <p className="text-sm text-muted-foreground">
                 {app.is_default ? arrRequestSettingsSummary(app) : 'Off: this app gets no requests.'}
-                {!app.enabled && !app.is_default ? ' Turn the app on first.' : null}
+                {app.is_default ? null : !app.enabled ? ' Turn the app on first.' : hasRequestSettings(app) ? null : ' Choose its request settings first.'}
               </p>
               <div className="mt-auto flex justify-end">
                 <Button type="button" variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => setEditing(app)}>

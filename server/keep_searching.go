@@ -634,7 +634,7 @@ func (a *App) executeKeepSearching(ctx context.Context, job *keepSearchingJob) k
 		return out
 	}
 	if s.QueueLimit > 0 {
-		size, err := client.queueSize(ctx)
+		size, err := client.QueueSize(ctx)
 		switch {
 		case ctx.Err() != nil:
 			return a.keepSearchingFailure(ctx, job.Kind, ctx.Err(), out)
@@ -648,7 +648,7 @@ func (a *App) executeKeepSearching(ctx context.Context, job *keepSearchingJob) k
 	}
 	send := func(list *[]keepSearchingCandidate, picked []keepSearchingCandidate) error {
 		for _, c := range picked {
-			if err := client.post(ctx, client.api+"/command", c.Command); err != nil {
+			if err := client.Search(ctx, c.Search); err != nil {
 				return err
 			}
 			*list = append(*list, c)

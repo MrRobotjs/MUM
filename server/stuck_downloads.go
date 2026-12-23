@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"app/server/arrapps/arrapp"
+	"app/server/arrapps/lidarr"
 )
 
 // Stuck downloads keeps Arr apps from waiting forever on a release
@@ -79,17 +82,17 @@ type stuckMedia struct {
 	Name, Detail, Poster string
 }
 
-func stuckMediaOf(rec arrQueueRecord) stuckMedia {
+func stuckMediaOf(rec arrapp.QueueRecord) stuckMedia {
 	title := cmp.Or(rec.Movie, rec.Series, rec.Album)
 	if title == nil {
-		title = &arrQueueTitle{}
+		title = &arrapp.QueueTitle{}
 	}
 	name := title.Title
 	if rec.Artist != nil {
-		name = albumTitle(rec.Artist.Name, name)
+		name = lidarr.AlbumTitle(rec.Artist.Name, name)
 	}
 	m := stuckMedia{Name: strings.TrimSpace(stuckTitle(name))}
-	released, dated := arrParseTime(title.ReleaseDate)
+	released, dated := arrapp.Date(title.ReleaseDate)
 	switch {
 	case rec.Series != nil && rec.Episode != nil && rec.Episode.SeasonNumber >= 0 && rec.Episode.SeasonNumber < 1000 && rec.Episode.EpisodeNumber > 0 && rec.Episode.EpisodeNumber < 10000:
 		m.Detail = fmt.Sprintf("S%02dE%02d", rec.Episode.SeasonNumber, rec.Episode.EpisodeNumber)
@@ -129,7 +132,7 @@ type stuckDecision struct {
 	Note         string // what the app said about it, if anything
 }
 
-func stuckKey(rec arrQueueRecord) string {
+func stuckKey(rec arrapp.QueueRecord) string {
 	if id := strings.TrimSpace(rec.DownloadID); id != "" && len(id) <= 200 {
 		return id
 	}
@@ -142,7 +145,7 @@ const stuckNoteParts = 2
 // stuckNote is what the app said about a download: its first
 // different import messages, else the download client's message, with spaces
 // tidied and cut to 300 characters.
-func stuckNote(rec arrQueueRecord) string {
+func stuckNote(rec arrapp.QueueRecord) string {
 	var parts []string
 	for _, status := range rec.StatusMessages {
 		for _, message := range status.Messages {
@@ -169,7 +172,7 @@ func stuckTitle(title string) string {
 // stuckDecide applies the rules to one download. prev is nil for a download
 // the last run didn't see; returned is true for a release removed within
 // the last 7 days.
-func stuckDecide(rec arrQueueRecord, prev *stuckMemory, returned bool, s stuckSettings, now time.Time) stuckDecision {
+func stuckDecide(rec arrapp.QueueRecord, prev *stuckMemory, returned bool, s stuckSettings, now time.Time) stuckDecision {
 	d := stuckDecision{Key: stuckKey(rec), Title: stuckTitle(rec.Title), Media: stuckMediaOf(rec), Note: stuckNote(rec), QueueID: rec.ID, SizeLeft: int64(max(rec.SizeLeft, 0)), SeenAt: now}
 	if prev != nil {
 		d.Strikes = prev.Strikes
@@ -214,7 +217,7 @@ func stuckDecide(rec arrQueueRecord, prev *stuckMemory, returned bool, s stuckSe
 	if prev != nil {
 		started = prev.FirstSeen
 	}
-	if added, ok := arrParseTime(rec.Added); ok {
+	if added, ok := arrapp.Date(rec.Added); ok {
 		started = added
 	}
 	if now.Sub(started) < time.Duration(s.MaxDownloadMinutes)*time.Minute {
@@ -646,7 +649,7 @@ func (a *App) executeStuckRun(ctx context.Context, job *stuckJob) stuckOutcome {
 	if err != nil {
 		return stuckOutcome{Code: "failed", Message: arrMessage(job.Kind, err)}
 	}
-	records, more, err := client.queue(ctx)
+	records, more, err := client.Queue(ctx)
 	if err != nil {
 		return a.stuckFailure(ctx, job.Kind, err, out)
 	}
@@ -707,15 +710,14 @@ func (a *App) executeStuckRun(ctx context.Context, job *stuckJob) stuckOutcome {
 			out.Code, out.Message = "stopped", "MUM stopped during the run"
 			break
 		}
-		err := client.removeDownload(ctx, d.QueueID, job.Settings.SearchAgain)
-		var status *providerHTTPError
+		err := client.RemoveDownload(ctx, d.QueueID, job.Settings.SearchAgain)
 		switch {
 		case err == nil:
 			out.Outcomes[d.Key] = "removed"
 			out.Code = "removed"
-		case errors.As(err, &status) && status.StatusCode == http.StatusNotFound:
+		case arrapp.Gone(err):
 			out.Outcomes[d.Key] = "gone"
-		case errors.Is(err, errArrUnreachable):
+		case errors.Is(err, arrapp.ErrUnreachable):
 			// The request may have arrived; it is not sent again.
 			out.Outcomes[d.Key] = "unconfirmed"
 		default:

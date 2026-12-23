@@ -30,7 +30,7 @@ func readAllowance(ctx context.Context, q queryRower, user string) (map[string]a
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]any{"exempt": exempt, "movies": nil, "seasons": nil}
+	out := map[string]any{"exempt": exempt, "movies": nil, "seasons": nil, "albums": nil}
 	if exempt {
 		return out, nil
 	}
@@ -38,15 +38,18 @@ func readAllowance(ctx context.Context, q queryRower, user string) (map[string]a
 	if err != nil {
 		return nil, err
 	}
-	movies, seasons, err := requestUsage(ctx, q, user, l, time.Now())
+	used, err := requestUsage(ctx, q, user, l, time.Now())
 	if err != nil {
 		return nil, err
 	}
 	if l.MovieLimit != nil {
-		out["movies"] = allowanceView{*l.MovieLimit, l.MovieDays, movies}
+		out["movies"] = allowanceView{*l.MovieLimit, l.MovieDays, used.Movies}
 	}
 	if l.SeasonLimit != nil {
-		out["seasons"] = allowanceView{*l.SeasonLimit, l.SeasonDays, seasons}
+		out["seasons"] = allowanceView{*l.SeasonLimit, l.SeasonDays, used.Seasons}
+	}
+	if l.AlbumLimit != nil {
+		out["albums"] = allowanceView{*l.AlbumLimit, l.AlbumDays, used.Albums}
 	}
 	return out, nil
 }
@@ -62,7 +65,7 @@ func (a *App) requesters(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	kind, search := query.Get("media_type"), strings.TrimSpace(query.Get("search"))
 	if requestPermissionFor[kind] == "" || len(search) > 100 || !(query.Get("is_4k") == "" || query.Get("is_4k") == "0" || query.Get("is_4k") == "1") {
-		fail(w, 400, "INVALID_REQUEST", "Choose movies or shows, and a name of up to 100 characters")
+		fail(w, 400, "INVALID_REQUEST", "Choose movies, shows or albums, and a name of up to 100 characters")
 		return
 	}
 	fourK := query.Get("is_4k") == "1"

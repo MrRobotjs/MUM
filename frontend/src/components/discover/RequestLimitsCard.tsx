@@ -43,7 +43,7 @@ function LimitsForm({ saved, refresh }: { saved: DefaultLimits; refresh: () => P
   )
 }
 
-/** Settings → Discover: how many movies and seasons each person may request. */
+/** Settings → Discover: how many movies, seasons and albums each person may request. */
 export function RequestLimitsCard() {
   const { data, error, mutate } = useSWR(DEFAULT_LIMITS_PATH, fetchDefaultLimits)
   return (
@@ -55,7 +55,7 @@ export function RequestLimitsCard() {
           </div>
           <div>
             <CardTitle className="mb-1 text-xl font-semibold">Request limits</CardTitle>
-            <CardDescription>How many movies and seasons each person may request</CardDescription>
+            <CardDescription>How many movies, seasons and albums each person may request</CardDescription>
           </div>
         </div>
       </CardHeader>

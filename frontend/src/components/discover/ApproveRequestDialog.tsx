@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
 import { useRequestOptions } from '../../hooks/useRequestOptions'
-import { ARR_APPS } from '../../lib/arrApps'
+import { ARR_APPS, arrKindFor } from '../../lib/arrApps'
 import { formatBytes } from '../../lib/plexResources'
 import { approvalStart, approveRequest, type ApprovalOptions, type ReviewRequest } from '../../lib/requestReview'
 import type { RequestServerChoice } from '../../lib/requests'
@@ -37,7 +37,7 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
   const first = servers?.find((s) => s.id === request?.options?.app_id) ?? servers?.[0]
   const options = chosen ?? (first ? approvalStart(first, request?.options) : null)
   const server = servers?.find((s) => s.id === options?.app_id)
-  const app = ARR_APPS[request?.media_type === 'tv' ? 'sonarr' : 'radarr']
+  const app = ARR_APPS[arrKindFor(request?.media_type ?? 'movie')]
 
   const set = <K extends keyof ApprovalOptions>(key: K, value: ApprovalOptions[K]) => options && setChosen({ ...options, [key]: value })
   const toggleTag = (id: number) => options && set('tags', options.tags.includes(id) ? options.tags.filter((t) => t !== id) : [...options.tags, id])

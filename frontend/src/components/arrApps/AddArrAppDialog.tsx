@@ -19,8 +19,8 @@ const start: Form = { kind: 'radarr', name: 'Radarr', url: '', api_key: '' }
 /**
  * Adds an Arr app: its type, name, address and API key. Test
  * must reach it first; the app then opens on its own settings page, where
- * everything else can be changed. Its first quality profile and root folder
- * become its request settings, if it takes requests, until they're changed in Discover.
+ * everything else can be changed. Its first profiles and root folder become
+ * its request settings until they're changed in Discover.
  */
 export const AddArrAppDialog = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
   const navigate = useNavigate()

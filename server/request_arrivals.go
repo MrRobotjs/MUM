@@ -4,20 +4,24 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"app/server/arrapps/arrapp"
 )
 
-// Radarr and Sonarr say when a request's files are there. Where no media
+// The Arr apps say when a request's files are there. Where no media
 // server has a library of that type, that marks the request ready; where one
 // has, the media server decides and administrators see both.
 
 const (
 	requestArrivalReads  = 50
 	requestArrivalBudget = 30 * time.Second
+	// albumMatchWait is how long a downloaded album may take to be recognised
+	// on a media server.
+	albumMatchWait = 24 * time.Hour
 )
 
 // arrivalCursor walks through sent requests a batch at a time, so every
@@ -32,10 +36,10 @@ type arrivalCheck struct {
 	Known               bool
 }
 
-// checkArrArrivals asks Radarr and Sonarr whether the files of sent requests
+// checkArrArrivals asks the Arr apps whether the files of sent requests
 // are there and records the answer. A title it can't read is left as it was.
 // The questions get at most half of the check's time, and an app that
-// doesn't answer isn't asked again in the same check, so a silent Radarr
+// doesn't answer isn't asked again in the same check, so a silent one
 // can't hold up completion from media servers.
 func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 	budget := requestArrivalBudget
@@ -60,16 +64,19 @@ func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 		if silent[c.URL] || askCtx.Err() != nil {
 			continue
 		}
-		client, err := newArrClient(c.Kind, c.URL, c.Key, a.ProviderHTTP)
+		client, err := newArrRequests(c.Kind, c.URL, c.Key, a.ProviderHTTP)
 		if err != nil {
 			continue
 		}
-		ready, err := arrHasFiles(askCtx, client, c)
+		ready, err := client.HasFiles(askCtx, c.RemoteID, c.Seasons)
 		switch {
+		case arrapp.Gone(err):
+			c.Known = true // removed there, so not ready
+			known++
 		case err == nil:
 			c.Ready, c.Known = ready, true
 			known++
-		case errors.Is(err, errArrUnreachable):
+		case errors.Is(err, arrapp.ErrUnreachable):
 			silent[c.URL] = true
 		}
 	}
@@ -122,63 +129,23 @@ func loadArrivalChecks(ctx context.Context, q *sql.DB, after int64) ([]arrivalCh
 	return out, rows.Err()
 }
 
-// arrHasFiles reports whether the title's files are there: a movie's file,
-// or every aired episode of each requested season. It returns an error when
-// the answer couldn't be read; a title removed there counts as not there.
-func arrHasFiles(ctx context.Context, client *arrClient, c *arrivalCheck) (bool, error) {
-	remote := strconv.FormatInt(c.RemoteID, 10)
-	if c.Kind == "radarr" {
-		var movie struct {
-			HasFile bool `json:"hasFile"`
-		}
-		if err := client.get(ctx, "/api/v3/movie/"+remote, &movie); err != nil {
-			return false, notGone(err)
-		}
-		return movie.HasFile, nil
-	}
-	var series struct {
-		Seasons []arrSeasonStats `json:"seasons"`
-	}
-	if err := client.get(ctx, "/api/v3/series/"+remote, &series); err != nil {
-		return false, notGone(err)
-	}
-	if len(c.Seasons) == 0 {
-		return false, nil
-	}
-	for _, want := range c.Seasons {
-		i := slices.IndexFunc(series.Seasons, func(s arrSeasonStats) bool { return s.Number == want })
-		if i < 0 {
-			return false, nil
-		}
-		if s := series.Seasons[i].Statistics; s.Episodes == 0 || s.Files < s.Episodes {
-			return false, nil
-		}
-	}
-	return true, nil
-}
-
-// notGone keeps a failed read's error unless the title was removed, which is
-// a known answer.
-func notGone(err error) error {
-	if gone(err) {
-		return nil
-	}
-	return err
-}
-
 // libraryHoldsSQL is true while an available library on an active, enabled
 // media server holds items of the given types.
 const libraryHoldsSQL = `EXISTS(SELECT 1 FROM media_items i JOIN media_libraries l ON l.id=i.library_id JOIN media_servers s ON s.id=l.server_id
  JOIN provider_settings p ON p.provider_id=s.service_type WHERE i.item_type IN (%s) AND l.is_available=1 AND s.is_active=1 AND p.enabled=1)`
 
-// completeFromArr completes requests Radarr or Sonarr has the files for,
-// for media types no media server has a library of.
-func completeFromArr(ctx context.Context, tx *sql.Tx, stamp string) ([]int64, error) {
+// completeFromArr completes requests an Arr app has the files for, for media
+// types no media server has a library of. A media server recognises an album
+// only by its MusicBrainz ID, which its files may lack, so an album is also
+// ready a day after Lidarr had it.
+func completeFromArr(ctx context.Context, tx *sql.Tx, now time.Time) ([]int64, error) {
 	var ids []int64
-	for kind, items := range map[string]string{"movie": "'movie'", "tv": "'show','series'"} {
+	stamp := utcTimestamp(now)
+	for kind, items := range map[string]string{"movie": "'movie'", "tv": "'show','series'", "album": "'album'"} {
 		rows, err := tx.QueryContext(ctx, `UPDATE media_requests SET status='completed',failure_code=NULL,completed_at=?,revision=revision+1,updated_at=?
 		 WHERE media_type=? AND status IN `+completableStatuses+` AND id IN (SELECT request_id FROM request_handoffs WHERE arr_ready_at IS NOT NULL)
-		 AND NOT `+strings.Replace(libraryHoldsSQL, "%s", items, 1)+` RETURNING id`, stamp, stamp, kind)
+		 AND (NOT `+strings.Replace(libraryHoldsSQL, "%s", items, 1)+` OR media_type='album' AND id IN (SELECT request_id FROM request_handoffs WHERE arr_ready_at<?)) RETURNING id`,
+			stamp, stamp, kind, utcTimestamp(now.Add(-albumMatchWait)))
 		if err != nil {
 			return nil, err
 		}

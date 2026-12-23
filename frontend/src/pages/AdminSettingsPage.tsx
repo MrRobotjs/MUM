@@ -114,7 +114,7 @@ export const AdminSettingsPage = () => {
         {/* Discover */}
         <SettingsCategory
           title="Discover"
-          description="Let people browse movies and shows, and connect the Arr apps requests go to"
+          description="Let people browse movies, shows and music, and connect the Arr apps requests go to"
           icon={<FontAwesomeIcon icon={faCompass} className="size-6" />}
           href="/admin/settings/discover"
         />

@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadFrontend} from './frontendLoader.mjs';
 
 const ID = '0da340a0-6ad7-4fc2-a272-6f94393a7831';
-const album = (over = {}) => ({id: ID, title: 'Blonde', artist: 'Frank Ocean', type: 'Album', year: 2016, cover_url: '/api/discover/images?p=x', availability: [], ...over});
+const album = (over = {}) => ({id: ID, title: 'Blonde', artist: 'Frank Ocean', type: 'Album', year: 2016, cover_url: '/api/discover/images?p=x', availability: [], request: null, ...over});
 
 test('Music adapters', async t => {
   const a = await loadFrontend("export * from './src/lib/music';");
@@ -24,8 +24,8 @@ test('Music adapters', async t => {
   await t.test('answers are read strictly', () => {
     const page = {page: 1, total_pages: 2, results: [album()]};
     assert.deepEqual(a.parseDiscoverAlbums(page), page);
-    for (const bad of [{id: '603'}, {title: ''}, {cover_url: 'https://example.com/x.jpg'}, {year: 12}, {availability: null}])
-      assert.throws(() => a.parseDiscoverAlbums({...page, results: [album(bad)]}), /Invalid album/);
+    for (const bad of [{id: '603'}, {title: ''}, {cover_url: 'https://example.com/x.jpg'}, {year: 12}, {availability: null}, {request: {status: 'lost'}}])
+      assert.throws(() => a.parseDiscoverAlbums({...page, results: [album(bad)]}), /^Error: Invalid (album|request state)$/);
     const details = album({kinds: ['Live'], release_date: '2016-08-20', genres: ['r&b'], label: 'Boys Don’t Cry', tracks: [{disc: 1, position: 1, title: 'Nikes', duration_ms: 314000, artist: ''}]});
     assert.deepEqual(a.parseDiscoverAlbum(details), details);
     assert.throws(() => a.parseDiscoverAlbum({...details, tracks: [{disc: 0, position: 1, title: 'x', duration_ms: null, artist: ''}]}), /Invalid track/);
@@ -56,12 +56,14 @@ test('Music screens', async t => {
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverMusicPage} from './src/pages/DiscoverMusicPage';import {DiscoverAlbumPage} from './src/pages/DiscoverAlbumPage';
 export const music=()=>renderToString(React.createElement(DiscoverMusicPage));export const album=()=>renderToString(React.createElement(DiscoverAlbumPage));
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /hooks\/useDiscover$|contexts\/AuthContext$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /hooks\/useDiscover$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=()=>({pathname:'/'});"
-      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:false,hasPermission:()=>false});'
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:false,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>(globalThis.music.may??[]).includes(p)});'
+      : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
+      : /useRequestAllowance$/.test(s) ? 'export const useRequestAllowance=on=>on?globalThis.music.allowance:undefined;'
       : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});',
   }});
-  const list = {albums: [album({availability: [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}]}), album({id: ID.replace('0da', '1da'), title: 'Bare', year: null, cover_url: null, type: 'EP'})], loading: false, loadingMore: false, hasMore: false, loadMore() {}, retry() {}};
+  const list = {albums: [album({availability: [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}]}), album({id: ID.replace('0da', '2da'), title: 'Endless', request: {status: 'pending', seasons: [], mine: false, following: false}}), album({id: ID.replace('0da', '1da'), title: 'Bare', year: null, cover_url: null, type: 'EP'})], loading: false, loadingMore: false, hasMore: false, loadMore() {}, retry() {}};
 
   await t.test('albums show in one grid with their type and where they are', () => {
     globalThis.music = {search: {}, list};
@@ -69,6 +71,7 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     assert.match(html, /aria-label="Blonde by Frank Ocean \(2016\)"/);
     assert.match(html, /aria-label="On Home"/);
     assert.match(html, />EP</);
+    assert.match(html, /aria-label="Requested"/);
     assert.match(html, />No cover</);
     assert.match(html, /aria-label="Sort by"/);
     assert.match(html, /placeholder="Search albums and artists"/);
@@ -85,6 +88,28 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     globalThis.music = {params: {albumId: ID}, one: {loading: false, album: {...album(), kinds: ['Live'], release_date: null, genres: ['soul'], label: '', tracks: [{disc: 1, position: 1, title: 'Nikes', duration_ms: 314000, artist: ''}, {disc: 2, position: 1, title: 'Ivy', duration_ms: null, artist: 'Guest'}]}}};
     const html = m.album();
     for (const want of [/Nikes/, />5:14</, /Disc <!-- -->2/, />Guest</, /Album, Live/, /Not on any media server yet/]) assert.match(html, want);
+  });
+
+  const requestButton = />Request<\/button>/;
+  const page = (over, state = {}) => {
+    globalThis.music = {params: {albumId: ID}, may: ['request_music'], ...state, one: {loading: false, album: {...album(), kinds: [], release_date: null, genres: [], label: '', tracks: [], ...over}}};
+    return m.album();
+  };
+  await t.test('an album can be requested by those who may, once', () => {
+    assert.match(page({}), requestButton);
+    assert.doesNotMatch(page({}, {may: ['request_movies']}), requestButton);
+    assert.doesNotMatch(page({}, {takes: false}), requestButton, 'no Lidarr app takes requests');
+    assert.doesNotMatch(page({availability: [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}]}), requestButton);
+    const requested = page({request: {status: 'pending', seasons: [], mine: false, following: false}});
+    assert.doesNotMatch(requested, requestButton);
+    assert.match(requested, />Pending</);
+  });
+
+  await t.test('an album page says how many album requests are left', () => {
+    const allowance = {exempt: false, movies: null, seasons: null, albums: {limit: 2, days: 7, used: 2}};
+    const html = page({}, {allowance});
+    assert.match(html, /No album requests left; 2 every 7 days/);
+    assert.match(html, /disabled=""[^>]*>.*Request<\/button>/);
   });
 
   await t.test('a wrong address says there is no such album', () => {

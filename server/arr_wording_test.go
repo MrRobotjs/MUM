@@ -12,7 +12,7 @@ func TestRequestMessagesSpeakOfArrApps(t *testing.T) {
 	if !ok {
 		t.Fatal("no request failed notice")
 	}
-	_, message := requestNoticeText(noticeRequestFailed, "Dune", nil, "", "")
+	_, message := requestNotice{Kind: noticeRequestFailed, MediaType: "movie", Title: "Dune"}.text()
 	for _, text := range []string{trigger.Message, message} {
 		if strings.Contains(text, "Radarr or Sonarr") || !strings.Contains(text, "Arr app") {
 			t.Fatal(text)

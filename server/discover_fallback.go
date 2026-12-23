@@ -3,36 +3,27 @@ package main
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strconv"
+
+	"app/server/arrapps/arrapp"
 )
 
-// arrTitleRecord is a Radarr movie or Sonarr series lookup result with the
-// facts a title page shows.
-type arrTitleRecord struct {
-	arrLookupRecord
-	Runtime int      `json:"runtime"`
-	Genres  []string `json:"genres"`
-	Status  string   `json:"status"`
-	Network string   `json:"network"`
-	Studio  string   `json:"studio"`
-	IMDBID  string   `json:"imdbId"`
-	Seasons []struct {
-		Number     int `json:"seasonNumber"`
-		Statistics *struct {
-			Episodes int `json:"totalEpisodeCount"`
-		} `json:"statistics"`
-	} `json:"seasons"`
-}
-
 // defaultArr returns the default enabled Radarr or Sonarr server.
-func (a *App) defaultArr(ctx context.Context, kind string) (*arrClient, error) {
+func (a *App) defaultArr(ctx context.Context, kind string) (arrLookup, error) {
 	var address, key string
 	err := a.store.reader.QueryRowContext(ctx, "SELECT url,api_key FROM arr_apps WHERE kind=? AND enabled=1 AND is_default=1 AND is_4k=0", kind).Scan(&address, &key)
 	if err != nil {
 		return nil, errSearchUnavailable
 	}
-	return newArrClient(kind, address, key, a.ProviderHTTP)
+	client, err := newArrClient(kind, address, key, a.ProviderHTTP)
+	if err != nil {
+		return nil, err
+	}
+	app, ok := client.(arrLookup)
+	if !ok {
+		return nil, errSearchUnavailable
+	}
+	return app, nil
 }
 
 // arrTitleDetails reads a title from the default Radarr (by TMDB ID) or
@@ -40,23 +31,19 @@ func (a *App) defaultArr(ctx context.Context, kind string) (*arrClient, error) {
 // only when Sonarr reports the same TMDB ID, so a mismatched pair is never
 // stored under the wrong title.
 func (a *App) arrTitleDetails(ctx context.Context, kind string, tmdb int64, tvdb *int64) (discoverDetails, error) {
-	arrKind, term := "radarr", "tmdb:"+strconv.FormatInt(tmdb, 10)
+	term := "tmdb:" + strconv.FormatInt(tmdb, 10)
 	if kind == "tv" {
 		if tvdb == nil {
 			return discoverDetails{}, errSearchUnavailable
 		}
-		arrKind, term = "sonarr", "tvdb:"+strconv.FormatInt(*tvdb, 10)
+		term = "tvdb:" + strconv.FormatInt(*tvdb, 10)
 	}
-	client, err := a.defaultArr(ctx, arrKind)
+	client, err := a.defaultArr(ctx, arrKindFor(kind))
 	if err != nil {
 		return discoverDetails{}, err
 	}
-	path := "/api/v3/movie/lookup?term="
-	if arrKind == "sonarr" {
-		path = "/api/v3/series/lookup?term="
-	}
-	var records []arrTitleRecord
-	if err := client.get(ctx, path+url.QueryEscape(term), &records); err != nil {
+	records, err := client.Lookup(ctx, term)
+	if err != nil {
 		return discoverDetails{}, err
 	}
 	for _, r := range records {
@@ -68,7 +55,7 @@ func (a *App) arrTitleDetails(ctx context.Context, kind string, tmdb int64, tvdb
 	return discoverDetails{}, errTMDBNotFound
 }
 
-func detailsFromArr(kind string, r arrTitleRecord) discoverDetails {
+func detailsFromArr(kind string, r arrapp.LookupTitle) discoverDetails {
 	v := discoverDetails{MediaType: kind, TMDBID: r.TMDBID, Title: clip(r.Title, 300), Overview: clip(r.Overview, 2000), Status: clip(r.Status, 60),
 		Genres: []string{}, Cast: []discoverCast{}, Seasons: []discoverSeason{}, Crew: []discoverCrew{}, Studios: []string{}, Recommendations: []*discoverTitle{}}
 	if r.Year >= 1870 && r.Year <= 2200 {

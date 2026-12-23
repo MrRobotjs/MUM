@@ -4,6 +4,7 @@ export const ROLE_PERMISSIONS = [
   { id: 'auto_approve_4k_movies', name: 'auto_approve_4k_movies' },
   { id: 'auto_approve_4k_series', name: 'auto_approve_4k_series' },
   { id: 'auto_approve_movies', name: 'auto_approve_movies' },
+  { id: 'auto_approve_music', name: 'auto_approve_music' },
   { id: 'auto_approve_series', name: 'auto_approve_series' },
   { id: 'manage_issues', name: 'manage_issues' },
   { id: 'manage_requests', name: 'manage_requests' },
@@ -13,6 +14,7 @@ export const ROLE_PERMISSIONS = [
   { id: 'request_advanced', name: 'request_advanced' },
   { id: 'request_for_others', name: 'request_for_others' },
   { id: 'request_movies', name: 'request_movies' },
+  { id: 'request_music', name: 'request_music' },
   { id: 'request_series', name: 'request_series' },
   { id: 'view_issues', name: 'view_issues' },
   { id: 'view_requests', name: 'view_requests' },
@@ -29,21 +31,23 @@ export const permissionImplemented = (id: string, name: string) =>
 export const REQUEST_PERMISSIONS = [
   { id: 'manage_requests', label: 'Manage Requests', description: 'Can see and decide every request. Their own requests are approved automatically.' },
   { id: 'view_requests', label: 'View Requests', description: 'Can see every request, without deciding them.', parent: 'manage_requests' },
-  { id: 'request_advanced', label: 'Request Advanced', description: 'Can choose the server, quality profile, root folder and tags for a request.', parent: 'manage_requests' },
+  { id: 'request_advanced', label: 'Request Advanced', description: 'Can choose the app, quality profile, root folder and tags for a request.', parent: 'manage_requests' },
   { id: 'auto_approve_movies', label: 'Auto-Approve Movies', description: 'Movie requests are approved without review.', parent: 'manage_requests' },
   { id: 'auto_approve_series', label: 'Auto-Approve Series', description: 'Series requests are approved without review.', parent: 'manage_requests' },
+  { id: 'auto_approve_music', label: 'Auto-Approve Music', description: 'Album requests are approved without review.', parent: 'manage_requests' },
   { id: 'auto_approve_4k_movies', label: 'Auto-Approve 4K Movies', description: '4K movie requests are approved without review.', parent: 'manage_requests' },
   { id: 'auto_approve_4k_series', label: 'Auto-Approve 4K Series', description: '4K series requests are approved without review.', parent: 'manage_requests' },
   { id: 'request_movies', label: 'Request Movies', description: 'Can request movies.' },
   { id: 'request_series', label: 'Request Series', description: 'Can request series.' },
-  { id: 'request_4k_movies', label: 'Request Movies in 4K', description: 'Can request movies from the 4K Radarr server.' },
-  { id: 'request_4k_series', label: 'Request Series in 4K', description: 'Can request series from the 4K Sonarr server.' },
+  { id: 'request_music', label: 'Request Music', description: 'Can request albums.' },
+  { id: 'request_4k_movies', label: 'Request Movies in 4K', description: 'Can request movies from the 4K Radarr app.' },
+  { id: 'request_4k_series', label: 'Request Series in 4K', description: 'Can request series from the 4K Sonarr app.' },
   { id: 'request_for_others', label: 'Request for Others', description: 'Can request titles for anyone who could request them.' },
 ] as const
 
 /** What each managing permission gives its holders too, as the server has it. */
 export const PERMISSION_INCLUDES = {
-  manage_requests: ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_4k_movies', 'auto_approve_4k_series'],
+  manage_requests: ['view_requests', 'request_advanced', 'auto_approve_movies', 'auto_approve_series', 'auto_approve_music', 'auto_approve_4k_movies', 'auto_approve_4k_series'],
   manage_issues: ['view_issues', 'report_issues'],
 } as const satisfies Record<string, readonly string[]>
 

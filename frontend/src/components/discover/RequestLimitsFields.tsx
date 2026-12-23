@@ -6,7 +6,7 @@ import type { RequestLimits } from '../../lib/requestLimits'
 const START_LIMIT = 5
 
 /**
- * The movie and season limits: a switch for each, and when it's on, how many
+ * The movie, season and album limits: a switch for each, and when it's on, how many
  * requests and over how many days.
  */
 export function RequestLimitsFields({ id, values, onChange }: { id: string; values: RequestLimits; onChange: (values: RequestLimits) => void }) {
@@ -20,7 +20,7 @@ export function RequestLimitsFields({ id, values, onChange }: { id: string; valu
       </div>
     )
   }
-  const kind = (limit: 'movie_limit' | 'season_limit', days: 'movie_days' | 'season_days', word: string, hint: string) => (
+  const kind = (limit: 'movie_limit' | 'season_limit' | 'album_limit', days: 'movie_days' | 'season_days' | 'album_days', word: string, hint: string) => (
     <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
       <SwitchRow id={`${id}-${limit}-on`} label={`Limit ${word} requests`} hint={hint} checked={values[limit] !== null}
         onChange={(on) => onChange({ ...values, [limit]: on ? START_LIMIT : null })} />
@@ -36,6 +36,7 @@ export function RequestLimitsFields({ id, values, onChange }: { id: string; valu
     <div className="space-y-4">
       {kind('movie_limit', 'movie_days', 'movie', 'Each movie counts once.')}
       {kind('season_limit', 'season_days', 'season', 'Each season of a show counts once.')}
+      {kind('album_limit', 'album_days', 'album', 'Each album counts once.')}
     </div>
   )
 }

@@ -4,7 +4,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/requestReview';");
 const person = (extra = {}) => ({uuid: '0123abcd-0123-4abc-8abc-0123456789ab', name: 'member', ...extra});
-const item = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], is_4k: false, status: 'pending', decline_reason: null,
+const item = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, album_id: null, artist: null, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], is_4k: false, status: 'pending', decline_reason: null,
   mine: false, following: false, followers: 1, revision: 2, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z',
   download: null, requested_by: person(), decided_by: null, decided_at: null, failure: null, searching: null, arr: null, options: null, ...extra});
 
@@ -42,12 +42,12 @@ test('Request review adapters', async t => {
       assert.throws(() => a.parseReviewRequest(item({status: 'processing', searching: bad})));
   });
 
-  await t.test('sent requests say whether Radarr or Sonarr has the files', () => {
+  await t.test('sent requests say whether the Arr app has the files', () => {
     const sent = item({status: 'processing', arr: {kind: 'radarr', ready: true}});
     assert.deepEqual(a.parseReviewRequest(sent), sent);
     const {arr: _, ...old} = item();
     assert.equal(a.parseReviewRequest(old).arr, null);
-    for (const bad of [{kind: 'lidarr', ready: true}, {kind: 'sonarr', ready: 'yes'}, 'arr'])
+    for (const bad of [{kind: 'readarr', ready: true}, {kind: 'sonarr', ready: 'yes'}, 'arr'])
       assert.throws(() => a.parseReviewRequest(item({status: 'processing', arr: bad})));
   });
 
@@ -72,6 +72,7 @@ test('Request review adapters', async t => {
     assert.deepEqual(a.approvalStart(server({id: 2}), requested), {app_id: 2, quality_profile_id: 4, root_folder: '/movies', tags: [2]});
     assert.equal(a.approvalServers, undefined, 'the server list comes filtered from the server');
     assert.equal(a.titleReviewPath({media_type: 'movie', tmdb_id: 603}), '/api/admin-requests?status=all&media_type=movie&tmdb_id=603');
+    assert.equal(a.titleReviewPath({media_type: 'album', album_id: 'x-1'}), '/api/admin-requests?status=all&media_type=album&album_id=x-1');
   });
 
   await t.test('approving sends the options only when chosen', async () => {

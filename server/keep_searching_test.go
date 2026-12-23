@@ -62,7 +62,7 @@ func newWantedFixture(t *testing.T, app string) *wantedFixture {
 			start := min((number-1)*size, len(records))
 			json.NewEncoder(w).Encode(map[string]any{"page": number, "pageSize": size, "totalRecords": len(records), "records": records[start:min(start+size, len(records))]})
 		}
-		path, ok := strings.CutPrefix(r.URL.Path, arrAPIPath[strings.ToLower(f.app)])
+		path, ok := strings.CutPrefix(r.URL.Path, arrDefinition(strings.ToLower(f.app)).APIPath)
 		if !ok {
 			w.WriteHeader(404)
 			return
@@ -79,6 +79,8 @@ func newWantedFixture(t *testing.T, app string) *wantedFixture {
 			w.Write([]byte(`{"appName":"` + f.app + `","version":"` + version + `"}`))
 		case path == "/qualityprofile":
 			w.Write([]byte(`[{"id":4,"name":"HD"}]`))
+		case path == "/metadataprofile":
+			w.Write([]byte(`[{"id":5,"name":"Standard"}]`))
 		case path == "/rootfolder":
 			w.Write([]byte(`[{"path":"/media","accessible":true,"freeSpace":1}]`))
 		case path == "/tag":

@@ -118,28 +118,16 @@ func TestRequesterTagsAreReusedWhenTheyExist(t *testing.T) {
 	f.set(func(f *arrLibraryFixture) {
 		f.tags = append(f.tags, map[string]any{"id": float64(9), "label": "member-abc123"})
 	})
-	client, err := newArrClient("radarr", f.URL, arrFixtureKey, f.Client())
+	client, err := newArrRequests("radarr", f.URL, arrFixtureKey, f.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := client.requesterTag(t.Context(), "member-abc123")
+	id, err := client.RequesterTag(t.Context(), "member-abc123")
 	if err != nil || id != 9 {
 		t.Fatal(id, err)
 	}
 	if writes, _ := f.sent(); len(writes) != 0 {
 		t.Fatal("an existing tag was created again", writes)
-	}
-}
-
-func TestRequesterTagLabels(t *testing.T) {
-	for _, c := range []struct{ name, uuid, want string }{
-		{"Member", "abc12345-0000", "member-abc123"},
-		{"José O'Neil", "ffffffff", "jos-o-neil-ffffff"},
-		{"!!!", "12345678", "user-123456"},
-	} {
-		if got := requesterTagLabel(c.name, c.uuid); got != c.want {
-			t.Fatal(c.name, got, c.want)
-		}
 	}
 }
 

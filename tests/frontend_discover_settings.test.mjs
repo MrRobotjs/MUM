@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/discoverSettings';export {setAccessToken} from './src/store/authStore';");
 const source = path => readFile(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
-const saved = {enabled: true, requests_enabled: true, revision: 4, radarr_ready: true, sonarr_ready: false, tmdb: true};
+const saved = {enabled: true, requests_enabled: true, revision: 4, radarr_ready: true, sonarr_ready: false, lidarr_ready: true, tmdb: true};
 
 test('Discover settings', async t => {
   const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
@@ -16,8 +16,8 @@ test('Discover settings', async t => {
 
   await t.test('reads the switch and which request types an app takes', async () => {
     globalThis.fetch = async () => Response.json({data: saved});
-    assert.deepEqual(await a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH), {enabled: true, requestsEnabled: true, revision: 4, radarrReady: true, sonarrReady: false, tmdb: true});
-    for (const data of [{...saved, enabled: 'yes'}, {...saved, requests_enabled: undefined}, {...saved, revision: 0}, {...saved, radarr_ready: 1}, null]) {
+    assert.deepEqual(await a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH), {enabled: true, requestsEnabled: true, revision: 4, radarrReady: true, sonarrReady: false, lidarrReady: true, tmdb: true});
+    for (const data of [{...saved, enabled: 'yes'}, {...saved, requests_enabled: undefined}, {...saved, revision: 0}, {...saved, radarr_ready: 1}, {...saved, lidarr_ready: undefined}, null]) {
       globalThis.fetch = async () => Response.json({data});
       await assert.rejects(a.fetchDiscoverSettings(a.DISCOVER_SETTINGS_PATH));
     }
@@ -40,13 +40,14 @@ test('Discover settings', async t => {
   });
 
   await t.test('the session flags say what can be browsed and requested', () => {
-    const none = {movies4K: false, tv4K: false};
+    const none = {music: false, movies4K: false, tv4K: false};
     assert.deepEqual(a.discoverFeatureFrom(undefined), {discover: false, movies: false, tv: false, requests: false, ...none});
     assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: false, request_tv: false}), {discover: true, movies: false, tv: false, requests: false, ...none});
     assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: true, request_tv: false}), {discover: true, movies: true, tv: false, requests: true, ...none});
     // 4K needs its kind's requests on as well as a 4K server.
     assert.deepEqual(a.discoverFeatureFrom({discover: true, request_movies: true, request_tv: false, request_movies_4k: true, request_tv_4k: true}),
-      {discover: true, movies: true, tv: false, requests: true, movies4K: true, tv4K: false});
+      {discover: true, movies: true, tv: false, music: false, requests: true, movies4K: true, tv4K: false});
+    assert.deepEqual(a.discoverFeatureFrom({discover: true, request_music: true}), {discover: true, movies: false, tv: false, requests: true, ...none, music: true});
   });
 });
 
@@ -112,7 +113,7 @@ test('Discover lists every app with its Takes requests switch and request settin
   assert.match(block, /arrRequestSettingsSummary\(app\)/);
   assert.match(block, /Request settings/);
   assert.match(block, /<RequestSettingsDialog /);
-  for (const label of ['Quality profile', 'Root folder', 'Minimum availability', 'Series type', 'Season folders', 'Tags \\(optional\\)', 'Search when added', 'Tag requests', '4K app'])
+  for (const label of ['Quality profile', 'Metadata profile', 'Root folder', 'Minimum availability', 'Series type', 'Season folders', 'Tags \\(optional\\)', 'Search when added', 'Tag requests', '4K app'])
     assert.match(dialog, new RegExp(label), label);
   // Only what MUM sends when it adds a title; the connection lives on the app's own page.
   assert.doesNotMatch(dialog, /label[^\n]*(Address|API key|Link address)|>Name</);

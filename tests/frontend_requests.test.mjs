@@ -4,12 +4,27 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/requests';");
 const poster = '/api/discover/images?p=tmdb%2Fw342%2Fa.jpg&s=sig&e=1&g=x';
-const request = (extra = {}) => ({id: 7, media_type: 'tv', tmdb_id: 1399, title: 'Thrones', year: 2011, poster_url: poster, seasons: [1, 2], is_4k: false, status: 'pending',
+const request = (extra = {}) => ({id: 7, media_type: 'tv', tmdb_id: 1399, album_id: null, artist: null, title: 'Thrones', year: 2011, poster_url: poster, seasons: [1, 2], is_4k: false, status: 'pending',
   decline_reason: null, mine: true, following: false, followers: 2, revision: 1, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z', download: null, ...extra});
 const download = (extra = {}) => ({percent: 45, state: 'downloading', eta: '2026-12-10T13:12:00Z', downloads: 1, ...extra});
 
+const albumId = '0da340a0-6ad7-4fc2-a272-6f94393a7831';
+const album = (extra = {}) => request({media_type: 'album', tmdb_id: null, album_id: albumId, artist: 'Frank Ocean', title: 'Blonde', seasons: [], ...extra});
+
 test('Request adapters', async t => {
   const a = await load();
+
+  await t.test('an album is known by its MusicBrainz ID', () => {
+    assert.deepEqual(a.parseMediaRequest(album()), album());
+    for (const bad of [album({album_id: 'x'}), album({tmdb_id: 603}), album({artist: 7}), request({album_id: albumId}), request({artist: 'x'})])
+      assert.throws(() => a.parseMediaRequest(bad));
+    const title = a.requestableAlbum({id: albumId, title: 'Blonde', artist: 'Frank Ocean', type: 'Album', year: 2016, cover_url: null, availability: [], request: null});
+    assert.deepEqual(a.titleRef(title), {media_type: 'album', album_id: albumId});
+    assert.deepEqual(a.titleRef(request()), {media_type: 'tv', tmdb_id: 1399});
+    assert.deepEqual(a.behalfInput(title, [], 'u'), {media_type: 'album', album_id: albumId, on_behalf_of: 'u'});
+    assert.equal(a.requestPermission('album'), 'request_music');
+    assert.equal(a.autoApproves((name) => name === 'auto_approve_music', 'album', false), true);
+  });
 
   await t.test('requests are strict and carry no requester names', () => {
     assert.deepEqual(a.parseMediaRequest({...request(), requested_by: 'uuid', follower_names: ['x']}), request());
@@ -38,7 +53,7 @@ test('Request adapters', async t => {
 
   await t.test('people you can request for', () => {
     const uuid = '0123abcd-0123-4abc-8abc-0123456789ab';
-    const allowance = {exempt: false, movies: {limit: 3, days: 7, used: 1}, seasons: null};
+    const allowance = {exempt: false, movies: {limit: 3, days: 7, used: 1}, seasons: null, albums: null};
     // People show their MUM avatar: no picture comes with them, and nothing else they carry is kept.
     const person = (extra = {}) => ({uuid, name: 'Sam', allowance, email: 'secret', ...extra});
     assert.deepEqual(a.parseRequesters({people: [person(), person({avatar_url: '/api/user-avatars/1?s=x'})]}), [{uuid, name: 'Sam', allowance}, {uuid, name: 'Sam', allowance}]);

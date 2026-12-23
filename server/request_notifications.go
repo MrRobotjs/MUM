@@ -107,25 +107,38 @@ func loadNotificationViewer(ctx context.Context, tx *sql.Tx, actor, access strin
 	return v, err
 }
 
-// requestNoticeText words a request notice. who is the requester's name, shown
-// only on administrators' notices.
-func requestNoticeText(kind, title string, year *int64, who, reason string) (string, string) {
-	name := fmt.Sprintf("%q", title)
-	if year != nil {
-		name = fmt.Sprintf("%q (%d)", title, *year)
+// requestNotice is what a notice about a request says. Who is the requester's
+// name, shown only on administrators' notices.
+type requestNotice struct {
+	Kind, MediaType string
+	Title, Artist   string
+	Year            *int64
+	Who, Reason     string
+}
+
+func (n requestNotice) text() (title, message string) {
+	name := fmt.Sprintf("%q", n.Title)
+	if n.Artist != "" {
+		name += " by " + n.Artist
 	}
-	switch kind {
+	if n.Year != nil {
+		name += fmt.Sprintf(" (%d)", *n.Year)
+	}
+	switch n.Kind {
 	case noticeRequestPending:
-		return "New request", fmt.Sprintf("%s asked for %s.", who, name)
+		return "New request", fmt.Sprintf("%s asked for %s.", n.Who, name)
 	case noticeRequestFailed:
 		return "Request not sent", fmt.Sprintf("%s couldn't be sent to its Arr app. Retry or decline it on Requests.", name)
 	case noticeRequestApproved:
 		return "Request approved", fmt.Sprintf("%s was approved and is on its way.", name)
 	case noticeRequestDeclined:
-		if reason != "" {
-			return "Request declined", fmt.Sprintf("%s was declined: %s", name, reason)
+		if n.Reason != "" {
+			return "Request declined", fmt.Sprintf("%s was declined: %s", name, n.Reason)
 		}
 		return "Request declined", fmt.Sprintf("%s was declined.", name)
+	}
+	if n.MediaType == "album" {
+		return "Now available", fmt.Sprintf("%s is ready to listen to.", name)
 	}
 	return "Now available", fmt.Sprintf("%s is ready to watch.", name)
 }

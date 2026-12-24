@@ -85,10 +85,10 @@ func TestStorePragmasAndIntegrity(t *testing.T) {
 		}
 	}
 	var cache int
-	if err := s.writer.QueryRow("PRAGMA cache_size").Scan(&cache); err != nil || cache != -64000 {
+	if err := s.writer.QueryRow("PRAGMA cache_size").Scan(&cache); err != nil || cache != -8000 {
 		t.Fatalf("writer cache %d: %v", cache, err)
 	}
-	if err := s.reader.QueryRow("PRAGMA cache_size").Scan(&cache); err != nil || cache != -16000 {
+	if err := s.reader.QueryRow("PRAGMA cache_size").Scan(&cache); err != nil || cache != -4000 {
 		t.Fatalf("reader cache %d: %v", cache, err)
 	}
 	if _, err := s.reader.Exec("INSERT INTO settings(key,value_type) VALUES('bad','string')"); err == nil {

@@ -45,10 +45,10 @@ func sqliteDSN(path string, readOnly bool) string {
 	if readOnly {
 		q.Set("mode", "ro")
 		q.Add("_pragma", "query_only(ON)")
-		// Each reader has its own cache; keep four readers within 64 MiB.
-		q.Add("_pragma", "cache_size(-16000)")
+		// Each reader has its own cache; keep four readers within 16 MiB.
+		q.Add("_pragma", "cache_size(-4000)")
 	} else {
-		q.Add("_pragma", "cache_size(-64000)")
+		q.Add("_pragma", "cache_size(-8000)")
 	}
 	u.RawQuery = q.Encode()
 	return u.String()

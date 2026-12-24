@@ -1,4 +1,4 @@
-import { requestJson } from '../util/apiClient'
+import { ApiError, requestJson } from '../util/apiClient'
 import { isDiscoverImage, parseAvailability, parseRequestState, searchText, type DiscoverAvailability, type DiscoverRequestState } from './discover'
 
 /** An album on the Music page, by its MusicBrainz release group ID. */
@@ -21,7 +21,7 @@ export type DiscoverAlbum = {
 export type AlbumTrack = { disc: number; position: number; title: string; duration_ms: number | null; artist: string }
 
 export type DiscoverAlbumDetails = DiscoverAlbum & {
-  /** What sort of album it is besides its type: Live, Compilation, … */
+  /** What sort of album it is besides its type: Live, Compilation, …; often unknown, and so empty. */
   kinds: string[]
   /** Null when only the year or month is known. */
   release_date: string | null
@@ -103,6 +103,31 @@ export function parseDiscoverAlbum(value: unknown): DiscoverAlbumDetails {
 export async function fetchDiscoverAlbums(path: string): Promise<DiscoverAlbums> {
   const { data } = await requestJson<{ data: unknown }>(path)
   return parseDiscoverAlbums(data)
+}
+
+// MusicBrainz is often too busy to search and usually answers a second later,
+// so a search is repeated for a while before it counts as failed.
+const SEARCH_RETRIES = 15
+const SEARCH_RETRY_FOR_MS = 30_000
+// Short, because MUM itself keeps its requests to MusicBrainz a second apart.
+const SEARCH_RETRY_PAUSE_MS = 250
+
+const isMusicBusy = (error: unknown) =>
+  error instanceof ApiError && error.status === 503 && (error.payload as { error?: { code?: string } } | undefined)?.error?.code === 'MUSIC_BUSY'
+
+/** Searches until MusicBrainz answers, telling onRetry which retry is next. It gives up once the search is no longer wanted. */
+export async function searchAlbums(path: string, onRetry: (retry: number) => void, wanted: () => boolean, pause = SEARCH_RETRY_PAUSE_MS): Promise<DiscoverAlbums> {
+  const started = Date.now()
+  for (let retry = 1; ; retry++) {
+    try {
+      return await fetchDiscoverAlbums(path)
+    } catch (error) {
+      if (!isMusicBusy(error) || retry > SEARCH_RETRIES || Date.now() - started > SEARCH_RETRY_FOR_MS || !wanted()) throw error
+      onRetry(retry)
+      await new Promise((resolve) => setTimeout(resolve, pause))
+      if (!wanted()) throw error
+    }
+  }
 }
 
 export async function fetchDiscoverAlbum(path: string): Promise<DiscoverAlbumDetails> {

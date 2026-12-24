@@ -33,6 +33,31 @@ test('Music adapters', async t => {
     assert.throws(() => a.parseDiscoverAlbum({...details, blocked_reason: 'No'}), /Invalid album/);
   });
 
+  await t.test('a search is repeated while MusicBrainz is busy, as long as it is wanted', async t => {
+    const page = {page: 1, total_pages: 1, results: [album()]};
+    const real = globalThis.fetch;
+    t.after(() => { globalThis.fetch = real; delete globalThis.window; });
+    globalThis.window = {location: {origin: 'http://localhost'}};
+    let answers = [];
+    let asked = 0;
+    const fail = code => ({status: 503, body: {error: {code, message: 'Not now'}}});
+    globalThis.fetch = async () => { const next = answers[Math.min(asked++, answers.length - 1)]; return new Response(JSON.stringify(next.body), {status: next.status}); };
+    const run = async (list, wanted = () => true) => {
+      answers = list; asked = 0;
+      const retries = [];
+      try { return {found: await a.searchAlbums('/api/discover/music?query=x', n => retries.push(n), wanted, 0), retries, asked}; }
+      catch (error) { return {error: error.message, retries, asked}; }
+    };
+    const busy = fail('MUSIC_BUSY'), good = {status: 200, body: {data: page}};
+    assert.deepEqual(await run([busy, busy, good]), {found: page, retries: [1, 2], asked: 3});
+    assert.deepEqual(await run([good]), {found: page, retries: [], asked: 1});
+    assert.deepEqual(await run([fail('MUSIC_UNAVAILABLE')]), {error: 'Not now', retries: [], asked: 1});
+    assert.equal((await run([busy])).asked, 16, 'it gives up in the end');
+    assert.deepEqual(await run([busy], () => false), {error: 'Not now', retries: [], asked: 1}, 'another search took its place');
+    let left = 1;
+    assert.deepEqual(await run([busy], () => left-- > 0), {error: 'Not now', retries: [1], asked: 1}, 'left during the pause');
+  });
+
   await t.test('lengths read like a music player', () => {
     assert.equal(a.trackLength(314000), '5:14');
     assert.equal(a.trackLength(3727000), '1:02:07');
@@ -87,6 +112,21 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     const html = m.music();
     assert.doesNotMatch(html, /aria-label="Sort by"/);
     assert.match(html, /Nothing found for “zzz”/);
+  });
+
+  await t.test('a search says it is still going on and counts the retries', () => {
+    const waiting = {...list, albums: undefined, loading: true, retries: 0};
+    globalThis.music = {search: {q: 'blonde'}, list: waiting};
+    const first = m.music();
+    assert.match(first, />Searching…</);
+    assert.doesNotMatch(first, /Retry \d/);
+    globalThis.music = {search: {q: 'blonde'}, list: {...waiting, retries: 3, error: Error('Not now')}};
+    const html = m.music();
+    assert.match(html, />Still searching…</);
+    assert.match(html, /text-muted-foreground[^>]*>Retry 3</);
+    assert.doesNotMatch(html, /Music can’t be shown/, 'an earlier failure is not shown while searching');
+    globalThis.music = {search: {}, list: waiting};
+    assert.doesNotMatch(m.music(), /earching…/, 'browsing has no search to wait for');
   });
 
   await t.test('an album page lists its tracks', () => {

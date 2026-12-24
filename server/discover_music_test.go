@@ -37,6 +37,9 @@ type musicFixture struct {
 	drops int
 	// cut ends the next answer about albums before its text.
 	cut bool
+	// unknown makes ListenBrainz not know any album's details, and trackless
+	// only their tracks.
+	unknown, trackless bool
 	// chart is how many albums the charts rank.
 	chart int
 }
@@ -105,6 +108,10 @@ func (f *musicFixture) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(500)
 			return
 		}
+		if r.URL.Query().Get("inc") != "" {
+			f.sendDetails(send, r.URL.Query().Get("release_group_mbids"))
+			return
+		}
 		out := map[string]any{}
 		for id := range strings.SplitSeq(r.URL.Query().Get("release_group_mbids"), ",") {
 			group := map[string]any{"type": "Album", "date": "2016-08-20", "caa_release_mbid": blondeEdition, "caa_id": 123}
@@ -154,6 +161,31 @@ func (f *musicFixture) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(404)
 	}
+}
+
+// sendDetails answers with all ListenBrainz knows about an album.
+func (f *musicFixture) sendDetails(send func(any), id string) {
+	if f.unknown || id != blondeAlbum {
+		send(map[string]any{})
+		return
+	}
+	by := func(name, join string) map[string]any {
+		return map[string]any{"artist_credit_name": name, "join_phrase": join}
+	}
+	discs := []map[string]any{
+		{"position": 1, "tracks": []map[string]any{
+			{"position": 1, "name": "Nikes", "length": 314000, "artists": []any{by("Frank Ocean", "")}},
+			{"position": 2, "name": "Ivy", "length": nil, "artists": []any{by("Someone", " & "), by("Else", "")}},
+			{"position": 3, "name": "", "length": 1000, "artists": []any{}}}},
+		{"position": 2, "tracks": []map[string]any{{"position": 1, "name": "Pink + White", "length": -1, "artists": []any{by("Frank Ocean", "")}}}}}
+	if f.trackless {
+		discs = nil
+	}
+	send(map[string]any{id: map[string]any{
+		"artist":        map[string]any{"name": "Frank Ocean"},
+		"release_group": map[string]any{"name": "Blonde", "type": "Album", "date": "2016-08-20", "caa_release_mbid": blondeEdition, "caa_id": 123},
+		"tag":           map[string]any{"release_group": []map[string]any{{"tag": "seen live", "count": 50}, {"tag": "soul", "count": 2, "genre_mbid": someEdition}, {"tag": "r&b", "count": 9, "genre_mbid": someEdition}}},
+		"recording":     map[string]any{"mediums": discs}}})
 }
 
 func (f *musicFixture) hits(path string) int {
@@ -266,6 +298,16 @@ func TestMusicSurvivesDroppedConnections(t *testing.T) {
 		got.expires = time.Now().Add(-time.Second)
 	}
 	a.music.mu.Unlock()
+	// It is shown right away, and only one replacement is fetched behind it.
+	before := f.hits("/lb/stats/sitewide/release-groups")
+	musicPage(t, a, member, "")
+	musicPage(t, a, member, "")
+	waitForMusic(t, a, func() bool { return f.hits("/lb/stats/sitewide/release-groups") == before+1 })
+	a.music.mu.Lock()
+	for _, got := range a.music.answers {
+		got.expires = time.Now().Add(-time.Second)
+	}
+	a.music.mu.Unlock()
 	drop(1000)
 	if albums, _ := musicPage(t, a, member, ""); len(albums) != 20 || albums[0]["title"] != "Blonde" {
 		t.Fatal("the last good list", albums)
@@ -275,13 +317,107 @@ func TestMusicSurvivesDroppedConnections(t *testing.T) {
 	}
 }
 
+// waitForMusic waits until nothing is being renewed and reached is true.
+func waitForMusic(t *testing.T, a *App, reached func() bool) {
+	t.Helper()
+	for range 500 {
+		a.music.mu.Lock()
+		renewing := false
+		for _, got := range a.music.answers {
+			renewing = renewing || got.renewing
+		}
+		a.music.mu.Unlock()
+		if !renewing && reached() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the lists were not renewed")
+}
+
+func TestMusicOldListsAreRenewedBehindTheScenes(t *testing.T) {
+	c := newMusicCatalogue()
+	next, fail, asked := "first", error(nil), make(chan struct{}, 10)
+	hold := make(chan struct{}, 10)
+	read := func(key string, keep musicKeep) string {
+		t.Helper()
+		got, err := c.answer(t.Context(), key, keep, func(_ context.Context, out *musicAnswer) error {
+			asked <- struct{}{}
+			<-hold
+			out.albums = []catalogueAlbum{{Title: next}}
+			return fail
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.albums[0].Title
+	}
+	expire := func() {
+		c.mu.Lock()
+		c.answers["list"].expires = time.Now().Add(-time.Second)
+		c.mu.Unlock()
+	}
+	renewed := func() {
+		for {
+			c.mu.Lock()
+			done := !c.answers["list"].renewing
+			c.mu.Unlock()
+			if done {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	hold <- struct{}{}
+	read("list", keepList)
+	<-asked
+	expire()
+	next = "second"
+	// Nothing lets the fetch finish yet, and still the old list is there.
+	for range 2 {
+		if read("list", keepList) != "first" {
+			t.Fatal("the old list shows meanwhile")
+		}
+	}
+	<-asked
+	hold <- struct{}{}
+	renewed()
+	if read("list", keepList) != "second" || len(asked) != 0 {
+		t.Fatal("one fetch renews the list")
+	}
+	expire()
+	next, fail = "broken", errMusicUnavailable
+	read("list", keepList)
+	<-asked
+	hold <- struct{}{}
+	renewed()
+	if read("list", keepList) != "second" || len(asked) != 0 {
+		t.Fatal("a failure keeps the old list, and isn't tried again at once")
+	}
+	// Searches never push a list out.
+	fail = nil
+	expire()
+	c.forgetOld(time.Now())
+	if c.answers["list"] == nil {
+		t.Fatal("an old list stays")
+	}
+}
+
 func TestMusicSearch(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	f := newMusicFixture(t, a)
 	member := discoverMember(t, s, owner)
+	// Being busy is told at once, so whoever searches can see it and ask again.
 	f.busy = 2
-	albums, _ := musicPage(t, a, member, "query="+url.QueryEscape(`ok "OR" \computer`))
+	search := "query=" + url.QueryEscape(`ok "OR" \computer`)
+	for range 2 {
+		w := apiRequest(a, "GET", "/api/discover/music?"+search, member, nil, nil)
+		if w.Code != 503 || w.Header().Get("Retry-After") != "1" || !strings.Contains(w.Body.String(), `"MUSIC_BUSY"`) {
+			t.Fatal("busy", w.Code, w.Header(), w.Body.String())
+		}
+	}
+	albums, _ := musicPage(t, a, member, search)
 	if len(albums) != 2 || albums[0]["title"] != "OK Computer" || albums[0]["artist"] != "Radiohead & Friends" || albums[1]["title"] != "Blonde" {
 		t.Fatal("most played first, after MusicBrainz was busy twice", albums)
 	}
@@ -309,21 +445,54 @@ func TestMusicSearch(t *testing.T) {
 func TestMusicAlbumPage(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
-	newMusicFixture(t, a)
+	f := newMusicFixture(t, a)
 	member := discoverMember(t, s, owner)
-	w := apiRequest(a, "GET", "/api/discover/music/"+blondeAlbum, member, nil, nil)
-	if w.Code != 200 {
-		t.Fatal(w.Code, w.Body.String())
+	page := func(second string) map[string]any {
+		t.Helper()
+		clear(a.music.answers)
+		w := apiRequest(a, "GET", "/api/discover/music/"+blondeAlbum, member, nil, nil)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		album := responseData(t, w)["album"].(map[string]any)
+		tracks := album["tracks"].([]any)
+		if album["title"] != "Blonde" || album["artist"] != "Frank Ocean" || album["type"] != "Album" || album["release_date"] != "2016-08-20" || fmt.Sprint(album["genres"]) != "[r&b soul]" {
+			t.Fatal(album)
+		}
+		if second == "" {
+			return album
+		}
+		if len(tracks) != 3 {
+			t.Fatal(tracks)
+		}
+		one, two, three := tracks[0].(map[string]any), tracks[1].(map[string]any), tracks[2].(map[string]any)
+		if one["title"] != "Nikes" || one["duration_ms"] != float64(314000) || one["artist"] != "" || two["artist"] != second || two["duration_ms"] != nil || three["disc"] != float64(2) || three["duration_ms"] != nil {
+			t.Fatal(tracks)
+		}
+		return album
 	}
-	album := responseData(t, w)["album"].(map[string]any)
-	tracks := album["tracks"].([]any)
-	if album["title"] != "Blonde" || album["label"] != "Boys Don't Cry" || album["release_date"] != "2016-08-20" || fmt.Sprint(album["genres"]) != "[r&b soul]" || fmt.Sprint(album["kinds"]) != "[Live]" || len(tracks) != 3 {
-		t.Fatal(album)
+	set := func(change func()) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		change()
 	}
-	first, second, third := tracks[0].(map[string]any), tracks[1].(map[string]any), tracks[2].(map[string]any)
-	if first["title"] != "Nikes" || first["duration_ms"] != float64(314000) || first["artist"] != "" || second["artist"] != "Someone Else" || second["duration_ms"] != nil || third["disc"] != float64(2) || third["duration_ms"] != nil {
-		t.Fatal(tracks)
+	album := page("Someone & Else")
+	if album["label"] != "" || len(album["kinds"].([]any)) != 0 || !strings.Contains(album["cover_url"].(string), url.QueryEscape("covers/release/"+blondeEdition+"/123.jpg")) || f.hits("/mb/release-group/"+blondeAlbum) != 0 {
+		t.Fatal("ListenBrainz alone describes the album", album)
 	}
+	// MusicBrainz stands in when ListenBrainz doesn't know the album, has no
+	// tracks for it or can't be reached.
+	for n, change := range []func(){func() { f.unknown = true }, func() { f.unknown, f.trackless = false, true }, func() { f.trackless, f.down = false, true }} {
+		set(change)
+		if album := page("Someone Else"); album["label"] != "Boys Don't Cry" || fmt.Sprint(album["kinds"]) != "[Live]" || f.hits("/mb/release-group/"+blondeAlbum) != n+1 {
+			t.Fatal("MusicBrainz stands in", n, album)
+		}
+	}
+	set(func() { f.down, f.trackless, f.busy = false, true, 100 })
+	if album := page(""); len(album["tracks"].([]any)) != 0 {
+		t.Fatal("an album without tracks is better than none", album)
+	}
+	set(func() { f.trackless, f.busy = false, 0 })
 	for _, id := range []string{okComputer, "603", strings.ToUpper(blondeAlbum)} {
 		if w := apiRequest(a, "GET", "/api/discover/music/"+id, member, nil, nil); w.Code != 404 {
 			t.Fatal(id, w.Code)
@@ -443,13 +612,13 @@ func TestMusicAnswersAreShared(t *testing.T) {
 	}
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := c.answer(gone, "k", time.Hour, fetch); err == nil {
+	if _, err := c.answer(gone, "k", keepSearch, fetch); err == nil {
 		t.Fatal("a caller that left gets nothing")
 	}
 	var all sync.WaitGroup
 	for range 5 {
 		all.Go(func() {
-			if got, err := c.answer(t.Context(), "k", time.Hour, fetch); err != nil || len(got.albums) != 1 {
+			if got, err := c.answer(t.Context(), "k", keepSearch, fetch); err != nil || len(got.albums) != 1 {
 				t.Error(got, err)
 			}
 		})
@@ -460,7 +629,7 @@ func TestMusicAnswersAreShared(t *testing.T) {
 		t.Fatal("one fetch serves everyone", calls)
 	}
 	for n := range musicAnswerLimit + 20 {
-		c.answer(t.Context(), albumNumber(n), time.Hour, func(context.Context, *musicAnswer) error { return nil })
+		c.answer(t.Context(), albumNumber(n), keepSearch, func(context.Context, *musicAnswer) error { return nil })
 	}
 	if len(c.answers) > musicAnswerLimit {
 		t.Fatal("answers are limited", len(c.answers))

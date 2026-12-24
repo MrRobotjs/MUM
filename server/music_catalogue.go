@@ -19,9 +19,10 @@ import (
 )
 
 // Albums on Discover come from two public catalogues that need no key.
-// ListenBrainz says what is played most and what is new; MusicBrainz is
-// searched and describes an album. An album is a MusicBrainz release group,
-// which covers all of its editions (releases).
+// ListenBrainz says what is played most, what is new and describes an album;
+// MusicBrainz is searched, and describes the albums ListenBrainz doesn't know.
+// An album is a MusicBrainz release group, which covers all of its editions
+// (releases). Answers are only kept in memory.
 
 const (
 	musicBrainzAPI  = "https://musicbrainz.org/ws/2"
@@ -34,6 +35,9 @@ const (
 	// and never reaches the service, so it is tried more often.
 	connectionTries   = 10
 	listenBrainzPause = 400 * time.Millisecond
+	// A search is asked once: whoever asked is told that MusicBrainz is busy
+	// and can ask again.
+	musicSearchTries = 1
 	// An old answer that couldn't be renewed is used this much longer.
 	musicOldAnswerTTL = 5 * time.Minute
 
@@ -49,10 +53,7 @@ const (
 	// ListenBrainz can't take an address naming many more albums than this.
 	albumFactsBlock = 50
 
-	musicChartTTL  = 6 * time.Hour
-	musicSearchTTL = time.Hour
-	musicAlbumTTL  = 24 * time.Hour
-	albumTrackMax  = 500
+	albumTrackMax = 500
 )
 
 var (
@@ -62,6 +63,9 @@ var (
 
 	errMusicUnavailable = errors.New("music catalogue unavailable")
 	errAlbumNotFound    = errors.New("album not found")
+	// errMusicBusy is for MusicBrainz not answering this time; asking again
+	// usually works.
+	errMusicBusy = fmt.Errorf("busy: %w", errMusicUnavailable)
 	// errMusicConnection is for a request that got no answer at all.
 	errMusicConnection = fmt.Errorf("no answer: %w", errMusicUnavailable)
 
@@ -96,14 +100,31 @@ type albumDetails struct {
 	Tracks []albumTrack
 }
 
+// musicKeep says how long a kind of answer is remembered.
+type musicKeep struct {
+	ttl time.Duration
+	// list is set for the browsing lists. There are few of them, so an old
+	// one stays, and is shown while a newer one is fetched.
+	list bool
+}
+
+var (
+	keepList   = musicKeep{ttl: 6 * time.Hour, list: true}
+	keepSearch = musicKeep{ttl: time.Hour}
+	keepAlbum  = musicKeep{ttl: 24 * time.Hour}
+)
+
 // musicAnswer is one remembered answer; callers asking the same thing while
 // it is being fetched wait for it together.
 type musicAnswer struct {
 	done    chan struct{}
 	expires time.Time
-	albums  []catalogueAlbum
-	details albumDetails
-	err     error
+	list    bool
+	// renewing is set while a list's replacement is being fetched.
+	renewing bool
+	albums   []catalogueAlbum
+	details  albumDetails
+	err      error
 }
 
 type musicCatalogue struct {
@@ -131,34 +152,41 @@ func newMusicCatalogue() *musicCatalogue {
 }
 
 // answer returns the remembered answer for key, fetching it when missing or
-// old. A failure is shared with those waiting but not remembered; when there
-// is an old answer, that one is used instead.
-func (c *musicCatalogue) answer(ctx context.Context, key string, ttl time.Duration, fetch func(context.Context, *musicAnswer) error) (*musicAnswer, error) {
+// old. An old list is returned at once and renewed behind it. A failure is
+// shared with those waiting but not remembered; when there is an old answer,
+// that one is used instead.
+func (c *musicCatalogue) answer(ctx context.Context, key string, keep musicKeep, fetch func(context.Context, *musicAnswer) error) (*musicAnswer, error) {
 	now := time.Now()
 	c.mu.Lock()
 	got := c.answers[key]
-	if got == nil || !got.expires.IsZero() && !now.Before(got.expires) {
-		old := got
-		c.forgetOld(now)
-		got = &musicAnswer{done: make(chan struct{})}
-		c.answers[key] = got
+	if got == nil || !got.expires.IsZero() && !now.Before(got.expires) && !got.renewing {
+		old, fresh := got, &musicAnswer{done: make(chan struct{}), list: keep.list}
+		if old != nil && keep.list {
+			old.renewing = true
+		} else {
+			c.forgetOld(now)
+			c.answers[key], got = fresh, fresh
+		}
 		// The fetch is not tied to the first caller, so a cancelled page
 		// load doesn't fail the others waiting on it.
 		go func() {
 			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), musicAnswerTimeout)
 			defer cancel()
-			err := fetch(fetchCtx, got)
+			err := fetch(fetchCtx, fresh)
 			c.mu.Lock()
-			got.err, got.expires = err, time.Now().Add(ttl)
+			fresh.err, fresh.expires = err, time.Now().Add(keep.ttl)
 			switch {
 			case err == nil:
+				c.answers[key] = fresh
+			case old != nil && keep.list:
+				old.renewing, old.expires = false, time.Now().Add(musicOldAnswerTTL)
 			case old != nil && !errors.Is(err, errAlbumNotFound):
-				got.albums, got.details, got.err, got.expires = old.albums, old.details, nil, time.Now().Add(musicOldAnswerTTL)
-			case c.answers[key] == got:
+				fresh.albums, fresh.details, fresh.err, fresh.expires = old.albums, old.details, nil, time.Now().Add(musicOldAnswerTTL)
+			case c.answers[key] == fresh:
 				delete(c.answers, key)
 			}
 			c.mu.Unlock()
-			close(got.done)
+			close(fresh.done)
 		}()
 	}
 	c.mu.Unlock()
@@ -171,12 +199,13 @@ func (c *musicCatalogue) answer(ctx context.Context, key string, ttl time.Durati
 }
 
 // forgetOld makes room for one more answer: expired ones go first, then the
-// one that would expire soonest. An answer being fetched has no expiry yet.
+// one that would expire soonest. The lists stay, and an answer being fetched
+// has no expiry yet.
 func (c *musicCatalogue) forgetOld(now time.Time) {
 	soonest := ""
 	for key, got := range c.answers {
 		switch {
-		case got.expires.IsZero():
+		case got.list || got.expires.IsZero():
 		case !now.Before(got.expires):
 			delete(c.answers, key)
 		case soonest == "" || got.expires.Before(c.answers[soonest].expires):
@@ -199,7 +228,7 @@ func (c *musicCatalogue) waitTurn(ctx context.Context) error {
 	// A turn that can't come in time isn't taken from anyone else.
 	if deadline, ok := ctx.Deadline(); ok && turn.After(deadline) {
 		c.mu.Unlock()
-		return errMusicUnavailable
+		return errMusicBusy
 	}
 	c.next = turn.Add(c.gap)
 	c.mu.Unlock()
@@ -209,7 +238,7 @@ func (c *musicCatalogue) waitTurn(ctx context.Context) error {
 	case <-timer.C:
 		return nil
 	case <-ctx.Done():
-		return errMusicUnavailable
+		return errMusicBusy
 	}
 }
 
@@ -256,15 +285,20 @@ func (c *musicCatalogue) ask(ctx context.Context, address string, body, out any)
 	return false, nil
 }
 
-func (c *musicCatalogue) askMusicBrainz(ctx context.Context, path string, query url.Values, out any) error {
+// askMusicBrainz asks up to tries times, and fails with errMusicBusy when once
+// more could still help.
+func (c *musicCatalogue) askMusicBrainz(ctx context.Context, path string, query url.Values, tries int, out any) error {
 	query.Set("fmt", "json")
 	for try := 1; ; try++ {
 		if err := c.waitTurn(ctx); err != nil {
 			return err
 		}
 		again, err := c.ask(ctx, c.musicBrainz+path+"?"+query.Encode(), nil, out)
-		if err == nil || !again || try == musicTries || ctx.Err() != nil {
+		switch {
+		case err == nil || !again:
 			return err
+		case try >= tries || ctx.Err() != nil:
+			return errMusicBusy
 		}
 	}
 }
@@ -307,9 +341,10 @@ func albumCover(album, edition string, picture int64) string {
 }
 
 // albumFacts is what ListenBrainz knows about an album without asking
-// MusicBrainz: its type, first release and cover.
+// MusicBrainz: its name, type, first release and cover.
 type albumFacts struct {
 	Group struct {
+		Name    string `json:"name"`
 		Type    string `json:"type"`
 		Date    string `json:"date"`
 		Edition string `json:"caa_release_mbid"`
@@ -333,7 +368,7 @@ func (c *musicCatalogue) facts(ctx context.Context, ids []string) (map[string]al
 // singles too and names no types, so those are looked up and singles left
 // out, as are entries MusicBrainz doesn't know.
 func (c *musicCatalogue) chartPart(ctx context.Context, span string, block int) (*musicAnswer, error) {
-	return c.answer(ctx, "chart/"+span+"/"+strconv.Itoa(block), musicChartTTL, func(ctx context.Context, out *musicAnswer) error {
+	return c.answer(ctx, "chart/"+span+"/"+strconv.Itoa(block), keepList, func(ctx context.Context, out *musicAnswer) error {
 		var chart struct {
 			Payload struct {
 				Albums []struct {
@@ -403,7 +438,7 @@ func albumPage(albums []catalogueAlbum, page, size int) []catalogueAlbum {
 // list is mostly bare entries for unknown singles, so only albums with a
 // cover are kept.
 func (c *musicCatalogue) newAlbums(ctx context.Context) ([]catalogueAlbum, error) {
-	got, err := c.answer(ctx, "new", musicChartTTL, func(ctx context.Context, out *musicAnswer) error {
+	got, err := c.answer(ctx, "new", keepList, func(ctx context.Context, out *musicAnswer) error {
 		var fresh struct {
 			Payload struct {
 				Albums []struct {
@@ -502,12 +537,12 @@ func (c *musicCatalogue) search(ctx context.Context, text string) ([]catalogueAl
 	if query == "" {
 		return []catalogueAlbum{}, nil
 	}
-	got, err := c.answer(ctx, "search/"+strings.ToLower(query), musicSearchTTL, func(ctx context.Context, out *musicAnswer) error {
+	got, err := c.answer(ctx, "search/"+strings.ToLower(query), keepSearch, func(ctx context.Context, out *musicAnswer) error {
 		var found struct {
 			Albums []musicBrainzAlbum `json:"release-groups"`
 		}
-		if err := c.askMusicBrainz(ctx, "/release-group", url.Values{"query": {query}, "limit": {strconv.Itoa(albumSearch)}}, &found); err != nil {
-			return errMusicUnavailable
+		if err := c.askMusicBrainz(ctx, "/release-group", url.Values{"query": {query}, "limit": {strconv.Itoa(albumSearch)}}, musicSearchTries, &found); err != nil {
+			return err
 		}
 		ids := []string{}
 		for _, album := range found.Albums {
@@ -597,46 +632,144 @@ func usualEdition(album musicBrainzAlbum) string {
 	return album.Releases[best].ID
 }
 
-// album describes one album with its tracks.
+// album describes one album with its tracks. ListenBrainz answers much sooner;
+// MusicBrainz is asked when it doesn't know the album or its tracks, or can't
+// be reached. The two are never mixed into one answer.
 func (c *musicCatalogue) album(ctx context.Context, id string) (albumDetails, error) {
-	got, err := c.answer(ctx, "album/"+id, musicAlbumTTL, func(ctx context.Context, out *musicAnswer) error {
-		var album musicBrainzAlbum
-		if err := c.askMusicBrainz(ctx, "/release-group/"+id, url.Values{"inc": {"artist-credits+releases+media+genres"}}, &album); err != nil {
-			return err
+	got, err := c.answer(ctx, "album/"+id, keepAlbum, func(ctx context.Context, out *musicAnswer) error {
+		quick, known := c.listenBrainzAlbum(ctx, id)
+		if known && len(quick.Tracks) > 0 {
+			out.details = quick
+			return nil
 		}
-		title := clip(album.Title, 300)
-		if title == "" || !musicBrainzID.MatchString(album.ID) {
-			return errMusicUnavailable
+		full, err := c.musicBrainzAlbum(ctx, id)
+		if err != nil && known {
+			full, err = quick, nil
 		}
-		// An album merged into another answers with the one that is left.
-		d := albumDetails{ID: album.ID, Title: title, Artist: album.Artist.String(), Type: album.Type, Date: album.Date, cover: albumCover(album.ID, "", 0),
-			Kinds: []string{}, Genres: []string{}, Tracks: []albumTrack{}}
-		for _, kind := range album.Kinds {
-			if len(d.Kinds) < 10 {
-				d.Kinds = append(d.Kinds, clip(kind, 60))
-			}
-		}
-		slices.SortStableFunc(album.Genres, func(x, y musicBrainzGenre) int { return y.Count - x.Count })
-		for _, genre := range album.Genres[:min(len(album.Genres), 5)] {
-			if name := clip(genre.Name, 60); name != "" {
-				d.Genres = append(d.Genres, name)
-			}
-		}
-		if facts, err := c.facts(ctx, []string{album.ID}); err == nil && facts[album.ID].Group.Edition != "" {
-			d.cover = albumCover(album.ID, facts[album.ID].Group.Edition, facts[album.ID].Group.Picture)
-		}
-		if edition := usualEdition(album); edition != "" {
-			if err := c.readEdition(ctx, edition, &d); err != nil {
-				return errMusicUnavailable
-			}
-		}
-		out.details = d
-		return nil
+		out.details = full
+		return err
 	})
 	if err != nil {
 		return albumDetails{}, err
 	}
 	return got.details, nil
+}
+
+// listenBrainzAlbum describes an album the way ListenBrainz does, which names
+// neither its label nor what kind it is besides its type.
+func (c *musicCatalogue) listenBrainzAlbum(ctx context.Context, id string) (albumDetails, bool) {
+	var found map[string]struct {
+		albumFacts
+		Artist struct {
+			Name string `json:"name"`
+		} `json:"artist"`
+		Tags struct {
+			Album []struct {
+				Name  string `json:"tag"`
+				Count int    `json:"count"`
+				// Genre is empty for a tag that isn't a genre.
+				Genre string `json:"genre_mbid"`
+			} `json:"release_group"`
+		} `json:"tag"`
+		Recording struct {
+			Media []struct {
+				Position int `json:"position"`
+				Tracks   []struct {
+					Position int    `json:"position"`
+					Title    string `json:"name"`
+					Length   *int64 `json:"length"`
+					Artists  []struct {
+						Name string `json:"artist_credit_name"`
+						Join string `json:"join_phrase"`
+					} `json:"artists"`
+				} `json:"tracks"`
+			} `json:"mediums"`
+		} `json:"recording"`
+	}
+	query := url.Values{"release_group_mbids": {id}, "inc": {"artist tag release recording"}}
+	if err := c.askListenBrainz(ctx, "/metadata/release_group/", query, nil, &found); err != nil {
+		return albumDetails{}, false
+	}
+	album := found[id]
+	title := clip(album.Group.Name, 300)
+	if title == "" {
+		return albumDetails{}, false
+	}
+	d := albumDetails{ID: id, Title: title, Artist: clip(album.Artist.Name, 300), Type: album.Group.Type, Date: album.Group.Date,
+		cover: albumCover(id, album.Group.Edition, album.Group.Picture), Kinds: []string{}, Genres: []string{}, Tracks: []albumTrack{}}
+	genres := []musicBrainzGenre{}
+	for _, tag := range album.Tags.Album {
+		if tag.Genre != "" {
+			genres = append(genres, musicBrainzGenre{Name: tag.Name, Count: tag.Count})
+		}
+	}
+	d.addGenres(genres)
+	for _, medium := range album.Recording.Media {
+		for _, t := range medium.Tracks {
+			var artist strings.Builder
+			for _, by := range t.Artists {
+				artist.WriteString(by.Name)
+				artist.WriteString(by.Join)
+			}
+			d.addTrack(albumTrack{Disc: medium.Position, Position: t.Position, Title: t.Title, DurationMS: t.Length, Artist: clip(artist.String(), 300)})
+		}
+	}
+	return d, true
+}
+
+// addGenres keeps the five genres most people gave the album.
+func (d *albumDetails) addGenres(genres []musicBrainzGenre) {
+	slices.SortStableFunc(genres, func(x, y musicBrainzGenre) int { return y.Count - x.Count })
+	for _, genre := range genres[:min(len(genres), 5)] {
+		if name := clip(genre.Name, 60); name != "" {
+			d.Genres = append(d.Genres, name)
+		}
+	}
+}
+
+// addTrack adds a track that has a name and a place on the album. Its artist
+// is kept only when it isn't the album's, and its length when it is possible.
+func (d *albumDetails) addTrack(track albumTrack) {
+	track.Title = clip(track.Title, 300)
+	if track.Title == "" || track.Disc < 1 || track.Position < 1 || len(d.Tracks) >= albumTrackMax {
+		return
+	}
+	if ms := track.DurationMS; ms != nil && (*ms <= 0 || *ms > int64(24*time.Hour/time.Millisecond)) {
+		track.DurationMS = nil
+	}
+	if track.Artist == d.Artist {
+		track.Artist = ""
+	}
+	d.Tracks = append(d.Tracks, track)
+}
+
+// musicBrainzAlbum describes an album the way MusicBrainz does, with the
+// tracks of its usual edition.
+func (c *musicCatalogue) musicBrainzAlbum(ctx context.Context, id string) (albumDetails, error) {
+
+	var album musicBrainzAlbum
+	if err := c.askMusicBrainz(ctx, "/release-group/"+id, url.Values{"inc": {"artist-credits+releases+media+genres"}}, musicTries, &album); err != nil {
+		return albumDetails{}, err
+	}
+	title := clip(album.Title, 300)
+	if title == "" || !musicBrainzID.MatchString(album.ID) {
+		return albumDetails{}, errMusicUnavailable
+	}
+	// An album merged into another answers with the one that is left.
+	d := albumDetails{ID: album.ID, Title: title, Artist: album.Artist.String(), Type: album.Type, Date: album.Date, cover: albumCover(album.ID, "", 0),
+		Kinds: []string{}, Genres: []string{}, Tracks: []albumTrack{}}
+	for _, kind := range album.Kinds {
+		if len(d.Kinds) < 10 {
+			d.Kinds = append(d.Kinds, clip(kind, 60))
+		}
+	}
+	d.addGenres(album.Genres)
+	if edition := usualEdition(album); edition != "" {
+		if err := c.readEdition(ctx, edition, &d); err != nil {
+			return albumDetails{}, errMusicUnavailable
+		}
+	}
+	return d, nil
 }
 
 // readEdition adds an edition's label and tracks.
@@ -657,7 +790,7 @@ func (c *musicCatalogue) readEdition(ctx context.Context, id string, d *albumDet
 			} `json:"tracks"`
 		} `json:"media"`
 	}
-	if err := c.askMusicBrainz(ctx, "/release/"+id, url.Values{"inc": {"recordings+labels+artist-credits"}}, &edition); err != nil {
+	if err := c.askMusicBrainz(ctx, "/release/"+id, url.Values{"inc": {"recordings+labels+artist-credits"}}, musicTries, &edition); err != nil {
 		return err
 	}
 	for _, info := range edition.Labels {
@@ -667,17 +800,7 @@ func (c *musicCatalogue) readEdition(ctx context.Context, id string, d *albumDet
 	}
 	for _, medium := range edition.Media {
 		for _, t := range medium.Tracks {
-			track := albumTrack{Disc: medium.Position, Position: t.Position, Title: clip(t.Title, 300), DurationMS: t.Length}
-			if track.Title == "" || track.Disc < 1 || track.Position < 1 || len(d.Tracks) >= albumTrackMax {
-				continue
-			}
-			if t.Length != nil && (*t.Length <= 0 || *t.Length > int64(24*time.Hour/time.Millisecond)) {
-				track.DurationMS = nil
-			}
-			if artist := t.Artist.String(); artist != d.Artist {
-				track.Artist = artist
-			}
-			d.Tracks = append(d.Tracks, track)
+			d.addTrack(albumTrack{Disc: medium.Position, Position: t.Position, Title: t.Title, DurationMS: t.Length, Artist: t.Artist.String()})
 		}
 	}
 	return nil
@@ -690,7 +813,7 @@ func (c *musicCatalogue) albumsOfEditions(ctx context.Context, editions []string
 		Albums []musicBrainzAlbum `json:"release-groups"`
 	}
 	query := url.Values{"query": {"reid:(" + strings.Join(editions, " OR ") + ")"}, "limit": {"100"}}
-	if err := c.askMusicBrainz(ctx, "/release-group", query, &found); err != nil {
+	if err := c.askMusicBrainz(ctx, "/release-group", query, musicTries, &found); err != nil {
 		return nil, err
 	}
 	out := map[string]string{}

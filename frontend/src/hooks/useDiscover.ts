@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
 import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries } from '../lib/discover'
-import { discoverAlbumPath, discoverMusicPath, fetchDiscoverAlbum, fetchDiscoverAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
+import { discoverAlbumPath, discoverMusicPath, fetchDiscoverAlbum, fetchDiscoverAlbums, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
 // focus after 10 minutes refreshes stale URLs when returning to an idle tab.
@@ -62,15 +62,27 @@ export const useDiscoverBrowse = (type: DiscoverMediaType, query: DiscoverBrowse
   return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
 }
 
-/** The Music page's albums, sorted or searched, a page at a time. */
+/** The Music page's albums, sorted or searched, a page at a time. A search counts its retries while MusicBrainz is busy. */
 export const useDiscoverMusic = (query: MusicQuery) => {
+  const { q } = query
+  const [retried, setRetried] = useState<{ q?: string; count: number }>({ count: 0 })
+  // Only the search on screen is worth repeating.
+  const current = useRef<string>(undefined)
+  useEffect(() => {
+    current.current = q
+    return () => { current.current = undefined }
+  }, [q])
+  const search = (path: string) => {
+    setRetried({ q, count: 0 })
+    return searchAlbums(path, (count) => setRetried({ q, count }), () => current.current === q)
+  }
   const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
     (index: number, previous: DiscoverAlbums | null) => (previous && previous.page >= previous.total_pages ? null : discoverMusicPath(query, index + 1)),
-    fetchDiscoverAlbums, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
+    q ? search : fetchDiscoverAlbums, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
   )
   // A chart that moves on between two pages can list an album twice.
   const albums = data && [...new Map(data.flatMap((page) => page.results).map((album) => [album.id, album])).values()]
-  return { albums, ...paging(data, isValidating, size, setSize), error, loading: isLoading }
+  return { albums, ...paging(data, isValidating, size, setSize), error, loading: isLoading, retries: retried.q === q ? retried.count : 0 }
 }
 
 /** One album with its tracks, for its page. */

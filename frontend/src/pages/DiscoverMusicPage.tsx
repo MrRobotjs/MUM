@@ -12,6 +12,16 @@ import { appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Spinner } from '@/components/ui/spinner'
+
+/** Says that a search is still going on, and how often MusicBrainz was asked again. */
+const SearchProgress = ({ retries }: { retries: number }) => (
+  <div className="text-center">
+    <p role="status" className="flex items-center justify-center gap-2 text-sm"><Spinner className="size-4" />{retries ? 'Still searching…' : 'Searching…'}</p>
+    {/* The line is kept free, so nothing moves when the counter appears. */}
+    <p className="mt-1 min-h-4 text-xs text-muted-foreground tabular-nums">{retries ? `Retry ${retries}` : null}</p>
+  </div>
+)
 
 /** Albums in one grid, sorted as chosen or searched; both are kept in the address. */
 export const DiscoverMusicPage = () => {
@@ -24,7 +34,7 @@ export const DiscoverMusicPage = () => {
     setSeen(query.q)
     if ((searchText(input) ?? undefined) !== query.q) setInput(query.q ?? '')
   }
-  const { albums, error, loading, loadingMore, hasMore, loadMore, retry } = useDiscoverMusic(query)
+  const { albums, error, loading, loadingMore, hasMore, loadMore, retry, retries } = useDiscoverMusic(query)
 
   const runSearch = (text: string) => {
     const q = searchText(text) ?? undefined
@@ -57,7 +67,8 @@ export const DiscoverMusicPage = () => {
           </div>
         )}
       </div>
-      {error && !albums?.length ? (
+      {query.q && loading ? <SearchProgress retries={retries} /> : null}
+      {error && !loading && !albums?.length ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
           <AlertTitle>Music can’t be shown</AlertTitle>

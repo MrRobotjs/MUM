@@ -122,7 +122,8 @@ var apiDiscoverDetails = map[string]apiDetail{
 			{Name: "query", Type: "string", About: "Searches for albums instead, up to 200 characters."}, apiPage,
 		},
 		Answer: `{"page": 1, "total_pages": 20, "results": [{` + apiExampleAlbumEntry + `}]}`,
-		Errors: []apiError{apiBadBrowse, apiDiscoverOff, apiTooMany, apiNeedsMusic},
+		Errors: []apiError{apiBadBrowse, apiDiscoverOff, apiTooMany, apiNeedsMusic,
+			{503, "MUSIC_BUSY", "MusicBrainz is too busy to search, which is common and passes quickly. Send the same search again after the seconds in `Retry-After`; it often takes a few tries."}},
 	},
 	"GET /api/discover/music/{album}": {
 		Path: []apiField{{Name: "album", Type: "string", Required: true, About: "The album's MusicBrainz release group ID."}},

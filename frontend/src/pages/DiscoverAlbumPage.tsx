@@ -158,13 +158,13 @@ export const DiscoverAlbumPage = () => {
           <Card className="gap-0 overflow-hidden pb-0">
             <CardHeader className="border-b"><CardTitle>Tracks</CardTitle></CardHeader>
             <CardContent className="p-0">
-              {album.tracks.length ? <Tracks tracks={album.tracks} /> : <p className="p-6 text-sm text-muted-foreground">MusicBrainz lists no tracks for this album yet.</p>}
+              {album.tracks.length ? <Tracks tracks={album.tracks} /> : <p className="p-6 text-sm text-muted-foreground">No tracks are listed for this album yet.</p>}
             </CardContent>
           </Card>
         </div>
         <Facts album={album} />
       </div>
-      <p className="border-t pt-4 text-xs text-muted-foreground">Album details come from MusicBrainz, covers from the Cover Art Archive.</p>
+      <p className="border-t pt-4 text-xs text-muted-foreground">Album details come from ListenBrainz and MusicBrainz, covers from the Cover Art Archive.</p>
     </div>
   )
 }

@@ -15,7 +15,7 @@ const mocks = {
     ? "export const useAuth = () => ({user: {uuid: 'u-1'}, hasPermission: () => true, isAdministrator: true});"
     : specifier.endsWith('authStore')
       ? "export const getAuthSnapshot = () => ({status: 'authenticated', generation: 3}); export const subscribeToAuthStore = () => () => {};"
-      : "export const requestJson = async path => { globalThis.__paths.push(path); return {data: globalThis.__reply(path)}; };"),
+      : "export class ApiError extends Error{} export const requestJson = async path => { globalThis.__paths.push(path); return {data: globalThis.__reply(path)}; };"),
 };
 
 test('issue hooks request their own path, not the cache key', async () => {

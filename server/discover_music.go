@@ -184,7 +184,12 @@ func (a *App) discoverMusic(w http.ResponseWriter, r *http.Request) {
 		albums, more, err = a.music.chart(r.Context(), span, page, musicPageSize)
 	}
 	if err != nil {
-		if r.Context().Err() == nil {
+		switch {
+		case r.Context().Err() != nil:
+		case errors.Is(err, errMusicBusy):
+			w.Header().Set("Retry-After", "1")
+			fail(w, 503, "MUSIC_BUSY", "MusicBrainz is too busy to search right now. Try again in a moment")
+		default:
 			a.musicUnavailable(w, text != "")
 		}
 		return
@@ -211,7 +216,7 @@ func (a *App) musicUnavailable(w http.ResponseWriter, musicBrainz bool) {
 	fail(w, 503, "MUSIC_UNAVAILABLE", name+" can't be reached right now. Try again in a moment")
 }
 
-// albumOrFail reads an album from MusicBrainz, answering itself when it can't.
+// albumOrFail reads an album from the catalogue, answering itself when it can't.
 func (a *App) albumOrFail(w http.ResponseWriter, r *http.Request, id string) (albumDetails, bool) {
 	d, err := albumDetails{}, errAlbumNotFound
 	if musicBrainzID.MatchString(id) {
@@ -246,7 +251,7 @@ func (a *App) discoverAlbumHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := discoverAlbumPage{discoverAlbum: found[0], Kinds: d.Kinds, Genres: d.Genres, Label: d.Label, Tracks: d.Tracks, BlockedReason: found[0].blockedReason}
-	// MusicBrainz may only know the year or month.
+	// Only the year or month may be known.
 	if _, err := time.Parse(time.DateOnly, d.Date); err == nil {
 		v.ReleaseDate = &d.Date
 	}

@@ -55,6 +55,46 @@ func (h *realtimeHub) close() {
 }
 func (c *liveClient) accessToken() string { c.mu.RLock(); defer c.mu.RUnlock(); return c.token }
 
+// liveView is one look at the database for a connection: who it belongs to
+// now, and the snapshot its channels are compared in. A busy server has
+// hundreds of connections looking twice a second, so the account is checked
+// once for all of a connection's channels.
+type liveView struct {
+	tx *sql.Tx
+	p  Principal
+}
+
+// openView checks the connection's sign-in again; the caller ends the
+// transaction.
+func (h *realtimeHub) openView(ctx context.Context, c *liveClient) (liveView, error) {
+	tx, err := h.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return liveView{}, err
+	}
+	p, err := authenticate(ctx, tx, c.accessToken())
+	if err == nil && p.UUID != c.owner {
+		err = ErrForbidden
+	}
+	if err != nil {
+		_ = tx.Rollback()
+		return liveView{}, err
+	}
+	return liveView{tx: tx, p: p}, nil
+}
+
+// watching reports whether the connection follows a channel that is watched
+// in the database.
+func (h *realtimeHub) watching(c *liveClient) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for channel := range c.channels {
+		if strings.HasPrefix(channel, "notifications.") || strings.HasPrefix(channel, "activity.") || strings.HasPrefix(channel, "history.") {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *realtimeHub) serve(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
@@ -104,13 +144,19 @@ func (h *realtimeHub) serve(w http.ResponseWriter, r *http.Request) {
 			case <-ctx.Done():
 				return
 			case <-notifications.C:
-				if !h.notificationUpdate(ctx, c, &signal, &generation) {
+				if !h.watching(c) {
+					ownActivity.seen, allActivity.seen, ownHistory.seen, allHistory.seen = false, false, false, false
+					continue
+				}
+				view, err := h.openView(ctx, c)
+				if err != nil {
 					return
 				}
-				if !h.activityUpdate(ctx, c, false, &ownActivity) || !h.activityUpdate(ctx, c, true, &allActivity) {
-					return
-				}
-				if !h.historyUpdate(ctx, c, false, &ownHistory) || !h.historyUpdate(ctx, c, true, &allHistory) {
+				current := h.notificationUpdate(ctx, view, c, &signal, &generation) &&
+					h.activityUpdate(ctx, view, c, false, &ownActivity) && h.activityUpdate(ctx, view, c, true, &allActivity) &&
+					h.historyUpdate(ctx, view, c, false, &ownHistory) && h.historyUpdate(ctx, view, c, true, &allHistory)
+				_ = view.tx.Rollback()
+				if !current {
 					return
 				}
 			case message := <-c.send:

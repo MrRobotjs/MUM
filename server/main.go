@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
 	"time"
 )
@@ -74,6 +75,11 @@ func run() error {
 			return fmt.Errorf("no data directory: set --data-dir or MUM_DATA_DIR (%w)", err)
 		}
 		*dataDir = filepath.Join(base, "MUM")
+	}
+	// Unused memory is collected at half the usual growth: MUM often shares a
+	// small computer with media servers. GOGC still overrides it.
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

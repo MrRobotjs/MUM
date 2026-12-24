@@ -40,6 +40,9 @@ type imageCache struct {
 	global      uint64
 	size, limit int
 	ttl         time.Duration
+	// sweep runs while images are held, so expired ones don't stay in memory
+	// until someone asks for them.
+	sweep *time.Timer
 }
 
 func (c *imageCache) generation(server int64) uint64 {
@@ -84,6 +87,26 @@ func (c *imageCache) putLocked(key imageCacheKey, kind string, body []byte, now 
 	entry := &cachedImage{key: key, kind: kind, body: append([]byte(nil), body...), expires: now.Add(c.ttl)}
 	c.entries[key] = c.order.PushFront(entry)
 	c.size += len(body)
+	if c.sweep == nil {
+		c.sweep = time.AfterFunc(c.ttl, c.dropExpired)
+	}
+}
+
+func (c *imageCache) dropExpired() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	for e := c.order.Front(); e != nil; {
+		next := e.Next()
+		if !now.Before(e.Value.(*cachedImage).expires) {
+			c.remove(e)
+		}
+		e = next
+	}
+	c.sweep = nil
+	if len(c.entries) > 0 {
+		c.sweep = time.AfterFunc(c.ttl, c.dropExpired)
+	}
 }
 func (c *imageCache) put(key imageCacheKey, kind string, body []byte, now time.Time, version uint64) {
 	c.mu.Lock()

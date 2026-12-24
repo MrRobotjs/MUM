@@ -7,28 +7,26 @@ import (
 	"time"
 )
 
-// historySignal reads committed revision fences only after authorizing the
-// same scope used by the history API. No history details leave this process.
-func (s *Store) historySignal(ctx context.Context, actor, access string, all bool) ([32]byte, error) {
+// historySignal reads committed revision fences for a scope the
+// view's account may read. No history details leave this process.
+func (h *realtimeHub) historySignal(ctx context.Context, view liveView, all bool) ([32]byte, error) {
 	var empty [32]byte
-	tx, err := s.beginActivityView(ctx, actor, access, all)
-	if err != nil {
-		return empty, err
+	if all && !view.p.Admin {
+		return empty, ErrForbidden
 	}
-	defer tx.Rollback()
 	hash := sha256.New()
 	if all {
 		var revision int64
-		if err = tx.QueryRowContext(ctx, `SELECT revision FROM history_realtime_global WHERE singleton=1`).Scan(&revision); err != nil {
+		if err := view.tx.QueryRowContext(ctx, `SELECT revision FROM history_realtime_global WHERE singleton=1`).Scan(&revision); err != nil {
 			return empty, err
 		}
 		fmt.Fprintf(hash, "all:%d", revision)
 	} else {
-		rows, e := tx.QueryContext(ctx, `SELECT a.uuid,coalesce(r.revision,0),coalesce(i.revision,0)
+		rows, e := view.tx.QueryContext(ctx, `SELECT a.uuid,coalesce(r.revision,0),coalesce(i.revision,0)
    FROM service_links l JOIN service_accounts a ON a.uuid=l.service_uuid
    LEFT JOIN history_realtime_service r ON r.service_uuid=a.uuid AND r.owner_uuid=l.user_uuid
    LEFT JOIN history_realtime_import i ON i.server_id=a.server_id AND i.account_id=a.external_user_id
-   WHERE l.user_uuid=? AND l.link_kind='owner' ORDER BY a.uuid`, actor)
+   WHERE l.user_uuid=? AND l.link_kind='owner' ORDER BY a.uuid`, view.p.UUID)
 		if e != nil {
 			return empty, e
 		}
@@ -47,15 +45,12 @@ func (s *Store) historySignal(ctx context.Context, actor, access string, all boo
 			return empty, e
 		}
 	}
-	if err = tx.Commit(); err != nil {
-		return empty, err
-	}
 	var out [32]byte
 	copy(out[:], hash.Sum(nil))
 	return out, nil
 }
 
-func (h *realtimeHub) historyUpdate(ctx context.Context, c *liveClient, all bool, last *activityRealtimeCursor) bool {
+func (h *realtimeHub) historyUpdate(ctx context.Context, view liveView, c *liveClient, all bool, last *activityRealtimeCursor) bool {
 	scope := "own"
 	if all {
 		scope = "all"
@@ -68,7 +63,7 @@ func (h *realtimeHub) historyUpdate(ctx context.Context, c *liveClient, all bool
 		last.seen = false
 		return true
 	}
-	signal, err := h.store.historySignal(ctx, c.owner, c.accessToken(), all)
+	signal, err := h.historySignal(ctx, view, all)
 	if err != nil {
 		return false
 	}

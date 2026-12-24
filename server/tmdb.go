@@ -42,9 +42,12 @@ var (
 
 const (
 	tmdbCacheEntries = 2000
-	tmdbWindow       = 10 * time.Second
-	tmdbWindowLimit  = 40
-	tmdbBodyLimit    = 2 << 20
+	tmdbCacheBytes   = 16 << 20
+	// TMDB takes about 40 calls a second; MUM stays at half of that.
+	tmdbGap         = 50 * time.Millisecond
+	tmdbBurst       = 20
+	tmdbLongestWait = 6 * time.Second
+	tmdbBodyLimit   = 2 << 20
 )
 
 type tmdbCacheEntry struct {
@@ -61,7 +64,7 @@ type tmdbCall struct {
 
 // tmdbClient reads TMDB with a fixed host. Responses are cached for a while,
 // identical requests in flight share one upstream call, and upstream calls
-// are limited per ten seconds so one busy server cannot exhaust the key.
+// take turns so one busy server cannot exhaust the key.
 type tmdbClient struct {
 	base   string
 	images map[string]string
@@ -73,8 +76,10 @@ type tmdbClient struct {
 
 	entries  map[string]*list.Element
 	order    list.List
+	size     int
 	inflight map[string]*tmdbCall
-	window   []time.Time
+	// next is when the turn after the last one given out comes.
+	next time.Time
 }
 
 func newTMDBClient(key string) *tmdbClient {
@@ -125,40 +130,45 @@ func (c *tmdbClient) cached(key string, now time.Time) ([]byte, bool) {
 	}
 	entry := e.Value.(*tmdbCacheEntry)
 	if !now.Before(entry.expires) {
-		delete(c.entries, key)
-		c.order.Remove(e)
+		c.forget(e)
 		return nil, false
 	}
 	c.order.MoveToFront(e)
 	return entry.body, true
 }
 
+func (c *tmdbClient) forget(e *list.Element) {
+	entry := c.order.Remove(e).(*tmdbCacheEntry)
+	delete(c.entries, entry.key)
+	c.size -= len(entry.body)
+}
+
 func (c *tmdbClient) store(key string, body []byte, ttl time.Duration, now time.Time) {
 	if old := c.entries[key]; old != nil {
-		c.order.Remove(old)
+		c.forget(old)
 	}
 	c.entries[key] = c.order.PushFront(&tmdbCacheEntry{key: key, body: body, expires: now.Add(ttl)})
-	for c.order.Len() > tmdbCacheEntries {
-		oldest := c.order.Back()
-		delete(c.entries, oldest.Value.(*tmdbCacheEntry).key)
-		c.order.Remove(oldest)
+	c.size += len(body)
+	for c.order.Len() > tmdbCacheEntries || c.size > tmdbCacheBytes {
+		c.forget(c.order.Back())
 	}
 }
 
-// admit reports whether another upstream call fits in the current window.
-func (c *tmdbClient) admit(now time.Time) bool {
-	kept := c.window[:0]
-	for _, t := range c.window {
-		if now.Sub(t) < tmdbWindow {
-			kept = append(kept, t)
-		}
+// turn says how long the next upstream call has to wait. Calls are spaced
+// tmdbGap apart once tmdbBurst of them came at once; ok is false when the
+// turn would come too late to be of use.
+func (c *tmdbClient) turn(now time.Time) (wait time.Duration, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if earliest := now.Add(-tmdbBurst * tmdbGap); c.next.Before(earliest) {
+		c.next = earliest
 	}
-	c.window = kept
-	if len(c.window) >= tmdbWindowLimit {
-		return false
+	wait = max(c.next.Add(tmdbGap).Sub(now), 0)
+	if wait > tmdbLongestWait {
+		return 0, false
 	}
-	c.window = append(c.window, now)
-	return true
+	c.next = c.next.Add(tmdbGap)
+	return wait, true
 }
 
 // get returns the JSON body for path and query, from the cache when fresh.
@@ -176,10 +186,6 @@ func (c *tmdbClient) get(ctx context.Context, path string, query url.Values, ttl
 	}
 	call := c.inflight[key]
 	if call == nil {
-		if !c.admit(now) {
-			c.mu.Unlock()
-			return nil, errTMDBBusy
-		}
 		call = &tmdbCall{done: make(chan struct{})}
 		c.inflight[key] = call
 		// The shared call is not tied to the first caller's request, so a
@@ -187,7 +193,11 @@ func (c *tmdbClient) get(ctx context.Context, path string, query url.Values, ttl
 		go func() {
 			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 			defer cancel()
-			body, err := c.fetch(fetchCtx, apiKey, path, query)
+			body, err := []byte(nil), errTMDBBusy
+			if wait, ok := c.turn(time.Now()); ok {
+				time.Sleep(wait)
+				body, err = c.fetch(fetchCtx, apiKey, path, query)
+			}
 			c.mu.Lock()
 			if err == nil {
 				c.store(key, body, ttl, time.Now())

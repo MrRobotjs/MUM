@@ -16,7 +16,7 @@ func TestActivitySignalsScopeRollbackAndOwnership(t *testing.T) {
 	s := f.store
 	signal := func(all bool) [32]byte {
 		t.Helper()
-		v, err := s.activitySignal(t.Context(), f.user, f.token, all)
+		v, err := liveSignal(t, f.app, f.user, f.token, all, (*realtimeHub).activitySignal)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -77,26 +77,26 @@ func TestActivityRealtimeCoalescesScopesAndRevokesAuthority(t *testing.T) {
 	}
 	c := &liveClient{owner: f.user, token: f.token, channels: map[string]bool{channel: true}, send: make(chan any, 64), activityGeneration: 1}
 	var cursor activityRealtimeCursor
-	if !f.app.hub.activityUpdate(t.Context(), c, false, &cursor) || len(c.send) != 1 {
+	if !activityTick(t, f.app, c, false, &cursor) || len(c.send) != 1 {
 		t.Fatal("initial hint missing")
 	}
 	<-c.send
-	if !f.app.hub.activityUpdate(t.Context(), c, false, &cursor) || len(c.send) != 0 {
+	if !activityTick(t, f.app, c, false, &cursor) || len(c.send) != 0 {
 		t.Fatal("unchanged signal not coalesced")
 	}
 	delete(c.channels, channel)
-	if !f.app.hub.activityUpdate(t.Context(), c, false, &cursor) || cursor.seen {
+	if !activityTick(t, f.app, c, false, &cursor) || cursor.seen {
 		t.Fatal("unsubscribe retained cursor")
 	}
 	c.channels[channel] = true
-	if !f.app.hub.activityUpdate(t.Context(), c, false, &cursor) || len(c.send) != 1 {
+	if !activityTick(t, f.app, c, false, &cursor) || len(c.send) != 1 {
 		t.Fatal("resubscription not refreshed")
 	}
 	<-c.send
 	if _, err = s.writer.Exec("DELETE FROM app_sessions WHERE user_uuid=?", f.user); err != nil {
 		t.Fatal(err)
 	}
-	if f.app.hub.activityUpdate(t.Context(), c, false, &cursor) {
+	if activityTick(t, f.app, c, false, &cursor) {
 		t.Fatal("revoked session polled activity")
 	}
 }

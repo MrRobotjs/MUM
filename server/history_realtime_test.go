@@ -15,7 +15,7 @@ func TestHistorySignalCommitScopeAndRollback(t *testing.T) {
 	f := activityReadFixture(t)
 	signal := func(all bool) [32]byte {
 		t.Helper()
-		v, err := f.store.historySignal(t.Context(), f.user, f.token, all)
+		v, err := liveSignal(t, f.app, f.user, f.token, all, (*realtimeHub).historySignal)
 		if err != nil {
 			t.Fatal(err)
 		}

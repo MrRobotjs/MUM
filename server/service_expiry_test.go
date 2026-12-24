@@ -78,7 +78,7 @@ func TestServiceExpiryDeadlineFencesCurrentButRetainsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := s.activitySignal(t.Context(), f.user, f.token, false)
+	before, err := liveSignal(t, f.app, f.user, f.token, false, (*realtimeHub).activitySignal)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestServiceExpiryDeadlineFencesCurrentButRetainsHistory(t *testing.T) {
 	if err = s.checkActivityDelivery(t.Context(), f.user, f.token, activityReadQuery{}, fences); !errors.Is(err, ErrConflict) {
 		t.Fatal("deadline-crossing delivery escaped", err)
 	}
-	after, _ := s.activitySignal(t.Context(), f.user, f.token, false)
+	after, _ := liveSignal(t, f.app, f.user, f.token, false, (*realtimeHub).activitySignal)
 	if after == before {
 		t.Fatal("deadline not invalidated")
 	}

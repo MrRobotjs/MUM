@@ -87,12 +87,22 @@ func diskCacheKey(h diskCacheHeader) imageCacheKey {
 func validDiskCacheHeader(h diskCacheHeader) bool {
 	return (h.Server > 0 || h.Server < 0 && h.Server == catalogueOfImage(h.External).server && h.Purpose == "discover") && h.Revision >= 0 && len(h.Purpose) > 0 && len(h.Purpose) <= 100 && len(h.External) > 0 && len(h.External) <= 128 && len(h.Identity) <= 128 && h.Stored > 0 && (h.Kind == "image/jpeg" || h.Kind == "image/png" || h.Kind == "image/webp" || h.Kind == "image/gif")
 }
-func readDiskImage(f *os.File) (diskCacheHeader, []byte, error) {
+
+// readDiskHeader reads a cached image's header and says how long it is.
+func readDiskHeader(reader *bufio.Reader) (diskCacheHeader, int64, error) {
 	var header diskCacheHeader
-	reader := bufio.NewReader(io.LimitReader(f, diskCacheHeaderMax+diskCacheObjectMax+1))
 	line, err := reader.ReadSlice('\n')
 	if err != nil || len(line) > diskCacheHeaderMax || json.Unmarshal(line, &header) != nil || !validDiskCacheHeader(header) {
-		return header, nil, errors.New("invalid image cache header")
+		return header, 0, errors.New("invalid image cache header")
+	}
+	return header, int64(len(line)), nil
+}
+
+func readDiskImage(f *os.File) (diskCacheHeader, []byte, error) {
+	reader := bufio.NewReader(io.LimitReader(f, diskCacheHeaderMax+diskCacheObjectMax+1))
+	header, _, err := readDiskHeader(reader)
+	if err != nil {
+		return header, nil, err
 	}
 	body, err := io.ReadAll(reader)
 	if err != nil || len(body) == 0 || len(body) > diskCacheObjectMax {
@@ -136,9 +146,10 @@ func openDiskImageCache(dir string) (*diskImageCache, error) {
 		if err != nil {
 			return nil
 		}
-		h, _, err := readDiskImage(f)
+		// Only the header is read: the pictures can take up gigabytes.
+		h, length, err := readDiskHeader(bufio.NewReader(f))
 		f.Close()
-		if err != nil {
+		if picture := info.Size() - length; err != nil || picture <= 0 || picture > diskCacheObjectMax {
 			_ = root.Remove(path)
 			return nil
 		}

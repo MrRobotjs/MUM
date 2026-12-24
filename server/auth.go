@@ -175,20 +175,24 @@ func loadPrincipal(ctx context.Context, db queryRower, uuid string) (Principal, 
 }
 
 func (s *Store) Authenticate(ctx context.Context, token string) (Principal, error) {
+	return authenticate(ctx, s.reader, token)
+}
+
+func authenticate(ctx context.Context, db queryRower, token string) (Principal, error) {
 	if len(token) != 43 {
 		return Principal{}, ErrForbidden
 	}
 	var uuid string
 	var origin sessionOrigin
-	err := s.reader.QueryRowContext(ctx, `SELECT s.user_uuid,`+sessionOriginColumns+` FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id WHERE t.token_hash=? AND t.expires_at>? AND s.refresh_expires_at>?`, tokenHash(token), utcTimestamp(time.Now()), utcTimestamp(time.Now())).Scan(&uuid, &origin.Kind, &origin.Service, &origin.Discord)
+	err := db.QueryRowContext(ctx, `SELECT s.user_uuid,`+sessionOriginColumns+` FROM app_sessions s JOIN session_access_tokens t ON t.session_id=s.id WHERE t.token_hash=? AND t.expires_at>? AND s.refresh_expires_at>?`, tokenHash(token), utcTimestamp(time.Now()), utcTimestamp(time.Now())).Scan(&uuid, &origin.Kind, &origin.Service, &origin.Discord)
 	if err != nil {
 		return Principal{}, ErrForbidden
 	}
-	p, err := loadPrincipal(ctx, s.reader, uuid)
+	p, err := loadPrincipal(ctx, db, uuid)
 	if err != nil {
 		return p, err
 	}
-	if err := sessionOriginAllowed(ctx, s.reader, p, origin); err != nil {
+	if err := sessionOriginAllowed(ctx, db, p, origin); err != nil {
 		return Principal{}, err
 	}
 	return p, nil

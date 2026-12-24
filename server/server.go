@@ -121,7 +121,9 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.episodeOutcomes = map[int64]map[string]any{}
 	a.catalogueCtx, a.catalogueCancel = context.WithCancel(context.Background())
 	a.imageSlots = make(chan struct{}, 16)
-	a.imageCache.limit = 64 << 20
+	// Browsers and the disk cache keep images too; this only saves reading
+	// the ones in demand again.
+	a.imageCache.limit = 16 << 20
 	a.imageCache.ttl = 30 * time.Minute
 	if a.diskImages, err = openDiskImageCache(store.dataDir); err != nil {
 		a.logger.Warn("Image cache unavailable", "error", err)
@@ -610,6 +612,8 @@ func (a *App) principal(w http.ResponseWriter, r *http.Request) (Principal, bool
 	return p, true
 }
 
+const passwordSlotWait = 10 * time.Second
+
 func (a *App) passwordAdmission(w http.ResponseWriter, r *http.Request) bool {
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -639,13 +643,18 @@ func (a *App) passwordAdmission(w http.ResponseWriter, r *http.Request) bool {
 		fail(w, 429, "RATE_LIMITED", "Try again later")
 		return false
 	}
+	// Checking a password takes a lot of memory, so few are checked at once
+	// and the others wait for their turn.
+	wait := time.NewTimer(passwordSlotWait)
+	defer wait.Stop()
 	select {
 	case a.passwordSlots <- struct{}{}:
 		return true
-	default:
-		fail(w, 503, "BUSY", "Try again shortly")
-		return false
+	case <-wait.C:
+	case <-r.Context().Done():
 	}
+	fail(w, 503, "BUSY", "Try again shortly")
+	return false
 }
 
 func (a *App) setRefreshCookie(w http.ResponseWriter, r *http.Request, t sessionTokens) {
@@ -709,7 +718,10 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	if !a.passwordAdmission(w, r) {
 		return
 	}
-	defer func() { <-a.passwordSlots }()
+	// The place is given up once the password is checked: saving the session
+	// can wait for the database.
+	done := sync.OnceFunc(func() { <-a.passwordSlots })
+	defer done()
 	var uuid, hash string
 	var revision int64
 	err := a.store.reader.QueryRowContext(r.Context(), "SELECT uuid,password_hash,profile_revision FROM user_accounts WHERE local_username=?", strings.TrimSpace(input.Username)).Scan(&uuid, &hash, &revision)
@@ -729,6 +741,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	done()
 	tokens, err := a.store.issuePasswordSessionWithUpgrade(r.Context(), uuid, hash, revision, input.Remember, upgraded)
 	if err != nil {
 		fail(w, 401, "INVALID_CREDENTIALS", "Account is unavailable")

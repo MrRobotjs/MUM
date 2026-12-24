@@ -16,14 +16,12 @@ type activityRealtimeCursor struct {
 
 // Hash only authorized committed source fences/status transitions, not media
 // records or ticking age values. Snapshot writers already advance these fences.
-func (s *Store) activitySignal(ctx context.Context, actor, access string, all bool) ([32]byte, error) {
+func (h *realtimeHub) activitySignal(ctx context.Context, view liveView, all bool) ([32]byte, error) {
 	var empty [32]byte
-	tx, err := s.beginActivityView(ctx, actor, access, all)
-	if err != nil {
-		return empty, err
+	if all && !view.p.Admin {
+		return empty, ErrForbidden
 	}
-	defer tx.Rollback()
-	statuses, fences, err := readActivityStatuses(ctx, tx, actor, activityReadQuery{All: all}, time.Now().UTC(), s.activitySocketConnected)
+	statuses, fences, err := readActivityStatuses(ctx, view.tx, view.p.UUID, activityReadQuery{All: all}, time.Now().UTC(), h.store.activitySocketConnected)
 	if err != nil {
 		return empty, err
 	}
@@ -43,15 +41,12 @@ func (s *Store) activitySignal(ctx context.Context, actor, access string, all bo
 		}
 		fmt.Fprintf(hash, "%s:%d:%d:%d:%t:%s:%s:%s:%s\n", status.Server, fence.Revision, fence.Mapping, fence.ConfigRevision, fence.Active, status.Freshness, status.Pending, status.LastResult, observed)
 	}
-	if err = tx.Commit(); err != nil {
-		return empty, err
-	}
 	var result [32]byte
 	copy(result[:], hash.Sum(nil))
 	return result, nil
 }
 
-func (h *realtimeHub) activityUpdate(ctx context.Context, c *liveClient, all bool, last *activityRealtimeCursor) bool {
+func (h *realtimeHub) activityUpdate(ctx context.Context, view liveView, c *liveClient, all bool, last *activityRealtimeCursor) bool {
 	scope := "own"
 	if all {
 		scope = "all"
@@ -64,7 +59,7 @@ func (h *realtimeHub) activityUpdate(ctx context.Context, c *liveClient, all boo
 		last.seen = false
 		return true
 	}
-	signal, err := h.store.activitySignal(ctx, c.owner, c.accessToken(), all)
+	signal, err := h.activitySignal(ctx, view, all)
 	if err != nil {
 		return false
 	}

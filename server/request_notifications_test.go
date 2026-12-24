@@ -154,9 +154,9 @@ func TestEveryAccountMayWatchOnlyItsOwnInbox(t *testing.T) {
 		t.Fatal("inbox channel scope")
 	}
 	// Shared notices change no counter a member watches.
-	before, _ := s.notificationSignal(t.Context(), memberUUID, false)
+	before, _ := readNotificationSignal(t.Context(), s.reader, memberUUID, false)
 	noticeFixture(t, s, seedServer(t, s), "")
-	if after, _ := s.notificationSignal(t.Context(), memberUUID, false); after != before {
+	if after, _ := readNotificationSignal(t.Context(), s.reader, memberUUID, false); after != before {
 		t.Fatal("a member is told about administrators' notices")
 	}
 }

@@ -129,17 +129,38 @@ func requirePermission(ctx context.Context, db queryRower, user, name string) er
 	return err
 }
 
+// givenPermissionsSQL lists every stored permission, then those given to an
+// account itself: everything for the owner, otherwise what its roles and
+// @everyone give it.
+var givenPermissionsSQL = `SELECT coalesce(group_concat(p.name),''),coalesce(group_concat(p.name) FILTER (WHERE hu.kind='owner'
+	 OR (coalesce(hu.password_hash,'')<>'' OR p.name NOT IN (` + passwordNamesSQL + `))
+	 AND ((p.name<>'administrator' AND EXISTS(SELECT 1 FROM everyone_permissions he WHERE he.permission_id=p.id
+	    AND (coalesce(hu.password_hash,'')<>'' OR NOT EXISTS(SELECT 1 FROM everyone_password_grants ep WHERE ep.permission_id=he.permission_id))))
+	  OR EXISTS(SELECT 1 FROM admin_privileges ha JOIN admin_role_permissions hr ON hr.role_id=ha.role_id WHERE ha.user_uuid=hu.uuid AND hr.permission_id=p.id
+	    AND (coalesce(hu.password_hash,'')<>'' OR NOT EXISTS(SELECT 1 FROM role_password_grants rp WHERE rp.role_id=hr.role_id AND rp.permission_id=hr.permission_id))))),'')
+	 FROM user_accounts hu CROSS JOIN admin_permissions p
+	 WHERE hu.uuid=? AND hu.is_active=1 AND (hu.access_expires_at IS NULL OR julianday(hu.access_expires_at)>julianday('now'))`
+
 // heldPermissions lists every permission an account holds now, by name, sorted.
+// It is the rule of holdsPermissionSQL worked out for all of them at once:
+// accounts are loaded on every request and live update, so it reads the grants
+// one time and follows the includes here.
 func heldPermissions(ctx context.Context, db queryRower, user string) ([]string, error) {
-	var names string
-	err := db.QueryRowContext(ctx, `SELECT coalesce(group_concat(p.name),'') FROM admin_permissions p, (SELECT ? AS uid) x WHERE `+holdsSQL("x.uid", "p.name"), user).Scan(&names)
-	if err != nil {
+	var all, given string
+	if err := db.QueryRowContext(ctx, givenPermissionsSQL, user).Scan(&all, &given); err != nil {
 		return nil, err
 	}
+	stored, direct := strings.Split(all, ","), strings.Split(given, ",")
+	everything := slices.Contains(direct, "administrator")
+	has := func(name string) bool {
+		return everything || slices.Contains(direct, name) || slices.ContainsFunc(permissionCatalogue, func(p permission) bool {
+			return slices.Contains(p.Includes, name) && slices.Contains(direct, p.Name)
+		})
+	}
 	held := []string{}
-	for name := range strings.SplitSeq(names, ",") {
-		if slices.ContainsFunc(permissionCatalogue, func(p permission) bool { return p.Name == name }) {
-			held = append(held, name)
+	for _, p := range permissionCatalogue {
+		if slices.Contains(stored, p.Name) && has(p.Name) && (p.Name != "remove_requested_media" || has("delete_requests")) {
+			held = append(held, p.Name)
 		}
 	}
 	slices.Sort(held)

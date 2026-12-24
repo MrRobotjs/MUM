@@ -177,12 +177,12 @@ func TestReviewNoticeRevocationWhileModeratingIssues(t *testing.T) {
 	c := &liveClient{owner: id, token: token, channels: map[string]bool{"notifications." + id: true}, send: make(chan any, 4), notificationGeneration: 1}
 	var last notificationSignal
 	var generation uint64
-	if !a.hub.notificationUpdate(t.Context(), c, &last, &generation) || len(c.send) != 1 {
+	if !notificationTick(t, a, c, &last, &generation) || len(c.send) != 1 {
 		t.Fatal("missing initial hint")
 	}
 	<-c.send
 	activityExec(t, s, `DELETE FROM admin_role_permissions WHERE permission_id='review_requests' AND role_id IN (SELECT role_id FROM admin_privileges WHERE user_uuid=?)`, id)
-	if !a.hub.notificationUpdate(t.Context(), c, &last, &generation) || len(c.send) != 1 {
+	if !notificationTick(t, a, c, &last, &generation) || len(c.send) != 1 {
 		t.Fatal("review revocation failed to invalidate notifications")
 	}
 	if len(inboxSnapshot(t, a, token)["notifications"].([]any)) != 0 {

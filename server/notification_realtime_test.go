@@ -15,17 +15,17 @@ func TestNotificationSignalsCommitRollbackAndRecipientIsolation(t *testing.T) {
 	a, s, owner, delegate, user := roleReadFixture(t)
 	principal, _ := s.Authenticate(t.Context(), owner)
 	server := seedServer(t, s)
-	before, err := s.notificationSignal(t.Context(), principal.UUID, true)
+	before, err := readNotificationSignal(t.Context(), s.reader, principal.UUID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherBefore, err := s.notificationSignal(t.Context(), user, true)
+	otherBefore, err := readNotificationSignal(t.Context(), s.reader, user, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	private := noticeFixture(t, s, server, user)
-	after, _ := s.notificationSignal(t.Context(), principal.UUID, true)
-	otherAfter, _ := s.notificationSignal(t.Context(), user, true)
+	after, _ := readNotificationSignal(t.Context(), s.reader, principal.UUID, true)
+	otherAfter, _ := readNotificationSignal(t.Context(), s.reader, user, true)
 	if after != before || otherAfter.private <= otherBefore.private {
 		t.Fatal("private change crossed recipient boundary")
 	}
@@ -34,7 +34,7 @@ func TestNotificationSignalsCommitRollbackAndRecipientIsolation(t *testing.T) {
 		if _, err := tx.Exec("UPDATE admin_notifications SET resolved=1 WHERE id=?", private); err != nil {
 			return err
 		}
-		seen, err := s.notificationSignal(t.Context(), user, true)
+		seen, err := readNotificationSignal(t.Context(), s.reader, user, true)
 		if err != nil {
 			return err
 		}
@@ -46,40 +46,40 @@ func TestNotificationSignalsCommitRollbackAndRecipientIsolation(t *testing.T) {
 	if !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	rolled, _ := s.notificationSignal(t.Context(), user, true)
+	rolled, _ := readNotificationSignal(t.Context(), s.reader, user, true)
 	if rolled != otherAfter {
 		t.Fatal("rolled-back signal survived")
 	}
 	broadcast := noticeFixture(t, s, server, "")
 	for _, actor := range []string{principal.UUID, user} {
-		sig, _ := s.notificationSignal(t.Context(), actor, true)
+		sig, _ := readNotificationSignal(t.Context(), s.reader, actor, true)
 		if sig.broadcast <= before.broadcast {
 			t.Fatal("missing broadcast signal")
 		}
 	}
-	preOwner, _ := s.notificationSignal(t.Context(), principal.UUID, true)
-	preOther, _ := s.notificationSignal(t.Context(), user, true)
+	preOwner, _ := readNotificationSignal(t.Context(), s.reader, principal.UUID, true)
+	preOther, _ := readNotificationSignal(t.Context(), s.reader, user, true)
 	frozen := inboxSnapshot(t, a, delegate)
 	if w := apiRequest(a, "POST", "/api/notifications/state", delegate, inboxBody(frozen, "read", broadcast), nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	postOwner, _ := s.notificationSignal(t.Context(), principal.UUID, true)
-	postOther, _ := s.notificationSignal(t.Context(), user, true)
+	postOwner, _ := readNotificationSignal(t.Context(), s.reader, principal.UUID, true)
+	postOther, _ := readNotificationSignal(t.Context(), s.reader, user, true)
 	if postOwner != preOwner || postOther.inbox <= preOther.inbox {
 		t.Fatal("receipt invalidation crossed inbox boundary")
 	}
 	if _, err = s.writer.Exec("UPDATE admin_notifications SET recipient_uuid=? WHERE id=?", principal.UUID, private); err != nil {
 		t.Fatal(err)
 	}
-	newOwner, _ := s.notificationSignal(t.Context(), principal.UUID, true)
-	oldRecipient, _ := s.notificationSignal(t.Context(), user, true)
+	newOwner, _ := readNotificationSignal(t.Context(), s.reader, principal.UUID, true)
+	oldRecipient, _ := readNotificationSignal(t.Context(), s.reader, user, true)
 	if newOwner.private <= postOwner.private || oldRecipient.private <= postOther.private {
 		t.Fatal("recipient move failed to invalidate both sides")
 	}
 	if _, err = s.writer.Exec("DELETE FROM admin_notifications WHERE id=?", private); err != nil {
 		t.Fatal(err)
 	}
-	deleted, _ := s.notificationSignal(t.Context(), principal.UUID, true)
+	deleted, _ := readNotificationSignal(t.Context(), s.reader, principal.UUID, true)
 	if deleted.private <= newOwner.private {
 		t.Fatal("delete not signaled")
 	}
@@ -148,28 +148,28 @@ func TestNotificationRealtimeCoalescesAndRejectsStaleSubscription(t *testing.T) 
 	c := &liveClient{owner: p.UUID, token: owner, channels: map[string]bool{channel: true}, send: make(chan any, 64), notificationGeneration: 1}
 	var last notificationSignal
 	var generation uint64
-	if !a.hub.notificationUpdate(t.Context(), c, &last, &generation) || len(c.send) != 1 {
+	if !notificationTick(t, a, c, &last, &generation) || len(c.send) != 1 {
 		t.Fatal("initial invalidation missing")
 	}
 	<-c.send
-	if !a.hub.notificationUpdate(t.Context(), c, &last, &generation) || len(c.send) != 0 {
+	if !notificationTick(t, a, c, &last, &generation) || len(c.send) != 0 {
 		t.Fatal("unchanged state was not coalesced")
 	}
 	delete(c.channels, channel)
 	c.notificationGeneration++
-	if !a.hub.notificationUpdate(t.Context(), c, &last, &generation) || len(c.send) != 0 {
+	if !notificationTick(t, a, c, &last, &generation) || len(c.send) != 0 {
 		t.Fatal("unsubscribed delivery")
 	}
 	c.channels[channel] = true
 	c.notificationGeneration++
-	if !a.hub.notificationUpdate(t.Context(), c, &last, &generation) || len(c.send) != 1 {
+	if !notificationTick(t, a, c, &last, &generation) || len(c.send) != 1 {
 		t.Fatal("resubscription did not refresh")
 	}
 	<-c.send
 	if _, err := s.writer.Exec("DELETE FROM app_sessions WHERE user_uuid=?", p.UUID); err != nil {
 		t.Fatal(err)
 	}
-	if a.hub.notificationUpdate(t.Context(), c, &last, &generation) {
+	if notificationTick(t, a, c, &last, &generation) {
 		t.Fatal("revoked session remained subscribed")
 	}
 }

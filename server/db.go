@@ -156,6 +156,8 @@ func openStore(ctx context.Context, path string, recovery bool) (_ *Store, err e
 	}
 	s.reader.SetMaxOpenConns(4)
 	s.reader.SetMaxIdleConns(4)
+	// Each reader holds a cache of its own, so those not in use are closed.
+	s.reader.SetConnMaxIdleTime(time.Minute)
 	if err = s.reader.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("open reader: %w", err)
 	}

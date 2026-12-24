@@ -5,6 +5,8 @@
   grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
   gap: 1rem;
 }
+/* The Arr Apps card: up to three wider tiles in a row, one on phones. */
+.dashboard-arr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(18rem, (100% - 2rem) / 3)), 1fr)); gap: 1rem; }
 .dashboard-health-tile {
   display: flex;
   min-width: 0;

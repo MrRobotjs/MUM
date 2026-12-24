@@ -1,9 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
-import { faCircleCheck, faCloudArrowDown, faHourglassHalf, faMagnifyingGlass, faRotate, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
+import { faCircleCheck, faCloudArrowDown, faRotate, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { useAlerts } from '@/contexts';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -60,11 +60,13 @@ export const ArrAppsCard = () => {
   return <Card>
     <CardHeader><TabHeading icon={faCloudArrowDown} title="Arr Apps" description="Keep searching and Stuck downloads for each app." /></CardHeader>
     <CardContent>
-      {error ? <p className="text-sm text-destructive">Couldn’t load your Arr apps.</p> : <div className="dashboard-health-grid">
+      {error ? <p className="text-sm text-destructive">Couldn’t load your Arr apps.</p> : <div className="dashboard-arr-grid">
         {data?.map(row => {
           const status = health?.find(item => item.id === row.app_id)?.status ?? 'unchecked';
           const stuck = row.stuck_downloads;
-          return <div key={row.app_id} className="dashboard-health-tile flex-col">
+          const checking = stuck.state !== 'off' && stuck.state !== 'paused';
+          const checked = checking && stuck.last_finished_at !== null;
+          return <div key={row.app_id} className="dashboard-health-tile flex-col gap-4">
             <div className="flex w-full items-center gap-3">
               <ArrIcon kind={row.kind} />
               <div className="dashboard-health-body">
@@ -75,17 +77,27 @@ export const ArrAppsCard = () => {
                 <span className="text-xs text-muted-foreground">{ARR_APPS[row.kind].name}</span>
               </div>
             </div>
-            <Feature icon={faMagnifyingGlass} title="Keep searching" state={row.state} when={row.state === 'running' ? 'Searching now' : nextRunText(row.next_run_at, now)}>
-              <div className="flex justify-between gap-2"><span className="text-muted-foreground">Searches this hour</span><span className="font-medium tabular-nums">{overviewBudget(row).replace(' this hour, no cap', '')}</span></div>
-              <Progress value={row.hourly_cap ? Math.min(100, row.hourly_used / row.hourly_cap * 100) : 0} aria-label={`Searches this hour for ${row.name}`} />
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{row.missing_total.toLocaleString()} missing · {row.upgrade_total.toLocaleString()} upgrade searches<br />since {formatTimestamp(row.since_at, 'date')}</span>
-                <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0" disabled={!row.reset_allowed || busy} aria-label={`Reset ${row.name} totals`} title={row.reset_allowed ? 'Reset totals' : 'Wait until the current run finishes'} onClick={() => setSelected(row)}><FontAwesomeIcon icon={faRotate} className="size-3" /></Button>
-              </div>
+            <dl className="grid w-full grid-cols-3 divide-x text-center">
+              {([['Searches', (row.missing_total + row.upgrade_total).toLocaleString(), 'text-primary'],
+                ['Stuck', checked ? stuck.stuck.toLocaleString() : '–', !checked ? 'text-muted-foreground' : stuck.stuck ? 'text-status-warning' : ''],
+                [stuck.dry_run && checking ? 'Flagged (30d)' : 'Removed (30d)', checked ? (stuck.dry_run ? stuck.would_remove_30d : stuck.removed_30d).toLocaleString() : '–', checked ? '' : 'text-muted-foreground']] as const).map(([label, value, tint]) => (
+                <div key={label} className="flex flex-col-reverse gap-1 px-1">
+                  <dd className={cn('text-2xl font-semibold tabular-nums', tint)}>{value}</dd>
+                  <dt className="text-xs tracking-wide text-muted-foreground uppercase">{label}</dt>
+                </div>
+              ))}
+            </dl>
+            <Feature title="Keep searching" state={row.state} idle="Nothing is searched." when={row.state === 'running' ? 'Searching now' : nextRunText(row.next_run_at, now)}>
+              <div className="flex justify-between gap-2"><span>Hourly budget</span><span className="font-medium tabular-nums">{overviewBudget(row)}</span></div>
+              <Progress value={row.hourly_cap ? Math.min(100, row.hourly_used / row.hourly_cap * 100) : 0} aria-label={`Hourly budget for ${row.name}: ${overviewBudget(row)}`} />
             </Feature>
-            <Feature icon={faHourglassHalf} title="Stuck downloads" state={stuck.state} when={stuck.state === 'running' ? 'Checking now' : nextRunText(stuck.next_run_at, now, 'check')}>
-              <StuckSummary stuck={stuck} />
+            <Feature title="Stuck downloads" state={stuck.state} idle="Nothing is checked." when={stuck.state === 'running' ? 'Checking now' : nextRunText(stuck.next_run_at, now, 'check')}>
+              <StuckResult stuck={stuck} />
             </Feature>
+            <div className="mt-auto flex w-full items-center justify-between gap-2 border-t pt-3">
+              <p className="text-xs text-muted-foreground">{row.missing_total.toLocaleString()} missing · {row.upgrade_total.toLocaleString()} {row.upgrade_total === 1 ? 'upgrade' : 'upgrades'}<br />since {formatTimestamp(row.since_at, 'date')}</p>
+              <Button type="button" variant="outline" size="sm" disabled={!row.reset_allowed || busy} aria-label={`Reset ${row.name} totals`} title={row.reset_allowed ? 'Reset totals' : 'Wait until the current run finishes'} onClick={() => setSelected(row)}><FontAwesomeIcon icon={faRotate} />Reset</Button>
+            </div>
           </div>;
         })}
       </div>}
@@ -96,27 +108,29 @@ export const ArrAppsCard = () => {
   </Card>;
 };
 
-/** One feature of an app: its name with when it runs next, then its figures. */
-const Feature = ({ icon, title, state, when, children }: { icon: IconDefinition; title: string; state: ArrAppSummary['state']; when: string; children: ReactNode }) => (
-  <section aria-label={title} className="w-full space-y-2 border-t pt-3 text-sm">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="flex items-center gap-2 font-medium"><FontAwesomeIcon icon={icon} className="text-xs text-muted-foreground" />{title}</h3>
-      <span className="text-xs text-muted-foreground tabular-nums">{state === 'off' ? 'Off' : state === 'paused' ? 'Paused' : when}</span>
+/** One feature of an app: when it runs next and its figures, or that it does nothing while off. */
+const Feature = ({ title, state, idle, when, children }: { title: string; state: ArrAppSummary['state']; idle: string; when: string; children: ReactNode }) => {
+  const resting = state === 'off' || state === 'paused';
+  return <section aria-label={title} className="w-full space-y-2 rounded-lg border p-3 text-sm">
+    <div className="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
+      <h3 className="tracking-wide whitespace-nowrap uppercase">{title}</h3>
+      <span className="whitespace-nowrap tabular-nums">{state === 'off' ? 'Off' : state === 'paused' ? 'Paused' : when}</span>
     </div>
-    {children}
-  </section>
-);
+    <div className="flex min-h-9 flex-col justify-center gap-2">
+      {resting ? <p className="text-center text-muted-foreground italic">{idle}</p> : children}
+    </div>
+  </section>;
+};
 
-/** What was wrong at the last check, and what was removed lately. */
-const StuckSummary = ({ stuck }: { stuck: StuckDownloadsSummary }) => {
+/** What the last check found. */
+const StuckResult = ({ stuck }: { stuck: StuckDownloadsSummary }) => {
   const found = [stuck.stuck ? `${stuck.stuck} stuck` : '', stuck.failed_imports ? `${stuck.failed_imports} failed ${stuck.failed_imports === 1 ? 'import' : 'imports'}` : ''].filter(Boolean).join(' · ');
   const checked = stuck.last_finished_at !== null;
-  const off = stuck.state === 'off';
-  return <>
-    <p className={found && !off ? 'text-status-warning' : 'text-muted-foreground'}>
-      {checked && !off && <FontAwesomeIcon icon={found ? faTriangleExclamation : faCircleCheck} className={cn('mr-1.5', !found && 'text-status-success')} />}
+  return <div className="flex items-center justify-between gap-2">
+    <p className={cn('flex items-center gap-2', !checked ? 'text-muted-foreground' : found && 'text-status-warning')}>
+      {checked && <FontAwesomeIcon icon={found ? faTriangleExclamation : faCircleCheck} className={cn(!found && 'text-status-success')} />}
       {!checked ? 'Not checked yet' : found || 'Nothing stuck'}
     </p>
-    <p className="text-xs text-muted-foreground">{off ? checked ? 'At the last check, before it was turned off' : 'Turn it on in the app’s settings' : stuck.dry_run ? `Dry run: ${stuck.would_remove_30d} flagged in 30 days` : `${stuck.removed_30d} removed in 30 days`}</p>
-  </>;
+    {stuck.dry_run && <Badge variant="outline" className="font-normal text-muted-foreground">Dry run</Badge>}
+  </div>;
 };

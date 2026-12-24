@@ -133,7 +133,8 @@ var apiArrDetails = map[string]apiDetail{
  "runs": [{"started_at": "2026-12-23T18:09:00Z", "finished_at": "2026-12-23T18:10:00Z", "missing_searched": 1, "upgrades_searched": 0, "code": "searched", "message": "", "titles": ["A Movie"]}]}]}`,
 	},
 	"GET /api/arr-apps/keep-searching/summary": {
-		Answer: `{"apps": [{"app_id": 1, "kind": "radarr", "name": "Movies", "state": "scheduled", "next_run_at": "2026-12-23T18:40:00Z", "hourly_used": 1, "hourly_cap": 4, "missing_total": 40, "upgrade_total": 3, "revision": 2, "since_at": "2026-12-01T10:00:00Z", "reset_allowed": true}]}`,
+		Answer: `{"apps": [{"app_id": 1, "kind": "radarr", "name": "Movies", "state": "scheduled", "next_run_at": "2026-12-23T18:40:00Z", "hourly_used": 1, "hourly_cap": 5, "missing_total": 40, "upgrade_total": 3, "revision": 2, "since_at": "2026-12-01T10:00:00Z", "reset_allowed": true,
+ "stuck_downloads": {"state": "scheduled", "next_run_at": "2026-12-23T18:35:00Z", "last_finished_at": "2026-12-23T18:25:00Z", "dry_run": false, "stuck": 2, "failed_imports": 1, "removed_30d": 5, "would_remove_30d": 0}}]}`,
 	},
 	"PUT /api/arr-apps/{app}/keep-searching": {
 		Path: apiAppPath, Body: apiKeepSearchingBody, Example: `{"revision": 1, ` + apiExampleKeep + `}`, Answer: `{"saved": true}`,

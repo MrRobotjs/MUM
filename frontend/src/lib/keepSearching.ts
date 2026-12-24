@@ -304,6 +304,17 @@ export const RUN_OUTCOMES: Record<KeepSearchingRun['code'], string> = {
   stopped: 'Stopped',
 }
 
+/** The time left until next, down to the second, such as 5m 20s. */
+export function runCountdown(next: string, now: number): string {
+  const seconds = Math.max(0, Math.ceil((Date.parse(next) - now) / 1000))
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60), rest = seconds % 60
+  return hours ? `${hours}h ${minutes}m ${rest}s` : minutes ? `${minutes}m ${rest}s` : `${rest}s`
+}
+
+/** When a scheduled run comes, such as "Next run in 5m 20s". */
+export const nextRunText = (next: string | null, now: number, run = 'run') =>
+  !next ? 'Scheduled' : Date.parse(next) <= now ? 'Due now' : `Next ${run} in ${runCountdown(next, now)}`
+
 export const KEEP_SEARCHING_STATES: Record<KeepSearchingState, string> = {
   off: 'Off',
   running: 'Searching now',

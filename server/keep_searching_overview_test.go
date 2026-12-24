@@ -81,6 +81,7 @@ func TestOverviewRecentLimitedToFive(t *testing.T) {
 	sonarr := addKeepSearchingApp(t, a, token, newWantedFixture(t, "Sonarr"), "sonarr")
 	run := func(id int64, ago time.Duration, titles string) {
 		at := utcTimestamp(time.Now().Add(-ago))
+		activityExec(t, s, "UPDATE keep_searching_totals SET last_searched_at=? WHERE app_id=?", at, id)
 		activityExec(t, s, "INSERT INTO keep_searching_runs(app_id,started_at,finished_at,missing_searched,upgrades_searched,code,message,titles) VALUES(?,?,?,1,1,'searched','',?)", id, at, at, titles)
 	}
 	run(radarr, 3*time.Hour, `["Old A","Old B"]`)

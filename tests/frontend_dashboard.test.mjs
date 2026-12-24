@@ -39,17 +39,24 @@ test('dashboard adapters', async t => {
   t.after(() => { globalThis.fetch = before.fetch; globalThis.window = before.window; });
   globalThis.window = { location: { origin: 'http://mum.test' } };
 
-  await t.test('keep searching dashboard validates summaries and resets only with the shown revision', async () => {
+  await t.test('the Arr Apps card validates summaries and resets only with the shown revision', async () => {
     const m = await load();
-    const row = {app_id:7,kind:'radarr',name:'Movies',state:'scheduled',next_run_at:'2026-11-05T00:00:00Z',hourly_used:2,hourly_cap:20,missing_total:4,upgrade_total:1,revision:3,since_at:'2026-11-01T00:00:00Z',reset_allowed:true};
+    const row = {app_id:7,kind:'radarr',name:'Movies',state:'scheduled',next_run_at:'2026-11-05T00:00:00Z',hourly_used:2,hourly_cap:20,missing_total:4,upgrade_total:1,revision:3,since_at:'2026-11-01T00:00:00Z',reset_allowed:true,
+      stuck_downloads:{state:'scheduled',next_run_at:null,last_finished_at:null,dry_run:true,stuck:2,failed_imports:0,removed_30d:0,would_remove_30d:3}};
     let body = '';
     globalThis.fetch = async request => { const path = new URL(request.url).pathname; if (request.method === 'POST') { body = await request.text(); return Response.json({data:{reset:true}}); } return path.endsWith('/summary') ? Response.json({data:{apps:[row]}}) : new Response('',{status:404}); };
-    const rows = await m.fetchKeepSearchingDashboard();
+    const rows = await m.fetchArrAppSummaries();
     assert.equal(rows[0].missing_total,4);
+    assert.equal(rows[0].stuck_downloads.stuck,2);
+    row.hourly_cap = 0;
+    assert.equal((await m.fetchArrAppSummaries())[0].hourly_cap,0,'no hourly cap is allowed');
+    row.stuck_downloads.stuck = -1;
+    await assert.rejects(m.fetchArrAppSummaries(), /Invalid Arr app summaries/);
+    row.stuck_downloads.stuck = 2;
     await m.resetKeepSearchingTotals(rows[0]);
     assert.deepEqual(JSON.parse(body),{revision:3});
     row.hourly_used = -1;
-    await assert.rejects(m.fetchKeepSearchingDashboard(), /Invalid Keep Searching summary/);
+    await assert.rejects(m.fetchArrAppSummaries(), /Invalid Arr app summaries/);
   });
 
   await t.test('integration health is scoped, validated, and refreshed explicitly', async () => {

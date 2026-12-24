@@ -1,4 +1,5 @@
 import { isArrKind, type ArrKind } from './arrApps'
+import { nextRunText } from './keepSearching'
 import { parseOffsetTimestamp } from '../util/calendarDates'
 
 /** Where a searched title came from: a Keep searching pass, or a request. */
@@ -166,15 +167,13 @@ export function overviewChips(c: OverviewChipValues): { label: string; value: st
 export const ELIGIBLE_TEXT = 'text-emerald-600 dark:text-emerald-400'
 
 /** The hour's searches against the budget. */
-export const overviewBudget = (app: OverviewApp) => app.hourly_cap ? `${app.hourly_used} / ${app.hourly_cap}` : `${app.hourly_used} this hour, no cap`
+export const overviewBudget = (app: Pick<OverviewApp, 'hourly_used' | 'hourly_cap'>) => app.hourly_cap ? `${app.hourly_used} / ${app.hourly_cap}` : `${app.hourly_used} this hour, no cap`
 
-/** The card's footer: the last search, and the next run or why there is none. */
-export function overviewFooter(app: OverviewApp, now: number) {
-  if (app.running) return 'Searching now…'
-  const last = app.last_search_at ? `Last search ${since(app.last_search_at, now)}` : 'Not searched yet'
-  const next = !app.enabled ? 'off' : !app.app_enabled ? 'paused while the app is off' : app.next_run_at ? `next run in ${shortSpan(Date.parse(app.next_run_at) - now)}` : 'next run soon'
-  return `${last} · ${next}`
-}
+/** The card's footer: the next run, or why there is none, and the last search. */
+export const overviewFooter = (app: OverviewApp, now: number) => ({
+  next: app.running ? 'Searching now' : !app.enabled ? 'Off' : !app.app_enabled ? 'Paused while the app is off' : nextRunText(app.next_run_at, now),
+  last: app.last_search_at ? `Last search ${since(app.last_search_at, now)}` : 'No recent search',
+})
 
 /** The bar's parts in order, with their legend names. */
 export const LIBRARY_PARTS = [

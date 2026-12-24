@@ -185,7 +185,7 @@ func readOverview(ctx context.Context, tx *sql.Tx, now time.Time) (overviewView,
 	}
 
 	lastSearch := map[int64]string{}
-	rows, err = tx.QueryContext(ctx, "SELECT app_id,max(finished_at) FROM keep_searching_runs WHERE code='searched' GROUP BY app_id")
+	rows, err = tx.QueryContext(ctx, "SELECT app_id,last_searched_at FROM keep_searching_totals WHERE last_searched_at IS NOT NULL")
 	if err != nil {
 		return v, err
 	}
@@ -209,7 +209,7 @@ func readOverview(ctx context.Context, tx *sql.Tx, now time.Time) (overviewView,
 		i := info[search.AppID]
 		s := search.keepSearchingSettings.clamped()
 		app := overviewApp{AppID: search.AppID, Name: i.name, Type: i.kind, Is4K: i.is4K, Enabled: s.Enabled, AppEnabled: i.on, Searched: search.Searches24h,
-			CooldownNext: []overviewCooldown{}, HourlyUsed: search.Searches1h.Missing + search.Searches1h.Cutoff + search.Searches1h.Upgrade, HourlyCap: overviewBudget(s),
+			CooldownNext: []overviewCooldown{}, HourlyUsed: search.Searches1h.total(), HourlyCap: overviewBudget(s),
 			Chips: overviewChips{SleepIntervalMins: s.SleepIntervalMins, BatchSize: s.BatchSize, HourlyCap: s.HourlyCap, CooldownDays: s.CooldownDays,
 				PostReleaseGraceHrs: s.PostReleaseGraceHrs, CutoffEnabled: s.CutoffEnabled},
 			NextRunAt: search.NextRunAt, Running: search.State == "running"}

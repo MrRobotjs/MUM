@@ -45,10 +45,10 @@ test('Arr Apps overview adapters', async t => {
     assert.deepEqual(chips({...app().chips, sleep_interval_mins: 120, hourly_cap: 0, upgrade_cooldown_days: null, cutoff_enabled: false}),
       ['Every 2h', 'Batch 2', 'Cap/h none', 'Cooldown 14d', 'Grace 6h']);
     assert.deepEqual(a.overviewChips(app().chips).filter(c => c.on).map(c => c.label), ['Upgrade', 'Cutoff'], 'searches that are on stand out');
-    assert.equal(a.overviewFooter(app(), NOW), 'Last search 14m ago · next run in 16m');
-    assert.equal(a.overviewFooter(app({running: true}), NOW), 'Searching now…');
-    assert.equal(a.overviewFooter(app({enabled: false, next_run_at: null}), NOW), 'Last search 14m ago · off');
-    assert.equal(a.overviewFooter(app({app_enabled: false, next_run_at: null, last_search_at: null}), NOW), 'Not searched yet · paused while the app is off');
+    assert.deepEqual(a.overviewFooter(app(), NOW), {next: 'Next run in 16m 0s', last: 'Last search 14m ago'});
+    assert.equal(a.overviewFooter(app({running: true}), NOW).next, 'Searching now');
+    assert.deepEqual(a.overviewFooter(app({enabled: false, next_run_at: null}), NOW), {next: 'Off', last: 'Last search 14m ago'});
+    assert.deepEqual(a.overviewFooter(app({app_enabled: false, next_run_at: null, last_search_at: null}), NOW), {next: 'Paused while the app is off', last: 'No recent search'});
     assert.equal(a.overviewBudget(app()), '1 / 6');
     assert.equal(a.overviewBudget(app({hourly_cap: 0, hourly_used: 3})), '3 this hour, no cap');
   });
@@ -106,4 +106,13 @@ test('the overview colours what the eye should find first', () => {
   assert.match(card + source('components/arrApps/ArrAppsLibraryHealth.tsx'), /ELIGIBLE_TEXT/, 'eligible counts are green');
   const health = source('components/arrApps/ArrAppsLibraryHealth.tsx');
   assert.match(health, /PART_COLOURS[\s\S]*missing_cooldown: 'bg-sky-500'[\s\S]*cutoff_cooldown: 'bg-amber-500'[\s\S]*upgrade_cooldown: 'bg-violet-500'/, 'the bar uses the search colours');
+});
+
+test('the countdown to the next run is live to the second', async () => {
+  const k = await loadFrontend("export * from './src/lib/keepSearching'");
+  const now = Date.parse('2026-12-24T10:00:00Z');
+  assert.equal(k.nextRunText('2026-12-24T10:05:20Z', now), 'Next run in 5m 20s');
+  assert.equal(k.nextRunText('2026-12-24T11:00:09Z', now, 'check'), 'Next check in 1h 0m 9s');
+  assert.equal(k.nextRunText('2026-12-24T09:59:59Z', now), 'Due now');
+  assert.equal(k.nextRunText(null, now), 'Scheduled');
 });

@@ -143,6 +143,8 @@ type keepSearchingHour struct {
 }
 
 // keepSearchingSettingsColumns lists the settings in scanKeepSearchingSettings order.
+func (h keepSearchingHour) total() int { return h.Missing + h.Cutoff + h.Upgrade }
+
 const keepSearchingSettingsColumns = `s.enabled,s.missing_enabled,s.batch_size,s.sleep_interval_mins,s.hourly_cap,s.cooldown_days,s.post_release_grace_hrs,s.missing_hot_retry_window_hrs,s.missing_hot_retry_interval_hrs,
  s.queue_limit,s.allowed_time_window,s.search_order,s.tag_filter_include,s.tag_filter_exclude,s.tag_filter_missing_exclude,s.sonarr_search_mode,
  s.cutoff_enabled,s.cutoff_batch_size,s.cutoff_cooldown_days,s.cutoff_hourly_cap,s.tag_filter_cutoff_exclude,
@@ -770,7 +772,7 @@ func (a *App) finishKeepSearching(ctx context.Context, job *keepSearchingJob, ou
 		}
 		better := len(out.Cutoff) + len(out.Upgrade)
 		if len(out.Missing)+better > 0 {
-			result, err := tx.ExecContext(ctx, "UPDATE keep_searching_totals SET missing_total=missing_total+?,upgrade_total=upgrade_total+?,revision=revision+1 WHERE app_id=?", len(out.Missing), better, job.AppID)
+			result, err := tx.ExecContext(ctx, "UPDATE keep_searching_totals SET missing_total=missing_total+?,upgrade_total=upgrade_total+?,last_searched_at=?,revision=revision+1 WHERE app_id=?", len(out.Missing), better, stamp, job.AppID)
 			if err != nil {
 				return err
 			}

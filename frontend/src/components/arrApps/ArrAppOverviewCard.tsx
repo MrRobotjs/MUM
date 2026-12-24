@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faPlay } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
+import { useNow } from '../../hooks/useNow'
 import { ARR_APPS } from '../../lib/arrApps'
 import { ELIGIBLE_TEXT, cooldownSpan, overviewBudget, overviewChips, overviewCount, overviewFooter, type OverviewApp } from '../../lib/arrAppsOverview'
 import { PASS_ICONS, PASS_NAMES, PASS_TINTS, searchNow } from '../../lib/keepSearching'
@@ -36,6 +37,7 @@ export const ArrAppOverviewCard = ({ app, slug, now, onRan }: { app: OverviewApp
     }
   }
   const on = app.enabled && app.app_enabled
+  const footer = overviewFooter(app, useNow(on && !app.running && app.next_run_at !== null))
   const off = !app.enabled ? 'Keep searching is off. Nothing is searched.' : 'The app is off. Searching is paused.'
   return (
     <Card>
@@ -88,7 +90,10 @@ export const ArrAppOverviewCard = ({ app, slug, now, onRan }: { app: OverviewApp
         </ul>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-          <p className="text-xs text-muted-foreground">{overviewFooter(app, now)}</p>
+          <div className="space-y-0.5 text-muted-foreground">
+            <p className="text-sm tabular-nums">{footer.next}</p>
+            <p className="text-xs">{footer.last}</p>
+          </div>
           <Button variant="outline" size="sm" className={cn(on && ARR_LOOK[app.type].text)} onClick={() => void runNow()} disabled={!on || app.running || running}>
             {running ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faPlay} />}Run now
           </Button>

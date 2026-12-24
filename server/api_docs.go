@@ -344,7 +344,7 @@ var apiGroups = []apiGroup{
 	}},
 	{"Arr apps", "Keep searching", "Searching again, a few at a time, for titles that are missing or could be better.", []apiEndpoint{
 		{"GET /api/arr-apps/keep-searching", forAdministrators, "List the Keep searching settings", "Each app's settings, totals and next run."},
-		{"GET /api/arr-apps/keep-searching/summary", forAdministrators, "Get the Keep searching figures", "Each app's figures for its dashboard card."},
+		{"GET /api/arr-apps/keep-searching/summary", forAdministrators, "Get the Keep searching figures", "Each app's figures for its dashboard card, with what Stuck downloads found."},
 		{"PUT /api/arr-apps/{app}/keep-searching", forAdministrators, "Save an app's Keep searching settings", "Changes what is searched for, how often and how much."},
 		{"POST /api/arr-apps/{app}/keep-searching/run", forAdministrators, "Search now", "Moves the app's next run to now."},
 		{"POST /api/arr-apps/{app}/keep-searching/reset", forAdministrators, "Reset the search totals", "Sets the app's counted searches back to zero."},

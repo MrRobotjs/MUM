@@ -146,7 +146,7 @@ test('Discover title places the icon-only report link before Block requests and 
 });
 
 test('on-screen text speaks of Arr apps, not just Radarr and Sonarr', async () => {
-  const files = ['components/dashboard/KeepSearchingCard.tsx', 'components/discover/RequestApps.tsx', 'components/integrations/TMDBIntegrationCard.tsx',
+  const files = ['components/dashboard/ArrAppsCard.tsx', 'components/discover/RequestApps.tsx', 'components/integrations/TMDBIntegrationCard.tsx',
     'components/users/RequestNotificationsCard.tsx', 'pages/AdminSettingsArrAppsPage.tsx', 'pages/AdminSettingsDiscoverPage.tsx', 'pages/AdminSettingsPage.tsx',
     'pages/ArrAppsOverviewPage.tsx', 'pages/DiscoverPage.tsx'];
   for (const file of files) {

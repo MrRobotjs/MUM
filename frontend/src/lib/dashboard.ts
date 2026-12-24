@@ -57,22 +57,30 @@ export type ServerHealthStatus = 'online' | 'offline' | 'disabled' | 'unchecked'
 export type ServerHealth = { id: number; name: string; service_type: string; status: ServerHealthStatus; version?: string; checked_at: string | null };
 export type ServerHealthSummary = { total_servers: number; online: number; offline: number; disabled: number; unchecked: number };
 export type IntegrationHealth = { id: number; kind: ArrKind; name: string; status: ServerHealthStatus; checked_at: string | null; hours: UptimeSummaryHour[] };
-export type KeepSearchingDashboardRow = { app_id: number; kind: ArrKind; name: string; state: 'off' | 'running' | 'paused' | 'scheduled'; next_run_at: string | null; hourly_used: number; hourly_cap: number; missing_total: number; upgrade_total: number; revision: number; since_at: string; reset_allowed: boolean };
+type ScheduleState = 'off' | 'running' | 'paused' | 'scheduled';
+/** What Stuck downloads found at its last check, and what it removed (or would have, in a dry run) in 30 days. */
+export type StuckDownloadsSummary = { state: ScheduleState; next_run_at: string | null; last_finished_at: string | null; dry_run: boolean; stuck: number; failed_imports: number; removed_30d: number; would_remove_30d: number };
+/** One Arr app on the dashboard: Keep searching's figures, with Stuck downloads beside them. */
+export type ArrAppSummary = { app_id: number; kind: ArrKind; name: string; state: ScheduleState; next_run_at: string | null; hourly_used: number; hourly_cap: number; missing_total: number; upgrade_total: number; revision: number; since_at: string; reset_allowed: boolean; stuck_downloads: StuckDownloadsSummary };
 
-export async function fetchKeepSearchingDashboard(): Promise<KeepSearchingDashboardRow[]> {
+export async function fetchArrAppSummaries(): Promise<ArrAppSummary[]> {
   const { data } = await dashboardRequest<{ data: { apps: unknown } }>('/api/arr-apps/keep-searching/summary');
-  if (!Array.isArray(data?.apps) || data.apps.length > 1000) throw new Error('Invalid Keep Searching summary');
+  if (!Array.isArray(data?.apps) || data.apps.length > 1000) throw new Error('Invalid Arr app summaries');
   const seen = new Set<number>();
-  return data.apps.map((row: KeepSearchingDashboardRow) => {
+  return data.apps.map((row: ArrAppSummary) => {
     const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
     const stamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
-    if (!row || !integer(row.app_id) || seen.has(row.app_id) || !isArrKind(row.kind) || !text(row.name, 100) || !['off', 'running', 'paused', 'scheduled'].includes(row.state) || !(row.next_run_at === null || stamp(row.next_run_at)) || !count(row.hourly_used) || !integer(row.hourly_cap) || !count(row.missing_total) || !count(row.upgrade_total) || !integer(row.revision) || !stamp(row.since_at) || typeof row.reset_allowed !== 'boolean') throw new Error('Invalid Keep Searching summary');
+    const maybeStamp = (value: unknown) => value === null || stamp(value);
+    const s = row?.stuck_downloads;
+    if (!s || !['off', 'running', 'paused', 'scheduled'].includes(s.state) || !maybeStamp(s.next_run_at) || !maybeStamp(s.last_finished_at) || typeof s.dry_run !== 'boolean' || !count(s.stuck) || !count(s.failed_imports) || !count(s.removed_30d) || !count(s.would_remove_30d)) throw new Error('Invalid Arr app summaries');
+    if (!integer(row.app_id) || seen.has(row.app_id) || !isArrKind(row.kind) || !text(row.name, 100) || !['off', 'running', 'paused', 'scheduled'].includes(row.state) || !maybeStamp(row.next_run_at) || !count(row.hourly_used) || !count(row.hourly_cap) || !count(row.missing_total) || !count(row.upgrade_total) || !integer(row.revision) || !stamp(row.since_at) || typeof row.reset_allowed !== 'boolean') throw new Error('Invalid Arr app summaries');
     seen.add(row.app_id);
-    return { app_id:row.app_id, kind:row.kind, name:row.name, state:row.state, next_run_at:row.next_run_at, hourly_used:row.hourly_used, hourly_cap:row.hourly_cap, missing_total:row.missing_total, upgrade_total:row.upgrade_total, revision:row.revision, since_at:row.since_at, reset_allowed:row.reset_allowed };
+    return { app_id:row.app_id, kind:row.kind, name:row.name, state:row.state, next_run_at:row.next_run_at, hourly_used:row.hourly_used, hourly_cap:row.hourly_cap, missing_total:row.missing_total, upgrade_total:row.upgrade_total, revision:row.revision, since_at:row.since_at, reset_allowed:row.reset_allowed,
+      stuck_downloads:{ state:s.state, next_run_at:s.next_run_at, last_finished_at:s.last_finished_at, dry_run:s.dry_run, stuck:s.stuck, failed_imports:s.failed_imports, removed_30d:s.removed_30d, would_remove_30d:s.would_remove_30d } };
   });
 }
 
-export async function resetKeepSearchingTotals(row: KeepSearchingDashboardRow): Promise<void> {
+export async function resetKeepSearchingTotals(row: ArrAppSummary): Promise<void> {
   if (!integer(row.app_id) || !integer(row.revision) || !row.reset_allowed) throw new Error('The totals cannot be reset right now.');
   await dashboardRequest(`/api/arr-apps/${row.app_id}/keep-searching/reset`, { method:'POST', body:JSON.stringify({revision:row.revision}) });
 }

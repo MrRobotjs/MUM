@@ -32,8 +32,8 @@ const PASS_NOTES: Record<SearchedFrom, string> = {
 }
 
 /**
- * Help for one Arr app's page: what MUM does with the app, what each part of
- * the page means, and how this app is set up right now.
+ * Help for one Arr app's pages: what MUM does with the app, what each part of
+ * them means, and how this app is set up right now.
  */
 export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
   const [open, setOpen] = useState(false)
@@ -55,9 +55,13 @@ export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
             with the gear button at the top.
           </p>
 
-          <Topic title="The top of the page">
-            <p>Next to the name: the app type, whether MUM can reach it (<strong>Connected</strong> or <strong>Unreachable</strong>, checked every minute; hover to see when) and its version.</p>
-            <p>The two cards show each job’s state: <strong>On</strong>, <strong>Off</strong>, running right now, or <strong>Paused</strong> while the app can’t be reached.</p>
+          <Topic title="The app’s pages">
+            <p>
+              In the sidebar, the app opens into three pages: <strong>Overview</strong> shows how both jobs are doing, what needs attention and what happened
+              lately; <strong>Keep searching</strong> and <strong>Stuck downloads</strong> show everything about each job.
+            </p>
+            <p>Under the app’s name: the app type, whether MUM can reach it (<strong>Connected</strong> or <strong>Unreachable</strong>, checked every minute; hover to see when) and its version.</p>
+            <p>Each job shows its state: <strong>On</strong>, <strong>Off</strong>, running right now, or <strong>Paused</strong> while the app can’t be reached.</p>
           </Topic>
 
           <Topic title="Stuck downloads">
@@ -85,14 +89,14 @@ export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
 
           <Topic title="Needs attention">
             <p>
-              What the last check found: <strong>Failed imports</strong> and <strong>Stuck</strong> downloads. The bars under a poster are its strikes; when they’re all
-              filled it’s removed at the next check. Posters without bars aren’t counted toward removal.
+              What the last check found: <strong>Stuck</strong> downloads and <strong>Failed imports</strong>, with those of one title on one row. The bars at the end of
+              a row are its strikes; when they’re all filled it’s removed. Rows without bars aren’t counted toward removal.
             </p>
-            <p>Click a poster to see why it’s there, what happens next, when it was first seen and its release name.</p>
+            <p>Click a row to see why it’s there, what happens next, when it was first seen and its release name.</p>
           </Topic>
 
-          <Topic title="Removed lately">
-            <p>The last 20 downloads removed, or that would have been in a dry run, newest day first. Each one says what happened:</p>
+          <Topic title="Removed">
+            <p>The downloads removed in the last 30 days, or that would have been in a dry run, newest day first. Click one to see what happened:</p>
             <dl className="space-y-1.5">
               {(Object.keys(STUCK_OUTCOMES) as (keyof typeof STUCK_OUTCOMES)[]).map((outcome) => (
                 <Term key={outcome} name={STUCK_OUTCOMES[outcome]}>{STUCK_OUTCOME_NOTES[outcome]}</Term>
@@ -104,15 +108,22 @@ export const ArrAppHelp = ({ app }: { app: ArrApp }) => {
             <p>
               {appName} only searches on its own when something is added or a new release shows up in its feeds. Keep searching makes it look again, a few titles
               at a time, in up to three searches: <strong>missing</strong> {wanted}, ones <strong>below the cutoff</strong> of their quality profile, and
-              <strong>upgrades</strong> of ones that already meet it. Each has its own batch, cooldown and hourly limit, and the bars on the card show how much
+              <strong>upgrades</strong> of ones that already meet it. Each has its own batch, cooldown and hourly limit, and <strong>Hourly budget</strong> shows how much
               of each hour’s limit is used. Titles already downloading are skipped, and runs can be kept to an allowed time window.
             </p>
             <p>The <Link {...appLinks.arrAppsOverview()} className="font-medium underline underline-offset-4">Overview</Link> shows Keep searching for every app together.</p>
             {search?.enabled ? <Now>{describeKeepSearching(app.kind, search)}.</Now> : <Now>Keep searching is off for {app.name}.</Now>}
           </Topic>
 
-          <Topic title="Searched lately">
-            <p>Each run, newest first, with what it searched for. The icon beside a title shows which search picked it:</p>
+          <Topic title="Library health and Cooldown">
+            <p>
+              <strong>Library health</strong> splits everything {app.name} wants: <strong>eligible</strong> titles can be searched now, ones in a cooldown were
+              searched lately and wait, and <strong>unreleased</strong> ones aren’t out yet. <strong>Cooldown</strong> lists the waiting titles and when each is ready again.
+            </p>
+          </Topic>
+
+          <Topic title="Search history">
+            <p>What was searched for in the last 30 days, newest first. <strong>All runs</strong> shows the latest 50 runs, with the ones that searched nothing. The icon beside a title shows which search picked it:</p>
             <dl className="space-y-1.5">
               {(Object.keys(PASS_NOTES) as SearchedFrom[]).map((pass) => (
                 <Term key={pass} name={<span className="inline-flex items-center gap-1.5"><FontAwesomeIcon icon={PASS_ICONS[pass]} className={cn('text-xs', PASS_TINTS[pass])} />{PASS_NAMES[pass]}</span>}>{PASS_NOTES[pass]}</Term>

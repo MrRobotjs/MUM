@@ -345,12 +345,17 @@ var apiGroups = []apiGroup{
 	{"Arr apps", "Keep searching", "Searching again, a few at a time, for titles that are missing or could be better.", []apiEndpoint{
 		{"GET /api/arr-apps/keep-searching", forAdministrators, "List the Keep searching settings", "Each app's settings, totals and next run."},
 		{"GET /api/arr-apps/keep-searching/summary", forAdministrators, "Get the Keep searching figures", "Each app's figures for its dashboard card, with what Stuck downloads found."},
+		{"GET /api/arr-apps/{app}/keep-searching/cooldowns", forAdministrators, "List an app's titles in cooldown", "The titles waiting before they can be searched again, the soonest first."},
+		{"GET /api/arr-apps/{app}/keep-searching/history", forAdministrators, "List what an app searched for", "Every title searched for in the last 30 days, newest first. Only the newest 5000 are kept."},
+		{"GET /api/arr-apps/{app}/keep-searching/runs", forAdministrators, "List an app's search runs", "The latest 50 runs, newest first, with the ones that found nothing to search and why."},
 		{"PUT /api/arr-apps/{app}/keep-searching", forAdministrators, "Save an app's Keep searching settings", "Changes what is searched for, how often and how much."},
 		{"POST /api/arr-apps/{app}/keep-searching/run", forAdministrators, "Search now", "Moves the app's next run to now."},
 		{"POST /api/arr-apps/{app}/keep-searching/reset", forAdministrators, "Reset the search totals", "Sets the app's counted searches back to zero."},
 	}},
 	{"Arr apps", "Stuck downloads", "Finding downloads that no longer move, and removing them if that is turned on.", []apiEndpoint{
 		{"GET /api/arr-apps/stuck-downloads", forAdministrators, "List stuck downloads", "Each app's settings and the downloads being watched."},
+		{"GET /api/arr-apps/{app}/stuck-downloads/removals", forAdministrators, "List an app's removed downloads", "What was removed, or would have been in a dry run, in the last 30 days, newest first."},
+		{"GET /api/arr-apps/{app}/stuck-downloads/runs", forAdministrators, "List an app's stuck download checks", "The latest 50 checks, newest first."},
 		{"PUT /api/arr-apps/{app}/stuck-downloads", forAdministrators, "Save an app's stuck download settings", "Changes when a download counts as stuck and whether it is removed. A dry run only reports."},
 		{"POST /api/arr-apps/{app}/stuck-downloads/run", forAdministrators, "Check for stuck downloads now", "Moves the app's next check to now. It can remove downloads if removing is turned on."},
 	}},

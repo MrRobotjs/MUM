@@ -105,7 +105,7 @@ test('the Keep searching tab is one settings form with the settings table labels
   for (const title of ['Missing search', 'Cutoff search', 'Upgrade search', 'Schedule & filters'])
     assert.match(form, new RegExp(`title: '${title}'`), title);
   assert.match(form, /<InfoButton title=\{info\.title\}>/);
-  const activity = src('components/arrApps/ArrAppActivity.tsx');
+  const activity = src('pages/ArrAppPage.tsx') + src('components/arrApps/ArrAppParts.tsx');
   assert.match(activity, /keepSearchingBudgets\(/);
   assert.match(activity, /<Progress /);
   assert.match(form, /keepSearchingEdited\(/);

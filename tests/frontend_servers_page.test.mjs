@@ -11,7 +11,7 @@ export const render=()=>renderToString(React.createElement(ServersPage));
 `, {mock: {
     filter: s => s === '@tanstack/react-router' || /lib\/dashboard$|lib\/realtimeSocket$|hooks\/(useServers|useLibraries|useUserTotal|useAccountDisplay)$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{href:p.to.replace('$serverType',p.params?.serverType??'').replace('$serverId',p.params?.serverId??''),className:p.className},p.children);export const useLocation=()=>({pathname:'/'});export const useNavigate=()=>()=>{};"
-      : /lib\/dashboard$/.test(s) ? 'export const fetchServerHealth=async()=>null;export const useDashboardData=()=>globalThis.serversPage.health;'
+      : /lib\/dashboard$/.test(s) ? 'export const fetchServerHealth=async()=>null;export const fetchArrAppSummaries=async()=>[];export const useDashboardData=()=>globalThis.serversPage.health;'
       : /realtimeSocket$/.test(s) ? 'export const subscribeToChannel=()=>()=>{};'
       : /useServers$/.test(s) ? 'export const useServers=()=>({servers:globalThis.serversPage.servers});'
       : /useLibraries$/.test(s) ? 'export const useLibraries=()=>({libraries:globalThis.serversPage.libraries});'

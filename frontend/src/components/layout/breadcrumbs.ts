@@ -36,9 +36,12 @@ export const generateBreadcrumbs = (pathname: string) => {
       return;
     }
 
-    // Arr Apps opens its overview; an app's page is named by the app.
+    // Arr Apps opens its overview; an app's page is named by the app, with
+    // its own pages after it.
     if (paths[0] === 'arr-apps') {
+      const page = ({ 'keep-searching': 'Keep searching', 'stuck-downloads': 'Stuck downloads' } as Record<string, string>)[segment];
       if (index <= 1) breadcrumbs.push({ label, href: currentPath });
+      else if (index === 2 && page) breadcrumbs.push({ label: page, href: currentPath });
       return;
     }
 

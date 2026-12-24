@@ -149,7 +149,7 @@ const settingsOf = (s: KeepSearchingSettings): KeepSearchingSettings => ({
   lidarr_search_mode: s.lidarr_search_mode, upgrade_lidarr_search_mode: s.upgrade_lidarr_search_mode,
 })
 
-function parseRun(value: unknown): KeepSearchingRun {
+export function parseKeepSearchingRun(value: unknown): KeepSearchingRun {
   const r = value as KeepSearchingRun
   if (!r || !stamp(r.started_at) || !stamp(r.finished_at) || !whole(r.missing_searched, [0, 10000]) || !whole(r.upgrades_searched, [0, 10000]) ||
     !RUN_CODES.includes(r.code) || typeof r.message !== 'string' || r.message.length > 200 ||
@@ -166,7 +166,7 @@ export function parseKeepSearching(value: unknown): KeepSearching {
     !Array.isArray(v.runs) || v.runs.length > 10)
     throw Error('Invalid Keep searching settings')
   return { ...settingsOf(v), app_id: v.app_id, revision: v.revision, state: v.state, next_run_at: v.next_run_at, last_finished_at: v.last_finished_at,
-    searches_24h: v.searches_24h, searches_1h: { missing: v.searches_1h.missing, cutoff: v.searches_1h.cutoff, upgrade: v.searches_1h.upgrade }, runs: v.runs.map(parseRun) }
+    searches_24h: v.searches_24h, searches_1h: { missing: v.searches_1h.missing, cutoff: v.searches_1h.cutoff, upgrade: v.searches_1h.upgrade }, runs: v.runs.map(parseKeepSearchingRun) }
 }
 
 export function parseKeepSearchingList(value: unknown): KeepSearching[] {
@@ -253,6 +253,19 @@ export function describeKeepSearching(kind: ArrKind, s: KeepSearchingSettings) {
   return `${parts.join(' and ') || 'Nothing'} every ${describeInterval(s.sleep_interval_mins)}`
 }
 
+/** The settings on the app's pages, a line each. */
+export function keepSearchingFacts(s: KeepSearchingSettings): { label: string; value: string }[] {
+  const days = (n: number) => n ? plural(n, 'day') : 'none'
+  const cooldowns = [s.missing_enabled ? days(s.cooldown_days) : '', s.cutoff_enabled ? `cutoff ${days(s.cutoff_cooldown_days)}` : '', s.upgrade_enabled ? `upgrades ${days(Math.max(s.upgrade_cooldown_days, 7))}` : ''].filter(Boolean).join(', ')
+  return [
+    { label: 'Runs', value: `Every ${describeInterval(s.sleep_interval_mins)}${s.missing_enabled ? `, ${s.batch_size} at a time` : ''}` },
+    ...(s.allowed_time_window ? [{ label: 'Only between', value: s.allowed_time_window }] : []),
+    { label: 'Cooldown', value: cooldowns ? cooldowns[0].toUpperCase() + cooldowns.slice(1) : 'None' },
+    { label: 'After release', value: s.post_release_grace_hrs ? `Waits ${plural(s.post_release_grace_hrs, 'hour')}` : 'No wait' },
+    { label: 'Better quality', value: s.cutoff_enabled && s.upgrade_enabled ? 'Cutoff and upgrades' : s.cutoff_enabled ? 'Cutoff' : s.upgrade_enabled ? 'Upgrades' : 'Not searched' },
+  ]
+}
+
 export type KeepSearchingBudget = { pass: KeepSearchingPass; label: string; used: number; cap: number }
 
 /**
@@ -290,9 +303,6 @@ export function splitRunTitle(title: string): { title: string; pass: SearchedFro
   }
   return { title, pass: 'missing' }
 }
-
-/** How many titles the runs searched for. */
-export const searchedTitleCount = (runs: readonly Pick<KeepSearchingRun, 'titles'>[]) => runs.reduce((n, run) => n + run.titles.length, 0)
 
 export const RUN_OUTCOMES: Record<KeepSearchingRun['code'], string> = {
   searched: 'Searched',

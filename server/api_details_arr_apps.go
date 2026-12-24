@@ -121,7 +121,7 @@ var apiArrDetails = map[string]apiDetail{
 	"GET /api/arr-apps/overview": {
 		Answer: `{"checked_at": "2026-12-23T18:30:00Z", "apps_on": 1, "apps_total": 2, "last_search_at": "2026-12-23T18:10:00Z", "library": {"tracked": 25, "eligible": 17, "gated": 4, "unreleased": 4, "missing_cooldown": 2, "cutoff_cooldown": 1, "upgrade_cooldown": 1},
  "recent": [{"title": "A Movie", "pass": "missing", "app_id": 1, "app_name": "Movies", "app_type": "radarr", "is_4k": false, "searched_at": "2026-12-23T18:10:00Z"}],
- "apps": [{"app_id": 1, "name": "Movies", "type": "radarr", "is_4k": false, "enabled": true, "app_enabled": true, "wanted": 20, "eligible": 14, "searched": 40, "cooldown_total": 3, "cooldown_next": [{"title": "A Movie", "pass": "missing", "ready_at": "2026-12-26T18:10:00Z"}],
+ "apps": [{"app_id": 1, "name": "Movies", "type": "radarr", "library": {"tracked": 20, "eligible": 14, "gated": 3, "unreleased": 3, "missing_cooldown": 1, "cutoff_cooldown": 1, "upgrade_cooldown": 1}, "is_4k": false, "enabled": true, "app_enabled": true, "wanted": 20, "eligible": 14, "searched": 40, "cooldown_total": 3, "cooldown_next": [{"title": "A Movie", "pass": "missing", "ready_at": "2026-12-26T18:10:00Z"}],
  "hourly_used": 1, "hourly_cap": 5, "chips": {"sleep_interval_mins": 30, "batch_size": 2, "hourly_cap": 4, "cooldown_days": 14, "post_release_grace_hrs": 6, "upgrade_cooldown_days": 90, "cutoff_enabled": true},
  "last_search_at": "2026-12-23T18:10:00Z", "next_run_at": "2026-12-23T18:40:00Z", "running": false}]}`,
 	},
@@ -135,6 +135,20 @@ var apiArrDetails = map[string]apiDetail{
 	"GET /api/arr-apps/keep-searching/summary": {
 		Answer: `{"apps": [{"app_id": 1, "kind": "radarr", "name": "Movies", "state": "scheduled", "next_run_at": "2026-12-23T18:40:00Z", "hourly_used": 1, "hourly_cap": 5, "missing_total": 40, "upgrade_total": 3, "revision": 2, "since_at": "2026-12-01T10:00:00Z", "reset_allowed": true,
  "stuck_downloads": {"state": "scheduled", "next_run_at": "2026-12-23T18:35:00Z", "last_finished_at": "2026-12-23T18:25:00Z", "dry_run": false, "stuck": 2, "failed_imports": 1, "removed_30d": 5, "would_remove_30d": 0}}]}`,
+	},
+	"GET /api/arr-apps/{app}/keep-searching/cooldowns": {
+		Path: apiAppPath, Query: []apiField{apiListPage, {Name: "page_size", Type: "integer", About: "How many a page, 1 to 100. 20 is the default."}, {Name: "pass", Type: "string", About: "Only titles searched for this reason. Leave it out for all of them.", Values: []string{"missing", "cutoff", "upgrade"}}},
+		Answer: `{"items": [{"title": "A Movie", "pass": "missing", "searched_at": "2026-12-23T18:10:00Z", "ready_at": "2027-01-06T18:10:00Z"}], "pagination": {"page": 1, "page_size": 20, "total_items": 42, "total_pages": 3}}`,
+		Errors: []apiError{apiPageErrors[0], {400, "INVALID_PASS", "There is no such search."}, apiNoApp},
+	},
+	"GET /api/arr-apps/{app}/keep-searching/history": {
+		Path: apiAppPath, Query: []apiField{apiListPage, {Name: "page_size", Type: "integer", About: "How many a page, 1 to 100. 20 is the default."}},
+		Answer: `{"items": [{"title": "A Movie", "pass": "missing", "searched_at": "2026-12-23T18:10:00Z"}], "pagination": {"page": 1, "page_size": 20, "total_items": 42, "total_pages": 3}}`,
+		Errors: []apiError{apiPageErrors[0], apiNoApp},
+	},
+	"GET /api/arr-apps/{app}/keep-searching/runs": {
+		Path: apiAppPath, Answer: `{"runs": [{"started_at": "2026-12-23T18:09:00Z", "finished_at": "2026-12-23T18:10:00Z", "missing_searched": 1, "upgrades_searched": 0, "code": "searched", "message": "", "titles": ["A Movie"]}]}`,
+		Errors: []apiError{apiNoApp},
 	},
 	"PUT /api/arr-apps/{app}/keep-searching": {
 		Path: apiAppPath, Body: apiKeepSearchingBody, Example: `{"revision": 1, ` + apiExampleKeep + `}`, Answer: `{"saved": true}`,
@@ -151,6 +165,15 @@ var apiArrDetails = map[string]apiDetail{
  "runs": [{"started_at": "2026-12-23T18:30:00Z", "finished_at": "2026-12-23T18:30:01Z", "checked": 2, "struck": 1, "removed": 0, "failed_imports": 0, "code": "checked", "message": ""}],
  "items": [{"title": "A.Movie.2026.1080p", "strikes": 1, "failed_import": false, "note": "The download is stalled", "first_seen_at": "2026-12-23T16:00:00Z", "checked_at": "2026-12-23T18:30:00Z", "name": "A Movie", "detail": "2026", "poster_url": "/api/discover/images?…"}],
  "removals": [{"title": "Another.Movie.2025.1080p", "reason": "stalled", "outcome": "would_remove", "strikes": 3, "occurred_at": "2026-12-22T10:00:00Z", "note": "The download is stalled", "name": "Another Movie", "detail": "2025", "poster_url": "/api/discover/images?…"}]}]}`,
+	},
+	"GET /api/arr-apps/{app}/stuck-downloads/removals": {
+		Path: apiAppPath, Query: []apiField{apiListPage, {Name: "page_size", Type: "integer", About: "How many a page, 1 to 100. 20 is the default."}},
+		Answer: `{"items": [{"title": "Another.Movie.2025.1080p", "reason": "stalled", "outcome": "would_remove", "strikes": 3, "occurred_at": "2026-12-22T10:00:00Z", "note": "The download is stalled", "name": "Another Movie", "detail": "2025", "poster_url": "/api/discover/images?…"}], "pagination": {"page": 1, "page_size": 20, "total_items": 42, "total_pages": 3}}`,
+		Errors: []apiError{apiPageErrors[0], apiNoApp},
+	},
+	"GET /api/arr-apps/{app}/stuck-downloads/runs": {
+		Path: apiAppPath, Answer: `{"runs": [{"started_at": "2026-12-23T18:30:00Z", "finished_at": "2026-12-23T18:30:01Z", "checked": 2, "struck": 1, "removed": 0, "failed_imports": 0, "code": "checked", "message": ""}]}`,
+		Errors: []apiError{apiNoApp},
 	},
 	"PUT /api/arr-apps/{app}/stuck-downloads": {
 		Path: apiAppPath, Body: apiStuckBody, Example: `{"revision": 1, ` + apiExampleStuck + `}`, Answer: `{"saved": true}`,

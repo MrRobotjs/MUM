@@ -197,9 +197,17 @@ func (a *App) listKeepSearching(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	for i := range views {
+		if views[i].Runs, err = readKeepSearchingRuns(r.Context(), tx, views[i].AppID, 10); err != nil {
+			domainError(w, err)
+			return
+		}
+	}
 	respond(w, 200, map[string]any{"apps": views})
 }
 
+// readKeepSearching reads every app's settings and figures. Runs is left for
+// the caller to fill: most of them don't show it.
 func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]keepSearchingView, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.enabled,coalesce(s.revision,0),coalesce(s.run_state,'idle'),s.next_run_at,s.last_finished_at FROM arr_apps a
 	 LEFT JOIN keep_searching_settings s ON s.app_id=a.id ORDER BY a.id LIMIT 1001`)
@@ -256,30 +264,6 @@ func readKeepSearching(ctx context.Context, tx *sql.Tx, now time.Time) ([]keepSe
 		if err := tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE pass='missing' AND sent_at>?1),count(*) FILTER (WHERE pass='cutoff' AND sent_at>?1),
 		 count(*) FILTER (WHERE pass='upgrade' AND sent_at>?1) FROM keep_searching_sends WHERE app_id=?2 AND sent_at>?3`, utcTimestamp(now.Add(-time.Hour)), v.AppID, since).
 			Scan(&v.Searches24h, &v.Searches1h.Missing, &v.Searches1h.Cutoff, &v.Searches1h.Upgrade); err != nil {
-			return nil, err
-		}
-		runs, err := tx.QueryContext(ctx, "SELECT started_at,finished_at,missing_searched,upgrades_searched,code,message,titles FROM keep_searching_runs WHERE app_id=? ORDER BY id DESC LIMIT 10", v.AppID)
-		if err != nil {
-			return nil, err
-		}
-		v.Runs = []keepSearchingRunView{}
-		for runs.Next() {
-			var run keepSearchingRunView
-			var titles string
-			if err := runs.Scan(&run.StartedAt, &run.FinishedAt, &run.Missing, &run.Upgrades, &run.Code, &run.Message, &titles); err != nil {
-				runs.Close()
-				return nil, err
-			}
-			if json.Unmarshal([]byte(titles), &run.Titles) != nil || run.Titles == nil {
-				run.Titles = []string{}
-			}
-			v.Runs = append(v.Runs, run)
-		}
-		if err := runs.Err(); err != nil {
-			runs.Close()
-			return nil, err
-		}
-		if err := runs.Close(); err != nil {
 			return nil, err
 		}
 	}
@@ -748,6 +732,13 @@ func (a *App) finishKeepSearching(ctx context.Context, job *keepSearchingJob, ou
 				if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_sends(app_id,pass,sent_at) VALUES(?,?,?)", job.AppID, pass.list, stamp); err != nil {
 					return err
 				}
+				from := pass.list
+				if c.Request != 0 {
+					from = "request"
+				}
+				if _, err := tx.ExecContext(ctx, "INSERT INTO keep_searching_history(app_id,title,pass,searched_at) VALUES(?,?,?,?)", job.AppID, c.Title, from, stamp); err != nil {
+					return err
+				}
 			}
 		}
 		requests := map[int64]bool{}
@@ -801,6 +792,8 @@ func (a *App) finishKeepSearching(ctx context.Context, job *keepSearchingJob, ou
 			args []any
 		}{
 			{"DELETE FROM keep_searching_runs WHERE app_id=? AND id NOT IN (SELECT id FROM keep_searching_runs WHERE app_id=? ORDER BY id DESC LIMIT 50)", []any{job.AppID, job.AppID}},
+			{"DELETE FROM keep_searching_history WHERE app_id=? AND (searched_at<=? OR id<=(SELECT id FROM keep_searching_history WHERE app_id=? ORDER BY id DESC LIMIT 1 OFFSET ?))",
+				[]any{job.AppID, utcTimestamp(now.Add(-arrHistoryWindow)), job.AppID, searchHistoryLimit}},
 			{"DELETE FROM keep_searching_sends WHERE app_id=? AND sent_at<?", []any{job.AppID, utcTimestamp(now.Add(-24 * time.Hour))}},
 			{"DELETE FROM keep_searching_state WHERE app_id=? AND (list='missing' AND searched_at<=? OR list='cutoff' AND searched_at<=? OR list='upgrade' AND searched_at<=?)",
 				[]any{job.AppID, utcTimestamp(now.Add(-missingKeep)), utcTimestamp(now.Add(-job.cooldown("cutoff"))), utcTimestamp(now.Add(-job.cooldown("upgrade")))}},

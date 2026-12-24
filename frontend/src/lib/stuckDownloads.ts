@@ -1,5 +1,6 @@
 import { requestJson } from '../util/apiClient'
 import { parseOffsetTimestamp } from '../util/calendarDates'
+import { overviewCount } from './arrAppsOverview'
 import { describeInterval } from './keepSearching'
 import { isDiscoverImage } from './discover'
 
@@ -123,7 +124,7 @@ const settingsOf = (s: StuckSettings): StuckSettings => ({
   search_again: s.search_again, remove_failed_imports: s.remove_failed_imports, interval_minutes: s.interval_minutes,
 })
 
-function parseRun(value: unknown): StuckRun {
+export function parseStuckRun(value: unknown): StuckRun {
   const r = value as StuckRun
   if (!r || !stamp(r.started_at) || !stamp(r.finished_at) || !count(r.checked) || !count(r.struck) || !count(r.removed) || !count(r.failed_imports) ||
     !Object.keys(STUCK_RUN_OUTCOMES).includes(r.code) || !text(r.message, 500))
@@ -144,7 +145,7 @@ function parseItem(value: unknown): StuckItem {
   return { title: i.title, strikes: i.strikes, failed_import: i.failed_import, note: i.note, first_seen_at: i.first_seen_at, checked_at: i.checked_at, ...parseMedia(i) }
 }
 
-function parseRemoval(value: unknown): StuckRemoval {
+export function parseStuckRemoval(value: unknown): StuckRemoval {
   const r = value as StuckRemoval
   if (!r || !text(r.title, 300) || !Object.keys(STUCK_REASONS).includes(r.reason) || !Object.keys(STUCK_OUTCOMES).includes(r.outcome) || !whole(r.strikes, [0, 10]) || !stamp(r.occurred_at) || !text(r.note, 300))
     throw Error('Invalid stuck download removal')
@@ -155,10 +156,10 @@ export function parseStuckDownloads(value: unknown): StuckDownloads {
   const v = value as StuckDownloads
   if (!v || !Number.isSafeInteger(v.app_id) || v.app_id < 1 || !Number.isSafeInteger(v.revision) || v.revision < 0 || !validSettings(v) ||
     !Object.keys(STUCK_STATES).includes(v.state) || (v.next_run_at !== null && !stamp(v.next_run_at)) || (v.last_finished_at !== null && !stamp(v.last_finished_at)) ||
-    !Array.isArray(v.runs) || v.runs.length > 10 || !Array.isArray(v.items) || v.items.length > 50 || !Array.isArray(v.removals) || v.removals.length > 20)
+    !Array.isArray(v.runs) || v.runs.length > 10 || !Array.isArray(v.items) || v.items.length > 200 || !Array.isArray(v.removals) || v.removals.length > 20)
     throw Error('Invalid Stuck downloads settings')
   return { ...settingsOf(v), app_id: v.app_id, revision: v.revision, state: v.state, next_run_at: v.next_run_at, last_finished_at: v.last_finished_at,
-    runs: v.runs.map(parseRun), items: v.items.map(parseItem), removals: v.removals.map(parseRemoval) }
+    runs: v.runs.map(parseStuckRun), items: v.items.map(parseItem), removals: v.removals.map(parseStuckRemoval) }
 }
 
 export function parseStuckDownloadsList(value: unknown): StuckDownloads[] {
@@ -194,7 +195,7 @@ export async function saveStuckDownloads(view: StuckDownloads, values: StuckSett
   })
 }
 
-export async function checkStuckNow(view: StuckDownloads): Promise<void> {
+export async function checkStuckNow(view: Pick<StuckDownloads, 'app_id'>): Promise<void> {
   await requestJson(`/api/arr-apps/${view.app_id}/stuck-downloads/run`, { method: 'POST', retryAuthentication: false, body: '{}' })
 }
 
@@ -244,30 +245,46 @@ export function releaseName(title: string): { name: string; detail: string } {
   return { name: text.slice(0, year.index).replace(TITLE_END, ''), detail: year[0] }
 }
 
-export type StuckAction = StuckRemoval & { app_id: number }
-
-/** What every server removed, or would remove in a dry run, newest first. */
-export function recentStuckActions(views: StuckDownloads[]): StuckAction[] {
-  const when = (r: StuckRemoval) => parseOffsetTimestamp(r.occurred_at)?.getTime() ?? 0
-  return views.flatMap((v) => v.removals.map((r) => ({ ...r, app_id: v.app_id }))).sort((x, y) => when(y) - when(x))
-}
-
-/** Actions grouped by the day dayOf names for their time, in their order. */
-export function groupByDay(actions: readonly StuckAction[], dayOf: (occurredAt: string) => string): { day: string; items: StuckAction[] }[] {
-  const groups: { day: string; items: StuckAction[] }[] = []
-  for (const action of actions) {
-    const day = dayOf(action.occurred_at)
-    const last = groups[groups.length - 1]
-    if (last?.day === day) last.items.push(action)
-    else groups.push({ day, items: [action] })
-  }
-  return groups
-}
-
 /** The name and year or episode to show: the app's, else read from the release name. */
 export function stuckShownTitle(d: StuckMedia & { title: string }): { name: string; detail: string } {
   return d.name ? { name: d.name, detail: d.detail } : releaseName(d.title)
 }
 
-/** Downloads stuck or failed to import across every server, for the sidebar. */
-export const stuckAttentionCount = (views: StuckDownloads[]) => views.reduce((n, v) => n + v.items.length, 0)
+/** Downloads an app's checks found that need attention; none while it's off, as what it last found is out of date. */
+export const attentionCount = (s: { state: StuckState; stuck: number; failed_imports: number } | undefined) => s && s.state !== 'off' ? s.stuck + s.failed_imports : 0
+
+/** The settings on the app's pages, a line each. */
+export const stuckFacts = (s: StuckSettings): { label: string; value: string }[] => [
+  { label: 'Checks', value: `Every ${describeInterval(s.interval_minutes)}` },
+  { label: s.dry_run ? 'Flagged after' : 'Removed after', value: s.strikes === 1 ? '1 check without progress' : `${s.strikes} checks without progress` },
+  { label: 'Afterwards', value: s.dry_run ? 'Nothing, this is a dry run' : s.search_again ? 'Searches for a new copy' : 'Nothing' },
+  { label: 'Failed imports', value: !s.remove_failed_imports ? 'Listed only' : s.dry_run ? 'Flagged too' : 'Removed too' },
+]
+
+/** Why a download needs attention, in one line for its row. */
+export function attentionReason(item: StuckItem, s: StuckSettings, appName: string): string {
+  if (item.failed_import) return item.note || `${appName} didn’t give a reason`
+  const reason = item.note || 'No progress at the last checks'
+  if (!s.enabled || s.strikes - item.strikes > 1) return reason
+  return `${reason.replace(/\.$/, '')}. One more check and it’s ${s.dry_run ? 'flagged' : 'removed'}.`
+}
+
+/** Why a download was removed, or what else happened to it, in one line for its row. */
+export function removalReason(r: StuckRemoval): string {
+  const checks = r.strikes === 1 ? '1 check' : `${r.strikes} checks`
+  const why = r.reason === 'returned' ? 'Came back after it was removed' : r.note || {
+    stalled: `Stalled for ${checks}`, no_progress: `No progress for ${checks}`, failed_import: `Not imported for ${checks}`,
+  }[r.reason]
+  return r.outcome === 'removed' ? why : `${STUCK_OUTCOMES[r.outcome]}. ${why}`
+}
+
+/** What the last check found, and what was removed in 30 days; dashes before the first check and while it's off. */
+export const stuckFigures = (s: { state: StuckState; last_finished_at: string | null; stuck: number; failed_imports: number; removed_30d: number; would_remove_30d: number } | undefined, dryRun: boolean) => {
+  const checked = Boolean(s?.last_finished_at) && s?.state !== 'off'
+  const figure = (label: string, n: number, warn: boolean) => ({ label, value: overviewCount(checked ? n : null), tint: !checked ? 'text-muted-foreground' : warn && n ? 'text-status-warning' : undefined })
+  return [
+    figure('Stuck', s?.stuck ?? 0, true),
+    figure('Failed imports', s?.failed_imports ?? 0, true),
+    figure(dryRun ? 'Flagged (30d)' : 'Removed (30d)', (dryRun ? s?.would_remove_30d : s?.removed_30d) ?? 0, false),
+  ]
+}

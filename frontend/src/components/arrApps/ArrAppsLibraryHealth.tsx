@@ -19,27 +19,34 @@ export const ArrAppsLibraryHealth = ({ library }: { library: OverviewLibrary }) 
   <Card>
     <CardContent className="space-y-4">
       <h2 className="text-xs tracking-wide text-muted-foreground uppercase">Library health · {overviewCount(library.tracked)} titles tracked</h2>
-      <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
-        {([['eligible', library.eligible, ELIGIBLE_TEXT], ['waiting', library.gated, ''], ['unreleased', library.unreleased, '']] as const).map(([label, value, tint]) => (
-          <div key={label} className="flex items-baseline gap-2">
-            <span className={cn('text-4xl font-semibold tabular-nums', tint)}>{overviewCount(value)}</span>
-            <span className="text-xs tracking-wide text-muted-foreground uppercase">{label}</span>
-          </div>
-        ))}
-      </div>
-      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted" role="img"
-        aria-label={LIBRARY_PARTS.map((p) => `${library[p.key]} ${p.label}`).join(', ')}>
-        {library.tracked > 0 ? LIBRARY_PARTS.map((p) => library[p.key] > 0 ? (
-          <div key={p.key} className={cn('h-full', PART_COLOURS[p.key])} style={{ width: `${(library[p.key] / library.tracked) * 100}%` }} />
-        ) : null) : null}
-      </div>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        {LIBRARY_PARTS.map((p) => (
-          <li key={p.key} className="inline-flex items-center gap-1.5"><span className={cn('size-2 rounded-sm', PART_COLOURS[p.key])} />{library[p.key]} {p.label}</li>
-        ))}
-      </ul>
+      <LibraryBar library={library} />
     </CardContent>
   </Card>
+)
+
+/** The figures, stacked bar and legend of a library's health, over every app or for one. */
+export const LibraryBar = ({ library }: { library: OverviewLibrary }) => (
+  <>
+    <div className="flex flex-wrap items-baseline gap-x-8 gap-y-2">
+      {([['eligible', library.eligible, ELIGIBLE_TEXT], ['waiting', library.gated, ''], ['unreleased', library.unreleased, '']] as const).map(([label, value, tint]) => (
+        <div key={label} className="flex items-baseline gap-2">
+          <span className={cn('text-4xl font-semibold tabular-nums', tint)}>{overviewCount(value)}</span>
+          <span className="text-xs tracking-wide text-muted-foreground uppercase">{label}</span>
+        </div>
+      ))}
+    </div>
+    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted" role="img"
+      aria-label={LIBRARY_PARTS.map((p) => `${library[p.key]} ${p.label}`).join(', ')}>
+      {library.tracked > 0 ? LIBRARY_PARTS.map((p) => library[p.key] > 0 ? (
+        <div key={p.key} className={cn('h-full', PART_COLOURS[p.key])} style={{ width: `${(library[p.key] / library.tracked) * 100}%` }} />
+      ) : null) : null}
+    </div>
+    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {LIBRARY_PARTS.map((p) => (
+        <li key={p.key} className="inline-flex items-center gap-1.5"><span className={cn('size-2 rounded-sm', PART_COLOURS[p.key])} />{library[p.key]} {p.label}</li>
+      ))}
+    </ul>
+  </>
 )
 
 export default ArrAppsLibraryHealth

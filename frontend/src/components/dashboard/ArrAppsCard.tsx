@@ -9,10 +9,11 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { useAccountDisplay } from '@/hooks/useAccountDisplay';
 import { useArrApps } from '@/hooks/useArrApps';
+import { useArrAppSummaries } from '@/hooks/useArrAppSummaries';
 import { useNow } from '@/hooks/useNow';
 import { ARR_APPS, arrAppSlugById } from '@/lib/arrApps';
 import { overviewBudget } from '@/lib/arrAppsOverview';
-import { fetchArrAppSummaries, fetchIntegrationHealth, resetKeepSearchingTotals, useDashboardData, type ArrAppSummary, type StuckDownloadsSummary } from '@/lib/dashboard';
+import { fetchIntegrationHealth, resetKeepSearchingTotals, useDashboardData, type ArrAppSummary, type StuckDownloadsSummary } from '@/lib/dashboard';
 import { nextRunText } from '@/lib/keepSearching';
 import { subscribeToChannel } from '@/lib/realtimeSocket';
 import { cn } from '@/lib/utils';
@@ -28,7 +29,7 @@ const HEALTH_LABELS = { unchecked: 'Unknown', online: 'Online', offline: 'Offlin
  * Stuck downloads together. The Overview page has the detail.
  */
 export const ArrAppsCard = () => {
-  const { data, error, mutate } = useDashboardData('dashboard:arr-apps', () => fetchArrAppSummaries(), 30_000);
+  const { data, error, mutate } = useArrAppSummaries();
   const { data: health, mutate: mutateHealth } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000);
   const { formatTimestamp } = useAccountDisplay();
   // Only administrators get this summary, so the app list is asked for once it's here.
@@ -38,7 +39,6 @@ export const ArrAppsCard = () => {
   const [selected, setSelected] = useState<ArrAppSummary | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => subscribeToChannel('system.keep_searching', event => { if (event.type === 'KeepSearching') void mutate(); }), [mutate]);
   useEffect(() => subscribeToChannel('system.server_health', event => { if (event.type === 'ServerHealth') void mutateHealth(); }), [mutateHealth]);
 
   const reset = async () => {

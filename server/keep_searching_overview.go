@@ -80,6 +80,7 @@ type overviewApp struct {
 	AppID         int64              `json:"app_id"`
 	Name          string             `json:"name"`
 	Type          string             `json:"type"`
+	Library       *overviewLibrary   `json:"library"`
 	Is4K          bool               `json:"is_4k"`
 	Enabled       bool               `json:"enabled"`
 	AppEnabled    bool               `json:"app_enabled"`
@@ -268,6 +269,8 @@ func readOverview(ctx context.Context, tx *sql.Tx, now time.Time) (overviewView,
 			wanted := missing + cutoff + upgrade
 			eligible := wanted - missingCooldown - cutoffCooldown - upgradeCooldown - unreleased
 			app.Wanted, app.Eligible = &wanted, &eligible
+			app.Library = &overviewLibrary{Tracked: wanted, Eligible: eligible, Gated: missingCooldown + cutoffCooldown + upgradeCooldown, Unreleased: unreleased,
+				MissingCooldown: missingCooldown, CutoffCooldown: cutoffCooldown, UpgradeCooldown: upgradeCooldown}
 			l := &v.Library
 			l.Tracked += wanted
 			l.Eligible += eligible

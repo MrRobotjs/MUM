@@ -24,6 +24,8 @@ export const appPaths = {
   discordSettings: '/admin/settings/integrations/discord',
   arrAppsOverview: '/admin/arr-apps',
   arrApp: '/admin/arr-apps/$appId',
+  arrAppKeepSearching: '/admin/arr-apps/$appId/keep-searching',
+  arrAppStuckDownloads: '/admin/arr-apps/$appId/stuck-downloads',
   arrAppsSettings: '/admin/settings/arr-apps',
   arrAppSettings: '/admin/settings/arr-apps/$appId',
   discover: '/discover',
@@ -67,6 +69,8 @@ export const appLinks = {
   // Arr apps are addressed by their page slug (arrAppSlug).
   arrAppsOverview: () => ({to: appPaths.arrAppsOverview}),
   arrApp: (appId: string) => ({to: appPaths.arrApp, params: {appId}}),
+  arrAppKeepSearching: (appId: string) => ({to: appPaths.arrAppKeepSearching, params: {appId}}),
+  arrAppStuckDownloads: (appId: string) => ({to: appPaths.arrAppStuckDownloads, params: {appId}}),
   arrAppsSettings: () => ({to: appPaths.arrAppsSettings}),
   arrAppSettings: (appId: string, tab?: ArrAppSettingsTab) => ({to: appPaths.arrAppSettings, params: {appId}, search: tab && tab !== 'connection' ? {tab} : {}}),
   serverEdit: (serviceId: string, serverId: string) => ({to: appPaths.serverEdit, params: {serviceId, serverId}}),

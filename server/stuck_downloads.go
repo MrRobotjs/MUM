@@ -311,21 +311,8 @@ func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
 	// The read ends before TMDB is asked about titles the apps didn't
 	// describe.
 	tx.Rollback()
-	a.matchStuckTitles(r.Context(), views)
-	// Posters are signed for this session, as on the Discover pages.
-	session, err := a.sessionID(r)
-	if err != nil {
-		fail(w, 401, "UNAUTHENTICATED", "Sign in required")
+	if !a.showStuckTitles(w, r, views, time.Now()) {
 		return
-	}
-	now := time.Now()
-	for i := range views {
-		for j := range views[i].Items {
-			views[i].Items[j].PosterURL = a.discoverImageURL(session, views[i].Items[j].poster, now)
-		}
-		for j := range views[i].Removals {
-			views[i].Removals[j].PosterURL = a.discoverImageURL(session, views[i].Removals[j].poster, now)
-		}
 	}
 	respond(w, 200, map[string]any{"apps": views})
 }
@@ -366,23 +353,15 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 	}
 	for i := range views {
 		v := &views[i]
-		v.Runs, v.Items, v.Removals = []stuckRunView{}, []stuckItemView{}, []stuckRemovalView{}
-		runs, err := tx.QueryContext(ctx, "SELECT started_at,finished_at,checked,struck,removed,failed_imports,code,message FROM stuck_downloads_runs WHERE app_id=? ORDER BY id DESC LIMIT 10", v.AppID)
-		if err != nil {
+		var err error
+		if v.Runs, err = readStuckRuns(ctx, tx, v.AppID, 10); err != nil {
 			return nil, err
 		}
-		for runs.Next() {
-			var run stuckRunView
-			if err := runs.Scan(&run.StartedAt, &run.FinishedAt, &run.Checked, &run.Struck, &run.Removed, &run.FailedImports, &run.Code, &run.Message); err != nil {
-				runs.Close()
-				return nil, err
-			}
-			v.Runs = append(v.Runs, run)
-		}
-		if err := errors.Join(runs.Err(), runs.Close()); err != nil {
+		if v.Removals, err = readStuckRemovals(ctx, tx, v.AppID, "", 20, 0); err != nil {
 			return nil, err
 		}
-		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(note,''),first_seen_at,seen_at,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM stuck_downloads_items WHERE app_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 50", v.AppID)
+		v.Items = []stuckItemView{}
+		items, err := tx.QueryContext(ctx, "SELECT title,strikes,failed_import,coalesce(note,''),first_seen_at,seen_at,coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM stuck_downloads_items WHERE app_id=? AND (strikes>0 OR failed_import=1) ORDER BY failed_import,strikes DESC,title LIMIT 200", v.AppID)
 		if err != nil {
 			return nil, err
 		}
@@ -395,21 +374,6 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 			v.Items = append(v.Items, item)
 		}
 		if err := errors.Join(items.Err(), items.Close()); err != nil {
-			return nil, err
-		}
-		removals, err := tx.QueryContext(ctx, "SELECT title,reason,outcome,strikes,occurred_at,coalesce(note,''),coalesce(media_name,''),coalesce(media_detail,''),coalesce(poster,'') FROM stuck_downloads_removals WHERE app_id=? ORDER BY id DESC LIMIT 20", v.AppID)
-		if err != nil {
-			return nil, err
-		}
-		for removals.Next() {
-			var removal stuckRemovalView
-			if err := removals.Scan(&removal.Title, &removal.Reason, &removal.Outcome, &removal.Strikes, &removal.OccurredAt, &removal.Note, &removal.Name, &removal.Detail, &removal.poster); err != nil {
-				removals.Close()
-				return nil, err
-			}
-			v.Removals = append(v.Removals, removal)
-		}
-		if err := errors.Join(removals.Err(), removals.Close()); err != nil {
 			return nil, err
 		}
 	}

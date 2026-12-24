@@ -37,6 +37,8 @@ import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
 import HistoryPage from '../pages/HistoryPage';
 import ArrAppPage from '../pages/ArrAppPage';
+import ArrAppKeepSearchingPage from '../pages/ArrAppKeepSearchingPage';
+import ArrAppStuckDownloadsPage from '../pages/ArrAppStuckDownloadsPage';
 import ArrAppsOverviewPage from '../pages/ArrAppsOverviewPage';
 import InvitesPage from '../pages/InvitesPage';
 import InviteWizardPage from '../pages/InviteWizardPage';
@@ -195,9 +197,11 @@ const accountRoute = createRoute({
 })
 const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'streaming', component: StreamingPage })
 const adminHistory = createRoute({ getParentRoute: () => adminRoute, path: 'history', component: HistoryPage })
-// Arr Apps: one page per app; the old Downloads address opens the first.
+// Arr Apps: an overview of them all, then each app's overview and its own pages.
 const adminArrAppsOverview = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps', component: ArrAppsOverviewPage })
 const adminArrApp = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId', component: ArrAppPage })
+const adminArrAppKeepSearching = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId/keep-searching', component: ArrAppKeepSearchingPage })
+const adminArrAppStuckDownloads = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId/stuck-downloads', component: ArrAppStuckDownloadsPage })
 const adminUsers = createRoute({
   getParentRoute: () => adminRoute,
   path: 'users',
@@ -388,6 +392,8 @@ const routeTree = rootRoute.addChildren([
     adminHistory,
     adminArrAppsOverview,
     adminArrApp,
+    adminArrAppKeepSearching,
+    adminArrAppStuckDownloads,
     adminUsers,
     adminUserByUuid,
     adminInvites,

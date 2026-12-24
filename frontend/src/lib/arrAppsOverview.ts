@@ -37,6 +37,8 @@ export type OverviewApp = {
   enabled: boolean
   /** The app itself is on. */
   app_enabled: boolean
+  /** This app's part of the library health; null until the first run. */
+  library: OverviewLibrary | null
   /** Null until the first run. */
   wanted: number | null
   eligible: number | null
@@ -91,14 +93,14 @@ function parseApp(value: unknown): OverviewApp {
   const next = a?.cooldown_next
   if (!a || !Number.isSafeInteger(a.app_id) || a.app_id < 1 || !text(a.name, 200) || !isArrKind(a.type) || typeof a.is_4k !== 'boolean' ||
     typeof a.enabled !== 'boolean' || typeof a.app_enabled !== 'boolean' || typeof a.running !== 'boolean' ||
-    !(a.wanted === null || count(a.wanted)) || !(a.eligible === null || count(a.eligible)) || (a.wanted === null) !== (a.eligible === null) ||
+    !(a.wanted === null || count(a.wanted)) || !(a.eligible === null || count(a.eligible)) || (a.wanted === null) !== (a.eligible === null) || (a.wanted === null) !== (a.library === null) ||
     !count(a.searched) || !count(a.cooldown_total) || !count(a.hourly_used) || !count(a.hourly_cap) || !maybeStamp(a.last_search_at) || !maybeStamp(a.next_run_at) ||
     !Array.isArray(next) || next.length > 3 || !next.every((n) => n && text(n.title, 300) && ['missing', 'cutoff', 'upgrade'].includes(n.pass) && stamp(n.ready_at)) ||
     !c || !['sleep_interval_mins', 'batch_size', 'hourly_cap', 'cooldown_days', 'post_release_grace_hrs'].every((k) => count(c[k as keyof OverviewChipValues])) ||
     !(c.upgrade_cooldown_days === null || count(c.upgrade_cooldown_days)) || typeof c.cutoff_enabled !== 'boolean')
     throw Error('Invalid overview app')
   return {
-    app_id: a.app_id, name: a.name, type: a.type, is_4k: a.is_4k, enabled: a.enabled, app_enabled: a.app_enabled, wanted: a.wanted, eligible: a.eligible,
+    app_id: a.app_id, name: a.name, type: a.type, is_4k: a.is_4k, enabled: a.enabled, app_enabled: a.app_enabled, library: a.library === null ? null : parseLibrary(a.library), wanted: a.wanted, eligible: a.eligible,
     searched: a.searched, cooldown_total: a.cooldown_total, cooldown_next: next.map((n) => ({ title: n.title, pass: n.pass, ready_at: n.ready_at })),
     hourly_used: a.hourly_used, hourly_cap: a.hourly_cap,
     chips: { sleep_interval_mins: c.sleep_interval_mins, batch_size: c.batch_size, hourly_cap: c.hourly_cap, cooldown_days: c.cooldown_days,
@@ -135,14 +137,15 @@ export function cooldownSpan(ms: number) {
   return `${rest}m`
 }
 
-const since = (at: string, now: number) => Date.parse(at) > now - 60_000 ? 'just now' : `${shortSpan(now - Date.parse(at))} ago`
+/** How long ago, such as "14m ago". */
+export const sinceText = (at: string, now: number) => Date.parse(at) > now - 60_000 ? 'just now' : `${shortSpan(now - Date.parse(at))} ago`
 
 /** The line under the page title. */
 export function overviewHeadline(v: Overview, now: number) {
   if (v.apps_total === 0) return 'No Arr apps yet.'
   if (v.apps_on === 0) return 'Keep searching is off on every app.'
   const head = v.apps_on === v.apps_total ? `All ${v.apps_total} ${v.apps_total === 1 ? 'app' : 'apps'} searching.` : `${v.apps_on} of ${v.apps_total} apps searching.`
-  return v.last_search_at ? `${head} Last search ${since(v.last_search_at, now)}.` : head
+  return v.last_search_at ? `${head} Last search ${sinceText(v.last_search_at, now)}.` : head
 }
 
 /** A count on a card; a dash before the first run. */
@@ -172,7 +175,7 @@ export const overviewBudget = (app: Pick<OverviewApp, 'hourly_used' | 'hourly_ca
 /** The card's footer: the next run, or why there is none, and the last search. */
 export const overviewFooter = (app: OverviewApp, now: number) => ({
   next: app.running ? 'Searching now' : !app.enabled ? 'Off' : !app.app_enabled ? 'Paused while the app is off' : nextRunText(app.next_run_at, now),
-  last: app.last_search_at ? `Last search ${since(app.last_search_at, now)}` : 'No recent search',
+  last: app.last_search_at ? `Last search ${sinceText(app.last_search_at, now)}` : 'No recent search',
 })
 
 /** The bar's parts in order, with their legend names. */

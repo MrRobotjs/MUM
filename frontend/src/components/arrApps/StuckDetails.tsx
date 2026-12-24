@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowUpRightFromSquare, faCircleInfo } from '@fortawesome/free-solid-svg-icons'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { ARR_APPS, arrOpenURL, type ArrApp } from '../../lib/arrApps'
-import { STUCK_OUTCOME_NOTES, STUCK_OUTCOMES, STUCK_REASONS, stuckProgress, stuckShownTitle, type StuckAction, type StuckItem, type StuckSettings } from '../../lib/stuckDownloads'
+import { STUCK_OUTCOME_NOTES, STUCK_OUTCOMES, STUCK_REASONS, stuckProgress, stuckShownTitle, type StuckItem, type StuckRemoval, type StuckSettings } from '../../lib/stuckDownloads'
 import { Poster } from '../library/LibraryOverview'
 import { PosterStatusBadge } from '../discover/StatusBadges'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,7 @@ import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { cn } from '@/lib/utils'
 
 /** What the dialog shows: a download that needs attention now, or one removed lately. */
-export type StuckDetailsSubject = { kind: 'item'; item: StuckItem; settings: StuckSettings } | { kind: 'removal'; removal: StuckAction }
+export type StuckDetailsSubject = { kind: 'item'; item: StuckItem; settings: StuckSettings } | { kind: 'removal'; removal: StuckRemoval }
 
 /** The status badge on a poster and at the top of its details. */
 export function stuckBadge(subject: StuckDetailsSubject): { tone: 'warning' | 'danger' | 'info'; label: string } {

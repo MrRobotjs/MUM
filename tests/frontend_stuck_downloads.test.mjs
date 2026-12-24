@@ -102,13 +102,6 @@ test('Stuck downloads adapters', async t => {
     assert.deepEqual(a.releaseName('The Movie [2019, 1080p]'), {name: 'The Movie', detail: '2019'});
   });
 
-  await t.test('recent actions from every server, newest first', () => {
-    const one = a.parseStuckDownloads(view({removals: [removal({title: 'A', occurred_at: '2026-12-10T09:00:00Z'}), removal({title: 'C', occurred_at: '2026-12-08T09:00:00Z'})]}));
-    const two = a.parseStuckDownloads(view({app_id: 4, removals: [removal({title: 'B', occurred_at: '2026-12-09T09:00:00+02:00'})]}));
-    assert.deepEqual(a.recentStuckActions([one, two]).map(r => [r.title, r.app_id]), [['A', 3], ['B', 4], ['C', 3]]);
-    assert.deepEqual(a.recentStuckActions([]), []);
-  });
-
   await t.test('the movie or series comes with each download', () => {
     const poster = '/api/discover/images?p=tmdb%2Fw342%2Fa.jpg&s=x&e=1&g=y';
     const parsed = a.parseStuckDownloads(view({items: [item({name: 'Reacher', detail: 'S04E08', poster_url: poster})], removals: [removal({name: 'Weapons', detail: '2025'})]}));
@@ -121,13 +114,6 @@ test('Stuck downloads adapters', async t => {
   await t.test('shown names fall back to the release name', () => {
     assert.deepEqual(a.stuckShownTitle(item({name: 'Reacher', detail: 'S04E08'})), {name: 'Reacher', detail: 'S04E08'});
     assert.deepEqual(a.stuckShownTitle(item({title: 'Weapons.2025.1080p.WEB-DL'})), {name: 'Weapons', detail: '2025'});
-  });
-
-  await t.test('the sidebar counts every download that needs attention', () => {
-    const one = a.parseStuckDownloads(view({items: [item(), item({failed_import: true, strikes: 0})]}));
-    const two = a.parseStuckDownloads(view({app_id: 4, items: [item()]}));
-    assert.equal(a.stuckAttentionCount([one, two]), 3);
-    assert.equal(a.stuckAttentionCount([]), 0);
   });
 });
 

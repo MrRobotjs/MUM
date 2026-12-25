@@ -14,6 +14,9 @@ var (
 	api4KQuery   = apiField{Name: "is_4k", Type: "string", About: "`1` for 4K requests; `0`, or leaving it out, for standard ones.", Values: []string{"0", "1"}}
 	apiKindQuery = apiField{Name: "media_type", Type: "string", Required: true, About: "The kind of request; `tv` is a show.", Values: []string{"movie", "tv", "album"}}
 	apiBefore    = apiField{Name: "before", Type: "integer", About: "For the next page, the `next_before` of the page you have. Leave it out for the first page."}
+	// apiListType and apiListSort narrow and order a list of requests.
+	apiListType  = apiField{Name: "media_type", Type: "string", About: "Only requests of this type; `tv` is a show.", Values: []string{"movie", "tv", "album"}}
+	apiListSort  = apiField{Name: "sort", Type: "string", About: "Which requests come first. Leaving it out lists the newest first. Keep it the same when you ask for the next page.", Values: []string{"newest", "oldest"}}
 	apiRevision  = apiField{Name: "revision", Type: "integer", Required: true, About: "The request's `revision` when you read it."}
 	apiRequestID = []apiField{{Name: "request", Type: "integer", Required: true, About: "The request's `id`."}}
 	apiOptions   = apiField{Name: "options", Type: "object", Fields: []apiField{
@@ -50,9 +53,10 @@ const (
 
 var apiRequestDetails = map[string]apiDetail{
 	"GET /api/requests": {
-		Query:  []apiField{{Name: "scope", Type: "string", About: "Only `mine`, which is also what leaving it out means.", Values: []string{"mine"}}, apiBefore},
+		Query: []apiField{{Name: "scope", Type: "string", About: "Only `mine`, which is also what leaving it out means.", Values: []string{"mine"}},
+			{Name: "search", Type: "string", About: "Only requests whose title or artist contains this, in up to 100 characters."}, apiListType, apiListSort, apiBefore},
 		Answer: `{"requests": [{` + apiExampleRequest + `}], "next_before": null}`,
-		Errors: []apiError{{400, "INVALID_SCOPE", "`scope` is something other than `mine`."}, apiBadPage, apiDiscoverOff, apiTooMany},
+		Errors: []apiError{{400, "INVALID_SCOPE", "`scope` is something other than `mine`."}, apiBadPage, apiBadRequest, apiDiscoverOff, apiTooMany},
 	},
 	"POST /api/requests": {
 		Body: slices.Concat(apiTitleFields, []apiField{
@@ -110,8 +114,9 @@ var apiRequestDetails = map[string]apiDetail{
 	"GET /api/admin-requests": {
 		Query: []apiField{
 			{Name: "status", Type: "string", About: "Which requests to list. Leaving it out lists pending ones.", Values: []string{"pending", "approved", "processing", "completed", "declined", "failed", "all"}},
-			apiBefore,
-			{Name: "media_type", Type: "string", About: "With `tmdb_id` or `album_id`, only the requests for that title; `tv` is a show.", Values: []string{"movie", "tv", "album"}},
+			{Name: "search", Type: "string", About: "Only requests whose title, artist or requester's name contains this, in up to 100 characters."},
+			apiAbout(apiListType, "Only requests of this type; `tv` is a show. With `tmdb_id` or `album_id`, only the requests for that title."),
+			apiListSort, apiBefore,
 			apiTitleFields[1], apiTitleFields[2],
 		},
 		Answer: `{"requests": [{` + apiExampleRequest + `, "requested_by": {"uuid": "3f8f0f6e-6c1c-4a55-9d0b-0d6f8f0f2a11", "name": "Alex"},
@@ -131,7 +136,7 @@ var apiRequestDetails = map[string]apiDetail{
 		Example: `{"revision":3,"token":"confirmation","remove_media":false}`, Answer: `{"deleted":true}`,
 		Errors: []apiError{apiBadBody, apiNotJSON, apiDiscoverOff, apiNoRequest, apiChanged, {400, "INVALID_DELETION", "Confirm the current revision and choice."}, {409, "REMOVAL_UNSAFE", "The media could not be removed safely."}, {502, "REMOVAL_UNCONFIRMED", "Check the Arr app before proceeding."}, {502, "REMOVAL_FAILED", "The Arr app could not be checked."}},
 	},
-	"GET /api/admin-requests/summary": {Answer: `{"pending": 3}`},
+	"GET /api/admin-requests/summary": {Answer: `{"pending": 3, "failed": 1}`},
 	"POST /api/admin-requests/{request}/approve": {
 		Path:    apiRequestID,
 		Body:    []apiField{apiRevision, apiAbout(apiOptions, "Chooses the app and how it adds the title, instead of the app's own settings.")},

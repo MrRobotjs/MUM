@@ -8,7 +8,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
 
 test('status badges on Discover and Requests come from one shared set', () => {
-  for (const path of ['components/discover/DiscoverPosters.tsx', 'components/discover/RequestCard.tsx', 'components/discover/SeasonList.tsx', 'components/discover/TitleRequest.tsx', 'components/arrApps/StuckDownloadRows.tsx', 'components/discover/ManageTitlePanel.tsx', 'components/discover/ApproveRequestDialog.tsx', 'pages/RequestsPage.tsx', 'pages/DiscoverTitlePage.tsx']) {
+  for (const path of ['components/discover/DiscoverPosters.tsx', 'components/discover/RequestCard.tsx', 'components/discover/RequestRow.tsx', 'components/discover/RequestMenu.tsx', 'components/discover/RequestsToolbar.tsx', 'components/discover/SeasonList.tsx', 'components/discover/TitleRequest.tsx', 'components/arrApps/StuckDownloadRows.tsx', 'components/discover/ManageTitlePanel.tsx', 'components/discover/ApproveRequestDialog.tsx', 'pages/RequestsPage.tsx', 'pages/DiscoverTitlePage.tsx']) {
     const file = source(path);
     assert.doesNotMatch(file, /bg-(green|yellow|indigo|red|blue|purple|amber)-\d{3}/, `${path} picks its own colour`);
     assert.doesNotMatch(file, /STATUS_PILLS|STATUS_ICONS|SEASON_STATES|PosterBadge\(|const Pill\b/, `${path} keeps its own badge`);

@@ -40,7 +40,7 @@ import { syncAllUsers, userSyncNotices } from "@/lib/userSync"
 import { useSyncStatus } from "@/hooks/useSyncStatus"
 import { USER_TOTAL_KEY_PREFIX, useUserTotal } from "@/hooks/useUserTotal"
 import { SidebarCount } from "@/components/layout/SidebarCount"
-import { useWaitingRequestCount } from "@/hooks/useRequestReview"
+import { useRequestCounts } from "@/hooks/useRequestReview"
 import { useOpenIssueCount } from "@/hooks/useIssues"
 import { useArrApps } from "@/hooks/useArrApps"
 import { useSWRConfig } from "swr"
@@ -62,7 +62,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
   const userTotal = useUserTotal({ enabled: isAdministrator })
-  const waitingRequests = useWaitingRequestCount(hasPermission('view_requests') && discover)
+  const waitingRequests = useRequestCounts(hasPermission('view_requests') && discover)?.pending
   // Issues shows for anyone who may report or read them; Review Issues holders see the open count.
   const issues = hasAnyPermission('view_issues', 'report_issues')
   const openIssues = useOpenIssueCount(hasPermission('review_issues'))

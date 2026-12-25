@@ -79,10 +79,10 @@ func (a *App) requesters(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request for someone else")
 		return
 	}
-	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(search))
+	matches, args := containsText("name", search)
 	rows, err := tx.QueryContext(r.Context(), `SELECT uuid,name FROM (SELECT u.uuid,coalesce(`+humanNameSQL("u")+`,'') AS name FROM user_accounts u
 	 WHERE u.is_active=1 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now')))
-	 WHERE name<>'' AND lower(name) LIKE ? ESCAPE '\' ORDER BY lower(name),uuid LIMIT ?`, "%"+escaped+"%", requesterCandidates)
+	 WHERE name<>'' AND `+matches+` ORDER BY lower(name),uuid LIMIT ?`, append(args, requesterCandidates)...)
 	if err != nil {
 		domainError(w, err)
 		return

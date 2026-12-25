@@ -1,116 +1,65 @@
-import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { AvatarName } from '../users/AccountAvatar'
-import { Poster } from '../library/LibraryOverview'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faCheck, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
-import { describeDownload, type MediaRequest, type RequestDownload, type RequestStatus } from '../../lib/requests'
-import type { RequestArr, RequestPerson, RequestSearching } from '../../lib/requestReview'
-import { ARR_APPS } from '../../lib/arrApps'
+import { requestedSeasons, type ReviewRequest } from '../../lib/requestReview'
+import { describeFollowers } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
+import { Poster } from '../library/LibraryOverview'
+import { AvatarName } from '../users/AccountAvatar'
+import type { RequestDecisions } from './RequestDecisions'
+import { RequestMenu } from './RequestMenu'
+import { AlbumTypeBadge, FourKBadge, MediaTypeBadge } from './StatusBadges'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { Progress } from '@/components/ui/progress'
-import { FourKBadge, RequestStatusPill } from './StatusBadges'
 
-const Label = ({ children }: { children: ReactNode }) => <span className="font-semibold text-muted-foreground">{children}</span>
-
-/** How far along a sent request's download is, with a bar while it downloads. */
-export const DownloadProgress = ({ download }: { download: RequestDownload }) => (
-  <div className="space-y-1.5">
-    <div className={download.state === 'stalled' || download.state === 'import_failed' ? 'text-status-warning' : undefined}>{describeDownload(download)}</div>
-    {download.state === 'downloading' || download.state === 'stalled'
-      ? <Progress value={download.percent} aria-label={`${download.percent}% downloaded`} />
-      : null}
-  </div>
-)
-
-/** Marks a 4K request. */
-
-/**
- * One request as a card: poster or cover, year, title, artist and the seasons asked for; its
- * status, who asked and when; and the actions the page offers on the right.
- */
-export const RequestCard = ({ request, requestedBy, decided, failure, searching, arr, actions }: {
-  request: MediaRequest
-  /** Who asked; left out on your own requests. */
-  requestedBy?: RequestPerson
-  decided?: { by: RequestPerson; at: string } | null
-  /** Why sending it to the Arr app failed; administrators only. */
-  failure?: string | null
-  /** When it was sent and how Keep searching has looked for it since; administrators only. */
-  searching?: RequestSearching | null
-  /** Whether the Arr app has the files; administrators only. */
-  arr?: RequestArr | null
-  actions?: ReactNode
+/** One pending request as a card: its poster over a soft copy of itself, who asked and when, and the decision. */
+export const RequestCard = ({ request, decisions, onDeleted }: {
+  request: ReviewRequest
+  /** Null for people who may only look. */
+  decisions: RequestDecisions | null
+  /** Left out for people who can't delete requests. */
+  onDeleted?: () => Promise<unknown>
 }) => {
   const { formatRelative } = useAccountDisplay()
-  const arrName = arr ? ARR_APPS[arr.kind].name : ''
   const link = appLinks.requestedTitle(request)
+  const busy = decisions?.busy(request)
+  const detail = request.media_type === 'tv' ? requestedSeasons(request.seasons) : request.artist
   return (
-    <li className="flex flex-col gap-4 rounded-xl border bg-surface p-4 shadow-sm lg:flex-row lg:items-center">
-      <div className="flex min-w-0 flex-1 items-center gap-4">
-        <Link {...link} className="shrink-0">
-          <Poster url={request.poster_url} title={request.title} className={cn('w-12 shadow-sm sm:w-16', request.media_type === 'album' ? 'aspect-square' : 'aspect-2/3')} />
+    <li className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-surface shadow-sm">
+      <div className="relative flex flex-1 items-end gap-4 overflow-hidden p-4">
+        {request.poster_url ? <img src={request.poster_url} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" /> : null}
+        <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
+        <Link {...link} className="relative shrink-0">
+          <Poster url={request.poster_url} title={request.title} className={cn('w-24 shadow-md', request.media_type === 'album' ? 'aspect-square' : 'aspect-2/3')} />
         </Link>
-        <div className="min-w-0 space-y-1">
-          {request.year ? <div className="text-xs font-medium text-muted-foreground">{request.year}</div> : null}
-          <Link {...link} className="block truncate text-lg font-bold underline-offset-4 hover:underline" title={request.title}>{request.title}</Link>
-          {request.artist ? <div className="truncate text-sm text-muted-foreground">{request.artist}</div> : null}
-          {request.media_type === 'tv' && request.seasons.length ? (
-            <div className="flex flex-wrap items-center gap-1.5 text-sm">
-              <Label>Seasons</Label>
-              {request.seasons.map((n) => (
-                <span key={n} className="flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">
-                  {n === 0 ? 'Specials' : n}
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-      </div>
-      <div className="min-w-0 space-y-1.5 text-sm lg:w-96">
-        <div className="flex items-center gap-2">
-          <Label>Status</Label><RequestStatusPill status={request.status} />
-          {request.is_4k ? <FourKBadge /> : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-          <Label>{request.following ? 'Following since' : 'Requested'}</Label>
-          <span>{formatRelative(request.created_at)}</span>
-          {requestedBy ? <>by <AvatarName key={requestedBy.uuid} url={null} name={requestedBy.name} /></> : null}
-        </div>
-        {decided ? (
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <Label>{request.status === 'declined' ? 'Declined' : 'Approved'}</Label>
-            <span>{formatRelative(decided.at)}</span>
-            by <AvatarName key={decided.by.uuid} url={null} name={decided.by.name} />
+        <div className="relative min-w-0 flex-1 space-y-1.5">
+          <div className="flex flex-wrap gap-1.5">
+            {request.media_type === 'album' ? <AlbumTypeBadge type="Album" /> : <MediaTypeBadge kind={request.media_type} />}
+            {request.is_4k ? <FourKBadge /> : null}
           </div>
-        ) : null}
-        {request.followers ? <div className="text-muted-foreground">{request.followers === 1 ? '1 more person wants it' : `${request.followers} more people want it`}</div> : null}
-        {request.decline_reason ? <div className="text-muted-foreground">“{request.decline_reason}”</div> : null}
-        {failure ? <div className="text-destructive">{failure}</div> : null}
-        {request.download ? <DownloadProgress download={request.download} /> : null}
-        {searching ? (
-          <>
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-              <Label>Sent</Label>
-              <span>{formatRelative(searching.sent_at)}</span>
-              {searching.last_searched_at
-                ? <span className="text-muted-foreground">· searched {searching.searches === 1 ? 'once' : `${searching.searches} times`}, last {formatRelative(searching.last_searched_at)}</span>
-                : null}
-            </div>
-            {arr && !request.download ? (
-              <div className={arr.ready ? undefined : 'text-muted-foreground'}>
-                {arr.ready ? <>Downloaded in {arrName}</> : <>Waiting for download in {arrName}</>}
-              </div>
-            ) : null}
-            {searching.still_searching ? (
-              <div className="text-status-warning">
-                Still searching after 14 days{searching.keep_searching ? '' : '; Keep searching is off for this app'}
-              </div>
-            ) : null}
-          </>
-        ) : null}
+          <Link {...link} className="line-clamp-3 text-lg leading-snug font-bold wrap-anywhere underline-offset-4 hover:underline" title={request.title}>
+            {request.title}{request.year ? <span className="text-base font-normal text-muted-foreground"> ({request.year})</span> : null}
+          </Link>
+          {detail ? <div className="line-clamp-2 text-sm">{detail}</div> : null}
+          <div className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+            <span className="min-w-0 font-medium text-foreground"><AvatarName key={request.requested_by.uuid} url={null} name={request.requested_by.name} /></span>
+            <span>· {formatRelative(request.created_at)}</span>
+          </div>
+          {request.followers ? <div className="text-sm text-muted-foreground">{describeFollowers(request.followers)}</div> : null}
+        </div>
       </div>
-      {actions ? <div className="grid gap-2 sm:grid-cols-2 lg:w-64">{actions}</div> : null}
+      {decisions || onDeleted ? (
+        <div className="flex justify-end gap-2 px-4 pb-4">
+          {decisions ? (
+            <>
+              <Button className="h-10 flex-1" onClick={() => decisions.approve(request)} disabled={busy}><FontAwesomeIcon icon={faCheck} />Approve</Button>
+              <Button variant="outline" className="h-10 flex-1 text-destructive hover:text-destructive" onClick={() => decisions.decline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
+            </>
+          ) : null}
+          <RequestMenu request={request} decisions={decisions} onDeleted={onDeleted} onCard className="size-10" />
+        </div>
+      ) : null}
     </li>
   )
 }

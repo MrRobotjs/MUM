@@ -5,7 +5,7 @@ import { faCheck, faGear, faPen, faRotateRight, faXmark } from '@fortawesome/fre
 import { AvatarName } from '../users/AccountAvatar'
 import { IssueAbout, IssueStatusPill } from '../issues/IssueCard'
 import { DeleteRequestButton } from './DeleteRequestButton'
-import { DownloadProgress } from './RequestCard'
+import { DownloadProgress } from './RequestRow'
 import { FourKBadge, RequestStatusPill } from './StatusBadges'
 import { useRequestDecisions, type RequestDecisions } from './RequestDecisions'
 import { useAuth } from '../../contexts/AuthContext'

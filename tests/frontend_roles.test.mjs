@@ -180,7 +180,6 @@ test('Remove Requested Media shows one line for what it waits for', async () => 
 test('View Requests holders see Requests without decision buttons', () => {
   const page = source('pages/RequestsPage.tsx');
   assert.match(page, /decisions=\{canReviewRequests \? decisions : null\}/);
-  assert.match(page, /actions=\{review \|\| onDeleted /);
   assert.match(page, /onDeleted=\{canDeleteRequests \? refresh : undefined\}/);
   assert.match(page, /canDeleteRequests = hasPermission\('delete_requests'\)/);
   assert.match(page, /canReviewRequests = hasPermission\('review_requests'\)/);

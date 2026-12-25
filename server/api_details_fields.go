@@ -30,6 +30,7 @@ var apiMeanings = map[string]apiMeaning{
 	"/activity/timeline server_id":                                    {About: "The media server that was chosen. `null` is every server.", Type: "string", Null: true},
 	"/activity/timeline user":                                         {About: "The person whose plays are shown. `null` is everyone.", Type: "string", Null: true},
 	"/admin-permissions permissions":                                  {About: "The permissions there are."},
+	"/admin-requests/summary failed":                                  {About: "How many requests couldn't be sent to their Arr app."},
 	"/admin-requests/summary pending":                                 {About: "How many requests wait for a decision."},
 	"/admin-requests/{request}/approve status":                        {About: "How the request stands now.", Values: []string{"pending", "approved", "processing", "completed", "declined", "failed"}},
 	"/admin-requests/{request}/decline status":                        {About: "How the request stands now.", Values: []string{"pending", "approved", "processing", "completed", "declined", "failed"}},

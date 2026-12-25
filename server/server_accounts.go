@@ -155,9 +155,9 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 	where := " WHERE a.server_id=? AND a.removed_at IS NULL"
 	args := []any{server}
 	if search != "" {
-		escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(search))
-		where += ` AND lower(coalesce(a.external_username,'')||' '||coalesce(a.external_email,'')) LIKE ? ESCAPE '\'`
-		args = append(args, "%"+escaped+"%")
+		matches, searched := containsText("(coalesce(a.external_username,'')||' '||coalesce(a.external_email,''))", search)
+		where += " AND " + matches
+		args = append(args, searched...)
 	}
 	from := `
  FROM service_accounts a JOIN identities i ON i.uuid=a.uuid

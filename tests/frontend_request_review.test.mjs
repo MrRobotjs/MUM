@@ -53,7 +53,7 @@ test('Request review adapters', async t => {
 
   await t.test('paths, filters and reasons', () => {
     assert.equal(a.reviewPath('pending'), '/api/admin-requests?status=pending');
-    assert.equal(a.reviewPath('all', 40), '/api/admin-requests?status=all&before=40');
+    assert.equal(a.reviewPath('all', {}, 40), '/api/admin-requests?status=all&before=40');
     assert.equal(a.REVIEW_FILTERS[0], 'all');
     assert.equal(a.declineReason('   '), null);
     assert.equal(a.declineReason('  Not yet. '), 'Not yet.');

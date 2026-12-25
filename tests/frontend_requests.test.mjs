@@ -121,7 +121,7 @@ test('Request adapters', async t => {
 
   await t.test('pages of your own requests', () => {
     assert.equal(a.myRequestsPath(), '/api/requests?scope=mine');
-    assert.equal(a.myRequestsPath(42), '/api/requests?scope=mine&before=42');
+    assert.equal(a.myRequestsPath({}, 42), '/api/requests?scope=mine&before=42');
   });
 
   await t.test('who can cancel or leave', () => {

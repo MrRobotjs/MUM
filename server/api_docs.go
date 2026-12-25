@@ -287,7 +287,7 @@ var apiGroups = []apiGroup{
 		{"GET /api/discover/keywords", forMembers, "Find keywords", "Keywords that match what is typed."},
 	}},
 	{"Discover and requests", "Requests", "The caller's own requests. Each type has its own permission: Request Movies, Request Series or Request Music, and one more for 4K.", []apiEndpoint{
-		{"GET /api/requests", forMembers, "List my requests", "The requests the caller made or follows, 25 at a time."},
+		{"GET /api/requests", forMembers, "List my requests", "The requests the caller made or follows, 25 at a time. They can be searched, filtered by type and sorted."},
 		{"POST /api/requests", forMembers, "Request a title", "Asks for a movie, seasons of a show or an album. The caller needs the permission for that type, and Request for Others to ask for someone else."},
 		{"DELETE /api/requests/{request}", forMembers, "Cancel or stop following a request", "The person who made a pending request cancels it, which ends it for its followers too. A follower only stops following."},
 		{"POST /api/requests/follow", forMembers, "Follow a request", "Gets the caller the news about a title someone else has already requested."},
@@ -297,10 +297,10 @@ var apiGroups = []apiGroup{
 		{"GET /api/requests/requesters", forMembers, "Find people to request for", "People the caller can request a title for. It needs the Request for Others permission."},
 	}},
 	{"Discover and requests", "Managing requests", "Everyone's requests, for the people who approve them.", []apiEndpoint{
-		{"GET /api/admin-requests", "view_requests", "List everyone's requests", "All requests, or those with one status or for one title, newest first and 25 at a time."},
+		{"GET /api/admin-requests", "view_requests", "List everyone's requests", "All requests, or those with one status or type or for one title, 25 at a time. They can be searched and sorted."},
 		{"GET /api/admin-requests/{request}/deletion", "delete_requests", "Preview request deletion", "Check which actions are available and get the current confirmation token."},
 		{"POST /api/admin-requests/{request}/delete", "delete_requests", "Delete a request", "Delete the request for everyone. Changing an Arr app also requires Remove Requested Media. Files are preserved."},
-		{"GET /api/admin-requests/summary", "view_requests", "Count pending requests", "How many requests wait for a decision."},
+		{"GET /api/admin-requests/summary", "view_requests", "Count requests that need attention", "How many requests wait for a decision and how many failed."},
 		{"POST /api/admin-requests/{request}/approve", "review_requests", "Approve a request", "Approves a pending request and sends it to its Arr app."},
 		{"POST /api/admin-requests/{request}/decline", "review_requests", "Decline a request", "Declines a pending request, with an optional reason the requester sees."},
 		{"POST /api/admin-requests/{request}/retry", "review_requests", "Retry a failed request", "Sends a failed request to its Arr app again, from the step it stopped at."},

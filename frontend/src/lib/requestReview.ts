@@ -1,6 +1,6 @@
 import { requestJson } from '../util/apiClient'
 import { isArrKind, isRequestDeletionMode, type ArrKind, type RequestDeletionMode } from './arrApps'
-import { parseMediaRequest, parseRequestedOptions, type MediaRequest, type AdvancedRequestApp, type RequestedOptions, type TitleRef } from './requests'
+import { parseMediaRequest, parseRequestedOptions, requestFilterParams, type MediaRequest, type AdvancedRequestApp, type RequestFilters, type RequestedOptions, type TitleRef } from './requests'
 
 /** An account on the Requests page. */
 export type RequestPerson = { uuid: string; name: string }
@@ -71,8 +71,8 @@ export function parseReviewPage(value: unknown): ReviewPage {
   return { requests: v.requests.map(parseReviewRequest), next_before: v.next_before }
 }
 
-export const reviewPath = (status: ReviewFilter, before?: number | null) =>
-  `/api/admin-requests?${new URLSearchParams(before ? { status, before: String(before) } : { status })}`
+export const reviewPath = (status: ReviewFilter, filters: RequestFilters = {}, before?: number | null) =>
+  `/api/admin-requests?${new URLSearchParams({ status, ...requestFilterParams(filters, before) })}`
 
 /** Every request for one title, for its Manage panel. */
 export const titleReviewPath = (title: TitleRef) =>
@@ -87,11 +87,13 @@ export const REVIEW_SUMMARY_PATH = '/api/admin-requests/summary'
 
 const tally = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
 
-/** What waits for an administrator on Requests: pending requests. */
-export async function fetchWaitingCount(path: string): Promise<number> {
-  const { data } = await requestJson<{ data?: { pending?: unknown } }>(path)
-  if (!tally(data?.pending)) throw Error('Invalid summary')
-  return data.pending
+/** What needs attention on Requests: pending requests, and those that couldn't be sent. */
+export type RequestCounts = { pending: number; failed: number }
+
+export async function fetchRequestCounts(path: string): Promise<RequestCounts> {
+  const { data } = await requestJson<{ data?: { pending?: unknown; failed?: unknown } | null }>(path)
+  if (!tally(data?.pending) || !tally(data.failed)) throw Error('Invalid summary')
+  return { pending: data.pending, failed: data.failed }
 }
 
 /** The decline reason as the server takes it: trimmed, at most 500 characters, null when empty. */

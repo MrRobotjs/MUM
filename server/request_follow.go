@@ -101,7 +101,7 @@ func (a *App) followRequests(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, len(followed), "r.id IN ("+strings.TrimSuffix(strings.Repeat("?,", len(followed)), ",")+")", followed...)
+	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, len(followed), requestFilters{where: "r.id IN (" + strings.TrimSuffix(strings.Repeat("?,", len(followed)), ",") + ")", args: followed})
 	if err != nil {
 		domainError(w, err)
 		return

@@ -3,7 +3,7 @@ import { useSWRConfig } from 'swr'
 import useSWRInfinite from 'swr/infinite'
 import { useAuth } from '../contexts/AuthContext'
 import { getAuthSnapshot, subscribeToAuthStore } from '../store/authStore'
-import { fetchRequestPage, myRequestsPath, type RequestPage } from '../lib/requests'
+import { fetchRequestPage, myRequestsPath, type RequestFilters, type RequestPage } from '../lib/requests'
 
 type RequestCacheKey = readonly [path: string, actor: string, generation: number, view: boolean, review: boolean, deleteRequests: boolean, removeMedia: boolean, administrator: boolean]
 
@@ -25,11 +25,11 @@ export function readRequestData<Result>(read: (path: string) => Promise<Result>)
   }
 }
 
-/** Your requests, newest first, a page at a time. */
-export const useMyRequests = () => {
+/** Your requests, searched, filtered and sorted, a page at a time. */
+export const useMyRequests = (filters: RequestFilters) => {
   const key = useRequestCacheKey()
   const { data, error, isLoading, size, setSize, mutate } = useSWRInfinite(
-    (index: number, previous: RequestPage | null) => key(index === 0 ? myRequestsPath() : previous?.next_before ? myRequestsPath(previous.next_before) : null),
+    (index: number, previous: RequestPage | null) => key(index === 0 ? myRequestsPath(filters) : previous?.next_before ? myRequestsPath(filters, previous.next_before) : null),
     readRequestData(fetchRequestPage), { revalidateOnFocus: false },
   )
   return {

@@ -1,14 +1,14 @@
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
 import { readRequestData, useRequestCacheKey } from './useRequests'
-import { REVIEW_SUMMARY_PATH, fetchReviewPage, fetchWaitingCount, reviewPath, titleReviewPath, type ReviewFilter, type ReviewPage, type ReviewRequest } from '../lib/requestReview'
-import type { TitleRef } from '../lib/requests'
+import { REVIEW_SUMMARY_PATH, fetchReviewPage, fetchRequestCounts, reviewPath, titleReviewPath, type ReviewFilter, type ReviewPage, type ReviewRequest } from '../lib/requestReview'
+import type { RequestFilters, TitleRef } from '../lib/requests'
 
-/** Requests with one status (or all), newest first, a page at a time. */
-export const useReviewRequests = (status: ReviewFilter) => {
+/** Requests with one status (or all), searched, filtered and sorted, a page at a time. */
+export const useReviewRequests = (status: ReviewFilter, filters: RequestFilters) => {
   const key = useRequestCacheKey()
   const { data, error, isLoading, size, setSize, mutate } = useSWRInfinite(
-    (index: number, previous: ReviewPage | null) => key(index === 0 ? reviewPath(status) : previous?.next_before ? reviewPath(status, previous.next_before) : null),
+    (index: number, previous: ReviewPage | null) => key(index === 0 ? reviewPath(status, filters) : previous?.next_before ? reviewPath(status, filters, previous.next_before) : null),
     readRequestData(fetchReviewPage), { revalidateOnFocus: true },
   )
   return {
@@ -21,10 +21,10 @@ export const useReviewRequests = (status: ReviewFilter) => {
   }
 }
 
-/** Pending requests and open issues for the sidebar badge, refreshed every minute. */
-export const useWaitingRequestCount = (enabled: boolean) => {
+/** How many requests are pending and how many failed, refreshed every minute. */
+export const useRequestCounts = (enabled: boolean) => {
   const key = useRequestCacheKey()
-  const { data } = useSWR(key(enabled ? REVIEW_SUMMARY_PATH : null), readRequestData(fetchWaitingCount), { refreshInterval: 60_000 })
+  const { data } = useSWR(key(enabled ? REVIEW_SUMMARY_PATH : null), readRequestData(fetchRequestCounts), { refreshInterval: 60_000 })
   return data ?? null
 }
 

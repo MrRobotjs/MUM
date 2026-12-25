@@ -147,7 +147,15 @@ export function parseRequestPage(value: unknown): RequestPage {
 }
 
 /** The page of your requests before the given request ID; the first page without one. */
-export const myRequestsPath = (before?: number | null) => `/api/requests?${new URLSearchParams(before ? { scope: 'mine', before: String(before) } : { scope: 'mine' })}`
+/** What a list of requests shows: a search, one type, and the oldest first instead of the newest. */
+export type RequestFilters = { q?: string; type?: RequestMediaType; sort?: 'oldest' }
+
+/** The filters and page as the server takes them. */
+export const requestFilterParams = ({ q, type, sort }: RequestFilters, before?: number | null) => ({
+  ...(q ? { search: q } : {}), ...(type ? { media_type: type } : {}), ...(sort ? { sort } : {}), ...(before ? { before: String(before) } : {}),
+})
+
+export const myRequestsPath = (filters: RequestFilters = {}, before?: number | null) => `/api/requests?${new URLSearchParams({ scope: 'mine', ...requestFilterParams(filters, before) })}`
 
 export async function fetchRequestPage(path: string): Promise<RequestPage> {
   const { data } = await requestJson<{ data: unknown }>(path)
@@ -339,6 +347,9 @@ export async function cancelRequest(request: Pick<MediaRequest, 'id'>): Promise<
 
 /** A follower can leave a request at any time; the account that made it can cancel it only while it's pending. */
 export const canWithdraw = (request: Pick<MediaRequest, 'following' | 'status'>) => request.following || request.status === 'pending'
+
+/** How many people follow a request besides the one who made it. */
+export const describeFollowers = (followers: number) => (followers === 1 ? '1 more person wants it' : `${followers} more people want it`)
 
 /** What the confirmation says after Cancel or Leave. */
 export const CANCEL_MESSAGES: Record<CancelOutcome, string> = {

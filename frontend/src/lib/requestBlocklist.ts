@@ -1,5 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import { parseNamedTitle, titleRef, type DescribedTitleRef, type NamedTitle, type TitleRef } from './requests'
+import { parseNamedTitle, titleRef, type DescribedTitleRef, type NamedTitle, type RequestFilters, type TitleRef } from './requests'
 
 /** A title administrators blocked: nobody can request it and members don't see it. */
 export type BlockedTitle = NamedTitle & {
@@ -38,6 +38,13 @@ export function parseBlocklist(value: unknown): BlockedTitle[] {
   const v = value as { titles: unknown[] }
   if (!v || !Array.isArray(v.titles) || v.titles.length > 2000) throw Error('Invalid blocklist')
   return v.titles.map(parseBlockedTitle)
+}
+
+/** The blocked titles a search and type leave, in the order asked for; the server lists the newest first. */
+export function filterBlocklist(titles: BlockedTitle[], { q, type, sort }: RequestFilters): BlockedTitle[] {
+  const words = q?.toLowerCase()
+  const shown = titles.filter((t) => (!type || t.media_type === type) && (!words || [t.title, t.artist, t.blocked_by].some((v) => v?.toLowerCase().includes(words))))
+  return sort === 'oldest' ? shown.reverse() : shown
 }
 
 /** Whether a block reason can be sent; returns the problem, or null. */

@@ -30,7 +30,8 @@ export function DeleteRequestButton({ request, disabled, onChanged, compact }: P
   )
 }
 
-function DeleteRequestDialog({ request, onChanged, close }: Pick<Props, 'request' | 'onChanged'> & { close: () => void }) {
+/** Asks before deleting a request, and says what happens in its Arr app. */
+export function DeleteRequestDialog({ request, onChanged, close }: Pick<Props, 'request' | 'onChanged'> & { close: () => void }) {
   const { success, error } = useAlerts()
   const refresh = useRefreshRequests()
   const [original] = useState(request)

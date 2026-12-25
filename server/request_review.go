@@ -76,9 +76,10 @@ func requestAdminAuthority(ctx context.Context, tx *sql.Tx, actor, access string
 	return requirePermission(ctx, tx, actor, "administrator")
 }
 
-// reviewRequests serves GET /api/admin-requests?status=&before= (and
-// optionally media_type= with tmdb_id= or album_id= for one title) to administrators and
-// View Requests holders, newest first, 25 a page.
+// reviewRequests serves GET /api/admin-requests?status= (optionally with
+// media_type= and tmdb_id= or album_id= for one title) to administrators and
+// View Requests holders, 25 a page, searched by title, artist and requester,
+// filtered and sorted as requestFiltersFrom reads them.
 func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "view_requests")
 	if !ok || !a.discoverAvailable(w, r) {
@@ -99,13 +100,11 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_STATUS", "Unknown request status")
 		return
 	}
-	before := int64(1 << 62)
-	if raw := query.Get("before"); raw != "" {
-		if before, err = strconv.ParseInt(raw, 10, 64); err != nil || before < 1 {
-			fail(w, 400, "INVALID_CURSOR", "Invalid page")
-			return
-		}
+	filters, ok := requestFiltersFrom(w, query, "("+requestTitleText+"||char(10)||coalesce((SELECT "+humanNameSQL("u")+" FROM user_accounts u WHERE u.uuid=r.requested_by),''))")
+	if !ok {
+		return
 	}
+	filters.and(filter)
 	const page = 25
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -114,17 +113,15 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	// One title's requests, for its Manage panel.
-	where, args := "r.id<? AND "+filter, []any{before}
-	if query.Has("media_type") || query.Has("tmdb_id") || query.Has("album_id") {
+	if query.Has("tmdb_id") || query.Has("album_id") {
 		title, ok := titleRefFrom(query)
 		if !ok {
 			fail(w, 400, "INVALID_REQUEST", "Give a movie or show and its TMDB ID, or an album and its MusicBrainz ID")
 			return
 		}
-		where += " AND " + titleRefSQL
-		args = append(args, title.args()...)
+		filters.and(titleRefSQL, title.args()...)
 	}
-	views, err := a.readRequests(r.Context(), tx, actor.UUID, session, page+1, where, args...)
+	views, err := a.readRequests(r.Context(), tx, actor.UUID, session, page+1, filters)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -187,18 +184,18 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"requests": out, "next_before": next})
 }
 
-// requestReviewSummary serves GET /api/admin-requests/summary: the pending
-// count for the sidebar.
+// requestReviewSummary serves GET /api/admin-requests/summary: how many
+// requests wait for a decision and how many failed.
 func (a *App) requestReviewSummary(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.require(w, r, "view_requests"); !ok || !a.discoverAvailable(w, r) {
 		return
 	}
-	var pending int
-	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT count(*) FROM media_requests WHERE status='pending'").Scan(&pending); err != nil {
+	var pending, failed int
+	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT (SELECT count(*) FROM media_requests WHERE status='pending'),(SELECT count(*) FROM media_requests WHERE status='failed')").Scan(&pending, &failed); err != nil {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"pending": pending})
+	respond(w, 200, map[string]any{"pending": pending, "failed": failed})
 }
 
 // decideRequest serves POST /api/admin-requests/{request}/approve and

@@ -157,7 +157,11 @@ type mediaRequestView struct {
 // readRequests returns up to limit requests matching where, newest first.
 func (a *App) readRequests(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, viewer, session string, limit int, where string, args ...any) ([]mediaRequestView, error) {
+}, viewer, session string, limit int, f requestFilters) ([]mediaRequestView, error) {
+	order := "DESC"
+	if f.oldest {
+		order = "ASC"
+	}
 	rows, err := q.QueryContext(ctx, `SELECT r.id,t.media_type,t.tmdb_id,t.album_id,t.artist,t.title,t.year,coalesce(t.poster,''),r.status,r.decline_reason,r.requested_by=?,
 	 EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),
 	 (SELECT count(*) FROM media_request_followers f WHERE f.request_id=r.id),
@@ -165,7 +169,7 @@ func (a *App) readRequests(ctx context.Context, q interface {
 	 r.revision,r.created_at,r.updated_at,r.is_4k,d.size,d.size_left,d.downloads,d.state,d.eta
 	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id
 	 LEFT JOIN request_downloads d ON d.request_id=r.id AND r.status='processing' AND d.seen_at>?
-	 WHERE `+where+` ORDER BY r.id DESC LIMIT ?`, append(append([]any{viewer, viewer, utcTimestamp(time.Now().Add(-requestDownloadsFresh))}, args...), limit)...)
+	 WHERE `+f.where+` ORDER BY r.id `+order+` LIMIT ?`, append(append([]any{viewer, viewer, utcTimestamp(time.Now().Add(-requestDownloadsFresh))}, f.args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -664,7 +668,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	if autoApproved {
 		a.wakeHandoffs()
 	}
-	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, 1, "r.id=?", created)
+	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, 1, requestFilters{where: "r.id=?", args: []any{created}})
 	if err != nil {
 		domainError(w, err)
 		return
@@ -698,8 +702,9 @@ func requestAccountError(w http.ResponseWriter, err error) {
 	domainError(w, err)
 }
 
-// listRequests serves GET /api/requests?scope=mine&before=: the caller's own
-// requests and the ones they follow, 25 at a time.
+// listRequests serves GET /api/requests?scope=mine: the caller's own requests
+// and the ones they follow, 25 at a time, searched by title and artist,
+// filtered and sorted as requestFiltersFrom reads them.
 func (a *App) listRequests(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
 	if !ok {
@@ -710,17 +715,13 @@ func (a *App) listRequests(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_SCOPE", "Only your own requests can be listed here")
 		return
 	}
-	before := int64(1 << 62)
-	if raw := query.Get("before"); raw != "" {
-		var err error
-		if before, err = strconv.ParseInt(raw, 10, 64); err != nil || before < 1 {
-			fail(w, 400, "INVALID_CURSOR", "Invalid page")
-			return
-		}
+	filters, ok := requestFiltersFrom(w, query, requestTitleText)
+	if !ok {
+		return
 	}
+	filters.and("(r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?))", actor.UUID, actor.UUID)
 	const page = 25
-	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, page+1,
-		"r.id<? AND (r.requested_by=? OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?))", before, actor.UUID, actor.UUID)
+	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, page+1, filters)
 	if err != nil {
 		domainError(w, err)
 		return

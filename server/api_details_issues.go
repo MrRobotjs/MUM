@@ -3,7 +3,7 @@ package main
 import "slices"
 
 const apiExampleIssue = `"id": 14, "subject": "No sound after the intro", "kind": "audio", "visibility": "public", "anonymous": false, "media_type": "tv", "tmdb_id": 1399, "album_id": null, "title": "A Show", "artist": null, "year": 2026, "poster_url": "/api/discover/images?…",
- "season": 1, "episode": 3, "server_id": 1, "server": "Home", "service_type": "plex", "server_color": "#e5a00d", "status": "open", "progress": "backlog", "duplicate_of": null, "reporter": "alex", "mine": true, "conversation_locked": false, "can_post": true,
+ "season": 1, "episode": 3, "disc": null, "track": null, "server_id": 1, "server": "Home", "service_type": "plex", "server_color": "#e5a00d", "status": "open", "progress": "backlog", "duplicate_of": null, "reporter": "alex", "mine": true, "conversation_locked": false, "can_post": true,
  "followers": 2, "following": false, "can_follow": false, "posts": 3, "last_post_at": "2026-12-22T21:10:00Z", "revision": 1, "created_at": "2026-12-22T20:00:00Z", "updated_at": "2026-12-22T21:10:00Z"`
 
 // Fields and errors that several endpoints about issues share.
@@ -37,10 +37,11 @@ var apiIssueDetails = map[string]apiDetail{
 		Body: append([]apiField{{Name: "subject", Type: "string", Required: true, About: "What it is about, up to 120 characters."}, {Name: "kind", Type: "string", Required: true, About: apiIssueKindText},
 			{Name: "message", Type: "string", Required: true, About: "What happens, up to 2,000 characters."}, {Name: "visibility", Type: "string", About: "Who can read it. `account` issues are always private.", Values: []string{"public", "private"}},
 			{Name: "anonymous", Type: "boolean", About: "Hides the caller's name from readers without Reveal Anonymous Reporters."}, {Name: "server_id", Type: "integer or null", About: "The server it happens on."},
-			{Name: "season", Type: "integer or null", About: "The season, for a show."}, {Name: "episode", Type: "integer or null", About: "The episode. It needs `season`."}}, apiIssueTitle...),
+			{Name: "season", Type: "integer or null", About: "The season, for a show."}, {Name: "episode", Type: "integer or null", About: "The episode. It needs `season`."},
+			{Name: "disc", Type: "integer or null", About: "The disc of the track, for an album. It needs `track`."}, {Name: "track", Type: "integer or null", About: "The track's number on its disc. It needs `disc`."}}, apiIssueTitle...),
 		Example: `{"subject": "No sound after the intro", "kind": "audio", "message": "It goes silent at 1:30.", "visibility": "public", "media_type": "tv", "tmdb_id": 1399, "season": 1, "episode": 3, "server_id": 1}`,
 		Status:  201, Answer: `{"id": 14}`,
-		Errors: []apiError{apiBadBody, {400, "INVALID_ISSUE", "The subject, the kind, the message or the episode isn't valid."}, {400, "INVALID_ISSUE_SERVER", "The server can't be chosen for this."}, apiNoIssueRight, {404, "TITLE_NOT_FOUND", "TMDB doesn't know the title."},
+		Errors: []apiError{apiBadBody, {400, "INVALID_ISSUE", "The subject, the kind, the message, the episode or the track isn't valid."}, {400, "INVALID_ISSUE_SERVER", "The server can't be chosen for this."}, apiNoIssueRight, {404, "TITLE_NOT_FOUND", "TMDB doesn't know the title."},
 			{404, "ALBUM_NOT_FOUND", "MusicBrainz doesn't know the album."}, {409, "NOT_ON_A_SERVER", "No media server has the title."}, apiNotJSON},
 	},
 	"GET /api/issues/servers": {Answer: `{"servers": [{"id": 1, "name": "Home", "service_type": "plex"}]}`},
@@ -60,7 +61,7 @@ var apiIssueDetails = map[string]apiDetail{
 	"PATCH /api/issues/{issue}": {
 		Path: apiIssuePath,
 		Body: []apiField{apiIssueRev, {Name: "subject", Type: "string", Required: true, About: "The new subject, up to 120 characters."}, {Name: "kind", Type: "string", Required: true, About: apiIssueKindText},
-			{Name: "attachment", Type: "object", About: "Another title for the issue. Leaving it out keeps the one it has.", Fields: apiIssueTitle}},
+			{Name: "attachment", Type: "object", About: "Another title for the issue. Leaving it out keeps the one it has. Another title drops the season, episode or track.", Fields: apiIssueTitle}},
 		Example: `{"revision": 1, "subject": "No sound", "kind": "audio", "attachment": {"media_type": "movie", "tmdb_id": 603}}`, Answer: `{"id": 14}`,
 		Errors: []apiError{apiBadBody, {400, "INVALID_ISSUE", "The subject, the kind or the title isn't valid."}, {400, "INVALID_ISSUE_CATEGORY", "That kind doesn't fit the title."}, apiNoIssueRight, apiNoIssue, apiIssueStale, apiNotJSON},
 	},
@@ -71,8 +72,8 @@ var apiIssueDetails = map[string]apiDetail{
 	"GET /api/issues/{issue}/edits": {
 		Path: apiIssuePath, Query: []apiField{apiBefore},
 		Answer: `{"edits": [{"revision": 2, "editor": "alex", "edited_at": "2026-12-22T20:30:00Z", "first": true,
- "before": {"subject": "No sound", "kind": "audio", "title": "A Movie", "artist": null, "media_type": "movie", "tmdb_id": 603, "album_id": null, "year": 1999, "season": null, "episode": null, "visibility": "public"},
- "after": {"subject": "No sound after the intro", "kind": "audio", "title": "A Show", "artist": null, "media_type": "tv", "tmdb_id": 1399, "album_id": null, "year": 2026, "season": 1, "episode": 3, "visibility": "public"}}], "next_before": null}`,
+ "before": {"subject": "No sound", "kind": "audio", "title": "A Movie", "artist": null, "media_type": "movie", "tmdb_id": 603, "album_id": null, "year": 1999, "season": null, "episode": null, "disc": null, "track": null, "visibility": "public"},
+ "after": {"subject": "No sound after the intro", "kind": "audio", "title": "A Show", "artist": null, "media_type": "tv", "tmdb_id": 1399, "album_id": null, "year": 2026, "season": 1, "episode": 3, "disc": null, "track": null, "visibility": "public"}}], "next_before": null}`,
 		Errors: []apiError{apiNoIssue},
 	},
 	"POST /api/issues/{issue}/posts": {

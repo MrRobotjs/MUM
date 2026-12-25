@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faComment } from '@fortawesome/free-regular-svg-icons'
 import { ISSUE_KINDS, issueStatusLabel, type Issue } from '../../lib/issues'
+import { useIssueWhere } from '../../hooks/useIssueWhere'
 import { titleName } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { IssuePicture, PrivateMark } from './IssueCard'
@@ -19,6 +20,7 @@ export function IssueRow({ issue, selection }: {
   const icon = open ? ISSUE_PROGRESS_ICONS[issue.progress] : ISSUE_CLOSE_ICONS[issue.status]
   const color = open ? 'text-status-success' : issue.status === 'fixed' ? 'text-purple-500' : 'text-muted-foreground'
   const replies = issue.posts - 1
+  const where = useIssueWhere(issue)
   return (
     <li className={cn(selection && 'flex items-start', selection?.checked ? 'bg-primary/10 hover:bg-primary/15' : 'hover:bg-muted/40')}>
       {selection ? <Checkbox className="mt-4 ml-4 sm:ml-5"
@@ -34,7 +36,7 @@ export function IssueRow({ issue, selection }: {
           </div>
           <div className="mt-0.5 wrap-anywhere text-sm text-muted-foreground">
             #{issue.id} · {issue.reporter} opened <IssueTimestamp value={issue.created_at} /> · {ISSUE_KINDS[issue.kind]}
-            {issue.title ? ` · ${titleName(issue)}` : null}
+            {issue.title ? ` · ${titleName(issue)}` : null}{issue.track ? ` · ${where}` : null}
           </div>
         </div>
         {replies > 0 ? <span className="flex shrink-0 items-center gap-1 self-center text-sm text-muted-foreground" aria-label={`${replies} ${replies === 1 ? 'reply' : 'replies'}`}><FontAwesomeIcon icon={faComment} />{replies}</span> : null}

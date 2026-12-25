@@ -1,11 +1,10 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowDown, faArrowUp, faChevronDown, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useDiscoverCountries, useDiscoverFind, useDiscoverGenres, useDiscoverLanguages, useDiscoverRatings, useDiscoverStreamingServices } from '../../hooks/useDiscover'
 import { countActiveFilters, viewerRegion, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
-import { Badge } from '@/components/ui/badge'
+import { FilterCheckList, FilterChip, FilterSection } from './FilterParts'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -16,13 +15,6 @@ import { cn } from '@/lib/utils'
 const TV_STATUSES = ['Returning Series', 'Planned', 'In Production', 'Ended', 'Cancelled', 'Pilot']
 // Streaming services past this many wait behind Show More.
 const SERVICES_SHOWN = 24
-
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="space-y-2">
-    <h3 className="text-sm font-semibold">{title}</h3>
-    {children}
-  </section>
-)
 
 /**
  * A two-thumb slider that writes its range once it's let go; a thumb at its
@@ -75,16 +67,6 @@ const DateFilter = ({ id, label, value, min, max, onChange }: { id: string; labe
   )
 }
 
-/** A picked choice with a button to take it off. */
-const Chip = ({ label, onRemove }: { label: string; onRemove: () => void }) => (
-  <Badge variant="secondary" className="gap-1 pr-1">
-    {label}
-    <button type="button" aria-label={`Remove ${label}`} className="rounded-sm p-0.5 hover:bg-muted" onClick={onRemove}>
-      <FontAwesomeIcon icon={faXmark} className="size-3" />
-    </button>
-  </Badge>
-)
-
 /**
  * Pick any number of original languages: the picked ones sit in the box as
  * chips, and typing narrows the list below it. Titles in any of them are shown.
@@ -121,7 +103,7 @@ const LanguagePicker = ({ languages, chosen, onChange }: { languages?: DiscoverL
     <div className="relative">
       <div className="flex min-h-9 w-full items-center gap-1 rounded-md border border-input bg-transparent py-1 pr-1 pl-2 shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
         <div className="flex flex-1 flex-wrap items-center gap-1.5">
-          {chosen.map((code) => <Chip key={code} label={name(code)} onRemove={() => onChange(chosen.filter((c) => c !== code))} />)}
+          {chosen.map((code) => <FilterChip key={code} label={name(code)} onRemove={() => onChange(chosen.filter((c) => c !== code))} />)}
           <input ref={input} role="combobox" aria-label="Original language" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
             aria-activedescendant={open && options[active] ? `${listId}-${options[active].code}` : undefined}
             value={text} maxLength={60} placeholder={chosen.length ? '' : 'Any language'}
@@ -171,7 +153,7 @@ const FindFilter = ({ kind, label, chosen, single, onChange }: { kind: 'companie
       {chosen.length ? (
         <div className="flex flex-wrap gap-1.5">
           {chosen.map((id) => (
-            <Chip key={id} label={names[id] ?? `${kind === 'companies' ? 'Studio' : 'Keyword'} ${id}`} onRemove={() => onChange(chosen.filter((c) => c !== id))} />
+            <FilterChip key={id} label={names[id] ?? `${kind === 'companies' ? 'Studio' : 'Keyword'} ${id}`} onRemove={() => onChange(chosen.filter((c) => c !== id))} />
           ))}
         </div>
       ) : null}
@@ -190,19 +172,6 @@ const FindFilter = ({ kind, label, chosen, single, onChange }: { kind: 'companie
     </div>
   )
 }
-
-/** Checkboxes for a list of choices. */
-const CheckList = ({ options, chosen, onChange, idPrefix }: { options: { id: number; name: string }[]; chosen: number[]; onChange: (ids: number[]) => void; idPrefix: string }) => (
-  <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-    {options.map((o) => (
-      <div key={o.id} className="flex items-center gap-2">
-        <Checkbox id={`${idPrefix}-${o.id}`} checked={chosen.includes(o.id)}
-          onCheckedChange={(on) => onChange(on ? [...chosen, o.id] : chosen.filter((c) => c !== o.id))} />
-        <Label htmlFor={`${idPrefix}-${o.id}`} className="cursor-pointer text-sm font-normal">{o.name}</Label>
-      </div>
-    ))}
-  </div>
-)
 
 /**
  * The Movies and TV Shows filter panel. Every change is written straight to
@@ -243,36 +212,36 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
       // Escape in an open language list closes the list, not the panel.
       onEscapeKeyDown={(e) => { if (e.target instanceof Element && e.target.matches('[role="combobox"][aria-expanded="true"]')) e.preventDefault() }}>
       <div className="space-y-6">
-        <Section title={type === 'tv' ? 'First Air Date' : 'Release Date'}>
+        <FilterSection title={type === 'tv' ? 'First Air Date' : 'Release Date'}>
           <div className="grid gap-3 sm:grid-cols-2">
             <DateFilter id="filter-from" label="From" value={query.from} max={query.to} onChange={(from) => set({ from })} />
             <DateFilter id="filter-to" label="To" value={query.to} min={query.from} onChange={(to) => set({ to })} />
           </div>
-        </Section>
+        </FilterSection>
         {type === 'movie' ? (
-          <Section title="Studio">
+          <FilterSection title="Studio">
             <FindFilter kind="companies" label="Studios" single chosen={query.studio ? [query.studio] : []} onChange={(ids) => set({ studio: ids[0] })} />
-          </Section>
+          </FilterSection>
         ) : null}
-        <Section title="Genres">
-          {genres ? <CheckList idPrefix="genre" options={genres} chosen={query.genres ?? []} onChange={(ids) => set({ genres: ids })} />
+        <FilterSection title="Genres">
+          {genres ? <FilterCheckList idPrefix="genre" options={genres} chosen={query.genres ?? []} onChange={(ids) => set({ genres: ids })} />
             : <p className="text-sm text-muted-foreground">Loading…</p>}
-        </Section>
+        </FilterSection>
         {type === 'tv' ? (
-          <Section title="Status">
-            <CheckList idPrefix="status" options={TV_STATUSES.map((name, id) => ({ id, name }))} chosen={query.status ?? []} onChange={(ids) => set({ status: ids })} />
-          </Section>
+          <FilterSection title="Status">
+            <FilterCheckList idPrefix="status" options={TV_STATUSES.map((name, id) => ({ id, name }))} chosen={query.status ?? []} onChange={(ids) => set({ status: ids })} />
+          </FilterSection>
         ) : null}
-        <Section title="Keywords">
+        <FilterSection title="Keywords">
           <FindFilter kind="keywords" label="Keywords" chosen={query.keywords ?? []} onChange={(ids) => set({ keywords: ids })} />
-        </Section>
-        <Section title="Exclude Keywords">
+        </FilterSection>
+        <FilterSection title="Exclude Keywords">
           <FindFilter kind="keywords" label="Keywords to exclude" chosen={query.exclude_keywords ?? []} onChange={(ids) => set({ exclude_keywords: ids })} />
-        </Section>
-        <Section title="Original Language">
+        </FilterSection>
+        <FilterSection title="Original Language">
           <LanguagePicker languages={languages} chosen={query.language ?? []} onChange={(codes) => set({ language: codes })} />
-        </Section>
-        <Section title="Content Rating">
+        </FilterSection>
+        <FilterSection title="Content Rating">
           {ratings ? (
             <div className="flex flex-wrap gap-2">
               {ratings.map((r) => {
@@ -284,20 +253,20 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
               })}
             </div>
           ) : <p className="text-sm text-muted-foreground">Loading…</p>}
-        </Section>
-        <Section title="Runtime">
+        </FilterSection>
+        <FilterSection title="Runtime">
           <RangeFilter labels={['Shortest runtime', 'Longest runtime']} unit="minutes" open min={0} max={400} step={5} low={query.runtime_min} high={query.runtime_max}
             describe={(low, high) => `${low}-${high} minute runtime`} onChange={(low, high) => set({ runtime_min: low, runtime_max: high })} />
-        </Section>
-        <Section title="TMDB User Score">
+        </FilterSection>
+        <FilterSection title="TMDB User Score">
           <RangeFilter labels={['Lowest TMDB user score', 'Highest TMDB user score']} unit="out of 10" min={1} max={10} step={0.5} low={query.score_min} high={query.score_max}
             describe={(low, high) => `Ratings between ${low} and ${high}`} onChange={(low, high) => set({ score_min: low, score_max: high })} />
-        </Section>
-        <Section title="TMDB User Vote Count">
+        </FilterSection>
+        <FilterSection title="TMDB User Vote Count">
           <RangeFilter labels={['Fewest TMDB user votes', 'Most TMDB user votes']} unit="votes" open min={0} max={1000} step={10} low={query.votes_min} high={query.votes_max}
             describe={(low, high) => `Number of votes between ${low} and ${high}`} onChange={(low, high) => set({ votes_min: low, votes_max: high })} />
-        </Section>
-        <Section title="Streaming Services">
+        </FilterSection>
+        <FilterSection title="Streaming Services">
           {/* Another country's services replace the ones picked. */}
           <Select value={country} onValueChange={(code) => { setMoreServices(false); set({ watch_region: code === home ? undefined : code, providers: undefined }) }}>
             <SelectTrigger className="w-full" aria-label="Streaming country"><SelectValue /></SelectTrigger>
@@ -324,7 +293,7 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
               ) : null}
             </>
           ) : <p className="text-sm text-muted-foreground">Loading…</p>}
-        </Section>
+        </FilterSection>
       </div>
     </FilterDrawer>
   )

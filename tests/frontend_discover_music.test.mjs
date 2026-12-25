@@ -15,6 +15,58 @@ test('Music adapters', async t => {
     assert.equal(a.musicSearch({q: 1989}).q, '1989');
   });
 
+  await t.test('the filters are kept beside the sort and the search, and sent with both', () => {
+    const query = {sort: 'popular-all', types: ['album', 'ep'], genres: ['k-pop', 'r&b']};
+    assert.deepEqual(a.musicSearch(query), query);
+    assert.deepEqual(a.musicSearch({types: ['single', 'ep', 'ep'], genres: ['Rock', ' ', 'a,b', 7, 'x'.repeat(61)]}), {types: ['ep']});
+    assert.deepEqual(a.musicSearch({types: [], genres: 'rock'}), {});
+    assert.equal(a.musicSearch({genres: Array.from({length: 12}, (_, i) => `genre ${i}`)}).genres.length, 10);
+    assert.equal(a.discoverMusicPath(query, 1), '/api/discover/music?sort=popular-all&types=album%2Cep&genres=k-pop%2Cr%26b&page=1');
+    assert.equal(a.discoverMusicPath({q: 'x', genres: ['soul']}, 2), '/api/discover/music?query=x&genres=soul&page=2');
+    assert.equal(a.countMusicFilters(query), 4);
+    assert.equal(a.countMusicFilters({sort: 'popular-all'}), 0);
+  });
+
+  await t.test('typing finds genres, those that start with it first', () => {
+    assert.deepEqual(a.findGenres(['acid jazz', 'jazz', 'jazz fusion', 'rock'], ' Jazz ', ['jazz']), ['jazz fusion', 'acid jazz']);
+    assert.deepEqual(a.findGenres(['rock'], ' ', []), []);
+    assert.deepEqual(['trip hop', 'r&b'].map(a.genreName), ['Trip hop', 'R&B']);
+  });
+
+  await t.test('an artist’s card says what they are or play', () => {
+    const role = over => a.artistRole({member: true, type: 'Person', instruments: [], former: false, ...over});
+    assert.equal(role({member: false, type: 'Group'}), 'Group');
+    assert.equal(role({member: false}), 'Artist');
+    assert.equal(role({member: false, type: ''}), 'Artist');
+    assert.equal(role({instruments: ['drums', 'keyboard']}), 'Drums, keyboard');
+    assert.equal(role({}), 'Member');
+    assert.equal(role({former: true}), 'Former member');
+    assert.equal(role({former: true, instruments: ['guitar']}), 'Guitar · Former member');
+  });
+
+  await t.test('artists, their albums and the genres are read strictly', async t => {
+    const real = globalThis.fetch;
+    t.after(() => { globalThis.fetch = real; delete globalThis.window; });
+    globalThis.window = {location: {origin: 'http://localhost'}};
+    let data;
+    globalThis.fetch = async () => Response.json({data});
+    const person = {id: ID, name: 'Beth Gibbons', member: true, type: 'Person', instruments: ['lead vocals'], former: false, photo_url: null};
+    data = {artists: [person], complete: false};
+    assert.deepEqual(await a.fetchAlbumArtists('/x'), data);
+    for (const bad of [{id: '1'}, {name: ''}, {member: 'yes'}, {instruments: null}, {photo_url: 'https://example.com/x.jpg'}]) {
+      data = {artists: [{...person, ...bad}], complete: true};
+      await assert.rejects(a.fetchAlbumArtists('/x'), /Invalid artist/);
+    }
+    data = {artist: 'Portishead', results: [album()]};
+    assert.deepEqual(await a.fetchMoreAlbums('/x'), data);
+    data = {artist: 5, results: []};
+    await assert.rejects(a.fetchMoreAlbums('/x'), /Invalid albums/);
+    data = {genres: ['trip hop', 'a,b', 4]};
+    assert.deepEqual(await a.fetchMusicGenres('/x'), ['trip hop']);
+    data = {};
+    await assert.rejects(a.fetchMusicGenres('/x'), /Invalid genres/);
+  });
+
   await t.test('a search is asked for by its words, browsing by its sort', () => {
     assert.equal(a.discoverMusicPath({}, 1), '/api/discover/music?sort=popular-week&page=1');
     assert.equal(a.discoverMusicPath({sort: 'release-asc'}, 3), '/api/discover/music?sort=release-asc&page=3');
@@ -80,18 +132,19 @@ test('Music screens', async t => {
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.music; });
   const m = await loadFrontend(`
-import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverMusicPage} from './src/pages/DiscoverMusicPage';import {DiscoverAlbumPage} from './src/pages/DiscoverAlbumPage';
-export const music=()=>renderToString(React.createElement(DiscoverMusicPage));export const album=()=>renderToString(React.createElement(DiscoverAlbumPage));
+import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverMusicPage} from './src/pages/DiscoverMusicPage';import {DiscoverAlbumPage} from './src/pages/DiscoverAlbumPage';import {MusicFilters} from './src/components/discover/MusicFilters';
+export const music=()=>renderToString(React.createElement(DiscoverMusicPage));export const album=()=>renderToString(React.createElement(DiscoverAlbumPage));export const filters=query=>renderToString(React.createElement(MusicFilters,{query,open:true,onOpenChange(){},onChange(){}}));
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /hooks\/(useDiscover|useIssues|useRequestReview|useRequests)$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /hooks\/(useDiscover|useIssues|useRequestReview|useRequests)$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$|components\/ui\/sheet$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=()=>({pathname:'/'});"
+      : /sheet$/.test(s) ? "import React from 'react';const Box=(p)=>React.createElement('div',null,p.children);export const Sheet=Box,SheetContent=Box,SheetHeader=Box,SheetTitle=Box,SheetDescription=Box,SheetClose=Box,SheetFooter=Box,SheetTrigger=Box;"
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!!globalThis.music.admin,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>(globalThis.music.may??[]).includes(p),hasAnyPermission:(...p)=>p.some(x=>(globalThis.music.may??[]).includes(x))});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useRequestAllowance$/.test(s) ? 'export const useRequestAllowance=on=>on?globalThis.music.allowance:undefined;'
       : /useIssues$/.test(s) ? 'export const useIssueList=filter=>({issues:filter?.album_id?globalThis.music.issues:undefined});export const useRefreshIssues=()=>()=>{};'
       : /useRequestReview$/.test(s) ? 'export const useTitleRequests=()=>[];export const useRefreshRequestReview=()=>()=>{};'
       : /useRequests$/.test(s) ? 'export const useRefreshRequests=()=>()=>{};'
-      : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});',
+      : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});export const useMusicGenres=()=>({});export const useAlbumArtists=()=>globalThis.music.artists??{};export const useMoreAlbums=()=>({more:globalThis.music.more});',
   }});
   const list = {albums: [album({availability: [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}]}), album({id: ID.replace('0da', '2da'), title: 'Endless', request: {status: 'pending', seasons: [], mine: false, following: false}}), album({id: ID.replace('0da', '1da'), title: 'Bare', year: null, cover_url: null, type: 'EP'})], loading: false, loadingMore: false, hasMore: false, loadMore() {}, retry() {}};
 
@@ -112,6 +165,29 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     const html = m.music();
     assert.doesNotMatch(html, /aria-label="Sort by"/);
     assert.match(html, /Nothing found for “zzz”/);
+  });
+
+  await t.test('the Filters button counts what is on, while searching too', () => {
+    globalThis.music = {search: {}, list};
+    assert.match(m.music(), /aria-label="Filters"/);
+    globalThis.music = {search: {q: 'zzz', types: ['ep'], genres: ['soul']}, list: {...list, albums: []}};
+    const html = m.music();
+    assert.match(html, /aria-label="Filters, 2 Active Filters"/);
+    assert.match(html, /No albums match these filters\./);
+    assert.doesNotMatch(html, /no genre yet/);
+    globalThis.music = {search: {sort: 'release-desc', genres: ['soul']}, list};
+    assert.match(m.music(), /Most new albums have no genre yet/);
+  });
+
+  await t.test('the filter panel ticks common genres and lists the others as chips', () => {
+    const html = m.filters({types: ['ep'], genres: ['k-pop', 'trip hop']}).replaceAll('<!-- -->', '');
+    assert.equal(html.match(/aria-checked="true"/g).length, 2);
+    assert.match(html, />R&amp;B</);
+    assert.match(html, /aria-label="Remove Trip hop"/);
+    assert.doesNotMatch(html, /Remove K-pop/);
+    assert.match(html, /placeholder="Search genres, like trip hop"/);
+    assert.doesNotMatch(html, /genres can be picked/);
+    assert.match(m.filters({genres: Array.from({length: 10}, (_, i) => `genre ${i}`)}).replaceAll('<!-- -->', ''), /Up to 10 genres can be picked/);
   });
 
   await t.test('a search says it is still going on and counts the retries', () => {
@@ -140,6 +216,17 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     globalThis.music = {params: {albumId: ID}, may: ['request_music'], ...state, one: {loading: false, album: {...album(), kinds: [], release_date: null, genres: [], label: '', tracks: [], ...over}}};
     return m.album();
   };
+  await t.test('an album page shows its artist like a cast, then their other albums', () => {
+    assert.doesNotMatch(page({}), />Artist</, 'nobody is known');
+    assert.match(page({}, {artists: {loading: true}}), />Artist</, 'the row waits for the first answer');
+    const people = [{id: '1', name: 'Portishead', member: false, type: 'Group', instruments: [], former: false, photo_url: null}, {id: '2', name: 'Beth Gibbons', member: true, type: 'Person', instruments: ['lead vocals'], former: false, photo_url: '/api/discover/images?p=y'}];
+    const html = page({}, {artists: {artists: people}, more: {artist: 'Portishead', results: [album({title: 'Third'})]}});
+    for (const want of [/>Artist</, /title="Portishead · Group"/, /title="Beth Gibbons · Lead vocals"/, /More by Portishead/, /aria-label="Third by Frank Ocean \(2016\)"/]) assert.match(html, want);
+    assert.ok(html.indexOf('Beth Gibbons') < html.indexOf('More by Portishead'));
+    assert.match(page({}, {artists: {artists: [people[0], {...people[0], id: '3', name: 'Low'}]}}), />Artists</);
+    assert.doesNotMatch(page({}, {more: {artist: 'Portishead', results: []}}), /More by/);
+  });
+
   await t.test('an album can be requested by those who may, once', () => {
     assert.match(page({}), requestButton);
     assert.doesNotMatch(page({}, {may: ['request_movies']}), requestButton);

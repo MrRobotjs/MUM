@@ -1,16 +1,15 @@
 import { useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDownWideShort, faCircleExclamation, faFilm, faFilter, faTv } from '@fortawesome/free-solid-svg-icons'
+import { faArrowDownWideShort, faCircleExclamation, faFilm, faTv } from '@fortawesome/free-solid-svg-icons'
 import { DiscoverFilters } from './DiscoverFilters'
 import { DiscoverPagedGrid } from './DiscoverPagedGrid'
+import { FilterButton } from './FilterButton'
 import { DiscoverSearchBar } from './DiscoverSearch'
 import { useDiscoverBrowse } from '../../hooks/useDiscover'
 import { browseSearch, browseSorts, countActiveFilters, type DiscoverBrowseQuery, type DiscoverMediaType } from '../../lib/discover'
-import { activeFiltersLabel } from '../../lib/activeFilters'
 import { appPaths } from '../../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const PAGES = {
@@ -40,17 +39,15 @@ export const DiscoverBrowse = ({ type }: { type: DiscoverMediaType }) => {
         <h1 className="flex min-w-0 items-center gap-3 text-2xl font-bold sm:text-3xl">
           <FontAwesomeIcon icon={page.icon} className="size-5 text-muted-foreground" />{page.title}
         </h1>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-2">
           <FontAwesomeIcon icon={faArrowDownWideShort} className="text-muted-foreground" aria-hidden="true" />
           <Select value={sort} onValueChange={choose}>
-            <SelectTrigger className="w-60" aria-label="Sort by"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-60 min-w-0 shrink" aria-label="Sort by"><SelectValue /></SelectTrigger>
             <SelectContent>
               {browseSorts(type).map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
             </SelectContent>
           </Select>
-          <Button variant="outline" onClick={() => { setOpened(true); setFiltering(true) }}>
-            <FontAwesomeIcon icon={faFilter} />{activeFiltersLabel(active)}
-          </Button>
+          <FilterButton active={active} onClick={() => { setOpened(true); setFiltering(true) }} />
         </div>
       </div>
       {opened ? <DiscoverFilters type={type} query={query} open={filtering} onOpenChange={setFiltering} onChange={(next) => show(next, true)} /> : null}

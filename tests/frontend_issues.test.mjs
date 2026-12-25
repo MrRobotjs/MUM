@@ -7,7 +7,7 @@ const load = () => loadFrontend("export * from './src/lib/issues';");
 const issue = (extra = {}) => ({
   id: 4, subject: 'No sound', kind: 'audio', visibility: 'public', anonymous: false,
   media_type: 'tv', tmdb_id: 1399, album_id: null, artist: null, title: 'Thrones', year: 2011, poster_url: '/api/discover/images?ref=x',
-  season: 2, episode: 5, server_id: 3, server: 'Plex Home', service_type: 'plex', server_color: null, status: 'open', progress: 'backlog', duplicate_of: null, reporter: 'member', mine: true, can_post: true, conversation_locked: false,
+  season: 2, episode: 5, disc: null, track: null, server_id: 3, server: 'Plex Home', service_type: 'plex', server_color: null, status: 'open', progress: 'backlog', duplicate_of: null, reporter: 'member', mine: true, can_post: true, conversation_locked: false,
   followers: 0, following: false, can_follow: false, posts: 3, last_post_at: '2026-12-10T10:00:00.000000000Z', revision: 2, created_at: '2026-12-09T10:00:00.000000000Z', updated_at: '2026-12-10T10:00:00.000000000Z', ...extra,
 });
 const general = (extra = {}) => issue({subject: 'Can’t connect', kind: 'connection', media_type: null, tmdb_id: null, title: null, year: null, poster_url: null, season: null, episode: null, ...extra});
@@ -46,6 +46,11 @@ test('Issue adapters', async t => {
     for (const bad of [albumIssue({kind: 'video'}), albumIssue({album_id: '603'}), albumIssue({tmdb_id: 603}), albumIssue({season: 1}), issue({album_id: ALBUM}), general({album_id: ALBUM}), general({artist: 'x'})])
       assert.throws(() => a.parseIssue(bad), JSON.stringify(bad));
     assert.equal(a.issueWhere(albumIssue()), null);
+    assert.deepEqual(a.parseIssue(albumIssue({disc: 1, track: 3})), albumIssue({disc: 1, track: 3}));
+    for (const bad of [albumIssue({track: 3}), albumIssue({disc: 1}), albumIssue({disc: 1, track: 0}), issue({disc: 1, track: 3}), general({disc: 1, track: 3})])
+      assert.throws(() => a.parseIssue(bad), JSON.stringify(bad));
+    assert.equal(a.issueWhere(albumIssue({disc: 1, track: 3})), 'Track 3');
+    assert.equal(a.issueWhere(albumIssue({disc: 2, track: 1})), 'Disc 2 · Track 1');
     assert.deepEqual(a.issueTitle(albumIssue()), {media_type: 'album', album_id: ALBUM});
     assert.deepEqual(a.issueTitle(issue()), {media_type: 'tv', tmdb_id: 1399});
     assert.equal(a.issueTitle(general()), null);

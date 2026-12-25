@@ -29,6 +29,10 @@ const (
 	listenBrainzAPI = "https://api.listenbrainz.org/1"
 	// MusicBrainz takes one request a second from each address.
 	musicBrainzGap = 1100 * time.Millisecond
+	// ListenBrainz asks each application for no more than one a second.
+	listenBrainzGap = 1050 * time.Millisecond
+	// A service that says how long to wait is believed up to this long.
+	musicHoldMax = time.Minute
 	// MusicBrainz often answers that it is busy; another try usually works.
 	musicTries = 4
 	// ListenBrainz at times drops many of its connections. That fails quickly
@@ -48,6 +52,9 @@ const (
 	// ListenBrainz ranks at most 1,000 albums and gives 100 at a time.
 	chartBlock  = 100
 	chartBlocks = 10
+	// A rare genre can take every block. Whoever asked is told to ask again
+	// after this long, which carries on from the blocks read so far.
+	chartTime   = 20 * time.Second
 	newAlbumsIn = "30"
 	albumSearch = 100
 	// ListenBrainz can't take an address naming many more albums than this.
@@ -81,6 +88,8 @@ var (
 type catalogueAlbum struct {
 	ID, Title, Artist, Type, Date string
 	cover                         string
+	// genres are in lower case, and only known for albums in a list.
+	genres []string
 }
 
 type albumTrack struct {
@@ -98,6 +107,8 @@ type albumDetails struct {
 	Genres []string
 	Label  string
 	Tracks []albumTrack
+	// Artists are the ones the album is credited to.
+	Artists []albumArtist
 }
 
 // musicKeep says how long a kind of answer is remembered.
@@ -112,6 +123,7 @@ var (
 	keepList   = musicKeep{ttl: 6 * time.Hour, list: true}
 	keepSearch = musicKeep{ttl: time.Hour}
 	keepAlbum  = musicKeep{ttl: 24 * time.Hour}
+	keepGenres = musicKeep{ttl: 7 * 24 * time.Hour, list: true}
 )
 
 // musicAnswer is one remembered answer; callers asking the same thing while
@@ -124,17 +136,28 @@ type musicAnswer struct {
 	renewing bool
 	albums   []catalogueAlbum
 	details  albumDetails
-	err      error
+	genres   []string
+	artist   musicArtist
+	// photo is a reference to an artist's picture, empty when there is none.
+	photo string
+	err   error
 }
 
 type musicCatalogue struct {
 	musicBrainz, listenBrainz string
 	http                      *http.Client
-	gap, pause                time.Duration
+	// brainzTurns and listenTurns space the requests to each service.
+	brainzTurns, listenTurns musicTurns
+	pause, chartTime         time.Duration
 
 	mu      sync.Mutex
 	answers map[string]*musicAnswer
-	// next is when MusicBrainz may be asked again.
+}
+
+// musicTurns spaces requests to one service. The catalogue's lock guards next.
+type musicTurns struct {
+	gap time.Duration
+	// next is when the service may be asked again.
 	next time.Time
 }
 
@@ -145,7 +168,8 @@ func newMusicCatalogue() *musicCatalogue {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSHandshakeTimeout = 3 * time.Second
 	return &musicCatalogue{
-		musicBrainz: musicBrainzAPI, listenBrainz: listenBrainzAPI, gap: musicBrainzGap, pause: listenBrainzPause,
+		musicBrainz: musicBrainzAPI, listenBrainz: listenBrainzAPI, pause: listenBrainzPause, chartTime: chartTime,
+		brainzTurns: musicTurns{gap: musicBrainzGap}, listenTurns: musicTurns{gap: listenBrainzGap},
 		http:    &http.Client{Timeout: 15 * time.Second, CheckRedirect: refuse, Transport: transport},
 		answers: map[string]*musicAnswer{},
 	}
@@ -181,7 +205,7 @@ func (c *musicCatalogue) answer(ctx context.Context, key string, keep musicKeep,
 			case old != nil && keep.list:
 				old.renewing, old.expires = false, time.Now().Add(musicOldAnswerTTL)
 			case old != nil && !errors.Is(err, errAlbumNotFound):
-				fresh.albums, fresh.details, fresh.err, fresh.expires = old.albums, old.details, nil, time.Now().Add(musicOldAnswerTTL)
+				fresh.albums, fresh.details, fresh.artist, fresh.photo, fresh.err, fresh.expires = old.albums, old.details, old.artist, old.photo, nil, time.Now().Add(musicOldAnswerTTL)
 			case c.answers[key] == fresh:
 				delete(c.answers, key)
 			}
@@ -217,11 +241,11 @@ func (c *musicCatalogue) forgetOld(now time.Time) {
 	}
 }
 
-// waitTurn spaces requests to MusicBrainz.
-func (c *musicCatalogue) waitTurn(ctx context.Context) error {
+// waitTurn waits until a service may be asked again.
+func (c *musicCatalogue) waitTurn(ctx context.Context, turns *musicTurns) error {
 	c.mu.Lock()
 	now := time.Now()
-	turn := c.next
+	turn := turns.next
 	if turn.Before(now) {
 		turn = now
 	}
@@ -230,7 +254,7 @@ func (c *musicCatalogue) waitTurn(ctx context.Context) error {
 		c.mu.Unlock()
 		return errMusicBusy
 	}
-	c.next = turn.Add(c.gap)
+	turns.next = turn.Add(turns.gap)
 	c.mu.Unlock()
 	timer := time.NewTimer(time.Until(turn))
 	defer timer.Stop()
@@ -242,9 +266,23 @@ func (c *musicCatalogue) waitTurn(ctx context.Context) error {
 	}
 }
 
-// ask makes one request and decodes the JSON answer into out. again is true
-// when trying once more may help.
-func (c *musicCatalogue) ask(ctx context.Context, address string, body, out any) (again bool, err error) {
+// holdOff keeps a service from being asked for as long as it says, in seconds.
+func (c *musicCatalogue) holdOff(turns *musicTurns, seconds string) {
+	wait, err := strconv.Atoi(seconds)
+	if err != nil || wait <= 0 {
+		return
+	}
+	until := time.Now().Add(min(time.Duration(min(wait, 3600))*time.Second, musicHoldMax))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if turns.next.Before(until) {
+		turns.next = until
+	}
+}
+
+// ask makes one request and decodes the JSON answer into out; a *string gets
+// the answer as it is. again is true when trying once more may help.
+func (c *musicCatalogue) ask(ctx context.Context, turns *musicTurns, address string, body, out any) (again bool, err error) {
 	method, sent := http.MethodGet, io.Reader(nil)
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -271,6 +309,9 @@ func (c *musicCatalogue) ask(ctx context.Context, address string, body, out any)
 	case response.StatusCode == http.StatusNotFound:
 		return false, errAlbumNotFound
 	case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500:
+		if response.StatusCode == http.StatusTooManyRequests {
+			c.holdOff(turns, response.Header.Get("X-RateLimit-Reset-In"))
+		}
 		return true, errMusicUnavailable
 	case response.StatusCode != http.StatusOK:
 		return false, errMusicUnavailable
@@ -278,6 +319,10 @@ func (c *musicCatalogue) ask(ctx context.Context, address string, body, out any)
 	raw, err := io.ReadAll(io.LimitReader(response.Body, musicBodyLimit+1))
 	if err != nil {
 		return true, errMusicUnavailable
+	}
+	if text, ok := out.(*string); ok && len(raw) <= musicBodyLimit {
+		*text = string(raw)
+		return false, nil
 	}
 	if len(raw) > musicBodyLimit || json.Unmarshal(raw, out) != nil {
 		return false, errMusicUnavailable
@@ -288,12 +333,14 @@ func (c *musicCatalogue) ask(ctx context.Context, address string, body, out any)
 // askMusicBrainz asks up to tries times, and fails with errMusicBusy when once
 // more could still help.
 func (c *musicCatalogue) askMusicBrainz(ctx context.Context, path string, query url.Values, tries int, out any) error {
-	query.Set("fmt", "json")
+	if !query.Has("fmt") {
+		query.Set("fmt", "json")
+	}
 	for try := 1; ; try++ {
-		if err := c.waitTurn(ctx); err != nil {
+		if err := c.waitTurn(ctx, &c.brainzTurns); err != nil {
 			return err
 		}
-		again, err := c.ask(ctx, c.musicBrainz+path+"?"+query.Encode(), nil, out)
+		again, err := c.ask(ctx, &c.brainzTurns, c.musicBrainz+path+"?"+query.Encode(), nil, out)
 		switch {
 		case err == nil || !again:
 			return err
@@ -308,14 +355,25 @@ func (c *musicCatalogue) askListenBrainz(ctx context.Context, path string, query
 	if len(query) > 0 {
 		address += "?" + query.Encode()
 	}
+	dropped := false
 	for try := 1; ; try++ {
-		again, err := c.ask(ctx, address, body, out)
+		// A dropped connection never reached the service, so its turn is still unused.
+		if !dropped {
+			if err := c.waitTurn(ctx, &c.listenTurns); err != nil {
+				return err
+			}
+		}
+		again, err := c.ask(ctx, &c.listenTurns, address, body, out)
+		dropped = errors.Is(err, errMusicConnection)
 		tries := musicTries
-		if errors.Is(err, errMusicConnection) {
+		if dropped {
 			tries = connectionTries
 		}
 		if err == nil || !again || try >= tries {
 			return err
+		}
+		if !dropped {
+			continue
 		}
 		timer := time.NewTimer(c.pause)
 		select {
@@ -341,7 +399,7 @@ func albumCover(album, edition string, picture int64) string {
 }
 
 // albumFacts is what ListenBrainz knows about an album without asking
-// MusicBrainz: its name, type, first release and cover.
+// MusicBrainz: its name, type, first release, cover and tags.
 type albumFacts struct {
 	Group struct {
 		Name    string `json:"name"`
@@ -350,13 +408,40 @@ type albumFacts struct {
 		Edition string `json:"caa_release_mbid"`
 		Picture int64  `json:"caa_id"`
 	} `json:"release_group"`
+	Tags struct {
+		Album  []musicTag `json:"release_group"`
+		Artist []musicTag `json:"artist"`
+	} `json:"tag"`
+}
+
+type musicTag struct {
+	Name  string `json:"tag"`
+	Count int    `json:"count"`
+	// Genre is empty for a tag that isn't a genre.
+	Genre string `json:"genre_mbid"`
+}
+
+// genres are the album's, or its artist's when it was given none.
+func (f albumFacts) genres() []string {
+	genres := []string{}
+	for _, tags := range [][]musicTag{f.Tags.Album, f.Tags.Artist} {
+		for _, tag := range tags {
+			if tag.Genre != "" {
+				genres = appendGenre(genres, tag.Name)
+			}
+		}
+		if len(genres) > 0 {
+			break
+		}
+	}
+	return genres
 }
 
 func (c *musicCatalogue) facts(ctx context.Context, ids []string) (map[string]albumFacts, error) {
 	out := map[string]albumFacts{}
 	for block := range slices.Chunk(ids, albumFactsBlock) {
 		part := map[string]albumFacts{}
-		if err := c.askListenBrainz(ctx, "/metadata/release_group/", url.Values{"release_group_mbids": {strings.Join(block, ",")}}, nil, &part); err != nil {
+		if err := c.askListenBrainz(ctx, "/metadata/release_group/", url.Values{"release_group_mbids": {strings.Join(block, ",")}, "inc": {"tag"}}, nil, &part); err != nil {
 			return out, err
 		}
 		maps.Copy(out, part)
@@ -398,7 +483,7 @@ func (c *musicCatalogue) chartPart(ctx context.Context, span string, block int) 
 				continue
 			}
 			out.albums = appendAlbum(out.albums, catalogueAlbum{ID: e.ID, Title: e.Title, Artist: e.Artist, Type: f.Group.Type, Date: f.Group.Date,
-				cover: albumCover(e.ID, f.Group.Edition, f.Group.Picture)})
+				cover: albumCover(e.ID, f.Group.Edition, f.Group.Picture), genres: f.genres()})
 		}
 		return nil
 	})
@@ -413,16 +498,22 @@ func appendAlbum(albums []catalogueAlbum, album catalogueAlbum) []catalogueAlbum
 	return append(albums, album)
 }
 
-// chart returns one page of the most played albums, and whether more follow.
-// Blocks are read only as far as the page needs.
-func (c *musicCatalogue) chart(ctx context.Context, span string, page, size int) ([]catalogueAlbum, bool, error) {
+// chart returns one page of the most played albums that pass the filter, and
+// whether more follow. Blocks are read only as far as the page needs. It fails
+// with errMusicBusy when that takes too long; the blocks read are remembered.
+func (c *musicCatalogue) chart(ctx context.Context, span string, filter albumFilter, page, size int) ([]catalogueAlbum, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.chartTime)
+	defer cancel()
 	albums := []catalogueAlbum{}
 	for block := 0; block < chartBlocks && len(albums) <= page*size; block++ {
 		part, err := c.chartPart(ctx, span, block)
-		if err != nil {
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			return nil, false, errMusicBusy
+		case err != nil:
 			return nil, false, err
 		}
-		for _, album := range part.albums {
+		for _, album := range filter.pick(part.albums) {
 			albums = appendAlbum(albums, album)
 		}
 	}
@@ -442,14 +533,15 @@ func (c *musicCatalogue) newAlbums(ctx context.Context) ([]catalogueAlbum, error
 		var fresh struct {
 			Payload struct {
 				Albums []struct {
-					ID      string `json:"release_group_mbid"`
-					Title   string `json:"release_name"`
-					Artist  string `json:"artist_credit_name"`
-					Type    string `json:"release_group_primary_type"`
-					Kind    string `json:"release_group_secondary_type"`
-					Date    string `json:"release_date"`
-					Edition string `json:"caa_release_mbid"`
-					Picture int64  `json:"caa_id"`
+					ID      string   `json:"release_group_mbid"`
+					Title   string   `json:"release_name"`
+					Artist  string   `json:"artist_credit_name"`
+					Type    string   `json:"release_group_primary_type"`
+					Kind    string   `json:"release_group_secondary_type"`
+					Date    string   `json:"release_date"`
+					Edition string   `json:"caa_release_mbid"`
+					Picture int64    `json:"caa_id"`
+					Tags    []string `json:"release_tags"`
 				} `json:"releases"`
 			} `json:"payload"`
 		}
@@ -467,7 +559,11 @@ func (c *musicCatalogue) newAlbums(ctx context.Context) ([]catalogueAlbum, error
 				continue
 			}
 			seen[e.ID] = true
-			out.albums = append(out.albums, catalogueAlbum{ID: e.ID, Title: title, Artist: clip(e.Artist, 300), Type: e.Type, Date: e.Date, cover: albumCover(e.ID, e.Edition, e.Picture)})
+			genres := []string{}
+			for _, tag := range e.Tags {
+				genres = appendGenre(genres, tag)
+			}
+			out.albums = append(out.albums, catalogueAlbum{ID: e.ID, Title: title, Artist: clip(e.Artist, 300), Type: e.Type, Date: e.Date, cover: albumCover(e.ID, e.Edition, e.Picture), genres: genres})
 		}
 		slices.SortStableFunc(out.albums, func(x, y catalogueAlbum) int { return strings.Compare(y.Date, x.Date) })
 		return nil
@@ -479,8 +575,13 @@ func (c *musicCatalogue) newAlbums(ctx context.Context) ([]catalogueAlbum, error
 }
 
 type artistCredit []struct {
-	Name string `json:"name"`
-	Join string `json:"joinphrase"`
+	Name   string `json:"name"`
+	Join   string `json:"joinphrase"`
+	Artist struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Type string `json:"type"`
+	} `json:"artist"`
 }
 
 func (credit artistCredit) String() string {
@@ -573,9 +674,11 @@ func (c *musicCatalogue) search(ctx context.Context, text string) ([]catalogueAl
 			played[p.ID] = p.Plays
 		}
 		for i, album := range out.albums {
-			if f := facts[album.ID].Group; f.Edition != "" {
-				out.albums[i].cover = albumCover(album.ID, f.Edition, f.Picture)
+			f := facts[album.ID]
+			if f.Group.Edition != "" {
+				out.albums[i].cover = albumCover(album.ID, f.Group.Edition, f.Group.Picture)
 			}
+			out.albums[i].genres = f.genres()
 		}
 		slices.SortStableFunc(out.albums, func(x, y catalogueAlbum) int { return int(min(max(played[y.ID]-played[x.ID], -1), 1)) })
 		return nil
@@ -661,16 +764,13 @@ func (c *musicCatalogue) listenBrainzAlbum(ctx context.Context, id string) (albu
 	var found map[string]struct {
 		albumFacts
 		Artist struct {
-			Name string `json:"name"`
+			Name    string `json:"name"`
+			Artists []struct {
+				ID   string `json:"artist_mbid"`
+				Name string `json:"name"`
+				Type string `json:"type"`
+			} `json:"artists"`
 		} `json:"artist"`
-		Tags struct {
-			Album []struct {
-				Name  string `json:"tag"`
-				Count int    `json:"count"`
-				// Genre is empty for a tag that isn't a genre.
-				Genre string `json:"genre_mbid"`
-			} `json:"release_group"`
-		} `json:"tag"`
 		Recording struct {
 			Media []struct {
 				Position int `json:"position"`
@@ -697,6 +797,9 @@ func (c *musicCatalogue) listenBrainzAlbum(ctx context.Context, id string) (albu
 	}
 	d := albumDetails{ID: id, Title: title, Artist: clip(album.Artist.Name, 300), Type: album.Group.Type, Date: album.Group.Date,
 		cover: albumCover(id, album.Group.Edition, album.Group.Picture), Kinds: []string{}, Genres: []string{}, Tracks: []albumTrack{}}
+	for _, by := range album.Artist.Artists {
+		d.addArtist(by.ID, by.Name, by.Type)
+	}
 	genres := []musicBrainzGenre{}
 	for _, tag := range album.Tags.Album {
 		if tag.Genre != "" {
@@ -746,7 +849,6 @@ func (d *albumDetails) addTrack(track albumTrack) {
 // musicBrainzAlbum describes an album the way MusicBrainz does, with the
 // tracks of its usual edition.
 func (c *musicCatalogue) musicBrainzAlbum(ctx context.Context, id string) (albumDetails, error) {
-
 	var album musicBrainzAlbum
 	if err := c.askMusicBrainz(ctx, "/release-group/"+id, url.Values{"inc": {"artist-credits+releases+media+genres"}}, musicTries, &album); err != nil {
 		return albumDetails{}, err
@@ -762,6 +864,9 @@ func (c *musicCatalogue) musicBrainzAlbum(ctx context.Context, id string) (album
 		if len(d.Kinds) < 10 {
 			d.Kinds = append(d.Kinds, clip(kind, 60))
 		}
+	}
+	for _, by := range album.Artist {
+		d.addArtist(by.Artist.ID, by.Artist.Name, by.Artist.Type)
 	}
 	d.addGenres(album.Genres)
 	if edition := usualEdition(album); edition != "" {

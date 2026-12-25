@@ -23,7 +23,7 @@ func TestImageCacheSettingsDefaultAndPerServerModes(t *testing.T) {
 	rows := data["servers"].([]any)
 	catalogues := data["catalogues"].([]any)
 	tmdb, covers := catalogues[0].(map[string]any), catalogues[2].(map[string]any)
-	if data["limit_mb"] != float64(1024) || len(rows) != 2 || len(catalogues) != 3 || tmdb["name"] != "TMDB" || covers["name"] != "Cover Art Archive" || rows[0].(map[string]any)["mode"] != "global" || tmdb["mode"] != "global" || tmdb["limit_mb"] != float64(1024) {
+	if data["limit_mb"] != float64(1024) || len(rows) != 2 || len(catalogues) != 4 || tmdb["name"] != "TMDB" || covers["name"] != "Cover Art Archive" || rows[0].(map[string]any)["mode"] != "global" || tmdb["mode"] != "global" || tmdb["limit_mb"] != float64(1024) {
 		t.Fatal(data)
 	}
 	rev := data["revision"]
@@ -243,7 +243,7 @@ func TestImageCacheModesMigrationKeepsPerServerLimits(t *testing.T) {
 	if err := s.reader.QueryRow(`SELECT (SELECT group_concat(catalogue||' '||mode,',' ORDER BY catalogue) FROM image_cache_catalogue_limits),shared_limit_mb FROM image_cache_settings`).Scan(&catalogues, &shared); err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(got) != "[1 override 300 2 override 1024]" || catalogues != "cover_art_archive override,tmdb override,tvdb override" || shared != 4096 {
+	if fmt.Sprint(got) != "[1 override 300 2 override 1024]" || catalogues != "cover_art_archive override,fanart_tv override,tmdb override,tvdb override" || shared != 4096 {
 		t.Fatal(got, catalogues, shared)
 	}
 }

@@ -59,7 +59,7 @@ export const useDiscoverStreamingServices=ask('services');export const useDiscov
 
   await t.test('a closed panel asks TMDB for nothing', () => {
     const html = m.render('movie');
-    assert.match(html, /1 Active Filter/);
+    assert.match(html, /aria-label="Filters, 1 Active Filter"/);
     assert.deepEqual(globalThis.lookups ?? [], []);
   });
 });

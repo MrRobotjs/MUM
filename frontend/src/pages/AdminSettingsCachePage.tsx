@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import useSWR from 'swr';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCompactDisc, faFilm, faImage, faTrash, faTv, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
+import { faCompactDisc, faFilm, faImage, faTrash, faTv, faUsers, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar';
 import { Button } from '../components/ui/button';
@@ -21,7 +21,7 @@ import { cn } from '../lib/utils';
 import { requestJson } from '../util/apiClient';
 
 const CACHE_URL = '/api/settings/image-cache';
-const CATALOGUE_ICONS: Record<string, IconDefinition> = { tmdb: faFilm, tvdb: faTv, cover_art_archive: faCompactDisc };
+const CATALOGUE_ICONS: Record<string, IconDefinition> = { tmdb: faFilm, tvdb: faTv, cover_art_archive: faCompactDisc, fanart_tv: faUsers };
 type Clearing = { label: string; path: string } | null;
 
 function ModeCell({ id, row, label, disabled, onChange }: { id: string; row: CacheRowForm; label: string; disabled: boolean; onChange: (row: CacheRowForm) => void }) {
@@ -166,7 +166,7 @@ export const AdminSettingsCachePage = () => {
                   </TableBody>
                 </Table>
               </div>
-              <p className="mt-3 text-sm text-muted-foreground">Disabling a source removes its cached images when you save. TMDB and TVDB hold posters and other pictures of movies and shows; Cover Art Archive holds album covers.</p>
+              <p className="mt-3 text-sm text-muted-foreground">Disabling a source removes its cached images when you save. TMDB and TVDB hold posters and other pictures of movies and shows; Cover Art Archive holds album covers and Fanart.tv pictures of artists.</p>
             </CardContent>
           </Card>
           <UnsavedChangesBar dirty={dirty} saving={saving} onReset={() => saved && setForm(saved)} formId="image-cache-form" />

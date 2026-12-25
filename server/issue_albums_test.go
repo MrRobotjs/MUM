@@ -36,6 +36,10 @@ func TestAlbumIssues(t *testing.T) {
 		"a TMDB ID": with(map[string]any{"tmdb_id": 603}),
 		"a TVDB ID": with(map[string]any{"tvdb_id": 5}),
 		"a bad ID":  with(map[string]any{"album_id": "603"}),
+		"no disc":   with(map[string]any{"track": 3}),
+		"no track":  with(map[string]any{"disc": 1}),
+		"disc 0":    with(map[string]any{"disc": 0, "track": 3}),
+		"track 0":   with(map[string]any{"disc": 1, "track": 0}),
 		"no type":   with(map[string]any{"media_type": "", "kind": "other"}),
 	} {
 		if code, out := reportIssue(a, member, bad); code != 400 {
@@ -132,5 +136,46 @@ func TestAlbumIssueNotices(t *testing.T) {
 	}
 	if got := notices(t, a, owner, noticeIssueOpened)[0]["message"]; got != `listener reported a problem with "Blonde" by Frank Ocean (2016): Audio.` {
 		t.Fatal(got)
+	}
+}
+
+func TestAlbumIssuesNameTheTrack(t *testing.T) {
+	a, s, owner, member := albumIssueSetup(t)
+	catalogueTitle(t, s, "movie", 603, nil)
+	newWebhookFixture(t, a)
+	destination := createDestination(t, a, owner, map[string]any{"triggers": []map[string]any{{"trigger": noticeIssueOpened}}})
+	body := maps.Clone(albumIssue)
+	body["disc"], body["track"] = 2, 1
+	id := newIssue(t, a, member, body)
+	if issue := issueOf(t, a, member, id); issue["disc"] != float64(2) || issue["track"] != float64(1) || issue["season"] != nil {
+		t.Fatal(issue)
+	}
+	var sent string
+	if err := s.reader.QueryRow("SELECT body FROM notification_deliveries WHERE destination_id=?", destination).Scan(&sent); err != nil || !strings.Contains(sent, "Disc 2 · Track 1") {
+		t.Fatal(sent, err)
+	}
+	// Another subject keeps the track; another title drops it.
+	if w := apiRequest(a, "PATCH", issuePath(id), member, map[string]any{"subject": "Skips", "kind": "audio", "revision": 1}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if issue := issueOf(t, a, member, id); issue["track"] != float64(1) {
+		t.Fatal(issue)
+	}
+	if w := apiRequest(a, "PATCH", issuePath(id), member, map[string]any{"subject": "Skips", "kind": "audio", "revision": 2, "attachment": map[string]any{"media_type": "movie", "tmdb_id": 603}}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if issue := issueOf(t, a, member, id); issue["track"] != nil || issue["disc"] != nil {
+		t.Fatal(issue)
+	}
+	change := responseData(t, apiRequest(a, "GET", issuePath(id)+"/edits", member, nil, nil))["edits"].([]any)[0].(map[string]any)
+	if change["before"].(map[string]any)["track"] != float64(1) || change["after"].(map[string]any)["track"] != nil {
+		t.Fatal(change)
+	}
+	for name, bad := range map[string]map[string]any{"a movie": {"media_type": "movie", "tmdb_id": 603}, "nothing": {"media_type": "", "kind": "other"}} {
+		report := map[string]any{"subject": "x", "kind": "audio", "message": "x", "disc": 1, "track": 1}
+		maps.Copy(report, bad)
+		if code, out := reportIssue(a, member, report); code != 400 {
+			t.Fatal("a track of", name, code, out)
+		}
 	}
 }

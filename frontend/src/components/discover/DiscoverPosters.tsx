@@ -160,7 +160,7 @@ const ALBUM_CAPTION = 'flex min-h-0 flex-1 flex-col justify-center px-3 text-sm 
 /** An album's cover that opens its page, square but otherwise like a poster.
  * Among posters it is captioned instead: a card of their size with its name,
  * artist and year under the cover. */
-export const AlbumCover = ({ album, captioned }: { album: DiscoverAlbum; captioned?: boolean }) => {
+export const AlbumCover = ({ album, captioned, className }: { album: DiscoverAlbum; captioned?: boolean; className?: string }) => {
   const [active, setActive] = useState(false)
   const title = requestableAlbum(album)
   return (
@@ -172,7 +172,7 @@ export const AlbumCover = ({ album, captioned }: { album: DiscoverAlbum; caption
           {album.year ? <span className="text-muted-foreground">{album.year}</span> : null}
         </span>
       ) : undefined}
-      year={album.year} title={album.title} subtitle={album.artist} onActive={() => setActive(true)}
+      year={album.year} title={album.title} subtitle={album.artist} onActive={() => setActive(true)} className={className}
       details={active ? <PosterRequestButton title={title} /> : null}
       corners={
         <>
@@ -212,7 +212,7 @@ export const PersonCard = ({ personId, name, role, photo, className }: { personI
       </div>
     </>
   )
-  // People an Arr app names have no TMDB page to open.
+  // Music artists and people an Arr app names have no TMDB page to open.
   return personId > 0
     ? <Link {...appLinks.discoverPerson(personId)} className={cn('group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)} title={role ? `${name} · ${role}` : name}>{card}</Link>
     : <div className={cn('group', className)} title={role ? `${name} · ${role}` : name}>{card}</div>

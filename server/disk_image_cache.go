@@ -35,6 +35,7 @@ var imageCatalogues = []imageCatalogue{
 	{server: -1, id: "tmdb", name: "TMDB", refs: "tmdb/"},
 	{server: -2, id: "tvdb", name: "TVDB", refs: "tvdb/"},
 	{server: -3, id: "cover_art_archive", name: "Cover Art Archive", refs: "covers/"},
+	{server: -4, id: "fanart_tv", name: "Fanart.tv", refs: "artists/"},
 }
 
 // catalogueOfImage finds the catalogue a picture's reference belongs to; a

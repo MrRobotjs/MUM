@@ -180,6 +180,8 @@ func TestAPIExampleAnswersHaveEveryField(t *testing.T) {
 		{"GET /api/discover/collection/{collection}", "collection", false, discoverCollection{}},
 		{"GET /api/discover/music", "results", true, discoverAlbum{}},
 		{"GET /api/discover/music/{album}", "album", false, discoverAlbumPage{}},
+		{"GET /api/discover/music/{album}/artists", "artists", true, albumPerson{}},
+		{"GET /api/discover/music/{album}/more", "results", true, discoverAlbum{}},
 	} {
 		var answer map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(apiDetails[c.route].Answer), &answer); err != nil {

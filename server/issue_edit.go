@@ -160,7 +160,8 @@ func (a *App) editIssue(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE media_issues SET subject=?,kind=?,title_id=?,visibility=?,
 		 season_number=CASE WHEN ? THEN season_number END,episode_number=CASE WHEN ? THEN episode_number END,
-		 revision=revision+1,updated_at=? WHERE id=?`, in.Subject, in.Kind, next, visibility, title == next, title == next, now, id); err != nil {
+		 disc_number=CASE WHEN ? THEN disc_number END,track_number=CASE WHEN ? THEN track_number END,
+		 revision=revision+1,updated_at=? WHERE id=?`, in.Subject, in.Kind, next, visibility, title == next, title == next, title == next, title == next, now, id); err != nil {
 			return err
 		}
 		if visibility != st.Visibility {
@@ -208,15 +209,17 @@ type issueDetailsSnapshot struct {
 	Year       *int    `json:"year"`
 	Season     *int    `json:"season"`
 	Episode    *int    `json:"episode"`
+	Disc       *int    `json:"disc"`
+	Track      *int    `json:"track"`
 	Visibility string  `json:"visibility"`
 }
 
 func readIssueDetailsSnapshot(ctx context.Context, tx *sql.Tx, id int64) (sql.NullInt64, issueDetailsSnapshot, error) {
 	var snapshot issueDetailsSnapshot
 	var titleID sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT i.title_id,i.subject,i.kind,t.title,t.artist,t.media_type,t.tmdb_id,t.album_id,t.year,i.season_number,i.episode_number,i.visibility
+	err := tx.QueryRowContext(ctx, `SELECT i.title_id,i.subject,i.kind,t.title,t.artist,t.media_type,t.tmdb_id,t.album_id,t.year,i.season_number,i.episode_number,i.disc_number,i.track_number,i.visibility
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id WHERE i.id=?`, id).
-		Scan(&titleID, &snapshot.Subject, &snapshot.Kind, &snapshot.Title, &snapshot.Artist, &snapshot.MediaType, &snapshot.TMDBID, &snapshot.AlbumID, &snapshot.Year, &snapshot.Season, &snapshot.Episode, &snapshot.Visibility)
+		Scan(&titleID, &snapshot.Subject, &snapshot.Kind, &snapshot.Title, &snapshot.Artist, &snapshot.MediaType, &snapshot.TMDBID, &snapshot.AlbumID, &snapshot.Year, &snapshot.Season, &snapshot.Episode, &snapshot.Disc, &snapshot.Track, &snapshot.Visibility)
 	return titleID, snapshot, err
 }
 

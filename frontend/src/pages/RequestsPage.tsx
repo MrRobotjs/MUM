@@ -7,9 +7,10 @@ import { useRequestDecisions } from '../components/discover/RequestDecisions'
 import { EmptyRequests, RequestListError, RowSkeletons, ShowMore } from '../components/discover/RequestListState'
 import { ReviewRow, RowList } from '../components/discover/RequestRow'
 import { RequestsToolbar } from '../components/discover/RequestsToolbar'
+import { useRequestSelection } from '../components/discover/RequestSelection'
 import { useAuth } from '../contexts/AuthContext'
 import { useRequestCounts, useReviewRequests } from '../hooks/useRequestReview'
-import type { ReviewFilter } from '../lib/requestReview'
+import type { ReviewFilter, ReviewRequest } from '../lib/requestReview'
 import { openRequestsTab, requestsSearch, requestsTabs, type RequestsQuery, type RequestsTab } from '../lib/requestsPage'
 import { appPaths } from '../router/appLinks'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -21,6 +22,8 @@ const TAB_LABELS: Record<RequestsTab, string> = { pending: 'Pending', failed: 'F
 /** One column on a phone, two on a tablet and three on a wide screen, by the room there is. */
 const CARD_GRID = 'grid gap-4 @xl:grid-cols-2 @5xl:grid-cols-3'
 
+const NONE: ReviewRequest[] = []
+
 const EMPTY = { pending: 'Nothing is waiting for approval.', failed: 'Nothing has failed.', all: 'No requests yet.' }
 
 /** Everyone's requests on one tab: pending ones as cards to decide on, the rest as rows. */
@@ -28,10 +31,10 @@ const ReviewList = ({ tab, query }: { tab: 'pending' | 'failed' | 'all'; query: 
   const status: ReviewFilter = tab === 'all' ? query.status ?? 'all' : tab
   const { requests, error, loading, hasMore, loadMore, refresh } = useReviewRequests(status, query)
   const decisions = useRequestDecisions(refresh)
+  const selection = useRequestSelection(requests ?? NONE, refresh)
   const { hasPermission } = useAuth()
   const canReviewRequests = hasPermission('review_requests')
   const canDeleteRequests = hasPermission('delete_requests')
-  const Item = tab === 'pending' ? RequestCard : ReviewRow
 
   if (error) return <RequestListError error={error} />
   if (loading || !requests) {
@@ -39,14 +42,22 @@ const ReviewList = ({ tab, query }: { tab: 'pending' | 'failed' | 'all'; query: 
       ? <div className="@container"><div className={CARD_GRID}>{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-60 w-full rounded-xl" />)}</div></div>
       : <RowSkeletons />
   }
-  const items = requests.map((r) => <Item key={r.id} request={r} decisions={canReviewRequests ? decisions : null} onDeleted={canDeleteRequests ? refresh : undefined} />)
+  const selecting = tab === 'pending' && canReviewRequests && requests.length > 0
+  const items = requests.map((r) => {
+    const props = { request: r, decisions: canReviewRequests ? decisions : null, onDeleted: canDeleteRequests ? refresh : undefined }
+    return tab === 'pending' ? <RequestCard key={r.id} {...props} selection={selecting ? { checked: selection.picked(r), toggle: (on) => selection.pick(r, on) } : undefined} /> : <ReviewRow key={r.id} {...props} />
+  })
   return (
     <>
+      {selecting ? selection.bar : null}
       {requests.length === 0 ? <EmptyRequests filters={query}>{EMPTY[tab]}</EmptyRequests>
         : tab === 'pending' ? <div className="@container"><ul className={CARD_GRID}>{items}</ul></div>
           : <RowList>{items}</RowList>}
       {hasMore ? <ShowMore onClick={loadMore} /> : null}
+      {/* Room for the buttons at the bottom of a phone's screen. */}
+      {selecting && selection.active ? <div aria-hidden="true" className="h-16 md:hidden" /> : null}
       {canReviewRequests ? decisions.dialogs : null}
+      {tab === 'pending' && canReviewRequests ? selection.dialog : null}
     </>
   )
 }

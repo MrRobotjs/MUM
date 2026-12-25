@@ -32,6 +32,26 @@ export type DiscoverAlbumDetails = DiscoverAlbum & {
   tracks: AlbumTrack[]
 }
 
+/** Someone who made an album: an artist it's credited to, or a member of one. */
+export type AlbumArtist = {
+  id: string
+  name: string
+  member: boolean
+  /** Group, Person, Orchestra, …; empty when unknown. */
+  type: string
+  /** What a member plays, singing included; often unknown, and so empty. */
+  instruments: string[]
+  /** No longer in the group. */
+  former: boolean
+  photo_url: string | null
+}
+
+/** Who made an album; not complete while MusicBrainz is too busy to name a group's members. */
+export type AlbumArtists = { artists: AlbumArtist[]; complete: boolean }
+
+/** An artist's other albums; no artist for an album by many. */
+export type MoreAlbums = { artist: string | null; results: DiscoverAlbum[] }
+
 export type DiscoverAlbums = { page: number; total_pages: number; results: DiscoverAlbum[] }
 
 /** How the Music page can be sorted; the popular ones are ListenBrainz's most played albums. */
@@ -45,25 +65,57 @@ export const MUSIC_SORTS = [
 ] as const
 export type MusicSort = typeof MUSIC_SORTS[number]['id']
 
-/** What the Music page keeps in its address: a sort, or a search. */
-export type MusicQuery = { sort?: MusicSort; q?: string }
+/** The types the Music page can be narrowed to. */
+export const ALBUM_TYPES = [{ id: 'album', name: 'Album' }, { id: 'ep', name: 'EP' }] as const
+export type AlbumType = typeof ALBUM_TYPES[number]['id']
+
+/** The genres offered without searching, named as MusicBrainz does. */
+export const COMMON_GENRES: readonly string[] = ['pop', 'rock', 'hip hop', 'r&b', 'electronic', 'k-pop', 'indie', 'metal', 'jazz', 'soul', 'country', 'folk', 'classical', 'punk', 'reggae', 'latin']
+export const MUSIC_GENRES_MAX = 10
+
+/** A genre as it's shown: "Trip hop", "R&B". */
+export const genreName = (genre: string) => (genre === 'r&b' ? 'R&B' : genre.charAt(0).toUpperCase() + genre.slice(1))
+
+/** What the Music page keeps in its address: a sort, a search and the filters, which narrow both. */
+export type MusicQuery = { sort?: MusicSort; q?: string; types?: AlbumType[]; genres?: string[] }
 
 const isMusicSort = (v: unknown): v is MusicSort => MUSIC_SORTS.some((s) => s.id === v)
+const isAlbumType = (v: unknown): v is AlbumType => ALBUM_TYPES.some((t) => t.id === v)
+// A comma separates the genres when they're asked for.
+const isGenre = (v: unknown): v is string => typeof v === 'string' && v.length <= 60 && v === v.trim().toLowerCase() && v !== '' && !v.includes(',')
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? [...new Set(v)] : [])
+
+/** How many types and genres are picked. */
+export const countMusicFilters = (query: MusicQuery) => (query.types?.length ?? 0) + (query.genres?.length ?? 0)
+
+/** Genres with the typed text, the ones that start with it first, without those already picked. */
+export const findGenres = (genres: string[], typed: string, picked: string[]) => {
+  const words = typed.trim().toLowerCase()
+  if (!words) return []
+  const found = genres.filter((genre) => genre.includes(words) && !picked.includes(genre))
+  return [...found.filter((genre) => genre.startsWith(words)), ...found.filter((genre) => !genre.startsWith(words))].slice(0, 50)
+}
 
 /** Reads the address's query, keeping only valid values. */
 export const musicSearch = (search: Record<string, unknown>): MusicQuery => {
   // A typed link may carry a title like 1989 as a number.
   const typed = typeof search.q === 'number' ? String(search.q) : search.q
   const q = typeof typed === 'string' ? searchText(typed) : null
-  return { ...(isMusicSort(search.sort) && search.sort !== 'popular-week' ? { sort: search.sort } : {}), ...(q ? { q } : {}) }
+  const types = listOf(search.types).filter(isAlbumType)
+  const genres = listOf(search.genres).filter(isGenre).slice(0, MUSIC_GENRES_MAX)
+  return { ...(isMusicSort(search.sort) && search.sort !== 'popular-week' ? { sort: search.sort } : {}), ...(q ? { q } : {}), ...(types.length ? { types } : {}), ...(genres.length ? { genres } : {}) }
 }
 
 export const albumId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)
 
 export const discoverMusicPath = (query: MusicQuery, page: number) =>
-  `/api/discover/music?${new URLSearchParams({ ...(query.q ? { query: query.q } : { sort: query.sort ?? 'popular-week' }), page: String(page) })}`
+  `/api/discover/music?${new URLSearchParams({ ...(query.q ? { query: query.q } : { sort: query.sort ?? 'popular-week' }),
+    ...(query.types?.length ? { types: query.types.join(',') } : {}), ...(query.genres?.length ? { genres: query.genres.join(',') } : {}), page: String(page) })}`
 
 export const discoverAlbumPath = (id: string) => `/api/discover/music/${id}`
+export const albumArtistsPath = (id: string) => `${discoverAlbumPath(id)}/artists`
+export const moreAlbumsPath = (id: string) => `${discoverAlbumPath(id)}/more`
+export const MUSIC_GENRES_PATH = '/api/discover/music/genres'
 
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const texts = (v: unknown, count: number): v is string[] => Array.isArray(v) && v.length <= count && v.every((s) => text(s, 200) && s !== '')
@@ -100,13 +152,48 @@ export function parseDiscoverAlbum(value: unknown): DiscoverAlbumDetails {
   return { ...album, kinds: [...v.kinds], release_date: v.release_date, genres: [...v.genres], label: v.label, blocked_reason: v.blocked_reason, tracks: v.tracks.map(parseTrack) }
 }
 
+function parseAlbumArtist(value: unknown): AlbumArtist {
+  const v = value as AlbumArtist
+  if (!v || !albumId(v.id) || !text(v.name, 600) || v.name === '' || typeof v.member !== 'boolean' || !text(v.type, 40) || !texts(v.instruments, 10) || typeof v.former !== 'boolean' ||
+    !(v.photo_url === null || isDiscoverImage(v.photo_url)))
+    throw Error('Invalid artist')
+  return { id: v.id, name: v.name, member: v.member, type: v.type, instruments: [...v.instruments], former: v.former, photo_url: v.photo_url }
+}
+
+export async function fetchAlbumArtists(path: string): Promise<AlbumArtists> {
+  const { data } = await requestJson<{ data: { artists?: unknown; complete?: unknown } }>(path)
+  if (!Array.isArray(data?.artists) || data.artists.length > 40 || typeof data.complete !== 'boolean') throw Error('Invalid artists')
+  return { artists: data.artists.map(parseAlbumArtist), complete: data.complete }
+}
+
+export async function fetchMoreAlbums(path: string): Promise<MoreAlbums> {
+  const { data } = await requestJson<{ data: MoreAlbums }>(path)
+  if (!data || !(data.artist === null || text(data.artist, 600)) || !Array.isArray(data.results) || data.results.length > 40) throw Error('Invalid albums')
+  return { artist: data.artist, results: data.results.map(parseAlbum) }
+}
+
+export async function fetchMusicGenres(path: string): Promise<string[]> {
+  const { data } = await requestJson<{ data: { genres?: unknown } }>(path)
+  if (!Array.isArray(data?.genres) || data.genres.length > 10000) throw Error('Invalid genres')
+  return data.genres.filter(isGenre)
+}
+
+/** What an artist's card says under the name: "Group", "Drums, keyboards", "Former member". */
+export const artistRole = (artist: Pick<AlbumArtist, 'member' | 'type' | 'instruments' | 'former'>) => {
+  if (!artist.member) return artist.type === '' || artist.type === 'Person' ? 'Artist' : artist.type
+  const plays = artist.instruments.join(', ')
+  const part = plays && plays.charAt(0).toUpperCase() + plays.slice(1)
+  return artist.former ? [part, 'Former member'].filter(Boolean).join(' · ') : part || 'Member'
+}
+
 export async function fetchDiscoverAlbums(path: string): Promise<DiscoverAlbums> {
   const { data } = await requestJson<{ data: unknown }>(path)
   return parseDiscoverAlbums(data)
 }
 
 // MusicBrainz is often too busy to search and usually answers a second later,
-// so a search is repeated for a while before it counts as failed.
+// so a search is repeated for a while before it counts as failed. A filter that
+// takes long to fill a page answers the same, and goes on where it was.
 const SEARCH_RETRIES = 15
 const SEARCH_RETRY_FOR_MS = 30_000
 // Short, because MUM itself keeps its requests to MusicBrainz a second apart.
@@ -115,7 +202,7 @@ const SEARCH_RETRY_PAUSE_MS = 250
 const isMusicBusy = (error: unknown) =>
   error instanceof ApiError && error.status === 503 && (error.payload as { error?: { code?: string } } | undefined)?.error?.code === 'MUSIC_BUSY'
 
-/** Searches until MusicBrainz answers, telling onRetry which retry is next. It gives up once the search is no longer wanted. */
+/** Searches or filters until there is an answer, telling onRetry which retry is next. It gives up once the search is no longer wanted. */
 export async function searchAlbums(path: string, onRetry: (retry: number) => void, wanted: () => boolean, pause = SEARCH_RETRY_PAUSE_MS): Promise<DiscoverAlbums> {
   const started = Date.now()
   for (let retry = 1; ; retry++) {

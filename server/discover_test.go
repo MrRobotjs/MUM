@@ -601,6 +601,8 @@ func TestDiscoverImageReferencesStayOnFixedHosts(t *testing.T) {
 		"https://images.lidarr.audio/cache/https://coverartarchive.org/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123-1200.jpg":  "covers/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg",
 		"https://images.lidarr.audio/cache/https://coverartarchive.org/release-group/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg": "covers/release-group/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123.jpg",
 		"https://images.lidarr.audio/cache/https://example.com/release/7f1bd2b4-6f4f-4c3c-9a0f-0123456789ab/123-1200.jpg":          "",
+		"https://images.lidarr.audio/cache/https://assets.fanart.tv/fanart/a-band-5018e7421b050.jpg": "artists/a-band-5018e7421b050.jpg",
+		"https://images.lidarr.audio/cache/https://assets.fanart.tv/fanart/../secret.jpg": "",
 		"https://images.lidarr.audio/cache/http://127.0.0.1/x.jpg":                                                                 "",
 	} {
 		if got := remoteImage(raw, "w342"); got != want {

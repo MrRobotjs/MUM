@@ -6,8 +6,9 @@ import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from './issueIcons'
 import { Poster } from '../library/LibraryOverview'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useRefreshIssues } from '../../hooks/useIssues'
+import { useIssueWhere } from '../../hooks/useIssueWhere'
 import { useDiscoverDetails } from '../../hooks/useDiscover'
-import { ISSUE_KINDS, issueStatusLabel, followIssue, issueWhere, meTooLine, unfollowIssue, type Issue, type IssueStatus, type IssueProgress } from '../../lib/issues'
+import { ISSUE_KINDS, issueStatusLabel, followIssue, meTooLine, unfollowIssue, type Issue, type IssueStatus, type IssueProgress } from '../../lib/issues'
 import { IssueTimestamp } from './IssueTimestamp'
 import { titleName } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
@@ -45,9 +46,9 @@ export const IssueServerBadge = ({ issue }: { issue: Issue }) => issue.server &&
   ? <span style={serverColorStyle(issue.service_type, issue.server_color)} className="inline-flex"><TintBadge color={getServicePalette(issue.service_type).avatar} icon={<ServiceIcon serviceType={issue.service_type} />} maxLabelWidth="140px" hover={false}>{issue.server}</TintBadge></span>
   : null
 
-/** What the issue is about: its kind, which season and episode of a show, and the server it names. */
+/** What the issue is about: its kind, which season and episode of a show or track of an album, and the server it names. */
 export const IssueAbout = ({ issue }: { issue: Issue }) => {
-  const where = issueWhere(issue)
+  const where = useIssueWhere(issue)
   return <span className="inline-flex flex-wrap items-center gap-1.5">
     <span>{[ISSUE_KINDS[issue.kind], where].filter(Boolean).join(' · ')}</span>
     <IssueServerBadge issue={issue} />

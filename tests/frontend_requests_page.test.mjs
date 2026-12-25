@@ -72,8 +72,8 @@ async function drawing(t) {
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; for (const channel of channels) { channel.port1.close(); channel.port2.close(); } });
   const {draw} = await loadFrontend(`import React from 'react';import {renderToString} from 'react-dom/server';
-import {RequestCard} from './src/components/discover/RequestCard';import {ReviewRow,MyRequestRow} from './src/components/discover/RequestRow';
-const parts={RequestCard,ReviewRow,MyRequestRow};
+import {RequestCard} from './src/components/discover/RequestCard';import {ReviewRow,MyRequestRow} from './src/components/discover/RequestRow';import {SelectionBar} from './src/components/discover/RequestSelection';
+const parts={SelectionBar,RequestCard,ReviewRow,MyRequestRow};
 export const draw=(name,props)=>renderToString(React.createElement(parts[name],props)).replaceAll('<!-- -->','');`, {mock: {
     filter: s => /@tanstack\/react-router$|useAccountDisplay$|DeleteRequestButton$/.test(s),
     module: s => s.includes('react-router') ? "import React from 'react';export const Link=({children,className})=>React.createElement('a',{className},children)"
@@ -101,6 +101,20 @@ test('a pending request is a card with its decisions, for people who may decide'
   const deleter = draw('RequestCard', {request: show, decisions: null, onDeleted: async () => {}});
   assert.match(deleter, /More for Lanterns/);
   assert.doesNotMatch(text(deleter), /Approve|Decline/);
+});
+
+test('pending requests can be picked to decide on together', async t => {
+  const draw = await drawing(t);
+  const card = checked => draw('RequestCard', {request: request(), decisions, selection: {checked, toggle() {}}});
+  assert.match(card(false), /aria-checked="false"[^>]*aria-label="Select The Matrix"|aria-label="Select The Matrix"[^>]*aria-checked="false"/);
+  assert.match(card(true), /<li class="[^"]*ring-primary/);
+  assert.doesNotMatch(draw('RequestCard', {request: request(), decisions}), /role="checkbox"/);
+  const bar = picked => draw('SelectionBar', {picked, total: 7, onAll() {}, onApprove() {}, onDecline() {}});
+  assert.match(text(bar(0)), /Select all/);
+  assert.doesNotMatch(text(bar(0)), /Approve|Clear/);
+  for (const words of ['3 of 7 selected', 'Clear', 'Decline 3', 'Approve 3']) assert.ok(text(bar(3)).includes(words), words);
+  assert.match(bar(3), /aria-checked="mixed"/);
+  assert.match(bar(7), /aria-checked="true"/);
 });
 
 test('a row says what happened to a request', async t => {

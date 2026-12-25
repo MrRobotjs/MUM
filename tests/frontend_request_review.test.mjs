@@ -138,6 +138,18 @@ test('Request review adapters', async t => {
     assert.deepEqual(a.titleDownloads(requests).map(r => r.id), [4]);
   });
 
+  await t.test('deciding on several goes on past one that fails, and says which', async () => {
+    const requests = [item({id: 1, title: 'Whalefall'}), item({id: 2, title: 'Dummy'}), item({id: 3, title: 'Severance'})];
+    const tried = [], sent = [];
+    const some = await a.decideAll(requests, async r => { tried.push(r.id); if (r.id === 2) throw Error('This request changed.'); }, n => sent.push(n));
+    assert.deepEqual([tried, sent, some.done, some.failed.map(f => f.request.id)], [[1, 2, 3], [1, 2, 3], 2, [2]]);
+    assert.equal(a.decidedLine(some, true), '2 approved, 1 couldn’t be approved. Dummy: This request changed.');
+    assert.equal(a.decidedLine({done: 3, failed: []}, true), '3 requests approved.');
+    assert.equal(a.decidedLine({done: 1, failed: []}, false), '1 request declined.');
+    const failed = Array.from({length: 5}, (_, i) => ({request: item({title: `T${i}`}), reason: 'No'}));
+    assert.equal(a.decidedLine({done: 0, failed}, false), '5 couldn’t be declined. T0: No. T1: No. T2: No. And 2 more.');
+  });
+
   await t.test('requested seasons read as a line', () => {
     assert.equal(a.requestedSeasons([]), null);
     assert.equal(a.requestedSeasons([2]), 'Season 2');

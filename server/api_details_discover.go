@@ -24,6 +24,8 @@ const (
 var (
 	apiPage       = apiField{Name: "page", Type: "integer", About: "The page, 1 to 500. Leaving it out gives the first."}
 	apiTMDBPath   = apiField{Name: "tmdb", Type: "integer", Required: true, About: "The title's TMDB ID."}
+	apiAlbumPath  = apiField{Name: "album", Type: "string", Required: true, About: "The album's MusicBrainz release group ID."}
+	apiNoAlbum    = apiError{404, "ALBUM_NOT_FOUND", "There is no such album."}
 	apiTVDBQuery  = apiField{Name: "tvdb", Type: "integer", About: "The show's TVDB ID, for when TMDB can't be reached or a media server only knows that ID."}
 	apiKindPath   = apiField{Name: "kind", Type: "string", Required: true, About: "`movie` for movies or `tv` for shows.", Values: []string{"movie", "tv"}}
 	apiRegion     = apiField{Name: "region", Type: "string", About: "A country code in capitals, such as `GB`. Leaving it out means `US`."}
@@ -121,17 +123,34 @@ var apiDiscoverDetails = map[string]apiDetail{
 		Query: []apiField{
 			{Name: "sort", Type: "string", About: "The most played albums of a week, month, year or all time, or albums by release date. Leaving it out means `popular-week`. A search ignores it.",
 				Values: []string{"popular-week", "popular-month", "popular-year", "popular-all", "release-desc", "release-asc"}},
-			{Name: "query", Type: "string", About: "Searches for albums instead, up to 200 characters."}, apiPage,
+			{Name: "query", Type: "string", About: "Searches for albums instead, up to 200 characters."},
+			{Name: "types", Type: "string", About: "Only albums of these types, separated by commas: `album`, `ep` or both."},
+			{Name: "genres", Type: "string", About: "Only albums with one of these genres, up to 10 separated by commas, such as `hip hop,soul`. A genre includes its kinds: `rock` also finds `indie rock`. An album nobody gave a genre isn't found, which is true of most new ones."}, apiPage,
 		},
 		Answer: `{"page": 1, "total_pages": 20, "results": [{` + apiExampleAlbumEntry + `}]}`,
 		Errors: []apiError{apiBadBrowse, apiDiscoverOff, apiTooMany, apiNeedsMusic,
-			{503, "MUSIC_BUSY", "MusicBrainz is too busy to search, which is common and passes quickly. Send the same search again after the seconds in `Retry-After`; it often takes a few tries."}},
+			{503, "MUSIC_BUSY", "MusicBrainz is too busy to search, which is common and passes quickly, or a rare genre takes long to find. Send the same request again after the seconds in `Retry-After`; it often takes a few tries."}},
 	},
 	"GET /api/discover/music/{album}": {
-		Path: []apiField{{Name: "album", Type: "string", Required: true, About: "The album's MusicBrainz release group ID."}},
+		Path: []apiField{apiAlbumPath},
 		Answer: `{"album": {` + apiExampleAlbumEntry + `, "kinds": [], "release_date": "2016-08-20", "genres": ["r&b"], "label": "Example Records",
  "tracks": [{"disc": 1, "position": 1, "title": "Opening", "duration_ms": 314000, "artist": ""}], "blocked_reason": null}}`,
-		Errors: []apiError{apiDiscoverOff, {404, "ALBUM_NOT_FOUND", "There is no such album."}, apiTooMany, apiNeedsMusic},
+		Errors: []apiError{apiDiscoverOff, apiNoAlbum, apiTooMany, apiNeedsMusic},
+	},
+	"GET /api/discover/music/genres": {
+		Answer: `{"genres": ["hip hop", "rock", "trip hop"]}`,
+		Errors: []apiError{apiDiscoverOff, apiTooMany, apiNeedsMusic},
+	},
+	"GET /api/discover/music/{album}/artists": {
+		Path: []apiField{apiAlbumPath},
+		Answer: `{"artists": [{"id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", "name": "A Band", "member": false, "type": "Group", "instruments": [], "former": false, "photo_url": "/api/discover/images?…"},
+ {"id": "5adcb9d9-5ea2-428d-af46-ef626966e106", "name": "A Singer", "member": true, "type": "Person", "instruments": ["lead vocals"], "former": false, "photo_url": null}], "complete": true}`,
+		Errors: []apiError{apiDiscoverOff, apiNoAlbum, apiTooMany, apiNeedsMusic},
+	},
+	"GET /api/discover/music/{album}/more": {
+		Path:   []apiField{apiAlbumPath},
+		Answer: `{"artist": "A Band", "results": [{` + apiExampleAlbumEntry + `}]}`,
+		Errors: []apiError{apiDiscoverOff, apiNoAlbum, apiTooMany, apiNeedsMusic},
 	},
 	"GET /api/discover/genres/{kind}": {
 		Path: []apiField{apiKindPath}, Answer: `{"genres": [{"id": 28, "name": "Action"}]}`,

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
 import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries } from '../lib/discover'
-import { discoverAlbumPath, discoverMusicPath, fetchDiscoverAlbum, fetchDiscoverAlbums, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
+import { MUSIC_GENRES_PATH, albumArtistsPath, countMusicFilters, discoverAlbumPath, discoverMusicPath, fetchAlbumArtists, fetchDiscoverAlbum, fetchDiscoverAlbums, fetchMoreAlbums, fetchMusicGenres, moreAlbumsPath, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
 // focus after 10 minutes refreshes stale URLs when returning to an idle tab.
@@ -75,24 +75,26 @@ export const useDiscoverBrowse = (type: DiscoverMediaType, query: DiscoverBrowse
 /** The Music page's albums, sorted or searched, a page at a time. A search counts its retries while MusicBrainz is busy. Null asks for nothing. */
 export const useDiscoverMusic = (query: MusicQuery | null) => {
   const q = query?.q
-  const [retried, setRetried] = useState<{ q?: string; count: number }>({ count: 0 })
-  // Only the search on screen is worth repeating.
+  // A search and a filter can both take a few tries.
+  const slow = query && (q || countMusicFilters(query)) ? discoverMusicPath(query, 1) : undefined
+  const [retried, setRetried] = useState<{ of?: string; count: number }>({ count: 0 })
+  // Only what is on screen is worth repeating.
   const current = useRef<string>(undefined)
   useEffect(() => {
-    current.current = q
+    current.current = slow
     return () => { current.current = undefined }
-  }, [q])
+  }, [slow])
   const search = (path: string) => {
-    setRetried({ q, count: 0 })
-    return searchAlbums(path, (count) => setRetried({ q, count }), () => current.current === q)
+    setRetried({ of: slow, count: 0 })
+    return searchAlbums(path, (count) => setRetried({ of: slow, count }), () => current.current === slow)
   }
   const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
     (index: number, previous: DiscoverAlbums | null) => (!query || (previous && previous.page >= previous.total_pages) ? null : discoverMusicPath(query, index + 1)),
-    q ? search : fetchDiscoverAlbums, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
+    slow ? search : fetchDiscoverAlbums, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
   )
   // A chart that moves on between two pages can list an album twice.
   const albums = data && [...new Map(data.flatMap((page) => page.results).map((album) => [album.id, album])).values()]
-  return { albums, ...paging(data, isValidating, size, setSize), error, loading: isLoading, retries: retried.q === q ? retried.count : 0 }
+  return { albums, ...paging(data, isValidating, size, setSize), error, loading: isLoading, retries: retried.of === slow ? retried.count : 0 }
 }
 
 /** One album with its tracks, for its page. */
@@ -101,11 +103,39 @@ export const useDiscoverAlbum = (id: string | null) => {
   return { album: data, error, loading: isLoading }
 }
 
+const MEMBERS_RETRIES = 4
+const MEMBERS_RETRY_MS = 8000
+
+/** Who made an album, for its page. The first answer can take a few seconds; members it is missing are asked for again. */
+export const useAlbumArtists = (id: string) => {
+  const [tried, setTried] = useState(0)
+  const { data, isLoading, mutate } = useSWR(albumArtistsPath(id), fetchAlbumArtists, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+  const again = data?.complete === false && tried < MEMBERS_RETRIES
+  useEffect(() => {
+    if (!again) return
+    const timer = setTimeout(() => { void mutate().finally(() => setTried((n) => n + 1)) }, MEMBERS_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [again, tried, mutate])
+  return { artists: data?.artists, loading: isLoading }
+}
+
+/** Other albums by an album's artist, for its page. */
+export const useMoreAlbums = (id: string) => {
+  const { data } = useSWR(moreAlbumsPath(id), fetchMoreAlbums, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+  return { more: data }
+}
+
 // The filter panel's choices change rarely: once fetched, they are reused for the rest of the session.
 const LOOKUP_OPTIONS = { revalidateOnFocus: false, revalidateIfStale: false, shouldRetryOnError: false } as const
 
 /** Genres for the filter panel. */
 export const useDiscoverGenres = (type: DiscoverMediaType) => useSWR(`/api/discover/genres/${type}`, fetchDiscoverChoices, LOOKUP_OPTIONS).data
+
+/** Every genre music can be filtered by; asked for once somebody searches them. */
+export const useMusicGenres = (wanted: boolean) => {
+  const { data, error, isLoading } = useSWR(wanted ? MUSIC_GENRES_PATH : null, fetchMusicGenres, LOOKUP_OPTIONS)
+  return { genres: data, error, loading: isLoading }
+}
 
 /** Original languages for the filter panel, by name. */
 export const useDiscoverLanguages = () => useSWR('/api/discover/languages', fetchDiscoverLanguages, LOOKUP_OPTIONS).data

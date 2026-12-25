@@ -48,6 +48,9 @@ type issueInput struct {
 	TVDBID  *int64 `json:"tvdb_id"`
 	Season  *int   `json:"season"`
 	Episode *int   `json:"episode"`
+	// Disc and Track name one track of an album.
+	Disc  *int `json:"disc"`
+	Track *int `json:"track"`
 }
 
 func validIssueMessage(m string) bool {
@@ -78,6 +81,9 @@ func (in *issueInput) normalize() bool {
 	if !slices.Contains(issueKinds[in.MediaType], in.Kind) {
 		return false
 	}
+	if in.MediaType != "album" && (in.Disc != nil || in.Track != nil) {
+		return false
+	}
 	switch {
 	case in.MediaType == "":
 		return in.titleRef == titleRef{} && in.TVDBID == nil && in.Season == nil && in.Episode == nil
@@ -86,11 +92,19 @@ func (in *issueInput) normalize() bool {
 	case in.MediaType == "movie":
 		return in.Season == nil && in.Episode == nil
 	case in.MediaType == "album":
-		return in.TVDBID == nil && in.Season == nil && in.Episode == nil
+		return in.TVDBID == nil && in.Season == nil && in.Episode == nil && validIssueTrack(in.Disc, in.Track)
 	case in.Season != nil && (*in.Season < 0 || *in.Season > 1000):
 		return false
 	}
 	return in.Episode == nil || in.Season != nil && *in.Episode >= 1 && *in.Episode <= 10000
+}
+
+// validIssueTrack accepts the whole album, or a track with its disc.
+func validIssueTrack(disc, track *int) bool {
+	if disc == nil || track == nil {
+		return disc == track
+	}
+	return *disc >= 1 && *disc <= 1000 && *track >= 1 && *track <= 10000
 }
 
 var (

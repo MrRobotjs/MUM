@@ -147,6 +147,7 @@ func (a *App) discoverAlbums(ctx context.Context, actor Principal, session strin
 
 // discoverMusic serves GET /api/discover/music?sort=&page= and, for a
 // search, ?query=&page=. Search results are ordered by plays, not by sort.
+// ?types= and ?genres= leave only some of either.
 func (a *App) discoverMusic(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
 	if !ok {
@@ -159,8 +160,9 @@ func (a *App) discoverMusic(w http.ResponseWriter, r *http.Request) {
 	}
 	page, pageOK := tmdbPage(q.Get("page"))
 	span, charted := chartRanges[sort]
-	if !pageOK || !charted && sort != "release-desc" && sort != "release-asc" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 200 {
-		fail(w, 400, "INVALID_BROWSE", "Invalid sort, search or page")
+	filter, filterOK := albumFilterFrom(q)
+	if !pageOK || !filterOK || !charted && sort != "release-desc" && sort != "release-asc" || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 200 {
+		fail(w, 400, "INVALID_BROWSE", "Invalid sort, search, filter or page")
 		return
 	}
 	var albums []catalogueAlbum
@@ -178,17 +180,22 @@ func (a *App) discoverMusic(w http.ResponseWriter, r *http.Request) {
 				slices.Reverse(albums)
 			}
 		}
+		albums = filter.pick(albums)
 		more = len(albums) > page*musicPageSize
 		albums = albumPage(albums, page, musicPageSize)
 	default:
-		albums, more, err = a.music.chart(r.Context(), span, page, musicPageSize)
+		albums, more, err = a.music.chart(r.Context(), span, filter, page, musicPageSize)
 	}
 	if err != nil {
 		switch {
 		case r.Context().Err() != nil:
 		case errors.Is(err, errMusicBusy):
 			w.Header().Set("Retry-After", "1")
-			fail(w, 503, "MUSIC_BUSY", "MusicBrainz is too busy to search right now. Try again in a moment")
+			reason := "This is taking longer than usual. Try again in a moment"
+			if text != "" {
+				reason = "MusicBrainz is too busy to search right now. Try again in a moment"
+			}
+			fail(w, 503, "MUSIC_BUSY", reason)
 		default:
 			a.musicUnavailable(w, text != "")
 		}

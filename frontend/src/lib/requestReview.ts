@@ -148,6 +148,32 @@ export async function declineRequest(request: Pick<ReviewRequest, 'id' | 'revisi
     body: JSON.stringify(reason ? { revision: request.revision, reason } : { revision: request.revision }) })
 }
 
+export type DecidedRequests = { done: number; failed: { request: ReviewRequest; reason: string }[] }
+
+/** Decides on requests one after another; one that fails doesn't stop the rest. onSent gets how many were tried. */
+export async function decideAll(requests: ReviewRequest[], decide: (request: ReviewRequest) => Promise<void>, onSent: (count: number) => void): Promise<DecidedRequests> {
+  const result: DecidedRequests = { done: 0, failed: [] }
+  for (const [i, request] of requests.entries()) {
+    try {
+      await decide(request)
+      result.done++
+    } catch (e) {
+      result.failed.push({ request, reason: (e as Error).message })
+    }
+    onSent(i + 1)
+  }
+  return result
+}
+
+/** "3 requests approved.", or "2 approved, 1 couldn’t be approved. Dummy: This request changed." */
+export function decidedLine({ done, failed }: DecidedRequests, approved: boolean): string {
+  const word = approved ? 'approved' : 'declined'
+  if (failed.length === 0) return `${done === 1 ? '1 request' : `${done} requests`} ${word}.`
+  const reasons = failed.slice(0, 3).map(({ request, reason }) => `${request.title}: ${reason.replace(/[.\s]*$/, '')}.`)
+  if (failed.length > 3) reasons.push(`And ${failed.length - 3} more.`)
+  return `${done ? `${done} ${word}, ` : ''}${failed.length} couldn’t be ${word}. ${reasons.join(' ')}`
+}
+
 export type RequestDeletion = {
   revision: number
   created_at: string

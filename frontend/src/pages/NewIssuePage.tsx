@@ -11,6 +11,7 @@ import {
   ISSUE_KINDS, ISSUE_MESSAGE_MAX, ISSUE_SUBJECT_MAX, ISSUE_VISIBILITY, issueInputProblem, issueKinds, reportIssue,
   type IssueInput, type IssueKind, type IssueVisibility,
 } from '../lib/issues'
+import { albumDiscs, trackLength, type AlbumTrack, type DiscoverAlbumDetails } from '../lib/music'
 import { titleName, titleRef, type DescribedTitleRef } from '../lib/requests'
 import { IssueTitlePicker } from '../components/issues/IssueTitlePicker'
 import { SwitchRow } from '../components/common/SwitchRow'
@@ -24,7 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
@@ -77,6 +78,45 @@ const ChosenTitle = ({ details, season, episode, onSeason, onEpisode, onRemove }
   )
 }
 
+const trackKey = (track: AlbumTrack) => `${track.disc}-${track.position}`
+
+const TrackOption = ({ track }: { track: AlbumTrack }) => (
+  <SelectItem value={trackKey(track)} className="*:[span]:last:min-w-0 *:[span]:last:flex-1">
+    <span className="w-6 shrink-0 text-right text-muted-foreground tabular-nums">{track.position}</span>
+    <span className="min-w-0 flex-1 truncate">{track.title}</span>
+    {track.duration_ms ? <span className="shrink-0 text-muted-foreground tabular-nums">{trackLength(track.duration_ms)}</span> : null}
+  </SelectItem>
+)
+
+/** The attached album, with a track picker when its tracks are known. */
+const ChosenAlbum = ({ album, track, onTrack, onRemove }: { album: DiscoverAlbumDetails; track: AlbumTrack | undefined; onTrack: (v: string) => void; onRemove: () => void }) => {
+  const discs = albumDiscs(album.tracks)
+  return (
+    <div className="space-y-4">
+      <ChosenPicture title={album.title} artist={album.artist} year={album.year} url={album.cover_url} square onRemove={onRemove} />
+      {album.tracks.length ? (
+        <div className="space-y-2">
+          <Label htmlFor="issue-track">Track <span className="font-normal text-muted-foreground">(optional)</span></Label>
+          <Select value={track ? trackKey(track) : WHOLE} onValueChange={onTrack}>
+            <SelectTrigger id="issue-track" className="w-full">
+              <SelectValue><span className="truncate">{track ? `${discs.length > 1 ? `Disc ${track.disc} · ` : ''}${track.position} · ${track.title}` : 'Whole album'}</span></SelectValue>
+            </SelectTrigger>
+            <SelectContent className="max-w-(--radix-select-trigger-width)">
+              <SelectItem value={WHOLE}><span className="w-6 shrink-0" />Whole album</SelectItem>
+              {discs.length > 1 ? discs.map(({ disc, tracks }) => (
+                <SelectGroup key={disc}>
+                  <SelectLabel>Disc {disc}</SelectLabel>
+                  {tracks.map((t) => <TrackOption key={trackKey(t)} track={t} />)}
+                </SelectGroup>
+              )) : album.tracks.map((t) => <TrackOption key={trackKey(t)} track={t} />)}
+            </SelectContent>
+          </Select>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 /**
  * Reports an issue: a subject, what kind of problem, and optionally the movie,
  * show or album and the server it's about. Public issues can be read by anyone who
@@ -100,6 +140,7 @@ export const NewIssuePage = () => {
   const [kind, setKind] = useState<IssueKind | ''>('')
   const [season, setSeason] = useState(WHOLE)
   const [episode, setEpisode] = useState(WHOLE)
+  const [track, setTrack] = useState(WHOLE)
   const [server, setServer] = useState(NONE)
   const [message, setMessage] = useState('')
   const [visibility, setVisibility] = useState<IssueVisibility>('public')
@@ -107,6 +148,7 @@ export const NewIssuePage = () => {
   const [sending, setSending] = useState(false)
 
   const chosenSeason = details?.media_type === 'tv' ? details.seasons.find((s) => String(s.season_number) === season) : undefined
+  const chosenTrack = album?.tracks.find((t) => trackKey(t) === track)
   const accountIssue = kind === 'account'
   const input: IssueInput = {
     subject, kind: kind as IssueKind, message, visibility: accountIssue ? 'private' : visibility, anonymous,
@@ -114,6 +156,7 @@ export const NewIssuePage = () => {
     ...(title ? { ...titleRef(title), ...(title.tvdb_id ? { tvdb_id: title.tvdb_id } : {}) } : {}),
     ...(chosenSeason ? { season: chosenSeason.season_number } : {}),
     ...(chosenSeason && episode !== WHOLE ? { episode: Number(episode) } : {}),
+    ...(chosenTrack ? { disc: chosenTrack.disc, track: chosenTrack.position } : {}),
   }
   const problem = kind === '' ? 'Choose what’s wrong.' : issueInputProblem(input)
 
@@ -122,6 +165,7 @@ export const NewIssuePage = () => {
     setKind('')
     setSeason(WHOLE)
     setEpisode(WHOLE)
+    setTrack(WHOLE)
   }
 
   const submit = async () => {
@@ -154,7 +198,7 @@ export const NewIssuePage = () => {
               <Label>Movie, show or album <span className="font-normal text-muted-foreground">(optional)</span></Label>
               {title ? (
                 details ? <ChosenTitle details={details} season={season} episode={episode} onSeason={setSeason} onEpisode={setEpisode} onRemove={() => changeTitle(null)} />
-                  : album ? <ChosenPicture title={album.title} artist={album.artist} year={album.year} url={album.cover_url} square onRemove={() => changeTitle(null)} />
+                  : album ? <ChosenAlbum album={album} track={chosenTrack} onTrack={setTrack} onRemove={() => changeTitle(null)} />
                   : titleError ? <p className="text-sm text-destructive">{(titleError as Error).message}</p> : <Skeleton className="h-14 w-full rounded-lg" />
               ) : <IssueTitlePicker onPick={changeTitle} />}
             </div>

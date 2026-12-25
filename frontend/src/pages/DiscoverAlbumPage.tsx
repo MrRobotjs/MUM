@@ -3,6 +3,7 @@ import { Link, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faDownload } from '@fortawesome/free-solid-svg-icons'
 import { AlbumTypeBadge, StatusPill } from '../components/discover/StatusBadges'
+import { AlbumArtists, MoreByArtist } from '../components/discover/AlbumArtists'
 import { BlockTitleButton, BlockedNote } from '../components/discover/BlockTitleDialog'
 import { Fact, FactSection } from '../components/discover/Facts'
 import { FollowRequestButton } from '../components/discover/FollowRequestButton'
@@ -165,7 +166,9 @@ export const DiscoverAlbumPage = () => {
         </div>
         <Facts album={album} />
       </div>
-      <p className="border-t pt-4 text-xs text-muted-foreground">Album details come from ListenBrainz and MusicBrainz, covers from the Cover Art Archive.</p>
+      <AlbumArtists key={`artists-${album.id}`} albumId={album.id} />
+      <MoreByArtist key={`more-${album.id}`} albumId={album.id} />
+      <p className="border-t pt-4 text-xs text-muted-foreground">Album details come from ListenBrainz and MusicBrainz, covers from the Cover Art Archive and artist pictures from Fanart.tv.</p>
     </div>
   )
 }

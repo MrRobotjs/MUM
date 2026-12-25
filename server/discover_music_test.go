@@ -16,6 +16,7 @@ import (
 const (
 	blondeAlbum   = "0da340a0-6ad7-4fc2-a272-6f94393a7831"
 	blondeEdition = "08f54f68-7c89-4e22-8a0f-ac2b06e48568"
+	frankOcean    = "e520459c-dff4-491d-a6e4-c97be35e0044"
 	okComputer    = "b1392450-e666-3926-a536-22c65f834433"
 	someEdition   = "cd99ad0a-aea4-4714-971e-70c255b8d363"
 )
@@ -40,6 +41,8 @@ type musicFixture struct {
 	// unknown makes ListenBrainz not know any album's details, and trackless
 	// only their tracks.
 	unknown, trackless bool
+	// memberless makes MusicBrainz not know any artist.
+	memberless bool
 	// chart is how many albums the charts rank.
 	chart int
 }
@@ -50,7 +53,8 @@ func newMusicFixture(t *testing.T, a *App) *musicFixture {
 	f := &musicFixture{calls: map[string]int{}, query: map[string]url.Values{}, chart: 130}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
-	a.music.musicBrainz, a.music.listenBrainz, a.music.gap = f.URL+"/mb", f.URL+"/lb", 0
+	a.music.musicBrainz, a.music.listenBrainz = f.URL+"/mb", f.URL+"/lb"
+	a.music.brainzTurns.gap, a.music.listenTurns.gap = 0, 0
 	a.music.pause = 0
 	return f
 }
@@ -108,7 +112,7 @@ func (f *musicFixture) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(500)
 			return
 		}
-		if r.URL.Query().Get("inc") != "" {
+		if r.URL.Query().Get("inc") != "tag" {
 			f.sendDetails(send, r.URL.Query().Get("release_group_mbids"))
 			return
 		}
@@ -118,9 +122,42 @@ func (f *musicFixture) serve(w http.ResponseWriter, r *http.Request) {
 			if id == albumNumber(3) {
 				group["type"] = "Single"
 			}
-			out[id] = map[string]any{"release_group": group}
+			// The tags of a few: an album's own, an artist's, and one that is no genre.
+			tags := map[string]any{}
+			switch id {
+			case blondeAlbum:
+				tags["release_group"] = []map[string]any{{"tag": "Alternative R&B", "genre_mbid": someEdition}, {"tag": "favourites"}}
+				tags["artist"] = []map[string]any{{"tag": "pop", "genre_mbid": someEdition}}
+			case okComputer, albumNumber(120):
+				tags["artist"] = []map[string]any{{"tag": "alternative rock", "genre_mbid": someEdition}}
+			case albumNumber(5):
+				tags["release_group"] = []map[string]any{{"tag": "k-pop", "genre_mbid": someEdition}, {"tag": "rock"}}
+				group["type"] = "EP"
+			}
+			out[id] = map[string]any{"release_group": group, "tag": tags}
 		}
 		send(out)
+	case "/lb/popularity/top-release-groups-for-artist/" + frankOcean:
+		album := func(id, name, kind string) map[string]any {
+			return map[string]any{"release_group_mbid": id, "artist": map[string]any{"name": "Frank Ocean", "artists": []map[string]any{{"artist_mbid": albumNumber(70)}, {"artist_mbid": frankOcean}}}, "release_group": map[string]any{"name": name, "type": kind, "date": "2012-07-10", "caa_release_mbid": someEdition, "caa_id": 9}}
+		}
+		guest, unnamed := album(albumNumber(53), "Flower Boy", "Album"), album(albumNumber(54), "Unnamed", "Album")
+		guest["artist"] = map[string]any{"name": "Tyler", "artists": []map[string]any{{"artist_mbid": albumNumber(70)}}}
+		unnamed["artist"] = map[string]any{"name": "Tyler", "artists": []any{}}
+		send([]map[string]any{album(blondeAlbum, "Blonde", "Album"), guest, unnamed, album(albumNumber(50), "Channel Orange", "Album"), album(albumNumber(51), "Chanel", "Single"), album(albumNumber(52), "Unreleased", "EP")})
+	case "/mb/artist/" + frankOcean:
+		if f.memberless {
+			w.WriteHeader(503)
+			return
+		}
+		member := func(kind, direction string, n int, name string, ended bool, plays ...string) map[string]any {
+			return map[string]any{"type": kind, "direction": direction, "ended": ended, "attributes": plays, "artist": map[string]any{"id": albumNumber(n), "name": name}}
+		}
+		send(map[string]any{"type": "Group", "relations": []map[string]any{
+			member("member of band", "backward", 60, "Old Drummer", true, "drums"), member("member of band", "backward", 61, "The Singer", true, "original", "lead vocals"),
+			member("member of band", "backward", 61, "The Singer", false, "guitar", "lead vocals"), member("member of band", "forward", 62, "Another Band", false), member("collaboration", "backward", 63, "A Friend", false)}})
+	case "/mb/genre/all":
+		fmt.Fprint(w, "hip hop\nrock\n\nodd, name\ntrip hop\n")
 	case "/lb/popularity/release-group":
 		if f.down || r.Method != "POST" {
 			w.WriteHeader(500)
@@ -129,7 +166,7 @@ func (f *musicFixture) serve(w http.ResponseWriter, r *http.Request) {
 		send([]map[string]any{{"release_group_mbid": okComputer, "total_listen_count": 900}, {"release_group_mbid": blondeAlbum, "total_listen_count": nil}})
 	case "/lb/explore/fresh-releases/":
 		entry := func(n int, kind, second, date string, picture any) map[string]any {
-			return map[string]any{"release_group_mbid": albumNumber(n), "release_name": fmt.Sprint("New ", n), "artist_credit_name": "Artist", "release_group_primary_type": kind, "release_group_secondary_type": second,
+			return map[string]any{"release_tags": []string{fmt.Sprint("genre ", n)}, "release_group_mbid": albumNumber(n), "release_name": fmt.Sprint("New ", n), "artist_credit_name": "Artist", "release_group_primary_type": kind, "release_group_secondary_type": second,
 				"release_date": date, "caa_release_mbid": someEdition, "caa_id": picture}
 		}
 		send(map[string]any{"payload": map[string]any{"releases": []map[string]any{
@@ -182,7 +219,7 @@ func (f *musicFixture) sendDetails(send func(any), id string) {
 		discs = nil
 	}
 	send(map[string]any{id: map[string]any{
-		"artist":        map[string]any{"name": "Frank Ocean"},
+		"artist":        map[string]any{"name": "Frank Ocean", "artists": []map[string]any{{"artist_mbid": frankOcean, "name": "Frank Ocean", "type": "Person"}, {"artist_mbid": "x", "name": "Bad"}}},
 		"release_group": map[string]any{"name": "Blonde", "type": "Album", "date": "2016-08-20", "caa_release_mbid": blondeEdition, "caa_id": 123},
 		"tag":           map[string]any{"release_group": []map[string]any{{"tag": "seen live", "count": 50}, {"tag": "soul", "count": 2, "genre_mbid": someEdition}, {"tag": "r&b", "count": 9, "genre_mbid": someEdition}}},
 		"recording":     map[string]any{"mediums": discs}}})
@@ -574,14 +611,15 @@ func TestAlbumEditionsAreMatched(t *testing.T) {
 	}
 }
 
-func TestMusicBrainzIsAskedOneAtATime(t *testing.T) {
+func TestMusicServicesAreAskedOneAtATime(t *testing.T) {
 	c := newMusicCatalogue()
-	c.gap = 30 * time.Millisecond
+	turns := &c.listenTurns
+	turns.gap = 30 * time.Millisecond
 	started := time.Now()
 	var all sync.WaitGroup
 	for range 4 {
 		all.Go(func() {
-			if err := c.waitTurn(t.Context()); err != nil {
+			if err := c.waitTurn(t.Context(), turns); err != nil {
 				t.Error(err)
 			}
 		})
@@ -590,13 +628,23 @@ func TestMusicBrainzIsAskedOneAtATime(t *testing.T) {
 	if took := time.Since(started); took < 90*time.Millisecond {
 		t.Fatal("four requests are three gaps apart", took)
 	}
-	c.gap = time.Hour
-	_ = c.waitTurn(t.Context())
+	turns.gap = time.Hour
+	_ = c.waitTurn(t.Context(), turns)
 	short, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	before := c.next
-	if c.waitTurn(short) == nil || c.next != before {
+	before := turns.next
+	if c.waitTurn(short, turns) == nil || turns.next != before {
 		t.Fatal("a turn too late to use isn't taken")
+	}
+	if err := c.waitTurn(short, &c.brainzTurns); err != nil {
+		t.Fatal("the services have turns of their own", err)
+	}
+	for said, atMost := range map[string]time.Duration{"7": 7 * time.Second, "9000000000": musicHoldMax, "soon": 0, "-4": 0} {
+		held := musicTurns{}
+		c.holdOff(&held, said)
+		if wait := time.Until(held.next); wait > atMost || atMost > 0 && wait < atMost-time.Second {
+			t.Fatal(said, wait)
+		}
 	}
 }
 

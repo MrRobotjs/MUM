@@ -124,9 +124,14 @@ func (n issueNotice) text() (string, string) {
 var issueKindLabels = map[string]string{"video": "Video", "audio": "Audio", "subtitles": "Subtitles", "playback": "Playback",
 	"connection": "Can't connect", "account": "Account or sign-in", "requests": "Requests", "other": "Other"}
 
-// issueWhere names the part of a show an issue is about; empty for a movie or album.
-func issueWhere(season, episode *int64) string {
+// issueWhere names the part of a show or album an issue is about; empty for
+// all of it. A track names its disc when it isn't the first.
+func issueWhere(season, episode, disc, track *int64) string {
 	switch {
+	case disc != nil && track != nil && *disc > 1:
+		return "Disc " + strconv.FormatInt(*disc, 10) + " · Track " + strconv.FormatInt(*track, 10)
+	case track != nil:
+		return "Track " + strconv.FormatInt(*track, 10)
 	case season == nil:
 		return ""
 	case episode == nil && *season == 0:
@@ -153,12 +158,12 @@ func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error
 	var subject, mediaType, album, artist, title, poster, reporter, reporterUUID, kind, message, server string
 	var tmdbID int64
 	var anonymous bool
-	var year, season, episode *int64
+	var year, season, episode, disc, track *int64
 	err := tx.QueryRowContext(ctx, `SELECT i.subject,coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.album_id,''),coalesce(t.artist,''),coalesce(t.title,''),t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by,i.anonymous,
-	 i.kind,i.season_number,i.episode_number,coalesce(s.server_nickname,''),
+	 i.kind,i.season_number,i.episode_number,i.disc_number,i.track_number,coalesce(s.server_nickname,''),
 	 coalesce((SELECT body FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message' ORDER BY p.id LIMIT 1),'')
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id LEFT JOIN media_servers s ON s.id=i.server_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by WHERE i.id=?`, issue).
-		Scan(&subject, &mediaType, &tmdbID, &album, &artist, &title, &year, &poster, &reporter, &reporterUUID, &anonymous, &kind, &season, &episode, &server, &message)
+		Scan(&subject, &mediaType, &tmdbID, &album, &artist, &title, &year, &poster, &reporter, &reporterUUID, &anonymous, &kind, &season, &episode, &disc, &track, &server, &message)
 	if err != nil {
 		return err
 	}
@@ -170,7 +175,7 @@ func queueIssueChannelNotice(ctx context.Context, tx *sql.Tx, issue int64) error
 	if title != "" {
 		problem += " · " + full
 	}
-	if where := issueWhere(season, episode); where != "" {
+	if where := issueWhere(season, episode, disc, track); where != "" {
 		problem += " · " + where
 	}
 	if server != "" {

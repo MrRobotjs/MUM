@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
-import { ISSUE_KINDS, issueTitle, issueWhere, type Issue } from '../../lib/issues'
+import { ISSUE_KINDS, issueTitle, type Issue } from '../../lib/issues'
+import { useIssueWhere } from '../../hooks/useIssueWhere'
 import { titleName } from '../../lib/requests'
 import { IssueDetailsHistory } from './IssueDetailsHistory'
 import { IssuePicture, IssueServerBadge, IssueStatusPill, PrivateMark } from './IssueCard'
@@ -9,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 export const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNode }) => {
   const picture = <IssuePicture issue={issue} className="aspect-2/3 w-16 shadow-sm sm:w-20" />
   const about = issueTitle(issue)
+  const where = useIssueWhere(issue)
   const link = about ? appLinks.requestedTitle(about) : null
   return (
     <div className="flex items-start gap-4 border-b pb-5">
@@ -22,7 +24,7 @@ export const IssueHeader = ({ issue, menu }: { issue: Issue; menu: React.ReactNo
           <IssueServerBadge issue={issue} />
           {issue.visibility === 'private' ? <PrivateMark /> : null}
         </div>
-        {issueWhere(issue) ? <div className="text-sm text-muted-foreground">{issueWhere(issue)}</div> : null}
+        {where ? <div className="text-sm text-muted-foreground">{where}</div> : null}
       </div>
       {menu || issue.has_details_edits ? (
         <div className="flex shrink-0 items-start gap-1">

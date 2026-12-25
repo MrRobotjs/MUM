@@ -81,7 +81,7 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !in.normalize() {
-		fail(w, 400, "INVALID_ISSUE", "Give a subject of up to 120 characters, choose a kind of problem and describe it in up to 2,000 characters; an episode needs its season")
+		fail(w, 400, "INVALID_ISSUE", "Give a subject of up to 120 characters, choose a kind of problem and describe it in up to 2,000 characters; an episode needs its season and a track its disc")
 		return
 	}
 	if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "report_issues"); err != nil {
@@ -133,8 +133,8 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRowContext(r.Context(), "UPDATE issue_number_sequence SET last_number=max(last_number,(SELECT coalesce(max(id),0) FROM media_issues))+1 WHERE id=1 RETURNING last_number").Scan(&id); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_issues(id,subject,title_id,server_id,reported_by,kind,visibility,anonymous,season_number,episode_number,created_at,updated_at)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, id, in.Subject, title, in.ServerID, actor.UUID, in.Kind, in.Visibility, in.Anonymous, in.Season, in.Episode, now, now).Scan(&id); err != nil {
+		if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_issues(id,subject,title_id,server_id,reported_by,kind,visibility,anonymous,season_number,episode_number,disc_number,track_number,created_at,updated_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, id, in.Subject, title, in.ServerID, actor.UUID, in.Kind, in.Visibility, in.Anonymous, in.Season, in.Episode, in.Disc, in.Track, now, now).Scan(&id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor.UUID, message, now); err != nil {
@@ -147,7 +147,7 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		audit := map[string]any{"issue_id": id, "kind": in.Kind, "visibility": in.Visibility, "anonymous": in.Anonymous,
-			"server_id": in.ServerID, "season": in.Season, "episode": in.Episode}
+			"server_id": in.ServerID, "season": in.Season, "episode": in.Episode, "disc": in.Disc, "track": in.Track}
 		if in.MediaType != "" {
 			reported.describe(audit)
 		}

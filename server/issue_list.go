@@ -27,6 +27,8 @@ type issueView struct {
 	PosterURL          *string `json:"poster_url"`
 	Season             *int    `json:"season"`
 	Episode            *int    `json:"episode"`
+	Disc               *int    `json:"disc"`
+	Track              *int    `json:"track"`
 	ServerID           *int64  `json:"server_id"`
 	Server             *string `json:"server"`
 	ServiceType        *string `json:"service_type"`
@@ -66,7 +68,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 		order = "ASC"
 	}
 	rows, err := q.QueryContext(ctx, `WITH subscriptions AS MATERIALIZED (SELECT issue_id,user_uuid FROM issue_subscriptions)
-	 SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.album_id,t.title,t.artist,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,
+	 SELECT i.id,i.subject,i.kind,i.visibility,i.anonymous,t.media_type,t.tmdb_id,t.album_id,t.title,t.artist,t.year,coalesce(t.poster,''),i.season_number,i.episode_number,i.disc_number,i.track_number,
 	 s.id,s.server_nickname,s.service_type,nullif(s.color,''),CASE WHEN i.state='open' THEN 'open' WHEN i.closure_reason='done' THEN 'fixed' WHEN i.closure_reason='not_planned' THEN 'not_planned' ELSE 'duplicate' END,i.progress,i.duplicate_of,coalesce(`+humanNameSQL("u")+`,'Someone'),i.reported_by=?,
 	 (SELECT count(*) FROM subscriptions f WHERE f.issue_id=i.id),EXISTS(SELECT 1 FROM subscriptions f WHERE f.issue_id=i.id AND f.user_uuid=?),i.conversation_locked,
 	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),
@@ -84,7 +86,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 		var mediaType, title, server, service, serverColor sql.NullString
 		var tmdb, year, season, episode, serverID, duplicateOf sql.NullInt64
 		var poster string
-		if err := rows.Scan(&v.ID, &v.Subject, &v.Kind, &v.Visibility, &v.Anonymous, &mediaType, &tmdb, &v.AlbumID, &title, &v.Artist, &year, &poster, &season, &episode,
+		if err := rows.Scan(&v.ID, &v.Subject, &v.Kind, &v.Visibility, &v.Anonymous, &mediaType, &tmdb, &v.AlbumID, &title, &v.Artist, &year, &poster, &season, &episode, &v.Disc, &v.Track,
 			&serverID, &server, &service, &serverColor, &v.Status, &v.Progress, &duplicateOf, &v.Reporter, &v.Mine, &v.Followers, &v.Following, &v.ConversationLocked, &v.Posts, &v.LastPostAt, &v.Revision, &v.CreatedAt, &v.UpdatedAt); err != nil {
 			return nil, err
 		}

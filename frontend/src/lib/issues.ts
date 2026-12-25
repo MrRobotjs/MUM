@@ -52,6 +52,9 @@ export type Issue = {
   poster_url: string | null
   season: number | null
   episode: number | null
+  /** The track an album's issue is about, by its disc and place on it; both null for the whole album. */
+  disc: number | null
+  track: number | null
   /** The server it names, if any. */
   server_id: number | null
   server: string | null
@@ -158,12 +161,13 @@ const bool = (v: unknown): v is boolean => typeof v === 'boolean'
 /** Whether the title fields are a valid title, or all empty for an issue without one. */
 function validTitle(v: Issue): boolean {
   if (v.media_type === null) {
-    return v.tmdb_id === null && v.album_id === null && v.artist === null && v.title === null && v.year === null && v.poster_url === null && v.season === null && v.episode === null &&
+    return v.tmdb_id === null && v.album_id === null && v.artist === null && v.title === null && v.year === null && v.poster_url === null && v.season === null && v.episode === null && v.disc === null && v.track === null &&
       issueKinds(null).includes(v.kind)
   }
   const { media_type } = parseNamedTitle(v)
   return filled(v.title, 300) && issueKinds(media_type).includes(v.kind) &&
     (v.year === null || count(v.year, 1870, 2200)) && (v.poster_url === null || (text(v.poster_url, 1024) && v.poster_url.startsWith('/api/discover/images?'))) &&
+    (media_type === 'album' && v.track !== null ? count(v.disc, 1, 1000) && count(v.track, 1, 10000) : v.disc === null && v.track === null) &&
     (media_type !== 'tv' ? v.season === null && v.episode === null
       : (v.season === null || count(v.season, 0, 1000)) && (v.episode === null || (v.season !== null && count(v.episode, 1, 10000))))
 }
@@ -184,7 +188,7 @@ export function parseIssue(value: unknown): Issue {
     !count(v.posts, 0, 1_000_000) || !stamp(v.last_post_at) || !id(v.revision) || !stamp(v.created_at) || !stamp(v.updated_at))
     throw Error('Invalid issue')
   return { id: v.id, subject: v.subject, kind: v.kind, visibility: v.visibility, anonymous: v.anonymous, media_type: v.media_type, tmdb_id: v.tmdb_id, album_id: v.album_id, artist: v.artist,
-    title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, server_id: v.server_id, server: v.server,
+    title: v.title, year: v.year, poster_url: v.poster_url, season: v.season, episode: v.episode, disc: v.disc, track: v.track, server_id: v.server_id, server: v.server,
     service_type: v.service_type, server_color: v.server_color, status: v.status, progress: v.progress, duplicate_of: v.duplicate_of, reporter: v.reporter, mine: v.mine, can_post: v.can_post, conversation_locked: v.conversation_locked,
     followers: v.followers, following: v.following, can_follow: v.can_follow, posts: v.posts,
     last_post_at: v.last_post_at, revision: v.revision, ...(v.has_details_edits === true ? { has_details_edits: true } : {}), created_at: v.created_at, updated_at: v.updated_at }
@@ -297,8 +301,9 @@ export function parseIssueServers(value: unknown): IssueServer[] {
   })
 }
 
-/** Which part of a show the issue is about; null for a movie, an album or an issue without a title. */
-export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode'>): string | null {
+/** Which part of a show or album the issue is about; null for a movie, a whole album or an issue without a title. */
+export function issueWhere(issue: Pick<Issue, 'media_type' | 'season' | 'episode'> & Partial<Pick<Issue, 'disc' | 'track'>>): string | null {
+  if (issue.media_type === 'album' && issue.track) return issue.disc && issue.disc > 1 ? `Disc ${issue.disc} · Track ${issue.track}` : `Track ${issue.track}`
   if (issue.media_type !== 'tv') return null
   if (issue.season === null) return 'Whole show'
   const season = issue.season === 0 ? 'Specials' : `Season ${issue.season}`
@@ -344,6 +349,9 @@ export type IssueInput = {
   tvdb_id?: number
   season?: number
   episode?: number
+  /** A track of an album: its disc and place on it, together. */
+  disc?: number
+  track?: number
 }
 
 /** Whether a report can be sent; returns the problem, or null. */
@@ -388,8 +396,8 @@ export const issueCountsPath = (search: string) => search
 
 export const issuePath = (issue: number) => `/api/issues/${issue}`
 
-/** Edits from before issues could be about albums don't mention an album or artist. */
-export type IssueDetailsSnapshot = Pick<Issue, 'subject' | 'kind' | 'title' | 'year' | 'season' | 'episode' | 'visibility' | 'media_type' | 'tmdb_id'> & Partial<Pick<Issue, 'album_id' | 'artist'>>
+/** Edits from before issues could be about albums or tracks don't mention those. */
+export type IssueDetailsSnapshot = Pick<Issue, 'subject' | 'kind' | 'title' | 'year' | 'season' | 'episode' | 'visibility' | 'media_type' | 'tmdb_id'> & Partial<Pick<Issue, 'album_id' | 'artist' | 'disc' | 'track'>>
 export type IssueDetailsEdit = {
   revision: number
   editor: string | null
@@ -405,7 +413,7 @@ export async function fetchIssueDetailsEdits(path: string): Promise<IssueDetails
   const validSnapshot = (snapshot: IssueDetailsSnapshot) => snapshot &&
     filled(snapshot.subject, ISSUE_SUBJECT_MAX) && has(ISSUE_KINDS, snapshot.kind) && has(ISSUE_VISIBILITY, snapshot.visibility) &&
     [snapshot.title, snapshot.artist, snapshot.album_id].every(value => value === null || value === undefined || typeof value === 'string') &&
-    [snapshot.year, snapshot.season, snapshot.episode, snapshot.tmdb_id].every(value => value === null || Number.isSafeInteger(value)) &&
+    [snapshot.year, snapshot.season, snapshot.episode, snapshot.tmdb_id, snapshot.disc ?? null, snapshot.track ?? null].every(value => value === null || Number.isSafeInteger(value)) &&
     (snapshot.media_type === null || has(TITLE_KINDS, snapshot.media_type))
   if (!data || !Array.isArray(data.edits) || data.edits.length > 20 ||
     !data.edits.every(edit => edit && id(edit.revision) && edit.revision > 1 && bool(edit.first) &&

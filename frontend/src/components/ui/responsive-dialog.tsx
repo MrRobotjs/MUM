@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import type { IconDefinition } from "@fortawesome/fontawesome-svg-core"
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
 
 import { cn } from "@/lib/utils"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useReturnFocus } from "@/hooks/useReturnFocus"
+import { IconCircle } from "@/components/ui/icon-circle"
 import {
   Dialog,
   DialogContent,
@@ -74,13 +75,6 @@ const headerBar = "-mx-6 -mt-6 border-b border-border bg-surface-raised px-6 py-
 const footerBar = "-mx-6 -mb-6 shrink-0 border-t border-border bg-surface-raised px-6 py-3"
 const bodyFrame = "min-h-0 flex-1 overflow-y-auto"
 
-/** The icon's circle, beside the title and description. */
-const IconCircle = ({ icon, tone }: { icon: IconDefinition; tone: "default" | "destructive" }) => (
-  <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", tone === "destructive" ? "bg-destructive/15 text-destructive" : "bg-primary/20 text-primary")}>
-    <FontAwesomeIcon icon={icon} />
-  </span>
-)
-
 export function ResponsiveDialog({
   open,
   onOpenChange,
@@ -102,31 +96,7 @@ export function ResponsiveDialog({
 }: ResponsiveDialogProps) {
   const isMobile = useIsMobile()
 
-  const returnFocus = useRef<HTMLElement | null>(null)
-
-  // These dialogs are opened from state rather than a Radix trigger, so Radix
-  // has no trigger to restore focus to on close. Remember the element that was
-  // focused when the dialog opened (before Radix moves focus inside it).
-  useLayoutEffect(() => {
-    if (!open) return
-    const active = document.activeElement
-    returnFocus.current =
-      active instanceof HTMLElement && active !== document.body ? active : null
-  }, [open])
-
-  const handleCloseAutoFocus = (event: Event) => {
-    if (onCloseAutoFocus) {
-      returnFocus.current = null
-      onCloseAutoFocus(event)
-      return
-    }
-    const target = returnFocus.current
-    returnFocus.current = null
-    if (target?.isConnected) {
-      event.preventDefault()
-      target.focus()
-    }
-  }
+  const handleCloseAutoFocus = useReturnFocus(open, onCloseAutoFocus)
 
   const handleOpenChange = (value: boolean) => {
     onOpenChange(value)

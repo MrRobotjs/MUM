@@ -14,7 +14,7 @@ export const render=(query,type='movie')=>renderToString(React.createElement(Dis
 `, {mock: {
     filter: s => /hooks\/useDiscover$|components\/ui\/sheet$/.test(s),
     module: s => /sheet$/.test(s)
-      ? "import React from 'react';const Box=(p)=>React.createElement('div',null,p.children);export const Sheet=Box,SheetContent=Box,SheetHeader=Box,SheetTitle=Box,SheetDescription=Box;"
+      ? "import React from 'react';const Box=(p)=>React.createElement('div',null,p.children);export const Sheet=Box,SheetContent=Box,SheetHeader=Box,SheetTitle=Box,SheetDescription=Box,SheetClose=Box;"
       : `export const useDiscoverGenres=()=>[];export const useDiscoverFind=()=>({found:undefined,searching:false});
 export const useDiscoverLanguages=()=>[{code:'en',name:'English'},{code:'es',name:'Spanish'},{code:'fr',name:'French'}];
 export const useDiscoverRatings=()=>[{code:'NR',order:0},{code:'G',order:1},{code:'PG',order:2}];

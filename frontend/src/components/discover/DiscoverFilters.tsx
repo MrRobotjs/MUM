@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDown, faArrowUp, faChevronDown, faCircleXmark, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { faArrowDown, faArrowUp, faChevronDown, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useDiscoverCountries, useDiscoverFind, useDiscoverGenres, useDiscoverLanguages, useDiscoverRatings, useDiscoverStreamingServices } from '../../hooks/useDiscover'
 import { countActiveFilters, viewerRegion, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
 import { Badge } from '@/components/ui/badge'
@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { FilterDrawer } from '@/components/ui/side-drawer'
 import { RangeSlider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
 
@@ -227,7 +227,6 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
     }
     onChange(next)
   }
-  const active = countActiveFilters(query)
   const serviceButton = (s: { id: number; name: string; logo_url: string | null }) => {
     const on = query.providers?.includes(s.id) ?? false
     return (
@@ -240,104 +239,93 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-md"
-        // Escape in an open language list closes the list, not the panel.
-        onEscapeKeyDown={(e) => { if (e.target instanceof Element && e.target.matches('[role="combobox"][aria-expanded="true"]')) e.preventDefault() }}>
-        <SheetHeader>
-          <SheetTitle>Filters</SheetTitle>
-          <SheetDescription>{active === 1 ? '1 Active Filter' : `${active} Active Filters`}</SheetDescription>
-        </SheetHeader>
-        <div className="space-y-6 px-4 pb-6">
-          <Section title={type === 'tv' ? 'First Air Date' : 'Release Date'}>
-            <div className="grid grid-cols-2 gap-3">
-              <DateFilter id="filter-from" label="From" value={query.from} max={query.to} onChange={(from) => set({ from })} />
-              <DateFilter id="filter-to" label="To" value={query.to} min={query.from} onChange={(to) => set({ to })} />
+    <FilterDrawer open={open} onOpenChange={onOpenChange} active={countActiveFilters(query)} onClear={() => onChange(query.sort ? { sort: query.sort } : {})}
+      // Escape in an open language list closes the list, not the panel.
+      onEscapeKeyDown={(e) => { if (e.target instanceof Element && e.target.matches('[role="combobox"][aria-expanded="true"]')) e.preventDefault() }}>
+      <div className="space-y-6">
+        <Section title={type === 'tv' ? 'First Air Date' : 'Release Date'}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <DateFilter id="filter-from" label="From" value={query.from} max={query.to} onChange={(from) => set({ from })} />
+            <DateFilter id="filter-to" label="To" value={query.to} min={query.from} onChange={(to) => set({ to })} />
+          </div>
+        </Section>
+        {type === 'movie' ? (
+          <Section title="Studio">
+            <FindFilter kind="companies" label="Studios" single chosen={query.studio ? [query.studio] : []} onChange={(ids) => set({ studio: ids[0] })} />
+          </Section>
+        ) : null}
+        <Section title="Genres">
+          {genres ? <CheckList idPrefix="genre" options={genres} chosen={query.genres ?? []} onChange={(ids) => set({ genres: ids })} />
+            : <p className="text-sm text-muted-foreground">Loading…</p>}
+        </Section>
+        {type === 'tv' ? (
+          <Section title="Status">
+            <CheckList idPrefix="status" options={TV_STATUSES.map((name, id) => ({ id, name }))} chosen={query.status ?? []} onChange={(ids) => set({ status: ids })} />
+          </Section>
+        ) : null}
+        <Section title="Keywords">
+          <FindFilter kind="keywords" label="Keywords" chosen={query.keywords ?? []} onChange={(ids) => set({ keywords: ids })} />
+        </Section>
+        <Section title="Exclude Keywords">
+          <FindFilter kind="keywords" label="Keywords to exclude" chosen={query.exclude_keywords ?? []} onChange={(ids) => set({ exclude_keywords: ids })} />
+        </Section>
+        <Section title="Original Language">
+          <LanguagePicker languages={languages} chosen={query.language ?? []} onChange={(codes) => set({ language: codes })} />
+        </Section>
+        <Section title="Content Rating">
+          {ratings ? (
+            <div className="flex flex-wrap gap-2">
+              {ratings.map((r) => {
+                const on = query.rating?.includes(r.code) ?? false
+                return (
+                  <Button key={r.code} type="button" size="sm" variant={on ? 'default' : 'outline'} className="rounded-full" aria-pressed={on}
+                    onClick={() => set({ rating: on ? query.rating?.filter((c) => c !== r.code) : [...(query.rating ?? []), r.code] })}>{r.code}</Button>
+                )
+              })}
             </div>
-          </Section>
-          {type === 'movie' ? (
-            <Section title="Studio">
-              <FindFilter kind="companies" label="Studios" single chosen={query.studio ? [query.studio] : []} onChange={(ids) => set({ studio: ids[0] })} />
-            </Section>
-          ) : null}
-          <Section title="Genres">
-            {genres ? <CheckList idPrefix="genre" options={genres} chosen={query.genres ?? []} onChange={(ids) => set({ genres: ids })} />
-              : <p className="text-sm text-muted-foreground">Loading…</p>}
-          </Section>
-          {type === 'tv' ? (
-            <Section title="Status">
-              <CheckList idPrefix="status" options={TV_STATUSES.map((name, id) => ({ id, name }))} chosen={query.status ?? []} onChange={(ids) => set({ status: ids })} />
-            </Section>
-          ) : null}
-          <Section title="Keywords">
-            <FindFilter kind="keywords" label="Keywords" chosen={query.keywords ?? []} onChange={(ids) => set({ keywords: ids })} />
-          </Section>
-          <Section title="Exclude Keywords">
-            <FindFilter kind="keywords" label="Keywords to exclude" chosen={query.exclude_keywords ?? []} onChange={(ids) => set({ exclude_keywords: ids })} />
-          </Section>
-          <Section title="Original Language">
-            <LanguagePicker languages={languages} chosen={query.language ?? []} onChange={(codes) => set({ language: codes })} />
-          </Section>
-          <Section title="Content Rating">
-            {ratings ? (
-              <div className="flex flex-wrap gap-2">
-                {ratings.map((r) => {
-                  const on = query.rating?.includes(r.code) ?? false
-                  return (
-                    <Button key={r.code} type="button" size="sm" variant={on ? 'default' : 'outline'} className="rounded-full" aria-pressed={on}
-                      onClick={() => set({ rating: on ? query.rating?.filter((c) => c !== r.code) : [...(query.rating ?? []), r.code] })}>{r.code}</Button>
-                  )
-                })}
+          ) : <p className="text-sm text-muted-foreground">Loading…</p>}
+        </Section>
+        <Section title="Runtime">
+          <RangeFilter labels={['Shortest runtime', 'Longest runtime']} unit="minutes" open min={0} max={400} step={5} low={query.runtime_min} high={query.runtime_max}
+            describe={(low, high) => `${low}-${high} minute runtime`} onChange={(low, high) => set({ runtime_min: low, runtime_max: high })} />
+        </Section>
+        <Section title="TMDB User Score">
+          <RangeFilter labels={['Lowest TMDB user score', 'Highest TMDB user score']} unit="out of 10" min={1} max={10} step={0.5} low={query.score_min} high={query.score_max}
+            describe={(low, high) => `Ratings between ${low} and ${high}`} onChange={(low, high) => set({ score_min: low, score_max: high })} />
+        </Section>
+        <Section title="TMDB User Vote Count">
+          <RangeFilter labels={['Fewest TMDB user votes', 'Most TMDB user votes']} unit="votes" open min={0} max={1000} step={10} low={query.votes_min} high={query.votes_max}
+            describe={(low, high) => `Number of votes between ${low} and ${high}`} onChange={(low, high) => set({ votes_min: low, votes_max: high })} />
+        </Section>
+        <Section title="Streaming Services">
+          {/* Another country's services replace the ones picked. */}
+          <Select value={country} onValueChange={(code) => { setMoreServices(false); set({ watch_region: code === home ? undefined : code, providers: undefined }) }}>
+            <SelectTrigger className="w-full" aria-label="Streaming country"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {(countries?.some((c) => c.code === country) ? countries : [{ code: country, name: country }, ...(countries ?? [])]).map((c) => (
+                <SelectItem key={c.code} value={c.code}>{c.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {services ? (
+            <>
+              <div className="grid grid-cols-5 gap-2">
+                {(moreServices ? services : services.slice(0, SERVICES_SHOWN)).map(serviceButton)}
               </div>
-            ) : <p className="text-sm text-muted-foreground">Loading…</p>}
-          </Section>
-          <Section title="Runtime">
-            <RangeFilter labels={['Shortest runtime', 'Longest runtime']} unit="minutes" open min={0} max={400} step={5} low={query.runtime_min} high={query.runtime_max}
-              describe={(low, high) => `${low}-${high} minute runtime`} onChange={(low, high) => set({ runtime_min: low, runtime_max: high })} />
-          </Section>
-          <Section title="TMDB User Score">
-            <RangeFilter labels={['Lowest TMDB user score', 'Highest TMDB user score']} unit="out of 10" min={1} max={10} step={0.5} low={query.score_min} high={query.score_max}
-              describe={(low, high) => `Ratings between ${low} and ${high}`} onChange={(low, high) => set({ score_min: low, score_max: high })} />
-          </Section>
-          <Section title="TMDB User Vote Count">
-            <RangeFilter labels={['Fewest TMDB user votes', 'Most TMDB user votes']} unit="votes" open min={0} max={1000} step={10} low={query.votes_min} high={query.votes_max}
-              describe={(low, high) => `Number of votes between ${low} and ${high}`} onChange={(low, high) => set({ votes_min: low, votes_max: high })} />
-          </Section>
-          <Section title="Streaming Services">
-            {/* Another country's services replace the ones picked. */}
-            <Select value={country} onValueChange={(code) => { setMoreServices(false); set({ watch_region: code === home ? undefined : code, providers: undefined }) }}>
-              <SelectTrigger className="w-full" aria-label="Streaming country"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {(countries?.some((c) => c.code === country) ? countries : [{ code: country, name: country }, ...(countries ?? [])]).map((c) => (
-                  <SelectItem key={c.code} value={c.code}>{c.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {services ? (
-              <>
-                <div className="grid grid-cols-5 gap-2">
-                  {(moreServices ? services : services.slice(0, SERVICES_SHOWN)).map(serviceButton)}
-                </div>
-                {services.length > SERVICES_SHOWN ? (
-                  <button type="button" aria-expanded={moreServices} onClick={() => setMoreServices(!moreServices)}
-                    className="flex w-full items-center gap-2 rounded-md py-1 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                    <span className="h-px flex-1 bg-border" aria-hidden="true" />
-                    <FontAwesomeIcon icon={moreServices ? faArrowUp : faArrowDown} className="size-3" />
-                    {moreServices ? 'Show Less' : 'Show More'}
-                    <FontAwesomeIcon icon={moreServices ? faArrowUp : faArrowDown} className="size-3" />
-                    <span className="h-px flex-1 bg-border" aria-hidden="true" />
-                  </button>
-                ) : null}
-              </>
-            ) : <p className="text-sm text-muted-foreground">Loading…</p>}
-          </Section>
-          {active ? (
-            <Button variant="outline" className="w-full" onClick={() => onChange(query.sort ? { sort: query.sort } : {})}>
-              <FontAwesomeIcon icon={faCircleXmark} />Clear Active Filters
-            </Button>
-          ) : null}
-        </div>
-      </SheetContent>
-    </Sheet>
+              {services.length > SERVICES_SHOWN ? (
+                <button type="button" aria-expanded={moreServices} onClick={() => setMoreServices(!moreServices)}
+                  className="flex w-full items-center gap-2 rounded-md py-1 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                  <FontAwesomeIcon icon={moreServices ? faArrowUp : faArrowDown} className="size-3" />
+                  {moreServices ? 'Show Less' : 'Show More'}
+                  <FontAwesomeIcon icon={moreServices ? faArrowUp : faArrowDown} className="size-3" />
+                  <span className="h-px flex-1 bg-border" aria-hidden="true" />
+                </button>
+              ) : null}
+            </>
+          ) : <p className="text-sm text-muted-foreground">Loading…</p>}
+        </Section>
+      </div>
+    </FilterDrawer>
   )
 }

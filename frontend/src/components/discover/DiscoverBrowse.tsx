@@ -7,6 +7,7 @@ import { DiscoverPagedGrid } from './DiscoverPagedGrid'
 import { DiscoverSearchBar } from './DiscoverSearch'
 import { useDiscoverBrowse } from '../../hooks/useDiscover'
 import { browseSearch, browseSorts, countActiveFilters, type DiscoverBrowseQuery, type DiscoverMediaType } from '../../lib/discover'
+import { activeFiltersLabel } from '../../lib/activeFilters'
 import { appPaths } from '../../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -48,7 +49,7 @@ export const DiscoverBrowse = ({ type }: { type: DiscoverMediaType }) => {
             </SelectContent>
           </Select>
           <Button variant="outline" onClick={() => { setOpened(true); setFiltering(true) }}>
-            <FontAwesomeIcon icon={faFilter} />{active === 1 ? '1 Active Filter' : `${active} Active Filters`}
+            <FontAwesomeIcon icon={faFilter} />{activeFiltersLabel(active)}
           </Button>
         </div>
       </div>

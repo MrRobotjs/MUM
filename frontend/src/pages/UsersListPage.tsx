@@ -34,15 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../components/ui/select';
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-  SheetClose,
-} from '../components/ui/sheet';
+import { FilterDrawer } from '../components/ui/side-drawer';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -706,43 +698,19 @@ export const UsersListPage = () => {
                 <SelectItem value="100">100 users</SelectItem>
               </SelectContent>
             </Select>
-            <Sheet open={showFilterDrawer} onOpenChange={setShowFilterDrawer}>
-              <SheetTrigger asChild>
-                <Button variant="secondary" aria-label={filtersLabel} className="shrink-0">
-                  <FontAwesomeIcon icon={faFilter} />
-                  <span className="hidden sm:inline">{filtersLabel}</span>
-                </Button>
-              </SheetTrigger>
-              <SheetContent className="w-[92vw] sm:max-w-md p-6">
-                <SheetHeader>
-                  <SheetTitle>
-                    <FontAwesomeIcon icon={faFilter} className="mr-2" />
-                    Filter Options
-                  </SheetTitle>
-                  <SheetDescription>
-                    {activeFilters === 0 ? 'Filter the user list' : activeFilters === 1 ? '1 Active Filter' : `${activeFilters} Active Filters`}
-                  </SheetDescription>
-                </SheetHeader>
-
-                <div className="space-y-5 overflow-y-auto pr-1">
-                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.server}</div>
-                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.userType}</div>
-                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.filterType}</div>
-                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.role}</div>
-                  <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.badge}</div>
-
-                  {/* Filters apply as they are picked; Done only closes the panel. */}
-                  <div className="flex gap-2 pt-4">
-                    <Button variant="ghost" className="flex-1" onClick={clearFilters} disabled={activeFilters === 0}>
-                      Clear All
-                    </Button>
-                    <SheetClose asChild>
-                      <Button className="flex-1">Done</Button>
-                    </SheetClose>
-                  </div>
-                </div>
-              </SheetContent>
-            </Sheet>
+            <Button variant="secondary" aria-label={filtersLabel} aria-haspopup="dialog" className="shrink-0" onClick={() => setShowFilterDrawer(true)}>
+              <FontAwesomeIcon icon={faFilter} />
+              <span className="hidden sm:inline">{filtersLabel}</span>
+            </Button>
+            <FilterDrawer open={showFilterDrawer} onOpenChange={setShowFilterDrawer} active={activeFilters} onClear={clearFilters}>
+              <div className="space-y-5">
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.server}</div>
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.userType}</div>
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.filterType}</div>
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.role}</div>
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.badge}</div>
+              </div>
+            </FilterDrawer>
           </div>
         </CardContent>
       </Card>

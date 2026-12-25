@@ -17,7 +17,7 @@ import { titleRef, type TitleRef } from '../../lib/requests'
 import type { Issue } from '../../lib/issues'
 import { appLinks } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
+import { SideDrawer } from '@/components/ui/side-drawer'
 
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="space-y-2">
@@ -79,46 +79,40 @@ export const ManageTitlePanel = ({ title, requests, issues, decisions, open, onO
 }) => {
   const downloads = titleDownloads(requests)
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle>{`Manage ${MANAGED[title.media_type]}`}</SheetTitle>
-          <SheetDescription>{title.title}</SheetDescription>
-        </SheetHeader>
-        <div className="space-y-6 px-4 pb-6">
-          <Section title="Requests">
-            {requests.length ? <ul className="space-y-2">{requests.map((r) => <ManagedRequest key={r.id} request={r} decisions={decisions} />)}</ul>
-              : <p className="text-sm text-muted-foreground">No requests.</p>}
+    <SideDrawer open={open} onOpenChange={onOpenChange} icon={faGear} title={`Manage ${MANAGED[title.media_type]}`} description={title.title}>
+      <div className="space-y-6">
+        <Section title="Requests">
+          {requests.length ? <ul className="space-y-2">{requests.map((r) => <ManagedRequest key={r.id} request={r} decisions={decisions} />)}</ul>
+            : <p className="text-sm text-muted-foreground">No requests.</p>}
+        </Section>
+        {downloads.length ? (
+          <Section title="Downloads">
+            <ul className="space-y-3 text-sm">
+              {downloads.map((r) => r.download ? (
+                <li key={r.id} className="space-y-1">
+                  <div className="font-medium">{r.is_4k ? '4K' : 'Standard'}</div>
+                  <DownloadProgress download={r.download} />
+                </li>
+              ) : null)}
+            </ul>
           </Section>
-          {downloads.length ? (
-            <Section title="Downloads">
-              <ul className="space-y-3 text-sm">
-                {downloads.map((r) => r.download ? (
-                  <li key={r.id} className="space-y-1">
-                    <div className="font-medium">{r.is_4k ? '4K' : 'Standard'}</div>
-                    <DownloadProgress download={r.download} />
-                  </li>
-                ) : null)}
-              </ul>
-            </Section>
-          ) : null}
-          {issues.length ? (
-            <Section title="Open issues">
-              <ul className="space-y-2">
-                {issues.map((issue) => (
-                  <li key={issue.id}>
-                    <Link {...appLinks.issue(issue.id)} className="block space-y-1 rounded-lg border p-3 text-sm hover:bg-muted/40">
-                      <div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{issue.subject}</span><IssueStatusPill status={issue.status} /></div>
-                      <div className="text-muted-foreground"><IssueAbout issue={issue} /></div>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          ) : null}
-        </div>
-      </SheetContent>
-    </Sheet>
+        ) : null}
+        {issues.length ? (
+          <Section title="Open issues">
+            <ul className="space-y-2">
+              {issues.map((issue) => (
+                <li key={issue.id}>
+                  <Link {...appLinks.issue(issue.id)} className="block space-y-1 rounded-lg border p-3 text-sm hover:bg-muted/40">
+                    <div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{issue.subject}</span><IssueStatusPill status={issue.status} /></div>
+                    <div className="text-muted-foreground"><IssueAbout issue={issue} /></div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+      </div>
+    </SideDrawer>
   )
 }
 

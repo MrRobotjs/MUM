@@ -15,10 +15,22 @@ export type RequestSearching = { sent_at: string; searches: number; last_searche
 /** Whether the Arr app has the files of a request that was sent. */
 export type RequestArr = { kind: ArrKind; ready: boolean }
 
+const REQUESTED_AGAIN = ['pending', 'approved', 'processing'] as const
+export type RequestedAgain = typeof REQUESTED_AGAIN[number]
+
+function parseRequestedAgain(value: unknown): RequestedAgain | null {
+  if (value === null || value === undefined) return null
+  const status = REQUESTED_AGAIN.find((s) => s === value)
+  if (!status) throw Error('Invalid request')
+  return status
+}
+
 /** A request as administrators see it: who asked and who decided. */
 export type ReviewRequest = MediaRequest & { requested_by: RequestPerson; decided_by: RequestPerson | null; decided_at: string | null
   /** Why sending it to the Arr app failed, for a failed request. */
   failure: string | null
+  /** How another open request for the same stands; a failed request can't be retried while there is one. */
+  requested_again: RequestedAgain | null
   searching: RequestSearching | null
   arr: RequestArr | null
   /** The server settings chosen with the request, where approving with options starts. */
@@ -60,7 +72,7 @@ export function parseReviewRequest(value: unknown): ReviewRequest {
   const base = parseMediaRequest(v)
   if (!v || (v.decided_at !== null && !(typeof v.decided_at === 'string' && v.decided_at.length <= 64)) || (v.failure !== null && !(typeof v.failure === 'string' && v.failure.length <= 200)))
     throw Error('Invalid request')
-  return { ...base, requested_by: parsePerson(v.requested_by), decided_by: v.decided_by === null ? null : parsePerson(v.decided_by), decided_at: v.decided_at, failure: v.failure,
+  return { ...base, requested_by: parsePerson(v.requested_by), decided_by: v.decided_by === null ? null : parsePerson(v.decided_by), decided_at: v.decided_at, failure: v.failure, requested_again: parseRequestedAgain(v.requested_again),
     searching: parseSearching(v.searching), arr: parseArr(v.arr), options: parseRequestedOptions(v.options) }
 }
 

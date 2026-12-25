@@ -3,9 +3,10 @@ import { Link } from '@tanstack/react-router'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { ARR_APPS } from '../../lib/arrApps'
 import { MEDIA_TYPE_LABELS } from '../../lib/discover'
+import { requestSearchText } from '../../lib/requestsPage'
 import { requestedSeasons, type ReviewRequest } from '../../lib/requestReview'
 import { canWithdraw, describeDownload, describeFollowers, type MediaRequest, type NamedTitle, type RequestDownload } from '../../lib/requests'
-import { appLinks } from '../../router/appLinks'
+import { appLinks, appPaths } from '../../router/appLinks'
 import { Poster } from '../library/LibraryOverview'
 import { AccountAvatar } from '../users/AccountAvatar'
 import type { RequestDecisions } from './RequestDecisions'
@@ -76,6 +77,15 @@ export const TitleRow = ({ title, about, person, children, action, actionWidth, 
 
 const Small = ({ children }: { children: ReactNode }) => <div className="text-xs text-muted-foreground">{children}</div>
 
+/** Why a failed request has no Retry: someone requested the same again. Null when nobody did. */
+export const RequestedAgain = ({ request }: { request: ReviewRequest }) => request.requested_again === null ? null : (
+  <Small>
+    {request.requested_again === 'pending'
+      ? <>Requested again, <Link to={appPaths.requests} search={{ tab: 'pending', q: requestSearchText(request.title) }} className="text-primary hover:underline">waiting in Pending</Link></>
+      : 'Requested again and already approved'}
+  </Small>
+)
+
 /** A request's status with what there is to say about it next to the pill. */
 const Status = ({ request, note }: { request: MediaRequest; note?: ReactNode }) => (
   <>
@@ -113,9 +123,10 @@ export const ReviewRow = ({ request, decisions, onDeleted }: {
         </div>
       )}
       actionWidth={decisions ? 'w-20' : undefined}
-      action={decisions && request.status === 'failed' ? <Button variant="outline" size="sm" onClick={() => decisions.retry(request)} disabled={decisions.busy(request)}>Retry</Button> : null}
+      action={decisions && request.status === 'failed' && !request.requested_again ? <Button variant="outline" size="sm" onClick={() => decisions.retry(request)} disabled={decisions.busy(request)}>Retry</Button> : null}
       menu={<div className="flex w-9 shrink-0 justify-end empty:hidden @2xl:empty:flex"><RequestMenu request={request} decisions={decisions} onDeleted={onDeleted} /></div>}>
       <Status request={request} note={note} />
+      <RequestedAgain request={request} />
       {searching?.still_searching ? <div className="text-xs text-status-warning">{`Still searching after 14 days${searching.keep_searching ? '' : '; Keep searching is off for this app'}`}</div> : null}
       {searching ? <Small>{`Sent ${formatRelative(searching.sent_at)}${searching.last_searched_at ? ` · searched ${searching.searches === 1 ? 'once' : `${searching.searches} times`}, last ${formatRelative(searching.last_searched_at)}` : ''}`}</Small> : null}
       {decider && decidedAt ? <Small>{`${request.status === 'declined' ? 'Declined' : 'Approved'} ${formatRelative(decidedAt)} by ${decider.name}`}</Small> : null}

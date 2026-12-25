@@ -303,7 +303,7 @@ var apiGroups = []apiGroup{
 		{"GET /api/admin-requests/summary", "view_requests", "Count requests that need attention", "How many requests wait for a decision and how many failed."},
 		{"POST /api/admin-requests/{request}/approve", "review_requests", "Approve a request", "Approves a pending request and sends it to its Arr app."},
 		{"POST /api/admin-requests/{request}/decline", "review_requests", "Decline a request", "Declines a pending request, with an optional reason the requester sees."},
-		{"POST /api/admin-requests/{request}/retry", "review_requests", "Retry a failed request", "Sends a failed request to its Arr app again, from the step it stopped at."},
+		{"POST /api/admin-requests/{request}/retry", "review_requests", "Retry a failed request", "Sends a failed request to its Arr app again, from the step it stopped at. Refused while another open request covers the same."},
 		{"GET /api/admin-requests/blocklist", forAdministrators, "List blocked titles", "The titles nobody can request, newest first."},
 		{"PUT /api/admin-requests/blocklist", forAdministrators, "Block a title", "Stops a movie, show or album from being requested. Its pending requests are declined; approved ones go on."},
 		{"DELETE /api/admin-requests/blocklist/{kind}/{title}", forAdministrators, "Unblock a title", "Lets a movie, show or album be requested again. The title is the TMDB ID of a movie or show, or the MusicBrainz ID of an album. Requests that were declined stay declined."},

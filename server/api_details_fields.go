@@ -1019,6 +1019,7 @@ var apiMeanings = map[string]apiMeaning{
 	"request_music":                                                   {About: "You can request albums."},
 	"request_tv":                                                      {About: "You can request shows."},
 	"request_tv_4k":                                                   {About: "You can request shows in 4K."},
+	"requested_again":                                                 {About: "For a failed request, how another open request for the same stands; while there is one, this one can't be retried. `null` when there is none.", Type: "string", Null: true, Values: []string{"pending", "approved", "processing"}},
 	"requested_by":                                                    {About: "Who asked for it."},
 	"requests":                                                        {About: "The requests."},
 	"requests.seasons":                                                {About: "The requested seasons, by number."},

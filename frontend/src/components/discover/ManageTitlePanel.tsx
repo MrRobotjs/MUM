@@ -5,7 +5,7 @@ import { faCheck, faGear, faPen, faRotateRight, faXmark } from '@fortawesome/fre
 import { AvatarName } from '../users/AccountAvatar'
 import { IssueAbout, IssueStatusPill } from '../issues/IssueCard'
 import { DeleteRequestButton } from './DeleteRequestButton'
-import { DownloadProgress } from './RequestRow'
+import { DownloadProgress, RequestedAgain } from './RequestRow'
 import { FourKBadge, RequestStatusPill } from './StatusBadges'
 import { useRequestDecisions, type RequestDecisions } from './RequestDecisions'
 import { useAuth } from '../../contexts/AuthContext'
@@ -46,6 +46,7 @@ const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisi
       <div className="text-muted-foreground">{['Requested ' + formatRelative(request.created_at), seasons].filter(Boolean).join(' · ')}</div>
       {request.decline_reason ? <div className="text-muted-foreground">“{request.decline_reason}”</div> : null}
       {request.failure ? <div className="text-destructive">{request.failure}</div> : null}
+      <RequestedAgain request={request} />
       {canReviewRequests && request.status === 'pending' ? (
         <div className="flex gap-2">
           <Button size="icon" onClick={() => decisions.approve(request)} disabled={busy} aria-label="Approve" title="Approve"><FontAwesomeIcon icon={faCheck} /></Button>
@@ -54,7 +55,7 @@ const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisi
         </div>
       ) : canReviewRequests && request.status === 'failed' ? (
         <div className="flex gap-2">
-          <Button size="sm" onClick={() => decisions.retry(request)} disabled={busy}><FontAwesomeIcon icon={faRotateRight} />Retry</Button>
+          {request.requested_again ? null : <Button size="sm" onClick={() => decisions.retry(request)} disabled={busy}><FontAwesomeIcon icon={faRotateRight} />Retry</Button>}
           <Button size="sm" variant="destructive" onClick={() => decisions.decline(request)} disabled={busy}><FontAwesomeIcon icon={faXmark} />Decline</Button>
         </div>
       ) : null}

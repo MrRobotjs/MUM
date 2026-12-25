@@ -28,6 +28,9 @@ type reviewRequestView struct {
 	DecidedAt   *string        `json:"decided_at"`
 	// Failure says why a hand-off to an Arr app failed, in fixed words.
 	Failure *string `json:"failure"`
+	// RequestedAgain is the status of another open request that covers the
+	// same as this failed one, which then can't be retried.
+	RequestedAgain *string `json:"requested_again"`
 	// Searching is how Keep searching has looked for a request that was
 	// sent and hasn't reached a library yet.
 	Searching *requestSearchingView `json:"searching"`
@@ -136,17 +139,17 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	for i, v := range views {
 		out[i].mediaRequestView = v
 		var requester, requesterName string
-		var decider, deciderName, decidedAt, failure, sentAt, lastSearched sql.NullString
+		var decider, deciderName, decidedAt, failure, again, sentAt, lastSearched sql.NullString
 		var searches int
 		var keepSearching, arrReady bool
 		var server, profile sql.NullInt64
 		var folder, tags sql.NullString
-		err := tx.QueryRowContext(r.Context(), `SELECT r.requested_by,coalesce(`+humanNameSQL("u")+`,''),r.decided_by,`+humanNameSQL("d")+`,r.decided_at,r.failure_code,
+		err := tx.QueryRowContext(r.Context(), `SELECT r.requested_by,coalesce(`+humanNameSQL("u")+`,''),r.decided_by,`+humanNameSQL("d")+`,r.decided_at,r.failure_code,CASE WHEN r.status='failed' THEN `+requestedAgainSQL+` END,
 		 h.sent_at,coalesce(h.searches,0),h.last_searched_at,EXISTS(SELECT 1 FROM keep_searching_settings k WHERE k.app_id=h.app_id AND k.enabled=1),h.arr_ready_at IS NOT NULL,
 		 r.app_id,r.quality_profile_id,r.root_folder,r.tags
 		 FROM media_requests r JOIN user_accounts u ON u.uuid=r.requested_by LEFT JOIN user_accounts d ON d.uuid=r.decided_by
 		 LEFT JOIN request_handoffs h ON h.request_id=r.id AND h.stage='done' WHERE r.id=?`, v.ID).
-			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &sentAt, &searches, &lastSearched, &keepSearching, &arrReady, &server, &profile, &folder, &tags)
+			Scan(&requester, &requesterName, &decider, &deciderName, &decidedAt, &failure, &again, &sentAt, &searches, &lastSearched, &keepSearching, &arrReady, &server, &profile, &folder, &tags)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -168,7 +171,19 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 		}
 		if failure.Valid && v.Status == "failed" {
 			text := handoffFailureMessage(failure.String)
+			if failure.String == handoffNoApp {
+				switch err := requireHandoffApp(r.Context(), tx, v.ID, v.MediaType); {
+				case err == nil:
+					text = handoffAppBack
+				case !errors.Is(err, errArrNotSetUp):
+					domainError(w, err)
+					return
+				}
+			}
 			out[i].Failure = &text
+		}
+		if again.Valid {
+			out[i].RequestedAgain = &again.String
 		}
 		if sentAt.Valid && v.Status == "processing" {
 			s := &requestSearchingView{SentAt: sentAt.String, Searches: searches, KeepSearching: keepSearching}

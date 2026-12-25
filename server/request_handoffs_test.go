@@ -483,3 +483,108 @@ func TestSonarrShowsAlreadyThereGetTheRequestedSeasons(t *testing.T) {
 		t.Fatal(status)
 	}
 }
+
+// failedAndRequestedAgain fails the set-up request for want of an app, turns
+// the app back on and has someone else request the title again.
+func failedAndRequestedAgain(t *testing.T, a *App, s *Store, owner string, id float64, body map[string]any) (failed, again map[string]any) {
+	t.Helper()
+	activityExec(t, s, "UPDATE request_handoffs SET app_id=(SELECT id FROM arr_apps)")
+	activityExec(t, s, "UPDATE arr_apps SET enabled=0")
+	runHandoff(t, a)
+	activityExec(t, s, "UPDATE arr_apps SET enabled=1")
+	other, _ := requestMember(t, a, s, owner, "other", "request_movies", "request_series")
+	if w := request(a, other, body); w.Code != 201 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	failed = reviewList(t, a, owner, "failed")[0].(map[string]any)
+	if failed["id"] != id {
+		t.Fatal(failed)
+	}
+	return failed, reviewList(t, a, owner, "pending")[0].(map[string]any)
+}
+
+func retry(a *App, token string, request map[string]any) (int, string) {
+	w := decide(a, token, request["id"], "retry", map[string]any{"revision": request["revision"]})
+	return w.Code, w.Body.String()
+}
+
+func TestRetryIsRefusedWhileTheTitleIsRequestedAgain(t *testing.T) {
+	a, s, owner, _, id := handoffSetup(t, "radarr")
+	failed, again := failedAndRequestedAgain(t, a, s, owner, id, movieRequest)
+	if failed["requested_again"] != "pending" || again["requested_again"] != nil {
+		t.Fatal(failed["requested_again"], again["requested_again"])
+	}
+	if code, body := retry(a, owner, failed); code != 409 || !strings.Contains(body, "ALREADY_REQUESTED") || !strings.Contains(body, "Pending") {
+		t.Fatal(code, body)
+	}
+	if status, code := requestStatus(t, s, id); status != "failed" || code != handoffNoApp {
+		t.Fatal("a refused retry changed the request", status, code)
+	}
+	if w := decide(a, owner, again["id"], "approve", map[string]any{"revision": again["revision"]}); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	failed = reviewList(t, a, owner, "failed")[0].(map[string]any)
+	if failed["requested_again"] != "approved" {
+		t.Fatal(failed["requested_again"])
+	}
+	if code, body := retry(a, owner, failed); code != 409 || strings.Contains(body, "Pending") {
+		t.Fatal(code, body)
+	}
+	// Once the other request is out of the way, the failed one can go.
+	activityExec(t, s, "UPDATE media_requests SET status='declined' WHERE id<>?", int64(id))
+	failed = reviewList(t, a, owner, "failed")[0].(map[string]any)
+	if failed["requested_again"] != nil {
+		t.Fatal(failed["requested_again"])
+	}
+	if code, body := retry(a, owner, failed); code != 200 {
+		t.Fatal(code, body)
+	}
+}
+
+func TestARequestInTheOtherQualityDoesNotStopRetry(t *testing.T) {
+	a, s, owner, _, id := handoffSetup(t, "radarr")
+	failed, _ := failedAndRequestedAgain(t, a, s, owner, id, movieRequest)
+	activityExec(t, s, "UPDATE media_requests SET is_4k=1 WHERE id<>?", int64(id))
+	if code, body := retry(a, owner, failed); code != 200 {
+		t.Fatal(code, body)
+	}
+}
+
+func TestShowRetriesAreRefusedOnlyWhenEverySeasonIsRequestedAgain(t *testing.T) {
+	a, s, owner, _, id := handoffSetup(t, "sonarr")
+	failed, again := failedAndRequestedAgain(t, a, s, owner, id, map[string]any{"media_type": "tv", "tmdb_id": 1399, "all_seasons": true})
+	if failed["requested_again"] != "pending" {
+		t.Fatal(failed["requested_again"])
+	}
+	if code, body := retry(a, owner, failed); code != 409 || !strings.Contains(body, "ALREADY_REQUESTED") {
+		t.Fatal(code, body)
+	}
+	// A season only the failed request asks for still needs sending.
+	activityExec(t, s, "INSERT INTO media_request_seasons(request_id,season_number) VALUES(?,99)", int64(id))
+	failed = reviewList(t, a, owner, "failed")[0].(map[string]any)
+	if failed["requested_again"] != nil {
+		t.Fatal(failed["requested_again"], again["id"])
+	}
+	if code, body := retry(a, owner, failed); code != 200 {
+		t.Fatal(code, body)
+	}
+}
+
+func TestAMissingAppIsNotReportedOnceOneIsOn(t *testing.T) {
+	a, s, owner, _, _ := handoffSetup(t, "radarr")
+	activityExec(t, s, "UPDATE request_handoffs SET app_id=(SELECT id FROM arr_apps)")
+	activityExec(t, s, "UPDATE arr_apps SET enabled=0")
+	runHandoff(t, a)
+	failure := func() any { return reviewList(t, a, owner, "failed")[0].(map[string]any)["failure"] }
+	if got := failure(); got != handoffFailureText[handoffNoApp] {
+		t.Fatal(got)
+	}
+	activityExec(t, s, "UPDATE arr_apps SET enabled=1")
+	if got := failure(); got != handoffAppBack {
+		t.Fatal(got)
+	}
+	activityExec(t, s, "UPDATE media_requests SET failure_code=?", handoffRejected)
+	if got := failure(); got != handoffFailureText[handoffRejected] {
+		t.Fatal(got)
+	}
+}

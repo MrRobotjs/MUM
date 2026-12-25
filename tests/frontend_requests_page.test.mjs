@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 const UUID = '0123abcd-0123-4abc-8abc-0123456789ab';
 const request = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, album_id: null, artist: null, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], is_4k: false, status: 'pending', decline_reason: null,
   mine: false, following: false, followers: 0, revision: 2, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-08T10:00:00Z',
-  download: null, requested_by: {uuid: UUID, name: 'Maya'}, decided_by: null, decided_at: null, failure: null, searching: null, arr: null, options: null, ...extra});
+  download: null, requested_by: {uuid: UUID, name: 'Maya'}, decided_by: null, decided_at: null, failure: null, requested_again: null, searching: null, arr: null, options: null, ...extra});
 
 test('the Requests address keeps the tab and its filters', async () => {
   const a = await loadFrontend("export * from './src/lib/requestsPage'");
@@ -110,6 +110,15 @@ test('a row says what happened to a request', async t => {
   for (const words of ['Failed', 'Radarr can’t be reached', 'Retry', 'Approved on 12-07 by Admin']) assert.ok(text(failed).includes(words), words);
   const seen = row({status: 'failed', failure: 'Radarr can’t be reached'}, {decisions: null, onDeleted: undefined});
   assert.doesNotMatch(seen, /Retry|More for|<button/);
+
+  // Another open request for the same can't be overtaken, so the row says so instead of offering Retry.
+  const again = row({status: 'failed', failure: 'Radarr can’t be reached', requested_again: 'pending'});
+  assert.ok(text(again).includes('Requested again, |waiting in Pending|'), text(again));
+  assert.doesNotMatch(again, /Retry/);
+  assert.match(again, /More for The Matrix/);
+  const decided = text(row({status: 'failed', failure: 'Radarr can’t be reached', requested_again: 'processing'}));
+  assert.ok(decided.includes('Requested again and already approved'));
+  assert.doesNotMatch(decided, /Retry|waiting in Pending/);
 
   const searching = {sent_at: '2026-12-07T10:00:00Z', searches: 2, last_searched_at: '2026-12-09T10:00:00Z', keep_searching: false, still_searching: true};
   const sent = text(row({status: 'processing', searching, arr: {kind: 'radarr', ready: false}}));

@@ -519,6 +519,28 @@ func (a *App) runHandoffLoop(ctx context.Context) {
 	}
 }
 
+// requestedAgainSQL is the status of another open request that already covers
+// the title of request r in the same quality, a pending one first; null when
+// there is none. A show's request is covered only when each of its seasons is.
+const requestedAgainSQL = `(SELECT o.status FROM media_requests o
+ WHERE o.title_id=r.title_id AND o.is_4k=r.is_4k AND o.id<>r.id AND o.status IN ` + openRequestStatuses + `
+ AND (r.media_type<>'tv' OR EXISTS(SELECT 1 FROM media_request_seasons s JOIN media_request_seasons os ON os.season_number=s.season_number WHERE s.request_id=r.id AND os.request_id=o.id)
+  AND NOT EXISTS(SELECT 1 FROM media_request_seasons s WHERE s.request_id=r.id AND s.season_number NOT IN (
+   SELECT os.season_number FROM media_request_seasons os JOIN media_requests c ON c.id=os.request_id
+   WHERE c.title_id=r.title_id AND c.is_4k=r.is_4k AND c.id<>r.id AND c.status IN ` + openRequestStatuses + `)))
+ ORDER BY o.status<>'pending',o.id LIMIT 1)`
+
+// errRequestedAgain stops a retry of what another open request, in this
+// status, already covers.
+type errRequestedAgain string
+
+func (e errRequestedAgain) Error() string {
+	if e == "pending" {
+		return "This was requested again, and that request is waiting in Pending. Approve that one, or decline this one."
+	}
+	return "This was requested again, and that request is already approved. Decline this one."
+}
+
 // retryRequest serves POST /api/admin-requests/{request}/retry: a failed
 // request is approved again and its hand-off starts from the recorded stage.
 func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
@@ -560,6 +582,13 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 		if status != "failed" {
 			return ErrConflict
 		}
+		var again sql.NullString
+		if err := tx.QueryRowContext(r.Context(), "SELECT "+requestedAgainSQL+" FROM media_requests r WHERE r.id=?", id).Scan(&again); err != nil {
+			return err
+		}
+		if again.Valid {
+			return errRequestedAgain(again.String)
+		}
 		if err := requireHandoffApp(r.Context(), tx, id, kind); err != nil {
 			return err
 		}
@@ -580,6 +609,8 @@ func (a *App) retryRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "NOT_FOUND", "No such request")
 	case errors.Is(err, errRequestChanged):
 		fail(w, 409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again")
+	case errors.As(err, new(errRequestedAgain)):
+		fail(w, 409, "ALREADY_REQUESTED", err.Error())
 	case errors.Is(err, errArrNotSetUp):
 		arrNotSetUp(w, kind)
 	case errors.Is(err, ErrConflict):
@@ -606,6 +637,10 @@ var handoffFailureText = map[string]string{
 	handoffNoMetadata:     "Lidarr needs a metadata profile to add the artist; choose one in its request settings",
 	handoffAdding:         "Lidarr was still adding the artist; retry to send it again",
 }
+
+// handoffAppBack replaces handoffNoApp's text once the app a retry would go to
+// is on.
+const handoffAppBack = "No Arr app was on to send it to at the time; one is on now"
 
 func handoffFailureMessage(code string) string {
 	if text, ok := handoffFailureText[code]; ok {

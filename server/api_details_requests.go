@@ -120,7 +120,7 @@ var apiRequestDetails = map[string]apiDetail{
 			apiTitleFields[1], apiTitleFields[2],
 		},
 		Answer: `{"requests": [{` + apiExampleRequest + `, "requested_by": {"uuid": "3f8f0f6e-6c1c-4a55-9d0b-0d6f8f0f2a11", "name": "Alex"},
- "decided_by": {"uuid": "` + apiExampleActor + `", "name": "owner"}, "decided_at": "2026-12-01T19:00:00Z", "failure": null,
+ "decided_by": {"uuid": "` + apiExampleActor + `", "name": "owner"}, "decided_at": "2026-12-01T19:00:00Z", "failure": null, "requested_again": null,
  "searching": {"sent_at": "2026-12-01T19:00:05Z", "searches": 1, "last_searched_at": "2026-12-01T19:00:06Z", "keep_searching": true, "still_searching": true}, "arr": {"kind": "sonarr", "ready": true},
  "options": {"app_id": 2, "quality_profile_id": 4, "root_folder": "/media/tv", "tags": [2]}}], "next_before": null}`,
 		Errors: []apiError{{400, "INVALID_STATUS", "`status` isn't one of the listed ones."}, apiBadPage, apiBadRequest},
@@ -159,7 +159,8 @@ var apiRequestDetails = map[string]apiDetail{
 		Example: `{"revision": 3}`,
 		Answer:  `{"id": 42, "status": "approved"}`,
 		Errors: []apiError{apiBadBody, apiBadDecision, apiNoRequest, apiChanged,
-			{409, "REQUEST_NOT_FAILED", "Only a failed request can be sent again."}, apiNotJSON},
+			{409, "REQUEST_NOT_FAILED", "Only a failed request can be sent again."},
+			{409, "ALREADY_REQUESTED", "Another open request already covers it: the same movie or album, or all of the show's seasons, in the same quality. Decide that one, or decline this one."}, apiNotJSON},
 	},
 	"GET /api/admin-requests/blocklist": {
 		Answer: `{"titles": [{"media_type": "movie", "tmdb_id": 603, "album_id": null, "tvdb_id": null, "title": "The Matrix", "artist": null, "year": 1999,

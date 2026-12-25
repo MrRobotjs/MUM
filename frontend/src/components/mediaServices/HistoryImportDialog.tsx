@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useAccountDisplay } from '@/hooks/useAccountDisplay'
 import { useAlerts } from '@/contexts'
+import { scrollRowFade, useScrollRow } from '@/hooks/useScrollRow'
 import { cn } from '@/lib/utils'
 import {
   historyServiceName, importDaysAgo, importRunDuration, importRunMedia, importRunTitle, playHistorySummary, readHistoryImports, readPlayHistory, startPlayHistoryImport,
@@ -34,6 +35,7 @@ export function HistoryImportDialog({ server, service, open, onOpenChange }: {
   const { display, formatTimestamp } = useImportDisplay()
   const { success, error: showError } = useAlerts()
   const [section, setSection] = useState<Section>('import')
+  const sectionRow = useScrollRow('[aria-current=true]')
   const [status, setStatus] = useState<PlayHistoryStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -105,7 +107,7 @@ export function HistoryImportDialog({ server, service, open, onOpenChange }: {
     <ResponsiveDialog open={open} onOpenChange={onOpenChange} icon={faFileImport} title="Import play history" description={server.server_nickname}
       footer={footer} size="lg" contentClassName="flex h-[80vh] max-h-[80vh] flex-col">
       <div className="flex h-full min-h-0 flex-col gap-4 sm:flex-row sm:gap-6">
-        <nav aria-label="Import sections" className="flex shrink-0 gap-1 overflow-x-auto rounded-lg bg-muted/20 p-2 sm:w-56 sm:flex-col sm:p-3">
+        <nav ref={sectionRow} aria-label="Import sections" className={cn('flex shrink-0 gap-1 overflow-x-auto rounded-lg bg-muted/20 p-2 sm:w-56 sm:flex-col sm:p-3', scrollRowFade)}>
           {sections.map(item => {
             const selected = item.value === section
             return (

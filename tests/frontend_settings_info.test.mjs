@@ -12,7 +12,7 @@ test('Info settings has a route, navigation and real monitoring status', () => {
   assert.match(info, /MUM Configuration/);
   assert.match(info, /Background checks/);
   assert.match(info, /<TableHead>Next Run In<\/TableHead>/);
-  assert.match(info, /<TableHead>Next Run Time<\/TableHead>/);
+  assert.match(info, /<TableHead className="max-md:hidden">Next Run Time<\/TableHead>/);
   assert.match(info, /colSpan=\{5\}/);
   assert.match(info, /useActivityMonitoring/);
   assert.match(info, /Check for active sessions/);

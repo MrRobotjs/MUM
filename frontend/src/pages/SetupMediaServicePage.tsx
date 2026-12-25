@@ -65,7 +65,7 @@ function SetupMediaServiceContent() {
     <div className="space-y-6">
       <MediaServiceServers service={service} setup />
 
-      <div className="flex justify-between">
+      <div className="flex flex-wrap justify-between gap-3">
         <Button variant="outline" onClick={() => navigate({ to: '/setup/media-servers' })}>
           Back to Media Servers
         </Button>

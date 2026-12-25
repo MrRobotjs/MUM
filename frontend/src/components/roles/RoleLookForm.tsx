@@ -257,7 +257,7 @@ export const RoleLookFields = ({ text, values: formValues, onChange: setFormValu
                     value={formValues.icon}
                     onChange={(e) => setFormValues({ ...formValues, icon: e.target.value })}
                     placeholder="e.g. fa-solid fa-crown"
-                    className="pr-10 font-mono text-xs"
+                    className="pr-10 font-mono text-base md:text-xs"
                   />
                   {formValues.icon && (
                     <button

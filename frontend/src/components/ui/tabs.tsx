@@ -1,6 +1,7 @@
 import * as React from "react"
 import * as TabsPrimitive from "@radix-ui/react-tabs"
 
+import { scrollRowFade, useScrollRow } from "@/hooks/useScrollRow"
 import { cn } from "@/lib/utils"
 
 function Tabs({
@@ -16,15 +17,23 @@ function Tabs({
   )
 }
 
+/**
+ * Where the tabs don't fit, the row scrolls sideways: the open tab is brought
+ * into view and a side with more tabs past it fades out.
+ */
 function TabsList({
   className,
   ...props
-}: React.ComponentProps<typeof TabsPrimitive.List>) {
+}: Omit<React.ComponentProps<typeof TabsPrimitive.List>, "ref">) {
+  const list = useScrollRow("[data-state=active]")
+
   return (
     <TabsPrimitive.List
+      ref={list}
       data-slot="tabs-list"
       className={cn(
         "bg-muted text-muted-foreground inline-flex h-9 w-fit items-center justify-center rounded-lg p-0.75",
+        scrollRowFade,
         className
       )}
       {...props}

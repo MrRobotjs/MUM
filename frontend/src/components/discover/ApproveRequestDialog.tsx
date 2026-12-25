@@ -86,7 +86,7 @@ export const ApproveRequestDialog = ({ request, onOpenChange }: { request: Revie
               <SelectContent>{servers.map((s) => <SelectItem key={s.id} value={String(s.id)}>{serverLabel(s, Boolean(request?.is_4k))}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Quality profile</Label>
               <Select value={options.quality_profile_id ? String(options.quality_profile_id) : undefined} onValueChange={(v) => set('quality_profile_id', Number(v))}>

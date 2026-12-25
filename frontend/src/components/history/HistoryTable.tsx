@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { getServiceMeta } from '@/config/mediaServiceMetadata';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
+import { useIsMobile } from '../../hooks/use-mobile';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useAlerts } from '../../contexts/AlertContext';
 import {
@@ -111,8 +112,11 @@ const typeColumns = (type: string): HistoryColumn[] => type === 'all' ? ['poster
 // remembers its own.
 const historyColumnKey = 'mum.history.columns';
 const serverHistoryColumnKey = 'mum.history.server.columns';
-const historyHeadClass = (column: HistoryColumn) => column === 'poster' ? 'w-20 py-3 px-4 text-sm font-medium text-muted-foreground' : column === 'progress' ? 'text-center py-3 px-4 text-sm font-medium text-muted-foreground' : 'text-left py-3 px-4 text-sm font-medium text-muted-foreground';
-const historyCellClass = (column: HistoryColumn) => column === 'progress' ? 'py-3 px-4 text-center' : column === 'title' ? 'account-history-title py-3 px-4' : column === 'poster' ? 'py-3 px-4' : 'py-3 px-4 text-sm whitespace-nowrap';
+// A phone starts with these; the rest can be added under Select columns.
+const phoneColumns: readonly HistoryColumn[] = ['poster', 'title', 'user', 'date', 'progress'];
+const phoneHidden = (Object.keys(historyColumnLabels) as HistoryColumn[]).filter(column => !phoneColumns.includes(column));
+const historyHeadClass = (column: HistoryColumn) => column === 'poster' ? 'w-16 md:w-20 py-3 px-2 md:px-4 text-sm font-medium text-muted-foreground' : column === 'progress' ? 'text-center py-3 px-2 md:px-4 text-sm font-medium text-muted-foreground' : 'text-left py-3 px-2 md:px-4 text-sm font-medium text-muted-foreground';
+const historyCellClass = (column: HistoryColumn) => column === 'progress' ? 'py-3 px-2 md:px-4 text-center' : column === 'title' ? 'account-history-title py-3 px-2 md:px-4' : column === 'poster' ? 'py-3 px-2 md:px-4' : 'py-3 px-2 md:px-4 text-sm whitespace-nowrap';
 const historyColumnHelper = createAppColumnHelper<TimelineItem>();
 const noTimelineItems: TimelineItem[] = [];
 
@@ -132,6 +136,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
   const everyone = mode.kind === 'server';
   const { formatTimestamp } = useAccountDisplay();
   const routes = useServerRoutes();
+  const isMobile = useIsMobile();
   const { success, error: showError } = useAlerts();
   const { page, pending, loading, error, refresh, hasPrevious, previous, next } = history;
   const [deleteMode, setDeleteMode] = useState(false);
@@ -144,7 +149,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
   const shownType = shown?.service_type ?? '';
   const serverSignature = JSON.stringify((page?.servers ?? []).map(s => [s.server_id, s.service_type, s.name]));
   const serverNames = useMemo(() => JSON.parse(serverSignature) as [string, string, string][], [serverSignature]);
-  const [columnVisibility, onColumnVisibilityChange] = useRememberedColumns(everyone ? serverHistoryColumnKey : historyColumnKey, shownType, ['title']);
+  const [columnVisibility, onColumnVisibilityChange] = useRememberedColumns(everyone ? serverHistoryColumnKey : historyColumnKey, shownType, ['title'], isMobile ? phoneHidden : []);
 
   // The table's columns: the shown server type's, with a delete column in delete mode.
   const columns = useMemo(() => {

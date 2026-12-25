@@ -64,12 +64,12 @@ export const { useAppTable, createAppColumnHelper, useTableContext, useHeaderCon
 /** The value an updater produces from the current one. */
 export const applyUpdater = <T,>(updater: Updater<T>, current: T): T => typeof updater === 'function' ? (updater as (old: T) => T)(current) : updater;
 
-const readHidden = (key: string, scope: string | undefined, fixed: readonly string[]): string[] => {
+const readHidden = (key: string, scope: string | undefined, fixed: readonly string[], unset: readonly string[]): string[] => {
   try {
     const stored: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
     const list = scope === undefined ? stored : (stored as Record<string, unknown> | null)?.[scope];
-    return Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string' && !fixed.includes(id)) : [];
-  } catch { return []; }
+    return (Array.isArray(list) ? list : unset).filter((id): id is string => typeof id === 'string' && !fixed.includes(id));
+  } catch { return [...unset]; }
 };
 const saveHidden = (key: string, scope: string | undefined, hidden: string[]) => {
   try {
@@ -83,11 +83,11 @@ const saveHidden = (key: string, scope: string | undefined, hidden: string[]) =>
 /**
  * Hidden columns remembered per browser under `key`: a list of column ids, or
  * with `scope` one list per scope (such as a server type). `fixed` columns are
- * never hidden. Returns the table's columnVisibility state and its handler.
+ * never hidden; `unset` are the ones hidden until a choice is made. Returns the table's columnVisibility state and its handler.
  */
-export function useRememberedColumns(key: string, scope?: string, fixed: readonly string[] = []): [ColumnVisibilityState, (updater: Updater<ColumnVisibilityState>) => void] {
-  const [stored, setStored] = useState(() => ({ scope, hidden: readHidden(key, scope, fixed) }));
-  const hidden = stored.scope === scope ? stored.hidden : readHidden(key, scope, fixed);
+export function useRememberedColumns(key: string, scope?: string, fixed: readonly string[] = [], unset: readonly string[] = []): [ColumnVisibilityState, (updater: Updater<ColumnVisibilityState>) => void] {
+  const [stored, setStored] = useState(() => ({ scope, chosen: null as string[] | null }));
+  const hidden = (stored.scope === scope ? stored.chosen : null) ?? readHidden(key, scope, fixed, unset);
   const signature = hidden.join('\u0001');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const visibility = useMemo<ColumnVisibilityState>(() => Object.fromEntries(hidden.map(id => [id, false])), [signature]);
@@ -95,7 +95,7 @@ export function useRememberedColumns(key: string, scope?: string, fixed: readonl
     const next = applyUpdater(updater, visibility);
     const list = Object.keys(next).filter(id => next[id] === false && !fixed.includes(id));
     saveHidden(key, scope, list);
-    setStored({ scope, hidden: list });
+    setStored({ scope, chosen: list });
   };
   return [visibility, onChange];
 }

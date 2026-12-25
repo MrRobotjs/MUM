@@ -117,4 +117,4 @@
 }
 .dashboard-stat-value { flex: none; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--primary); }
 /* The Media Servers page: one wider card per server. */
-.dashboard-servers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); gap: 1rem; }
+.dashboard-servers-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); gap: 1rem; }

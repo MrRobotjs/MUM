@@ -56,10 +56,11 @@ const useCountdown = (nextRunTime: string | null, dueLabel = 'Due') => {
   return countdown;
 };
 
-// A shared pair of cells keeps the countdown and the viewer-local calendar time consistent.
+// A shared pair of cells keeps the countdown and the viewer-local calendar time
+// consistent. Phones show the countdown only; their tables hide that heading too.
 // status replaces the countdown while the task is running; dueLabel is shown
 // once the time has passed and the task is waiting for its turn.
 export function NextRunCells({value, display, empty = 'N/A', dueLabel, status}:{value:string|null;display:DisplayValues|undefined;empty?:string;dueLabel?:string;status?:string}) {
   const countdown = useCountdown(value, dueLabel);
-  return <><TableCell className={status ? 'text-sm' : 'font-mono text-sm'}>{status ?? (value ? countdown : empty)}</TableCell><TableCell className="text-sm">{value ? formatNextRunTime(value,new Date().toISOString(),display) : empty}</TableCell></>;
+  return <><TableCell className={status ? 'text-sm' : 'font-mono text-sm'}>{status ?? (value ? countdown : empty)}</TableCell><TableCell className="text-sm max-md:hidden">{value ? formatNextRunTime(value,new Date().toISOString(),display) : empty}</TableCell></>;
 }

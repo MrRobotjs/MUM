@@ -147,7 +147,7 @@ export const RequestSettingsDialog = ({ app, open, onOpenChange, onSaved }: Prop
             </Button>
           </div>
         ) : null}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-2">
             <Label>Quality profile</Label>
             <Select value={inspection && values.quality_profile_id ? String(values.quality_profile_id) : undefined} onValueChange={(v) => set('quality_profile_id', Number(v))} disabled={!inspection}>

@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { PageHeader } from '../components'
 import { BlocklistList } from '../components/discover/BlocklistList'
@@ -71,11 +70,6 @@ export const RequestsPage = () => {
   const counts = useRequestCounts(canViewRequests)
   const tabs = requestsTabs(access, counts?.failed ?? 0, query.tab)
   const tab = openRequestsTab(query.tab, tabs, access)
-  // On a phone the tabs scroll sideways; the open one is brought into view,
-  // again once the counts have made the tabs wider.
-  const counted = counts !== null
-  const tabList = useRef<HTMLDivElement>(null)
-  useEffect(() => { tabList.current?.querySelector('[data-state=active]')?.scrollIntoView({ block: 'nearest', inline: 'center' }) }, [tab, tabs.length, counted])
   // The tab is in every address, so a link opens the same list for everyone.
   const open = (change: Partial<RequestsQuery>, replace: boolean) => void navigate({ to: appPaths.requests, search: requestsSearch({ ...query, tab, ...change }), replace })
   const badges: Partial<Record<RequestsTab, number>> = { pending: counts?.pending, failed: counts?.failed }
@@ -85,7 +79,7 @@ export const RequestsPage = () => {
       <PageHeader title="Requests" description={canReviewRequests ? 'Track your requests, approve or decline requests and see what happened to them.' : canViewRequests ? 'Track your requests and see requests from other people.' : 'Track the movies, shows and albums you’ve requested or follow.'} />
       <Tabs value={tab} onValueChange={(next) => open({ tab: next as RequestsTab }, false)} className="gap-4">
         <div className="flex flex-wrap items-center gap-3">
-          <TabsList ref={tabList} className="max-w-full justify-start overflow-x-auto">
+          <TabsList className="max-w-full justify-start overflow-x-auto">
             {tabs.map((t) => (
               <TabsTrigger key={t} value={t} className="flex-none px-3">
                 {TAB_LABELS[t]}

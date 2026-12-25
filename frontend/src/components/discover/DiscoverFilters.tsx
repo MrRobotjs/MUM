@@ -125,7 +125,7 @@ const LanguagePicker = ({ languages, chosen, onChange }: { languages?: DiscoverL
           <input ref={input} role="combobox" aria-label="Original language" aria-expanded={open} aria-controls={listId} aria-autocomplete="list"
             aria-activedescendant={open && options[active] ? `${listId}-${options[active].code}` : undefined}
             value={text} maxLength={60} placeholder={chosen.length ? '' : 'Any language'}
-            className="min-w-24 flex-1 bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground"
+            className="min-w-24 flex-1 bg-transparent py-0.5 text-base outline-none md:text-sm placeholder:text-muted-foreground"
             onChange={(e) => { setText(e.target.value); setActive(0); setOpen(true) }}
             onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown} />
         </div>

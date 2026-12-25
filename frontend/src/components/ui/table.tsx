@@ -4,6 +4,17 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
+/**
+ * Classes for a column that stays pinned to the right edge while its table
+ * scrolls sideways, so a row's buttons are in view however wide the table is.
+ * The cells' rows need the `group` class.
+ */
+const pinnedHead = "sticky right-0 z-10 bg-surface shadow-[inset_1px_0_0_var(--border)]"
+const pinnedCell = `${pinnedHead} group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--surface))]`
+/** The same for a table that only outgrows its card on phones and tablets. */
+const narrowPinnedHead = "max-lg:sticky max-lg:right-0 max-lg:z-10 max-lg:bg-surface max-lg:shadow-[inset_1px_0_0_var(--border)]"
+const narrowPinnedCell = `${narrowPinnedHead} max-lg:group-hover:bg-[color-mix(in_oklab,var(--muted)_50%,var(--surface))]`
+
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   return (
     <div
@@ -105,6 +116,10 @@ function TableCaption({
 }
 
 export {
+  pinnedHead,
+  pinnedCell,
+  narrowPinnedHead,
+  narrowPinnedCell,
   Table,
   TableHeader,
   TableBody,

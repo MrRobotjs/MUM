@@ -10,13 +10,14 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { narrowPinnedCell, narrowPinnedHead, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAlerts } from '../contexts';
 import { useServers } from '../hooks/useServers';
 import { getServiceBadgeClass, getServiceIcon } from '../config/mediaServiceMetadata';
 import { serverColorStyle } from '../lib/serverColor';
 import { CACHE_MODES, MAX_CACHE_MB, cacheForm, cacheFormChanged, cacheFormProblem, cacheSaveBody, cacheSize, parseCacheSettings, type CacheForm, type CacheMode, type CacheRowForm } from '../lib/imageCache';
 import { getAccessToken, getAuthSnapshot, subscribeToAuthStore } from '../store/authStore';
+import { cn } from '../lib/utils';
 import { requestJson } from '../util/apiClient';
 
 const CACHE_URL = '/api/settings/image-cache';
@@ -136,12 +137,12 @@ export const AdminSettingsCachePage = () => {
                       <TableHead>Mode</TableHead>
                       <TableHead>Limit (MB)</TableHead>
                       <TableHead>Used</TableHead>
-                      <TableHead><span className="sr-only">Actions</span></TableHead>
+                      <TableHead className={narrowPinnedHead}><span className="sr-only">Actions</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {data.servers.map(row => form.servers[row.id] && (
-                      <TableRow key={row.id}>
+                      <TableRow key={row.id} className="group">
                         <TableCell>
                           <span style={serverColorStyle(row.provider, colorServers.find(server => server.id === row.id)?.color)} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(row.provider)}`}>
                             {getServiceIcon(row.provider, 'size-3')}<span className="sr-only">{row.provider}: </span>{row.name}
@@ -149,17 +150,17 @@ export const AdminSettingsCachePage = () => {
                         </TableCell>
                         <ModeCell id={`cache-server-${row.id}`} row={form.servers[row.id]} label={row.name} disabled={saving} onChange={next => setForm({ ...form, servers: { ...form.servers, [row.id]: next } })} />
                         <TableCell className="text-sm">{cacheSize(row.usage_bytes)}</TableCell>
-                        <TableCell className="text-right">{clearButton(row.name, `/api/servers/${row.id}/image-cache/clear`, row.usage_bytes === 0)}</TableCell>
+                        <TableCell className={cn(narrowPinnedCell, 'text-right')}>{clearButton(row.name, `/api/servers/${row.id}/image-cache/clear`, row.usage_bytes === 0)}</TableCell>
                       </TableRow>
                     ))}
                     {data.catalogues.map(row => form.catalogues[row.id] && (
-                      <TableRow key={row.id}>
+                      <TableRow key={row.id} className="group">
                         <TableCell>
                           <span className="inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold"><FontAwesomeIcon icon={CATALOGUE_ICONS[row.id] ?? faImage} className="size-3" />{row.name}</span>
                         </TableCell>
                         <ModeCell id={`cache-catalogue-${row.id}`} row={form.catalogues[row.id]} label={row.name} disabled={saving} onChange={next => setForm({ ...form, catalogues: { ...form.catalogues, [row.id]: next } })} />
                         <TableCell className="text-sm">{cacheSize(row.usage_bytes)}</TableCell>
-                        <TableCell className="text-right">{clearButton(row.name, `/api/settings/image-cache/catalogues/${row.id}/clear`, row.usage_bytes === 0)}</TableCell>
+                        <TableCell className={cn(narrowPinnedCell, 'text-right')}>{clearButton(row.name, `/api/settings/image-cache/catalogues/${row.id}/clear`, row.usage_bytes === 0)}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

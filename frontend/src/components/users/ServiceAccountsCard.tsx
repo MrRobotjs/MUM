@@ -53,8 +53,8 @@ export const ServiceAccountsCard = ({ accounts, loading, error, onUnlink, onLink
         {!error && accounts.length > 0 ? (
           <ul className="divide-y rounded-md border">
             {accounts.map((account) => (
-              <li key={account.uuid} style={serverColorStyle(account.service_type, account.server_color)} className="flex items-center justify-between gap-3 p-3 text-sm">
-                <div className="flex min-w-0 items-center gap-3">
+              <li key={account.uuid} style={serverColorStyle(account.service_type, account.server_color)} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
+                <div className="flex min-w-0 flex-1 basis-44 items-center gap-3">
                   <ServiceSettingIcon serviceType={account.service_type} />
                   <div className="min-w-0">
                     <p className="font-medium text-foreground">
@@ -71,7 +71,7 @@ export const ServiceAccountsCard = ({ accounts, loading, error, onUnlink, onLink
                   </div>
                 </div>
                 {onMove || onUnlink ? (
-                  <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                  <div className="ml-auto flex flex-wrap justify-end gap-2">
                     {onMove ? <Button type="button" variant="outline" size="sm" onClick={() => onMove(account.uuid)}>Move to another account<FontAwesomeIcon icon={faArrowRight} /></Button> : null}
                     {onUnlink ? <Button type="button" variant="outline" size="sm" onClick={() => onUnlink(account.uuid)}>Unlink</Button> : null}
                   </div>

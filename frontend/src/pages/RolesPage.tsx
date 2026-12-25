@@ -17,6 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import {
   Table,
   TableBody,
+  narrowPinnedCell,
+  narrowPinnedHead,
   TableCell,
   TableHead,
   TableHeader,
@@ -206,11 +208,11 @@ export const RolesPage = () => {
                   <TableRow>
                     <TableHead className="w-12"></TableHead>
                     <TableHead>Role</TableHead>
-                    <TableHead>Color</TableHead>
+                    <TableHead className="max-md:hidden">Color</TableHead>
                     <TableHead>Permissions</TableHead>
                     <TableHead>Members</TableHead>
-                    <TableHead>Position</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    <TableHead className="max-md:hidden">Position</TableHead>
+                    <TableHead className={cn(narrowPinnedHead, 'text-right')}>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -261,7 +263,7 @@ export const RolesPage = () => {
 // @everyone: what every account can do before its roles add more. It is always
 // last, can't be moved or deleted, and everyone holds it.
 const EveryoneRow = ({ onOpen }: { onOpen: () => void }) => (
-  <TableRow>
+  <TableRow className="group">
     <TableCell className="w-12" />
     <TableCell>
       <div className="flex items-center gap-3">
@@ -274,7 +276,7 @@ const EveryoneRow = ({ onOpen }: { onOpen: () => void }) => (
         </div>
       </div>
     </TableCell>
-    <TableCell>
+    <TableCell className="max-md:hidden">
       <span className="text-xs text-muted-foreground">None</span>
     </TableCell>
     <TableCell>
@@ -283,10 +285,10 @@ const EveryoneRow = ({ onOpen }: { onOpen: () => void }) => (
     <TableCell>
       <span className="text-sm text-muted-foreground">Everyone</span>
     </TableCell>
-    <TableCell>
+    <TableCell className="max-md:hidden">
       <span className="text-sm text-muted-foreground">Last</span>
     </TableCell>
-    <TableCell className="text-right">
+    <TableCell className={cn(narrowPinnedCell, 'text-right')}>
       <Button variant="ghost" size="sm" onClick={onOpen}>
         <FontAwesomeIcon icon={faPenToSquare} className="mr-1 size-3" />
         <span className="hidden md:inline">Edit</span>
@@ -334,7 +336,7 @@ const SortableRoleRow = ({ role, index, disabled, onEdit, onDelete, themePrimary
     <TableRow
       ref={ref}
       style={style}
-      className={cn('relative', isDragging && 'bg-primary/5 shadow-lg')}
+      className={cn('group relative', isDragging && 'bg-primary/5 shadow-lg')}
     >
       <TableCell className="w-12">
         <button
@@ -374,7 +376,7 @@ const SortableRoleRow = ({ role, index, disabled, onEdit, onDelete, themePrimary
           </div>
         </div>
       </TableCell>
-      <TableCell>
+      <TableCell className="max-md:hidden">
         {role.color ? (
           <div className="flex items-center gap-2">
             <span
@@ -397,12 +399,12 @@ const SortableRoleRow = ({ role, index, disabled, onEdit, onDelete, themePrimary
           {role.user_count ?? 0}
         </span>
       </TableCell>
-      <TableCell>
+      <TableCell className="max-md:hidden">
         <span className="text-sm text-muted-foreground">
           {role.position}
         </span>
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className={cn(narrowPinnedCell, 'text-right')}>
         <div className="flex items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => onEdit(role)}>
             <FontAwesomeIcon icon={faPenToSquare} className="mr-1 size-3" />

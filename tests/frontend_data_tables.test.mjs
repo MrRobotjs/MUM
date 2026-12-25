@@ -15,7 +15,7 @@ import {useRememberedColumns} from './src/components/table/DataTable';
 export const invites=props=>renderToString(React.createElement(InvitesTable,props));
 export const users=props=>renderToString(React.createElement(UsersTable,props));
 export const activity=props=>renderToString(React.createElement(ActivityTable,props));
-export const remembered=(key,scope,fixed,change)=>{let out,handler;const Probe=()=>{const [state,onChange]=useRememberedColumns(key,scope,fixed);out=state;handler=onChange;return null;};renderToString(React.createElement(Probe));if(change)handler(change);return out;};
+export const remembered=(key,scope,fixed,change,unset)=>{let out,handler;const Probe=()=>{const [state,onChange]=useRememberedColumns(key,scope,fixed,unset);out=state;handler=onChange;return null;};renderToString(React.createElement(Probe));if(change)handler(change);return out;};
 `, {mock: {
     filter: s => s === '@tanstack/react-router' || /hooks\/useAccountDisplay$|users\/ServerDataDialog$|users\/UserAvatar$|contexts(\/AlertContext)?$/.test(s),
     module: s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>()=>{};export const Link=p=>p.children;'
@@ -93,5 +93,10 @@ test('shared data tables', async t => {
     assert.deepEqual(m.remembered('flat', undefined, ['user']), {email: false});
     store.set('broken', '{not json');
     assert.deepEqual(m.remembered('broken', undefined, []), {});
+    // Columns hidden until a choice is made; once made, only the choice counts.
+    assert.deepEqual(m.remembered('fresh', 'plex', ['title'], undefined, ['ip', 'title']), {ip: false});
+    m.remembered('fresh', 'plex', ['title'], {ip: true, paused: true}, ['ip']);
+    assert.deepEqual(m.remembered('fresh', 'plex', ['title'], undefined, ['ip']), {});
+    assert.deepEqual(m.remembered('fresh', 'emby', ['title'], undefined, ['ip']), {ip: false});
   });
 });

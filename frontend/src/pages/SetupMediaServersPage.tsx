@@ -38,7 +38,7 @@ function SetupMediaServersContent() {
         <CardHeader>
           <CardTitle>Continue Setup</CardTitle>
         </CardHeader>
-        <CardContent className="flex gap-3">
+        <CardContent className="flex flex-wrap gap-3">
           <Button variant="outline" onClick={() => navigate({ to: '/admin/settings/media-servers' })}>
             Open Full Media Server Settings
           </Button>

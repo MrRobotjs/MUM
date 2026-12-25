@@ -13,7 +13,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 import { Spinner } from '@/components/ui/spinner';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { narrowPinnedCell, narrowPinnedHead, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAlerts } from '../contexts';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { isTaskRunning, useScheduledTasks, type ScheduledTask } from '../hooks/useScheduledTasks';
@@ -22,6 +22,7 @@ import { getServiceBadgeClass, getServiceIcon } from '../config/mediaServiceMeta
 import { scheduledTaskState } from '../lib/providerSocketDetails';
 import { formatTaskInterval } from '../lib/scheduledTaskDisplay';
 import { serverColorStyle } from '../lib/serverColor';
+import { cn } from '../lib/utils';
 import { startLibrariesRefresh } from '../lib/serverLibraries';
 import { fetchRefreshSettings, jobSettings, saveRefreshSettings, validIntervalHours, withJobSettings, type JobSettings, type RefreshSettings } from '../lib/serverRefreshSettings';
 import { syncServerUsers, userSyncChanges } from '../lib/userSync';
@@ -150,8 +151,8 @@ export const AdminSettingsJobsPage = () => {
                   <TableHead>State</TableHead>
                   <TableHead>Interval</TableHead>
                   <TableHead>Next Run In</TableHead>
-                  <TableHead>Next Run Time</TableHead>
-                  <TableHead><span className="sr-only">Actions</span></TableHead>
+                  <TableHead className="max-md:hidden">Next Run Time</TableHead>
+                  <TableHead className={narrowPinnedHead}><span className="sr-only">Actions</span></TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -160,14 +161,14 @@ export const AdminSettingsJobsPage = () => {
                   const running = isTaskRunning(task);
                   const busy = running || starting === task.id;
                   return (
-                    <TableRow key={task.id} className="cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setDetailsId(task.id)}>
-                      <TableCell className="font-medium"><div className="flex flex-wrap items-center gap-2"><span>{task.name}</span><ServerChip task={task} /></div></TableCell>
+                    <TableRow key={task.id} className="group cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setDetailsId(task.id)}>
+                      <TableCell className="min-w-36 font-medium whitespace-normal md:whitespace-nowrap"><div className="flex flex-wrap items-center gap-2"><span>{task.name}</span><ServerChip task={task} /></div></TableCell>
                       <TableCell>{running ? <span className="inline-flex items-center gap-1 text-xs text-emerald-600"><Spinner className="size-3" />{task.state === 'running' ? 'Running' : 'Recovering'}</span> : <TaskState state={scheduledTaskState(task.state)} />}</TableCell>
                       <TableCell>{formatTaskInterval(task.interval_seconds)}</TableCell>
                       {/* Server refreshes run one at a time, so a due job can wait for another server's refresh to finish. */}
                       <NextRunCells value={task.next_run_time} display={displaySettings?.display} empty="Not scheduled" dueLabel="Waiting to start"
                         status={task.state === 'running' ? 'Running now' : task.state === 'recovering' ? 'Finishing an earlier run' : undefined} />
-                      <TableCell className="text-right">
+                      <TableCell className={cn(narrowPinnedCell, 'text-right')}>
                         <div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>
                           <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${task.name.toLowerCase()} for ${task.server_name}`} title="Edit" onClick={() => void edit(task)}>
                             <FontAwesomeIcon icon={faPen} />
@@ -186,13 +187,13 @@ export const AdminSettingsJobsPage = () => {
                   const id = `auto-languages-${job.server_id}`;
                   const chip = { provider: 'plex', server_id: job.server_id, server_name: job.server_name };
                   return (
-                    <TableRow key={id} className="cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setLanguagesOf(job)}>
-                      <TableCell className="font-medium"><div className="flex flex-wrap items-center gap-2"><span>Auto Languages check</span><ServerChip task={chip} /></div></TableCell>
+                    <TableRow key={id} className="group cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setLanguagesOf(job)}>
+                      <TableCell className="min-w-36 font-medium whitespace-normal md:whitespace-nowrap"><div className="flex flex-wrap items-center gap-2"><span>Auto Languages check</span><ServerChip task={chip} /></div></TableCell>
                       <TableCell>{running ? <span className="inline-flex items-center gap-1 text-xs text-emerald-600"><Spinner className="size-3" />{AUTO_LANGUAGE_STATES[state]}</span> : <TaskState state={scheduledTaskState(state === 'off' ? 'disabled' : state)} label={AUTO_LANGUAGE_STATES[state]} />}</TableCell>
                       <TableCell>{job.nightly ? `Daily at ${job.nightly_time}` : 'Run now only'}</TableCell>
                       <NextRunCells value={job.enabled ? job.next_run_at : null} display={displaySettings?.display} empty="Not scheduled" dueLabel="Waiting to start"
                         status={state === 'running' ? 'Running now' : state === 'recovering' ? 'Finishing an earlier run' : undefined} />
-                      <TableCell className="text-right">
+                      <TableCell className={cn(narrowPinnedCell, 'text-right')}>
                         <div className="flex justify-end gap-1" onClick={event => event.stopPropagation()}>
                           <Button type="button" variant="ghost" size="icon" aria-label={`Edit Auto Languages for ${job.server_name}`} title="Edit" onClick={() => setLanguagesOf(job)}>
                             <FontAwesomeIcon icon={faPen} />

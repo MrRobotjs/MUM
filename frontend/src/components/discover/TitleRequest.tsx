@@ -95,7 +95,7 @@ export const SeasonTable = ({ choices, selected, setSelected, pickable }: {
               <Switch checked={all} onCheckedChange={(on) => setSelected(on ? open : [])} disabled={open.length === 0} aria-label="Every season" />
             </TableHead>
             <TableHead className="text-xs uppercase tracking-wide">Season</TableHead>
-            <TableHead className="text-xs uppercase tracking-wide"># of episodes</TableHead>
+            <TableHead className="text-xs whitespace-normal md:whitespace-nowrap uppercase tracking-wide"># of episodes</TableHead>
             <TableHead className="text-xs uppercase tracking-wide">Status</TableHead>
           </TableRow>
         </TableHeader>

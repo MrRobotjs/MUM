@@ -8,15 +8,20 @@ import {
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { Spinner } from "@/components/ui/spinner"
 import { useTheme } from "@/contexts/ThemeContext"
+import { useIsMobile } from "@/hooks/use-mobile"
 
 const Toaster = ({ ...props }: ToasterProps) => {
   // Follows the app's theme setting, so toasts change with it.
   const { theme } = useTheme()
+  // On a phone dialogs rise from the bottom and end in their buttons, so toasts
+  // show at the top, clear of them.
+  const isMobile = useIsMobile()
 
   return (
     <Sonner
       theme={theme}
       className="toaster group"
+      position={isMobile ? "top-center" : "bottom-right"}
       closeButton
       icons={{
         success: <FontAwesomeIcon icon={faCircleCheck} className="size-4" />,

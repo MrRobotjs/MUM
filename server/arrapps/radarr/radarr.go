@@ -107,6 +107,11 @@ func (a *App) Find(ctx context.Context, want arrapp.Request) (arrapp.Record, err
 	return nil, nil
 }
 
+// Page is a movie's page, named by its TMDB ID.
+func (a *App) Page(movie arrapp.Record) (section, name string) {
+	return "movie", movie.Text("titleSlug")
+}
+
 // Describe reads a movie the library doesn't have, as the base of an add; nil
 // means Radarr doesn't know it.
 func (a *App) Describe(ctx context.Context, want arrapp.Request) (arrapp.Record, error) {

@@ -142,7 +142,7 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useRequestAllowance$/.test(s) ? 'export const useRequestAllowance=on=>on?globalThis.music.allowance:undefined;'
       : /useIssues$/.test(s) ? 'export const useIssueList=filter=>({issues:filter?.album_id?globalThis.music.issues:undefined});export const useRefreshIssues=()=>()=>{};'
-      : /useRequestReview$/.test(s) ? 'export const useTitleRequests=()=>[];export const useRefreshRequestReview=()=>()=>{};'
+      : /useRequestReview$/.test(s) ? 'export const useTitleRequests=()=>[];export const useRequestArrPage=()=>({});export const useRefreshRequestReview=()=>()=>{};'
       : /useRequests$/.test(s) ? 'export const useRefreshRequests=()=>()=>{};'
       : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});export const useMusicGenres=()=>({});export const useAlbumArtists=()=>globalThis.music.artists??{};export const useMoreAlbums=()=>({more:globalThis.music.more});',
   }});

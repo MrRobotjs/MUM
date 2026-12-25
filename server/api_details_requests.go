@@ -130,6 +130,11 @@ var apiRequestDetails = map[string]apiDetail{
 		Answer: `{"revision":3,"created_at":"2026-01-01T00:00:00Z","mode":"ask","app_name":"Main","action":"movie","can_remove":true,"reason":"","blocked":false,"token":"confirmation"}`,
 		Errors: []apiError{apiDiscoverOff, apiNoRequest},
 	},
+	"GET /api/admin-requests/{request}/arr-page": {
+		Path:   apiRequestID,
+		Answer: `{"kind": "sonarr", "app_name": "Main", "url": "https://sonarr.example.com/series/severance"}`,
+		Errors: []apiError{apiDiscoverOff, {404, "NOT_FOUND", "There is no such request, it wasn't sent to an Arr app yet, or that app was removed or turned off."}, {502, "ARR_UNAVAILABLE", "The Arr app can't be reached or refused the request. The message says which."}},
+	},
 	"POST /api/admin-requests/{request}/delete": {
 		Path:    apiRequestID,
 		Body:    []apiField{apiRevision, {Name: "token", Type: "string", Required: true, About: "The token from the deletion preview."}, {Name: "remove_media", Type: "boolean", Required: true, About: "Remove the movie or unmonitor the requested seasons or album. Never deletes files."}},

@@ -132,10 +132,22 @@ test('Request review adapters', async t => {
     assert.equal(sent.length, 1);
   });
 
-  await t.test('the Manage panel lists what is downloading', () => {
-    const download = {state: 'downloading', percent: 40, eta: null, downloads: 1};
-    const requests = [item({id: 5, is_4k: true}), item({id: 4, status: 'approved', download}), item({id: 3}), item({id: 2, status: 'declined'})];
-    assert.deepEqual(a.titleDownloads(requests).map(r => r.id), [4]);
+  await t.test('the newest sent request of each quality can be opened in its Arr app', () => {
+    const requests = [item({id: 7}), item({id: 6, status: 'processing', is_4k: true}), item({id: 5, status: 'completed'}), item({id: 4, status: 'processing'}), item({id: 3, status: 'failed'})];
+    assert.deepEqual(a.sentRequests(requests).map(r => r.id), [5, 6]);
+    assert.deepEqual(a.sentRequests([item({id: 3})]), []);
+  });
+
+  await t.test('an Arr app page is only taken as a web address', async t => {
+    const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
+    t.after(() => { globalThis.fetch = oldFetch; globalThis.window = oldWindow; });
+    globalThis.window = {location: {origin: 'http://mum.test'}};
+    let data;
+    globalThis.fetch = async () => Response.json({data});
+    for (data of [{kind: 'radarr', app_name: 'Main', url: 'https://radarr.example.com/movie/603'}, {kind: 'sonarr', app_name: 'Main', url: null}])
+      assert.deepEqual(await a.fetchRequestArrPage(a.requestArrPagePath(3)), data);
+    for (data of [null, {kind: 'radarr', app_name: 'Main', url: 'javascript:alert(1)'}, {kind: 'other', app_name: 'Main', url: null}, {kind: 'radarr', url: null}])
+      await assert.rejects(a.fetchRequestArrPage(a.requestArrPagePath(3)));
   });
 
   await t.test('deciding on several goes on past one that fails, and says which', async () => {

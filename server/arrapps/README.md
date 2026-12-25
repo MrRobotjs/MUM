@@ -20,7 +20,7 @@ arrapps/
 | `libraryUpgrades` | `Upgrades` | upgrade searches, reading the whole library |
 | `seriesUpgrades` | `MonitoredSeries`, `Episodes` | upgrade searches, some series at a time |
 | `arrLookup` | `Lookup` | searching for movies and shows on Discover without TMDB |
-| `arrRequests` | `Find`, `Describe`, `RequesterTag`, `Prepare`, `Add`, `Watching`, `Monitor`, `HasFiles`, `Missing`, `RemoveRequestedMedia` | requests of the `MediaType` in its `Definition` |
+| `arrRequests` | `Find`, `Describe`, `RequesterTag`, `Prepare`, `Add`, `Watching`, `Monitor`, `HasFiles`, `Missing`, `Page`, `RemoveRequestedMedia` | requests of the `MediaType` in its `Definition` |
 
 `Definition` holds what differs in the shared parts: name, oldest supported version, API path, the media type it takes requests for, the parameters of the queue and Wanted lists, and `ReadWanted`, which turns one Wanted entry into an `arrapp.Title`. A title carries its own searches: `Alone` for just that title and `Together` for its season or artist. The core picks one from the settings and never builds a command itself. The key of a search is stored with its cooldown, so it must not change.
 

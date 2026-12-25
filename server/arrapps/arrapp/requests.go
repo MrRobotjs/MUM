@@ -41,6 +41,12 @@ func (r Record) Flag(name string) bool {
 	return b
 }
 
+// Text is a field's words, or nothing when it has none.
+func (r Record) Text(name string) string {
+	s, _ := r[name].(string)
+	return s
+}
+
 // NumberIs reports whether a field holds this number.
 func (r Record) NumberIs(name string, want int64) bool {
 	n, _ := r[name].(float64)

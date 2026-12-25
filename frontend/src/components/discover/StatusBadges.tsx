@@ -114,6 +114,13 @@ export const SeasonStatusBadge = ({ state }: { state: SeasonChoice['state'] }) =
     ? <Pill fill="bg-muted text-muted-foreground">Not requested</Pill>
     : <StatusPill status={state} label={REQUEST_STAGE_LABELS[state]} size="sm" />
 
+/** A requested season's number, green once it's on a media server. */
+export const SeasonChip = ({ season, available }: { season: number; available: boolean }) => (
+  <Pill fill={available ? STATUS_FILLS.green : 'bg-muted text-foreground'} about={available ? 'Available' : 'Not available yet'} className="h-7 min-w-7 justify-center font-semibold tabular-nums">
+    {season || 'Specials'}{available ? <span className="sr-only"> (available)</span> : null}
+  </Pill>
+)
+
 const STUCK_FILLS = { warning: STATUS_FILLS.amber, danger: STATUS_FILLS.red, info: STATUS_FILLS.blue }
 
 /** What happened to a stuck download. */

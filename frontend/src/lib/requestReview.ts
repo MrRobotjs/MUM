@@ -211,8 +211,22 @@ export async function deleteRequest(request: ReviewRequest, deletion: RequestDel
   if (data?.deleted !== true) throw Error('Couldn’t confirm deletion. Check the request list.')
 }
 
-/** A title's requests that the Arr app reports a download for. */
-export const titleDownloads = (requests: ReviewRequest[]) => requests.filter((r) => r.download !== null)
+/** The newest request that reached an Arr app, for each quality; its page in the app can be opened. */
+export const sentRequests = (requests: ReviewRequest[]) => [false, true]
+  .map((is4k) => requests.find((r) => r.is_4k === is4k && (r.status === 'processing' || r.status === 'completed')))
+  .filter((r) => r !== undefined)
+
+/** Where a sent request's title is in its Arr app; url is null when the app doesn't have it any more. */
+export type RequestArrPage = { kind: ArrKind; app_name: string; url: string | null }
+
+export const requestArrPagePath = (id: number) => `/api/admin-requests/${id}/arr-page`
+
+export async function fetchRequestArrPage(path: string): Promise<RequestArrPage> {
+  const { data } = await requestJson<{ data: RequestArrPage }>(path)
+  if (!data || !isArrKind(data.kind) || typeof data.app_name !== 'string' || (data.url !== null && !(typeof data.url === 'string' && /^https?:\/\//.test(data.url))))
+    throw Error('Invalid Arr app page')
+  return { kind: data.kind, app_name: data.app_name, url: data.url }
+}
 
 /** The seasons a show's request asks for, as a line; null for a movie, an album or none. */
 export function requestedSeasons(seasons: number[]): string | null {

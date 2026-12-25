@@ -28,6 +28,11 @@ func (a *App) Find(ctx context.Context, want arrapp.Request) (arrapp.Record, err
 	return nil, nil
 }
 
+// Page is an album's page, named by its MusicBrainz ID.
+func (a *App) Page(album arrapp.Record) (section, name string) {
+	return "album", album.Text("foreignAlbumId")
+}
+
 // Describe reads an album the library doesn't have, as the base of an add; nil
 // means Lidarr doesn't know it.
 func (a *App) Describe(ctx context.Context, want arrapp.Request) (arrapp.Record, error) {

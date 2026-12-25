@@ -238,6 +238,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/admin-requests/{request}/decline", a.decideRequest("declined"))
 	handle("POST /api/admin-requests/{request}/retry", a.retryRequest)
 	handle("GET /api/admin-requests/{request}/deletion", a.requestDeletion)
+	handle("GET /api/admin-requests/{request}/arr-page", a.requestArrPageLink)
 	handle("POST /api/admin-requests/{request}/delete", a.deleteRequest)
 	handle("GET /api/admin-roles", a.adminRolesRead)
 	handle("GET /api/admin-roles/{role}", a.adminRolesRead)

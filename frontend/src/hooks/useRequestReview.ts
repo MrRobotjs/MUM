@@ -1,7 +1,7 @@
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
 import { readRequestData, useRequestCacheKey } from './useRequests'
-import { REVIEW_SUMMARY_PATH, fetchReviewPage, fetchRequestCounts, reviewPath, titleReviewPath, type ReviewFilter, type ReviewPage, type ReviewRequest } from '../lib/requestReview'
+import { REVIEW_SUMMARY_PATH, fetchRequestArrPage, fetchReviewPage, fetchRequestCounts, requestArrPagePath, reviewPath, titleReviewPath, type ReviewFilter, type ReviewPage, type ReviewRequest } from '../lib/requestReview'
 import type { RequestFilters, TitleRef } from '../lib/requests'
 
 /** Requests with one status (or all), searched, filtered and sorted, a page at a time. */
@@ -33,4 +33,11 @@ export const useTitleRequests = (title: TitleRef, enabled: boolean): ReviewReque
   const key = useRequestCacheKey()
   const { data } = useSWR(key(enabled ? titleReviewPath(title) : null), readRequestData(fetchReviewPage), { revalidateOnFocus: true })
   return data?.requests ?? []
+}
+
+/** A sent request's page in its Arr app. The app is asked, so an answer can take a moment. */
+export const useRequestArrPage = (id: number) => {
+  const key = useRequestCacheKey()
+  const { data, error } = useSWR(key(requestArrPagePath(id)), readRequestData(fetchRequestArrPage), { revalidateOnFocus: false, shouldRetryOnError: false })
+  return { page: data, error: error as Error | undefined }
 }

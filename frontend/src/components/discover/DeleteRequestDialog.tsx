@@ -1,37 +1,14 @@
 import { useEffect, useState } from 'react'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faTrash } from '@fortawesome/free-solid-svg-icons'
 import { ConfirmAction } from '../users/AccountSettings'
 import { useAlerts } from '../../contexts/AlertContext'
 import { useRefreshRequests } from '../../hooks/useRequests'
 import { deleteRequest, fetchRequestDeletion, requestedSeasons, type RequestDeletion, type ReviewRequest } from '../../lib/requestReview'
 import { getAuthSnapshot } from '../../store/authStore'
-import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 
-type Props = {
-  request: ReviewRequest
-  disabled: boolean
-  onChanged?: () => Promise<unknown>
-  compact?: boolean
-}
-
-export function DeleteRequestButton({ request, disabled, onChanged, compact }: Props) {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <Button variant="outline" size={compact ? 'sm' : 'default'} className={compact ? undefined : 'sm:col-span-2'}
-        disabled={disabled} onClick={() => setOpen(true)}>
-        <FontAwesomeIcon icon={faTrash} />Delete request
-      </Button>
-      {open ? <DeleteRequestDialog request={request} onChanged={onChanged} close={() => setOpen(false)} /> : null}
-    </>
-  )
-}
-
 /** Asks before deleting a request, and says what happens in its Arr app. */
-export function DeleteRequestDialog({ request, onChanged, close }: Pick<Props, 'request' | 'onChanged'> & { close: () => void }) {
+export function DeleteRequestDialog({ request, onChanged, close }: { request: ReviewRequest; onChanged?: () => Promise<unknown>; close: () => void }) {
   const { success, error } = useAlerts()
   const refresh = useRefreshRequests()
   const [original] = useState(request)

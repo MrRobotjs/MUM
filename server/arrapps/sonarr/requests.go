@@ -36,6 +36,11 @@ func (a *App) Find(ctx context.Context, want arrapp.Request) (arrapp.Record, err
 	return nil, nil
 }
 
+// Page is a show's page, named by the words Sonarr made of its title.
+func (a *App) Page(show arrapp.Record) (section, name string) {
+	return "series", show.Text("titleSlug")
+}
+
 // Describe reads a show the library doesn't have, as the base of an add; nil
 // means Sonarr doesn't know it.
 func (a *App) Describe(ctx context.Context, want arrapp.Request) (arrapp.Record, error) {

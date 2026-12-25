@@ -75,7 +75,7 @@ async function drawing(t) {
 import {RequestCard} from './src/components/discover/RequestCard';import {ReviewRow,MyRequestRow} from './src/components/discover/RequestRow';import {SelectionBar} from './src/components/discover/RequestSelection';
 const parts={SelectionBar,RequestCard,ReviewRow,MyRequestRow};
 export const draw=(name,props)=>renderToString(React.createElement(parts[name],props)).replaceAll('<!-- -->','');`, {mock: {
-    filter: s => /@tanstack\/react-router$|useAccountDisplay$|DeleteRequestButton$/.test(s),
+    filter: s => /@tanstack\/react-router$|useAccountDisplay$|DeleteRequestDialog$/.test(s),
     module: s => s.includes('react-router') ? "import React from 'react';export const Link=({children,className})=>React.createElement('a',{className},children)"
       : s.includes('useAccountDisplay') ? "export const useAccountDisplay=()=>({formatRelative:v=>'on '+v.slice(5,10)})"
       : 'export const DeleteRequestDialog=()=>null',

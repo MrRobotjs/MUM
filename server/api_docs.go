@@ -302,6 +302,7 @@ var apiGroups = []apiGroup{
 	{"Discover and requests", "Managing requests", "Everyone's requests, for the people who approve them.", []apiEndpoint{
 		{"GET /api/admin-requests", "view_requests", "List everyone's requests", "All requests, or those with one status or type or for one title, 25 at a time. They can be searched and sorted."},
 		{"GET /api/admin-requests/{request}/deletion", "delete_requests", "Preview request deletion", "Check which actions are available and get the current confirmation token."},
+		{"GET /api/admin-requests/{request}/arr-page", forAdministrators, "Find a request in its Arr app", "The address of a sent request's movie, show or album in the Arr app it went to. MUM asks the app for it, so it can take a few seconds."},
 		{"POST /api/admin-requests/{request}/delete", "delete_requests", "Delete a request", "Delete the request for everyone. Changing an Arr app also requires Remove Requested Media. Files are preserved."},
 		{"GET /api/admin-requests/summary", "view_requests", "Count requests that need attention", "How many requests wait for a decision and how many failed."},
 		{"POST /api/admin-requests/{request}/approve", "review_requests", "Approve a request", "Approves a pending request and sends it to its Arr app."},

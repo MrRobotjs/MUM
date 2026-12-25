@@ -184,7 +184,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             {details.blocked ? <BlockedNote reason={details.blocked_reason} /> : null}
           </div>
           <div className="flex flex-wrap justify-center gap-2 sm:max-w-md sm:justify-end">
-            <ManageTitleButtons title={details} showsIssues={showsIssues}>
+            <ManageTitleButtons title={details} seasons={details.seasons} showsIssues={showsIssues}>
               {details.trailer_url ? (
                 <Button variant="outline" asChild>
                   <a href={details.trailer_url} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faFilm} />Watch trailer</a>

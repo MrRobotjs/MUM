@@ -66,6 +66,9 @@ type arrRequests interface {
 	Watching(ctx context.Context, title arrapp.Record, want arrapp.Request) bool
 	Monitor(ctx context.Context, id int64, want arrapp.Request) error
 	HasFiles(ctx context.Context, id int64, seasons []int) (bool, error)
+	// Page is where people see a title from Find in the app: the part of
+	// its site and the title's name there. No name means it has no page.
+	Page(title arrapp.Record) (section, name string)
 	Missing(ctx context.Context, id int64, title string, seasons []int) ([]arrapp.Search, error)
 }
 

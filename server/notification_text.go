@@ -103,7 +103,7 @@ var notificationTriggers = []notificationTrigger{
 	{ID: noticeRequestAvailable, Group: "Requests", Label: "Request Available", Parameters: requestParameters, Fields: []string{"user", "media_type"},
 		Title: "Now available", Message: "{full_title} is ready to watch."},
 	{ID: noticeRequestFailed, Group: "Requests", Label: "Request Failed", Parameters: requestParameters, Fields: []string{"user", "media_type"},
-		Title: "Request not sent", Message: "{full_title} couldn't be sent to its Arr app. Retry or decline it on Requests."},
+		Title: "Request failed", Message: "{full_title} ran into a problem with its Arr app. Retry or decline it on Requests."},
 	{ID: noticeIssueOpened, Group: "Issues", Label: "Issue Reported", Parameters: issueParameters, Fields: []string{"user", "media_type"},
 		Note: "Private issues include only their issue number.", Title: "Issue {number}: {subject}", Message: "{reporter} reported a problem: {problem}\n{message}"},
 	{ID: triggerInvitationUsed, Group: "Invitations", Label: "Invitation Used", Parameters: invitationParameters, Fields: []string{"user"},

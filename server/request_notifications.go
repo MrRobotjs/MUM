@@ -10,7 +10,7 @@ import (
 
 // Request notices are written in the same transaction as the change they
 // report. Administrators get one shared notice when a request is made and when
-// sending it fails; the person who asked and everyone following it get their
+// it fails; the person who asked and everyone following it get their
 // own notice when it is approved, declined or available. Accounts that turned
 // request notices off get none.
 
@@ -137,7 +137,7 @@ func (n requestNotice) text() (title, message string) {
 	case noticeRequestPending:
 		return "New request", fmt.Sprintf("%s asked for %s.", n.Who, name)
 	case noticeRequestFailed:
-		return "Request not sent", fmt.Sprintf("%s couldn't be sent to its Arr app. Retry or decline it on Requests.", name)
+		return "Request failed", fmt.Sprintf("%s ran into a problem with its Arr app. Retry or decline it on Requests.", name)
 	case noticeRequestApproved:
 		return "Request approved", fmt.Sprintf("%s was approved and is on its way.", name)
 	case noticeRequestDeclined:

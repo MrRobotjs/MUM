@@ -42,6 +42,7 @@ const (
 	handoffNoSeasons      = "SONARR_SEASONS_NOT_FOUND"
 	handoffNoMetadata     = "LIDARR_NO_METADATA_PROFILE"
 	handoffAdding         = "LIDARR_ADDING_ARTIST"
+	handoffRemoved        = "ARR_TITLE_REMOVED"
 )
 
 type handoffJob struct {
@@ -636,6 +637,7 @@ var handoffFailureText = map[string]string{
 	handoffNoSeasons:      "Sonarr doesn't list the requested seasons",
 	handoffNoMetadata:     "Lidarr needs a metadata profile to add the artist; choose one in its request settings",
 	handoffAdding:         "Lidarr was still adding the artist; retry to send it again",
+	handoffRemoved:        "The title was removed from the app; retry to add it again",
 }
 
 // handoffAppBack replaces handoffNoApp's text once the app a retry would go to

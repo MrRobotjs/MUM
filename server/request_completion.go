@@ -59,7 +59,7 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 	}
 	// Arr apps not answering doesn't stop completion from media
 	// servers; the error is reported after it.
-	arrErr := a.checkArrArrivals(ctx, now)
+	removed, arrErr := a.checkArrArrivals(ctx, now)
 	stamp := utcTimestamp(now)
 	completed := 0
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
@@ -99,8 +99,11 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 		return 0, err
 	}
 	ready, err := a.completeShowRequests(ctx)
-	if err != nil || len(ready) == 0 {
+	if err != nil {
 		return completed, errors.Join(err, arrErr)
+	}
+	if len(ready) == 0 {
+		return completed, errors.Join(a.failRemovedTitles(ctx, removed, now), arrErr)
 	}
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
 		for _, id := range ready {
@@ -121,6 +124,9 @@ func (a *App) checkRequests(ctx context.Context, now time.Time) (int, error) {
 		}
 		return nil
 	})
+	if err == nil {
+		err = a.failRemovedTitles(ctx, removed, now)
+	}
 	return completed, errors.Join(err, arrErr)
 }
 

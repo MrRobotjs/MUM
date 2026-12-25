@@ -27,7 +27,7 @@ function parseRequestedAgain(value: unknown): RequestedAgain | null {
 
 /** A request as administrators see it: who asked and who decided. */
 export type ReviewRequest = MediaRequest & { requested_by: RequestPerson; decided_by: RequestPerson | null; decided_at: string | null
-  /** Why sending it to the Arr app failed, for a failed request. */
+  /** What went wrong with a failed request at its Arr app. */
   failure: string | null
   /** How another open request for the same stands; a failed request can't be retried while there is one. */
   requested_again: RequestedAgain | null
@@ -101,7 +101,7 @@ export const REVIEW_SUMMARY_PATH = '/api/admin-requests/summary'
 
 const tally = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
 
-/** What needs attention on Requests: pending requests, and those that couldn't be sent. */
+/** What needs attention on Requests: pending requests, and failed ones. */
 export type RequestCounts = { pending: number; failed: number }
 
 export async function fetchRequestCounts(path: string): Promise<RequestCounts> {

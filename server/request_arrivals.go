@@ -32,16 +32,20 @@ type arrivalCheck struct {
 	RequestID, RemoteID int64
 	Kind, URL, Key      string
 	Seasons             []int
+	Want                arrapp.Request
 	Ready               bool
 	Known               bool
+	// NewID is the ID a title that was removed and added again has now.
+	NewID int64
 }
 
 // checkArrArrivals asks the Arr apps whether the files of sent requests
-// are there and records the answer. A title it can't read is left as it was.
+// are there and records the answer. It returns the requests whose titles the
+// app doesn't have any more. A title it can't read is left as it was.
 // The questions get at most half of the check's time, and an app that
 // doesn't answer isn't asked again in the same check, so a silent one
 // can't hold up completion from media servers.
-func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
+func (a *App) checkArrArrivals(ctx context.Context, now time.Time) ([]arrivalCheck, error) {
 	budget := requestArrivalBudget
 	if deadline, ok := ctx.Deadline(); ok {
 		budget = min(budget, time.Until(deadline)/2)
@@ -50,7 +54,7 @@ func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 	defer cancel()
 	checks, err := loadArrivalChecks(askCtx, a.store.reader, arrivalCursor.Load())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(checks) < requestArrivalReads {
 		arrivalCursor.Store(0)
@@ -59,6 +63,7 @@ func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 	}
 	silent := map[string]bool{}
 	known := 0
+	var removed []arrivalCheck
 	for i := range checks {
 		c := &checks[i]
 		if silent[c.URL] || askCtx.Err() != nil {
@@ -71,8 +76,18 @@ func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 		ready, err := client.HasFiles(askCtx, c.RemoteID, c.Seasons)
 		switch {
 		case arrapp.Gone(err):
-			c.Known = true // removed there, so not ready
+			// The ID is gone. Looking the title up tells whether it was added
+			// again, and an address without the app on it answers neither.
+			title, err := client.Find(askCtx, c.Want)
+			if err != nil {
+				silent[c.URL] = errors.Is(err, arrapp.ErrUnreachable)
+				continue
+			}
+			c.Known = true // not ready
 			known++
+			if c.NewID = title.ID(); title == nil {
+				removed = append(removed, *c)
+			}
 		case err == nil:
 			c.Ready, c.Known = ready, true
 			known++
@@ -81,13 +96,18 @@ func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 		}
 	}
 	if known == 0 {
-		return nil
+		return nil, nil
 	}
 	stamp := utcTimestamp(now)
-	return a.store.write(ctx, func(tx *sql.Tx) error {
+	return removed, a.store.write(ctx, func(tx *sql.Tx) error {
 		for _, c := range checks {
 			if !c.Known {
 				continue
+			}
+			if c.NewID > 0 {
+				if err := followNewTitle(ctx, tx, c, now); err != nil {
+					return err
+				}
 			}
 			query := "UPDATE request_handoffs SET arr_ready_at=NULL WHERE request_id=?"
 			args := []any{c.RequestID}
@@ -104,8 +124,9 @@ func (a *App) checkArrArrivals(ctx context.Context, now time.Time) error {
 
 func loadArrivalChecks(ctx context.Context, q *sql.DB, after int64) ([]arrivalCheck, error) {
 	rows, err := q.QueryContext(ctx, `SELECT h.request_id,h.remote_id,s.kind,s.url,s.api_key,
+	 coalesce(t.tmdb_id,0),coalesce(t.tvdb_id,0),coalesce(t.album_id,''),
 	 coalesce((SELECT group_concat(season_number) FROM media_request_seasons m WHERE m.request_id=r.id),'')
-	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN arr_apps s ON s.id=h.app_id
+	 FROM request_handoffs h JOIN media_requests r ON r.id=h.request_id JOIN request_titles t ON t.id=r.title_id JOIN arr_apps s ON s.id=h.app_id
 	 WHERE h.stage='done' AND r.status='processing' AND h.remote_id IS NOT NULL AND s.enabled=1 AND h.request_id>?
 	 ORDER BY h.request_id LIMIT ?`, after, requestArrivalReads)
 	if err != nil {
@@ -116,7 +137,7 @@ func loadArrivalChecks(ctx context.Context, q *sql.DB, after int64) ([]arrivalCh
 	for rows.Next() {
 		var c arrivalCheck
 		var seasons string
-		if err := rows.Scan(&c.RequestID, &c.RemoteID, &c.Kind, &c.URL, &c.Key, &seasons); err != nil {
+		if err := rows.Scan(&c.RequestID, &c.RemoteID, &c.Kind, &c.URL, &c.Key, &c.Want.TMDBID, &c.Want.TVDBID, &c.Want.AlbumID, &seasons); err != nil {
 			return nil, err
 		}
 		for part := range strings.SplitSeq(seasons, ",") {

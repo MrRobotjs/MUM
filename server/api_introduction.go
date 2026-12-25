@@ -77,7 +77,7 @@ curl -X POST http://localhost:5699/api/admin-requests/42/approve \
   -d '{"revision": 1}'
 ~~~
 
-3. MUM sends it to the Arr app. If that fails, its ~status~ becomes ~failed~, and ~POST /api/admin-requests/{request}/retry~ tries again.
+3. MUM sends it to the Arr app. If that fails, or the title is removed from the app before it is available, its ~status~ becomes ~failed~, and ~POST /api/admin-requests/{request}/retry~ tries again.
 
 To say no, use ~POST /api/admin-requests/{request}/decline~. It takes a ~reason~ too.
 

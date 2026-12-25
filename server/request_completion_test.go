@@ -325,17 +325,7 @@ func TestSonarrMarksShowsReadyWhenEveryRequestedSeasonHasFiles(t *testing.T) {
 }
 
 func TestArrCheckLeavesRequestsAloneWhenUnreachable(t *testing.T) {
-	a, s, owner, f, id, _, remote := searchRequestSetup(t, "radarr")
-	f.set(func(f *arrLibraryFixture) { f.titles[remote]["hasFile"] = true })
-	checkRequests(t, a)
-	// Radarr reported it; then the title is removed there: the record is cleared.
-	f.set(func(f *arrLibraryFixture) { delete(f.titles, remote) })
-	activityExec(t, s, "UPDATE media_requests SET status='processing',completed_at=NULL")
-	activityExec(t, s, "UPDATE request_handoffs SET arr_ready_at=NULL")
-	checkRequests(t, a)
-	if status, code := requestStatus(t, s, id); status != "processing" || code != "" {
-		t.Fatal("a title gone from Radarr changed the request", status, code)
-	}
+	a, s, owner, f, id, _, _ := searchRequestSetup(t, "radarr")
 	f.Close()
 	checkRequests(t, a)
 	if status, _ := requestStatus(t, s, id); status != "processing" {

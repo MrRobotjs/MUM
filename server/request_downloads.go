@@ -219,6 +219,25 @@ func (a *App) runRequestDownloads(ctx context.Context) error {
 }
 
 // downloadView turns a stored row into what a request shows.
+// downloadStageSQL is how far the Arr app is with the sent request r:
+// "downloading" while it has a download for it, "downloaded" when it has the
+// files and no library does yet, and empty otherwise. It takes
+// downloadStageSince.
+const downloadStageSQL = `CASE WHEN r.status<>'processing' THEN ''
+ WHEN EXISTS(SELECT 1 FROM request_downloads p WHERE p.request_id=r.id AND p.seen_at>?) THEN 'downloading'
+ WHEN EXISTS(SELECT 1 FROM request_handoffs p WHERE p.request_id=r.id AND p.arr_ready_at IS NOT NULL) THEN 'downloaded' ELSE '' END`
+
+// downloadStageSince is the oldest reading of a download that still counts.
+func downloadStageSince(now time.Time) string { return utcTimestamp(now.Add(-requestDownloadsFresh)) }
+
+// stageView is a stage as it is answered: null when there is none.
+func stageView(stage string) *string {
+	if stage == "" {
+		return nil
+	}
+	return &stage
+}
+
 func downloadView(size, sizeLeft sql.NullInt64, downloads sql.NullInt64, state, eta sql.NullString) *requestDownloadView {
 	if !state.Valid || !downloads.Valid {
 		return nil

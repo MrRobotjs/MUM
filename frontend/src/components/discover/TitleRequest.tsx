@@ -6,8 +6,9 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useDiscoverFeature } from '../../hooks/useDiscoverFeature'
 import { useRequestAllowance } from '../../hooks/useRequestAllowance'
 import { allowanceFor } from '../../lib/requestLimits'
-import type { DiscoverAvailability, DiscoverDetails, DiscoverTitle } from '../../lib/discover'
-import { REQUEST_STATUS_LABELS, describeRequestedSeasons, openSeasons, requestPermission, seasonChoices, type RequestInput, type RequestableTitle } from '../../lib/requests'
+import { REQUEST_STAGE_ABOUT, requestStage } from '../../lib/requestStage'
+import { requestedStatus, type DiscoverAvailability, type DiscoverDetails, type DiscoverTitle } from '../../lib/discover'
+import { describeRequestedSeasons, openSeasons, requestPermission, seasonChoices, type RequestInput, type RequestableTitle } from '../../lib/requests'
 import { useServerRoutes } from '../../lib/serverRoutes'
 import { serverColorStyle } from '../../lib/serverColor'
 import { appLinks } from '../../router/appLinks'
@@ -15,8 +16,7 @@ import { getServicePalette } from '../../config/mediaServiceMetadata'
 import { Badge as TintBadge } from '../common/Badge'
 import { ServiceIcon } from '../services/ServiceIcon'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
-import { SeasonStatusBadge } from './StatusBadges'
+import { SeasonStatusBadge, StatusPill } from './StatusBadges'
 import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
@@ -58,14 +58,15 @@ const AvailabilityBadges = ({ availability, slugFor }: { availability: DiscoverA
   )
 }
 
-/** Where the title's request stands, without saying who else asked; the 4K request has its own line. */
-export const RequestState = ({ title, fourK = false }: { title: DiscoverTitle; fourK?: boolean }) => {
+/** Where the title's request stands and what that means, without saying who else asked; the 4K request has its own line. */
+export const RequestState = ({ title, fourK = false }: { title: RequestableTitle; fourK?: boolean }) => {
   const state = fourK ? title.request_4k : title.request
   if (!state) return null
   const seasons = title.media_type === 'tv' ? describeRequestedSeasons(state.seasons) : null
   return (
     <p className="text-sm">
-      <Badge variant="secondary" className="mr-2">{fourK ? `4K · ${REQUEST_STATUS_LABELS[state.status]}` : REQUEST_STATUS_LABELS[state.status]}</Badge>
+      <span className="mr-2 inline-flex align-middle"><StatusPill {...requestedStatus(state, fourK ? '4K ' : '')} size="sm" /></span>
+      {`${REQUEST_STAGE_ABOUT[requestStage(state)]} `}
       {state.mine ? 'You requested this' : state.following ? 'You’re following this request' : 'Someone has requested this'}{fourK ? ' in 4K' : ''}{seasons ? ` · ${seasons}` : ''}.
     </p>
   )

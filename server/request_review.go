@@ -61,6 +61,7 @@ type requestSearchingView struct {
 var reviewStatuses = map[string]string{
 	"pending": "r.status='pending'", "approved": "r.status='approved'", "declined": "r.status='declined'",
 	"processing": "r.status='processing'", "failed": "r.status='failed'", "completed": "r.status='completed'", "all": "1=1",
+	"searching": "r.status='processing' AND " + downloadStageSQL + "=''", "downloading": downloadStageSQL + "='downloading'", "downloaded": downloadStageSQL + "='downloaded'",
 }
 
 // requestReviewAuthority rechecks, inside a transaction, that the session is
@@ -107,7 +108,11 @@ func (a *App) reviewRequests(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	filters.and(filter)
+	if strings.Contains(filter, "?") {
+		filters.and(filter, downloadStageSince(time.Now()))
+	} else {
+		filters.and(filter)
+	}
 	const page = 25
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {

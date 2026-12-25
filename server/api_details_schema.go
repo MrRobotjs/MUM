@@ -65,6 +65,7 @@ var apiNamedValues = []string{"values", "counts", "plays", "seconds", "media"}
 var apiInside = map[string]string{
 	"request":                      apiExampleOwnRequest,
 	"request_4k":                   apiExampleOwnRequest,
+	"season_states":                `[{"season_number": 1, "status": "pending", "download_stage": null}]`,
 	"requests.download":            `{"percent": 40, "state": "downloading", "eta": "2026-12-23T19:10:00Z", "downloads": 1}`,
 	"title.collection":             `{"id": 2344, "name": "The Matrix Collection", "backdrop_url": null}`,
 	"title.cast":                   `[{"id": 6384, "name": "Keanu Reeves", "character": "Neo", "profile_url": null}]`,
@@ -88,7 +89,7 @@ var apiInside = map[string]string{
 	"tasks.progress":               `{"library": "Movies", "phase": "items", "done": 40, "total": 812}`,
 }
 
-const apiExampleOwnRequest = `{"status": "pending", "seasons": [1], "mine": true, "following": false}`
+const apiExampleOwnRequest = `{"status": "pending", "download_stage": null, "seasons": [1], "season_states": [{"season_number": 1, "status": "pending", "download_stage": null}], "mine": true, "following": false}`
 
 // apiValue reads JSON with the fields of objects in their order.
 func apiValue(d *json.Decoder) (any, error) {

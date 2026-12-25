@@ -2,6 +2,8 @@ package main
 
 import (
 	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +147,65 @@ func TestDownloadProgressOnlyForSentRequests(t *testing.T) {
 	refreshDownloads(t, a)
 	if n := countRows(t, s, "SELECT count(*) FROM request_downloads"); n != 0 {
 		t.Fatal("progress kept for a request that's no longer sent", n)
+	}
+}
+
+// The same stage shows on Discover, in the requester's list and in the review
+// list, and picks the review list's requests by stage.
+func TestDownloadStageIsTheSameEverywhere(t *testing.T) {
+	a, s, owner, f, id, _, remote := searchRequestSetup(t, "radarr")
+	member := mustSession(t, s, id)
+	expect := func(why string, stage any, status string) {
+		t.Helper()
+		state := search(t, a, member, "matrix")["results"].([]any)[0].(map[string]any)["request"].(map[string]any)
+		if state["download_stage"] != stage {
+			t.Fatal(why, "on Discover", state)
+		}
+		if mine := myRequests(t, a, member)[0].(map[string]any); mine["download_stage"] != stage {
+			t.Fatal(why, "in My requests", mine["download_stage"])
+		}
+		for _, filter := range []string{"searching", "downloading", "downloaded"} {
+			list := reviewList(t, a, owner, filter)
+			if (len(list) == 1) != (filter == status) {
+				t.Fatal(why, filter, list)
+			}
+			if len(list) == 1 && (list[0].(map[string]any)["id"] != id || list[0].(map[string]any)["download_stage"] != stage) {
+				t.Fatal(why, list)
+			}
+		}
+	}
+	expect("nothing found yet", nil, "searching")
+	f.set(func(f *arrLibraryFixture) { f.queue = []map[string]any{queueRecord(map[string]any{"movieId": remote})} })
+	refreshDownloads(t, a)
+	expect("in the queue", "downloading", "downloading")
+	activityExec(t, s, "UPDATE request_handoffs SET arr_ready_at=?", utcTimestamp(time.Now()))
+	expect("one file there, another downloading", "downloading", "downloading")
+	activityExec(t, s, "UPDATE request_downloads SET seen_at=?", utcTimestamp(time.Now().Add(-10*time.Minute)))
+	expect("the files are there", "downloaded", "downloaded")
+	activityExec(t, s, "UPDATE request_handoffs SET arr_ready_at=NULL")
+	expect("an old reading", nil, "searching")
+	activityExec(t, s, "UPDATE media_requests SET status='pending'")
+	expect("pending", nil, "")
+}
+
+func TestRequestStateFollowsItsFurthestRequest(t *testing.T) {
+	var state *discoverRequestState
+	state = state.add("pending", "", false, false, 2)
+	state = state.add("processing", "", true, false, 1)
+	state = state.add("processing", "downloading", false, false, 3)
+	state = state.add("processing", "downloaded", false, true, 3)
+	if state.Status != "processing" || state.DownloadStage == nil || *state.DownloadStage != "downloading" || !state.Mine || !state.Following || !slices.Equal(state.Seasons, []int{1, 2, 3}) {
+		t.Fatal(state)
+	}
+	stages := []string{}
+	for _, season := range state.SeasonStates {
+		stage := ""
+		if season.DownloadStage != nil {
+			stage = *season.DownloadStage
+		}
+		stages = append(stages, strconv.Itoa(season.Number)+" "+season.Status+" "+stage)
+	}
+	if !slices.Equal(stages, []string{"1 processing ", "2 pending ", "3 processing downloading"}) {
+		t.Fatal(stages)
 	}
 }

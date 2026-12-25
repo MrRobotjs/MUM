@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 const UUID = '0123abcd-0123-4abc-8abc-0123456789ab';
 const request = (extra = {}) => ({id: 3, media_type: 'movie', tmdb_id: 603, album_id: null, artist: null, title: 'The Matrix', year: 1999, poster_url: null, seasons: [], is_4k: false, status: 'pending', decline_reason: null,
   mine: false, following: false, followers: 0, revision: 2, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-08T10:00:00Z',
-  download: null, requested_by: {uuid: UUID, name: 'Maya'}, decided_by: null, decided_at: null, failure: null, requested_again: null, searching: null, arr: null, options: null, ...extra});
+  download: null, download_stage: null, requested_by: {uuid: UUID, name: 'Maya'}, decided_by: null, decided_at: null, failure: null, requested_again: null, searching: null, arr: null, options: null, ...extra});
 
 test('the Requests address keeps the tab and its filters', async () => {
   const a = await loadFrontend("export * from './src/lib/requestsPage'");
@@ -39,6 +39,11 @@ test('the lists ask the server for the search, type and order', async t => {
   const a = await loadFrontend("export {reviewPath,fetchRequestCounts} from './src/lib/requestReview';export {myRequestsPath} from './src/lib/requests';export {filterBlocklist} from './src/lib/requestBlocklist'");
   const filters = {q: 'maya & co', type: 'tv', sort: 'oldest'};
   assert.equal(a.reviewPath('pending', filters), '/api/admin-requests?status=pending&search=maya+%26+co&media_type=tv&sort=oldest');
+  // The server has its own words for two of the stages.
+  assert.equal(a.reviewPath('searching'), '/api/admin-requests?status=searching');
+  assert.equal(a.reviewPath('almost_ready'), '/api/admin-requests?status=downloaded');
+  assert.equal(a.reviewPath('downloading'), '/api/admin-requests?status=downloading');
+  assert.equal(a.reviewPath('available'), '/api/admin-requests?status=completed');
   assert.equal(a.reviewPath('all', {}, 40), '/api/admin-requests?status=all&before=40');
   assert.equal(a.myRequestsPath(filters, 7), '/api/requests?scope=mine&search=maya+%26+co&media_type=tv&sort=oldest&before=7');
 
@@ -122,8 +127,8 @@ test('a row says what happened to a request', async t => {
 
   const searching = {sent_at: '2026-12-07T10:00:00Z', searches: 2, last_searched_at: '2026-12-09T10:00:00Z', keep_searching: false, still_searching: true};
   const sent = text(row({status: 'processing', searching, arr: {kind: 'radarr', ready: false}}));
-  for (const words of ['Processing', 'Waiting for download in Radarr', 'Sent on 12-07 · searched 2 times, last on 12-09', 'Still searching after 14 days; Keep searching is off for this app']) assert.ok(sent.includes(words), words);
-  assert.ok(text(row({status: 'processing', searching, arr: {kind: 'radarr', ready: true}})).includes('Downloaded in Radarr'));
+  for (const words of ['Searching', 'Waiting for download in Radarr', 'Sent on 12-07 · searched 2 times, last on 12-09', 'Still searching after 14 days; Keep searching is off for this app']) assert.ok(sent.includes(words), words);
+  assert.ok(text(row({status: 'processing', download_stage: 'downloaded', searching, arr: {kind: 'radarr', ready: true}})).includes('Almost ready|In Radarr, not in a library yet'));
 
   const downloading = row({status: 'processing', searching, arr: {kind: 'radarr', ready: false}, download: {percent: 62, state: 'downloading', eta: null, downloads: 1}});
   assert.match(text(downloading), /Downloading 62%/);

@@ -101,7 +101,7 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     assert.match(html, /aria-label="Blonde by Frank Ocean \(2016\)"/);
     assert.match(html, /aria-label="On Home"/);
     assert.match(html, />EP</);
-    assert.match(html, /aria-label="Requested"/);
+    assert.match(html, /aria-label="Waiting for approval\."/);
     assert.match(html, />No cover</);
     assert.match(html, /aria-label="Sort by"/);
     assert.match(html, /placeholder="Search albums and artists"/);
@@ -148,6 +148,7 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     const requested = page({request: {status: 'pending', seasons: [], mine: false, following: false}});
     assert.doesNotMatch(requested, requestButton);
     assert.match(requested, />Pending</);
+    assert.match(requested.replaceAll('<!-- -->', ''), /Waiting for approval\. Someone has requested this\./, 'the page says what the badge means');
   });
 
   await t.test('an album page says how many album requests are left', () => {

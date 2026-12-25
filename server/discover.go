@@ -72,29 +72,64 @@ type discoverTitle struct {
 // Mine says the viewer made one of the open requests; Following that they
 // follow one someone else made.
 type discoverRequestState struct {
-	Status    string `json:"status"`
-	Seasons   []int  `json:"seasons"`
-	Mine      bool   `json:"mine"`
-	Following bool   `json:"following"`
+	Status string `json:"status"`
+	// DownloadStage is how far the Arr app is with an approved request.
+	DownloadStage *string `json:"download_stage"`
+	Seasons       []int   `json:"seasons"`
+	// SeasonStates is where each of a show's requested seasons stands.
+	SeasonStates []discoverSeasonState `json:"season_states"`
+	Mine         bool                  `json:"mine"`
+	Following    bool                  `json:"following"`
+}
+
+type discoverSeasonState struct {
+	Number        int     `json:"season_number"`
+	Status        string  `json:"status"`
+	DownloadStage *string `json:"download_stage"`
 }
 
 // requestStatusRank orders open requests by how far along they are.
 var requestStatusRank = map[string]int{"pending": 1, "approved": 2, "processing": 3}
 
+// downloadStageRank does the same for the stages of requests that were sent.
+var downloadStageRank = map[string]int{"downloaded": 1, "downloading": 2}
+
+// furthestRequest is the status and stage of whichever request is further along.
+func furthestRequest(status string, stage *string, otherStatus string, otherStage *string) (string, *string) {
+	rank := func(status string, stage *string) int {
+		if stage == nil {
+			return requestStatusRank[status] * 10
+		}
+		return requestStatusRank[status]*10 + downloadStageRank[*stage]
+	}
+	if rank(otherStatus, otherStage) > rank(status, stage) {
+		return otherStatus, otherStage
+	}
+	return status, stage
+}
+
 // add counts one open request, or one of its seasons (-1 for none), into a
-// title's state, which starts empty.
-func (s *discoverRequestState) add(status string, mine, following bool, season int) *discoverRequestState {
+// title's state, which starts empty. The stage is empty when there is none.
+func (s *discoverRequestState) add(status, downloadStage string, mine, following bool, season int) *discoverRequestState {
 	if s == nil {
-		s = &discoverRequestState{Status: status, Seasons: []int{}}
+		s = &discoverRequestState{Status: status, Seasons: []int{}, SeasonStates: []discoverSeasonState{}}
 	}
-	if requestStatusRank[status] > requestStatusRank[s.Status] {
-		s.Status = status
-	}
+	stage := stageView(downloadStage)
+	s.Status, s.DownloadStage = furthestRequest(s.Status, s.DownloadStage, status, stage)
 	s.Mine = s.Mine || mine
 	s.Following = s.Following || following
 	if season >= 0 && !slices.Contains(s.Seasons, season) {
 		s.Seasons = append(s.Seasons, season)
 		slices.Sort(s.Seasons)
+	}
+	if season >= 0 {
+		i, found := slices.BinarySearchFunc(s.SeasonStates, season, func(v discoverSeasonState, n int) int { return v.Number - n })
+		if found {
+			v := &s.SeasonStates[i]
+			v.Status, v.DownloadStage = furthestRequest(v.Status, v.DownloadStage, status, stage)
+		} else {
+			s.SeasonStates = slices.Insert(s.SeasonStates, i, discoverSeasonState{Number: season, Status: status, DownloadStage: stage})
+		}
 	}
 	return s
 }
@@ -381,13 +416,13 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 	if len(titles) == 0 {
 		return nil
 	}
-	args := []any{actor.UUID, actor.UUID}
+	args := []any{downloadStageSince(time.Now()), actor.UUID, actor.UUID}
 	pairs := []string{}
 	for _, t := range titles {
 		pairs = append(pairs, "(t.media_type=? AND t.tmdb_id=?)")
 		args = append(args, t.MediaType, t.TMDBID)
 	}
-	rows, err := a.store.reader.QueryContext(ctx, `SELECT t.media_type,t.tmdb_id,r.status,r.is_4k,
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT t.media_type,t.tmdb_id,r.status,`+downloadStageSQL+`,r.is_4k,
 	 r.requested_by=?,EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),coalesce(s.season_number,-1)
 	 FROM request_titles t JOIN media_requests r ON r.title_id=t.id LEFT JOIN media_request_seasons s ON s.request_id=r.id
 	 WHERE r.status IN `+openRequestStatuses+` AND (`+strings.Join(pairs, " OR ")+`) LIMIT 5000`, args...)
@@ -396,11 +431,11 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var kind, status string
+		var kind, status, stage string
 		var tmdb int64
 		var mine, following, fourK bool
 		var season int
-		if err := rows.Scan(&kind, &tmdb, &status, &fourK, &mine, &following, &season); err != nil {
+		if err := rows.Scan(&kind, &tmdb, &status, &stage, &fourK, &mine, &following, &season); err != nil {
 			return err
 		}
 		for _, t := range titles {
@@ -408,9 +443,9 @@ func (a *App) fillRequestState(ctx context.Context, actor Principal, titles []*d
 				continue
 			}
 			if fourK {
-				t.Request4K = t.Request4K.add(status, mine, following, season)
+				t.Request4K = t.Request4K.add(status, stage, mine, following, season)
 			} else {
-				t.Request = t.Request.add(status, mine, following, season)
+				t.Request = t.Request.add(status, stage, mine, following, season)
 			}
 		}
 	}

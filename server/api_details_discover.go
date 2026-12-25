@@ -6,13 +6,14 @@ const (
  "poster_url": null, "availability": ` + apiExampleAvailability + `, "request": null, "request_4k": null, "available_4k": false, "blocked": false`
 	apiExampleTitles     = `{"source": "tmdb", "page": 1, "total_pages": 12, "results": [{` + apiExampleTitle + `}]}`
 	apiExampleAlbumEntry = `"id": "` + apiExampleAlbum + `", "title": "Example Album", "artist": "Example Artist", "type": "Album", "year": 2016, "cover_url": null,
- "availability": [], "request": {"status": "pending", "seasons": [], "mine": true, "following": false}, "blocked": false`
+ "availability": [], "request": {"status": "pending", "download_stage": null, "seasons": [], "season_states": [], "mine": true, "following": false}, "blocked": false`
 	apiExampleTitlePage = `{"title": {` + apiExampleTitle + `, "backdrop_url": null, "runtime": 136, "rating": 8.2, "status": "Released", "genres": ["Action"],
  "cast": [{"id": 6384, "name": "Keanu Reeves", "character": "Neo", "profile_url": null}], "trailer_url": null, "imdb_id": "tt0133093", "seasons": [],
  "tagline": "", "release_date": "1999-03-31", "crew": [], "studios": ["Warner Bros. Pictures"], "budget": 63000000, "revenue": null, "recommendations": [],
  "blocked_reason": null, "keywords": [], "original_language": "en", "countries": ["United States of America"], "collection": null, "streaming": []}, "source": "tmdb"}`
 	apiExampleShowPage = `{"title": {"media_type": "tv", "tmdb_id": 1396, "tvdb_id": 81189, "title": "Breaking Bad", "year": 2008, "overview": "A teacher turns to crime.",
- "poster_url": null, "availability": [], "request": {"status": "pending", "seasons": [2], "mine": true, "following": false}, "request_4k": null, "available_4k": false,
+ "poster_url": null, "availability": [], "request": {"status": "pending", "download_stage": null, "seasons": [2],
+ "season_states": [{"season_number": 2, "status": "pending", "download_stage": null}], "mine": true, "following": false}, "request_4k": null, "available_4k": false,
  "blocked": false, "backdrop_url": null, "runtime": 47, "rating": 8.9, "status": "Ended", "genres": ["Drama"], "cast": [], "trailer_url": null, "imdb_id": "tt0903747",
  "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 7, "air_date": "2008-01-20", "available": true, "available_4k": false}],
  "tagline": "", "release_date": "2008-01-20", "crew": [], "studios": ["AMC"], "budget": null, "revenue": null, "recommendations": [], "blocked_reason": null,

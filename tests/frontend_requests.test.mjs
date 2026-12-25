@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 const load = () => loadFrontend("export * from './src/lib/requests';");
 const poster = '/api/discover/images?p=tmdb%2Fw342%2Fa.jpg&s=sig&e=1&g=x';
 const request = (extra = {}) => ({id: 7, media_type: 'tv', tmdb_id: 1399, album_id: null, artist: null, title: 'Thrones', year: 2011, poster_url: poster, seasons: [1, 2], is_4k: false, status: 'pending',
-  decline_reason: null, mine: true, following: false, followers: 2, revision: 1, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z', download: null, ...extra});
+  decline_reason: null, mine: true, following: false, followers: 2, revision: 1, created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z', download: null, download_stage: null, ...extra});
 const download = (extra = {}) => ({percent: 45, state: 'downloading', eta: '2026-12-10T13:12:00Z', downloads: 1, ...extra});
 
 const albumId = '0da340a0-6ad7-4fc2-a272-6f94393a7831';
@@ -31,7 +31,7 @@ test('Request adapters', async t => {
     for (const bad of [request({status: 'lost'}), request({poster_url: 'https://evil.example/a.jpg'}), request({seasons: [1001]}), request({mine: 'yes'}),
       request({followers: -1}), request({decline_reason: 'x'.repeat(501)}), request({id: 0}), request({media_type: 'book'}), request({is_4k: undefined}),
       request({download: undefined}), request({download: download({percent: 101})}), request({download: download({state: 'seeding'})}), request({download: download({eta: 'soon'})}),
-      request({download: download({downloads: 0})})])
+      request({download: download({downloads: 0})}), request({download_stage: 'lost'})])
       assert.throws(() => a.parseMediaRequest(bad));
     assert.deepEqual(a.parseRequestPage({requests: [request()], next_before: 7}), {requests: [request()], next_before: 7});
     assert.throws(() => a.parseRequestPage({requests: Array(26).fill(request()), next_before: null}));
@@ -106,7 +106,7 @@ test('Request adapters', async t => {
 
   await t.test('requests for someone else', () => {
     const details = {seasons: [{season_number: 1, name: 'Season 1', episode_count: 10, available: true, available_4k: false}, {season_number: 2, name: 'Season 2', episode_count: 8, available: false, available_4k: false}],
-      request: {status: 'pending', mine: false, seasons: [2]}, request_4k: null};
+      request: {status: 'pending', download_stage: null, season_states: [{season_number: 2, status: 'pending', download_stage: null}], mine: false, seasons: [2]}, request_4k: null};
     // Only seasons nobody has or has asked for can be requested, for anyone.
     assert.deepEqual(a.openSeasons(details), [], 'requested and available seasons are not open');
     assert.deepEqual(a.openSeasons(details, true), [1, 2], 'in 4K only 4K copies and 4K requests count');
@@ -131,7 +131,7 @@ test('Request adapters', async t => {
     // A follow is only ever left; nobody takes a cancelled request over.
     assert.deepEqual(Object.keys(a.CANCEL_MESSAGES).sort(), ['cancelled', 'unfollowed']);
     // Follow is offered on someone else's open request, to people who could request it.
-    const open = {status: 'pending', seasons: [], mine: false, following: false};
+    const open = {status: 'pending', download_stage: null, season_states: [], seasons: [], mine: false, following: false};
     assert.equal(a.canFollow(open, true), true);
     assert.equal(a.canFollow(open, false), false, 'needs permission to request it');
     assert.equal(a.canFollow({...open, mine: true}, true), false, 'your own request');
@@ -146,14 +146,11 @@ test('Request adapters', async t => {
     assert.equal(a.describeRequestedSeasons([0]), 'Specials');
     assert.equal(a.describeRequestedSeasons([0, 1]), 'Season 1 and Specials');
     const seasons = [0, 1, 2].map(n => ({season_number: n, name: `S${n}`, episode_count: 5, air_date: null, available: n === 1, available_4k: n === 2}));
-    assert.deepEqual(a.seasonChoices({seasons, request: {status: 'pending', seasons: [2], mine: false}, request_4k: null}).map(c => c.state), ['open', 'available', 'requested']);
+    assert.deepEqual(a.seasonChoices({seasons, request: {status: 'pending', download_stage: null, season_states: [{season_number: 2, status: 'pending', download_stage: null}], seasons: [2], mine: false}, request_4k: null}).map(c => c.state), ['open', 'available', 'pending']);
     assert.deepEqual(a.seasonChoices({seasons, request: null, request_4k: null}).map(c => c.state), ['open', 'available', 'open']);
     // In 4K only 4K copies and the 4K request count.
-    assert.deepEqual(a.seasonChoices({seasons, request: {status: 'pending', seasons: [0], mine: false}, request_4k: {status: 'pending', seasons: [1], mine: true}}, true).map(c => c.state),
-      ['open', 'requested', 'available']);
-    assert.equal(a.requestBadge({request: null}), null);
-    assert.equal(a.requestBadge({request: {status: 'pending'}}), 'Requested');
-    assert.equal(a.requestBadge({request: {status: 'processing'}}), 'Processing');
+    assert.deepEqual(a.seasonChoices({seasons, request: {status: 'pending', download_stage: null, season_states: [{season_number: 0, status: 'pending', download_stage: null}], seasons: [0], mine: false}, request_4k: {status: 'pending', download_stage: null, season_states: [{season_number: 1, status: 'pending', download_stage: null}], seasons: [1], mine: true}}, true).map(c => c.state),
+      ['open', 'pending', 'available']);
     assert.equal(a.requestPermission('movie'), 'request_movies');
     assert.equal(a.requestPermission('tv'), 'request_series');
     assert.equal(a.requestPermission('movie', true), 'request_4k_movies');

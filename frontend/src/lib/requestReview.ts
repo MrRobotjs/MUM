@@ -39,8 +39,10 @@ export type ReviewRequest = MediaRequest & { requested_by: RequestPerson; decide
 export type ReviewPage = { requests: ReviewRequest[]; next_before: number | null }
 
 /** The status filters on the All requests tab, in order. */
-export const REVIEW_FILTERS = ['all', 'pending', 'approved', 'processing', 'completed', 'declined', 'failed'] as const
+export const REVIEW_FILTERS = ['all', 'pending', 'approved', 'searching', 'downloading', 'almost_ready', 'available', 'declined', 'failed'] as const
 export type ReviewFilter = typeof REVIEW_FILTERS[number]
+/** What the server calls the filters it names differently. */
+const SERVER_STATUS: Partial<Record<ReviewFilter, string>> = { almost_ready: 'downloaded', available: 'completed' }
 
 function parsePerson(value: unknown): RequestPerson {
   const v = value as RequestPerson
@@ -84,7 +86,7 @@ export function parseReviewPage(value: unknown): ReviewPage {
 }
 
 export const reviewPath = (status: ReviewFilter, filters: RequestFilters = {}, before?: number | null) =>
-  `/api/admin-requests?${new URLSearchParams({ status, ...requestFilterParams(filters, before) })}`
+  `/api/admin-requests?${new URLSearchParams({ status: SERVER_STATUS[status] ?? status, ...requestFilterParams(filters, before) })}`
 
 /** Every request for one title, for its Manage panel. */
 export const titleReviewPath = (title: TitleRef) =>

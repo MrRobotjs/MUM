@@ -41,7 +41,7 @@ const ManagedRequest = ({ request, decisions }: { request: ReviewRequest; decisi
     <li className="space-y-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <AvatarName key={request.requested_by.uuid} url={null} name={request.requested_by.name} />
-        <div className="flex items-center gap-1.5">{request.is_4k ? <FourKBadge /> : null}<RequestStatusPill status={request.status} /></div>
+        <div className="flex items-center gap-1.5">{request.is_4k ? <FourKBadge /> : null}<RequestStatusPill request={request} /></div>
       </div>
       <div className="text-muted-foreground">{['Requested ' + formatRelative(request.created_at), seasons].filter(Boolean).join(' · ')}</div>
       {request.decline_reason ? <div className="text-muted-foreground">“{request.decline_reason}”</div> : null}

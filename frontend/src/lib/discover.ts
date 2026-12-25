@@ -1,5 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import type { RequestStatus } from './requests'
+import { REQUEST_STAGE_LABELS, parseDownloadStage, requestStage, type DownloadStage, type RequestStage, type RequestStatus } from './requestStage'
 
 export type DiscoverMediaType = 'movie' | 'tv'
 
@@ -10,7 +10,11 @@ export type DiscoverAvailability = { server: string; service_type: string; color
 
 /** An open request for the title: its furthest status, the seasons asked for and whether you asked. Requesters' names are never shown. */
 /** An open request for a title: mine when you made it, following when you follow someone else's. */
-export type DiscoverRequestState = { status: Extract<RequestStatus, 'pending' | 'approved' | 'processing'>; seasons: number[]; mine: boolean; following: boolean }
+export type DiscoverRequestState = { status: OpenStatus; download_stage: DownloadStage | null; seasons: number[]
+  /** Where each of a show's requested seasons stands. */
+  season_states: DiscoverSeasonState[]; mine: boolean; following: boolean }
+type OpenStatus = Extract<RequestStatus, 'pending' | 'approved' | 'processing'>
+export type DiscoverSeasonState = { season_number: number; status: OpenStatus; download_stage: DownloadStage | null }
 
 export type DiscoverTitle = {
   media_type: DiscoverMediaType
@@ -105,13 +109,23 @@ export function parseAvailability(value: unknown): DiscoverAvailability {
   return { server: v.server, service_type: v.service_type, color: v.color, library: v.library, link: v.link ? { server_id: v.link.server_id, library_id: v.link.library_id, media_id: v.link.media_id } : null, is_4k: v.is_4k }
 }
 
+const openStatus = (v: unknown): v is OpenStatus => v === 'pending' || v === 'approved' || v === 'processing'
+const seasonNumber = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= 1000
+
+function parseSeasonState(value: unknown): DiscoverSeasonState {
+  const v = value as DiscoverSeasonState
+  if (!v || !seasonNumber(v.season_number) || !openStatus(v.status)) throw Error('Invalid request state')
+  return { season_number: v.season_number, status: v.status, download_stage: parseDownloadStage(v.download_stage) }
+}
+
 export function parseRequestState(value: unknown): DiscoverRequestState | null {
   if (value === null || value === undefined) return null
   const v = value as DiscoverRequestState
-  if ((v.status !== 'pending' && v.status !== 'approved' && v.status !== 'processing') || typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' ||
-    !Array.isArray(v.seasons) || v.seasons.length > 100 || !v.seasons.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 1000))
+  if (!openStatus(v.status) || typeof v.mine !== 'boolean' || typeof v.following !== 'boolean' ||
+    !Array.isArray(v.seasons) || v.seasons.length > 100 || !v.seasons.every(seasonNumber) ||
+    !Array.isArray(v.season_states) || v.season_states.length > 100)
     throw Error('Invalid request state')
-  return { status: v.status, seasons: [...v.seasons], mine: v.mine, following: v.following }
+  return { status: v.status, download_stage: parseDownloadStage(v.download_stage), seasons: [...v.seasons], season_states: v.season_states.map(parseSeasonState), mine: v.mine, following: v.following }
 }
 
 export function parseDiscoverTitle(value: unknown): DiscoverTitle {
@@ -293,14 +307,19 @@ export function externalLinks(details: Pick<DiscoverDetails, 'media_type' | 'tmd
   return links
 }
 
+/** What a title's badge can say: where its request stands, that part of a show is there, or that it's blocked. */
+export type TitleStatus = RequestStage | 'partial' | 'blocked'
+
 /** The status pill for an open request. */
-export const requestedStatus = (state: DiscoverRequestState, prefix = '') => state.status === 'pending' ? { status: 'pending' as const, label: `${prefix}Pending` }
-  : { status: 'approved' as const, label: `${prefix}${state.status === 'processing' ? 'Processing' : 'Approved'}` }
+export function requestedStatus(state: DiscoverRequestState, prefix = '') {
+  const status = requestStage(state)
+  return { status, label: `${prefix}${REQUEST_STAGE_LABELS[status]}` }
+}
 
 /** The status pills on a title page: whether media servers have all of it or
  * only some seasons, and where an open request stands; 4K has its own. */
 export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'availability' | 'request' | 'seasons' | 'request_4k' | 'available_4k' | 'blocked'>) {
-  const statuses: { status: 'available' | 'partial' | 'pending' | 'approved' | 'blocked'; label: string }[] = []
+  const statuses: { status: TitleStatus; label: string }[] = []
   if (details.blocked) statuses.push({ status: 'blocked', label: 'Blocked' })
   const regular = details.seasons.filter((s) => s.season_number > 0 && s.episode_count > 0)
   if (details.availability.length) {
@@ -315,11 +334,10 @@ export function titleStatuses(details: Pick<DiscoverDetails, 'media_type' | 'ava
 }
 
 /** The status a poster shows in its corner: on a media server, blocked from requests, or requested and waiting or on its way. */
-export function posterStatus(title: Pick<DiscoverTitle, 'availability' | 'request' | 'blocked'>): 'available' | 'blocked' | 'pending' | 'approved' | null {
+export function posterStatus(title: Pick<DiscoverTitle, 'availability' | 'request' | 'blocked'>): TitleStatus | null {
   if (title.availability.length) return 'available'
   if (title.blocked) return 'blocked'
-  if (title.request?.status === 'pending') return 'pending'
-  return title.request ? 'approved' : null
+  return title.request ? requestStage(title.request) : null
 }
 
 /** Whether a poster offers Request: nobody has asked for the title, no media

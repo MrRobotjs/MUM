@@ -104,21 +104,21 @@ func (a *App) discoverAlbums(ctx context.Context, actor Principal, session strin
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	requests, err := a.store.reader.QueryContext(ctx, `SELECT t.album_id,r.status,r.requested_by=?,EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?)
-	 FROM request_titles t JOIN media_requests r ON r.title_id=t.id WHERE t.album_id IN (`+marks+`) AND r.status IN `+openRequestStatuses, append([]any{actor.UUID, actor.UUID}, ids...)...)
+	requests, err := a.store.reader.QueryContext(ctx, `SELECT t.album_id,r.status,`+downloadStageSQL+`,r.requested_by=?,EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?)
+	 FROM request_titles t JOIN media_requests r ON r.title_id=t.id WHERE t.album_id IN (`+marks+`) AND r.status IN `+openRequestStatuses, append([]any{downloadStageSince(now), actor.UUID, actor.UUID}, ids...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer requests.Close()
 	for requests.Next() {
-		var album, status string
+		var album, status, stage string
 		var mine, following bool
-		if err := requests.Scan(&album, &status, &mine, &following); err != nil {
+		if err := requests.Scan(&album, &status, &stage, &mine, &following); err != nil {
 			return nil, err
 		}
 		for i := range out {
 			if out[i].ID == album {
-				out[i].Request = out[i].Request.add(status, mine, following, -1)
+				out[i].Request = out[i].Request.add(status, stage, mine, following, -1)
 			}
 		}
 	}

@@ -2,17 +2,7 @@ import { requestJson } from '../util/apiClient'
 import type { DiscoverDetails, DiscoverMediaType, DiscoverRequestState, DiscoverTitle } from './discover'
 import { albumId, type DiscoverAlbum } from './music'
 import { parseAllowance, type RequestAllowance } from './requestLimits'
-
-export type RequestStatus = 'pending' | 'approved' | 'declined' | 'processing' | 'failed' | 'completed'
-
-export const REQUEST_STATUS_LABELS: Record<RequestStatus, string> = {
-  pending: 'Pending approval',
-  approved: 'Approved',
-  declined: 'Declined',
-  processing: 'Processing',
-  failed: 'Failed',
-  completed: 'Completed',
-}
+import { parseDownloadStage, requestStage, type DownloadStage, type RequestStage, type RequestStatus } from './requestStage'
 
 /** What can be requested: a movie, a show or an album. */
 export type RequestMediaType = DiscoverMediaType | 'album'
@@ -67,6 +57,8 @@ export type MediaRequest = NamedTitle & {
   updated_at: string
   /** What the Arr app is downloading for a sent request, when it said so lately. */
   download: RequestDownload | null
+  /** How far the Arr app is with a sent request. */
+  download_stage: DownloadStage | null
 }
 
 export type DownloadState = 'downloading' | 'queued' | 'stalled' | 'importing' | 'import_failed'
@@ -82,7 +74,7 @@ export type RequestDownload = {
 
 export type RequestPage = { requests: MediaRequest[]; next_before: number | null }
 
-const STATUSES = Object.keys(REQUEST_STATUS_LABELS)
+const STATUSES: readonly RequestStatus[] = ['pending', 'approved', 'declined', 'processing', 'failed', 'completed']
 const id = (v: unknown, max = Number.MAX_SAFE_INTEGER): v is number => Number.isSafeInteger(v) && (v as number) > 0 && (v as number) <= max
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const seasonList = (v: unknown): v is number[] => Array.isArray(v) && v.length <= 100 && v.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 1000)
@@ -137,7 +129,7 @@ export function parseMediaRequest(value: unknown): MediaRequest {
     throw Error('Invalid request')
   return { ...parseNamedTitle(v), id: v.id, title: v.title, year: v.year, poster_url: v.poster_url, seasons: [...v.seasons], is_4k: v.is_4k, status: v.status,
     decline_reason: v.decline_reason, mine: v.mine, following: v.following, followers: v.followers, revision: v.revision, created_at: v.created_at, updated_at: v.updated_at,
-    download: parseDownload(v.download) }
+    download: parseDownload(v.download), download_stage: parseDownloadStage(v.download_stage) }
 }
 
 export function parseRequestPage(value: unknown): RequestPage {
@@ -366,20 +358,13 @@ export function describeRequestedSeasons(seasons: number[]) {
   return parts.length ? parts.join(' and ') : null
 }
 
-export type SeasonChoice = { season_number: number; name: string; episode_count: number; state: 'available' | 'requested' | 'open' }
+export type SeasonChoice = { season_number: number; name: string; episode_count: number; state: 'open' | Exclude<RequestStage, 'declined' | 'failed'> }
 
-/** Every season with whether it's on a media server, already requested or still open to request, in standard quality or in 4K. */
+/** Every season with whether it's on a media server, where its request stands or that it's still open to request, in standard quality or in 4K. */
 export function seasonChoices(details: Pick<DiscoverDetails, 'seasons' | 'request' | 'request_4k'>, fourK = false): SeasonChoice[] {
-  const requested = new Set((fourK ? details.request_4k : details.request)?.seasons ?? [])
+  const requested = new Map((fourK ? details.request_4k : details.request)?.season_states.map((s) => [s.season_number, requestStage(s)]))
   return details.seasons.map((s) => ({ season_number: s.season_number, name: s.name, episode_count: s.episode_count,
-    state: (fourK ? s.available_4k : s.available) ? 'available' : requested.has(s.season_number) ? 'requested' : 'open' }))
-}
-
-/** The poster badge for a title someone has requested; null when nobody has. */
-export function requestBadge(title: Pick<DiscoverTitle, 'request'>) {
-  const state = title.request
-  if (!state) return null
-  return state.status === 'pending' ? 'Requested' : REQUEST_STATUS_LABELS[state.status]
+    state: (fourK ? s.available_4k : s.available) ? 'available' : requested.get(s.season_number) ?? 'open' }))
 }
 
 /** The permission this account needs to request this kind of title; 4K needs its own as well. */

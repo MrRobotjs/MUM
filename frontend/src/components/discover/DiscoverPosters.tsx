@@ -5,11 +5,11 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCompactDisc, faFilm, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
 import type { DiscoverAlbum } from '../../lib/music'
-import { requestBadge, requestableAlbum, type RequestableTitle } from '../../lib/requests'
+import { requestableAlbum, type RequestableTitle } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { useAuth } from '../../contexts/AuthContext'
 import { PosterBlockButton, PosterRequestButton } from './PosterActions'
-import { AlbumTypeBadge, MediaTypeBadge, StatusIcon } from './StatusBadges'
+import { AlbumTypeBadge, MediaTypeBadge, StatusIcon, statusAbout } from './StatusBadges'
 import { cn } from '@/lib/utils'
 
 /** Poster widths: 9rem, 11rem from medium screens up, in rows and grids alike. */
@@ -109,7 +109,7 @@ const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, ti
 const StatusCorner = ({ title, active }: { title: RequestableTitle; active: boolean }) => {
   const { isAdministrator } = useAuth()
   const status = posterStatus(title)
-  const label = status === 'available' ? availabilityLabel(title.availability) ?? 'Available' : status === 'blocked' ? 'Blocked from requests' : requestBadge(title) ?? ''
+  const label = (status === 'available' ? availabilityLabel(title.availability) : null) ?? (status === 'blocked' ? 'Blocked from requests' : status ? statusAbout(status) ?? 'Available' : '')
   return (
     <>
       {status ? <StatusIcon status={status} label={label} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}

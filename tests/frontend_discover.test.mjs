@@ -89,36 +89,38 @@ test('Discover adapters', async t => {
   await t.test('posters offer Request only for titles nobody has asked for', () => {
     assert.equal(a.posterRequestable(title({availability: []})), true);
     assert.equal(a.posterRequestable(title()), false);
-    assert.equal(a.posterRequestable(title({availability: [], request: {status: 'pending', seasons: [], mine: false}})), false);
+    assert.equal(a.posterRequestable(title({availability: [], request: {status: 'pending', download_stage: null, seasons: [], season_states: [], mine: false}})), false);
     assert.equal(a.posterRequestable(title({availability: [], blocked: true})), false);
   });
 
   await t.test('poster and title page statuses', () => {
     assert.equal(a.posterStatus(title()), 'available');
-    assert.equal(a.posterStatus(title({availability: [], request: {status: 'pending', seasons: [], mine: true}})), 'pending');
-    assert.equal(a.posterStatus(title({availability: [], request: {status: 'processing', seasons: [], mine: false}})), 'approved');
+    assert.equal(a.posterStatus(title({availability: [], request: {status: 'pending', download_stage: null, seasons: [], season_states: [], mine: true}})), 'pending');
+    assert.equal(a.posterStatus(title({availability: [], request: {status: 'processing', download_stage: null, seasons: [], season_states: [], mine: false}})), 'searching');
+    for (const [download_stage, stage] of [['downloading', 'downloading'], ['downloaded', 'almost_ready']])
+      assert.equal(a.posterStatus(title({availability: [], request: {status: 'processing', download_stage, seasons: [], season_states: [], mine: false}})), stage);
     assert.equal(a.posterStatus(title({availability: []})), null);
     // Administrators see blocked titles marked; one on a server still shows it's there.
-    assert.equal(a.posterStatus(title({availability: [], blocked: true, request: {status: 'pending', seasons: [], mine: false}})), 'blocked');
+    assert.equal(a.posterStatus(title({availability: [], blocked: true, request: {status: 'pending', download_stage: null, seasons: [], season_states: [], mine: false}})), 'blocked');
     assert.equal(a.posterStatus(title({blocked: true})), 'available');
     assert.deepEqual(a.titleStatuses(details({availability: [], blocked: true})), [{status: 'blocked', label: 'Blocked'}]);
     const season = (n, available, available_4k = false) => ({season_number: n, name: `S${n}`, episode_count: 10, air_date: null, available, available_4k});
     assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(0, false), season(1, true)]})), [{status: 'available', label: 'Available'}]);
-    assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(1, true), season(2, false)], request: {status: 'pending', seasons: [2], mine: false}})),
+    assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(1, true), season(2, false)], request: {status: 'pending', download_stage: null, seasons: [2], season_states: [{season_number: 2, status: 'pending', download_stage: null}], mine: false}})),
       [{status: 'partial', label: 'Partially available'}, {status: 'pending', label: 'Pending'}]);
-    assert.deepEqual(a.titleStatuses(details({availability: [], request: {status: 'approved', seasons: [], mine: false}})), [{status: 'approved', label: 'Approved'}]);
+    assert.deepEqual(a.titleStatuses(details({availability: [], request: {status: 'approved', download_stage: null, seasons: [], season_states: [], mine: false}})), [{status: 'approved', label: 'Approved'}]);
     // 4K has its own pills: on a server in HD while the 4K request waits.
-    assert.deepEqual(a.titleStatuses(details({request_4k: {status: 'pending', seasons: [], mine: true}})), [{status: 'available', label: 'Available'}, {status: 'pending', label: '4K Pending'}]);
+    assert.deepEqual(a.titleStatuses(details({request_4k: {status: 'pending', download_stage: null, seasons: [], season_states: [], mine: true}})), [{status: 'available', label: 'Available'}, {status: 'pending', label: '4K Pending'}]);
     assert.deepEqual(a.titleStatuses(details({available_4k: true})), [{status: 'available', label: 'Available'}, {status: 'available', label: '4K available'}]);
     assert.deepEqual(a.titleStatuses(details({media_type: 'tv', seasons: [season(1, true, true), season(2, true)]})),
       [{status: 'available', label: 'Available'}, {status: 'partial', label: '4K partially available'}]);
   });
 
   await t.test('request state never names who asked', () => {
-    const state = {status: 'pending', seasons: [1, 2], mine: false, following: true};
+    const state = {status: 'pending', download_stage: null, seasons: [1, 2], season_states: [{season_number: 1, status: 'pending', download_stage: null}, {season_number: 2, status: 'pending', download_stage: null}], mine: false, following: true};
     assert.deepEqual(a.parseDiscoverTitle(title({request: {...state, requested_by: 'someone'}})).request, state);
     assert.equal(a.parseDiscoverTitle({...title(), request: undefined}).request, null);
-    for (const bad of [{...state, status: 'declined'}, {...state, mine: 1}, {...state, following: undefined}, {...state, seasons: [-1]}, 'pending'])
+    for (const bad of [{...state, status: 'declined'}, {...state, mine: 1}, {...state, following: undefined}, {...state, seasons: [-1]}, {...state, download_stage: 'lost'}, {...state, season_states: undefined}, {...state, season_states: [{season_number: 1, status: 'declined'}]}, 'pending'])
       assert.throws(() => a.parseDiscoverTitle(title({request: bad})));
   });
 

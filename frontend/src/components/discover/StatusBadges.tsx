@@ -1,47 +1,47 @@
 import type { ReactNode } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDown, faBan, faCheck, faClock, faMinus } from '@fortawesome/free-solid-svg-icons'
-import { MEDIA_TYPE_LABELS, type DiscoverMediaType } from '../../lib/discover'
-import type { RequestStatus } from '../../lib/requests'
+import { faArrowDown, faBan, faCheck, faClock, faHourglassHalf, faMagnifyingGlass, faMinus, faThumbsUp, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { arrKindFor } from '../../lib/arrApps'
+import { MEDIA_TYPE_LABELS, type DiscoverMediaType, type TitleStatus } from '../../lib/discover'
+import type { RequestMediaType, SeasonChoice } from '../../lib/requests'
+import { REQUEST_STAGE_ABOUT, REQUEST_STAGE_LABELS, requestStage, type DownloadStage, type RequestStatus } from '../../lib/requestStage'
+import { ARR_LOOK } from '../arrApps/ArrMark'
 import { cn } from '@/lib/utils'
 
 /**
- * The status badges on Discover and Requests: solid pills, the same shape as
- * the badges on library posters, so they read on a picture and on a panel.
- * Every state takes one of four status fills; the label says the state, so
- * only the poster circle, which has no room for a word, carries an icon.
+ * The badges for titles and requests, used on Discover, Requests and Arr app
+ * pages. This table is the only place a status gets its colour and icon, and
+ * ARR_LOOK the only place an Arr app gets its colour: pages use the badges
+ * below and never pick a colour themselves. The fills are the same in both
+ * themes and dark enough for white text and icons.
  */
-type Tone = 'success' | 'warning' | 'info' | 'danger'
-
-// The fills stay the same in both themes; amber is light, so it takes dark text.
-const TONE_FILLS: Record<Tone, string> = {
-  success: 'bg-green-700 text-white',
-  warning: 'bg-amber-400 text-amber-950',
-  info: 'bg-blue-600 text-white',
-  danger: 'bg-red-600 text-white',
+const STATUS_FILLS = {
+  /** Someone has to decide. */
+  amber: 'bg-amber-700 text-white',
+  /** On its way; nothing to do. */
+  blue: 'bg-blue-600 text-white',
+  /** There now. Nothing else is green, so green always means it can be watched, heard or read. */
+  green: 'bg-green-700 text-white',
+  /** Not happening, or something went wrong. */
+  red: 'bg-red-600 text-white',
 }
 
-const TITLE_STATUSES = {
-  available: { tone: 'success', icon: faCheck },
-  partial: { tone: 'success', icon: faMinus },
-  pending: { tone: 'warning', icon: faClock },
-  approved: { tone: 'info', icon: faArrowDown },
-  blocked: { tone: 'danger', icon: faBan },
-} as const satisfies Record<string, { tone: Tone; icon: IconDefinition }>
-
-export type TitleStatus = keyof typeof TITLE_STATUSES
-
-const REQUEST_STATUSES: Record<RequestStatus, { label: string; tone: Tone }> = {
-  pending: { label: 'Pending', tone: 'warning' },
-  approved: { label: 'Approved', tone: 'info' },
-  processing: { label: 'Processing', tone: 'info' },
-  completed: { label: 'Available', tone: 'success' },
-  declined: { label: 'Declined', tone: 'danger' },
-  failed: { label: 'Failed', tone: 'danger' },
+const STATUS_LOOK: Record<TitleStatus, { fill: string; icon: IconDefinition }> = {
+  pending: { fill: STATUS_FILLS.amber, icon: faClock },
+  approved: { fill: STATUS_FILLS.blue, icon: faThumbsUp },
+  searching: { fill: STATUS_FILLS.blue, icon: faMagnifyingGlass },
+  downloading: { fill: STATUS_FILLS.blue, icon: faArrowDown },
+  almost_ready: { fill: STATUS_FILLS.blue, icon: faHourglassHalf },
+  available: { fill: STATUS_FILLS.green, icon: faCheck },
+  partial: { fill: STATUS_FILLS.green, icon: faMinus },
+  declined: { fill: STATUS_FILLS.red, icon: faXmark },
+  failed: { fill: STATUS_FILLS.red, icon: faTriangleExclamation },
+  blocked: { fill: STATUS_FILLS.red, icon: faBan },
 }
 
-const TYPE_FILLS: Record<DiscoverMediaType, string> = { movie: 'bg-primary text-primary-foreground', tv: 'bg-purple-600 text-white' }
+/** A badge for a type of title takes the colour of the Arr app it goes to. */
+const typeFill = (type: RequestMediaType) => ARR_LOOK[arrKindFor(type)].fill
 
 type PillSize = 'sm' | 'md'
 
@@ -49,56 +49,59 @@ type PillSize = 'sm' | 'md'
  * A solid pill with a label. The label is trimmed to its capital letters, so
  * it sits in the optical middle instead of low, where the font's ascent puts it.
  */
-const Pill = ({ fill, size = 'sm', className, children }: { fill: string; size?: PillSize; className?: string; children: ReactNode }) => (
-  <span className={cn('inline-flex shrink-0 items-center rounded-full font-medium leading-none whitespace-nowrap', size === 'md' ? 'h-7 px-2.5 text-sm' : 'h-6 px-2 text-xs', fill, className)}>
+const Pill = ({ fill, size = 'sm', about, className, children }: { fill: string; size?: PillSize; about?: string; className?: string; children: ReactNode }) => (
+  <span title={about} className={cn('inline-flex shrink-0 items-center rounded-full font-medium leading-none whitespace-nowrap', size === 'md' ? 'h-7 px-2.5 text-sm' : 'h-6 px-2 text-xs', fill, className)}>
     <span className="[text-box:trim-both_cap_alphabetic]">{children}</span>
   </span>
 )
 
+/** What a status means, for the ones that need explaining. */
+export const statusAbout = (status: TitleStatus) => (REQUEST_STAGE_ABOUT as Partial<Record<TitleStatus, string>>)[status]
+
 /** "Movie" or "Show". */
 export const MediaTypeBadge = ({ kind, size, className }: { kind: DiscoverMediaType; size?: PillSize; className?: string }) => (
-  <Pill fill={TYPE_FILLS[kind]} size={size} className={className}>{MEDIA_TYPE_LABELS[kind]}</Pill>
+  <Pill fill={typeFill(kind)} size={size} className={className}>{MEDIA_TYPE_LABELS[kind]}</Pill>
 )
 
 /** "Album", "EP" or "Single". */
 export const AlbumTypeBadge = ({ type, size, className }: { type: string; size?: PillSize; className?: string }) => (
-  <Pill fill="bg-teal-700 text-white" size={size} className={className}>{type || 'Album'}</Pill>
+  <Pill fill={typeFill('album')} size={size} className={className}>{type || 'Album'}</Pill>
 )
 
 /** A title's status in a poster's corner: a small icon in a solid circle. */
 export const StatusIcon = ({ status, label, className }: { status: TitleStatus; label: string; className?: string }) => {
-  const { tone, icon } = TITLE_STATUSES[status]
+  const { fill, icon } = STATUS_LOOK[status]
   return (
     // Font Awesome sizes its icons to 1em through its own stylesheet, which
     // outranks size utilities, so the circle's font size sets the icon size.
-    <span role="img" aria-label={label} title={label} className={cn('flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] shadow-sm', TONE_FILLS[tone], className)}>
+    <span role="img" aria-label={label} title={label} className={cn('flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] shadow-sm', fill, className)}>
       <FontAwesomeIcon icon={icon} />
     </span>
   )
 }
 
-/** A title's status with its label, on the title page. */
+/** A title's status with its label; pointing at it says what it means. */
 export const StatusPill = ({ status, label, size = 'md' }: { status: TitleStatus; label: string; size?: PillSize }) => (
-  <Pill fill={TONE_FILLS[TITLE_STATUSES[status].tone]} size={size}>{label}</Pill>
+  <Pill fill={STATUS_LOOK[status].fill} size={size} about={statusAbout(status)}>{label}</Pill>
 )
 
-/** A request's status, on request cards and the manage panel. */
-export const RequestStatusPill = ({ status }: { status: RequestStatus }) => {
-  const { label, tone } = REQUEST_STATUSES[status]
-  return <Pill fill={TONE_FILLS[tone]}>{label}</Pill>
+/** Where a request stands, on Requests and the manage panel. */
+export const RequestStatusPill = ({ request }: { request: { status: RequestStatus; download_stage: DownloadStage | null } }) => {
+  const stage = requestStage(request)
+  return <StatusPill status={stage} label={REQUEST_STAGE_LABELS[stage]} size="sm" />
 }
 
 /** A season or episode's state in the season list and the request table. */
-export const SeasonStatusBadge = ({ state }: { state: 'open' | 'available' | 'requested' }) =>
-  state === 'available'
-    ? <Pill fill={TONE_FILLS.success}>Available</Pill>
-    : state === 'requested'
-      ? <Pill fill={TONE_FILLS.warning}>Requested</Pill>
-      : <Pill fill="bg-muted text-muted-foreground">Not requested</Pill>
+export const SeasonStatusBadge = ({ state }: { state: SeasonChoice['state'] }) =>
+  state === 'open'
+    ? <Pill fill="bg-muted text-muted-foreground">Not requested</Pill>
+    : <StatusPill status={state} label={REQUEST_STAGE_LABELS[state]} size="sm" />
 
-/** A status laid over a poster's corner. */
-export const PosterStatusBadge = ({ tone, className, children }: { tone: 'warning' | 'danger' | 'info'; className?: string; children: ReactNode }) => (
-  <Pill fill={TONE_FILLS[tone]} className={cn('shadow-sm', className)}>{children}</Pill>
+const STUCK_FILLS = { warning: STATUS_FILLS.amber, danger: STATUS_FILLS.red, info: STATUS_FILLS.blue }
+
+/** What happened to a stuck download. */
+export const StuckBadge = ({ tone, children }: { tone: keyof typeof STUCK_FILLS; children: ReactNode }) => (
+  <Pill fill={STUCK_FILLS[tone]} className="shadow-sm">{children}</Pill>
 )
 
 /** Marks a 4K request. */

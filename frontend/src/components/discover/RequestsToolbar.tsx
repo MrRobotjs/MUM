@@ -1,13 +1,14 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
-import { REQUEST_STATUS_LABELS, type RequestMediaType } from '../../lib/requests'
+import type { RequestMediaType } from '../../lib/requests'
+import { REQUEST_STAGE_LABELS } from '../../lib/requestStage'
 import { REVIEW_FILTERS, type ReviewFilter } from '../../lib/requestReview'
 import { REQUEST_SEARCH_MAX, REQUEST_TYPES, requestSearchText, type RequestsQuery } from '../../lib/requestsPage'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-const STATUS_LABELS: Record<ReviewFilter, string> = { all: 'All statuses', ...REQUEST_STATUS_LABELS }
+const STATUS_LABELS: Record<ReviewFilter, string> = { ...REQUEST_STAGE_LABELS, all: 'All statuses' }
 
 /** The search, type, status and order of the list below; onChange gets what changed. */
 export const RequestsToolbar = ({ query, people, status, onChange }: {

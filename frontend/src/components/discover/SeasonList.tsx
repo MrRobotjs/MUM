@@ -62,7 +62,7 @@ export const SeasonList = ({ details }: { details: DiscoverDetails }) => {
               <CollapsibleTrigger className="flex w-full items-center gap-3 bg-muted/40 px-4 py-3 text-left transition-colors hover:bg-muted/70" disabled={details.source !== 'tmdb'}>
                 <span className="min-w-0 flex-1 truncate font-semibold">{c.name}</span>
                 {c.episode_count ? <span className="text-sm text-muted-foreground">{plural(c.episode_count, 'episode')}</span> : null}
-                {c.state === 'available' || c.state === 'requested' ? <SeasonStatusBadge state={c.state} /> : null}
+                {c.state !== 'open' ? <SeasonStatusBadge state={c.state} /> : null}
                 {details.source === 'tmdb' ? <FontAwesomeIcon icon={faChevronDown} className={cn('size-3.5 text-muted-foreground transition-transform', expanded && 'rotate-180')} /> : null}
               </CollapsibleTrigger>
               <CollapsibleContent className="px-4">

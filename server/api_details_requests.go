@@ -47,7 +47,7 @@ var (
 const (
 	apiExampleRequest = `"id": 42, "media_type": "tv", "tmdb_id": 1396, "album_id": null, "title": "Breaking Bad", "artist": null, "year": 2008,
  "poster_url": null, "seasons": [1, 2], "is_4k": false, "status": "pending", "decline_reason": null, "mine": true, "following": false,
- "followers": 1, "revision": 1, "created_at": "2026-12-01T18:30:00Z", "updated_at": "2026-12-01T18:30:00Z", "download": null`
+ "followers": 1, "revision": 1, "created_at": "2026-12-01T18:30:00Z", "updated_at": "2026-12-01T18:30:00Z", "download": null, "download_stage": null`
 	apiExampleAlbum = "f5093c06-23e3-404f-aeaa-40f72885ee3a"
 )
 
@@ -113,7 +113,7 @@ var apiRequestDetails = map[string]apiDetail{
 	},
 	"GET /api/admin-requests": {
 		Query: []apiField{
-			{Name: "status", Type: "string", About: "Which requests to list. Leaving it out lists pending ones.", Values: []string{"pending", "approved", "processing", "completed", "declined", "failed", "all"}},
+			{Name: "status", Type: "string", About: "Which requests to list. Leaving it out lists pending ones. `approved` ones aren't at the Arr app yet and `processing` ones are. Those are split into `searching`, where nothing is downloading yet, `downloading`, and `downloaded`, where the Arr app has the files but no library does yet.", Values: []string{"pending", "approved", "processing", "searching", "downloading", "downloaded", "completed", "declined", "failed", "all"}},
 			{Name: "search", Type: "string", About: "Only requests whose title, artist or requester's name contains this, in up to 100 characters."},
 			apiAbout(apiListType, "Only requests of this type; `tv` is a show. With `tmdb_id` or `album_id`, only the requests for that title."),
 			apiListSort, apiBefore,

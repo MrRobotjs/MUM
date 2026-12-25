@@ -89,7 +89,7 @@ export const RequestedAgain = ({ request }: { request: ReviewRequest }) => reque
 /** A request's status with what there is to say about it next to the pill. */
 const Status = ({ request, note }: { request: MediaRequest; note?: ReactNode }) => (
   <>
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><RequestStatusPill status={request.status} />{note}</div>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1"><RequestStatusPill request={request} />{note}</div>
     {request.download ? <DownloadProgress download={request.download} /> : null}
     {request.followers ? <Small>{describeFollowers(request.followers)}</Small> : null}
   </>
@@ -109,7 +109,7 @@ export const ReviewRow = ({ request, decisions, onDeleted }: {
   const note = request.failure ? <span className="text-destructive">{request.failure}</span>
     : request.decline_reason ? muted(`“${request.decline_reason}”`)
       : request.status === 'completed' ? muted(`Added ${formatRelative(request.updated_at)}`)
-        : arr && !request.download ? muted(`${arr.ready ? 'Downloaded' : 'Waiting for download'} in ${ARR_APPS[arr.kind].name}`)
+        : arr && !request.download ? muted(arr.ready ? `In ${ARR_APPS[arr.kind].name}, not in a library yet` : `Waiting for download in ${ARR_APPS[arr.kind].name}`)
           : null
   return (
     <TitleRow title={request} about={describeTitle(request, request.seasons, request.is_4k && '4K')}

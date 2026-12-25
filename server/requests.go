@@ -152,6 +152,9 @@ type mediaRequestView struct {
 	// Download is what its Arr app is downloading for a sent request,
 	// when it said so in the last few minutes.
 	Download *requestDownloadView `json:"download"`
+	// DownloadStage is how far the Arr app is: downloading, downloaded but in
+	// no library yet, or neither.
+	DownloadStage *string `json:"download_stage"`
 }
 
 // readRequests returns up to limit requests matching where, newest first.
@@ -162,14 +165,15 @@ func (a *App) readRequests(ctx context.Context, q interface {
 	if f.oldest {
 		order = "ASC"
 	}
+	since := downloadStageSince(time.Now())
 	rows, err := q.QueryContext(ctx, `SELECT r.id,t.media_type,t.tmdb_id,t.album_id,t.artist,t.title,t.year,coalesce(t.poster,''),r.status,r.decline_reason,r.requested_by=?,
 	 EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=?),
 	 (SELECT count(*) FROM media_request_followers f WHERE f.request_id=r.id),
 	 coalesce((SELECT group_concat(season_number) FROM (SELECT season_number FROM media_request_seasons s WHERE s.request_id=r.id ORDER BY season_number)),''),
-	 r.revision,r.created_at,r.updated_at,r.is_4k,d.size,d.size_left,d.downloads,d.state,d.eta
+	 r.revision,r.created_at,r.updated_at,r.is_4k,d.size,d.size_left,d.downloads,d.state,d.eta,`+downloadStageSQL+`
 	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id
 	 LEFT JOIN request_downloads d ON d.request_id=r.id AND r.status='processing' AND d.seen_at>?
-	 WHERE `+f.where+` ORDER BY r.id `+order+` LIMIT ?`, append(append([]any{viewer, viewer, utcTimestamp(time.Now().Add(-requestDownloadsFresh))}, f.args...), limit)...)
+	 WHERE `+f.where+` ORDER BY r.id `+order+` LIMIT ?`, append(append([]any{viewer, viewer, since, since}, f.args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -179,15 +183,16 @@ func (a *App) readRequests(ctx context.Context, q interface {
 	for rows.Next() {
 		var v mediaRequestView
 		var year sql.NullInt64
-		var poster, seasons string
+		var poster, seasons, stage string
 		var reason sql.NullString
 		var size, sizeLeft, downloads sql.NullInt64
 		var state, eta sql.NullString
 		if err := rows.Scan(&v.ID, &v.MediaType, &v.TMDBID, &v.AlbumID, &v.Artist, &v.Title, &year, &poster, &v.Status, &reason, &v.Mine, &v.Following, &v.Followers, &seasons, &v.Revision, &v.CreatedAt, &v.UpdatedAt, &v.Is4K,
-			&size, &sizeLeft, &downloads, &state, &eta); err != nil {
+			&size, &sizeLeft, &downloads, &state, &eta, &stage); err != nil {
 			return nil, err
 		}
 		v.Download = downloadView(size, sizeLeft, downloads, state, eta)
+		v.DownloadStage = stageView(stage)
 		if year.Valid {
 			y := int(year.Int64)
 			v.Year = &y

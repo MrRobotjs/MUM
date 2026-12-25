@@ -70,7 +70,7 @@ test('Discover follows its switches across the app', async () => {
   assert.match(discord, /Turn on requests in Settings → Discover to get these/);
   assert.doesNotMatch(page, /requests-movies|requests-tv|form\.movies|form\.tv/);
   assert.match(card, /ARR_APPS\[arr\.kind\]\.name/);
-  assert.match(card, /'Waiting for download'/);
+  assert.match(card, /`Waiting for download in \$\{ARR_APPS\[arr\.kind\]\.name\}`/);
 });
 
 test('Radarr and Sonarr are set up under Settings > Arr Apps', async () => {

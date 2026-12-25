@@ -5,7 +5,7 @@ import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { ARR_APPS, arrOpenURL, type ArrApp } from '../../lib/arrApps'
 import { STUCK_OUTCOME_NOTES, STUCK_OUTCOMES, STUCK_REASONS, stuckProgress, stuckShownTitle, type StuckItem, type StuckRemoval, type StuckSettings } from '../../lib/stuckDownloads'
 import { Poster } from '../library/LibraryOverview'
-import { PosterStatusBadge } from '../discover/StatusBadges'
+import { StuckBadge } from '../discover/StatusBadges'
 import { Button } from '@/components/ui/button'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { cn } from '@/lib/utils'
@@ -48,7 +48,7 @@ export const StuckDetails = ({ app, subject, open, onOpenChange }: { app: ArrApp
           <Poster url={media.poster_url} title={name} className={cn(ARR_APPS[app.kind].art, 'w-full rounded-lg shadow-md')} />
         </div>
         <div className="min-w-0 flex-1 space-y-4 text-sm">
-          <PosterStatusBadge tone={badge.tone}>{badge.label}</PosterStatusBadge>
+          <StuckBadge tone={badge.tone}>{badge.label}</StuckBadge>
           {subject.kind === 'item' ? (
             <>
               <Part title="Why it’s here">

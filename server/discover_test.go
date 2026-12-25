@@ -526,10 +526,42 @@ func TestDiscoverFallsBackToRadarrAndSonarr(t *testing.T) {
 		t.Fatal(tmdb.calls)
 	}
 
+	// One type asks only the apps that have it.
+	for kind, want := range map[string]string{"movie": "The Matrix", "tv": "Thrones"} {
+		w := apiRequest(a, "GET", "/api/discover/search?query=matrix&type="+kind, owner, nil, nil)
+		if results := responseData(t, w)["results"].([]any); w.Code != 200 || len(results) != 1 || results[0].(map[string]any)["title"] != want {
+			t.Fatal(kind, w.Code, w.Body.String())
+		}
+	}
+
 	// A failing TMDB also falls back.
 	a.tmdb.builtIn = "wrong-key"
 	if search(t, a, owner, "thrones")["source"] != "arr" {
 		t.Fatal("TMDB failure did not fall back")
+	}
+}
+
+func TestDiscoverSearchForOneType(t *testing.T) {
+	a, _ := testApp(t)
+	owner, _ := bootstrapOwner(t, a)
+	tmdb := newTMDBFixture(t, a)
+	for _, c := range []struct{ kind, query, title string }{{"movie", "The Matrix", "The Matrix"}, {"tv", "Thrones", "Thrones"}} {
+		w := apiRequest(a, "GET", "/api/discover/search?type="+c.kind+"&query="+url.QueryEscape(c.query), owner, nil, nil)
+		if w.Code != 200 {
+			t.Fatal(c.kind, w.Code, w.Body.String())
+		}
+		results := responseData(t, w)["results"].([]any)
+		if len(results) != 1 || results[0].(map[string]any)["media_type"] != c.kind || results[0].(map[string]any)["title"] != c.title {
+			t.Fatal(c.kind, results)
+		}
+	}
+	if n := tmdb.hits("/search/multi"); n != 0 {
+		t.Fatal("one type is searched on its own", n)
+	}
+	for _, kind := range []string{"person", "album", "Movie"} {
+		if w := apiRequest(a, "GET", "/api/discover/search?query=a&type="+kind, owner, nil, nil); w.Code != 400 || !strings.Contains(w.Body.String(), "INVALID_SEARCH") {
+			t.Fatal(kind, w.Code, w.Body.String())
+		}
 	}
 }
 

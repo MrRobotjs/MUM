@@ -27,6 +27,7 @@ import DiscoverTvShowsPage from '../pages/DiscoverTvShowsPage';
 import DiscoverMusicPage from '../pages/DiscoverMusicPage';
 import DiscoverAlbumPage from '../pages/DiscoverAlbumPage';
 import { browseSearch } from '../lib/discover';
+import { discoverSearchAddress } from '../lib/discoverSearch';
 import { albumId, musicSearch } from '../lib/music';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import IssuePage from '../pages/IssuePage';
@@ -152,7 +153,7 @@ const discoverIndex = createRoute({
   path: '/',
   component: DiscoverPage,
   // The search is kept in the address so title pages can carry it on and Back returns to it.
-  validateSearch: (search): { q?: string } => (typeof search.q === 'string' && search.q.trim() !== '' && [...search.q].length <= 200 ? { q: search.q } : {}),
+  validateSearch: discoverSearchAddress,
 })
 const tvdbSearch = (search: Record<string, unknown>): { tvdb?: number } => {
   const tvdb = Number(search.tvdb)

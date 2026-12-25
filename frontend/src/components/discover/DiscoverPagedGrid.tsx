@@ -37,7 +37,7 @@ export const PagedPosterGrid = ({ posters, square, loading, loadingMore, hasMore
     }, { rootMargin: '600px 0px' })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [count, loadingMore])
+  }, [count, loadingMore, hasMore])
 
   if (loading || !posters) {
     return <div className={DISCOVER_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className={cn('w-full rounded-lg', square ? 'aspect-square' : 'aspect-2/3')} />)}</div>

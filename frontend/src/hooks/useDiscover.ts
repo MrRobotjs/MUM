@@ -29,7 +29,8 @@ export const useDiscoverList = (list: DiscoverListId) => {
 
 /** What a page of posters needs from pages fetched one after another. */
 const pagedTitles = (data: { page: number; total_pages: number; results: DiscoverTitle[] }[] | undefined, isValidating: boolean, size: number, setSize: (size: number) => unknown) => ({
-  titles: data?.flatMap((page) => page.results), ...paging(data, isValidating, size, setSize),
+  // A list that changes between two pages can name a title twice.
+  titles: data && [...new Map(data.flatMap((page) => page.results).map((title) => [`${title.media_type}-${title.tmdb_id}`, title])).values()], ...paging(data, isValidating, size, setSize),
 })
 
 /** Where a list fetched page after page stands, and how to go on. */
@@ -53,6 +54,15 @@ export const useDiscoverListPages = (list: DiscoverListId | null) => {
   return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
 }
 
+/** Everything a search finds among movies and shows, or one of the two, a page at a time. */
+export const useDiscoverSearchPages = (query: string | null, type?: DiscoverMediaType) => {
+  const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
+    (index: number, previous: DiscoverSearch | null) => (query === null || (previous && previous.page >= previous.total_pages) ? null : discoverSearchPath(query, index + 1, type)),
+    fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
+  )
+  return { ...pagedTitles(data, isValidating, size, setSize), source: data?.[0]?.source, error, loading: isLoading }
+}
+
 /** Every movie or TV show TMDB has, sorted as asked, a page at a time. A new sort starts again at page 1. */
 export const useDiscoverBrowse = (type: DiscoverMediaType, query: DiscoverBrowseQuery) => {
   const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
@@ -62,9 +72,9 @@ export const useDiscoverBrowse = (type: DiscoverMediaType, query: DiscoverBrowse
   return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
 }
 
-/** The Music page's albums, sorted or searched, a page at a time. A search counts its retries while MusicBrainz is busy. */
-export const useDiscoverMusic = (query: MusicQuery) => {
-  const { q } = query
+/** The Music page's albums, sorted or searched, a page at a time. A search counts its retries while MusicBrainz is busy. Null asks for nothing. */
+export const useDiscoverMusic = (query: MusicQuery | null) => {
+  const q = query?.q
   const [retried, setRetried] = useState<{ q?: string; count: number }>({ count: 0 })
   // Only the search on screen is worth repeating.
   const current = useRef<string>(undefined)
@@ -77,7 +87,7 @@ export const useDiscoverMusic = (query: MusicQuery) => {
     return searchAlbums(path, (count) => setRetried({ q, count }), () => current.current === q)
   }
   const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
-    (index: number, previous: DiscoverAlbums | null) => (previous && previous.page >= previous.total_pages ? null : discoverMusicPath(query, index + 1)),
+    (index: number, previous: DiscoverAlbums | null) => (!query || (previous && previous.page >= previous.total_pages) ? null : discoverMusicPath(query, index + 1)),
     q ? search : fetchDiscoverAlbums, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
   )
   // A chart that moves on between two pages can list an album twice.

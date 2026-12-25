@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowDownWideShort, faCircleExclamation, faMusic } from '@fortawesome/free-solid-svg-icons'
 import { PagedPosterGrid } from '../components/discover/DiscoverPagedGrid'
 import { AlbumCover } from '../components/discover/DiscoverPosters'
-import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
+import { DiscoverSearchField, SearchProgress } from '../components/discover/DiscoverSearch'
 import { useDiscoverMusic } from '../hooks/useDiscover'
 import { searchText } from '../lib/discover'
 import { MUSIC_SORTS, musicSearch, type MusicSort } from '../lib/music'
@@ -12,16 +12,6 @@ import { appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Spinner } from '@/components/ui/spinner'
-
-/** Says that a search is still going on, and how often MusicBrainz was asked again. */
-const SearchProgress = ({ retries }: { retries: number }) => (
-  <div className="text-center">
-    <p role="status" className="flex items-center justify-center gap-2 text-sm"><Spinner className="size-4" />{retries ? 'Still searching…' : 'Searching…'}</p>
-    {/* The line is kept free, so nothing moves when the counter appears. */}
-    <p className="mt-1 min-h-4 text-xs text-muted-foreground tabular-nums">{retries ? `Retry ${retries}` : null}</p>
-  </div>
-)
 
 /** Albums in one grid, sorted as chosen or searched; both are kept in the address. */
 export const DiscoverMusicPage = () => {

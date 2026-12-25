@@ -39,9 +39,10 @@ var (
 
 var apiDiscoverDetails = map[string]apiDetail{
 	"GET /api/discover/search": {
-		Query:  []apiField{{Name: "query", Type: "string", Required: true, About: "What to look for, up to 200 characters."}, apiPage},
+		Query: []apiField{{Name: "query", Type: "string", Required: true, About: "What to look for, up to 200 characters."},
+			{Name: "type", Type: "string", About: "`movie` for only movies or `tv` for only shows. Leaving it out searches both.", Values: []string{"movie", "tv"}}, apiPage},
 		Answer: apiExampleTitles,
-		Errors: []apiError{{400, "INVALID_SEARCH", "The search is empty or too long, or the page isn't valid."}, apiDiscoverOff, apiTooMany,
+		Errors: []apiError{{400, "INVALID_SEARCH", "The search is empty or too long, or the type or page isn't valid."}, apiDiscoverOff, apiTooMany,
 			{503, "SEARCH_UNAVAILABLE", "Neither TMDB nor an Arr app that takes requests can be reached."}},
 	},
 	"GET /api/discover/lists/{list}": {

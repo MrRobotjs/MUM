@@ -1,18 +1,20 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faChevronLeft, faChevronRight, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
-import { DISCOVER_GRID, DiscoverPoster, DiscoverRowItem } from '../components/discover/DiscoverPosters'
+import { DiscoverRowItem } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
+import { DiscoverSearchResults } from '../components/discover/DiscoverSearchResults'
 import { DISCOVER_LIST_ICONS } from '../components/discover/DiscoverPagedGrid'
-import { useDiscoverList, useDiscoverSearch } from '../hooks/useDiscover'
+import { useDiscoverList } from '../hooks/useDiscover'
 import { DISCOVER_LISTS, searchText, type DiscoverListId } from '../lib/discover'
+import { discoverSearchAddress, type DiscoverSearchType } from '../lib/discoverSearch'
 import { PosterCarousel } from '../components/library/LibraryOverview'
 import { appLinks, appPaths } from '../router/appLinks'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+
+// Movies and shows are searched once typing pauses; music waits this much
+// longer, because MusicBrainz answers only about one search a second.
+const SEARCH_PAUSE_MS = 400
+const MUSIC_PAUSE_MS = 400
 
 /** One row of posters from a TMDB list; hidden when the list can't be loaded. */
 const DiscoverRow = ({ list }: { list: typeof DISCOVER_LISTS[number] }) => {
@@ -27,14 +29,14 @@ const DiscoverRow = ({ list }: { list: typeof DISCOVER_LISTS[number] }) => {
 }
 
 /**
- * Discover: search for movies and shows, see which media servers already have
- * them and request what's missing. Open to every signed-in account; requests
- * need the Request Movies or Request Series permission.
+ * Discover: search movies, shows and music, see which media servers already
+ * have them and request what's missing. Open to every signed-in account;
+ * requests need the permission for their kind.
  */
 export const DiscoverPage = () => {
-  const { q } = useSearch({ strict: false }) as { q?: string }
+  const { q, type } = discoverSearchAddress(useSearch({ strict: false }) as Record<string, unknown>)
   const navigate = useNavigate()
-  const query = q ? searchText(q) : null
+  const query = q ?? null
   const [input, setInput] = useState(q ?? '')
   const [seen, setSeen] = useState(q)
   // Back and Forward change the search in the address; the box follows.
@@ -42,73 +44,48 @@ export const DiscoverPage = () => {
     setSeen(q)
     if (searchText(input) !== query) setInput(q ?? '')
   }
-  // A new search starts on its first page.
-  const [paged, setPaged] = useState({ query, page: 1 })
-  const page = paged.query === query ? paged.page : 1
-  const setPage = (next: (current: number) => number) => setPaged({ query, page: next(page) })
-  const { search, error, loading } = useDiscoverSearch(query, page)
+  const [musicQuery, setMusicQuery] = useState(query)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMusicQuery(query), MUSIC_PAUSE_MS)
+    return () => window.clearTimeout(timer)
+  }, [query])
   // The rows share their requests with this one; without TMDB they all fail.
   const trending = useDiscoverList('trending')
-  const browsing = !query && !trending.error
 
+  const show = (next: string | null, nextType?: DiscoverSearchType) =>
+    void navigate({ to: appPaths.discover, search: next ? { q: next, ...(nextType ? { type: nextType } : {}) } : {}, replace: true })
   const runSearch = (text: string) => {
     const next = searchText(text)
-    if (next !== query) void navigate({ to: appPaths.discover, search: next ? { q: next } : {}, replace: true })
+    if (next !== query) show(next, type)
   }
   // Search once typing pauses.
   const searchLater = useEffectEvent(runSearch)
   useEffect(() => {
-    const timer = window.setTimeout(() => searchLater(input), 400)
+    const timer = window.setTimeout(() => searchLater(input), SEARCH_PAUSE_MS)
     return () => window.clearTimeout(timer)
   }, [input])
 
-  const results = query ? search?.results ?? [] : []
-
   return (
     <div className="space-y-6">
-      <PageHeader title="Discover" description="Browse and search movies and shows, see whether a media server already has them and request what’s missing." />
+      {/* On a phone the results start at the top of the screen. */}
+      <div className={query ? 'hidden md:block' : undefined}>
+        <PageHeader title="Discover" description="Browse and search movies, shows and music, see whether a media server already has them and request what’s missing." />
+      </div>
 
       <DiscoverSearchField value={input} onChange={setInput} onSubmit={() => runSearch(input)} autoFocus />
 
-      {error ? (
-        <Alert variant="destructive">
-          <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
-          <AlertTitle>Search failed</AlertTitle>
-          <AlertDescription>{(error as Error).message}</AlertDescription>
-        </Alert>
-      ) : !query && trending.error ? (
+      {query ? (
+        <DiscoverSearchResults query={query} musicQuery={musicQuery} type={type} onType={(next) => show(query, next)} />
+      ) : trending.error ? (
         <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">Type a title to search.</div>
-      ) : !query ? (
+      ) : (
         <div className="space-y-6">
           {DISCOVER_LISTS.map((list) => <DiscoverRow key={list.id} list={list} />)}
         </div>
-      ) : loading && !search ? (
-        <div className={DISCOVER_GRID}>
-          {Array.from({ length: 12 }).map((_, idx) => (
-            <Skeleton key={idx} className="aspect-2/3 w-full rounded-lg" />
-          ))}
-        </div>
-      ) : results.length === 0 ? (
-        <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">Nothing found for “{query}”.</div>
-      ) : (
-        <div className="space-y-4">
-          <div className={DISCOVER_GRID}>
-            {results.map((title) => <DiscoverPoster key={`${title.media_type}-${title.tmdb_id}`} title={title} />)}
-          </div>
-          {search && search.total_pages > 1 ? (
-            <div className="flex items-center justify-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => setPage((p) => p - 1)} disabled={page <= 1 || loading}><FontAwesomeIcon icon={faChevronLeft} />Previous</Button>
-              <span className="text-sm text-muted-foreground">Page {page} of {search.total_pages}</span>
-              <Button variant="outline" size="sm" onClick={() => setPage((p) => p + 1)} disabled={page >= search.total_pages || loading}>Next<FontAwesomeIcon icon={faChevronRight} /></Button>
-            </div>
-          ) : null}
-        </div>
       )}
 
-      {(query && search?.source === 'tmdb') || (browsing && trending.titles) ? (
+      {!query && trending.titles ? (
         <p className="border-t pt-4 text-xs text-muted-foreground">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
-      ) : query && search?.source === 'arr' ? (
-        <p className="border-t pt-4 text-xs text-muted-foreground">Results come from your Arr apps because TMDB isn’t available.</p>
       ) : null}
     </div>
   )

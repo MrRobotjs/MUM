@@ -10,6 +10,8 @@ import { appLinks } from '../../router/appLinks'
 import { useAuth } from '../../contexts/AuthContext'
 import { PosterBlockButton, PosterRequestButton } from './PosterActions'
 import { AlbumTypeBadge, MediaTypeBadge, StatusIcon, statusAbout } from './StatusBadges'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 
 /** Poster widths: 9rem, 11rem from medium screens up, in rows and grids alike. */
@@ -71,12 +73,13 @@ const ON_HOVER = 'invisible opacity-0 transition-[opacity,visibility] duration-2
 
 /**
  * A picture that opens its page, lifting on hover, with details over it and
- * badges in its corners. Clicks pass through the details to the link, except
+ * badges in its corners. With a caption, a square picture sits above it in a
+ * card the size of a poster. Clicks pass through the details to the link, except
  * on their buttons.
  */
-const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, title, subtitle, details, corners, onActive, className }: {
+const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, title, subtitle, caption, details, corners, onActive, className }: {
   link: LinkProps; label: string; picture: string | null; pictureName: 'poster' | 'cover'; icon: IconDefinition; square?: boolean
-  year: number | null; title: string; subtitle?: string; details?: ReactNode; corners: ReactNode; onActive?: () => void; className?: string
+  year: number | null; title: string; subtitle?: string; caption?: ReactNode; details?: ReactNode; corners: ReactNode; onActive?: () => void; className?: string
 }) => {
   // Little-known titles have no picture; one that fails to load says so instead.
   const fallback = (
@@ -85,12 +88,18 @@ const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, ti
       <span className="text-xs">{picture ? `${pictureName === 'cover' ? 'Cover' : 'Poster'} unavailable` : `No ${pictureName}`}</span>
     </div>
   )
+  const image = picture ? <DiscoverImage key={picture} src={picture} className="h-full w-full object-cover" fallback={fallback} /> : fallback
   return (
     <div className={cn('group text-left', className)} onPointerEnter={onActive} onFocus={onActive}>
       <div className={cn('relative overflow-hidden rounded-lg bg-accent shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30', square ? 'aspect-square' : 'aspect-2/3')}>
         <Link {...link} aria-label={label}
           className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-          {picture ? <DiscoverImage key={picture} src={picture} className="h-full w-full object-cover" fallback={fallback} /> : fallback}
+          {caption ? (
+            <span className="flex h-full flex-col">
+              <span className="relative block aspect-square w-full shrink-0 bg-muted">{image}</span>
+              {caption}
+            </span>
+          ) : image}
         </Link>
         <div className={cn('pointer-events-none absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/95 via-black/75 to-black/40 p-2.5 text-white', ON_HOVER)}>
           {year ? <span className="text-xs font-medium text-white/80">{year}</span> : null}
@@ -145,12 +154,24 @@ export const DiscoverPoster = ({ title, className }: { title: DiscoverTitle; cla
   )
 }
 
-/** An album's cover that opens its page, square but otherwise like a poster. */
-export const AlbumCover = ({ album }: { album: DiscoverAlbum }) => {
+// The space a square cover leaves in a card the size of a poster.
+const ALBUM_CAPTION = 'flex min-h-0 flex-1 flex-col justify-center px-3 text-sm leading-tight'
+
+/** An album's cover that opens its page, square but otherwise like a poster.
+ * Among posters it is captioned instead: a card of their size with its name,
+ * artist and year under the cover. */
+export const AlbumCover = ({ album, captioned }: { album: DiscoverAlbum; captioned?: boolean }) => {
   const [active, setActive] = useState(false)
   const title = requestableAlbum(album)
   return (
-    <PosterFrame link={appLinks.discoverAlbum(album.id)} label={`${album.title} by ${album.artist}${album.year ? ` (${album.year})` : ''}`} picture={album.cover_url} pictureName="cover" icon={faCompactDisc} square
+    <PosterFrame link={appLinks.discoverAlbum(album.id)} label={`${album.title} by ${album.artist}${album.year ? ` (${album.year})` : ''}`} picture={album.cover_url} pictureName="cover" icon={faCompactDisc} square={!captioned}
+      caption={captioned ? (
+        <span className={ALBUM_CAPTION}>
+          <span className="truncate font-semibold">{album.title}</span>
+          <span className="truncate text-muted-foreground">{album.artist}</span>
+          {album.year ? <span className="text-muted-foreground">{album.year}</span> : null}
+        </span>
+      ) : undefined}
       year={album.year} title={album.title} subtitle={album.artist} onActive={() => setActive(true)}
       details={active ? <PosterRequestButton title={title} /> : null}
       corners={
@@ -161,6 +182,17 @@ export const AlbumCover = ({ album }: { album: DiscoverAlbum }) => {
       } />
   )
 }
+
+/** Holds the place of an album still being searched for. */
+export const AlbumLoadingCard = () => (
+  <div data-slot="album-loading" aria-hidden="true" className="flex aspect-2/3 flex-col overflow-hidden rounded-lg bg-accent shadow-md ring-1 ring-border">
+    <div className="flex aspect-square w-full shrink-0 items-center justify-center bg-muted"><Spinner className="size-5 text-muted-foreground" /></div>
+    <div className={cn(ALBUM_CAPTION, 'gap-2')}>
+      <Skeleton className="h-2.5 w-3/4 rounded-full bg-muted-foreground/25" />
+      <Skeleton className="h-2.5 w-1/2 rounded-full bg-muted-foreground/15" />
+    </div>
+  </div>
+)
 
 /** A poster in a sideways row (Trending, Recommended, …). */
 export const DiscoverRowItem = ({ title }: { title: DiscoverTitle }) => <DiscoverPoster title={title} className={cn(DISCOVER_ROW_ITEM, 'py-2')} />

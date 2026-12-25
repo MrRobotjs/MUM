@@ -189,7 +189,7 @@ export function searchText(input: string): string | null {
   return query === '' || [...query].length > 200 ? null : query
 }
 
-export const discoverSearchPath = (query: string, page: number) => `/api/discover/search?${new URLSearchParams({ query, page: String(page) })}`
+export const discoverSearchPath = (query: string, page: number, type?: DiscoverMediaType) => `/api/discover/search?${new URLSearchParams({ query, page: String(page), ...(type ? { type } : {}) })}`
 export const discoverDetailsPath = (title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id'> & { tvdb_id?: number | null }, region: string) => {
   const search = new URLSearchParams({ region })
   if (title.media_type === 'tv' && title.tvdb_id) search.set('tvdb', String(title.tvdb_id))

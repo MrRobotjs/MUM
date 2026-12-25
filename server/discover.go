@@ -510,12 +510,17 @@ func titleFromTMDB(r tmdbSearchResult) *discoverTitle {
 // validTMDBID reports whether id is in the range MUM accepts for TMDB IDs.
 func validTMDBID(id int64) bool { return id >= 1 && id <= 2147483648 }
 
-func (a *App) searchTMDB(ctx context.Context, query string, page int) ([]*discoverTitle, int, error) {
-	body, err := a.tmdb.get(ctx, "/search/multi", url.Values{"query": {query}, "page": {strconv.Itoa(page)}, "include_adult": {"false"}, "language": {tmdbLanguage}}, discoverSearchTTL)
+// searchTMDB searches movies and shows together, or one kind on its own.
+func (a *App) searchTMDB(ctx context.Context, query, kind string, page int) ([]*discoverTitle, int, error) {
+	path := "/search/multi"
+	if kind != "" {
+		path = "/search/" + kind
+	}
+	body, err := a.tmdb.get(ctx, path, url.Values{"query": {query}, "page": {strconv.Itoa(page)}, "include_adult": {"false"}, "language": {tmdbLanguage}}, discoverSearchTTL)
 	if err != nil {
 		return nil, 0, err
 	}
-	return tmdbTitles(body, "")
+	return tmdbTitles(body, kind)
 }
 
 // discoverLists are the rows on Discover, each one TMDB list.
@@ -572,9 +577,10 @@ func (a *App) discoverList(w http.ResponseWriter, r *http.Request) {
 
 var errSearchUnavailable = errors.New("no search source")
 
-// searchArr searches the default Radarr and Sonarr servers. Results without
-// a TMDB ID are left out because requests are keyed by it.
-func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, error) {
+// searchArr searches the default Radarr and Sonarr servers, or only those
+// with one kind of title. Results without a TMDB ID are left out because
+// requests are keyed by it.
+func (a *App) searchArr(ctx context.Context, query, mediaType string) ([]*discoverTitle, error) {
 	rows, err := a.store.reader.QueryContext(ctx, "SELECT kind,url,api_key FROM arr_apps WHERE enabled=1 AND is_default=1 AND is_4k=0 ORDER BY kind")
 	if err != nil {
 		return nil, err
@@ -595,7 +601,8 @@ func (a *App) searchArr(ctx context.Context, query string) ([]*discoverTitle, er
 			rows.Close()
 			return nil, err
 		}
-		if app, ok := client.(arrLookup); ok {
+		definition := arrDefinition(t.kind)
+		if app, ok := client.(arrLookup); ok && (mediaType == "" || definition.MediaType == mediaType) {
 			targets = append(targets, target{t.kind, app})
 		}
 	}
@@ -665,7 +672,7 @@ func discoverQuery(r *http.Request) (string, int, bool) {
 	return query, page, query != "" && utf8.ValidString(query) && utf8.RuneCountInString(query) <= 200 && page >= 1 && page <= 500
 }
 
-// discoverSearch serves GET /api/discover/search?query=&page=.
+// discoverSearch serves GET /api/discover/search?query=&type=&page=.
 func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
 	if !ok {
@@ -676,13 +683,18 @@ func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_SEARCH", "Enter up to 200 characters to search for")
 		return
 	}
+	kind := r.URL.Query().Get("type")
+	if kind != "" && kind != "movie" && kind != "tv" {
+		fail(w, 400, "INVALID_SEARCH", "Search for movies or shows, or leave the type out for both")
+		return
+	}
 	source := "tmdb"
-	titles, pages, err := a.searchTMDB(r.Context(), query, page)
+	titles, pages, err := a.searchTMDB(r.Context(), query, kind, page)
 	if err != nil && r.Context().Err() == nil {
 		// Radarr and Sonarr have no pages; later pages are empty there.
 		source, pages = "arr", 1
 		if page == 1 {
-			titles, err = a.searchArr(r.Context(), query)
+			titles, err = a.searchArr(r.Context(), query, kind)
 		} else {
 			titles, err = []*discoverTitle{}, nil
 		}

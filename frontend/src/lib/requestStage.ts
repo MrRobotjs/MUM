@@ -40,3 +40,17 @@ export function requestStage({ status, download_stage }: { status: RequestStatus
     default: return status
   }
 }
+
+/** One step of an open request. `reached` says the request has got this far, passed or not. */
+export type RequestStep = { label: string; reached: boolean } & ({ state: 'done' | 'ahead' } | { state: 'current'; stage: OpenStage })
+
+/** The four steps from asking for a title to having it, for a request that's still open. */
+export function requestSteps(request: { status: 'pending' | 'approved' | 'processing'; download_stage: DownloadStage | null }): RequestStep[] {
+  const stage = requestStage(request)
+  const done = (label: string): RequestStep => ({ label, reached: true, state: 'done' })
+  const ahead = (label: string): RequestStep => ({ label, reached: false, state: 'ahead' })
+  const current: RequestStep = { label: REQUEST_STAGE_LABELS[stage], reached: true, state: 'current', stage }
+  // Approval is the second step; everything the Arr app does is the third.
+  const middle = stage === 'pending' || stage === 'approved' ? [current, ahead('Downloading')] : [done('Approved'), current]
+  return [done('Requested'), ...middle, ahead('Available')]
+}

@@ -142,7 +142,8 @@ test('Request adapters', async t => {
   await t.test('seasons and badges', () => {
     assert.equal(a.describeRequestedSeasons([]), null);
     assert.equal(a.describeRequestedSeasons([3]), 'Season 3');
-    assert.equal(a.describeRequestedSeasons([1, 2, 4]), 'Seasons 1, 2 and 4');
+    assert.equal(a.describeRequestedSeasons([1, 2, 4]), 'Seasons 1–2, 4');
+    assert.equal(a.describeRequestedSeasons([5, 3, 1, 2, 0]), 'Seasons 1–3, 5 and Specials');
     assert.equal(a.describeRequestedSeasons([0]), 'Specials');
     assert.equal(a.describeRequestedSeasons([0, 1]), 'Season 1 and Specials');
     const seasons = [0, 1, 2].map(n => ({season_number: n, name: `S${n}`, episode_count: 5, air_date: null, available: n === 1, available_4k: n === 2}));

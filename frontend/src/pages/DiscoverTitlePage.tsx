@@ -5,8 +5,9 @@ import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamatio
 import { DISCOVER_ROW_ITEM, DiscoverRowItem, PersonCard } from '../components/discover/DiscoverPosters'
 import { MediaTypeBadge, StatusPill } from '../components/discover/StatusBadges'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
-import { AvailabilityList, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
+import { AvailabilityList, useTitleRequest } from '../components/discover/TitleRequest'
 import { RequestDialog } from '../components/discover/RequestDialog'
+import { RequestTracker } from '../components/discover/RequestTracker'
 import { BlockTitleButton, BlockedNote } from '../components/discover/BlockTitleDialog'
 import { ManageTitleButtons } from '../components/discover/ManageTitlePanel'
 import { FollowRequestButton } from '../components/discover/FollowRequestButton'
@@ -206,6 +207,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
             </ManageTitleButtons>
           </div>
         </div>
+        <RequestTracker title={details} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -245,8 +247,6 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
               ))}
             </ul>
           ) : null}
-          {details.request ? <RequestState title={details} /> : null}
-          {details.request_4k ? <RequestState title={details} fourK /> : null}
           {showsIssues ? <TitleIssues title={details} /> : null}
           {isShow ? (
             <Card>

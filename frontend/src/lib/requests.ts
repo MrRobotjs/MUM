@@ -349,11 +349,15 @@ export const CANCEL_MESSAGES: Record<CancelOutcome, string> = {
   unfollowed: 'You left the request.',
 }
 
-/** "Seasons 1, 2 and 4", "Season 1 and Specials" or "Specials". */
+/** "Seasons 1–3, 5 and Specials", "Season 1" or "Specials". */
 export function describeRequestedSeasons(seasons: number[]) {
-  const regular = seasons.filter((n) => n > 0).map(String)
-  const join = (parts: string[]) => (parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`)
-  const parts = regular.length ? [`${regular.length === 1 ? 'Season' : 'Seasons'} ${join(regular)}`] : []
+  const runs: [number, number][] = []
+  for (const n of [...new Set(seasons)].filter((s) => s > 0).sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1]
+    if (runs.length && n === last[1] + 1) last[1] = n
+    else runs.push([n, n])
+  }
+  const parts = runs.length ? [`${runs.length === 1 && runs[0][0] === runs[0][1] ? 'Season' : 'Seasons'} ${runs.map(([from, to]) => (from === to ? from : `${from}–${to}`)).join(', ')}`] : []
   if (seasons.includes(0)) parts.push('Specials')
   return parts.length ? parts.join(' and ') : null
 }

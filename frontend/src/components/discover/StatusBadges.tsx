@@ -5,7 +5,7 @@ import { faArrowDown, faBan, faCheck, faClock, faHourglassHalf, faMagnifyingGlas
 import { arrKindFor } from '../../lib/arrApps'
 import { MEDIA_TYPE_LABELS, type DiscoverMediaType, type TitleStatus } from '../../lib/discover'
 import type { RequestMediaType, SeasonChoice } from '../../lib/requests'
-import { REQUEST_STAGE_ABOUT, REQUEST_STAGE_LABELS, requestStage, type DownloadStage, type RequestStatus } from '../../lib/requestStage'
+import { REQUEST_STAGE_ABOUT, REQUEST_STAGE_LABELS, requestStage, type DownloadStage, type RequestStatus, type RequestStep } from '../../lib/requestStage'
 import { ARR_LOOK } from '../arrApps/ArrMark'
 import { cn } from '@/lib/utils'
 
@@ -79,6 +79,23 @@ export const StatusIcon = ({ status, label, className }: { status: TitleStatus; 
     </span>
   )
 }
+
+/** A progress step's circle: a check once it's passed, the status with a soft ring while the request is there, empty before that. */
+export const StepIcon = ({ step }: { step: RequestStep }) => {
+  if (step.state === 'ahead') return <span className="block size-7 rounded-full border-2 border-foreground/20" />
+  const { fill, icon } = step.state === 'current' ? STATUS_LOOK[step.stage] : { fill: STATUS_FILLS.blue, icon: faCheck }
+  return (
+    <span className={cn('relative flex size-7 items-center justify-center rounded-full text-xs', fill)}>
+      {step.state === 'current' ? <span aria-hidden className={cn('absolute -inset-1 rounded-full opacity-30', fill)} /> : null}
+      <FontAwesomeIcon icon={icon} className="relative" />
+    </span>
+  )
+}
+
+/** The line between two progress steps, filled once the request has got to the second. */
+export const StepLine = ({ reached, className }: { reached: boolean; className?: string }) => (
+  <span aria-hidden className={cn('h-0.5 rounded-full', reached ? STATUS_FILLS.blue : 'bg-foreground/20', className)} />
+)
 
 /** A title's status with its label; pointing at it says what it means. */
 export const StatusPill = ({ status, label, size = 'md' }: { status: TitleStatus; label: string; size?: PillSize }) => (

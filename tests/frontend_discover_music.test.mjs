@@ -235,7 +235,11 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     const requested = page({request: {status: 'pending', seasons: [], mine: false, following: false}});
     assert.doesNotMatch(requested, requestButton);
     assert.match(requested, />Pending</);
-    assert.match(requested.replaceAll('<!-- -->', ''), /Waiting for approval\. Someone has requested this\./, 'the page says what the badge means');
+    assert.match(requested, /aria-label="Request progress"/);
+    assert.match(requested, /aria-current="step" title="Waiting for approval\."/, 'the step says what it means');
+    assert.doesNotMatch(requested, /by you|following/, 'someone else’s request doesn’t say whose it is');
+    assert.match(page({request: {status: 'pending', seasons: [], mine: true, following: false}}), />by you</);
+    assert.doesNotMatch(page({}), /Request progress/, 'nothing was asked for');
   });
 
   await t.test('an album page says how many album requests are left', () => {

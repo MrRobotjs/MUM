@@ -9,7 +9,8 @@ import { Fact, FactSection } from '../components/discover/Facts'
 import { FollowRequestButton } from '../components/discover/FollowRequestButton'
 import { ManageTitleButtons } from '../components/discover/ManageTitlePanel'
 import { RequestDialog } from '../components/discover/RequestDialog'
-import { AvailabilityList, RequestState, useTitleRequest } from '../components/discover/TitleRequest'
+import { RequestTracker } from '../components/discover/RequestTracker'
+import { AvailabilityList, useTitleRequest } from '../components/discover/TitleRequest'
 import { ReportProblemButton, TitleIssues } from '../components/issues/TitleIssues'
 import { Poster } from '../components/library/LibraryOverview'
 import { useAuth } from '../contexts/AuthContext'
@@ -151,11 +152,11 @@ export const DiscoverAlbumPage = () => {
             </ManageTitleButtons>
           </div>
         </div>
+        <RequestTracker title={title} />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-6">
-          {album.request ? <RequestState title={title} /> : null}
           {showsIssues ? <TitleIssues title={title} /> : null}
           <Card className="gap-0 overflow-hidden pb-0">
             <CardHeader className="border-b"><CardTitle>Tracks</CardTitle></CardHeader>

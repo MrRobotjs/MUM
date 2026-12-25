@@ -342,7 +342,8 @@ const SortableRoleRow = ({ role, index, disabled, onEdit, onDelete, themePrimary
         <button
           type="button"
           className={cn(
-            'flex items-center justify-center text-muted-foreground',
+            // The padding makes it easy to hold with a finger without moving the icon.
+            '-m-3 flex items-center justify-center p-3 text-muted-foreground',
             disabled ? 'cursor-default opacity-40' : 'cursor-grab active:cursor-grabbing touch-none'
           )}
           ref={handleRef}

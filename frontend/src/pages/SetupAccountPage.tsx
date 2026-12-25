@@ -109,16 +109,16 @@ function SetupAccountContent() {
           <Card className="border border-border">
             <CardHeader>
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                   <FontAwesomeIcon icon={faCrown} className="h-5 w-5" />
                 </div>
-                <div>
-                  <CardTitle>Create Administrator Account</CardTitle>
-                  <CardDescription>Full access account required to finish setup.</CardDescription>
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle>Create Administrator Account</CardTitle>
+                    <CardDescription>Full access account required to finish setup.</CardDescription>
+                  </div>
+                  <Badge variant="outline">Required</Badge>
                 </div>
-                <Badge variant="outline" className="ml-auto">
-                  Required
-                </Badge>
               </div>
             </CardHeader>
             <CardContent>
@@ -172,16 +172,16 @@ function SetupAccountContent() {
           <Card className="border border-primary/20 bg-muted/30">
             <CardHeader>
               <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-500/10 text-amber-600">
                   <FontAwesomeIcon icon={faFilm} className="h-5 w-5" />
                 </div>
-                <div>
-                  <CardTitle>Link Plex Account</CardTitle>
-                  <CardDescription>Optional single sign-on for administrators.</CardDescription>
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle>Link Plex Account</CardTitle>
+                    <CardDescription>Optional single sign-on for administrators.</CardDescription>
+                  </div>
+                  <Badge variant="outline" className="border-amber-300 text-amber-700">Optional</Badge>
                 </div>
-                <Badge variant="outline" className="ml-auto border-amber-300 text-amber-700">
-                  Optional
-                </Badge>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">

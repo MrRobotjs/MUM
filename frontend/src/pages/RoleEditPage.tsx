@@ -1,3 +1,4 @@
+import { useBreadcrumbNames } from '@/hooks/useBreadcrumbNames'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faPalette, faKey, faUsers, faPen, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
@@ -16,6 +17,7 @@ export const RoleEditPage = () => {
   const navigate = useNavigate()
   const search = useSearch({ from: '/admin/settings/roles/$roleId/edit' })
   const { role, loading, error, refresh, actor } = useRoleDetail(roleId)
+  useBreadcrumbNames({ role: role?.name })
   const { permissions } = useRolePermissions()
 
   const activeTab = (search as any).tab || 'display'

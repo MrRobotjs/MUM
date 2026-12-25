@@ -22,6 +22,8 @@ import { PersonServersPanel, ServerStack } from './PersonServers';
 import { personSummary } from '@/lib/personServers';
 import { accessStateLabel, accessStateTitle } from '../../lib/accessState';
 import { requestJson } from '@/util/apiClient';
+import { useMediaQuery } from '@/store/mediaQueryStore';
+import { ConfirmAction } from './AccountSettings';
 import { EditOperationsClient, editOutcomeMessage, libraryIdsWithout, runEditOperation } from '@/lib/editOperations';
 import { useAlerts } from '@/contexts/AlertContext';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -108,6 +110,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const [showAllLibraries, setShowAllLibraries] = useState(false);
   const maxVisibleLibraries = 6;
   const [hoveredLibraryKey, setHoveredLibraryKey] = useState<string | null>(null);
+  // A touch screen has no hover to show the x first, so tapping a library asks.
+  const touch = useMediaQuery('(hover: none)');
+  const [confirmLibrary, setConfirmLibrary] = useState<{ name: string; key: string } | null>(null);
   const [removingLibraryKeys, setRemovingLibraryKeys] = useState<Set<string>>(new Set());
   const [displayLibraries, setDisplayLibraries] = useState<string[]>(user.libraries ?? []);
   const [displayHasAllLibraries, setDisplayHasAllLibraries] = useState(Boolean(user.has_all_libraries));
@@ -168,8 +173,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   // Removing a library goes through the same prepared Edit operation as the
   // Users page Edit dialog (prepare, run once, read the result).
   const editClient = useRef(new EditOperationsClient());
-  const handleRemoveLibrary = async (libraryName: string, libraryKey: string, event: React.MouseEvent) => {
-    event.stopPropagation();
+  const handleRemoveLibrary = async (libraryName: string, libraryKey: string) => {
     if (!isService) return;
     if (removingLibraryKeys.has(libraryKey)) return;
 
@@ -236,6 +240,20 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const renderRemovableLibraryBadge = (library: string, libraryKey: string) => {
     const isHovered = hoveredLibraryKey === libraryKey;
     const isRemoving = removingLibraryKeys.has(libraryKey);
+    if (touch && isService) {
+      return (
+        <button
+          key={libraryKey}
+          type="button"
+          className="-my-1 inline-flex min-h-8 items-center"
+          disabled={isRemoving}
+          aria-label={isRemoving ? `Removing ${library}` : `Remove ${library}`}
+          onClick={(event) => { event.stopPropagation(); setConfirmLibrary({ name: library, key: libraryKey }); }}
+        >
+          <Badge color={palette.avatar} hover={false} icon={isRemoving ? faSpinner : faFolder}>{library}</Badge>
+        </button>
+      );
+    }
     return (
       <span
         key={libraryKey}
@@ -264,7 +282,8 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                 event.stopPropagation();
                 return;
               }
-              handleRemoveLibrary(library, libraryKey, event);
+              event.stopPropagation();
+              void handleRemoveLibrary(library, libraryKey);
             }}
             disabled={isRemoving || !isHovered}
             aria-label={isRemoving ? `Removing ${library}` : `Remove ${library}`}
@@ -718,7 +737,21 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         userUuid={user.uuid}
       />
     </Card>
-    {/* Outside the card, so clicks in the panel never select or open it. */}
+    {/* Outside the card, so clicks in these never select or open it. */}
+    <ConfirmAction
+      open={confirmLibrary !== null}
+      onOpenChange={(value) => { if (!value) setConfirmLibrary(null); }}
+      title={`Remove ${confirmLibrary?.name ?? 'this library'}?`}
+      confirmLabel="Remove"
+      busy={false}
+      destructive
+      onConfirm={() => {
+        if (confirmLibrary) void handleRemoveLibrary(confirmLibrary.name, confirmLibrary.key);
+        setConfirmLibrary(null);
+      }}
+    >
+      {displayName} will no longer have access to this library.
+    </ConfirmAction>
     {personServers.length > 0 && (
       <PersonServersPanel person={user.uuid} name={displayName} servers={personServers} open={serversOpen} onOpenChange={setServersOpen} onChanged={onLibraryChanged} />
     )}

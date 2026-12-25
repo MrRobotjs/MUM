@@ -5,13 +5,14 @@ import {loadFrontend} from './frontendLoader.mjs';
 // A server account card shows when its owner last signed in to MUM and the
 // owner's other server accounts. The owner's badge links to their MUM profile,
 // named by username, else by display name.
-async function load() {
+async function load(touch = false) {
   return loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {UserCard} from './src/components/users/UserCard';
 export const render=(user,onEdit)=>renderToString(React.createElement(UserCard,{user,onEdit}));
 `, {mock: {
-    filter: s => /hooks\/useAccountDisplay$/.test(s) || s === '@tanstack/react-router' || /contexts(\/AlertContext)?$/.test(s),
+    filter: s => /hooks\/useAccountDisplay$/.test(s) || s === '@tanstack/react-router' || /contexts(\/AlertContext)?$/.test(s) || touch && /mediaQueryStore$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const useNavigate=()=>()=>{};export const Link=({to,params,children,...rest})=>React.createElement('a',{...rest,href:to.replace('$uuid',params.uuid)},children);"
+      : /mediaQueryStore$/.test(s) ? "export const useMediaQuery=query=>query==='(hover: none)';"
       : /contexts/.test(s) ?'export const useAlerts=()=>({success(){},error(){}});'
       : "export const useAccountDisplay=()=>({current:null,formatTimestamp:(v,style)=>style==='date'?'DATE:'+v.slice(0,10):'FULL:'+v});",
   }});
@@ -25,7 +26,7 @@ test('server account cards show MUM sign-in and linked accounts', async t => {
   const Original = globalThis.MessageChannel, channels = [];
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } });
-  const m = await load();
+  const [m, touch] = await Promise.all([load(), load(true)]);
   await t.test('unknown library access is not described as an empty share', () => {
     const html = m.render({...base, service_type: 'tofa', library_policy_known: false});
     assert.match(html, /Library access unavailable/);
@@ -56,6 +57,13 @@ test('server account cards show MUM sign-in and linked accounts', async t => {
         assert.equal(before.lastIndexOf(color), before.lastIndexOf('--badge-color:'), `${service}: ${label}`);
       }
     }
+  });
+  await t.test('a library is removed from the whole badge on a touch screen, from its x with a mouse', () => {
+    const user = {...base, libraries: ['Movies']};
+    assert.match(m.render(user), /<button[^>]*disabled=""[^>]*aria-label="Remove Movies"/, 'the x waits for the mouse');
+    const html = touch.render(user);
+    assert.match(html, /<button[^>]*min-h-8[^>]*aria-label="Remove Movies"[^>]*>[\s\S]*?Movies<\/span>[\s\S]*?<\/button>/);
+    assert.doesNotMatch(html, /<button[^>]*disabled=""[^>]*aria-label="Remove Movies"/);
   });
   await t.test('signed-in owner with another server account', () => {
     const html = m.render({...base, mum_last_login_at: '2026-11-15T10:00:00Z',

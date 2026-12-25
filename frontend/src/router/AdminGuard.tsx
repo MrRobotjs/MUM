@@ -2,7 +2,7 @@ import React from 'react';
 import { Navigate, Outlet, useLocation } from '@tanstack/react-router';
 import { useAuth } from '../contexts/AuthContext';
 import { ApiError } from '../util/apiClient';
-import { guardDecision, isAdminPath, LOGIN_PATH, HOME_PATH } from './routePaths';
+import { guardDecision, isAdminRoute, LOGIN_PATH, HOME_PATH } from './routePaths';
 import { Spinner } from '@/components/ui/spinner'
 
 type Props = {
@@ -25,7 +25,7 @@ const AdminGuard = ({ children }: Props) => {
 
   // A link out of Admin has begun loading its page while this route is still
   // matched; that page's own guard decides.
-  if (!isAdminPath(location.pathname)) {
+  if (!isAdminRoute(location.pathname)) {
     return null;
   }
 

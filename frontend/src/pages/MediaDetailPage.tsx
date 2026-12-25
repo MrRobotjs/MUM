@@ -1,3 +1,4 @@
+import { useBreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 import { appPaths, appLinks } from '../router/appLinks';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { serverNicknameSlug } from '../lib/serverNickname';
@@ -177,6 +178,11 @@ const MediaDetailPageView = () => {
   const navigate = useNavigate();
 
   const [mediaItem, setMediaItem] = useState<MediaItem | null>(null);
+  useBreadcrumbNames({
+    library: mediaItem?.library?.name,
+    media: isEpisode ? mediaItem?.show?.title : mediaItem?.title,
+    episode: isEpisode ? mediaItem?.title : undefined,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 

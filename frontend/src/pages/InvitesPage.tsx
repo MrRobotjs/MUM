@@ -364,13 +364,13 @@ export const InvitesPage = () => {
   };
 
   const headerActions = (
-    <div className="flex flex-col items-end gap-2 sm:flex-row sm:items-center">
-      <Button onClick={openCreateModal} className="w-full sm:w-auto">
+    <div className="flex items-center gap-2">
+      <Button onClick={openCreateModal}>
         <FontAwesomeIcon icon={faPlus} className="mr-2" /> Create Invite
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" type="button" title="More options">
+          <Button variant="ghost" size="sm" type="button" title="More options" aria-label="More options">
             <FontAwesomeIcon icon={faEllipsis} className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>

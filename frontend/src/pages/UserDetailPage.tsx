@@ -1,3 +1,4 @@
+import { useBreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 import { ServerAccountChoices } from '../components/users/ServerAccountChoices';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -535,6 +536,7 @@ export const UserDetailPage = () => {
   const activeTab: TabKey = search.tab ?? 'profile';
 
   const { user, loading, error, refresh: refreshUser } = useUserDetail(effectiveUuid);
+  useBreadcrumbNames({ user: user ? user.display_name || user.username || undefined : undefined });
   const links=useProfileAccountSnapshot(user?.user_type!=='service'?user?.uuid:undefined,Boolean(user)&&user?.user_type!=='service');
   const {isAdministrator}=useAuth();
   // The History tab's server, records and filters; another person starts afresh.

@@ -27,6 +27,12 @@ export const isAdminPath = (path: string): boolean => {
   const pathname = canonicalPath(path)?.pathname;
   return pathname === '/admin' || Boolean(pathname?.startsWith('/admin/'));
 };
+/**
+ * Whether the page already open is an Admin page. Unlike isAdminPath, which
+ * vets an address before it is followed, this accepts names with a space or a
+ * % in them, such as a server account's.
+ */
+export const isAdminRoute = (pathname: string): boolean => /^\/admin(\/|$)/.test(pathname);
 export const safeNextPath = (next: unknown): string | null => {
   const path = canonicalPath(next);
   return path && path.pathname !== LOGIN_PATH ? path.path : null;

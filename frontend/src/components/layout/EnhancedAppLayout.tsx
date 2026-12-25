@@ -1,6 +1,7 @@
 import { HOME_PATH } from '@/router/routePaths';
 import { AdminAccessWaitingBanner } from './AdminAccessWaitingBanner';
 import { generateBreadcrumbs } from './breadcrumbs';
+import { useCurrentBreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, Link } from '@tanstack/react-router';
 import { AppSidebar } from './AppSidebar';
@@ -42,7 +43,7 @@ export const EnhancedAppLayout = ({
   const lastScrollY = useRef(0);
 
   const appName = session?.app_name || 'Multimedia User Manager';
-  const breadcrumbs = generateBreadcrumbs(location.pathname);
+  const breadcrumbs = generateBreadcrumbs(location.pathname, useCurrentBreadcrumbNames());
 
   useEffect(() => {
     if (!showSidebar || !isMobile) {
@@ -131,8 +132,8 @@ export const EnhancedAppLayout = ({
             <SidebarTrigger className="-ml-1" />
             <Separator orientation="vertical" className="mx-2 data-[orientation=vertical]:h-4" />
             <Breadcrumb className="min-w-0 flex-1 overflow-hidden">
-              <BreadcrumbList>
-                <BreadcrumbItem className="hidden md:block">
+              <BreadcrumbList className="flex-nowrap">
+                <BreadcrumbItem className="hidden shrink-0 md:block">
                   <BreadcrumbLink asChild>
                     <Link to={HOME_PATH} className="max-w-50 truncate">{appName}</Link>
                   </BreadcrumbLink>
@@ -146,23 +147,19 @@ export const EnhancedAppLayout = ({
                     <span key={`${index}:${crumb.href}`} className="contents">
                       <BreadcrumbSeparator
                         className={
-                          index === 0
-                            ? "hidden md:block"
-                            : showMobile
-                            ? undefined
-                            : "hidden md:block"
+                          index === 0 || !isLast ? "hidden shrink-0 md:block" : "shrink-0"
                         }
                       />
                       <BreadcrumbItem
                         className={
-                          showMobile ? undefined : "hidden md:block"
+                          isLast ? "min-w-0" : showMobile ? "min-w-0 max-md:max-w-1/2 max-md:shrink-0" : "hidden min-w-0 md:inline-flex"
                         }
                       >
                         {isLast ? (
-                          <BreadcrumbPage className="max-w-37.5 truncate md:max-w-none">{crumb.label}</BreadcrumbPage>
+                          <BreadcrumbPage className="truncate">{crumb.label}</BreadcrumbPage>
                         ) : (
                           <BreadcrumbLink asChild>
-                            <Link to={crumb.href} search={crumb.search} className="max-w-37.5 truncate md:max-w-none">{crumb.label}</Link>
+                            <Link to={crumb.href} search={crumb.search} className="truncate">{crumb.label}</Link>
                           </BreadcrumbLink>
                         )}
                       </BreadcrumbItem>

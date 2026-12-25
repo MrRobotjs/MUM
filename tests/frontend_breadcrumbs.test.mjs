@@ -24,3 +24,20 @@ test('shared breadcrumbs retain admin episode links and root pages',async()=>{
  assert.deepEqual(b('/discover/tv').map(c=>c.label),['Discover','TV Shows']);
  assert.deepEqual(b('/discover/list/popular-tv'),[{label:'Discover',href:'/discover'},{label:'Popular TV shows',href:'/discover/list/popular-tv'}]);
 });
+test('breadcrumbs name people, libraries, titles, roles and servers instead of showing their IDs',async()=>{
+ const {generateBreadcrumbs:b}=await loadFrontend("export * from './src/components/layout/breadcrumbs';");
+ const labels=(path,names)=>b(path,names).map(c=>c.label);
+ const person='/admin/users/11111111-1111-4111-8111-111111111111';
+ assert.deepEqual(labels(person,{user:'jelly_plex'}),['Users','jelly_plex']);
+ assert.deepEqual(labels(person),['Users','User'],'no ID while the name loads');
+ assert.equal(labels('/admin/servers/plex/home/users/jelly%20fan')[4],'jelly fan','the address already holds the username');
+ assert.equal(labels('/admin/servers/plex/home/users/100%')[4],'100%','an address that cannot be decoded is shown as it is');
+ const episode='/admin/servers/plex/home/libraries/9/12/episodes/40';
+ assert.deepEqual(labels(episode,{library:'TV Shows',media:'Severance',episode:'Good News About Hell'}).slice(4),['TV Shows','Severance','Episodes','Good News About Hell']);
+ assert.deepEqual(labels(episode).slice(4),['Library','Title','Episodes','Episode']);
+ assert.deepEqual(b('/admin/settings/roles/5/edit',{role:'Moderators'}).slice(1),[{label:'Roles',href:'/admin/settings/roles'},{label:'Moderators',href:'/admin/settings/roles/5/edit'}]);
+ assert.deepEqual(labels('/admin/settings/roles/5/edit'),['Settings','Roles','Role']);
+ assert.deepEqual(labels('/admin/settings/roles/new'),['Settings','Roles','New']);
+ assert.deepEqual(b('/admin/settings/media-servers/plex/servers/3/edit',{server:'Plex++'}).slice(2),[{label:'Plex',href:'/admin/settings/media-servers/plex'},{label:'Plex++',href:'/admin/settings/media-servers/plex/servers/3/edit'}]);
+ assert.deepEqual(labels('/admin/settings/media-servers/plex/servers/add').slice(2),['Plex','Add Server']);
+});

@@ -105,7 +105,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
     <div className="space-y-6">
       {/* Members Overview Section */}
       <div className="space-y-4 rounded-lg border border-border bg-surface p-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
               <FontAwesomeIcon icon={faUsers} className="size-5 text-primary" />
@@ -191,12 +191,12 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
                 return (
                   <div
                     key={member.uuid}
-                    className="flex items-center justify-between rounded-lg border border-border bg-background p-4 transition-colors hover:bg-accent/50"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border bg-background p-4 transition-colors hover:bg-accent/50"
                   >
-                    <div className="flex items-center gap-4">
+                    <div className="flex min-w-0 items-center gap-4">
                       <UserAvatar user={{ username: member.username, user_type: member.user_type, service_type: member.service_type }} size="md" />
-                      <div>
-                        <div className="font-semibold">{member.username || member.uuid}</div>
+                      <div className="min-w-0">
+                        <div className="font-semibold wrap-anywhere">{member.username || member.uuid}</div>
                         {memberIsOwner && <Badge className="mt-1">Owner</Badge>}
                         {!memberIsOwner && <Badge variant="secondary" className="mt-1">{member.user_type === 'service' ? 'Server account' : 'Assigned'}</Badge>}
                         {personNote(member) && <p className="mt-1 text-xs text-muted-foreground">{personNote(member)}</p>}

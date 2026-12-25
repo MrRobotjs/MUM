@@ -197,7 +197,7 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
       <form id="discord-settings-form" onSubmit={handleSubmit} className="space-y-6">
         <Card className='gap-4'>
           <CardHeader>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
                   <FontAwesomeIcon icon={faDiscord} className="size-5 text-primary" />
@@ -419,7 +419,7 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
 
         <Card>
           <CardHeader>
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
                 <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
                   <FontAwesomeIcon icon={faRobot} className="size-5 text-primary" />

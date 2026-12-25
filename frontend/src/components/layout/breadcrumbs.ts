@@ -1,19 +1,25 @@
-import { isAdminPath } from '@/router/routePaths';
+import { isAdminRoute } from '@/router/routePaths';
 import { discoverListTitle } from '@/lib/discover';
+import type { BreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 
-export const generateBreadcrumbs = (pathname: string) => {
+const decoded = (segment: string) => {
+  try { return decodeURIComponent(segment); } catch { return segment; }
+};
+
+export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {}) => {
   // Remove /admin prefix and split by /
-  const paths = (isAdminPath(pathname) ? pathname.replace(/^\/admin\/?/, '') : pathname).split('/').filter(Boolean);
+  const admin = isAdminRoute(pathname);
+  const paths = (admin ? pathname.replace(/^\/admin\/?/, '') : pathname).split('/').filter(Boolean);
 
   const breadcrumbs: { label: string; href: string; search?: { tab: 'episodes' } }[] = [];
-  let currentPath = isAdminPath(pathname) ? '/admin' : '';
+  let currentPath = admin ? '/admin' : '';
 
   paths.forEach((segment, index) => {
     const parentPath = currentPath;
     currentPath += `/${segment}`;
     // Capitalize and format the segment
     // The admin servers page is the sidebar's "Media Servers" page.
-    const label = segment === 'servers' && index === 0 && isAdminPath(pathname) ? 'Media Servers' : segment
+    const label = segment === 'servers' && index === 0 && admin ? 'Media Servers' : segment
       .split(/[-_]/)
       .map(word => word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
@@ -48,6 +54,33 @@ export const generateBreadcrumbs = (pathname: string) => {
     // An issue is named by its number; the form is New issue.
     if (paths[0] === 'issues' && index === 1) {
       breadcrumbs.push({ label: segment === 'new' ? 'New issue' : `Issue #${segment}`, href: currentPath });
+      return;
+    }
+
+    // People, libraries and their titles are addressed by ID: the open page
+    // gives the name, and until it has loaded the crumb says what it is.
+    if (paths[0] === 'users' && index === 1) {
+      breadcrumbs.push({ label: names.user ?? 'User', href: currentPath });
+      return;
+    }
+    if (paths[0] === 'servers' && paths[3] === 'users' && index === 4) {
+      breadcrumbs.push({ label: names.user ?? decoded(segment), href: currentPath });
+      return;
+    }
+    if (paths[0] === 'servers' && paths[3] === 'libraries' && (index === 4 || index === 5 || index === 7)) {
+      const name = index === 4 ? names.library ?? 'Library' : index === 5 ? names.media ?? 'Title' : names.episode ?? 'Episode';
+      breadcrumbs.push({ label: name, href: currentPath });
+      return;
+    }
+
+    // A role or server being edited is one crumb, its name: there is no page
+    // at the address without ".../edit", nor at ".../plex/servers".
+    if (paths[0] === 'settings' && paths[1] === 'roles' && paths[3] === 'edit' && index >= 2) {
+      if (index === 3) breadcrumbs.push({ label: names.role ?? 'Role', href: currentPath });
+      return;
+    }
+    if (paths[0] === 'settings' && paths[1] === 'media-servers' && paths[3] === 'servers' && index >= 3) {
+      if (index === paths.length - 1) breadcrumbs.push({ label: segment === 'add' ? 'Add Server' : names.server ?? 'Server', href: currentPath });
       return;
     }
 

@@ -1,3 +1,4 @@
+import { useBreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 import { appPaths, appLinks } from '../router/appLinks';
 import { formatCalendarDate } from '../util/calendarDates';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
@@ -358,6 +359,7 @@ const LibraryDetailPageView = () => {
   const { success, error: showError, info } = useAlerts();
 
   const [library, setLibrary] = useState<Library | null>(null);
+  useBreadcrumbNames({ library: library?.name });
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
   const [libraryStats, setLibraryStats] = useState<LibraryStats | null>(null);
   const [loading, setLoading] = useState(true);

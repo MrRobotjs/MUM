@@ -253,15 +253,16 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
   );
 
   const content: Record<Section, ReactNode> = { overview, servers, usage };
-  // The footer holds the invite's actions; the main one, Edit, comes last.
+  // The footer holds the invite's actions; the main one, Edit, comes last. A
+  // phone shows Edit across the top and the rest in pairs, Archive at the end.
   const actions = detail ? [
-    !detail.is_archived && <Button key="archive" variant="outline" disabled={busy} className="mr-auto text-destructive" onClick={() => setConfirmArchive(true)}><FontAwesomeIcon icon={faBoxArchive} className="mr-2" />Archive</Button>,
+    !detail.is_archived && <Button key="archive" variant="outline" disabled={busy} className="mr-auto text-destructive max-md:order-last max-md:mr-0" onClick={() => setConfirmArchive(true)}><FontAwesomeIcon icon={faBoxArchive} className="mr-2" />Archive</Button>,
     detail.share_url && <Button key="copy" variant="outline" onClick={() => void copyLink()}><FontAwesomeIcon icon={faCopy} className="mr-2" />Copy link</Button>,
-    <Button key="open" variant="outline" onClick={() => void openWizard()}><FontAwesomeIcon icon={faArrowUpRightFromSquare} className="mr-2" />Open invite page</Button>,
+    <Button key="open" variant="outline" onClick={() => void openWizard()}><FontAwesomeIcon icon={faArrowUpRightFromSquare} className="mr-2" />Open<span className="max-md:hidden"> invite</span> page</Button>,
     !detail.is_archived && <Button key="toggle" variant="outline" disabled={busy} onClick={() => void act(detail.is_active ? 'disable' : 'enable')}>
       <FontAwesomeIcon icon={detail.is_active ? faBan : faPlay} className="mr-2" />{detail.is_active ? 'Disable' : 'Enable'}
     </Button>,
-    !detail.is_archived && <Button key="edit" disabled={busy} onClick={() => onEdit(detail.id)}><FontAwesomeIcon icon={faPen} className="mr-2" />Edit</Button>,
+    !detail.is_archived && <Button key="edit" disabled={busy} className="max-md:order-first max-md:col-span-2" onClick={() => onEdit(detail.id)}><FontAwesomeIcon icon={faPen} className="mr-2" />Edit</Button>,
   ] : [];
   const activeSection = sections.find(item => item.id === section) ?? sections[0];
 
@@ -318,6 +319,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         contentClassName="flex h-[85vh] max-h-[85vh] flex-col"
         hideDescription
         bodyClassName={desktop && detail ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
+        footerClassName="max-md:grid max-md:grid-cols-2"
         footer={actions}>
         {loading && !detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading invite…</div>
           : error ? <p className="text-sm text-destructive">{error}</p>

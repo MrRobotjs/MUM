@@ -1,3 +1,4 @@
+import { useBreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 import { appPaths, appLinks } from '../router/appLinks';
 import { TofaKeyNote } from '../components/servers/TofaKeyNote';
 import { serverNicknameIssue } from '../lib/serverNickname';
@@ -107,6 +108,7 @@ export const AdminSettingsMediaServerEditPage = () => {
   const matchingServer = routes.settingsServerFor(serverId, serviceId);
   const numericServerId = matchingServer?.service_type === serviceId ? matchingServer.id : undefined;
   const { server, loading: serverLoading, error: serverError } = useServerDetail(numericServerId);
+  useBreadcrumbNames({ server: server?.server_nickname || undefined });
 
   const service = useMemo(() => services.find((item) => item.id === serviceId), [services, serviceId]);
   const requiresUsernamePasswordAuth = hasCapability(serviceId, 'auth.username_password');

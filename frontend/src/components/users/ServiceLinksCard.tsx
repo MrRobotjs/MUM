@@ -36,8 +36,8 @@ export const ServiceLinksList = ({ links, busy, onUnlink }: { links: ServiceLink
   ) : (
     <ul className="divide-y rounded-md border">
       {links.map((link) => (
-        <li key={link.serviceUuid} style={serverColorStyle(link.serverType, link.serverColor)} className="flex items-center justify-between gap-3 p-3 text-sm">
-          <div className="flex min-w-0 items-center gap-3">
+        <li key={link.serviceUuid} style={serverColorStyle(link.serverType, link.serverColor)} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3 text-sm sm:flex-nowrap">
+          <div className="flex min-w-0 basis-full items-center gap-3 sm:basis-auto">
             <ServiceSettingIcon serviceType={link.serverType} />
             <div className="min-w-0">
             <p className="truncate font-medium text-foreground">{link.serverName}</p>
@@ -47,7 +47,7 @@ export const ServiceLinksList = ({ links, busy, onUnlink }: { links: ServiceLink
           {link.canUnlink ? (
             <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onUnlink(link)}>Unlink</Button>
           ) : (
-            <span className="text-xs text-muted-foreground">Managed by your server's admins</span>
+            <span className="pl-11 text-xs text-muted-foreground sm:pl-0">Managed by your server's admins</span>
           )}
         </li>
       ))}

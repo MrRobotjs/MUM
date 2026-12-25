@@ -29,3 +29,11 @@ test('Requests is a signed-in page', async () => {
   assert.equal(m.postLoginPath('/admin/requests', false), '/home', 'the old admin address is not forwarded');
   assert.equal(m.postLoginPath('/admin/users', false), '/home');
 });
+
+test('an Admin page opens for account names that would not be followed as an address', async () => {
+  const m = await loadFrontend("export * from './src/router/routePaths'");
+  for (const path of ['/admin', '/admin/users', '/admin/servers/plex/home/users/jelly%20fan', '/admin/servers/plex/home/users/100%25'])
+    assert.equal(m.isAdminRoute(path), true, path);
+  for (const path of ['/administrator', '/home', '/account/admin']) assert.equal(m.isAdminRoute(path), false, path);
+  assert.equal(m.postLoginPath('/admin/users/jelly%20fan', false), '/home');
+});

@@ -15,13 +15,21 @@ test('Home', async t => {
   const a = await loadFrontend("export * from './src/lib/home';");
 
   await t.test('answers are checked, and only a web address opens', () => {
-    const home = {access_ends_at: null, servers: [server({extra: 'no'})], recent_plays: [play()], recently_added: [added({summary: 'no'})]};
+    const home = {message: null, access_ends_at: null, servers: [server({extra: 'no'})], recent_plays: [play()], recently_added: [added({summary: 'no'})]};
     assert.equal(a.parseHome(home).servers[0].url, 'https://app.plex.tv/');
     assert.equal('summary' in a.parseHome(home).recently_added[0], false);
     assert.equal('extra' in a.parseHome(home).servers[0], false);
     assert.equal(a.parseHome({...home, servers: [server({url: 'javascript:alert(1)'})]}).servers[0].url, null);
-    for (const bad of [{access_ends_at: 'soon'}, {servers: null}, {servers: [server({state: 'other'})]}, {servers: [server({server_id: 0})]}, {recent_plays: [play({poster_url: 'https://elsewhere.test/a.jpg'})]}, {recent_plays: [play({played_at: ''})]}, {recently_added: null}, {recently_added: [added({added_at: null})]}, {recently_added: [added({title: ''})]}, {recently_added: [added({poster_url: 'https://elsewhere.test/a.jpg'})]}])
+    for (const bad of [{access_ends_at: 'soon'}, {servers: null}, {servers: [server({state: 'other'})]}, {servers: [server({server_id: 0})]}, {recent_plays: [play({poster_url: 'https://elsewhere.test/a.jpg'})]}, {recent_plays: [play({played_at: ''})]}, {recently_added: null}, {message: undefined}, {message: {title: '', text: ''}}, {recently_added: [added({added_at: null})]}, {recently_added: [added({title: ''})]}, {recently_added: [added({poster_url: 'https://elsewhere.test/a.jpg'})]}])
       assert.throws(() => a.parseHome({...home, ...bad}), undefined, JSON.stringify(bad));
+  });
+
+  await t.test('web addresses in a message open, and nothing else does', () => {
+    const links = text => a.messageParts(text).filter(p => p.url).map(p => p.text);
+    const text = 'Join https://chat.example.com/a?b=1. Or (http://example.com)!\nNot javascript:alert(1), https://user:pw@example.com or <b>this</b>';
+    assert.deepEqual(links(text), ['https://chat.example.com/a?b=1', 'http://example.com']);
+    assert.equal(a.messageParts(text).map(p => p.text).join(''), text);
+    assert.deepEqual(a.messageParts('Hello'), [{text: 'Hello', url: null}]);
   });
 
   await t.test('a stream becomes a card with nothing about the connection', () => {
@@ -42,7 +50,7 @@ test('Home', async t => {
   });
 
   await t.test('notices say what needs attention', () => {
-    const notices = (home, m = null) => a.homeNotices({access_ends_at: null, servers: [], recent_plays: [], recently_added: [], ...home}, m, now, display).map(n => [n.kind, n.what ?? n.server?.server_name ?? n.member.plan.values.name, n.days]);
+    const notices = (home, m = null) => a.homeNotices({message: null, access_ends_at: null, servers: [], recent_plays: [], recently_added: [], ...home}, m, now, display).map(n => [n.kind, n.what ?? n.server?.server_name ?? n.member.plan.values.name, n.days]);
     assert.deepEqual(notices({servers: [server()]}), []);
     assert.deepEqual(notices({servers: [server({state: 'invited', url: null})]}), [['invited', 'Home', undefined]]);
     assert.deepEqual(notices({access_ends_at: '2026-12-31T12:00:00Z'}), [['ending', 'access', 5]]);
@@ -82,9 +90,10 @@ test('the Home page only has the parts that apply', async t => {
 import React from 'react'; import {renderToString} from 'react-dom/server';
 import {HomePage} from './src/pages/HomePage'; export {parseWatching} from './src/lib/home';
 export const render=()=>renderToString(React.createElement(HomePage)).replaceAll('<!-- -->','');`, {mock: {
-    filter: s => s === '@tanstack/react-router' || s === '../components' || /contexts\/AuthContext$|hooks\/(useHome|useOwnSubscription|usePlans|useDiscoverFeature|useRequests|useIssues|useIssueWhere|useAccountDisplay|useStripePage)$/.test(s),
+    filter: s => s === '@tanstack/react-router' || s === '../components' || /contexts\/AuthContext$|^\.\.\/\.\.\/contexts$|hooks\/(useHome|useOwnSubscription|usePlans|useDiscoverFeature|useRequests|useIssues|useIssueWhere|useAccountDisplay|useStripePage)$/.test(s),
     module: s => s === '@tanstack/react-router' ? `import React from 'react'; export const Link=({children,to,params,search,...p})=>React.createElement('a',{...p,href:to},children); export const useNavigate=()=>()=>{}; export const useParams=()=>({}); export const useSearch=()=>({}); export const useLocation=()=>({pathname:'/home'}); export const Navigate=()=>null;`
-      : s === '../components' ? "import React from 'react'; export const PageHeader=({title})=>React.createElement('h1',null,title);"
+      : s === '../components' ? "import React from 'react'; export const PageHeader=({title,actions})=>React.createElement('div',null,React.createElement('h1',null,title),actions);"
+      : s === '../../contexts' ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /AuthContext$/.test(s) ? "const f=()=>globalThis.homeFixture; export const useAuth=()=>({user:{uuid:'u',username:'kim'},isAdministrator:f().admin,hasAnyPermission:()=>f().issues,hasPermission:()=>false});"
       : /useHome$/.test(s) ? 'export const useHome=()=>globalThis.homeFixture.home;'
       : /useOwnSubscription$/.test(s) ? 'export const useOwnSubscription=on=>({data:on?{member:globalThis.homeFixture.member}:undefined,mutate:async()=>{}});'
@@ -97,11 +106,11 @@ export const render=()=>renderToString(React.createElement(HomePage)).replaceAll
       : "export const useAccountDisplay=()=>({current:{display:{mode:'utc',time_format:'24',time_zone:null}},timeZone:'UTC',formatTimestamp:v=>'on '+String(v).slice(0,10),formatRelative:()=>'2 days ago'});",
   }});
   const {live, colors} = m.parseWatching({read_at: now, streams: [stream()]}, 5);
-  const home = (extra = {}) => ({home: {access_ends_at: null, servers: [], recent_plays: [], recently_added: []}, loading: false, retry() {}, streams: [], colors: {}, ...extra});
+  const home = (extra = {}) => ({home: {message: null, access_ends_at: null, servers: [], recent_plays: [], recently_added: []}, loading: false, retry() {}, streams: [], colors: {}, ...extra});
   const show = fixture => { globalThis.homeFixture = {admin: false, issues: false, subscriptions: false, discover: false, member: null, requests: [], reported: [], home: home(), ...fixture}; return m.render(); };
   const headings = html => [...html.matchAll(/<h2[^>]*>([^<]*)/g)].map(x => x[1]);
   const request = {id: 1, media_type: 'movie', tmdb_id: 5, album_id: null, artist: null, title: 'A film', year: 2024, poster_url: null, seasons: [], is_4k: false, status: 'pending', download_stage: null, download: null, decline_reason: null, mine: true, following: false, followers: 0, created_at: now, updated_at: now};
-  const full = {home: home({home: {access_ends_at: null, servers: [server(), server({server_id: 2, server_name: 'Comics', service_type: 'kavita', url: null}), server({server_id: 3, server_name: 'Nights', service_type: 'tofa', state: 'invited', url: null, username: ''})], recent_plays: [play()], recently_added: [added({summary: 'no'})]}, streams: live.sessions, colors})};
+  const full = {home: home({home: {message: null, access_ends_at: null, servers: [server(), server({server_id: 2, server_name: 'Comics', service_type: 'kavita', url: null}), server({server_id: 3, server_name: 'Nights', service_type: 'tofa', state: 'invited', url: null, username: ''})], recent_plays: [play()], recently_added: [added({summary: 'no'})]}, streams: live.sessions, colors})};
 
   const empty = show({});
   assert.deepEqual(headings(empty), []);
@@ -116,6 +125,14 @@ export const render=()=>renderToString(React.createElement(HomePage)).replaceAll
   assert.equal(all.match(/aria-label="Open /g).length, 1, 'a server without an address has no button');
   assert.equal(all.match(/A film/g).length / show({...full, discover: true, requests: [request]}).match(/A film/g).length, 3, 'only the latest three requests');
   assert.doesNotMatch(all, /Cancel request|Terminate|history"/);
+
+  // Everyone reads the message; only administrators can write it.
+  const told = extra => show({home: home({home: {message: {title: 'Maintenance', text: 'Off on <Saturday>\nSee https://status.example.com.'}, access_ends_at: null, servers: [], recent_plays: [], recently_added: []}}), ...extra});
+  assert.match(told({}), /Maintenance.*Off on &lt;Saturday&gt;\nSee <a href="https:\/\/status\.example\.com\/" target="_blank" rel="noopener noreferrer"/s);
+  assert.doesNotMatch(told({}), /Edit message|Add a message/);
+  assert.match(told({admin: true}), /Edit message/);
+  assert.match(show({admin: true}), /Add a message/);
+  assert.doesNotMatch(empty, /Add a message/);
 
   // Requests and issues aren't read while they are off.
   assert.deepEqual(headings(show({...full, requests: [request], member: member()})), ['Watching now', 'Your servers', 'Recently added', 'Recently watched']);

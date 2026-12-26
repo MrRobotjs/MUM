@@ -12,7 +12,7 @@ import (
 var auditEventMessages = map[string]string{
 	"server.save": "A media server was saved", "server.delete": "A media server was deleted", "server.sync": "A media server was synchronized",
 	"invitation.create": "An invitation was created", "invitation.update": "An invitation was updated", "invitation.reserve": "An invitation was redeemed",
-	"settings.discord.save": "Discord settings were updated", "settings.general.save": "General settings were updated", "service.expiry.change": "A service account expiry changed",
+	"settings.discord.save": "Discord settings were updated", "settings.general.save": "General settings were updated", "settings.home_message.save": "The Home page message was saved", "settings.home_message.remove": "The Home page message was removed", "service.expiry.change": "A service account expiry changed",
 	"service.remote_access.disable": "Remote access was disabled", "service.remote_access.enable": "Remote access was re-enabled",
 	"service.remote_access.delete": "A remote account was deleted", "account.expiry.reconcile": "A local account expired",
 	"service.expiry.reconcile": "A service account expired",

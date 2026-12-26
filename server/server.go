@@ -336,6 +336,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/setup/complete", a.setupComplete)
 	handle("GET /api/settings/general", a.generalSettings)
 	handle("PATCH /api/settings/general", a.saveGeneralSettings)
+	handle("PUT /api/settings/home-message", a.saveHomeMessage)
 	handle("GET /api/settings/sign-in", a.signInSettings)
 	handle("GET /api/settings/sign-in/passwordless", a.passwordlessAccounts)
 	handle("PUT /api/settings/sign-in", a.saveSignInSettings)

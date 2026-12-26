@@ -126,6 +126,12 @@ var apiSettingDetails = map[string]apiDetail{
 		Errors: []apiError{apiBadBody, {400, "INVALID_SETTINGS", "Something is missing. All four are needed."}, {400, "INVALID_NAME", "The name is empty or too long."}, {400, "INVALID_URL", "The address isn't valid or has a path."},
 			{400, "INVALID_SESSION_LENGTH", "The days are out of range, or the first is longer than the second."}, apiNotJSON},
 	},
+	"PUT /api/settings/home-message": {
+		Body: []apiField{{Name: "title", Type: "string", Required: true, About: "A title above the message, up to 100 characters. It can be empty."},
+			{Name: "text", Type: "string", Required: true, About: "The message, up to 1000 characters. Lines are kept and web addresses can be opened. An empty text, with an empty title, removes the message."}},
+		Example: `{"title": "Maintenance", "text": "The servers are off on Saturday morning."}`, Answer: `{"message": {"title": "Maintenance", "text": "The servers are off on Saturday morning."}}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_MESSAGE", "The title or text is missing or too long, or there is a title without a text."}, apiNotJSON},
+	},
 	"GET /api/settings/sign-in": {Answer: apiExampleSignIn},
 	"PUT /api/settings/sign-in": {
 		Body:    []apiField{{Name: "service_sign_in", Type: "boolean", Required: true, About: "Whether people can sign in with their media server account."}, {Name: "service_sign_in_admins", Type: "boolean", Required: true, About: "Whether administrators can too."}},

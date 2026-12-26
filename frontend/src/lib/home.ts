@@ -43,7 +43,10 @@ export type HomeTitle = {
   poster_url: string | null
 }
 
-export type Home = { access_ends_at: string | null; servers: HomeServer[]; recent_plays: HomePlay[]; recently_added: HomeTitle[] }
+/** What administrators tell everyone. The title can be empty. */
+export type HomeMessage = { title: string; text: string }
+
+export type Home = { message: HomeMessage | null; access_ends_at: string | null; servers: HomeServer[]; recent_plays: HomePlay[]; recently_added: HomeTitle[] }
 
 /** One of their streams, with only what its own viewer sees. */
 export type HomeStream = {
@@ -96,10 +99,30 @@ function parseTitle(value: unknown): HomeTitle {
   return { id: t.id, server_id: t.server_id, server_name: t.server_name, service_type: t.service_type, library_name: t.library_name, item_type: t.item_type, title: t.title, year: t.year, added_at: t.added_at, poster_url: t.poster_url }
 }
 
+export const HOME_MESSAGE_PATH = '/api/settings/home-message'
+export const HOME_MESSAGE_TITLE_MAX = 100
+export const HOME_MESSAGE_TEXT_MAX = 1000
+
+function parseMessage(value: unknown): HomeMessage | null {
+  if (value === null) return null
+  const m = value as HomeMessage
+  if (!m || typeof m.title !== 'string' || !text(m.text)) throw Error('Invalid message')
+  return { title: m.title, text: m.text }
+}
+
+/** Shows a message on everyone's Home page; an empty text removes it. */
+export const saveHomeMessage = async (message: HomeMessage) =>
+  parseMessage((await requestJson<{ data: { message: unknown } }>(HOME_MESSAGE_PATH, { method: 'PUT', body: JSON.stringify(message) })).data.message)
+
+/** A message in pieces: plain text, and the web addresses in it with where they lead. */
+export function messageParts(value: string): { text: string; url: string | null }[] {
+  return value.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?'”’)\]])/i).map((part, i) => ({ text: part, url: i % 2 ? webAddress(part) : null })).filter((part) => part.text)
+}
+
 export function parseHome(value: unknown): Home {
   const h = value as Home
   if (!h || !orNull(h.access_ends_at, time) || !Array.isArray(h.servers) || !Array.isArray(h.recent_plays) || !Array.isArray(h.recently_added)) throw Error('Invalid Home page')
-  return { access_ends_at: h.access_ends_at, servers: h.servers.map(parseServer), recent_plays: h.recent_plays.map(parsePlay), recently_added: h.recently_added.map(parseTitle) }
+  return { message: parseMessage(h.message), access_ends_at: h.access_ends_at, servers: h.servers.map(parseServer), recent_plays: h.recent_plays.map(parsePlay), recently_added: h.recently_added.map(parseTitle) }
 }
 
 export const fetchHome = async () => parseHome((await requestJson<{ data: unknown }>(HOME_API_PATH)).data)

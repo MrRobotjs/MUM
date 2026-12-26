@@ -680,6 +680,9 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 	call(home.app, "GET /api/account/watching", home.token, nil, nil)
 	seedWatch(t, home, "earlier", "earlier", "Movie", "Another film", time.Now().Add(-24*time.Hour), 60)
 	addHomeLibraries(t, home)
+	if w := apiRequest(home.app, "PUT", "/api/settings/home-message", home.ownerToken, map[string]any{"title": "Maintenance", "text": "Off on Saturday."}, nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
 	call(home.app, "GET /api/account/home", home.token, nil, nil)
 	activityExec(t, home.store, "UPDATE media_items SET year=NULL,thumb_path=NULL")
 	activityExec(t, home.store, "UPDATE media_servers SET public_url=NULL")

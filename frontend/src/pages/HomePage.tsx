@@ -5,6 +5,7 @@ import { PageHeader } from '../components';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { EditMessage, HomeMessageCard } from '../components/home/HomeMessage';
 import { HomeNotices } from '../components/home/HomeNotices';
 import { RecentlyAdded } from '../components/home/RecentlyAdded';
 import { RecentlyWatched } from '../components/home/RecentlyWatched';
@@ -31,7 +32,8 @@ export const HomePage = () => {
   const member = subscription?.member ?? null;
   return (
     <div className="space-y-8">
-      <PageHeader title={name ? `Welcome ${name}` : 'Welcome'} />
+      <PageHeader title={name ? `Welcome ${name}` : 'Welcome'} actions={isAdministrator && home && !home.message ? <EditMessage message={null} onSaved={retry} /> : undefined} />
+      {home?.message ? <HomeMessageCard message={home.message} edit={isAdministrator ? <EditMessage message={home.message} onSaved={retry} /> : undefined} /> : null}
       {home ? <HomeNotices home={home} member={member} refresh={mutate} /> : null}
       {error && !home ? (
         <Alert variant="destructive">

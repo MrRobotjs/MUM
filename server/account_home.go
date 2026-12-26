@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-// The Home page: a person's own servers, streams and recent plays. Everything
-// here belongs to the signed-in account, administrators included. The streams
+// The Home page: a person's own servers, streams and titles. Apart from the
+// message to everyone (home_message.go), everything here belongs to the
+// signed-in account, administrators included. The streams
 // are copied field by field, so an address, a file path or the data a server
 // sent can't end up in an answer to a member.
 
@@ -73,6 +74,8 @@ type homeTitle struct {
 }
 
 type accountHome struct {
+	// Message is what administrators tell everyone, or null.
+	Message      *homeMessage `json:"message"`
 	AccessEndsAt *string      `json:"access_ends_at"`
 	Servers      []homeServer `json:"servers"`
 	Recent       []homePlay   `json:"recent_plays"`
@@ -132,6 +135,9 @@ func (a *App) accountHomePage(w http.ResponseWriter, r *http.Request) {
 	}
 	out := accountHome{}
 	err = tx.QueryRowContext(ctx, "SELECT access_expires_at FROM user_accounts WHERE uuid=?", p.UUID).Scan(&out.AccessEndsAt)
+	if err == nil {
+		out.Message, err = readHomeMessage(ctx, tx)
+	}
 	if err == nil {
 		out.Servers, err = readHomeServers(ctx, tx, p.UUID)
 	}

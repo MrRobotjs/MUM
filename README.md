@@ -1,72 +1,70 @@
-# Multimedia User Management (MUM)
+<div align="center">
 
-[![Docker Image CI](https://github.com/MrRobotjs/MUM/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/MrRobotjs/MUM/actions/workflows/docker-publish.yml)
-[![GitHub stars](https://img.shields.io/github/stars/MrRobotjs/MUM.svg?style=social&label=Star&maxAge=2592000)](https://github.com/MrRobotjs/MUM/stargazers/)
-[![](https://dcbadge.limes.pink/api/server/https://discord.gg/QGHQWpGNgX)](https://discord.gg/QGHQWpGNgX)
-[![PayPal](https://img.shields.io/badge/PayPal-00457C?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/donate/?business=D7BJAJ9ZY4GRC&no_recurring=0&currency_code=USD)
+<img src="frontend/public/icons/mum-192.png" alt="" width="96" />
 
-MUM (Multimedia User Management) is a comprehensive, self-hosted web application that centralizes user management across multiple media servers and services. Built with a modern plugin architecture, MUM provides administrators with a unified dashboard to manage users, create sophisticated invite systems, monitor streaming activity, and maintain library access across diverse media platforms - all from one intuitive interface.
+# MUM
 
-| Dashboard | Invites |
+**One guest list for every media server you run.**
+
+[![Docker build](https://github.com/MrRobotjs/MUM/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/MrRobotjs/MUM/actions/workflows/docker-publish.yml)
+[![License: AGPL-3.0](https://img.shields.io/github/license/MrRobotjs/MUM?style=flat)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/MrRobotjs/MUM?style=flat)](https://github.com/MrRobotjs/MUM/stargazers)
+
+[Quick start](#quick-start) &ensp;&bull;&ensp; [Website](https://mrrobotjs.github.io/MUM/) &ensp;&bull;&ensp; [Guide](https://mrrobotjs.github.io/MUM/guide/install/) &ensp;&bull;&ensp; [Discord](https://discord.gg/QGHQWpGNgX) &ensp;&bull;&ensp; [Report a problem](https://github.com/MrRobotjs/MUM/issues/new) &ensp;&bull;&ensp; [Donate](https://www.paypal.com/donate/?business=D7BJAJ9ZY4GRC&no_recurring=0&currency_code=USD)
+
+<img src="docs/screenshots/streams.webp" alt="The Streams page with people watching across several media servers" width="840" />
+
+</div>
+
+MUM (Multimedia User Management) looks after the people on your media servers: who gets in, what they can open, what they ask for and what they're watching. You host it yourself.
+
+## What it does
+
+- **Invites:** send one link that sets someone up on several servers, with the libraries you picked. Limit how often it works and how long their access lasts.
+- **Users:** see each person's accounts on every server in one place, and change what they can open.
+- **Streams, history and graphs:** see what's playing, stop a stream and look back at who watched what.
+- **Requests:** people browse movies, shows and music and ask for what's missing. Approved requests go to Radarr, Sonarr or Lidarr.
+- **Subscriptions:** offer free, trial or paid plans. People pay on Stripe's own page, so card details never reach MUM.
+- **Arr apps:** keep searching for missing titles at a gentle pace, and clear downloads that got stuck.
+- **Helpers:** give other people roles with only the permissions they need.
+
+| Discover | Dashboard |
 | :---: | :---: |
-| WIP | WIP |
-| Users | Streaming |
-| WIP | WIP |
+| <img src="docs/screenshots/discover.webp" alt="Discover with posters for movies and shows" /> | <img src="docs/screenshots/dashboard.webp" alt="The dashboard with the health of each server and Arr app" /> |
 
-## Key Features
+<div align="center"><img src="docs/screenshots/subscriptions.webp" alt="Subscriptions with members, trials and monthly income" width="640" /></div>
 
-*   **Comprehensive Service Support:**
-    *   **Plex:** User Management, Library Sharing Management, real-time session monitoring, Plex Home integration
-    *   **Jellyfin & Emby:** User Management, Library Sharing Management, real-time session monitoring
-    *   **Kavita & Komga:** User Management, Library Sharing Management
-    *   **AudioBookshelf:** User Management, Library Sharing Management, real-time session monitoring
-    *   **RomM:** User Management
-*   **Intelligent User Management:**
-    *   Unified dashboard displaying users across all connected services
-    *   Granular library access control with service-specific permissions
-    *   Bulk operations for efficient mass user management
-    *   Service-specific role detection and badge display
-*   **Sophisticated Invite System:**
-    *   Multi-server invite creation with cross-platform library selection
-    *   Flexible expiration policies and usage limitations
-    *   Service-specific permission templates and access controls
-    *   Temporary membership with automated lifecycle management
-    *   Custom invite paths and branding options
-*   **Advanced Discord Integration:** (WIP)
-    *   OAuth-based account linking with server membership validation
-    *   Conditional invite acceptance based on Discord status
-    *   Guild membership requirements with administrative controls
-*   **Real-Time Monitoring & Analytics:**
-    *   Live streaming session monitoring across all services
-    *   Service-specific activity tracking and user engagement metrics
-    *   Remote session termination capabilities
-    *   Comprehensive logging and debugging tools
-*   **Automated Lifecycle Management:**
-    *   Intelligent user purging based on activity patterns
-    *   Whitelist protection for critical users
-    *   Automated membership expiration handling
-    *   Service-specific cleanup and maintenance routines
+The people, servers and titles in these pictures are invented.
 
-## Installation
+## Works with
 
-MUM is a single program file with everything built in: no Python, Node.js, database server or Docker needed. Download the file for your system from the releases page, start it, and open `http://localhost:5699` to run the setup wizard. [deploy/GETTING_STARTED.md](deploy/GETTING_STARTED.md) covers every step, including backups, updates, opening MUM to other people (port forwarding or a reverse proxy with HTTPS) and first-launch warnings for unsigned programs.
+| Media | Servers |
+| --- | --- |
+| Movies, shows and music | Plex, Jellyfin, Emby, Tofa |
+| Audiobooks and podcasts | Audiobookshelf |
+| Comics, manga and books | Kavita, Komga |
+| Games | RomM |
+
+It also connects to Radarr, Sonarr, Lidarr, Overseerr, Discord and Stripe. Servers differ in what they allow, so MUM offers only what each one supports.
+
+## Quick start
 
 ### Docker Compose
 
-Docker is optional. A minimal `docker-compose.yml`:
+Save this as `docker-compose.yml`:
 
 ```yaml
 services:
   mum:
-    image: ghcr.io/mrrobotjs/mum:latest # consider pinning a release tag instead of latest
+    image: ghcr.io/mrrobotjs/mum:edge
     restart: unless-stopped
     ports:
-      - "5699:5699" # host:container; change the left side to use another host port
+      - "5699:5699" # change the left number to use another port
     volumes:
-      - mum-data:/data # SQLite database, keys and mum-config.json; back this up
+      - mum-data:/data # the database and keys; back this up
     environment:
       TZ: America/New_York # your time zone
-      # Behind a reverse proxy, trust it for the real client address and HTTPS:
+      # Behind a reverse proxy, trust it for visitors' real addresses and HTTPS:
       # MUM_TRUSTED_PROXIES: "172.16.0.0/12"
     stop_grace_period: 30s
 
@@ -74,88 +72,79 @@ volumes:
   mum-data:
 ```
 
-Run `docker compose up -d`, then open `http://<your host>:5699` and follow the setup wizard. To build the image from source instead, use [deploy/docker/docker-compose.yml](deploy/docker/docker-compose.yml).
-
-### Docker release channels
-
-| Image tag | Updates when | Intended use |
-| --- | --- | --- |
-| `latest` | A stable GitHub release is published and selected as the latest release. | Most installations. |
-| `beta` | The most recently published GitHub prerelease is built. | Testing upcoming releases, including release candidates. |
-| `edge` | A build from the `main` branch succeeds. | Trying the newest development changes. |
-| A release version, such as `v2026.03.01` or `v2026.03.01-beta.1` | That GitHub release is published. | Staying on a specific release. |
-| `edge-<full-commit-sha>` | An `edge` build succeeds. | Selecting a development commit. |
-
-Choose a channel by changing the tag after `ghcr.io/mrrobotjs/mum:` in your Compose file. `latest`, `beta` and `edge` move as new builds are published; version and commit tags identify their source version or commit. Tags can be republished, so pin an image digest if you need the exact same image. Publishing a prerelease does not update `latest`. A pull request is built for verification but does not publish an image.
-
-Channel tags are updated by their next qualifying build or release. Changing the workflow does not alter an image that is already published; `beta` becomes available after the first prerelease is published with this workflow.
-
-To update a moving tag, back up the MUM data directory, including its keys, then run:
-
 ```sh
-docker compose pull
 docker compose up -d
 ```
 
-Check the release notes before updating. A newer build can change the database schema; going back to an older image may require restoring a backup made before the update. See [Backups and restore](deploy/GETTING_STARTED.md) for backup instructions.
+Open `http://localhost:5699`, or your server's address, and create the owner account.
 
-Release tags use a date-based version such as `v2026.03.01`. Publish a GitHub prerelease such as `v2026.03.01-beta.1` or `v2026.03.01-rc.1` before publishing the final `v2026.03.01` release. The versioned image is published for each release; the release's prerelease status determines which moving channel can be updated. Executable release files are built separately with the release tool described below.
+`edge` is built from the newest code for 64-bit Intel and AMD computers. Use it for now: `latest` is still an older app that these instructions don't fit, until the next stable release.
 
-### Coming from the Flask/PostgreSQL version
+<details>
+<summary>All image tags</summary>
 
-The current MUM is a fresh Go/SQLite application. It does not read the old PostgreSQL database or `/app/instance` folder, and it listens on port 5699 inside the container (the old image used 5000). Replace your old compose file with the one above, start with a new data volume, and set MUM up again through the wizard. Keep the old data folder if you may want to look something up later.
+| Tag | What it is |
+| --- | --- |
+| `edge` | The newest code on `main` |
+| `beta` | The newest prerelease, once there is one |
+| `latest` | The newest stable release |
+| `v2026.03.01` | One release, by its version |
+| `edge-<commit>` | One build of `main`, by its full commit |
 
-## Configuration
+</details>
 
-MUM provides comprehensive configuration management through an intuitive web interface. All settings are accessible post-setup and include:
+<details>
+<summary>Build the image yourself</summary>
 
-*   **General Settings:** 
-    *   Application name and public address (the address invite links and Discord sign-in use)
-    *   Timezone configuration and localization preferences
-    *   Global feature toggles and operational modes
-*   **Media Servers:**
-    *   See which media services MUM supports and what each can do, and turn each one on or off
-    *   Per-service connection testing and validation
-    *   Service-specific settings and authentication methods
-    *   Library synchronization and access control policies
-*   **Discord Integration:** (WIP)
-    *   OAuth application setup with client credentials
-    *   Bot token configuration for advanced features
-    *   Guild membership requirements and validation
-    *   Feature-specific toggles (SSO, membership enforcement)
-*   **User Account System:**
-    *   Local user account creation and management
-    *   Account linking policies between services
-    *   Permission templates and role assignments
-*   **Administrative Controls:**
-    *   Multi-admin support with granular permissions
-    *   Role-based access control (RBAC) system
-    *   Administrative audit logging and activity tracking
-*   **Advanced Configuration:**
-    *   Security key regeneration and encryption settings
-    *   Database maintenance and backup utilities
-    *   Raw configuration editor for advanced users
-    *   System diagnostics and health monitoring
+```sh
+git clone https://github.com/MrRobotjs/MUM.git
+cd MUM
+docker compose up -d --build
+```
+
+</details>
+
+To update, back up your data first, then run `docker compose pull` and `docker compose up -d`.
+
+### Windows, Linux and macOS
+
+MUM is also a single file with everything built in. There is nothing else to install: start the file and open the address it shows.
+
+| Your computer | File |
+| --- | --- |
+| Windows, 64-bit | `mum-windows-amd64.exe` |
+| Linux, 64-bit Intel or AMD | `mum-linux-amd64` |
+| Mac with Apple silicon | `mum-macos-arm64` |
+
+The files will be on the [releases page](https://github.com/MrRobotjs/MUM/releases) from the next release on. Until then, use Docker or [build the file yourself](#development). MUM isn't signed, so Windows and macOS warn you the first time; the [guide](https://mrrobotjs.github.io/MUM/guide/install/#one-file-no-docker) shows how to allow it.
+
+## Guide
+
+The [guide](https://mrrobotjs.github.io/MUM/guide/install/) explains setup, every feature and common situations, step by step. [Getting started](deploy/GETTING_STARTED.md) has the essentials without the website. For scripts and other apps, MUM has API documentation built in.
+
+## Security
+
+Passwords are stored with Argon2id. Without Docker, MUM answers only on its own computer until you change that. Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## How MUM is made
+
+This project was written entirely by AI agents. A human monitors and reviews their work, and security is kept in mind throughout.
 
 ## Development
 
-MUM is a Go application (`server/`) with an embedded React frontend (`frontend/`). Development needs Go and Node.js; end users need neither.
+You need Go and Node.js to build MUM, but not to run it.
 
 ```sh
-cd frontend && npm ci && node node_modules/vite/bin/vite.js build   # builds into server/dist
-cd .. && go build -o mum ./server                                  # one executable with the frontend embedded
-go test ./...                                                       # Go tests
+cd frontend && npm ci && npm run build
+cd .. && go build -o mum ./server
+go test ./...
 ```
 
-- `npm run dev` in `frontend/` starts the Vite dev server (port `FRONTEND_PORT`, default 5173) and proxies `/api` and `/ws` to a running MUM on `MUM_PORT` (default 5699).
-- `go run ./tools/release -version vX.Y.Z` builds the Windows, Linux and macOS release files with checksums and licences (nothing is published).
-- Each media service is a compiled module under `server/providers/`; [server/providers/README.md](server/providers/README.md) explains how modules work and how to add a service.
-- Each Arr app is a compiled module under `server/arrapps/`; [server/arrapps/README.md](server/arrapps/README.md) explains the same for those.
-- Project layout: `server/` Go application and SQL migrations, `frontend/` React SPA, `deploy/` Docker files and the end-user guide, `tools/release/` release builder, `tests/` frontend adapter tests, `migration-documentation/` migration records.
+`npm run dev` in `frontend/` starts a development server that passes API calls to a MUM running on port 5699. `go run ./tools/release -version vX.Y.Z` builds the files for every system. To add support for another app, see [media servers](server/providers/README.md) or [Arr apps](server/arrapps/README.md).
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request or open an Issue. By contributing, you agree that your contributions are licensed under the same licence as the project (AGPL-3.0).
+Issues and pull requests are welcome. By contributing, you agree that your contributions are licensed under AGPL-3.0, like the rest of the project.
 
 ## License
 

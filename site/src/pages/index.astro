@@ -1,0 +1,226 @@
+---
+import '@fontsource-variable/schibsted-grotesk/index.css';
+import '../styles/landing.css';
+import { Image, getImage } from 'astro:assets';
+import { Code } from 'astro:components';
+import { abilities, compose, guests, guestServers, servers } from '../data';
+import dashboard from '../assets/dashboard.webp';
+import invite from '../assets/invite.webp';
+import lidarr from '../assets/lidarr.png';
+import mum from '../assets/mum.png';
+import phoneDiscover from '../assets/phone-discover.webp';
+import phoneRequests from '../assets/phone-requests.webp';
+import radarr from '../assets/radarr.png';
+import sonarr from '../assets/sonarr.png';
+import streams from '../assets/streams.webp';
+import subscriptions from '../assets/subscriptions.webp';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const install = `${base}/guide/install/`;
+const github = 'https://github.com/MrRobotjs/MUM';
+const discord = 'https://discord.gg/QGHQWpGNgX';
+const title = 'MUM: one guest list for every media server you run';
+const description = 'A self-hosted app for the people on your Plex, Jellyfin, Emby and other media servers: invites, access, requests, streams and subscriptions.';
+const preview = await getImage({ src: streams, width: 1200, format: 'jpeg' });
+const wide = '(max-width: 1220px) calc(100vw - 40px), 1180px';
+const half = '(max-width: 900px) calc(100vw - 40px), 715px';
+const phone = '(max-width: 640px) 45vw, 287px';
+
+const installs = [
+  { id: 'docker', name: 'Docker Compose' },
+  { id: 'windows', name: 'Windows' },
+  { id: 'linux', name: 'Linux' },
+  { id: 'macos', name: 'macOS' },
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#155dfc" />
+    <link rel="canonical" href={new URL(`${base}/`, Astro.site)} />
+    <link rel="icon" type="image/png" href={`${base}/favicon.png`} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={new URL(`${base}/`, Astro.site)} />
+    <meta property="og:image" content={new URL(preview.src, Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <div class="top">
+      <div class="wrap">
+        <nav class="bar" aria-label="Main">
+          <a class="brand" href={`${base}/`}><Image src={mum} alt="" width={34} height={34} densities={[1, 2]} />MUM</a>
+          <a href={install}>Guide</a>
+          <a class="hide" href={github}>GitHub</a>
+          <a href={discord}>Discord</a>
+        </nav>
+        <div class="hero">
+          <div>
+            <h1>One guest list for every media server you run</h1>
+            <p class="lead">MUM looks after the people on your Plex, Jellyfin, Emby and other servers: who gets in, what they can open, what they ask for and what’s playing right now.</p>
+            <div class="act"><a class="btn a" href={install}>Install MUM</a><a class="btn b" href="#jobs">See what it does</a></div>
+          </div>
+          <div>
+            <table class="list" id="list" aria-label="Who can open which server">
+              <colgroup><col />{guestServers.map(() => <col />)}</colgroup>
+              <thead><tr><td></td>{guestServers.map((server) => <th scope="col">{server.name.replace('bookshelf', 'book\u00adshelf')}</th>)}</tr></thead>
+              <tbody>
+                {guests.map((guest) => (
+                  <tr data-guest={guest.name}>
+                    <th scope="row">{guest.name}</th>
+                    {guestServers.map((server, i) => (
+                      <td><button type="button" class="cell" style={`--c:${server.colour}`} data-server={server.name} aria-pressed={guest.opens[i] ? 'true' : 'false'} aria-label={`${guest.name}, ${server.name}`}><i></i></button></td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p class="say" id="say" aria-live="polite">Click a square to give someone a server, or take it away.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <main>
+      <div class="wrap shot"><Image src={streams} widths={[640, 1000, 1400, 2000]} sizes={wide} loading="eager" fetchpriority="high" alt="MUM’s Streams page with six people watching across three servers, showing quality, device and progress for each" /></div>
+      <section class="wrap jobs" id="jobs">
+        <h2>The jobs that come with sharing a server, in one place</h2>
+        <div class="job">
+          <div class="txt">
+            <h3>Let people in with a link</h3>
+            <p>Pick the servers and libraries, set when the invite runs out and send the link. MUM makes their accounts and gives them exactly what you picked.</p>
+            <ul><li>One invite can cover several servers</li><li>Limit how often a link works and how long access lasts</li><li>Ask for a Discord account, or membership of your Discord server</li></ul>
+          </div>
+          <div class="pic"><Image src={invite} widths={[640, 1000, 1500]} sizes={half} alt="Creating an invite with libraries chosen on two servers" /></div>
+        </div>
+        <div class="job">
+          <div class="txt">
+            <h3>Take requests</h3>
+            <p>People browse movies, shows and music, see what you already have and ask for the rest. You approve, and MUM hands it to Radarr, Sonarr or Lidarr and follows the download.</p>
+            <ul><li>Separate permissions for 4K and music</li><li>Limits per person, or none</li><li>Works well on a phone</li></ul>
+          </div>
+          <div class="pic pair">
+            <Image src={phoneDiscover} widths={[320, 600, 780]} sizes={phone} alt="Discover on a phone" />
+            <Image src={phoneRequests} widths={[320, 600, 780]} sizes={phone} alt="Approving requests on a phone" />
+          </div>
+        </div>
+        <div class="job">
+          <div class="txt">
+            <h3>Offer plans, free or paid</h3>
+            <p>Make a free tier, a trial or a monthly plan and decide what each one opens. People pay on Stripe’s own page, so card details never reach MUM.</p>
+            <ul><li>Access starts when someone joins a plan and ends when their plan does</li><li>Three days to sort out a missed payment, or as many as you choose</li><li>If MUM or Stripe is offline, nobody loses access because of it</li></ul>
+          </div>
+          <div class="pic"><Image src={subscriptions} widths={[640, 1000, 1500]} sizes={half} alt="Subscriptions with members, trials and monthly income" /></div>
+        </div>
+        <div class="job">
+          <div class="txt">
+            <h3>Know when something is wrong</h3>
+            <p>The dashboard shows each server and Arr app with its last 24 hours. MUM keeps looking for missing titles at a gentle pace and clears downloads that got stuck.</p>
+            <ul><li>History and graphs for every server that reports plays</li><li>Notifications in Discord, for the events you choose</li><li>People report problems with a title, and you answer them in MUM</li></ul>
+          </div>
+          <div class="pic"><Image src={dashboard} widths={[640, 1000, 1500]} sizes={half} alt="The dashboard with six servers and four Arr apps online" /></div>
+        </div>
+      </section>
+      <section class="works">
+        <div class="wrap">
+          <h2>What works with what</h2>
+          <p class="sub">Servers differ in what they let other apps do. MUM only offers what each one supports.</p>
+          <div class="scroll" tabindex="0" role="region" aria-label="Supported servers">
+            <table class="cap">
+              <thead><tr><th scope="col">Server</th>{abilities.map((ability) => <th scope="col">{ability}</th>)}</tr></thead>
+              <tbody>
+                {servers.map((server) => (
+                  <tr>
+                    <th scope="row"><span class="dot" style={`--c:${server.colour}`}></span>{server.name}<small>{server.holds}</small></th>
+                    {server.can.map((yes) => <td class={yes ? 'yes' : 'no'}>{yes ? 'Yes' : 'No'}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div class="arr">
+            <span><Image src={radarr} alt="" width={30} height={30} densities={[1, 2]} />Radarr</span>
+            <span><Image src={sonarr} alt="" width={30} height={30} densities={[1, 2]} />Sonarr</span>
+            <span><Image src={lidarr} alt="" width={30} height={30} densities={[1, 2]} />Lidarr</span>
+            <span>and Overseerr, Discord and Stripe</span>
+          </div>
+        </div>
+      </section>
+      <section class="start">
+        <div class="wrap">
+          <h2>Running in a few minutes</h2>
+          <p class="sub">MUM is one program with everything built in. There is no database to set up.</p>
+          <div class="tabs" role="tablist" aria-label="Your system">
+            {installs.map(({ id, name }, i) => <button type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{name}</button>)}
+          </div>
+          <div class="panel" role="tabpanel" id="panel-docker" aria-labelledby="tab-docker">
+            <Code code={compose} lang="yaml" theme="github-dark-default" />
+            <ol><li>Save this as <code>docker-compose.yml</code>.</li><li>Run <code>docker compose up -d</code>.</li><li>Open <code>http://localhost:5699</code> and create the owner account.</li></ol>
+          </div>
+          <div class="panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows" hidden>
+            <Code code="mum-windows-amd64.exe" lang="text" theme="github-dark-default" />
+            <ol><li>Get the file from the <a href={`${github}/releases`}>releases page</a>, put it in a folder of its own and double-click it.</li><li>Windows may say it protected your PC, because MUM isn’t signed. Choose More info, then Run anyway.</li><li>Open the address shown in the window.</li></ol>
+          </div>
+          <div class="panel" role="tabpanel" id="panel-linux" aria-labelledby="tab-linux" hidden>
+            <Code code={'chmod +x mum-linux-amd64\n./mum-linux-amd64'} lang="sh" theme="github-dark-default" />
+            <ol><li>Get the file from the <a href={`${github}/releases`}>releases page</a>, make it executable and start it.</li><li>Open the address it prints.</li><li>To start it with the computer, use the <a href={`${install}#start-mum-with-the-computer`}>systemd example in the guide</a>.</li></ol>
+          </div>
+          <div class="panel" role="tabpanel" id="panel-macos" aria-labelledby="tab-macos" hidden>
+            <Code code="chmod +x ~/Downloads/mum-macos-arm64" lang="sh" theme="github-dark-default" />
+            <ol><li>Get the file from the <a href={`${github}/releases`}>releases page</a>. It’s for Macs with Apple silicon.</li><li>Run the command, then double-click the file. macOS will stop it the first time.</li><li>Allow it under System Settings, Privacy &amp; Security, then start it again.</li></ol>
+          </div>
+        </div>
+      </section>
+      <section class="safe">
+        <div class="wrap">
+          <h2>Careful with other people’s accounts</h2>
+          <dl>
+            <div><dt>It stays with you</dt><dd>MUM runs on your own computer. Its database and keys are in one folder that you back up.</dd></div>
+            <div><dt>Passwords are hashed</dt><dd>MUM passwords are stored with Argon2id, and repeated sign-in attempts are slowed down.</dd></div>
+            <div><dt>Helpers get only what you give them</dt><dd>Roles decide what each helper can do. Nobody can change someone ranked above them.</dd></div>
+            <div><dt>Closed to the network at first</dt><dd>The desktop version answers only on its own computer until you open it up.</dd></div>
+          </dl>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap"><span>MUM is free software under the AGPL-3.0 licence. The people, servers and titles in the pictures are invented.</span><a href={install}>Guide</a><a href={github}>GitHub</a><a href={discord}>Discord</a></footer>
+    <script>
+      const say = document.getElementById('say')!;
+      document.getElementById('list')!.addEventListener('click', (event) => {
+        const cell = (event.target as Element).closest<HTMLButtonElement>('.cell');
+        const row = cell?.closest('tr');
+        if (!cell || !row) return;
+        cell.setAttribute('aria-pressed', String(cell.getAttribute('aria-pressed') !== 'true'));
+        const open = [...row.querySelectorAll<HTMLButtonElement>('.cell[aria-pressed=true]')].map((c) => c.dataset.server!);
+        say.textContent = open.length
+          ? `${row.dataset.guest} can open ${new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(open)}.`
+          : `${row.dataset.guest} can’t open anything.`;
+      });
+
+      const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+      const choose = (tab: HTMLButtonElement) => {
+        for (const t of tabs) {
+          t.setAttribute('aria-selected', String(t === tab));
+          t.tabIndex = t === tab ? 0 : -1;
+          document.getElementById(t.getAttribute('aria-controls')!)!.hidden = t !== tab;
+        }
+      };
+      tabs.forEach((tab, i) => {
+        tab.addEventListener('click', () => choose(tab));
+        tab.addEventListener('keydown', (event) => {
+          const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[event.key];
+          if (to === undefined) return;
+          event.preventDefault();
+          const next = tabs[(to + tabs.length) % tabs.length];
+          choose(next);
+          next.focus();
+        });
+      });
+    </script>
+  </body>
+</html>

@@ -18,6 +18,15 @@ updates:
       frontend:
         patterns: ["*"]
 
+  # Website packages.
+  - package-ecosystem: "npm"
+    directory: "/site"
+    schedule:
+      interval: "weekly"
+    groups:
+      site:
+        patterns: ["*"]
+
   # Base images in the Dockerfiles.
   - package-ecosystem: "docker"
     directories:

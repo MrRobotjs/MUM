@@ -2,9 +2,7 @@
 #   docker compose -f deploy/docker/docker-compose.yml up -d --build
 # Then open http://localhost:5699 and complete the setup wizard.
 
-# Explicit project name: the data volume is "mum-go_mum-data", and this stack
-# never shares a project with an existing Flask MUM compose stack (commonly
-# project "mum" with a service named "mum", which Compose would replace).
+# The fixed project name makes the data volume "mum-go_mum-data".
 name: mum-go
 
 services:
@@ -15,8 +13,6 @@ services:
       args:
         VERSION: dev
     image: mum:local
-    # No fixed container_name: the existing Flask image commonly runs as "mum",
-    # and Compose's default name avoids a clash.
     restart: unless-stopped
     logging:
       driver: json-file

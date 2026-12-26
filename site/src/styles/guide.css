@@ -1,0 +1,57 @@
+:root {
+  --sl-font: 'Schibsted Grotesk Variable';
+  --sl-content-width: 45rem;
+  --sl-text-h1: 2.75rem;
+  --sl-text-h2: 1.7rem;
+  --sl-text-h3: 1.3rem;
+  --bar: #155dfc;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #dfe9ff;
+  --sl-color-accent: #155dfc;
+  --sl-color-accent-high: #0c2f8f;
+  --sl-color-white: #141a2e;
+  --sl-color-gray-1: #1f2740;
+  --sl-color-gray-2: #333d58;
+  --sl-color-gray-3: #55607a;
+  --sl-color-gray-4: #7d88a3;
+  --sl-color-gray-5: #d5dceb;
+  --sl-color-gray-6: #eaf0ff;
+  --sl-color-gray-7: #f5f8ff;
+  --sl-color-blue-low: #dfe9ff;
+  --sl-color-blue-high: #0c2f8f;
+  --sl-color-orange-low: #ffedc7;
+  --sl-color-black: #ffffff;
+}
+
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #14285f;
+  --sl-color-accent: #155dfc;
+  --sl-color-accent-high: #a9c4ff;
+  --sl-color-gray-5: #313b57;
+  --sl-color-gray-6: #1d2540;
+  --sl-color-black: #141a2e;
+  --sl-color-blue-low: #14285f;
+  --sl-color-blue-high: #a9c4ff;
+}
+
+h1, h2, h3 { letter-spacing: -0.022em; text-wrap: balance; }
+h1, .sl-markdown-content h2 { font-weight: 800; }
+:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+
+/* The blue bar, shared with the landing page. */
+.page > header.header { background: var(--bar); border-bottom: 0; color: #fff; }
+.page > header.header .site-title,
+.page > header.header .site-title:hover,
+.page > header.header .social-icons a,
+.page > header.header .social-icons a:hover,
+.page > header.header starlight-theme-select label { color: #fff; }
+.page > header.header .site-title { font-weight: 800; }
+.page > header.header .site-title img { border-radius: 9px; box-shadow: 0 0 0 2px #ffffff55; }
+.page > header.header .right-group .social-icons::after { border-color: #ffffff55; }
+.page > header.header button[data-open-modal] { background: #ffffff24; border-color: #ffffff66; color: #fff; }
+.page > header.header button[data-open-modal] kbd { background: #ffffff24; color: #fff; }
+
+.sl-markdown-content img { border-radius: 12px; box-shadow: 0 0 0 1px var(--sl-color-gray-5); }
+.starlight-aside { border-inline-start: 0; border-radius: 12px; }

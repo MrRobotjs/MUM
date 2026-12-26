@@ -1,5 +1,7 @@
 # Getting started with MUM
 
+This page covers installing, reaching and backing up MUM. The [full guide](https://mrrobotjs.github.io/MUM/guide/install/) also explains every feature.
+
 MUM is one program file. You don't need to install Python, Node.js, a database or Docker. Download the file for your computer, start it, and open the dashboard in your web browser.
 
 | Your computer | File |
@@ -46,7 +48,7 @@ Open the dashboard address it prints in your browser.
 
 On the first visit, MUM opens the setup wizard. Create the owner account, then add your media servers. Until setup is finished, every page leads back to the wizard.
 
-MUM works with **Plex, Jellyfin, Emby, Kavita, Audiobookshelf, Komga and RomM**. Support for each is built in; there is nothing to install. Features differ between servers, and the dashboard offers only what a server supports. Plugin archives made for the older Python version of MUM cannot be used.
+MUM works with **Plex, Jellyfin, Emby, Kavita, Audiobookshelf, Komga, RomM and Tofa**. Support for each is built in; there is nothing to install. Features differ between servers, and the dashboard offers only what a server supports.
 
 ## 3. Stop MUM
 
@@ -67,7 +69,7 @@ The folder contains:
 - `mum.sqlite` (with `mum.sqlite-wal` and `mum.sqlite-shm`): the database.
 - `mum-config.json`: network settings (see below).
 - `invitation.key` and `plex.key`: encryption keys. **These cannot be recreated.** Without them, encrypted invitation links and Plex credentials are lost.
-- `Image Cache`: cached server images, organized by service and server. Configure the shared or per-server disk limit under **Settings → Advanced**; the default shared limit is 1 GiB. Cached images can be removed and fetched again when available.
+- `Image Cache`: cached server images, organized by service and server. Configure the shared or per-server disk limit under **Settings → Cache**; the default shared limit is 1 GiB. Cached images can be removed and fetched again when available.
 - `.mum.lock`: stops two copies of MUM from using the same folder. Leave it alone.
 
 ### Backups
@@ -255,7 +257,7 @@ docker compose logs -f mum
 
 Logs include startup, monitoring configuration, poll session counts and changes, provider sync results, log persistence stalls/recovery and shutdown. Provider credentials and raw session payloads are omitted. For more detail, use `--log-level debug` with the executable, or set `MUM_LOG_LEVEL: debug` under the Compose service's `environment` and recreate it. Supported levels are `debug`, `info` (default), `warn` and `error`.
 
-New active Plex, Jellyfin and Emby servers added by the owner use native WebSocket notifications for faster updates, with complete HTTP snapshots and polling every 30 seconds for recovery. The upgrade also selects sockets for already-enabled Plex monitors. Review or disable this under **Streams → Streaming Settings → Activity monitoring**. Existing monitoring choices stay intact; delegated additions require owner review. Changing server credentials or connection settings pauses monitoring until the owner saves the monitoring configuration again.
+New active Plex, Jellyfin and Emby servers added by the owner use native WebSocket notifications for faster updates, with complete HTTP snapshots and polling every 30 seconds for recovery. **Settings → Info** shows the connection of each server.
 
 ## Licence
 

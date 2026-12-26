@@ -36,4 +36,4 @@ It works the same way on a phone.
 
 ## Where the information comes from
 
-Movies and shows come from TMDB. The Docker image has a key built in. The downloadable files may not: without a key, Discover searches through Radarr and Sonarr. You can add your own free key under **Settings → Integrations**. Music comes from MusicBrainz and ListenBrainz, and album covers from the Cover Art Archive.
+Movies and shows come from TMDB. The Docker image and the downloadable files have a key built in. If you built MUM yourself, there may be no key, and Discover searches through Radarr and Sonarr instead. You can add your own free key under **Settings → Integrations**. Music comes from MusicBrainz and ListenBrainz, and album covers from the Cover Art Archive.

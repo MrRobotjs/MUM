@@ -1,5 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import { MEMBER_ACCESS_CODES, MEMBER_SERVER_STATES, MEMBER_STATUSES, type MemberAccessCode, type MemberServerState, type MemberStatus } from './planMembers'
+import { MEMBER_ACCESS_CODES, MEMBER_SERVER_STATES, MEMBER_STATUSES, thenPlan, type MemberAccessCode, type MemberServerState, type MemberStatus } from './planMembers'
 import { parsePlanValues, parsePrice, type PlanPrice, type PlanServerInfo, type PlanValues } from './plans'
 
 /** A plan the way members see it: its servers and libraries by name. */
@@ -42,7 +42,7 @@ const text = (v: unknown): v is string => typeof v === 'string' && v !== ''
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => (list as readonly unknown[]).includes(v)
 
 /** Only a web address opens, never another kind of link. */
-function webAddress(value: unknown): string | null {
+export function webAddress(value: unknown): string | null {
   if (!text(value)) return null
   try {
     const url = new URL(value)
@@ -169,4 +169,12 @@ export function ownAccessText(m: OwnMembership, access: OwnAccess): { text: stri
   if (access.state !== 'given') return { text: 'Getting your access ready…', problem: false }
   const all = m.plan.values.servers.find((s) => s.server_id === access.server_id)?.all_libraries
   return { text: all ? 'All libraries' : server?.libraries.join(', ') || 'Your libraries', problem: false }
+}
+
+/** What to do about a payment that is due, before the access ends on the date given. */
+export function unpaidText(m: OwnMembership, until: string): string {
+  const then = thenPlan(m)
+  const what = m.by_stripe ? `The last payment didn’t go through. Update your card with “Manage payment” before ${until} to keep your access.`
+    : m.pay_every.length ? `Pay for it before ${until} to keep your access.` : `You keep your access until ${until}. Ask your administrator to renew it.`
+  return then ? `${what} Otherwise you move to ${then} then.` : what
 }

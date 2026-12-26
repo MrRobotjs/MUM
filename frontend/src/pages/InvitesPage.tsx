@@ -1,8 +1,10 @@
 import { invitationExpiryFields } from '../util/calendarDates';
 import { inviteLinkWarning } from '../lib/publicAddress';
 import { fullServersWarning } from '../lib/memberCapacity';
-import { useState, useMemo, useEffect, type FormEvent, type ReactElement } from 'react';
+import { useState, useMemo, useEffect, useEffectEvent, type FormEvent, type ReactElement } from 'react';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useAlerts } from '../contexts/AlertContext';
+import { appPaths } from '../router/appLinks';
 import { useInvites } from '../hooks/useInvites';
 import { useAdminApi } from '../hooks/useAdminApi';
 import { useMediaServices } from '../hooks/useMediaServices';
@@ -194,7 +196,7 @@ export const InvitesPage = () => {
   const { summary } = useInviteSummary();
   // Discord defaults pre-tick new invites; readiness decides which Discord
   // requirements the invite form offers.
-  const { settings: discordSettings } = useDiscordSettings();
+  const { settings: discordSettings, error: discordError } = useDiscordSettings();
   const { data: plans } = usePlans(useSubscriptionsFeature());
   const { invites, pagination, loading, error, refresh } = useInvites({
     status: statusFilter === 'all' ? undefined : statusFilter,
@@ -266,7 +268,7 @@ export const InvitesPage = () => {
     }
   };
 
-  const openCreateModal = () => {
+  const openCreateModal = (planIds?: number[]) => {
     const defaultRequireGuild = Boolean(discordSettings?.membership_ready) && (discordSettings?.default_require_discord_guild_membership ?? false);
     const defaultRequireAuth = Boolean(discordSettings?.invite_ready) && (discordSettings?.default_require_discord_auth ?? false);
     const requireAuth = defaultRequireAuth || defaultRequireGuild;
@@ -274,9 +276,23 @@ export const InvitesPage = () => {
     setEditingInitialValues({
       require_discord_auth: requireAuth,
       require_discord_guild_membership: defaultRequireGuild,
+      ...(planIds ? { plan_ids: planIds } : {}),
     });
     setModalOpen(true);
   };
+
+  // Coming from a plan's Invite someone button opens a new invite with that plan chosen.
+  const { plan: invitedPlan } = useSearch({ from: '/admin/invites' });
+  const navigate = useNavigate();
+  const inviteToPlan = useEffectEvent((id: number) => {
+    void navigate({ to: appPaths.invites, search: {}, replace: true });
+    if (plans?.plans.some((plan) => plan.id === id && !plan.archived_at)) openCreateModal([id]);
+    else showError('That plan isn’t offered any more.');
+  });
+  const readyToInvite = Boolean(plans && (discordSettings || discordError));
+  useEffect(() => {
+    if (invitedPlan && readyToInvite) inviteToPlan(invitedPlan);
+  }, [invitedPlan, readyToInvite]);
 
   const openEditModal = (invite: InviteRow) => {
     setEditingInvite(invite);
@@ -370,7 +386,7 @@ export const InvitesPage = () => {
 
   const headerActions = (
     <div className="flex items-center gap-2">
-      <Button onClick={openCreateModal}>
+      <Button onClick={() => openCreateModal()}>
         <FontAwesomeIcon icon={faPlus} className="mr-2" /> Create Invite
       </Button>
       <DropdownMenu>

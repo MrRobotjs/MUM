@@ -870,7 +870,7 @@ func (a *App) readCatalogueImageSource(ctx context.Context, session string, item
 		}
 		return source, err
 	}
-	if err := requirePermission(ctx, tx, source.Actor, "administrator"); err != nil {
+	if err := checkPosterReader(ctx, tx, source.Actor, ownPlayedTitleSQL, item, source.Actor, source.Actor, source.Actor); err != nil {
 		return source, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),i.external_id,coalesce(i.thumb_path,''),l.id,s.id,s.config_revision,coalesce(l.library_type,''),l.external_id
@@ -891,8 +891,8 @@ func (a *App) catalogueImageProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveSignedImage serves a signed poster URL. The URL proves only that this
-// server issued it recently for one session and row; the session, its
-// administrator permission and the row's library/server state are rechecked
+// server issued it recently for one session and row; the session, whether it
+// may see the picture and the row's library/server state are rechecked
 // on every fetch before the provider is contacted, and again before delivery.
 func (a *App) serveSignedImage(w http.ResponseWriter, r *http.Request, param, purpose string,
 	read func(context.Context, string, int64) (catalogueImageSource, error),

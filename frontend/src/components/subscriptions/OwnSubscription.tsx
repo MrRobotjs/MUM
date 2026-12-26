@@ -13,7 +13,8 @@ import { useAlerts } from '../../contexts'
 import { useAuth } from '../../contexts/AuthContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { useOwnSubscription } from '../../hooks/useOwnSubscription'
-import { BLOCKED_TEXT, canRetry, checkPayment, checkPaymentChanges, openPaymentsPage, openPayPage, ownAccessText, retryOwnAccess, startPlan, type OfferedPlan, type OwnMembership, type OwnSubscription as OwnSubscriptionPage } from '../../lib/ownSubscription'
+import { useStripePage } from '../../hooks/useStripePage'
+import { BLOCKED_TEXT, canRetry, checkPayment, checkPaymentChanges, openPaymentsPage, openPayPage, ownAccessText, retryOwnAccess, startPlan, unpaidText, type OfferedPlan, type OwnMembership, type OwnSubscription as OwnSubscriptionPage } from '../../lib/ownSubscription'
 import { thenPlan, untilLabel } from '../../lib/planMembers'
 import { formatRate, priceEvery, priceText, type PlanPrice } from '../../lib/plans'
 import { cn } from '@/lib/utils'
@@ -25,23 +26,6 @@ import { PlanCard } from './PlanCard'
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
 const EVERY = ['month', 'year'] as const
 const EVERY_NAMES = { month: 'monthly', year: 'yearly' } as const
-
-/** Leaves for one of Stripe's pages, which leads back here. */
-function useStripePage(refresh: () => Promise<unknown>) {
-  const { error: showError } = useAlerts()
-  const [busy, setBusy] = useState(false)
-  const open = async (page: () => Promise<string>) => {
-    setBusy(true)
-    try {
-      window.location.assign(await page())
-    } catch (e) {
-      showError((e as Error).message)
-      await refresh()
-      setBusy(false)
-    }
-  }
-  return { busy, open }
-}
 
 const PayButton = ({ plan, every, busy, onPay, outline = false, className, children }: { plan: { id: number; revision: number }; every: PlanPrice['every']; busy: boolean; outline?: boolean; onPay: (page: () => Promise<string>) => Promise<void>; className?: string; children: React.ReactNode }) => (
   <Button type="button" variant={outline ? 'outline' : 'default'} className={className} disabled={busy} onClick={() => void onPay(() => openPayPage(plan, every))}>{busy ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faCreditCard} />}{children}</Button>
@@ -78,12 +62,12 @@ function usePaymentCheck(own: OwnSubscriptionPage | undefined, show: (next: OwnS
 function PlanAlert({ member, until }: { member: OwnMembership; until: string }) {
   const name = member.plan.values.name
   if (member.status !== 'payment_due' && member.status !== 'ended') return null
-  const ended = member.status === 'ended', pay = member.pay_every.length > 0, then = thenPlan(member)
+  const ended = member.status === 'ended', pay = member.pay_every.length > 0
   return (
     <Alert variant={ended ? 'destructive' : 'warning'} className="mb-6">
       <FontAwesomeIcon icon={faTriangleExclamation} />
       <AlertTitle>{ended ? `Your ${name} plan has ended` : `Your ${name} plan isn’t paid`}</AlertTitle>
-      <AlertDescription>{ended ? pay ? 'Your account, history and requests are still here. Pay for the plan to get it back.' : 'Your account, history and requests are still here. Ask your administrator if you want the plan back.' : <>{member.by_stripe ? `The last payment didn’t go through. Update your card with “Manage payment” before ${until} to keep your access.` : pay ? `Pay for it before ${until} to keep your access.` : `You keep your access until ${until}. Ask your administrator to renew it.`}{then ? ` Otherwise you move to ${then} then.` : ''}</>}</AlertDescription>
+      <AlertDescription>{ended ? pay ? 'Your account, history and requests are still here. Pay for the plan to get it back.' : 'Your account, history and requests are still here. Ask your administrator if you want the plan back.' : unpaidText(member, until)}</AlertDescription>
     </Alert>
   )
 }

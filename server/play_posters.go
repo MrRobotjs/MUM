@@ -23,6 +23,7 @@ type playPoster struct {
 	row          int64  // the play's row, for its stored poster
 	imported     bool   // the row is an imported play rather than MUM's
 	stored       bool   // the play kept a poster reference
+	player       string // set to sign for this member, who sees only titles they played
 }
 
 func (a *App) playPosterURL(ctx context.Context, tx *sql.Tx, session string, p playPoster, now time.Time) (string, error) {
@@ -36,6 +37,13 @@ func (a *App) playPosterURL(ctx context.Context, tx *sql.Tx, session string, p p
 			err := tx.QueryRowContext(ctx, `SELECT coalesce(thumb_path,'')<>'' FROM media_items WHERE id=?`, link.Media).Scan(&thumb)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return "", err
+			}
+			if thumb && p.player != "" {
+				err := checkPosterReader(ctx, tx, p.player, ownPlayedTitleSQL, link.Media, p.player, p.player, p.player)
+				if err != nil && !errors.Is(err, ErrForbidden) {
+					return "", err
+				}
+				thumb = err == nil
 			}
 			if thumb {
 				return a.catalogueImageURL(session, link.Media, now), nil

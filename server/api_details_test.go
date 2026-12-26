@@ -675,6 +675,14 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 	call(tofaApp.a, "POST /api/auth/tofa/{attempt}/poll", "", empty, attemptCookie(w), "{attempt}", id)
 	call(tofaApp.a, "POST /api/auth/tofa/{attempt}/cancel", "", empty, attemptCookie(w), "{attempt}", id)
 
+	home, _, _ := homeStreamFixture(t)
+	activityExec(t, home.store, "UPDATE media_servers SET public_url='https://media.example.com',color='#7c3aed'")
+	call(home.app, "GET /api/account/watching", home.token, nil, nil)
+	seedWatch(t, home, "earlier", "earlier", "Movie", "Another film", time.Now().Add(-24*time.Hour), 60)
+	call(home.app, "GET /api/account/home", home.token, nil, nil)
+	activityExec(t, home.store, "UPDATE service_accounts SET is_active=0")
+	call(home.app, "GET /api/account/home", home.token, nil, nil)
+
 	for route := range apiSignInDetails {
 		if !checked[route] {
 			t.Error("not compared with a real answer:", route)

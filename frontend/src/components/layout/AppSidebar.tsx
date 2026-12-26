@@ -48,11 +48,13 @@ import { useSubscriptionsFeature } from "@/hooks/usePlans"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
+import { useAppName } from "@/hooks/useAppName"
 import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, hasAdminAccess, hasPermission, hasAnyPermission } = useAuth()
+  const appName = useAppName()
   const { discover } = useDiscoverFeature()
   const subscriptions = useSubscriptionsFeature()
   const { apps: arrApps } = useArrApps(isAdministrator)
@@ -281,10 +283,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                 <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                   <FontAwesomeIcon icon={faDesktop} className="size-4" />
                 </div>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-semibold">Admin Dashboard</span>
-                  <span className="truncate text-xs">Media User Manager</span>
-                </div>
+                <span className="truncate text-base font-semibold">{appName}</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>

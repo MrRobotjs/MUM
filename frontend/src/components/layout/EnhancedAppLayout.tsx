@@ -10,6 +10,7 @@ import { NotificationDropdown } from './NotificationDropdown';
 import { ActivityDropdown } from './ActivityDropdown';
 import { NavUser } from './NavUser';
 import { useAuth } from '../../contexts/AuthContext';
+import { useAppName } from '@/hooks/useAppName';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { Separator } from '@/components/ui/separator';
@@ -36,13 +37,13 @@ export const EnhancedAppLayout = ({
   children,
   showSidebar = true,
 }: EnhancedAppLayoutProps) => {
-  const { session, hasAdminAccess, user } = useAuth();
+  const { hasAdminAccess, user } = useAuth();
   const location = useLocation();
   const isMobile = useIsMobile();
   const [showMobileHeader, setShowMobileHeader] = useState(true);
   const lastScrollY = useRef(0);
 
-  const appName = session?.app_name || 'Multimedia User Manager';
+  const appName = useAppName();
   const breadcrumbs = generateBreadcrumbs(location.pathname, useCurrentBreadcrumbNames());
 
   useEffect(() => {

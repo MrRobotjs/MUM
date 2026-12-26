@@ -27,7 +27,13 @@ func (a *App) readActivityPictureSource(ctx context.Context, session string, ite
 		}
 		return source, err
 	}
-	if err := requirePermission(ctx, tx, source.Actor, "administrator"); err != nil {
+	reader := func() error {
+		return checkPosterReader(ctx, tx, source.Actor, ownLivePlaySQL, item, source.Actor, source.Actor)
+	}
+	if avatar {
+		reader = func() error { return requirePermission(ctx, tx, source.Actor, "administrator") }
+	}
+	if err := reader(); err != nil {
 		return source, err
 	}
 	externalColumn, tagColumn := `coalesce(json_extract(c.display_json,'$.poster_item'),'')`, `coalesce(json_extract(c.display_json,'$.poster_path'),'')`
@@ -84,8 +90,9 @@ const activityHistoryPosterPurpose = "activity-history-poster"
 
 // readActivityHistoryImageSource resolves the poster stored with a retained
 // play. Unlike live posters it does not require current playback, but the
-// administrator session, active server and enabled provider are rechecked
-// on every fetch, and only a validated catalogue reference is ever used.
+// session, whether it may see the play (checkPosterReader), the active server
+// and the enabled provider are rechecked on every fetch, and only a validated
+// catalogue reference is ever used.
 func (a *App) readActivityHistoryImageSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
 	var source catalogueImageSource
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -99,7 +106,7 @@ func (a *App) readActivityHistoryImageSource(ctx context.Context, session string
 		}
 		return source, err
 	}
-	if err := requirePermission(ctx, tx, source.Actor, "administrator"); err != nil {
+	if err := checkPosterReader(ctx, tx, source.Actor, ownPlaySQL, item, source.Actor, source.Actor); err != nil {
 		return source, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),coalesce(nullif(h.poster_item,''),nullif(h.parent_item_id,''),h.item_id,''),coalesce(h.poster_path,''),s.id,s.config_revision,coalesce(h.parent_item_id,'')
@@ -121,7 +128,7 @@ const importedHistoryPosterPurpose = "imported-history-poster"
 
 // readImportedHistoryImageSource resolves the poster stored with a play
 // imported from a server's own history, with the same rechecks as a retained
-// MUM play: an administrator session, an active server, an enabled provider
+// MUM play: a session that may see the play, an active server, an enabled provider
 // and a reference valid for that kind of server.
 func (a *App) readImportedHistoryImageSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
 	var source catalogueImageSource
@@ -136,7 +143,7 @@ func (a *App) readImportedHistoryImageSource(ctx context.Context, session string
 		}
 		return source, err
 	}
-	if err := requirePermission(ctx, tx, source.Actor, "administrator"); err != nil {
+	if err := checkPosterReader(ctx, tx, source.Actor, ownImportedPlaysSQL+` AND i.rowid=?`, source.Actor, item); err != nil {
 		return source, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),coalesce(nullif(i.poster_item,''),i.item_id,''),coalesce(i.poster_path,''),s.id,s.config_revision

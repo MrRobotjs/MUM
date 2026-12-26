@@ -135,11 +135,16 @@ export const ReviewRow = ({ request, decisions, onDeleted }: {
 }
 
 /** One of your requests: Cancel request while yours is pending, Leave when you follow someone else's. */
-export const MyRequestRow = ({ request, busy, onWithdraw }: { request: MediaRequest; busy: boolean; onWithdraw: () => void }) => {
+export const MyRequestRow = ({ request, busy = false, onWithdraw }: {
+  request: MediaRequest
+  busy?: boolean
+  /** Left out where the list is only for looking. */
+  onWithdraw?: () => void
+}) => {
   const { formatRelative } = useAccountDisplay()
   return (
     <TitleRow title={request} about={describeTitle(request, request.seasons, request.is_4k && '4K', `${request.following ? 'Following since' : 'Requested'} ${formatRelative(request.created_at)}`)}
-      actionWidth="w-32" action={canWithdraw(request) ? <Button variant="outline" size="sm" onClick={onWithdraw} disabled={busy}>{request.following ? 'Leave' : 'Cancel request'}</Button> : null}>
+      actionWidth={onWithdraw ? 'w-32' : undefined} action={onWithdraw && canWithdraw(request) ? <Button variant="outline" size="sm" onClick={onWithdraw} disabled={busy}>{request.following ? 'Leave' : 'Cancel request'}</Button> : null}>
       <Status request={request} note={request.decline_reason ? <span className="text-muted-foreground">“{request.decline_reason}”</span> : null} />
     </TitleRow>
   )

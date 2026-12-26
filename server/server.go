@@ -243,6 +243,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PUT /api/settings/destinations/{destination}/enabled", a.changeNotificationDestination)
 	handle("DELETE /api/settings/destinations/{destination}", a.changeNotificationDestination)
 	handle("GET /api/account/sessions", a.accountSessions)
+	handle("GET /api/account/home", a.accountHomePage)
+	handle("GET /api/account/watching", a.accountWatching)
 	handle("GET /api/account/subscription", a.accountSubscription)
 	handle("POST /api/account/subscription", a.startSubscription)
 	handle("POST /api/account/subscription/access", a.retryOwnAccess)

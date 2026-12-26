@@ -47,6 +47,7 @@ export const appPaths = {
   discoverPerson: '/discover/person/$personId',
   discoverCredits: '/discover/$mediaType/$tmdbId/$part',
   requests: '/requests',
+  invites: '/admin/invites',
 } as const;
 
 type ID = string | number;
@@ -58,6 +59,9 @@ const serverParams = (address:string) => { const [serverType,serverId] = address
 export const appLinks = {
   plan: (planId: ID) => ({to: appPaths.plan, params: {planId: String(planId)}}),
   user: (uuid: string) => ({to: appPaths.user, params: {uuid}}),
+  userHistory: (uuid: string) => ({to: appPaths.user, params: {uuid}, search: {tab: 'history' as const}}),
+  // Opens Create Invite with the plan chosen.
+  inviteToPlan: (planId: number) => ({to: appPaths.invites, search: {plan: planId}}),
   server: (serverId: string) => ({to: appPaths.server, params: serverParams(serverId)}),
   serverUsers: (serverId: string) => ({to: appPaths.serverUsers, params: serverParams(serverId)}),
   serverUser: (serverId: string, username: string) => ({to: appPaths.serverUser, params: {...serverParams(serverId), username}}),

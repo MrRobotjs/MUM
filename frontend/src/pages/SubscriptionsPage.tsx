@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBoxArchive, faCircleExclamation, faCreditCard, faPenToSquare, faPlus, faRotateLeft, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
+import { faBoxArchive, faCircleExclamation, faCreditCard, faPenToSquare, faPlus, faRotateLeft, faTicket, faUserPlus, faUsers } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -69,9 +69,10 @@ function Plans() {
               <PlanCard plan={plan} servers={catalogue.servers} tag={<Badge variant="secondary">{plan.shown ? 'Shown' : 'Hidden'}</Badge>}>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                   <span className="text-sm text-muted-foreground">{members.data ? placesText(plan, members.data.filter((m) => m.plan_id === plan.id && m.status !== 'ended').length) : null}</span>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <Button variant="ghost" size="sm" disabled={busy !== null} aria-label={`Archive ${plan.name}`} onClick={() => void archive(plan, true)}><FontAwesomeIcon icon={faBoxArchive} />Archive</Button>
                     <Button variant="secondary" size="sm" asChild><Link {...appLinks.plan(plan.id)} aria-label={`Edit ${plan.name}`}><FontAwesomeIcon icon={faPenToSquare} />Edit</Link></Button>
+                    <Button variant="secondary" size="sm" asChild><Link {...appLinks.inviteToPlan(plan.id)} aria-label={`Invite someone to ${plan.name}`}><FontAwesomeIcon icon={faTicket} />Invite someone</Link></Button>
                   </div>
                 </div>
               </PlanCard>

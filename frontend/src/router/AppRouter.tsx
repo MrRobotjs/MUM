@@ -233,7 +233,12 @@ const adminUserByUuid = createRoute({
     return { tab: tabVal }
   },
 })
-const adminInvites = createRoute({ getParentRoute: () => adminRoute, path: 'invites', component: InvitesPage })
+const adminInvites = createRoute({ getParentRoute: () => adminRoute, path: 'invites', component: InvitesPage,
+  // A plan's Invite someone button opens Create Invite with the plan chosen.
+  validateSearch: (search: Record<string, unknown>): { plan?: number } => {
+    const plan = Number(search.plan)
+    return Number.isSafeInteger(plan) && plan > 0 ? { plan } : {}
+  } })
 const adminSubscriptions = createRoute({ getParentRoute: () => adminRoute, path: 'subscriptions', component: SubscriptionsPage,
   validateSearch: (search): { tab?: 'plans' } => (search.tab === 'plans' ? { tab: 'plans' } : {}) })
 const adminPlanCreate = createRoute({ getParentRoute: () => adminRoute, path: 'subscriptions/plans/new', component: PlanCreatePage })

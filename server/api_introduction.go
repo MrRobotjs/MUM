@@ -206,7 +206,7 @@ type apiLiveEvent struct {
 
 var apiLiveEvents = []apiLiveEvent{
 	{"notifications.YOUR-UUID", forMembers, "NotificationInvalidated", "Your messages changed. Read them with `GET /api/notifications`.", `{"actor_uuid": "YOUR-UUID"}`},
-	{"activity.YOUR-UUID.own", forMembers, "ActivityInvalidated", "Your own streams changed. Read them with `GET /api/activity/current`.", `{"actor_uuid": "YOUR-UUID", "scope": "own"}`},
+	{"activity.YOUR-UUID.own", forMembers, "ActivityInvalidated", "Your own streams changed. Read them with `GET /api/account/watching` or `GET /api/activity/current`.", `{"actor_uuid": "YOUR-UUID", "scope": "own"}`},
 	{"activity.YOUR-UUID.all", forAdministrators, "ActivityInvalidated", "Someone's streams changed. Read them with `GET /api/activity/current` and `scope=all`.", `{"actor_uuid": "YOUR-UUID", "scope": "all"}`},
 	{"history.YOUR-UUID.own", forMembers, "HistoryInvalidated", "Your play history changed. Read it with `GET /api/activity/history`.", `{"actor_uuid": "YOUR-UUID", "scope": "own"}`},
 	{"history.YOUR-UUID.all", forAdministrators, "HistoryInvalidated", "Someone's play history changed. Read it with `GET /api/activity/history` and `scope=all`.", `{"actor_uuid": "YOUR-UUID", "scope": "all"}`},

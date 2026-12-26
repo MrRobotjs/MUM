@@ -213,7 +213,8 @@ func TestIdentityTimelineAuthority(t *testing.T) {
 	}
 }
 
-// An imported play's poster is a signed, administrator-only link; the stored
+// An imported play's poster is a signed link, only for administrators and
+// whoever played it; the stored
 // Plex path never reaches the browser, and a viewer's own timeline has none.
 func TestIdentityTimelinePlexPosters(t *testing.T) {
 	a, s, token, viewer, local := timelineFixture(t)
@@ -236,13 +237,18 @@ func TestIdentityTimelinePlexPosters(t *testing.T) {
 	if _, own := readTimeline(t, a, viewer, local, url.Values{"scope": {"own"}, "records": {"server"}}); own.Items[0].Poster != "" {
 		t.Fatal("a viewer got a poster link", own.Items[0].Poster)
 	}
-	// A link signed for the viewer's own session is refused: posters are for administrators.
+	// Whoever played it may see it, until the account is no longer theirs.
 	var session string
 	if err := s.reader.QueryRow("SELECT id FROM app_sessions WHERE user_uuid=?", local).Scan(&session); err != nil {
 		t.Fatal(err)
 	}
-	if got := apiRequest(a, "GET", a.signedImageURL(importedHistoryPosterPurpose, "/api/activity/imported-history-images", session, rowid, time.Now()), "", nil, nil).Code; got != 403 {
-		t.Fatal("a viewer's link was served", got)
+	own := a.signedImageURL(importedHistoryPosterPurpose, "/api/activity/imported-history-images", session, rowid, time.Now())
+	if got := apiRequest(a, "GET", own, "", nil, nil).Code; got != 502 {
+		t.Fatal("the player's own poster was refused", got)
+	}
+	activityExec(t, s, "UPDATE service_links SET link_kind='delegate' WHERE user_uuid=?", local)
+	if got := apiRequest(a, "GET", own, "", nil, nil).Code; got != 403 {
+		t.Fatal("somebody else's poster was served", got)
 	}
 }
 

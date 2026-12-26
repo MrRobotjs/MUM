@@ -214,6 +214,16 @@ var apiSignInDetails = map[string]apiDetail{
 	},
 	"POST /api/account/sessions/sign-out-others": {Answer: `{"ended": 2, "signed_out_here": false}`, Errors: []apiError{apiForbidden}},
 	"POST /api/account/sessions/sign-out-all":    {Answer: `{"ended": 3, "signed_out_here": true}`, Errors: []apiError{apiForbidden}},
+	"GET /api/account/home": {
+		Answer: `{"access_ends_at": null, "servers": [{"server_id": 1, "server_name": "Home", "service_type": "jellyfin", "server_color": "#7c3aed", "username": "alex", "state": "ready", "url": "https://media.example.com", "access_ends_at": null}],
+ "recent_plays": [{"id": "mum-9051", "server_id": 1, "server_name": "Home", "service_type": "jellyfin", "media_type": "Episode", "title": "The Pilot", "parent_title": "A Show", "played_at": "2026-12-22T21:10:00Z", "poster_url": "/api/activity/history-images/9051?…"}]}`,
+		Errors: []apiError{apiForbidden},
+	},
+	"GET /api/account/watching": {
+		Answer: `{"read_at": "2026-12-23T18:30:00Z", "streams": [{"id": "9051", "server_id": 1, "server_name": "Home", "service_type": "plex", "server_color": "", "media_type": "episode", "title": "The Pilot", "parent_title": "Season 1", "grandparent_title": "A Show", "year": "2026",
+ "paused": false, "position_ticks": "18000000000", "duration_ticks": "27000000000", "last_observed_at": "2026-12-23T18:29:58Z", "quality": "Original (6.9 Mbps)", "transcoding": false, "device": "Living room", "poster_url": "/api/activity/images/9051?…"}]}`,
+		Errors: []apiError{apiForbidden, {409, "CONFLICT", "A server or an account changed at the same moment. Read it again."}},
+	},
 	"GET /api/account/service-links": {
 		Sometimes: []apiField{{Name: "links.avatar_url", About: "The account's picture, if it has one."}},
 		Answer: `{"links": [{"service_uuid": "` + apiExampleService + `", "server_id": 1, "server_name": "Home", "server_type": "jellyfin", "username": "alex", "can_unlink": false, "server_color": "#7c3aed", "avatar_url": "/api/service-avatars/31?…"}],

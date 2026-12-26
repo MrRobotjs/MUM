@@ -86,7 +86,7 @@ Open `http://localhost:5699`, or your server's address, and create the owner acc
 | Tag | What it is |
 | --- | --- |
 | `edge` | The newest code on `main` |
-| `beta` | The newest prerelease, once there is one |
+| `beta` | The newest prerelease |
 | `latest` | The newest stable release |
 | `v2026.03.01` | One release, by its version |
 | `edge-<commit>` | One build of `main`, by its full commit |
@@ -116,7 +116,7 @@ MUM is also a single file with everything built in. There is nothing else to ins
 | Linux, 64-bit Intel or AMD | `mum-linux-amd64` |
 | Mac with Apple silicon | `mum-macos-arm64` |
 
-The files will be on the [releases page](https://github.com/MrRobotjs/MUM/releases) from the next release on. Until then, use Docker or [build the file yourself](#development). MUM isn't signed, so Windows and macOS warn you the first time; the [guide](https://mrrobotjs.github.io/MUM/guide/install/#one-file-no-docker) shows how to allow it.
+Download them from the [releases page](https://github.com/MrRobotjs/MUM/releases). MUM isn't signed, so Windows and macOS warn you the first time; the [guide](https://mrrobotjs.github.io/MUM/guide/install/#one-file-no-docker) shows how to allow it.
 
 ## Guide
 
@@ -140,7 +140,7 @@ cd .. && go build -o mum ./server
 go test ./...
 ```
 
-`npm run dev` in `frontend/` starts a development server that passes API calls to a MUM running on port 5699. `go run ./tools/release -version vX.Y.Z` builds the files for every system. To add support for another app, see [media servers](server/providers/README.md) or [Arr apps](server/arrapps/README.md).
+`npm run dev` in `frontend/` starts a development server that passes API calls to a MUM running on port 5699. `go run ./tools/release -version vX.Y.Z` builds the files for every system. For a release, run the **Release files** workflow with the version: it builds and starts the files, then leaves a draft to check and publish. To add support for another app, see [media servers](server/providers/README.md) or [Arr apps](server/arrapps/README.md).
 
 ## Contributing
 

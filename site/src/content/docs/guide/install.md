@@ -37,7 +37,7 @@ The image is for 64-bit Intel and AMD computers. The word after the colon decide
 | Tag | What it is |
 | --- | --- |
 | `edge` | The newest code. Use this one for now. |
-| `beta` | The newest prerelease, once there is one. |
+| `beta` | The newest prerelease. |
 | `latest` | The newest stable release. Until the next stable release it's still an older app that this guide doesn't fit. |
 
 ## One file, no Docker

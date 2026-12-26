@@ -40,6 +40,9 @@ export type InviteLibrary = {
 };
 
 export type InviteRow = {
+  /** The plan people join with it. */
+  plan_id?: number | null;
+  plan_name?: string | null;
 	revision?: number;
 	reserved_uses?: number;
 	all_library_server_ids?: number[];

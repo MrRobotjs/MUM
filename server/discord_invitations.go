@@ -485,9 +485,13 @@ func validateInvitationDiscord(ctx context.Context, tx *sql.Tx, requireAuth, req
 	return nil
 }
 
-func invitationDiscordSettingError(w http.ResponseWriter, err error) {
+func invitationSaveError(w http.ResponseWriter, err error) {
 	if errors.Is(err, errInvitationDiscordSetting) {
 		fail(w, 409, "DISCORD_NOT_CONFIGURED", "Enable verified Discord OAuth (and a guild ID for membership) before requiring it, and require sign-in whenever membership is required")
+		return
+	}
+	if errors.Is(err, errSubscriptionsOff) || errors.Is(err, errPlanArchived) {
+		planMemberError(w, err)
 		return
 	}
 	domainError(w, err)

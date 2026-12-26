@@ -13,6 +13,7 @@ import {
   faPlug,
   faBell,
   faCompass,
+  faCreditCard,
 } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
@@ -117,6 +118,14 @@ export const AdminSettingsPage = () => {
           description="Let people browse movies, shows and music, and connect the Arr apps requests go to"
           icon={<FontAwesomeIcon icon={faCompass} className="size-6" />}
           href="/admin/settings/discover"
+        />
+
+        {/* Subscriptions */}
+        <SettingsCategory
+          title="Subscriptions"
+          description="Prepare plans with the servers, libraries and requests people can have"
+          icon={<FontAwesomeIcon icon={faCreditCard} className="size-6" />}
+          href={appPaths.subscriptionSettings}
         />
 
         {/* Destinations */}

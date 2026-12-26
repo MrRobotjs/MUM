@@ -12,9 +12,13 @@ test('Request limit adapters', async t => {
     assert.deepEqual(a.parseDefaultLimits({...limits(), revision: 3, extra: 1}), {...limits(), revision: 3});
     for (const bad of [limits({movie_limit: 0}), limits({movie_limit: 1001}), limits({movie_days: 0}), limits({season_days: 366}), limits({season_limit: '5'}), limits({album_limit: 0}), limits({album_days: 0})])
       assert.throws(() => a.parseDefaultLimits({...bad, revision: 1}));
-    const user = a.parseUserLimits({custom: true, revision: 2, limits: limits(), defaults: limits({movie_limit: null}), exempt: false, used: {movies: 1, seasons: 4, albums: 2}});
-    assert.deepEqual(user, {custom: true, revision: 2, limits: limits(), defaults: limits({movie_limit: null}), exempt: false, used: {movies: 1, seasons: 4, albums: 2}});
-    assert.throws(() => a.parseUserLimits({custom: true, revision: 2, limits: null, defaults: limits(), exempt: false, used: {movies: 0, seasons: 0, albums: 0}}));
+    const user = a.parseUserLimits({custom: true, revision: 2, limits: limits(), plan: null, defaults: limits({movie_limit: null}), exempt: false, used: {movies: 1, seasons: 4, albums: 2}});
+    assert.deepEqual(user, {custom: true, revision: 2, limits: limits(), plan: null, defaults: limits({movie_limit: null}), exempt: false, used: {movies: 1, seasons: 4, albums: 2}});
+    assert.throws(() => a.parseUserLimits({custom: true, revision: 2, limits: null, plan: null, defaults: limits(), exempt: false, used: {movies: 0, seasons: 0, albums: 0}}));
+    const onPlan = {custom: false, revision: 0, limits: null, plan: {name: 'VIP', limits: limits({movie_limit: 20})}, defaults: limits(), exempt: false, used: {movies: 0, seasons: 0, albums: 0}};
+    assert.deepEqual(a.inheritedLimits(a.parseUserLimits(onPlan)), {from: 'Plan VIP', limits: limits({movie_limit: 20})});
+    assert.deepEqual(a.inheritedLimits(a.parseUserLimits({...onPlan, plan: null})), {from: 'Default', limits: limits()});
+    assert.throws(() => a.parseUserLimits({...onPlan, plan: {name: 'VIP', limits: null}}));
     assert.deepEqual(a.parseAllowance({exempt: false, movies: {limit: 5, days: 7, used: 2}, seasons: null, albums: null}), {exempt: false, movies: {limit: 5, days: 7, used: 2}, seasons: null, albums: null});
     assert.throws(() => a.parseAllowance({exempt: false, movies: {limit: 5, days: 7, used: -1}, seasons: null, albums: null}));
   });

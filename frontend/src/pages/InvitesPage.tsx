@@ -8,6 +8,7 @@ import { useAdminApi } from '../hooks/useAdminApi';
 import { useMediaServices } from '../hooks/useMediaServices';
 import { useInviteSummary } from '../hooks/useInviteSummary';
 import { useDiscordSettings } from '../hooks/useSettings';
+import { usePlans, useSubscriptionsFeature } from '../hooks/usePlans';
 import { InvitesTable, InviteRow, InviteModal, InviteFormValues, InviteDetailDialog, InviteCard, FeatureMeta } from '../components/invites';
 import { saveInvitation, applyInvitationAction, invitationShareURL, openInvitation, membershipDateFromDays } from '../lib/invitations';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -140,14 +141,16 @@ const mapInviteToForm = (invite: InviteRow): InviteFormValues => {
       : (invite.libraries ?? []).map((l: InviteLibrary) => l.id);
 
   return {
-    all_library_server_ids: invite.all_library_server_ids,
+    plan_id: invite.plan_id ?? null,
+    all_library_server_ids: invite.plan_id ? [] : invite.all_library_server_ids,
     custom_path: invite.custom_path ?? '',
     ...invitationExpiryFields(invite.expires_at),
     max_uses: invite.max_uses ?? null,
     allow_downloads: invite.allow_downloads ?? false,
     is_active: invite.is_active ?? true,
-    server_ids: serverIds,
-    grant_library_ids: libraryIds,
+    // A plan's servers are its own, so choosing servers instead starts empty.
+    server_ids: invite.plan_id ? [] : serverIds,
+    grant_library_ids: invite.plan_id ? [] : libraryIds,
     invite_to_plex_home: invite.invite_to_plex_home ?? false,
     allow_live_tv: invite.allow_live_tv ?? false,
     allow_4k_transcode: invite.allow_4k_transcode ?? true,
@@ -156,7 +159,7 @@ const mapInviteToForm = (invite: InviteRow): InviteFormValues => {
     grant_purge_whitelist: invite.grant_purge_whitelist ?? false,
     grant_bot_whitelist: false,
     membership_expires_at: membershipDateFromDays(invite.membership_duration_days),
-    server_features: invite.server_features ?? []
+    server_features: invite.plan_id ? [] : invite.server_features ?? []
   };
 };
 
@@ -191,6 +194,7 @@ export const InvitesPage = () => {
   // Discord defaults pre-tick new invites; readiness decides which Discord
   // requirements the invite form offers.
   const { settings: discordSettings } = useDiscordSettings();
+  const { data: plans } = usePlans(useSubscriptionsFeature());
   const { invites, pagination, loading, error, refresh } = useInvites({
     status: statusFilter === 'all' ? undefined : statusFilter,
     page,
@@ -616,6 +620,8 @@ export const InvitesPage = () => {
         }}
         initialValues={editingInitialValues}
         isEditing={Boolean(editingInvite)}
+        plans={plans?.plans}
+        payments={plans?.payments}
         discord={{ ready: Boolean(discordSettings?.invite_ready), membership: Boolean(discordSettings?.membership_ready) }}
         onSubmit={handleSaveInvite}
         loading={saving}

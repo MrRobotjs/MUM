@@ -152,7 +152,7 @@ var apiUserDetails = map[string]apiDetail{
 	},
 	"GET /api/users/{user}/request-limits": {
 		Path: apiUserPath,
-		Answer: `{"custom": true, "revision": 1, "limits": ` + apiExampleLimits + `, "defaults": ` + apiExampleLimits + `, "exempt": false,
+		Answer: `{"custom": true, "revision": 1, "limits": ` + apiExampleLimits + `, "plan": {"name": "VIP", "limits": ` + apiExampleLimits + `}, "defaults": ` + apiExampleLimits + `, "exempt": false,
  "used": {"movies": 2, "seasons": 0, "albums": 0}}`,
 		Errors: []apiError{{404, "USER_NOT_FOUND", "There is no such MUM account."}},
 	},

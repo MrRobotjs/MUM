@@ -7,10 +7,10 @@ import {loadFrontend} from './frontendLoader.mjs';
 function load(){
  return loadFrontend("export {InviteModal} from './src/components/invites/InviteModal';export {setAccessToken} from './src/store/authStore';",{mock:{filter:/^react(?:\/jsx-runtime)?$|\/ui\/|^@\/components$|store\/mediaQueryStore$|@fortawesome\/react-fontawesome/,module:path=>(({path:p})=>{
   if(p==='react/jsx-runtime')return{contents:'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;export const Fragment="fragment";'};
-  if(p==='react')return{contents:'export const useState=(v)=>globalThis.inviteView.state(v);export const useEffect=(f,d)=>globalThis.inviteView.effect(f,d);export const useMemo=(f)=>f();export const useRef=(v)=>globalThis.inviteView.state({current:v})[0];'};
+  if(p==='react')return{contents:'export const useState=(v)=>globalThis.inviteView.state(v);export const useEffect=(f,d)=>globalThis.inviteView.effect(f,d);export const useMemo=(f)=>f();export const cloneElement=v=>v;export const useRef=(v)=>globalThis.inviteView.state({current:v})[0];'};
   if(p.endsWith('mediaQueryStore'))return{contents:'export const useMediaQuery=()=>globalThis.inviteDesktop===true;'};
   if(p==='@/components')return{contents:'export const ServiceIcon="ServiceIcon";'};
-  const names=p.endsWith('/collapsible')?['Collapsible','CollapsibleContent','CollapsibleTrigger']:p.endsWith('react-fontawesome')?['FontAwesomeIcon']:p.endsWith('/responsive-dialog')?['ResponsiveDialog']:[p.split('/').at(-1).replace(/^./,x=>x.toUpperCase())];
+  const names=p.endsWith('/collapsible')?['Collapsible','CollapsibleContent','CollapsibleTrigger']:p.endsWith('/select')?['Select','SelectContent','SelectItem','SelectTrigger','SelectValue']:p.endsWith('react-fontawesome')?['FontAwesomeIcon']:p.endsWith('/responsive-dialog')?['ResponsiveDialog']:[p.split('/').at(-1).replace(/^./,x=>x.toUpperCase())];
   return{contents:names.map(n=>`export const ${n}=${JSON.stringify(n)};`).join('')};
  })({path}).contents}});
 }
@@ -63,4 +63,19 @@ test('editing an invite marks changes and holds closing until reset',async t=>{e
  nodes(tree).find(n=>n.key==='reset').props.onClick();tree=await h.flush();assert.ok(!marked());assert.equal(submit().props.disabled,true);
  nodes(tree).find(n=>n.type==='Input'&&n.props?.type==='number').props.onChange({target:{type:'number',value:'5'}});tree=await h.flush();assert.ok(!marked(),'typing the saved value back is no change');
  dialog().props.onOpenChange(false);assert.equal(closed,1);
+});
+
+// An invite can carry a plan instead of servers of its own: it then sends the
+// plan only, and leaves the length to it.
+test('an invite can give a plan',async t=>{environment(t);globalThis.inviteDesktop=true;const m=await load();m.setAccessToken('session');
+ const plan={id:3,revision:2,name:'VIP',description:'',shown:true,price:{amount:500,currency:'USD',every:'month'},length_days:null,trial_days:7,max_members:null,servers:[{server_id:1,all_libraries:true,library_ids:[],allow_downloads:true,allow_4k_transcode:true,allow_live_tv:false}],request_permissions:[],request_limits:{movie_limit:null,movie_days:7,season_limit:null,season_days:7,album_limit:null,album_days:7},archived_at:null};
+ let sent;const h=harness(m.InviteModal,{open:true,onClose(){},onSubmit(v){sent=v;},plans:[plan,{...plan,id:4,name:'Old',archived_at:'2026-12-25T10:00:00Z'}]});t.after(()=>h.cleanup());let tree=await h.flush();
+ const choice=nodes(tree).find(n=>n.type==='Select');assert.equal(choice.props.value,'servers');
+ assert.deepEqual(nodes(choice).filter(n=>n.type==='SelectItem').map(n=>n.props.value),['servers','3'],'archived plans aren’t offered');
+ choice.props.onValueChange('3');tree=await h.flush();
+ assert.ok(text(tree,'joins this plan'));assert.ok(!text(tree,'No servers available'));
+ nodes(nodes(tree).find(n=>n.props?.['aria-label']==='Invite sections')).filter(n=>n.type==='button')[2].props.onClick();tree=await h.flush();
+ assert.ok(!text(tree,'Membership Expiration'));
+ await nodes(tree).find(n=>n.type==='Button'&&n.key==='submit').props.onClick();
+ assert.equal(sent.plan_id,3);assert.deepEqual(sent.server_ids,[]);
 });

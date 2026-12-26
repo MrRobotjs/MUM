@@ -7,23 +7,24 @@ import { RequestLimitsFields } from '../discover/RequestLimitsFields'
 import { SettingHeader, SettingNotice } from './AccountSettings'
 import { Button } from '../ui/button'
 import { Card, CardContent } from '../ui/card'
-import { describeLimits, fetchUserLimits, limitsProblem, sameLimits, saveUserLimits, userLimitsPath, type RequestLimits, type UserLimits } from '../../lib/requestLimits'
+import { describeLimits, fetchUserLimits, inheritedLimits, limitsProblem, sameLimits, saveUserLimits, userLimitsPath, type RequestLimits, type UserLimits } from '../../lib/requestLimits'
 
 const used = (u: UserLimits['used']) => `${u.movies} movie${u.movies === 1 ? '' : 's'}, ${u.seasons} season${u.seasons === 1 ? '' : 's'} and ${u.albums} album${u.albums === 1 ? '' : 's'}`
 
 function LimitsEditor({ target, saved, done }: { target: string; saved: UserLimits; done: (changed: boolean) => Promise<unknown> }) {
   const { success, error } = useAlerts()
+  const inherited = inheritedLimits(saved)
   const [custom, setCustom] = useState(saved.custom)
-  const [values, setValues] = useState<RequestLimits>(saved.limits ?? saved.defaults)
+  const [values, setValues] = useState<RequestLimits>(saved.limits ?? inherited.limits)
   const [saving, setSaving] = useState(false)
-  const changed = custom !== saved.custom || (custom && !sameLimits(values, saved.limits ?? saved.defaults))
+  const changed = custom !== saved.custom || (custom && !sameLimits(values, saved.limits ?? inherited.limits))
   const problem = custom && changed ? limitsProblem(values) : null
 
   const save = async () => {
     setSaving(true)
     try {
       await saveUserLimits(target, saved.revision, custom, values)
-      success(custom ? 'Their request limits were saved.' : 'They use the default request limits again.')
+      success(custom ? 'Their request limits were saved.' : saved.plan ? 'They use the limits of their plan again.' : 'They use the default request limits again.')
       await done(true)
     } catch (e) {
       error((e as Error).message)
@@ -35,7 +36,7 @@ function LimitsEditor({ target, saved, done }: { target: string; saved: UserLimi
 
   return (
     <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (changed && !problem && !saving) void save() }}>
-      <SwitchRow id={`user-limits-${target}-custom`} label="Own limits" hint={custom ? 'These replace the default limits for this person.' : `Uses the default: ${describeLimits(saved.defaults)}.`}
+      <SwitchRow id={`user-limits-${target}-custom`} label="Own limits" hint={custom ? `These replace the ${saved.plan ? 'limits of their plan' : 'default limits'} for this person.` : `Uses ${saved.plan ? `the limits of ${saved.plan.name}` : 'the default'}: ${describeLimits(inherited.limits)}.`}
         checked={custom} onChange={setCustom} />
       {custom ? <RequestLimitsFields id={`user-limits-${target}`} values={values} onChange={setValues} /> : null}
       {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
@@ -44,12 +45,12 @@ function LimitsEditor({ target, saved, done }: { target: string; saved: UserLimi
   )
 }
 
-/** A person's request limits on their user page: the default or their own. */
+/** A person's request limits on their user page: the default, their plan's or their own. */
 export function UserRequestLimitsCard({ target }: { target: string }) {
   const { data, error, isLoading, mutate } = useSWR(userLimitsPath(target), () => fetchUserLimits(target))
   const [open, setOpen] = useState(false)
   const summary = data
-    ? data.exempt ? 'No limits (administrator)' : `${data.custom ? '' : 'Default · '}${describeLimits(data.limits ?? data.defaults)}`
+    ? data.exempt ? 'No limits (administrator)' : data.limits ? describeLimits(data.limits) : `${inheritedLimits(data).from} · ${describeLimits(inheritedLimits(data).limits)}`
     : isLoading ? 'Loading…' : 'Unavailable'
   const done = async (changed: boolean) => {
     if (changed) setOpen(false)

@@ -114,7 +114,7 @@ var apiSignInDetails = map[string]apiDetail{
 	},
 	"GET /api/auth/session": {
 		Answer: `{"user": ` + apiExampleMe + `, "permissions": ["request_movies"], "setup_complete": true,
- "feature_flags": {"discover": true, "request_movies": true, "request_tv": true, "request_music": false, "request_movies_4k": false, "request_tv_4k": false}, "app_name": "MUM"}`,
+ "feature_flags": {"discover": true, "request_movies": true, "request_tv": true, "request_music": false, "request_movies_4k": false, "request_tv_4k": false, "subscriptions": false}, "app_name": "MUM"}`,
 	},
 	"POST /api/auth/refresh": {
 		Answer: `{` + apiExampleSignedIn + `}`,

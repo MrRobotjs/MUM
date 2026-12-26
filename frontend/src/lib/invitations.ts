@@ -17,7 +17,9 @@ export const transcodePolicyServiceTypes = ['plex', 'jellyfin', 'emby'];
 // Server types with Live TV.
 export const liveTVServiceTypes = ['plex', 'jellyfin', 'emby'];
 // Null expiry = never expires, null max_uses = unlimited, null membership = permanent.
-export type InvitationRecord = { id: number; revision: number; created_at: string; expires_at: string | null; max_uses: number | null; current_uses: number; reserved_uses: number; is_active: boolean; grants: InvitationGrant[]; require_discord_auth?: boolean; require_discord_guild_membership?: boolean; custom_path?: string | null; membership_duration_days?: number | null; token_prefix?: string; archived_at?: string | null };
+export type InvitationRecord = { id: number; revision: number; created_at: string; expires_at: string | null; max_uses: number | null; current_uses: number; reserved_uses: number; is_active: boolean; grants: InvitationGrant[]; require_discord_auth?: boolean; require_discord_guild_membership?: boolean; custom_path?: string | null; membership_duration_days?: number | null; token_prefix?: string; archived_at?: string | null;
+  // The plan people join with the invite. The grants are then the plan's servers.
+  plan_id?: number | null; plan_name?: string | null };
 export type InvitationServer = { id: number; server_nickname: string; service_type: string; is_active: boolean; provider_enabled: boolean; effective_active: boolean; public_url?: string; member_capacity?: unknown };
 type Library = { id: number; server_id: number; external_id: string; name: string; library_type: string };
 export type RecentInvitationUsage = { id: string; plex_username?: string; discord_username?: string; accepted_invite: boolean; used_at: string | null; status_message?: string };
@@ -73,6 +75,7 @@ export function invitationRow(record: InvitationRecord, catalog: InvitationCatal
   const usable = !archived && record.is_active && !expired && !maxed && !paused;
   // The card shows the custom path, else the code's first 12 characters.
   return { id: record.id, revision: record.revision, token: record.token_prefix || `Invitation #${record.id}`, custom_path: record.custom_path ?? undefined,
+    plan_id: record.plan_id ?? null, plan_name: record.plan_name ?? null,
     membership_duration_days: record.membership_duration_days ?? undefined, is_archived: archived, archived_at: record.archived_at ?? null, created_at: record.created_at,
     expires_at: record.expires_at, max_uses: record.max_uses, current_uses: record.current_uses, reserved_uses: record.reserved_uses,
     is_active: record.is_active, is_expired: expired, has_reached_max_uses: maxed, is_usable: usable, is_effectively_usable: usable,
@@ -92,7 +95,7 @@ export function filterInvitations(catalog: InvitationCatalog, filters: { status?
   const rows = catalog.records.map(r => invitationRow(r, catalog));
   const search = filters.search?.toLowerCase().trim();
   // Archived invitations appear only under the Archived filter.
-  const filtered = rows.filter(r => (filters.status === 'archived') === Boolean(r.is_archived)).filter(r => (!search || `${r.token} ${r.custom_path ?? ''} ${r.servers?.map(s => s.server_nickname).join(' ')}`.toLowerCase().includes(search)) &&
+  const filtered = rows.filter(r => (filters.status === 'archived') === Boolean(r.is_archived)).filter(r => (!search || `${r.token} ${r.custom_path ?? ''} ${r.plan_name ?? ''} ${r.servers?.map(s => s.server_nickname).join(' ')}`.toLowerCase().includes(search)) &&
     (!filters.serverId || r.servers?.some(s => s.id === filters.serverId)) &&
     (!filters.status || filters.status === 'all' || filters.status === 'archived' || ({ usable: r.is_usable, paused: r.is_paused, active: r.is_active, inactive: !r.is_active, expired: r.is_expired, maxed: r.has_reached_max_uses } as Record<string, boolean | undefined>)[filters.status]));
   const size = Math.max(1, Math.min(100, filters.pageSize ?? 25));
@@ -144,6 +147,8 @@ export function invitationPayload(values: InviteFormValues, servers: { id: numbe
   if (customPath && (!/^[A-Za-z0-9_-]{3,100}$/.test(customPath) || customPath.length === 43)) throw new Error('Custom paths use 3–100 letters, numbers, - or _');
   const membershipDays = values.membership_expires_at ? membershipDaysUntil(values.membership_expires_at) : null;
   if (membershipDays !== null && membershipDays > 36500) throw new Error('Membership expiration must be within 100 years');
+  // A plan brings its own servers and length.
+  if (values.plan_id) return { expires_at: expiresAt, max_uses: maxUses, is_active: values.is_active ?? true, grants: [], require_discord_auth, require_discord_guild_membership, custom_path: customPath, membership_duration_days: null, plan_id: values.plan_id };
   const serverIDs = values.server_ids ?? [];
   if (!serverIDs.length || new Set(serverIDs).size !== serverIDs.length) throw new Error('Choose unique invited servers');
   const grants = serverIDs.map(server_id => {
@@ -170,7 +175,7 @@ export function invitationPayload(values: InviteFormValues, servers: { id: numbe
     const liveTV = chosenLiveTV ?? (hasLiveTV && values.allow_live_tv === true);
     return { server_id, all_libraries, library_ids, allow_downloads, allow_4k_transcode, purge_protected, ...(home ? { invite_to_plex_home: true } : {}), ...(liveTV ? { allow_live_tv: true } : {}) };
   });
-  return { expires_at: expiresAt, max_uses: maxUses, is_active: values.is_active ?? true, grants, require_discord_auth, require_discord_guild_membership, custom_path: customPath, membership_duration_days: membershipDays };
+  return { expires_at: expiresAt, max_uses: maxUses, is_active: values.is_active ?? true, grants, require_discord_auth, require_discord_guild_membership, custom_path: customPath, membership_duration_days: membershipDays, plan_id: null };
 }
 
 export async function saveInvitation(values: InviteFormValues, existing?: { id: number; revision: number }) {

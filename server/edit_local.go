@@ -80,7 +80,7 @@ func editLocalExpiry(op editOperationInput, before *string, now time.Time) (*str
 
 func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target string, op editOperationInput) (editLocalSelection, error) {
 	out := editLocalSelection{Outcome: "updated"}
-	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
+	if err := sessionOrPlanAuthority(ctx, tx, actor, access); err != nil {
 		return out, err
 	}
 	var kind string

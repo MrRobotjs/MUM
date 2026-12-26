@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 
 /** The names a page gives the path at the top, for addresses that only hold an ID. */
-export type BreadcrumbNames = { user?: string; library?: string; media?: string; episode?: string; role?: string; server?: string };
+export type BreadcrumbNames = { user?: string; library?: string; media?: string; episode?: string; role?: string; server?: string; plan?: string };
 
 const none: BreadcrumbNames = {};
 let current = none;
@@ -20,10 +20,10 @@ const subscribe = (listener: () => void) => {
 export const useCurrentBreadcrumbNames = () => useSyncExternalStore(subscribe, () => current, () => none);
 
 /** Names the open page's crumbs. They are forgotten when the page closes. */
-export const useBreadcrumbNames = ({ user, library, media, episode, role, server }: BreadcrumbNames) => {
+export const useBreadcrumbNames = ({ user, library, media, episode, role, server, plan }: BreadcrumbNames) => {
   useEffect(() => {
-    const names = { user, library, media, episode, role, server };
+    const names = { user, library, media, episode, role, server, plan };
     show(names);
     return () => { if (current === names) show(none); };
-  }, [user, library, media, episode, role, server]);
+  }, [user, library, media, episode, role, server, plan]);
 };

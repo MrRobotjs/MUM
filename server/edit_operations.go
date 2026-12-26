@@ -55,6 +55,9 @@ func validEditInput(op editOperationInput) bool {
 	if (op.Action == "set_4k_transcode") != (op.Allow4KTranscode != nil) || (op.Action == "set_purge_protection") != (op.PurgeProtected != nil) {
 		return false
 	}
+	if op.KeepRecords {
+		return false
+	}
 	if op.Purge != nil && (op.Action != "delete_users" || !validPurgeRule(*op.Purge)) {
 		return false
 	}
@@ -110,7 +113,7 @@ func editServerAction(action string) bool {
 }
 
 func editAuthorityTx(ctx context.Context, tx *sql.Tx, actor, access string) error {
-	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
+	if err := sessionOrPlanAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
 	return requirePermission(ctx, tx, actor, "administrator")
@@ -258,42 +261,48 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	slices.Sort(input.Operation.LibraryIDs)
 	slices.Sort(input.Operation.AddLibraryIDs)
 	slices.Sort(input.Operation.RemoveLibraryIDs)
-	hash := editDigest(input)
-	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	stored, created, err := a.newEdit(ctx, actor.UUID, bearer(r), input.RequestID, editDigest(input), input.UUIDs, input.Operation)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
+	status := 200
+	if created {
+		status = 201
+	}
+	respond(w, status, stored.editReceipt)
+}
+
+// newEdit reads each account on its server and stores the edit, ready to be
+// started. created is false when the actor already made this request; that
+// edit is returned instead.
+func (a *App) newEdit(ctx context.Context, actor, access, request, hash string, users []string, op editOperationInput) (stored editStored, created bool, err error) {
+	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return stored, false, err
+	}
 	defer tx.Rollback()
-	if err = editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
-		domainError(w, err)
-		return
+	if err = editAuthorityTx(ctx, tx, actor, access); err != nil {
+		return stored, false, err
 	}
 	var existing, previous string
-	err = tx.QueryRowContext(r.Context(), "SELECT id,request_hash FROM edit_operations WHERE actor_uuid=? AND request_id=?", actor.UUID, input.RequestID).Scan(&existing, &previous)
+	err = tx.QueryRowContext(ctx, "SELECT id,request_hash FROM edit_operations WHERE actor_uuid=? AND request_id=?", actor, request).Scan(&existing, &previous)
 	if err == nil {
 		if previous != hash {
-			domainError(w, ErrConflict)
-			return
+			return stored, false, ErrConflict
 		}
-		stored, e := loadEdit(r.Context(), tx, existing)
-		if e != nil {
-			domainError(w, e)
-			return
-		}
-		respond(w, 200, stored.editReceipt)
-		return
+		stored, err = loadEdit(ctx, tx, existing)
+		return stored, false, err
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		domainError(w, err)
-		return
+		return stored, false, err
 	}
-	stored := editStored{
-		Actor:      actor.UUID,
-		AccessHash: tokenHash(bearer(r)),
-		Operation:  input.Operation,
+	stored = editStored{
+		Actor:      actor,
+		AccessHash: tokenHash(access),
+		Operation:  op,
 		ID:         newUUID(),
-		Action:     input.Operation.Action,
+		Action:     op.Action,
 		State:      "prepared",
 		Revision:   "1",
 		Results:    []editUserResult{},
@@ -301,20 +310,18 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		Warnings:   []string{},
 		Effects:    []string{},
 	}
-	if err = tx.QueryRowContext(r.Context(), "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&stored.Role); err != nil {
-		domainError(w, err)
-		return
+	if err = tx.QueryRowContext(ctx, "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&stored.Role); err != nil {
+		return stored, false, err
 	}
-	for _, id := range input.UUIDs {
+	for _, id := range users {
 		result := editUserResult{UUID: id, Outcome: "pending"}
 		target := editTarget{UUID: id}
-		err = tx.QueryRowContext(r.Context(), "SELECT kind FROM identities WHERE uuid=?", id).Scan(&target.Kind)
+		err = tx.QueryRowContext(ctx, "SELECT kind FROM identities WHERE uuid=?", id).Scan(&target.Kind)
 		if errors.Is(err, sql.ErrNoRows) {
 			result.Outcome = "skipped"
 			result.Reason = "not_found"
 		} else if err != nil {
-			domainError(w, err)
-			return
+			return stored, false, err
 		}
 		if result.Outcome == "pending" && stored.Operation.Purge != nil && target.Kind != "service" {
 			// A purge removes server accounts only; it never retires MUM accounts.
@@ -325,15 +332,13 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 			if target.Kind == "service" && (stored.Action == "delete_users" || editServerAction(stored.Action)) {
 				// Full administrators remove and update server accounts like the
 				// owner, except the protected ones below.
-				target, err = editServiceTarget(r.Context(), tx, id)
+				target, err = editServiceTarget(ctx, tx, id)
 				if err != nil {
-					domainError(w, err)
-					return
+					return stored, false, err
 				}
-				busy, e := servicePendingWork(r.Context(), tx, target.ServerID)
+				busy, e := servicePendingWork(ctx, tx, target.ServerID)
 				if e != nil {
-					domainError(w, e)
-					return
+					return stored, false, e
 				}
 				if busy {
 					result.Outcome = "skipped"
@@ -342,20 +347,18 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 				// The owner's and the caller's own server accounts are never deleted
 				// here; administrators' accounts only by the owner.
 				var protected bool
-				err = tx.QueryRowContext(r.Context(), protectedServiceSQL, id, actor.UUID, actor.UUID).Scan(&protected)
+				err = tx.QueryRowContext(ctx, protectedServiceSQL, id, actor, actor).Scan(&protected)
 				if err != nil {
-					domainError(w, err)
-					return
+					return stored, false, err
 				}
 				if protected {
 					result.Outcome = "skipped"
 					result.Reason = "protected_account"
 				}
 				if result.Outcome == "pending" && editAccessAction(stored.Action) {
-					reason, before, e := editAccessTargetState(r.Context(), tx, stored.Action, id)
+					reason, before, e := editAccessTargetState(ctx, tx, stored.Action, id)
 					if e != nil {
-						domainError(w, e)
-						return
+						return stored, false, e
 					}
 					if reason != "" {
 						result.Outcome = "skipped"
@@ -364,10 +367,9 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 					target.BeforeAccess = before
 				}
 				if result.Outcome == "pending" && stored.Operation.Purge != nil {
-					reason, e := purgeTargetReason(r.Context(), tx, actor.UUID, id, *stored.Operation.Purge)
+					reason, e := purgeTargetReason(ctx, tx, actor, id, *stored.Operation.Purge)
 					if e != nil {
-						domainError(w, e)
-						return
+						return stored, false, e
 					}
 					if reason != "" {
 						result.Outcome = "skipped"
@@ -378,7 +380,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 				result.Outcome = "skipped"
 				result.Reason = "service_only"
 			} else {
-				target.Local, err = prepareEditLocal(r.Context(), tx, actor.UUID, bearer(r), id, stored.Operation)
+				target.Local, err = prepareEditLocal(ctx, tx, actor, access, id, stored.Operation)
 				if err != nil {
 					result.Outcome = "skipped"
 					result.Reason = "unavailable"
@@ -389,10 +391,9 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 				// Every server account belongs to a MUM account: a person is
 				// deleted only together with all of their server accounts.
 				if result.Outcome == "pending" && stored.Action == "delete_users" {
-					keeps, e := keepsServerAccounts(r.Context(), tx, id, input.UUIDs)
+					keeps, e := keepsServerAccounts(ctx, tx, id, users)
 					if e != nil {
-						domainError(w, e)
-						return
+						return stored, false, e
 					}
 					if keeps {
 						result.Outcome = "skipped"
@@ -405,8 +406,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		stored.Results = append(stored.Results, result)
 	}
 	if err = tx.Commit(); err != nil {
-		domainError(w, err)
-		return
+		return stored, false, err
 	}
 	// Provider inspection never runs while a SQLite transaction is held.
 	for i := range stored.Targets {
@@ -414,7 +414,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		if stored.Results[i].Outcome != "pending" || target.ServerID == 0 {
 			continue
 		}
-		source, e := a.loadServer(r.Context(), target.ServerID)
+		source, e := a.loadServer(ctx, target.ServerID)
 		if e != nil || !source.EffectiveActive || !source.HasAPIKey {
 			stored.Results[i].Outcome = "skipped"
 			stored.Results[i].Reason = "server_unavailable"
@@ -428,12 +428,12 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		provider := client
 		provider.editAuthority = func(ctx context.Context) error {
-			return a.editPreparedAuthority(ctx, stored.Actor, bearer(r), stored.Role, *target)
+			return a.editPreparedAuthority(ctx, stored.Actor, access, stored.Role, *target)
 		}
-		request, e := a.editProviderRequest(r.Context(), stored.Operation, *target)
+		request, e := a.editProviderRequest(ctx, stored.Operation, *target)
 		var snapshot editProviderSnapshot
 		if e == nil {
-			snapshot, e = provider.prepareEditUser(r.Context(), request)
+			snapshot, e = provider.prepareEditUser(ctx, request)
 		}
 		if e != nil {
 			// Module and transport errors never carry credentials or upstream text;
@@ -466,9 +466,8 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 			stored.Warnings = append(stored.Warnings, "Plex deletion removes the friendship and can revoke shares on other configured or unconfigured servers. The Plex login is not deleted.")
 		}
 	}
-	if err := a.prepareEditPlexImpacts(r.Context(), &stored, bearer(r)); err != nil {
-		domainError(w, err)
-		return
+	if err := a.prepareEditPlexImpacts(ctx, &stored, access); err != nil {
+		return stored, false, err
 	}
 	if stored.Action == "update_libraries" && (len(stored.Operation.AddLibraryIDs) > 0 || len(stored.Operation.RemoveLibraryIDs) > 0) {
 		stored.Effects = append(stored.Effects, "Add and remove only the named libraries; each account keeps the rest of its own library access.")
@@ -488,9 +487,8 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	if stored.Action == "delete_users" {
 		stored.Effects = append(stored.Effects, "Retire local MUM accounts and unlink their services. Delete selected service accounts remotely before removing their MUM records and play history. A failed deletion can leave remote access disabled; unknown outcomes require read-only reconciliation before further changes.")
 	}
-	if warning, err := editLastSignInWarning(r.Context(), a.store.reader, stored); err != nil {
-		domainError(w, err)
-		return
+	if warning, err := editLastSignInWarning(ctx, a.store.reader, stored); err != nil {
+		return stored, false, err
 	} else if warning != "" {
 		stored.Warnings = append(stored.Warnings, warning)
 	}
@@ -512,12 +510,12 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	if stored.Action == "set_4k_transcode" {
 		stored.Effects = append(stored.Effects, "4K transcoding is MUM policy for Plex, Jellyfin and Emby server accounts. When it is off, MUM stops a stream once when the server transcodes a 4K source; direct play is never stopped.")
 	}
-	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := editAuthorityTx(r.Context(), tx, stored.Actor, bearer(r)); err != nil {
+	err = a.store.write(ctx, func(tx *sql.Tx) error {
+		if err := editAuthorityTx(ctx, tx, stored.Actor, access); err != nil {
 			return err
 		}
 		var current int64
-		if err := tx.QueryRowContext(r.Context(), "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&current); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&current); err != nil {
 			return err
 		}
 		if current != stored.Role {
@@ -526,19 +524,18 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 		// Do not permit a stale preparation to freeze an already changed identity.
 		for i, target := range stored.Targets {
 			if stored.Results[i].Outcome == "pending" {
-				if err := checkEditTarget(r.Context(), tx, stored.Actor, bearer(r), stored.Operation, target); err != nil {
+				if err := checkEditTarget(ctx, tx, stored.Actor, access, stored.Operation, target); err != nil {
 					return err
 				}
 			}
 		}
-		return insertEdit(r.Context(), tx, &stored, input.RequestID, hash)
+		return insertEdit(ctx, tx, &stored, request, hash)
 	})
 	if err != nil {
-		domainError(w, err)
-		return
+		return stored, false, err
 	}
 	stored.count()
-	respond(w, 201, stored.editReceipt)
+	return stored, true, nil
 }
 
 func insertEdit(ctx context.Context, tx *sql.Tx, b *editStored, request, hash string) error {

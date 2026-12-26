@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowDown, faBan, faCheck, faClock, faHourglassHalf, faMagnifyingGlass, faMinus, faThumbsUp, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { arrKindFor } from '../../lib/arrApps'
 import { MEDIA_TYPE_LABELS, type DiscoverMediaType, type TitleStatus } from '../../lib/discover'
+import type { MemberStatus } from '../../lib/planMembers'
 import type { RequestMediaType, SeasonChoice } from '../../lib/requests'
 import { REQUEST_STAGE_ABOUT, REQUEST_STAGE_LABELS, requestStage, type DownloadStage, type RequestStatus, type RequestStep } from '../../lib/requestStage'
 import { ARR_LOOK } from '../arrApps/ArrMark'
@@ -21,7 +22,7 @@ const STATUS_FILLS = {
   amber: 'bg-amber-700 text-white',
   /** On its way; nothing to do. */
   blue: 'bg-blue-600 text-white',
-  /** There now. Nothing else is green, so green always means it can be watched, heard or read. */
+  /** There now: a title that can be watched, heard or read, or a plan someone has for life. */
   green: 'bg-green-700 text-white',
   /** Not happening, or something went wrong. */
   red: 'bg-red-600 text-white',
@@ -127,6 +128,17 @@ const STUCK_FILLS = { warning: STATUS_FILLS.amber, danger: STATUS_FILLS.red, inf
 export const StuckBadge = ({ tone, children }: { tone: keyof typeof STUCK_FILLS; children: ReactNode }) => (
   <Pill fill={STUCK_FILLS[tone]} className="shadow-sm">{children}</Pill>
 )
+
+const MEMBER_LOOK: Record<MemberStatus, { fill: string; label: string }> = {
+  trial: { fill: STATUS_FILLS.blue, label: 'Trial' },
+  active: { fill: STATUS_FILLS.blue, label: 'Active' },
+  lifetime: { fill: STATUS_FILLS.green, label: 'Lifetime' },
+  payment_due: { fill: STATUS_FILLS.amber, label: 'Payment due' },
+  ended: { fill: STATUS_FILLS.red, label: 'Ended' },
+}
+
+/** Where someone stands with their plan. */
+export const MemberStatusBadge = ({ status }: { status: MemberStatus }) => <Pill fill={MEMBER_LOOK[status].fill}>{MEMBER_LOOK[status].label}</Pill>
 
 /** Marks a 4K request. */
 export const FourKBadge = () => <Pill fill="bg-primary text-primary-foreground">4K</Pill>

@@ -68,6 +68,7 @@ func resolveRequestNotices(ctx context.Context, tx *sql.Tx, request int64, kinds
 // notificationViewer is who reads the inbox: administrators see the shared
 // notices and their own; Review Requests and Review Issues holders see the
 // shared request or issue notices too; everyone else sees only their own.
+// Notices about someone's own plan always reach them.
 type notificationViewer struct {
 	UUID       string
 	Admin      bool
@@ -80,7 +81,7 @@ type notificationViewer struct {
 
 // notificationFrom limits notices to the viewer's; use it with viewer.args().
 const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
- WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL OR ? AND n.issue_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL)
+ WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL OR ? AND n.issue_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL OR n.member_id IS NOT NULL)
  AND ((n.request_id IS NULL AND n.issue_id IS NULL) OR ?) AND coalesce(r.dismissed,0)=0
  AND (n.issue_id IS NULL OR n.audience='administrators' OR EXISTS (
   SELECT 1 FROM media_issues i WHERE i.id=n.issue_id AND (i.reported_by=n.recipient_uuid OR (i.visibility='public' AND ? AND EXISTS (

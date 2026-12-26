@@ -39,6 +39,9 @@ func finalizeEditProvider(ctx context.Context, tx *sql.Tx, b *editStored, index 
 			if outcome != "deleted" {
 				return ErrConflict
 			}
+			if b.Operation.KeepRecords {
+				break
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO edit_removed_identities(server_id,external_user_id,operation_id,removed_at) VALUES(?,?,?,?) ON CONFLICT(server_id,external_user_id) DO UPDATE SET operation_id=excluded.operation_id,removed_at=excluded.removed_at`, t.ServerID, t.RemoteID, b.ID, utcTimestamp(time.Now())); err != nil {
 				return err
 			}
@@ -100,7 +103,7 @@ func finalizeEditProvider(ctx context.Context, tx *sql.Tx, b *editStored, index 
 	}
 	for _, impact := range target.Impacts {
 		touched[impact.ServerID] = true
-		if !selected[impact.UUID] {
+		if !selected[impact.UUID] && !b.Operation.KeepRecords {
 			if _, err := tx.ExecContext(ctx, "UPDATE service_accounts SET is_active=0,removed_at=coalesce(removed_at,?),updated_at=? WHERE uuid=?", utcTimestamp(time.Now()), utcTimestamp(time.Now()), impact.UUID); err != nil {
 				return err
 			}

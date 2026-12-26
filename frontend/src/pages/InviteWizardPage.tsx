@@ -1,3 +1,4 @@
+import { joinTerms, payAfterJoining } from '../lib/plans';
 import { formatDisplayTimestamp } from '../lib/accountDisplay';
 import { invitationServerLimits } from '../lib/invitationConstraints';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
@@ -21,6 +22,7 @@ import {
   faCheck,
   faCircleCheck,
   faCircleInfo,
+  faCreditCard,
   faCircleXmark,
   faChevronDown,
   faDownload,
@@ -309,7 +311,12 @@ const ServerAccessDetails = ({ server, invite, grantLibraryIds }: ServerAccessDe
                       <FontAwesomeIcon icon={faUsers} className="w-4 text-muted-foreground" />
                       <span>Uses Left: <strong>{invite.max_uses !== null ? (invite.max_uses - invite.current_uses) : 'Unlimited'}</strong></span>
                     </div>
-                    {invite.membership_duration_days ? (
+                    {invite.plan ? (
+                      <div className="flex items-center gap-2">
+                        <FontAwesomeIcon icon={faCreditCard} className="w-4 text-muted-foreground" />
+                        <span>Plan: <strong>{invite.plan.name}, {joinTerms(invite.plan)}</strong></span>
+                      </div>
+                    ) : invite.membership_duration_days ? (
                       <div className="flex items-center gap-2">
                         <FontAwesomeIcon icon={faUserClock} className="w-4 text-muted-foreground" />
                         <span>Membership Duration: <strong>{invite.membership_duration_days} day{invite.membership_duration_days !== 1 ? 's' : ''} after acceptance</strong></span>
@@ -833,6 +840,8 @@ export const InviteWizardPage = () => {
               </div>
               <h2 className="text-3xl font-bold text-green-600 dark:text-green-400 mb-3">{completion.username ? `Welcome, ${completion.username}!` : 'Setup complete!'}</h2>
               <p className="text-muted-foreground text-lg">Your invitation has been completed successfully</p>
+              {completion.state.invite.plan ? <p className="text-muted-foreground mt-2">You’re on the {completion.state.invite.plan.name} plan.</p> : null}
+              {completion.state.invite.plan && payAfterJoining(completion.state.invite.plan) ? <p className="mt-2 font-medium">{payAfterJoining(completion.state.invite.plan)}</p> : null}
               {completion.state.meta.service_sign_in && serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM', 'TOFA'].includes(server.service_type))) ? (
                 <p className="text-muted-foreground mt-2">{serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM', 'TOFA'].includes(server.service_type)))}</p>
               ) : (
@@ -1023,6 +1032,15 @@ export const InviteWizardPage = () => {
                 ) : null}
 
                 {state.meta.needs_skip_choice ? null : (<>
+                {state.invite.plan ? (
+                  <div className="mb-6 flex items-center gap-3 rounded-xl border bg-muted/40 p-4">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faCreditCard} className="size-4 text-primary" /></span>
+                    <div className="min-w-0">
+                      <p className="font-medium wrap-break-word">You’re joining the {state.invite.plan.name} plan</p>
+                      <p className="text-sm text-muted-foreground">{joinTerms(state.invite.plan)}{state.invite.plan.pay_within_days === null ? '' : '. You pay after you’ve joined.'}</p>
+                    </div>
+                  </div>
+                ) : null}
                 {/* Progress Steps */}
                 {state.steps.length > 0 && (
                   <div className="mb-8">

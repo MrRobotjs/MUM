@@ -11,7 +11,8 @@ import (
 
 // Request limits: how many movies, seasons and albums a person may request in a
 // number of days. Settings → Discover holds the default; a person's own
-// limits replace it. Administrators have no limit. Requests that were
+// limits replace it, and so do those of the plan they are on when they have
+// none of their own. Administrators have no limit. Requests that were
 // declined don't count, and following someone else's request costs nothing.
 // A request made for someone counts against that person's limit; only an
 // administrator can let it past.
@@ -58,6 +59,9 @@ func readUserLimits(ctx context.Context, q queryRower, user string) (l requestLi
 func effectiveLimits(ctx context.Context, q queryRower, user string) (requestLimits, error) {
 	l, _, custom, err := readUserLimits(ctx, q, user)
 	if err != nil || custom {
+		return l, err
+	}
+	if _, l, on, err := readPlanLimits(ctx, q, user); err != nil || on {
 		return l, err
 	}
 	l, _, err = readDefaultLimits(ctx, q)
@@ -265,7 +269,16 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	planName, planLimits, onPlan, err := readPlanLimits(r.Context(), tx, user)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
 	effective := defaults
+	var plan any
+	if onPlan {
+		effective, plan = planLimits, map[string]any{"name": planName, "limits": planLimits}
+	}
 	if custom {
 		effective = own
 	}
@@ -283,7 +296,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 	if custom {
 		limits = own
 	}
-	respond(w, 200, map[string]any{"custom": custom, "revision": revision, "limits": limits, "defaults": defaults, "exempt": exempt,
+	respond(w, 200, map[string]any{"custom": custom, "revision": revision, "limits": limits, "plan": plan, "defaults": defaults, "exempt": exempt,
 		"used": used})
 }
 

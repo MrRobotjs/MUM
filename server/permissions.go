@@ -85,7 +85,7 @@ var includesSQL, passwordNamesSQL = func() (string, string) {
 // uses: the owner holds everything; anyone else must be active and unexpired,
 // and holds a permission given to one of their roles or to @everyone, one
 // included by a permission they hold, or any permission through
-// Administrator. Permissions that manage MUM count only with a MUM password,
+// Administrator. A plan gives its members permissions to request. Permissions that manage MUM count only with a MUM password,
 // and @everyone can never hold Administrator.
 func holdsPermissionSQL(uuid, name string) string {
 	return holdsSQL(uuid, "'"+permissionByName(name).Name+"'")
@@ -101,7 +101,7 @@ func holdsSQL(uuid, name string) string {
 func grantSQL(uuid, name string) string {
 	return `EXISTS(SELECT 1 FROM user_accounts hu WHERE hu.uuid=` + uuid + ` AND hu.is_active=1
 	 AND (hu.access_expires_at IS NULL OR julianday(hu.access_expires_at)>julianday('now'))
-	 AND (hu.kind='owner' OR EXISTS(SELECT 1 FROM admin_permissions hp
+	 AND (hu.kind='owner' OR ` + planPermissionSQL("hu.uuid", name) + ` OR EXISTS(SELECT 1 FROM admin_permissions hp
 	  WHERE (hp.name=` + name + ` OR hp.name='administrator' OR hp.name IN (SELECT column1 FROM (` + includesSQL + `) WHERE column2=` + name + `))
 	  AND (coalesce(hu.password_hash,'')<>'' OR hp.name NOT IN (` + passwordNamesSQL + `))
 	  AND ((hp.name<>'administrator' AND EXISTS(SELECT 1 FROM everyone_permissions he WHERE he.permission_id=hp.id
@@ -130,9 +130,9 @@ func requirePermission(ctx context.Context, db queryRower, user, name string) er
 }
 
 // givenPermissionsSQL lists every stored permission, then those given to an
-// account itself: everything for the owner, otherwise what its roles and
-// @everyone give it.
-var givenPermissionsSQL = `SELECT coalesce(group_concat(p.name),''),coalesce(group_concat(p.name) FILTER (WHERE hu.kind='owner'
+// account itself: everything for the owner, otherwise what its roles, its
+// plan and @everyone give it.
+var givenPermissionsSQL = `SELECT coalesce(group_concat(p.name),''),coalesce(group_concat(p.name) FILTER (WHERE hu.kind='owner' OR ` + planPermissionSQL("hu.uuid", "p.name") + `
 	 OR (coalesce(hu.password_hash,'')<>'' OR p.name NOT IN (` + passwordNamesSQL + `))
 	 AND ((p.name<>'administrator' AND EXISTS(SELECT 1 FROM everyone_permissions he WHERE he.permission_id=p.id
 	    AND (coalesce(hu.password_hash,'')<>'' OR NOT EXISTS(SELECT 1 FROM everyone_password_grants ep WHERE ep.permission_id=he.permission_id))))

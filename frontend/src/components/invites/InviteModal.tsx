@@ -16,6 +16,7 @@ import {
   faChevronDown,
   faClock,
   faCog,
+  faCreditCard,
   faDownload,
   faFilm,
   faHashtag,
@@ -39,8 +40,13 @@ import { serverColorStyle } from '@/lib/serverColor';
 import { shake, useUnsavedWarning } from '@/hooks/useUnsavedWarning';
 import { ChangedMark } from '@/components/common/ChangedMark';
 import { LibraryAccessPicker } from '@/components/common/LibraryAccessPicker';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
+import { PlanCard } from '../subscriptions/PlanCard';
+import { joinTerms, type Plan } from '../../lib/plans';
 
 export type InviteFormValues = {
+  /** The plan people join with the invite, instead of servers of its own. */
+  plan_id?: number | null;
 	all_library_server_ids?: number[];
   custom_path?: string;
   expires_at?: string | null;
@@ -107,6 +113,10 @@ type InviteModalProps = {
   loading?: boolean;
   // Whether Discord is set up enough to require sign-in or server membership.
   discord?: { ready: boolean; membership: boolean };
+  // The plans an invite can carry, while Subscriptions is on.
+  plans?: Plan[];
+  // People can pay for them through Stripe.
+  payments?: boolean;
 };
 
 const defaultValues: InviteFormValues = {
@@ -170,7 +180,7 @@ const featureFor = (form: InviteFormValues, features: Record<number, ServerFeatu
 
 // Form fields compared as entered: an empty field and a missing one match.
 const draftField = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
-const comparedFields = ['custom_path', 'expires_at', 'max_uses', 'membership_expires_at', 'require_discord_auth', 'require_discord_guild_membership', 'grant_purge_whitelist'] as const;
+const comparedFields = ['plan_id', 'custom_path', 'expires_at', 'max_uses', 'membership_expires_at', 'require_discord_auth', 'require_discord_guild_membership', 'grant_purge_whitelist'] as const;
 
 const draftKey = (draft: InviteDraft): string => {
   const serverIds = [...draft.serverIds].sort((a, b) => a - b);
@@ -183,7 +193,7 @@ const draftKey = (draft: InviteDraft): string => {
   });
 };
 
-export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing, loading, discord }: InviteModalProps) => {
+export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing, loading, discord, plans, payments }: InviteModalProps) => {
   const [form, setForm] = useState<InviteFormValues>(defaultValues);
   const [servers, setServers] = useState<Server[]>([]);
   const [selectedServerIds, setSelectedServerIds] = useState<Set<number>>(new Set());
@@ -253,6 +263,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
       }).length,
     [selectedLibraries, serverById]
   );
+  const offeredPlans = (plans ?? []).filter(item => !item.archived_at || item.id === form.plan_id);
+  const plan = form.plan_id ? offeredPlans.find(item => item.id === form.plan_id) : undefined;
   const expiresLabel = form.expires_at ? formatCalendarDate(form.expires_at) : 'Never';
   const maxUsesLabel = form.max_uses || form.max_uses === 0 ? form.max_uses : 'Unlimited';
 
@@ -555,6 +567,12 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   };
 
   const handleSubmit = async () => {
+    if (form.plan_id) {
+      const planValues = { ...form, custom_path: form.custom_path?.trim() || undefined, server_ids: [], membership_expires_at: null };
+      try { invitationPayload(planValues); } catch (error) { setServerError((error as Error).message); return; }
+      await onSubmit(planValues);
+      return;
+    }
     if (selectedServerIds.size === 0) {
       setMissingServer(true);
       setSection('servers');
@@ -648,7 +666,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
     setMissingServer(false);
   };
 
-  const noServerChosen = missingServer && selectedServerIds.size === 0;
+  const noServerChosen = missingServer && !form.plan_id && selectedServerIds.size === 0;
   const footerAlert = closeWarning || noServerChosen;
   const footerButtons = [
     noServerChosen
@@ -671,8 +689,10 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   ];
 
   const summary = [
-    { label: 'Servers', value: selectedServerCount, icon: faServer, color: 'text-primary' },
-    { label: 'Libraries', value: selectedLibraryCount, icon: faPhotoFilm, color: 'text-blue-400' },
+    { label: 'Servers', value: form.plan_id ? plan?.servers.length ?? '–' : selectedServerCount, icon: faServer, color: 'text-primary' },
+    form.plan_id
+      ? { label: 'Plan', value: plan?.name ?? '–', icon: faCreditCard, color: 'text-blue-400' }
+      : { label: 'Libraries', value: selectedLibraryCount, icon: faPhotoFilm, color: 'text-blue-400' },
     { label: 'Expires', value: expiresLabel, icon: faCalendarDays, color: 'text-yellow-400' },
     { label: 'Max Uses', value: maxUsesLabel, icon: faHashtag, color: 'text-emerald-500' },
   ];
@@ -701,9 +721,37 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
     </label>
   );
 
+  const planFields = offeredPlans.length > 0 || form.plan_id ? (
+    <div className="mb-4 space-y-3">
+      <div className="space-y-1">
+        <label htmlFor="invite-gives" className="flex items-center gap-2 text-sm font-medium">
+          <FontAwesomeIcon icon={faCreditCard} className="text-primary" />
+          What it gives
+          {fieldChanged('plan_id') && <ChangedMark />}
+        </label>
+        <Select value={form.plan_id ? String(form.plan_id) : 'servers'} onValueChange={(value) => { setServerError(null); setForm(prev => ({ ...prev, plan_id: value === 'servers' ? null : Number(value) })); }}>
+          <SelectTrigger id="invite-gives" className="w-full"><SelectValue placeholder="A plan" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="servers">Servers you choose</SelectItem>
+            {offeredPlans.map(item => <SelectItem key={item.id} value={String(item.id)}>{item.name} plan · {joinTerms(item)}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      {plan ? (
+        <>
+          <p className="text-xs text-muted-foreground">
+            Whoever accepts joins this plan{plan.trial_days ? ' with its free trial' : plan.price ? payments ? ' and pays for it with Stripe after signing in to MUM' : ` for one ${plan.price.every}. MUM doesn’t collect the payment` : ''}. The invite follows the plan when you change its servers.
+          </p>
+          <PlanCard plan={plan} servers={servers.map(server => ({ ...server, effective_active: server.effective_active !== false }))} />
+        </>
+      ) : null}
+    </div>
+  ) : null;
+
   const serverFields = (
     <>
-      {loadingServers ? (
+      {planFields}
+      {form.plan_id ? null : loadingServers ? (
         <div className="text-center py-8">
           <Spinner className="h-8 w-8 text-primary mx-auto mb-2" />
           <p className="text-sm text-muted-foreground mt-2">Loading servers...</p>
@@ -969,7 +1017,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
         />
         <span className="text-xs text-muted-foreground">0 or blank means unlimited uses.</span>
       </label>
-      <label className="space-y-1 block">
+      {form.plan_id ? <p className="text-xs text-muted-foreground">How long they have access comes from the plan.</p> : <label className="space-y-1 block">
         <div className="flex items-center gap-2 text-sm font-medium">
           <FontAwesomeIcon icon={faClock} className="text-yellow-400" />
           Membership Expiration
@@ -983,7 +1031,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
         <span className="text-xs text-muted-foreground">
           When access to granted libraries should end.
         </span>
-      </label>
+      </label>}
     </div>
   );
 
@@ -1039,11 +1087,12 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
             <FontAwesomeIcon icon={faShieldHalved} className="text-blue-400 text-sm" />
             <div>
               <p className="flex items-center gap-2 font-medium text-sm">Grant Purge Whitelist{fieldChanged('grant_purge_whitelist') && <ChangedMark />}</p>
-              <p className="text-xs text-muted-foreground">Protect from inactivity purges.</p>
+              <p className="text-xs text-muted-foreground">{form.plan_id ? 'Not for invites to a plan, so its access can end.' : 'Protect from inactivity purges.'}</p>
             </div>
           </div>
           <Switch
-                    checked={form.grant_purge_whitelist ?? false}
+            disabled={Boolean(form.plan_id)}
+            checked={!form.plan_id && (form.grant_purge_whitelist ?? false)}
             onCheckedChange={(checked) => setForm((prev) => ({ ...prev, grant_purge_whitelist: checked }))}
           />
         </div>
@@ -1069,7 +1118,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   const sections = [
     { id: 'link', label: 'Link', hint: 'Custom invite path', icon: faLink, content: linkFields, changed: fieldChanged('custom_path') },
     { id: 'servers', label: 'Servers & libraries', hint: 'Select servers, then fine-tune libraries', icon: faServer, content: serverFields,
-      changed: servers.some(server => serverChanged(server.id)) },
+      changed: fieldChanged('plan_id') || !form.plan_id && servers.some(server => serverChanged(server.id)) },
     { id: 'limits', label: 'Limits', hint: 'Expiry, uses and membership length', icon: faHashtag, content: limitFields,
       changed: fieldChanged('expires_at') || fieldChanged('max_uses') || fieldChanged('membership_expires_at') },
     { id: 'discord', label: 'Discord', hint: 'Identity and server membership', icon: faDiscord, content: discordFields,

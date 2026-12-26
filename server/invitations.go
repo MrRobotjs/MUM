@@ -33,6 +33,10 @@ type invitationRecord struct {
 	CustomPath     *string           `json:"custom_path"`
 	MembershipDays *int              `json:"membership_duration_days"`
 	Archived       *string           `json:"archived_at"`
+	// PlanID and PlanName are the plan people join with this invitation. Its
+	// servers are then the invitation's grants.
+	PlanID   *int64  `json:"plan_id"`
+	PlanName *string `json:"plan_name"`
 	// Administrators see the generated short code or the first 12 characters
 	// of a longer code on the invite card.
 	TokenPrefix string `json:"token_prefix,omitempty"`
@@ -40,7 +44,7 @@ type invitationRecord struct {
 	sealed      []byte
 }
 
-const invitationRecordSelect = `SELECT i.id,i.expires_at,i.max_uses,i.current_uses,i.is_active,(SELECT count(*) FROM provisioning_jobs j WHERE j.invite_id=i.id AND j.reservation_held=1),i.revision,i.created_at,coalesce(i.require_discord_auth,0),coalesce(i.require_discord_guild_membership,0),coalesce(i.custom_path,i.archived_custom_path),i.membership_duration_days,i.token,s.ciphertext,i.archived_at FROM invites i LEFT JOIN invitation_secrets s ON s.invite_id=i.id`
+const invitationRecordSelect = `SELECT i.id,i.expires_at,i.max_uses,i.current_uses,i.is_active,(SELECT count(*) FROM provisioning_jobs j WHERE j.invite_id=i.id AND j.reservation_held=1),i.revision,i.created_at,coalesce(i.require_discord_auth,0),coalesce(i.require_discord_guild_membership,0),coalesce(i.custom_path,i.archived_custom_path),i.membership_duration_days,i.token,s.ciphertext,i.archived_at,i.plan_id,p.name FROM invites i LEFT JOIN invitation_secrets s ON s.invite_id=i.id LEFT JOIN plans p ON p.id=i.plan_id`
 
 func includeArchivedInvitations(r *http.Request) bool {
 	return r.URL.Query().Get("include_archived") == "1"
@@ -50,7 +54,7 @@ func scanInvitationRecord(row rowScanner) (invitationRecord, error) {
 	var item invitationRecord
 	var expires, path, archived sql.NullString
 	var maxUses, days sql.NullInt64
-	err := row.Scan(&item.ID, &expires, &maxUses, &item.Uses, &item.Active, &item.Reserved, &item.Revision, &item.Created, &item.Discord, &item.Guild, &path, &days, &item.digest, &item.sealed, &archived)
+	err := row.Scan(&item.ID, &expires, &maxUses, &item.Uses, &item.Active, &item.Reserved, &item.Revision, &item.Created, &item.Discord, &item.Guild, &path, &days, &item.digest, &item.sealed, &archived, &item.PlanID, &item.PlanName)
 	if archived.Valid {
 		item.Archived = &archived.String
 	}
@@ -236,13 +240,14 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		Guild      bool              `json:"require_discord_guild_membership"`
 		CustomPath *string           `json:"custom_path"`
 		Days       *int              `json:"membership_duration_days"`
+		PlanID     *int64            `json:"plan_id"`
 	}
 	if !decodeStrictBody(w, r, &input) {
 		return
 	}
 	expires, maxUses, days, valid := invitationOptions(input.Expires, input.MaxUses, input.Days)
-	if !valid || len(input.Grants) == 0 || len(input.Grants) > 20 {
-		fail(w, 400, "INVALID_INVITATION", "Use a future expiry (or none), a positive number of uses (or unlimited), 1–36500 membership days (or none) and 1–20 server grants")
+	if !valid || !validInvitationAccess(input.PlanID, input.Grants, days) {
+		fail(w, 400, "INVALID_INVITATION", "Use a future expiry (or none), a positive number of uses (or unlimited), and either a plan or 1–20 server grants with 1–36500 membership days (or none)")
 		return
 	}
 	var customPath string
@@ -271,18 +276,9 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		if err := validateInvitationDiscord(r.Context(), tx, input.Discord, input.Guild); err != nil {
 			return err
 		}
-		seen := map[int64]bool{}
-		for i, g := range input.Grants {
-			if seen[g.ServerID] {
-				return ErrConflict
-			}
-			seen[g.ServerID] = true
-			if _, err := validateInvitationGrant(r.Context(), tx, g); err != nil {
-				return err
-			}
-			if g.LibraryIDs == nil {
-				input.Grants[i].LibraryIDs = []string{}
-			}
+		var err error
+		if input.Grants, err = invitationGrants(r.Context(), tx, input.PlanID, input.Grants); err != nil {
+			return err
 		}
 		if customPath != "" {
 			taken, err := invitationPathTaken(r.Context(), tx, customPath)
@@ -293,7 +289,6 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 				return errInvitationPathTaken
 			}
 		}
-		var err error
 		token, err = generateInvitationCode(r.Context(), tx, customPath)
 		if err != nil {
 			return err
@@ -303,7 +298,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		now := utcTimestamp(time.Now())
-		result, err := tx.ExecContext(r.Context(), "INSERT INTO invites(token,expires_at,max_uses,created_by_owner_id,created_at,updated_at,is_active,require_discord_auth,require_discord_guild_membership,custom_path,membership_duration_days) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),?)", tokenHash(token), expires, maxUses, p.ID, now, now, active, input.Discord, input.Guild, customPath, days)
+		result, err := tx.ExecContext(r.Context(), "INSERT INTO invites(token,expires_at,max_uses,created_by_owner_id,created_at,updated_at,is_active,require_discord_auth,require_discord_guild_membership,custom_path,membership_duration_days,plan_id) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),?,?)", tokenHash(token), expires, maxUses, p.ID, now, now, active, input.Discord, input.Guild, customPath, days, input.PlanID)
 		if err != nil {
 			return err
 		}
@@ -314,11 +309,8 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), "INSERT INTO invitation_secrets(invite_id,ciphertext) VALUES(?,?)", id, sealed); err != nil {
 			return err
 		}
-		for _, g := range input.Grants {
-			ids, _ := json.Marshal(g.LibraryIDs)
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO invitation_grants(invite_id,server_id,all_libraries,library_ids,allow_downloads,allow_4k_transcode,purge_protected,invite_to_plex_home,allow_live_tv) VALUES(?,?,?,?,?,?,?,?,?)", id, g.ServerID, g.AllLibraries, string(ids), g.AllowDownloads, g.Allows4KTranscode(), g.Protected(), g.InvitesToHome(), g.AllowsLiveTV()); err != nil {
-				return err
-			}
+		if err := writeInvitationGrants(r.Context(), tx, id, input.Grants); err != nil {
+			return err
 		}
 		return auditAction(r.Context(), tx, p.UUID, "invitation.create")
 	})
@@ -327,14 +319,14 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		invitationDiscordSettingError(w, err)
+		invitationSaveError(w, err)
 		return
 	}
 	var path any
 	if customPath != "" {
 		path = customPath
 	}
-	respond(w, 201, map[string]any{"id": id, "revision": 1, "token": token, "require_discord_auth": input.Discord, "require_discord_guild_membership": input.Guild, "expires_at": expires, "max_uses": maxUses, "grants": input.Grants, "is_active": active, "custom_path": path, "membership_duration_days": days})
+	respond(w, 201, map[string]any{"id": id, "revision": 1, "token": token, "require_discord_auth": input.Discord, "require_discord_guild_membership": input.Guild, "expires_at": expires, "max_uses": maxUses, "grants": input.Grants, "is_active": active, "custom_path": path, "membership_duration_days": days, "plan_id": input.PlanID})
 }
 
 func (a *App) listInvitations(w http.ResponseWriter, r *http.Request) {
@@ -487,6 +479,13 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 		fail(w, 410, "INVITATION_UNAVAILABLE", "Invitation is expired, revoked or fully reserved")
 		return
 	}
+	joins, err := a.publicInvitedPlan(r.Context(), id)
+	if err != nil {
+		if !invitedPlanError(w, err) {
+			domainError(w, err)
+		}
+		return
+	}
 	grants, err := loadInvitationGrants(r.Context(), a.store.reader, id)
 	if err != nil {
 		domainError(w, err)
@@ -568,7 +567,7 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	// Invitees are users: they sign in with their media login when users may.
 	serviceSignIn, _ := serviceSignInSettings(r.Context(), a.store.reader)
-	respond(w, 200, map[string]any{"id": id, "revision": revision, "expires_at": nullableText(expires), "max_uses": invitationLimit(maxUses), "current_uses": uses, "reserved_uses": reserved, "servers": servers, "accepting": accepting, "grants": grants, "discord": discord, "service_sign_in": serviceSignIn})
+	respond(w, 200, map[string]any{"id": id, "revision": revision, "expires_at": nullableText(expires), "max_uses": invitationLimit(maxUses), "current_uses": uses, "reserved_uses": reserved, "servers": servers, "accepting": accepting, "grants": grants, "plan": joins, "discord": discord, "service_sign_in": serviceSignIn})
 }
 
 type redemptionInput struct {
@@ -802,6 +801,13 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		if input.InvitationRevision != nil && *input.InvitationRevision != revision {
 			return ErrConflict
 		}
+		joins, err := invitedPlan(ctx, tx, inviteID)
+		if err != nil {
+			return err
+		}
+		if err := checkInvitedPlan(ctx, tx, joins); err != nil {
+			return err
+		}
 		invite, err := readDiscordInvite(ctx, tx, tokenHash(r.PathValue("token")))
 		if err != nil {
 			return err
@@ -970,7 +976,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		return auditAction(ctx, tx, "", "invitation.reserve")
 	})
 	if err != nil {
-		if credentialsFailure(w, err) {
+		if credentialsFailure(w, err) || invitedPlanError(w, err) {
 			return
 		}
 		if errors.Is(err, errServerCredentialsRequired) {
@@ -1214,6 +1220,9 @@ func (a *App) completeRedemption(ctx context.Context, jobID, userUUID string, in
 			if _, err := tx.ExecContext(ctx, "UPDATE service_accounts SET access_expires_at=?,updated_at=? WHERE used_invite_id=? AND uuid IN (SELECT service_uuid FROM service_links WHERE user_uuid=? AND link_kind='owner')", until, now, inviteID, userUUID); err != nil {
 				return err
 			}
+		}
+		if err := joinInvitedPlan(ctx, tx, jobID); err != nil {
+			return err
 		}
 		return auditAction(ctx, tx, "", "invitation.complete")
 	})

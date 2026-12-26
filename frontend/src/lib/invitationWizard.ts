@@ -3,6 +3,7 @@ import { isInvitationCode } from './invitationCode';
 import { isServiceType } from '../config/serviceTypes';
 import type { WizardState } from './invitationWizardTypes';
 import {newPasswordFits} from './textLimits';
+import { parseInvitedPlan, type InvitedPlan } from './plans';
 
 export type PublicInvitation = {
   id: number;
@@ -19,6 +20,8 @@ export type PublicInvitation = {
   discord: { required: boolean; requires_guild: boolean; available: boolean; invite_url: string | null };
   // Invitees sign in to MUM with their media server login (SERVICE_SIGN_IN).
   service_sign_in?: boolean;
+  // The plan accepting it puts the person on.
+  plan?: InvitedPlan | null;
 };
 export type DiscordProof = { authorization_id: string; status: 'pending' | 'exchanging' | 'verified' | 'consumed' | 'failed' | 'expired'; error_code: string | null;
   user: { id: string; username: string; avatar: string | null } | null; guild_verified: boolean | null; invite_url: string | null };
@@ -111,7 +114,7 @@ function publicSnapshot(value: unknown): PublicInvitation {
   if (serviceSignIn !== undefined && typeof serviceSignIn !== 'boolean') throw new Error('Invalid invitation sign-in setting');
   const accepting = (v as { accepting?: unknown }).accepting ?? servers.some(server => server.status === 'open');
   if (typeof accepting !== 'boolean' || accepting !== servers.some(server => server.status === 'open')) throw new Error('Invalid invitation server status');
-  return { id: v.id, revision: v.revision, expires_at: v.expires_at, max_uses: v.max_uses, current_uses: v.current_uses, reserved_uses: v.reserved_uses, servers, accepting, grants, discord, service_sign_in: serviceSignIn === true };
+  return { id: v.id, revision: v.revision, expires_at: v.expires_at, max_uses: v.max_uses, current_uses: v.current_uses, reserved_uses: v.reserved_uses, servers, accepting, grants, discord, service_sign_in: serviceSignIn === true, plan: parseInvitedPlan(v.plan) };
 }
 
 const discordStatuses = ['pending', 'exchanging', 'verified', 'consumed', 'failed', 'expired'];
@@ -277,7 +280,7 @@ export class InvitationDraft {
     this.mutable();
     const current = publicSnapshot(await publicRequest(this.token));
     if (current.id !== this.invitation.id) throw new Error('The invitation changed. Reload the page.');
-    this.invitation = { ...this.invitation, revision: current.revision, servers: current.servers, grants: current.grants, accepting: current.accepting };
+    this.invitation = { ...this.invitation, revision: current.revision, servers: current.servers, grants: current.grants, accepting: current.accepting, plan: current.plan };
     this.skipAgreed = false;
   }
 
@@ -393,7 +396,7 @@ export class InvitationDraft {
       invite: { id: this.invitation.id, token: this.token, custom_path: null, expires_at: this.invitation.expires_at,
         max_uses: this.invitation.max_uses, current_uses: this.invitation.current_uses + this.invitation.reserved_uses,
         is_active: true, is_paused: !this.invitation.accepting, allow_downloads: this.invitation.grants.some(g => g.allow_downloads),
-        invite_to_plex_home: this.invitation.grants.some(g => g.invite_to_plex_home === true), allow_live_tv: false, allow_4k_transcode: this.invitation.grants.every(g => g.allow_4k_transcode !== false), membership_duration_days: null,
+        invite_to_plex_home: this.invitation.grants.some(g => g.invite_to_plex_home === true), allow_live_tv: false, allow_4k_transcode: this.invitation.grants.every(g => g.allow_4k_transcode !== false), membership_duration_days: null, plan: this.invitation.plan ?? null,
         grant_library_ids: this.invitation.grants.flatMap(g => g.library_ids.map(id => `${g.server_id}::${id}`)),
         require_discord_auth: discordRequired, require_discord_guild_membership: this.invitation.discord.requires_guild, server_count: servers.length,
         effective_server_count: servers.length, disabled_server_count: this.closedServers().length },

@@ -25,7 +25,9 @@ import { AccountDisplayCard } from '../components/users/AccountDisplayCard';
 import { RequestNotificationsCard } from '../components/users/RequestNotificationsCard';
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
-import { faBell, faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faCreditCard, faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
+import { OwnSubscription } from '../components/subscriptions/OwnSubscription';
+import { useSubscriptionsFeature } from '../hooks/usePlans';
 import './AccountPage.css';
 import { UserAvatar } from '../components/users/UserAvatar';
 
@@ -66,7 +68,7 @@ const getApiErrorMessage = (error: unknown) => {
   return 'Unexpected error';
 };
 
-type TabType = 'overview' | 'credentials' | 'linked-accounts' | 'preferences' | 'notifications';
+type TabType = 'overview' | 'credentials' | 'linked-accounts' | 'subscription' | 'preferences' | 'notifications';
 
 type InitialCredentialsFormProps = {
   initialUsername: string;
@@ -214,6 +216,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
 const AccountPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
   const { requests } = useDiscoverFeature();
+  const subscriptions = useSubscriptionsFeature();
   const { formatTimestamp: formatIsoDate } = useAccountDisplay();
   const { success, error: showError } = useAlerts();
 
@@ -336,6 +339,11 @@ const AccountPage = () => {
             <DiscordLinkCard />
             <ServiceLinksCard />
           </div>
+        </section>}
+
+        {activeTab === "subscription" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+          <TabHeading icon={faCreditCard} title="Subscription" description="Your plan and what you can watch" />
+          {subscriptions ? <OwnSubscription /> : <p className="text-sm text-muted-foreground">Subscriptions isn’t used here.</p>}
         </section>}
 
         {activeTab === "preferences" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">

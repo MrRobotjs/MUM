@@ -13,6 +13,7 @@ import {
   faTowerBroadcast,
   faChartPie,
   faClockRotateLeft,
+  faCreditCard,
   faDesktop,
   faRotate,
   faCheck,
@@ -43,6 +44,7 @@ import { SidebarCount } from "@/components/layout/SidebarCount"
 import { useRequestCounts } from "@/hooks/useRequestReview"
 import { useOpenIssueCount } from "@/hooks/useIssues"
 import { useArrApps } from "@/hooks/useArrApps"
+import { useSubscriptionsFeature } from "@/hooks/usePlans"
 import { useSWRConfig } from "swr"
 import { useStreamingSummary } from "@/hooks/useStreamingSummary"
 import { Badge } from "@/components/ui/badge"
@@ -52,6 +54,7 @@ import { NavDiscover } from "@/components/layout/NavDiscover"
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, hasAdminAccess, hasPermission, hasAnyPermission } = useAuth()
   const { discover } = useDiscoverFeature()
+  const subscriptions = useSubscriptionsFeature()
   const { apps: arrApps } = useArrApps(isAdministrator)
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
@@ -173,6 +176,9 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     // For Issues, also match an issue and the new-issue page
     if (url === appPaths.issues && location.pathname.startsWith(`${appPaths.issues}/`)) return true
 
+    // For Subscriptions, also match its plans
+    if (url === appPaths.subscriptions && location.pathname.startsWith(`${appPaths.subscriptions}/`)) return true
+
     // For Servers page, also match server pages, including their library and media pages
     if (url === '/admin/servers' && location.pathname.startsWith('/admin/servers/')) return true
 
@@ -237,6 +243,12 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       icon: faTicket,
       isActive: isNavItemActive('/admin/invites'),
     },
+    ...(subscriptions ? [{
+      title: 'Subscriptions',
+      url: appPaths.subscriptions,
+      icon: faCreditCard,
+      isActive: isNavItemActive(appPaths.subscriptions),
+    }] : []),
     {
       title: 'Streaming',
       url: '/admin/streaming',

@@ -22,7 +22,9 @@ test('current administrator notification adapters',async t=>{
   for(const link of ['https://evil.example/','//evil.example','/discover/movie/0','/admin/users','/discover/book/1','/discover/music/603','/discover/music/0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0/edit',7]){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({link})]}});await assert.rejects(a.fetchNotifications(actor))}
   globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type:'REQUEST_SOMETHING'})]}});await assert.rejects(a.fetchNotifications(actor));
   for(const notification_type of ['ISSUE_OPENED','ISSUE_REPLY','ISSUE_UPDATED']){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type,link:'/issues/12'})]}});assert.equal((await a.fetchNotifications(actor)).notifications[0].link,'/issues/12')}
-  for(const link of ['/issues/0','/issues/x','/discover/issues/12']){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type:'ISSUE_REPLY',link})]}});await assert.rejects(a.fetchNotifications(actor))}
+  for(const notification_type of ['SUBSCRIPTION_STARTED','SUBSCRIPTION_ENDING','SUBSCRIPTION_DUE','SUBSCRIPTION_ENDED','SUBSCRIPTION_ENDINGS_HELD']){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type,link:'/admin/subscriptions'})]}});assert.equal((await a.fetchNotifications(actor)).notifications[0].link,'/admin/subscriptions')}
+  globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type:'SUBSCRIPTION_ENDING',link:'/account?tab=subscription'})]}});assert.equal((await a.fetchNotifications(actor)).notifications[0].link,'/account?tab=subscription');
+  for(const link of ['/account?tab=other','/issues/0','/issues/x','/discover/issues/12']){globalThis.fetch=async()=>Response.json({data:{...page(),notifications:[notice({notification_type:'ISSUE_REPLY',link})]}});await assert.rejects(a.fetchNotifications(actor))}
  });
 
 });

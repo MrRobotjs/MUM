@@ -84,6 +84,12 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
       return;
     }
 
+    // A plan is one crumb after Subscriptions: there is no page at ".../plans".
+    if (paths[0] === 'subscriptions' && index >= 1) {
+      if (index === 2) breadcrumbs.push({ label: segment === 'new' ? 'New plan' : names.plan ?? 'Plan', href: currentPath });
+      return;
+    }
+
     // An episode's address has no page at ".../<show>/episodes"; that crumb
     // opens the show's Episodes tab instead.
     if (segment === 'episodes' && paths[0] === 'servers' && paths[3] === 'libraries' && index === 6) {

@@ -222,6 +222,9 @@ func (a *App) completeResumedJob(ctx context.Context, actor string, job redempti
 		if _, err := tx.ExecContext(ctx, "UPDATE user_accounts SET is_active=1,updated_at=? WHERE uuid=?", now, job.UserUUID); err != nil {
 			return err
 		}
+		if err := joinInvitedPlan(ctx, tx, job.ID); err != nil {
+			return err
+		}
 		return auditReview(ctx, tx, actor, job.ID, "provisioning.resume.complete", map[string]any{})
 	})
 }

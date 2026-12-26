@@ -41,7 +41,7 @@ type InviteDetail = {
   id: number; token: string; custom_path?: string | null; share_url?: string | null; is_active: boolean; is_expired: boolean;
   has_reached_max_uses: boolean; is_usable: boolean; is_paused?: boolean; is_archived?: boolean; expires_at?: string | null;
   max_uses?: number | null; current_uses: number; remaining_uses?: number | null; require_discord_auth?: boolean;
-  require_discord_guild_membership?: boolean; membership_duration_days?: number | null; servers: InviteServer[]; usage: InviteUsage[];
+  require_discord_guild_membership?: boolean; plan_name?: string | null; membership_duration_days?: number | null; servers: InviteServer[]; usage: InviteUsage[];
 };
 type Section = 'overview' | 'servers' | 'usage';
 
@@ -182,7 +182,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faDiscord} className="w-4 text-muted-foreground" />
           {detail.require_discord_guild_membership ? 'Discord sign-in and membership of your Discord server' : detail.require_discord_auth ? 'Discord sign-in' : 'No Discord sign-in'}</p>
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faCalendarDays} className="w-4 text-muted-foreground" />
-          {detail.membership_duration_days ? `Access lasts ${detail.membership_duration_days} day${detail.membership_duration_days === 1 ? '' : 's'}` : 'Access doesn’t expire'}</p>
+          {detail.plan_name ? `Puts them on the ${detail.plan_name} plan` : detail.membership_duration_days ? `Access lasts ${detail.membership_duration_days} day${detail.membership_duration_days === 1 ? '' : 's'}` : 'Access doesn’t expire'}</p>
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faTicketSimple} className="w-4 text-muted-foreground" />
           {detail.custom_path ? `Custom path: ${detail.custom_path}` : `Code: ${detail.token}`}</p>
       </div>

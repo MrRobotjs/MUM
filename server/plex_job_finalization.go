@@ -156,6 +156,9 @@ func commitPlexCompletionAs(ctx context.Context, tx *sql.Tx, p preparedPlexCompl
 	if _, err := tx.ExecContext(ctx, "UPDATE media_servers SET revision=revision+1 WHERE id=?", p.server); err != nil {
 		return err
 	}
+	if err := joinInvitedPlan(ctx, tx, p.job); err != nil {
+		return err
+	}
 	if err := auditPlexJobAdministrator(ctx, tx, admin, p.job, "plex.admin.finalize.completed"); err != nil {
 		return err
 	}

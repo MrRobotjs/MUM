@@ -102,7 +102,7 @@ var apiServerDetails = map[string]apiDetail{
 		Example: `{"server_nickname": "Living room", "revision": 14}`, Answer: `{` + apiExampleServer + `}`,
 		Errors: append(slices.Clone(apiSaveServerErrors), apiError{400, "IMMUTABLE_PROVIDER", "A server's kind can't be changed. Add another server."}, apiNoServer, apiServerChanged),
 	},
-	"DELETE /api/servers/{server}": {Path: apiServerPath, Answer: `{"success": true}`, Errors: []apiError{apiNoServer, {409, "CONFLICT", "MUM still has accounts, libraries, history, logs or invites for the server. Turn it off instead."}}},
+	"DELETE /api/servers/{server}": {Path: apiServerPath, Answer: `{"success": true}`, Errors: []apiError{apiNoServer, {409, "CONFLICT", "MUM still has accounts, libraries, history, logs or invites for the server, or a plan includes it. Turn it off instead."}}},
 	"POST /api/servers/{server}/test-connection": {
 		Path: apiServerPath, Body: []apiField{apiExpectServer}, Example: `{"expected_server_revision": 14}`,
 		Answer: `{"success": true, ` + apiExampleInfo + `, "server_id": 1, "revision": 14, "checked_at": "2026-12-23T18:30:00Z"}`,

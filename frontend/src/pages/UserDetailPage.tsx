@@ -36,6 +36,7 @@ import {ServiceRemoteAccessCard} from '../components/users/ServiceRemoteAccessCa
 import {ProfileRemoteAccessCard} from '../components/users/ProfileRemoteAccessCard';
 import {HumanExpiryCard} from '../components/users/HumanExpiryCard';
 import {UserRequestLimitsCard} from '../components/users/UserRequestLimitsCard';
+import {UserSubscriptionCard} from '../components/users/UserSubscriptionCard';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import {Button} from '@/components/ui/button';
 import { Badge, RoleBadge, ServiceBadge, badgeLinkClass } from '@/components/common/Badge';
@@ -464,6 +465,7 @@ const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise
     {user.user_type==='service'&&<ServiceRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<HumanExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
+    {user.user_type==='local'&&isAdministrator&&<UserSubscriptionCard target={user.uuid} name={user.username || 'this person'}/>}
     {user.user_type!=='service'&&isAdministrator&&<UserRequestLimitsCard target={user.uuid}/>}
   </div>
   </div>

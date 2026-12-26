@@ -102,23 +102,36 @@ func (a *App) executeEdit(w http.ResponseWriter, r *http.Request) {
 			a.provisionWG.Done()
 		}
 	}()
+	stored, err = a.startEdit(r.Context(), stored, access)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	admitted = true
+	go func() { defer func() { <-a.provisionSlots; a.provisionWG.Done() }(); a.runEdit(stored, access, false) }()
+	respond(w, 202, stored.editReceipt)
+}
+
+// startEdit locks a prepared edit's servers and marks it running, for runEdit.
+// The caller holds a provider slot.
+func (a *App) startEdit(ctx context.Context, stored editStored, access string) (editStored, error) {
 	token := newUUID()
-	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		current, err := loadEdit(r.Context(), tx, stored.ID)
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		current, err := loadEdit(ctx, tx, stored.ID)
 		if err != nil {
 			return err
 		}
 		if current.State != "prepared" || current.Revision != stored.Revision {
 			return ErrConflict
 		}
-		if err := editAuthorityTx(r.Context(), tx, actor.UUID, access); err != nil {
+		if err := editAuthorityTx(ctx, tx, stored.Actor, access); err != nil {
 			return err
 		}
 		for i, target := range current.Targets {
 			if current.Results[i].Outcome != "pending" {
 				continue
 			}
-			if err := checkEditTarget(r.Context(), tx, actor.UUID, access, current.Operation, target); err != nil {
+			if err := checkEditTarget(ctx, tx, stored.Actor, access, current.Operation, target); err != nil {
 				return err
 			}
 		}
@@ -132,34 +145,28 @@ func (a *App) executeEdit(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for server := range servers {
-			busy, err := servicePendingWork(r.Context(), tx, server)
+			busy, err := servicePendingWork(ctx, tx, server)
 			if err != nil {
 				return err
 			}
 			if busy {
 				return ErrConflict
 			}
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO edit_source_locks(server_id,operation_id,operation_token) VALUES(?,?,?)", server, current.ID, token); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO edit_source_locks(server_id,operation_id,operation_token) VALUES(?,?,?)", server, current.ID, token); err != nil {
 				return ErrConflict
 			}
 		}
-		result, err := tx.ExecContext(r.Context(), `UPDATE edit_operations SET state='running',operation_token=?,revision=revision+1,updated_at=? WHERE id=? AND state='prepared' AND revision=?`, token, utcTimestamp(time.Now()), current.ID, current.Revision)
+		result, err := tx.ExecContext(ctx, `UPDATE edit_operations SET state='running',operation_token=?,revision=revision+1,updated_at=? WHERE id=? AND state='prepared' AND revision=?`, token, utcTimestamp(time.Now()), current.ID, current.Revision)
 		if err != nil {
 			return err
 		}
 		if n, _ := result.RowsAffected(); n != 1 {
 			return ErrConflict
 		}
-		stored, err = loadEdit(r.Context(), tx, current.ID)
+		stored, err = loadEdit(ctx, tx, current.ID)
 		return err
 	})
-	if err != nil {
-		domainError(w, err)
-		return
-	}
-	admitted = true
-	go func() { defer func() { <-a.provisionSlots; a.provisionWG.Done() }(); a.runEdit(stored, access, false) }()
-	respond(w, 202, stored.editReceipt)
+	return stored, err
 }
 
 func (a *App) editRunningAuthority(ctx context.Context, stored editStored, access string, target editTarget) error {
@@ -425,7 +432,11 @@ func (a *App) recordEditResult(b *editStored, index int, outcome, reason string,
 
 		}
 		current.Results[index] = editUserResult{UUID: target.UUID, Outcome: outcome, Reason: reason}
-		if err := auditAction(ctx, tx, current.Actor, "edit."+current.Action+"."+outcome); err != nil {
+		action := current.Action
+		if current.Operation.KeepRecords {
+			action = "remove_from_plex"
+		}
+		if err := auditAction(ctx, tx, current.Actor, "edit."+action+"."+outcome); err != nil {
 			return err
 		}
 		if err := saveEdit(ctx, tx, &current); err != nil {
@@ -486,60 +497,43 @@ func (a *App) finishEdit(id, token string) {
 	}
 }
 
-func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
-	if !ok {
-		return
-	}
-	// The edit's own actor (owner or full administrator) checks its outcome.
-	var input struct {
-		Revision string `json:"revision"`
-	}
-	if !decodeStrictBody(w, r, &input) {
-		return
-	}
-	access := bearer(r)
+// lookUpEdit reads what an edit with an uncertain outcome left on its servers
+// and records it. Nothing is sent again. The caller holds a provider slot.
+func (a *App) lookUpEdit(ctx context.Context, actor, access, id, revision string) error {
 	var stored editStored
-	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := editAuthorityTx(r.Context(), tx, actor.UUID, access); err != nil {
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		if err := editAuthorityTx(ctx, tx, actor, access); err != nil {
 			return err
 		}
 		var err error
-		stored, err = loadEdit(r.Context(), tx, r.PathValue("operation"))
+		stored, err = loadEdit(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		if stored.Actor != actor.UUID {
+		if stored.Actor != actor {
 			return ErrForbidden
 		}
-		if stored.State != "needs_review" || stored.Revision != input.Revision {
+		if stored.State != "needs_review" || stored.Revision != revision {
 			return ErrConflict
 		}
 		// A fresh explicit read-only reconciliation can use a current session;
 		// existing provider intent and source/identity evidence stay unchanged.
-		if err := tx.QueryRowContext(r.Context(), "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&stored.Role); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&stored.Role); err != nil {
 			return err
 		}
 		stored.AccessHash = tokenHash(access)
 		return nil
 	})
 	if err != nil {
-		domainError(w, err)
-		return
+		return err
 	}
-	// Reuse bounded shutdown-aware admission, with no remote mutation capability.
-	ctx, done, ok := a.startReviewOperation(w, r)
-	if !ok {
-		return
-	}
-	defer done()
 	stored.Token = newUUID()
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
 		current, err := loadEdit(ctx, tx, stored.ID)
 		if err != nil {
 			return err
 		}
-		if current.Revision != input.Revision || current.State != "needs_review" {
+		if current.Revision != revision || current.State != "needs_review" {
 			return ErrConflict
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM edit_source_locks WHERE operation_id=?", stored.ID); err != nil {
@@ -550,7 +544,7 @@ func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
 			if target.ServerID == 0 || (stored.Results[i].Outcome != "unknown" && stored.Results[i].Outcome != "failed") {
 				continue
 			}
-			if err := checkEditTarget(ctx, tx, actor.UUID, access, stored.Operation, target); err != nil {
+			if err := checkEditTarget(ctx, tx, actor, access, stored.Operation, target); err != nil {
 				return err
 			}
 			if err := checkEditImpacts(ctx, tx, stored, target); err != nil {
@@ -576,17 +570,42 @@ func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		_, err = tx.ExecContext(ctx, `UPDATE edit_operations SET state='running',operation_token=?,role_revision=?,access_hash=?,revision=revision+1 WHERE id=? AND revision=?`, stored.Token, stored.Role, stored.AccessHash, stored.ID, input.Revision)
+		_, err = tx.ExecContext(ctx, `UPDATE edit_operations SET state='running',operation_token=?,role_revision=?,access_hash=?,revision=revision+1 WHERE id=? AND revision=?`, stored.Token, stored.Role, stored.AccessHash, stored.ID, revision)
 		if err == nil {
 			stored, err = loadEdit(ctx, tx, stored.ID)
 		}
 		return err
 	})
 	if err != nil {
+		return err
+	}
+	a.runEdit(stored, access, true)
+	return nil
+}
+
+func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
+	actor, ok := a.require(w, r, "administrator")
+	if !ok {
+		return
+	}
+	// The edit's own actor (owner or full administrator) checks its outcome.
+	var input struct {
+		Revision string `json:"revision"`
+	}
+	if !decodeStrictBody(w, r, &input) {
+		return
+	}
+	// Reuse bounded shutdown-aware admission, with no remote mutation capability.
+	ctx, done, ok := a.startReviewOperation(w, r)
+	if !ok {
+		return
+	}
+	defer done()
+	if err := a.lookUpEdit(ctx, actor.UUID, bearer(r), r.PathValue("operation"), input.Revision); err != nil {
 		domainError(w, err)
 		return
 	}
-	a.runEdit(stored, access, true)
+	var stored editStored
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		domainError(w, err)
@@ -597,7 +616,7 @@ func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	stored, err = loadEdit(r.Context(), tx, stored.ID)
+	stored, err = loadEdit(r.Context(), tx, r.PathValue("operation"))
 	if err != nil {
 		domainError(w, err)
 		return

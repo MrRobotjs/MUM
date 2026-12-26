@@ -145,6 +145,17 @@ func (a *App) prepareEditPlexImpacts(ctx context.Context, b *editStored, access 
 				b.Results[i].Reason = "protected_plex_impact"
 				break
 			}
+			if b.Operation.KeepRecords && impact.UUID != target.UUID {
+				var active bool
+				if err := a.store.reader.QueryRowContext(ctx, "SELECT is_active FROM service_accounts WHERE uuid=?", impact.UUID).Scan(&active); err != nil {
+					return err
+				}
+				if active {
+					b.Results[i].Outcome = "skipped"
+					b.Results[i].Reason = "shared_elsewhere"
+					break
+				}
+			}
 			target.Impacts = append(target.Impacts, impact)
 			b.Effects = append(b.Effects, fmt.Sprintf("Plex friendship removal affects configured service account %s on server %d; unselected records retain their history and links.", impact.UUID, impact.ServerID))
 		}

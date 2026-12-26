@@ -21,6 +21,10 @@ type editOperationInput struct {
 	PlexHome *bool `json:"plex_home,omitempty"`
 	// Purge carries the purge dialog's rule on a delete_users edit (purge.go).
 	Purge *editPurgeRule `json:"purge,omitempty"`
+	// KeepRecords makes a delete_users edit only end a Plex friendship: the
+	// account in MUM, its history and what it had stay. Set by an ending plan,
+	// never by a request.
+	KeepRecords bool `json:"keep_records,omitempty"`
 }
 
 type editReceipt struct {

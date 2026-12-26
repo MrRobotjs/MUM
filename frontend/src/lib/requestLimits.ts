@@ -12,12 +12,14 @@ export type RequestLimits = {
 
 export type DefaultLimits = RequestLimits & { revision: number }
 
-/** A person's limits on their user page: their own (custom) or the default, and what they've used. */
+/** A person's limits on their user page: their own (custom), their plan's or the default, and what they've used. */
 export type UserLimits = {
   custom: boolean
   /** 0 while they have no limits of their own. */
   revision: number
   limits: RequestLimits | null
+  /** The plan they are on, whose limits apply while they have none of their own. */
+  plan: { name: string; limits: RequestLimits } | null
   defaults: RequestLimits
   /** Administrators have no limits. */
   exempt: boolean
@@ -56,7 +58,8 @@ export function parseUserLimits(value: unknown): UserLimits {
   if (!v || typeof v.custom !== 'boolean' || !whole(v.revision, 0, Number.MAX_SAFE_INTEGER) || typeof v.exempt !== 'boolean' ||
     (v.custom ? v.limits === null : v.limits !== null) || !v.used || !whole(v.used.movies, 0, 1_000_000) || !whole(v.used.seasons, 0, 1_000_000) || !whole(v.used.albums, 0, 1_000_000))
     throw Error('Invalid request limits')
-  return { custom: v.custom, revision: v.revision, limits: v.limits === null ? null : parseLimits(v.limits), defaults: parseLimits(v.defaults), exempt: v.exempt,
+  if (v.plan !== null && (!v.plan || typeof v.plan.name !== 'string')) throw Error('Invalid request limits')
+  return { custom: v.custom, revision: v.revision, limits: v.limits === null ? null : parseLimits(v.limits), plan: v.plan && { name: v.plan.name, limits: parseLimits(v.plan.limits) }, defaults: parseLimits(v.defaults), exempt: v.exempt,
     used: { movies: v.used.movies, seasons: v.used.seasons, albums: v.used.albums } }
 }
 
@@ -72,6 +75,9 @@ export function parseAllowance(value: unknown): RequestAllowance {
   if (!v || typeof v.exempt !== 'boolean') throw Error('Invalid allowance')
   return { exempt: v.exempt, movies: parseAllowanceOf(v.movies), seasons: parseAllowanceOf(v.seasons), albums: parseAllowanceOf(v.albums) }
 }
+
+/** The limits that apply without limits of their own, and where they come from. */
+export const inheritedLimits = (u: UserLimits) => (u.plan ? { from: `Plan ${u.plan.name}`, limits: u.plan.limits } : { from: 'Default', limits: u.defaults })
 
 /** Whether the limits can be saved; returns the problem, or null. */
 export function limitsProblem(l: RequestLimits): string | null {
@@ -127,7 +133,7 @@ export async function fetchUserLimits(user: string): Promise<UserLimits> {
   return parseUserLimits(data)
 }
 
-/** Saves a person's own limits, or with custom false puts them back on the default. */
+/** Saves a person's own limits, or with custom false puts them back on their plan's or the default. */
 export async function saveUserLimits(user: string, revision: number, custom: boolean, values: RequestLimits): Promise<void> {
   const problem = custom ? limitsProblem(values) : null
   if (problem) throw Error(problem)

@@ -21,6 +21,7 @@ import {
   faPlug,
   faBell,
   faCompass,
+  faCreditCard,
 } from "@fortawesome/free-solid-svg-icons"
 import { Link, useLocation } from "@tanstack/react-router"
 import { appPaths } from '../../router/appLinks'
@@ -150,6 +151,12 @@ export function NavSettings() {
       url: '/admin/settings/discover',
       icon: faCompass,
       permission: 'manage_discord_settings',
+    },
+    {
+      title: 'Subscriptions',
+      url: appPaths.subscriptionSettings,
+      icon: faCreditCard,
+      permission: 'administrator',
     },
     {
       title: 'Destinations',

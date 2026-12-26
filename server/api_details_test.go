@@ -409,7 +409,7 @@ func TestAPIInviteExamplesMatchRealAnswers(t *testing.T) {
 		return checkAPIExample(t, route, w)
 	}
 
-	a, _ := testApp(t)
+	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	good, bad := newProvisioningFixture(t, ""), newProvisioningFixture(t, "password")
 	_, _, servers := prepareInvitation(t, a, owner, good, bad)
@@ -424,7 +424,10 @@ func TestAPIInviteExamplesMatchRealAnswers(t *testing.T) {
 	id, token := invite(servers[0], map[string]any{"custom_path": "movie-night"})
 	public := "/api/public/invitations/" + token
 	check("GET /api/public/invitation-paths/{path}", apiRequest(a, "GET", "/api/public/invitation-paths/movie-night", "", nil, nil))
-	check("GET /api/public/invitations/{token}", apiRequest(a, "GET", public, "", nil, nil))
+	activityExec(t, s, "UPDATE subscription_settings SET enabled=1")
+	plan := createPlan(t, a, owner, planBody(servers[0], map[string]any{"servers": []map[string]any{{"server_id": servers[0], "all_libraries": false, "library_ids": []string{"movies"}, "allow_downloads": false, "allow_4k_transcode": true, "allow_live_tv": false}}}))
+	withPlan := responseData(t, apiRequest(a, "POST", "/api/invitations", owner, map[string]any{"plan_id": plan["id"], "grants": []any{}}, nil))
+	check("GET /api/public/invitations/{token}", apiRequest(a, "GET", "/api/public/invitations/"+withPlan["token"].(string), "", nil, nil))
 	attempt := redeemBody("alex", newUUID())
 	used := check("POST /api/public/invitations/{token}/redeem", apiRequest(a, "POST", public+"/redeem", "", attempt, nil))
 	check("POST /api/public/invitations/{token}/receipt", apiRequest(a, "POST", public+"/receipt", "", map[string]any{"job_id": used["id"], "request_id": attempt["request_id"]}, nil))

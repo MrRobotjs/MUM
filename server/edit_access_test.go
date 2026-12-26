@@ -39,6 +39,8 @@ func newJellyfinAccessFixture(t *testing.T, id string) *jellyfinAccessFixture {
 			w.Write([]byte(`{"ServerName":"fixture"}`))
 		case r.URL.Path == "/Library/VirtualFolders":
 			w.Write([]byte(`[{"ItemId":"movies","Name":"Movies"},{"ItemId":"shows","Name":"Shows"}]`))
+		case r.URL.Path == "/Users" && r.Method == "GET":
+			json.NewEncoder(w).Encode([]any{map[string]any{"Id": id, "Name": "Reader", "Policy": f.policy}})
 		case r.URL.Path == "/Users/"+id && r.Method == "GET":
 			if f.failRead {
 				w.WriteHeader(503)

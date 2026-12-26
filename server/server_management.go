@@ -533,6 +533,14 @@ func (a *App) deleteServer(w http.ResponseWriter, r *http.Request) {
 				return ErrConflict
 			}
 		}
+		// A plan in use keeps its servers; an archived one lets them go.
+		var planned bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM plan_servers s JOIN plans p ON p.id=s.plan_id WHERE s.server_id=? AND p.archived_at IS NULL)", id).Scan(&planned); err != nil {
+			return err
+		}
+		if planned {
+			return ErrConflict
+		}
 		result, err := tx.ExecContext(r.Context(), "DELETE FROM media_servers WHERE id=?", id)
 		if err != nil {
 			return err
@@ -678,7 +686,7 @@ func checkServerSyncAuthority(ctx context.Context, tx *sql.Tx, actor, access str
 		if err := checkServerRefreshClaim(ctx, tx, claim); err != nil {
 			return err
 		}
-	} else if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
+	} else if err := sessionOrPlanAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
 	return requirePermission(ctx, tx, actor, "administrator")

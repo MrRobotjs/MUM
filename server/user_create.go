@@ -161,6 +161,6 @@ func auditDetails(ctx context.Context, tx *sql.Tx, actor, action string, details
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,?,?,?)", actor, action, string(encoded), utcTimestamp(time.Now()))
+	_, err = tx.ExecContext(ctx, "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(nullif(?,''),?,?,?)", actor, action, string(encoded), utcTimestamp(time.Now()))
 	return err
 }

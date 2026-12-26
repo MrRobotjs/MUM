@@ -418,14 +418,28 @@ func moduleRecovers(m any) bool {
 	return provisions && inspects && resumes && disables
 }
 
-// moduleCapabilities derives the advertised capabilities from what a module
-// implements.
 // hasLiveTV reports whether a service has Live TV MUM can give.
 func hasLiveTV(kind string) bool {
 	m, ok := findMediaModule(kind)
 	return ok && slices.Contains(moduleCapabilities(m), "users.live_tv.update")
 }
 
+// changesLibraries reports whether MUM can change which libraries an account
+// that already exists on a service can see.
+func changesLibraries(kind string) bool {
+	m, ok := findMediaModule(kind)
+	return ok && slices.Contains(moduleCapabilities(m), "users.libraries.update")
+}
+
+// changesDownloads reports whether MUM can let an account on a service
+// download.
+func changesDownloads(kind string) bool {
+	m, ok := findMediaModule(kind)
+	return ok && slices.Contains(moduleCapabilities(m), "users.downloads.update")
+}
+
+// moduleCapabilities derives the advertised capabilities from what a module
+// implements.
 func moduleCapabilities(m mediaModule) []string {
 	instance := m.New(provider.Config{})
 	capabilities := []string{"auth.api_key", "server.test"}

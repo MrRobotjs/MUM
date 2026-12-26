@@ -54,6 +54,7 @@ type App struct {
 	TrustedProxies      []netip.Prefix // Reverse proxies whose X-Forwarded-* headers are honoured.
 	ProviderHTTP        *http.Client
 	DiscordAPI          string // test-only override of the fixed Discord API base
+	StripeAPI           string // test-only override of Stripe's API
 	DiscordCDN          string // test-only override of Discord's image server
 	syncRun             sync.Mutex
 	refreshRun          sync.Mutex
@@ -97,6 +98,7 @@ type App struct {
 	requestLimits    *accountLimiter
 	issueLimits      *accountLimiter
 	invitationLimits *accountLimiter
+	paymentLimits    *accountLimiter
 	// issueWebhookMu orders privacy changes and webhook delivery without holding SQLite during HTTP.
 	issueWebhookMu sync.Mutex
 }
@@ -108,7 +110,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a := &App{logger: slog.Default(), store: store, queue: queue, dummyHash: dummy, passwordSlots: make(chan struct{}, 4), attempts: make(map[string]attemptWindow)}
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
-	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
+	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), planEndingsDone: make(chan struct{}), planEndingsWake: make(chan struct{}, 1), stripeDone: make(chan struct{}), stripeWake: make(chan struct{}, 1), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
 	a.autoLanguages = newAutoLanguageRuntime()
 	a.healthNow = make(chan int64, 32)
@@ -142,6 +144,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.requestLimits = &accountLimiter{limit: requestAccountLimit, window: time.Hour}
 	a.issueLimits = &accountLimiter{limit: issueAccountMax, window: time.Hour}
 	a.invitationLimits = &accountLimiter{limit: 120, window: time.Minute}
+	a.paymentLimits = &accountLimiter{limit: 20, window: 10 * time.Minute}
 	if err := a.loadTMDBKey(context.Background()); err != nil {
 		return nil, err
 	}
@@ -161,6 +164,9 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 		return nil, err
 	}
 	if err := a.recoverEdit(context.Background()); err != nil {
+		return nil, err
+	}
+	if err := a.recoverPlanAccess(context.Background()); err != nil {
 		return nil, err
 	}
 	if err := recoverHistoryImports(context.Background(), store); err != nil {
@@ -209,6 +215,25 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/settings/request-limits", a.defaultLimitsView)
 	handle("PUT /api/settings/request-limits", a.saveDefaultLimits)
 	handle("PUT /api/settings/discover", a.saveDiscoverSettings)
+	handle("GET /api/settings/subscriptions", a.subscriptionSettingsView)
+	handle("PUT /api/settings/subscriptions", a.saveSubscriptionSettings)
+	handle("GET /api/settings/subscriptions/stripe", a.stripeSettingsView)
+	handle("PUT /api/settings/subscriptions/stripe", a.saveStripeSettings)
+	handle("POST /api/settings/subscriptions/stripe/disconnect", a.disconnectStripe)
+	handle("GET /api/plans", a.plansView)
+	handle("POST /api/plans", a.createPlan)
+	handle("GET /api/plans/{plan}", a.planView)
+	handle("PUT /api/plans/{plan}", a.updatePlan)
+	handle("POST /api/plans/{plan}/archive", a.archivePlan)
+	handle("POST /api/plans/{plan}/restore", a.restorePlan)
+	handle("GET /api/plan-members", a.planMembersView)
+	handle("POST /api/plan-members", a.addPlanMember)
+	handle("POST /api/plan-members/{member}/access", a.giveMemberAccess)
+	handle("POST /api/plan-members/{member}/remove", a.removePlanMember)
+	handle("POST /api/plan-members/{member}/renew", a.renewPlanMember)
+	handle("POST /api/plan-members/{member}/end", a.endPlanMember)
+	handle("POST /api/plan-members/{member}/change", a.changeMemberPlan)
+	handle("POST /api/plan-members/end-held", a.endHeldMembers)
 	handle("POST /api/settings/destinations", a.saveNotificationDestination)
 	handle("POST /api/settings/destinations/test", a.testNotificationDestination)
 	handle("POST /api/settings/destinations/preview", a.previewNotificationDestination)
@@ -216,6 +241,13 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PUT /api/settings/destinations/{destination}/enabled", a.changeNotificationDestination)
 	handle("DELETE /api/settings/destinations/{destination}", a.changeNotificationDestination)
 	handle("GET /api/account/sessions", a.accountSessions)
+	handle("GET /api/account/subscription", a.accountSubscription)
+	handle("POST /api/account/subscription", a.startSubscription)
+	handle("POST /api/account/subscription/access", a.retryOwnAccess)
+	handle("POST /api/account/subscription/checkout", a.openCheckout)
+	handle("POST /api/account/subscription/checkout/check", a.checkCheckout)
+	handle("POST /api/account/subscription/portal", a.openPortal)
+	handle("POST /api/account/subscription/portal/check", a.checkPortal)
 	handle("DELETE /api/account/sessions/{session}", a.endAccountSessions)
 	handle("POST /api/account/sessions/sign-out-others", a.endAccountSessions)
 	handle("POST /api/account/sessions/sign-out-all", a.endAccountSessions)
@@ -811,7 +843,14 @@ func (a *App) session(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"user": p, "permissions": p.Permissions, "setup_complete": a.setting(r.Context(), "SETUP_COMPLETE", "") == "true", "feature_flags": features.flags(), "app_name": a.setting(r.Context(), "APP_NAME", "MUM")})
+	subscriptions, err := readSubscriptionSettings(r.Context(), a.store.reader)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	flags := features.flags()
+	flags["subscriptions"] = subscriptions.Enabled
+	respond(w, 200, map[string]any{"user": p, "permissions": p.Permissions, "setup_complete": a.setting(r.Context(), "SETUP_COMPLETE", "") == "true", "feature_flags": flags, "app_name": a.setting(r.Context(), "APP_NAME", "MUM")})
 }
 
 func (a *App) setting(ctx context.Context, key, fallback string) string {

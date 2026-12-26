@@ -71,6 +71,12 @@ func editDeleteOne(r *http.Request, tx *sql.Tx, actor, id, now string) (editUser
 		// written to the account. It finishes within seconds.
 		return skip("invite_in_progress")
 	}
+	// Deleting them would leave Stripe charging someone MUM no longer knows.
+	if paying, err := openPayment(ctx, tx, id); err != nil {
+		return editUserResult{}, err
+	} else if paying {
+		return skip("pays_with_stripe")
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE user_accounts SET deleted_at=?,deleted_username=local_username,local_username=NULL,email=NULL,password_hash=NULL,
 	 discord_user_id=NULL,discord_access_token=NULL,discord_refresh_token=NULL,is_active=0,profile_revision=profile_revision+1,updated_at=? WHERE uuid=? AND deleted_at IS NULL`, now, now, id); err != nil {
 		return editUserResult{}, err
@@ -84,8 +90,8 @@ func editDeleteOne(r *http.Request, tx *sql.Tx, actor, id, now string) (editUser
 	if err := revokeHumanSignIn(ctx, tx, id, now); err != nil {
 		return editUserResult{}, err
 	}
-	// A deleted administrator keeps no administrator roles.
-	for _, statement := range []string{"DELETE FROM service_links WHERE user_uuid=?", "DELETE FROM admin_privileges WHERE user_uuid=?"} {
+	// A deleted account keeps no administrator roles and no plan.
+	for _, statement := range []string{"DELETE FROM service_links WHERE user_uuid=?", "DELETE FROM admin_privileges WHERE user_uuid=?", "DELETE FROM plan_members WHERE user_uuid=?"} {
 		if _, err := tx.ExecContext(ctx, statement, id); err != nil {
 			return editUserResult{}, err
 		}

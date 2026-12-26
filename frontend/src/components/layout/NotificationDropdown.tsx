@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Badge } from '@/components/ui/badge';
+import { OWN_SUBSCRIPTION_LINK } from '../../lib/notifications';
 import { useNotifications, type Notification } from '../../hooks/useNotifications';
 import { useAuth } from '../../contexts/AuthContext';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -21,6 +22,7 @@ import {
   faCircleInfo,
   faCircleXmark,
   faComment,
+  faCreditCard,
   faEllipsisVertical,
   faFilm,
   faTriangleExclamation
@@ -32,10 +34,12 @@ export const NotificationDropdown = () => {
   const { notifications, unreadCount, loading, pending, error, refresh, markAsRead, markAllAsRead } = useNotifications({ limit: 5 });
   const { hasAdminAccess } = useAuth();
 
-  // Reading a notice marks it read; a request notice also opens its page.
+  // Reading a notice marks it read; one with a link also opens its page.
   const openNotification = (notification: Notification) => {
     if (!notification.read) void markAsRead(notification.id);
-    if (notification.link) navigate({ to: notification.link });
+    if (!notification.link) return;
+    if (notification.link === OWN_SUBSCRIPTION_LINK) navigate({ to: '/account', search: { tab: 'subscription' } });
+    else navigate({ to: notification.link });
   };
 
   const handleOpenNotifications = () => {
@@ -63,6 +67,16 @@ export const NotificationDropdown = () => {
       case 'ISSUE_REPLY':
       case 'ISSUE_UPDATED':
         return { icon: faComment, className: 'text-primary' };
+      case 'SUBSCRIPTION_STARTED':
+        return { icon: faCreditCard, className: 'text-primary' };
+      case 'SUBSCRIPTION_ENDING':
+      case 'SUBSCRIPTION_DUE':
+        return { icon: faCreditCard, className: 'text-yellow-500' };
+      case 'SUBSCRIPTION_ENDED':
+        return { icon: faCreditCard, className: 'text-destructive' };
+      case 'SUBSCRIPTION_ENDINGS_HELD':
+      case 'SUBSCRIPTION_PAYMENT_PROBLEM':
+        return { icon: faTriangleExclamation, className: 'text-yellow-500' };
       case 'SERVER_NOT_SYNCED':
       default:
         return { icon: faCircleInfo, className: 'text-blue-500' };

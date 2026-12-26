@@ -20,6 +20,10 @@ export const appPaths = {
   serverEdit: '/admin/settings/media-servers/$serviceId/servers/$serverId/edit',
   integrations: '/admin/settings/integrations',
   discoverSettings: '/admin/settings/discover',
+  subscriptionSettings: '/admin/settings/subscriptions',
+  subscriptions: '/admin/subscriptions',
+  newPlan: '/admin/subscriptions/plans/new',
+  plan: '/admin/subscriptions/plans/$planId',
   destinations: '/admin/settings/destinations',
   discordSettings: '/admin/settings/integrations/discord',
   arrAppsOverview: '/admin/arr-apps',
@@ -52,6 +56,7 @@ export type ArrAppSettingsTab = typeof ARR_APP_SETTINGS_TABS[number];
 export const serverAddress = (type:string, slug:string) => `${type}/${slug}`;
 const serverParams = (address:string) => { const [serverType,serverId] = address.split('/'); return {serverType,serverId}; };
 export const appLinks = {
+  plan: (planId: ID) => ({to: appPaths.plan, params: {planId: String(planId)}}),
   user: (uuid: string) => ({to: appPaths.user, params: {uuid}}),
   server: (serverId: string) => ({to: appPaths.server, params: serverParams(serverId)}),
   serverUsers: (serverId: string) => ({to: appPaths.serverUsers, params: serverParams(serverId)}),

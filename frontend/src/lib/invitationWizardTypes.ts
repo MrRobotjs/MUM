@@ -1,3 +1,5 @@
+import type { InvitedPlan } from './plans';
+
 export type WizardStep = {
   id: string;
   name: string;
@@ -92,6 +94,8 @@ export type WizardState = {
     allow_live_tv: boolean;
     allow_4k_transcode: boolean;
     membership_duration_days: number | null;
+    /** The plan accepting it puts the person on. */
+    plan: InvitedPlan | null;
     grant_library_ids: string[] | null;
     require_discord_auth: boolean;
     require_discord_guild_membership: boolean;

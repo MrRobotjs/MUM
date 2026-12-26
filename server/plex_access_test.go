@@ -79,6 +79,7 @@ func (f *plexAccessFixture) answer(r *http.Request) (string, int) {
 		return ``, 200
 	case "DELETE https://plex.tv/api/v2/sharings/42":
 		f.friendRemovals++
+		f.friend, f.shared = false, false
 		return ``, 200
 	case "POST https://plex.tv/api/servers/machine-A/shared_servers":
 		f.creates++

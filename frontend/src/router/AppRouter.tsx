@@ -66,6 +66,10 @@ import AdminSettingsArrAppPage from '../pages/AdminSettingsArrAppPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
 import AdminSettingsDestinationsPage from '../pages/AdminSettingsDestinationsPage';
 import AdminSettingsDiscoverPage from '../pages/AdminSettingsDiscoverPage';
+import AdminSettingsSubscriptionsPage from '../pages/AdminSettingsSubscriptionsPage';
+import SubscriptionsPage from '../pages/SubscriptionsPage';
+import PlanCreatePage from '../pages/PlanCreatePage';
+import PlanEditPage from '../pages/PlanEditPage';
 import AdminSettingsJobsPage from '../pages/AdminSettingsJobsPage';
 import AdminSettingsCachePage from '../pages/AdminSettingsCachePage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
@@ -182,18 +186,18 @@ const discoverTitle = createRoute({
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
 const requestsRoute = createRoute({ getParentRoute: () => rootRoute, path: 'requests', component: () => <SignedInGuard><AppShell discoverOnly /></SignedInGuard> })
 const requestsIndex = createRoute({ getParentRoute: () => requestsRoute, path: '/', component: RequestsPage })
-const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'preferences', 'notifications'] as const
+const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'subscription', 'preferences', 'notifications'] as const
 type AdminAccountTab = typeof adminAccountTabs[number]
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'account',
   component: () => <SignedInGuard><AppShell /></SignedInGuard>,
-  validateSearch: (search): { tab?: AdminAccountTab; discord?: string } => {
+  validateSearch: (search): { tab?: AdminAccountTab; discord?: string; payment?: 'done' | 'changed' } => {
     const tabVal = typeof search.tab === 'string' && (adminAccountTabs as readonly string[]).includes(search.tab)
       ? (search.tab as AdminAccountTab)
       : undefined
-    // The outcome of linking Discord.
-    return { tab: tabVal, discord: typeof search.discord === 'string' ? search.discord : undefined }
+    // The outcome of linking Discord, and coming back from paying or from managing payments.
+    return { tab: tabVal, discord: typeof search.discord === 'string' ? search.discord : undefined, payment: search.payment === 'done' || search.payment === 'changed' ? search.payment : undefined }
   },
 })
 const adminStreaming = createRoute({ getParentRoute: () => adminRoute, path: 'streaming', component: StreamingPage })
@@ -230,6 +234,10 @@ const adminUserByUuid = createRoute({
   },
 })
 const adminInvites = createRoute({ getParentRoute: () => adminRoute, path: 'invites', component: InvitesPage })
+const adminSubscriptions = createRoute({ getParentRoute: () => adminRoute, path: 'subscriptions', component: SubscriptionsPage,
+  validateSearch: (search): { tab?: 'plans' } => (search.tab === 'plans' ? { tab: 'plans' } : {}) })
+const adminPlanCreate = createRoute({ getParentRoute: () => adminRoute, path: 'subscriptions/plans/new', component: PlanCreatePage })
+const adminPlanEdit = createRoute({ getParentRoute: () => adminRoute, path: 'subscriptions/plans/$planId', component: PlanEditPage })
 const adminServersList = createRoute({ getParentRoute: () => adminRoute, path: 'servers', component: ServersPage })
 // A server's Overview, Users and Libraries are separate pages sharing the hero.
 const adminServerDetail = createRoute({ getParentRoute: () => adminRoute, path: 'servers/$serverType/$serverId', component: () => <ServerDetailPage section="overview" /> })
@@ -318,6 +326,7 @@ const adminServerAdd = createRoute({ getParentRoute: () => adminRoute, path: 'se
 const adminServerEdit = createRoute({ getParentRoute: () => adminRoute, path: 'settings/media-servers/$serviceId/servers/$serverId/edit', component: AdminSettingsMediaServerEditPage })
 const adminIntegrations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations', component: AdminSettingsIntegrationsPage })
 const adminDiscoverSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/discover', component: AdminSettingsDiscoverPage })
+const adminSubscriptionSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/subscriptions', component: AdminSettingsSubscriptionsPage })
 const adminDestinations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/destinations', component: AdminSettingsDestinationsPage })
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
 // Radarr and Sonarr; the page answers any other value with a notice.
@@ -398,6 +407,9 @@ const routeTree = rootRoute.addChildren([
     adminUsers,
     adminUserByUuid,
     adminInvites,
+    adminSubscriptions,
+    adminPlanCreate,
+    adminPlanEdit,
     adminServersList,
     adminServerDetail,
     adminServerUsers,
@@ -426,6 +438,7 @@ const routeTree = rootRoute.addChildren([
     adminServerEdit,
     adminIntegrations,
     adminDiscoverSettings,
+    adminSubscriptionSettings,
     adminDestinations,
     adminDiscord,
     adminArrApps,

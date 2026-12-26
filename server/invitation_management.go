@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -133,6 +132,7 @@ type invitationUpdate struct {
 	Discord  bool              `json:"require_discord_auth"`
 	Guild    bool              `json:"require_discord_guild_membership"`
 	Days     *int              `json:"membership_duration_days"`
+	PlanID   *int64            `json:"plan_id"`
 }
 
 func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
@@ -149,8 +149,8 @@ func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires, maxUses, days, valid := invitationOptions(input.Expires, input.MaxUses, input.Days)
-	if !valid || input.Revision < 1 || len(input.Grants) < 1 || len(input.Grants) > 20 {
-		fail(w, 400, "INVALID_INVITATION", "Provide the current revision, a future expiry (or none), a positive number of uses (or unlimited), 1–36500 membership days (or none) and 1–20 server grants")
+	if !valid || input.Revision < 1 || !validInvitationAccess(input.PlanID, input.Grants, days) {
+		fail(w, 400, "INVALID_INVITATION", "Provide the current revision, a future expiry (or none), a positive number of uses (or unlimited), and either a plan or 1–20 server grants with 1–36500 membership days (or none)")
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
@@ -168,35 +168,20 @@ func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
 		if err := validateInvitationDiscord(r.Context(), tx, input.Discord, input.Guild); err != nil {
 			return err
 		}
-		seen := map[int64]bool{}
-		for _, g := range input.Grants {
-			if seen[g.ServerID] {
-				return ErrConflict
-			}
-			seen[g.ServerID] = true
-			if _, err := validateInvitationGrant(r.Context(), tx, g); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(r.Context(), "DELETE FROM invitation_grants WHERE invite_id=?", id); err != nil {
+		grants, err := invitationGrants(r.Context(), tx, input.PlanID, input.Grants)
+		if err != nil {
 			return err
 		}
-		for _, g := range input.Grants {
-			if g.LibraryIDs == nil {
-				g.LibraryIDs = []string{}
-			}
-			ids, _ := json.Marshal(g.LibraryIDs)
-			if _, err := tx.ExecContext(r.Context(), "INSERT INTO invitation_grants(invite_id,server_id,all_libraries,library_ids,allow_downloads,allow_4k_transcode,purge_protected,invite_to_plex_home,allow_live_tv) VALUES(?,?,?,?,?,?,?,?,?)", id, g.ServerID, g.AllLibraries, string(ids), g.AllowDownloads, g.Allows4KTranscode(), g.Protected(), g.InvitesToHome(), g.AllowsLiveTV()); err != nil {
-				return err
-			}
+		if err := writeInvitationGrants(r.Context(), tx, id, grants); err != nil {
+			return err
 		}
-		if _, err := tx.ExecContext(r.Context(), "UPDATE invites SET expires_at=?,max_uses=?,membership_duration_days=?,is_active=?,require_discord_auth=?,require_discord_guild_membership=?,revision=revision+1,updated_at=? WHERE id=?", expires, maxUses, days, input.Active, input.Discord, input.Guild, utcTimestamp(time.Now()), id); err != nil {
+		if _, err := tx.ExecContext(r.Context(), "UPDATE invites SET expires_at=?,max_uses=?,membership_duration_days=?,plan_id=?,is_active=?,require_discord_auth=?,require_discord_guild_membership=?,revision=revision+1,updated_at=? WHERE id=?", expires, maxUses, days, input.PlanID, input.Active, input.Discord, input.Guild, utcTimestamp(time.Now()), id); err != nil {
 			return err
 		}
 		return auditAction(r.Context(), tx, p.UUID, "invitation.update")
 	})
 	if err != nil {
-		invitationDiscordSettingError(w, err)
+		invitationSaveError(w, err)
 		return
 	}
 	respond(w, 200, map[string]any{"id": id, "revision": input.Revision + 1})
@@ -248,6 +233,18 @@ func (a *App) invitationActions(w http.ResponseWriter, r *http.Request) {
 						return ErrConflict
 					}
 				}
+				joins, err := invitedPlan(r.Context(), tx, id)
+				if err != nil {
+					return err
+				}
+				if joins != nil {
+					if err := requireSubscriptions(r.Context(), tx); err != nil {
+						return err
+					}
+					if joins.ArchivedAt != nil {
+						return errPlanArchived
+					}
+				}
 				grants, err := loadInvitationGrants(r.Context(), tx, id)
 				if err != nil {
 					return err
@@ -268,7 +265,7 @@ func (a *App) invitationActions(w http.ResponseWriter, r *http.Request) {
 		return auditAction(r.Context(), tx, p.UUID, "invitation."+input.Action)
 	})
 	if err != nil {
-		domainError(w, err)
+		invitationSaveError(w, err)
 		return
 	}
 	respond(w, 200, map[string]any{"affected": len(input.IDs), "action": input.Action})

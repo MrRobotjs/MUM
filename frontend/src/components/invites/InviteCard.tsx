@@ -7,6 +7,7 @@ import {
   faCalendarPlus,
   faCircleDot,
   faClock,
+  faCreditCard,
   faFolder,
   faInfinity,
   faLink,
@@ -290,6 +291,7 @@ export const InviteCard = ({
           <DetailRow icon={faUsers} iconClassName={maxed ? 'text-amber-500' : 'text-blue-400'} label="Uses:" title={`Uses: ${usesLabel}`}>
             {usesLabel}
           </DetailRow>
+          {invite.plan_name ? <DetailRow icon={faCreditCard} iconClassName="text-blue-400" label="Plan:" title={`Plan: ${invite.plan_name}`}>{invite.plan_name}</DetailRow> : null}
         </div>
 
         {/* Content: Servers, Libraries, Features */}

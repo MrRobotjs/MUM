@@ -47,6 +47,7 @@ var apiDetails = func() map[string]apiDetail {
 	maps.Copy(all, apiPeopleDetails)
 	maps.Copy(all, apiEditDetails)
 	maps.Copy(all, apiInviteDetails)
+	maps.Copy(all, apiPlanDetails)
 	maps.Copy(all, apiSignInDetails)
 	maps.Copy(all, apiServerDetails)
 	maps.Copy(all, apiLibraryDetails)

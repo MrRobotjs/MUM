@@ -280,7 +280,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 			// When the MUM account (a server account's owner) last signed in,
 			// and the other server accounts that owner has.
 			"mum_last_login_at": nullableString(lastSignIn), "linked_accounts": linkedAccounts,
-			// The Discord account a MUM account linked (by invitation or on the account page).
+			// The Discord account a MUM account linked (by invitation or in Account Settings).
 			"discord_user_id": nullableText(discordID), "discord_username": nullableText(discordName),
 			// A server account's IDs, for troubleshooting: its user ID (for the
 			// Plex owner the plex.tv account ID, as Flask MUM showed, rather than

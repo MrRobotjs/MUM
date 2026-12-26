@@ -269,9 +269,6 @@ type (
 	passwordASCIIRule interface {
 		PasswordASCIIOnly() bool
 	}
-	contentRestrictionReporter interface {
-		ContentRestrictionsReported() bool
-	}
 	passwordLimit interface {
 		PasswordMaxBytes() int
 	}

@@ -1,4 +1,4 @@
-/* The account page uses the application's theme; these rules only lay out its overview details.
+/* Account Settings uses the application's theme; these rules only lay out its overview details.
    The section layout is shared with the user profile settings tab (components/users/AccountSettings.css). */
 .account-settings-details { display: grid; gap: 1.5rem; }
 .account-settings-details > div { display: grid; gap: .5rem; }

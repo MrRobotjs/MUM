@@ -1,4 +1,4 @@
-// Pictures beside linked accounts (account page and the admin user page).
+// Pictures beside linked accounts (Account Settings and the admin user page).
 // The server signs a short-lived link to its own picture route for each
 // account that has a picture; the browser never loads Plex, Discord or a
 // media server directly. Anything else in a reply is refused.

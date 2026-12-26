@@ -394,7 +394,7 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium">Allow Sign in with Discord</p>
-                  <p className="text-xs text-muted-foreground">People who linked Discord on their account page can sign in with it. A Discord account never creates a MUM account, and the owner always uses the MUM password.</p>
+                  <p className="text-xs text-muted-foreground">People who linked Discord in Account Settings can sign in with it. A Discord account never creates a MUM account, and the owner always uses the MUM password.</p>
                 </div>
                 <Switch
                   checked={formValues.sign_in_enabled}

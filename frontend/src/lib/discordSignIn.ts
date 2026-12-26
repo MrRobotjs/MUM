@@ -2,7 +2,7 @@ import { avatarLink } from './accountAvatar';
 import { requestJson } from '../util/apiClient';
 
 // Linking a Discord account and signing in with it.
-// Every account links its own Discord account on the account page; with
+// Every account links its own Discord account in Account Settings; with
 // Discord sign-in on, a linked account signs in with it. MUM sends the browser
 // only to Discord's own authorize page, and Discord sends it back to the
 // account or login page with an outcome.
@@ -52,7 +52,7 @@ export async function unlinkDiscord(): Promise<void> {
 }
 
 const loginMessages: Record<string, string> = {
-  not_linked: "This Discord account isn't linked to a MUM account. Sign in another way, then link Discord on your account page.",
+  not_linked: "This Discord account isn't linked to a MUM account. Sign in another way, then link Discord in Account Settings.",
   password_required: 'This account signs in with its MUM password.',
   turned_off: 'Signing in with Discord is turned off.',
   denied: 'Discord sign-in was cancelled.',

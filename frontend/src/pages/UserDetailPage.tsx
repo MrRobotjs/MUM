@@ -452,7 +452,7 @@ const HistorySourcePicker=({source,services,onChange,label='History source'}:{so
 };
 
 
-// Laid out like the account page: one panel of sections.
+// Laid out like Account Settings: one panel of sections.
 const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise<unknown>}) => {
   const {isAdministrator}=useAuth();
   return (

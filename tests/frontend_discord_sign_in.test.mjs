@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadFrontend } from './frontendLoader.mjs';
 const avatarMock = `export const AvatarName=p=>p.children??p.name;export const AccountAvatar=()=>'';`;
 
-// Linking a Discord account on the account page and signing in with it.
+// Linking a Discord account in Account Settings and signing in with it.
 // Answers are checked before use, a start goes
 // only to Discord's own authorize page, and every outcome MUM returns with
 // reads as plain words.
@@ -15,7 +15,7 @@ test('discord sign-in adapter', async t => {
   t.after(() => { globalThis.fetch = before.fetch; globalThis.window = before.window; });
   globalThis.window = { location: { origin: 'http://mum.test' } };
 
-  await t.test('reads what the account page offers', async () => {
+  await t.test('reads what Account Settings offers', async () => {
     const m = await load(); m.setAccessToken('session');
     let path;
     globalThis.fetch = async req => { path = new URL(req.url).pathname; return Response.json({ data: { available: true, linked: true, username: 'discord_viewer', sign_in: false } }); };
@@ -58,7 +58,7 @@ test('discord sign-in adapter', async t => {
       assert.doesNotMatch(r.message, /_|undefined/, outcome);
     }
     for (const outcome of ['in_use', 'denied', 'failed']) assert.equal(m.discordOutcome('account', outcome).kind, 'error', outcome);
-    assert.match(m.discordOutcome('login', 'not_linked').message, /account page/);
+    assert.match(m.discordOutcome('login', 'not_linked').message, /Account Settings/);
     assert.equal(m.discordOutcome('login', 'something-else').kind, 'error');
     assert.equal(m.discordOutcome('login', undefined), null);
   });

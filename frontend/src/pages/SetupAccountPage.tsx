@@ -186,7 +186,7 @@ function SetupAccountContent() {
             </CardHeader>
             <CardContent className="space-y-4">
               <p className="text-sm text-muted-foreground">
-                Plex single sign-on is not available yet. You can connect a Plex account later from account settings.
+                Plex single sign-on is not available yet. You can connect a Plex account later in Account Settings.
               </p>
               <Button variant="outline" className="w-full" onClick={startPlexSSO} disabled title={PLEX_SSO_UNAVAILABLE}>
                 {plexLoading ? (

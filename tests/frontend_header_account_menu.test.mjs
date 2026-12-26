@@ -23,7 +23,7 @@ export const DropdownMenuGroup=DropdownMenu,DropdownMenuLabel=DropdownMenu,Dropd
   assert.doesNotMatch(admin, /alex123/);
   assert.match(admin, /Appearance/);
   assert.match(admin, /Dark/);
-  assert.match(admin, /My Account/);
+  assert.match(admin, /Account Settings/);
   assert.match(admin, /App Settings/);
   assert.match(admin, /Log out/);
   globalThis.accountMenuAdmin = false;
@@ -49,7 +49,7 @@ export const DropdownMenuItem=({children,onSelect})=>{(globalThis.accountMenuIte
   m.render();
   const [account, settings, appearance] = globalThis.accountMenuItems;
   const kept = select => { let prevented = false; select({ preventDefault() { prevented = true; } }); return prevented; };
-  assert.equal(kept(account), false, 'My Account must close the menu');
+  assert.equal(kept(account), false, 'Account Settings must close the menu');
   assert.equal(kept(settings), false, 'App Settings must close the menu');
   assert.equal(kept(appearance), true, 'Appearance must stay open');
   assert.equal(globalThis.accountMenuNavigations.length, 2);

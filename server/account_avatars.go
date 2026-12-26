@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Profile pictures beside linked accounts on the account page and the admin
+// Profile pictures beside linked accounts in Account Settings and the admin
 // user page. Every picture goes through MUM on a
 // short-lived signed link, like posters: the browser never contacts Plex,
 // Discord or a media server, and no key reaches it. Each fetch rechecks that

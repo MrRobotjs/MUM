@@ -85,7 +85,7 @@ export function NavUser({
             <DropdownMenuGroup>
               <DropdownMenuItem onSelect={() => navigate({ to: ACCOUNT_PATH })}>
                 <FontAwesomeIcon icon={faUserCircle} className="h-4 w-4" />
-                My Account
+                Account Settings
               </DropdownMenuItem>
               {hasAdminAccess && (
               <DropdownMenuItem onSelect={() => navigate({ to: "/admin/settings/general" })}>

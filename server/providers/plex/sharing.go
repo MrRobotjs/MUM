@@ -40,6 +40,27 @@ func (f Friend) Attr(name string) string {
 	return ""
 }
 
+// restricted reports whether the friend is kept from titles in the libraries
+// shared with them, by a rating or label filter or as a managed user, and
+// whether plex.tv said so: a friend without the filters is not known.
+func (f Friend) restricted() (restricted, known bool) {
+	filters := 0
+	for _, a := range f.Attrs {
+		if a.Name.Space != "" {
+			continue
+		}
+		switch a.Name.Local {
+		case "filterAll", "filterMovies", "filterMusic", "filterPhotos", "filterTelevision":
+			filters++
+			restricted = restricted || a.Value != ""
+		case "restricted":
+			value, ok := ExplicitBool(a.Value)
+			restricted = restricted || value || !ok
+		}
+	}
+	return restricted, filters == 5
+}
+
 // AttrsExcept returns every attribute except the named ones.
 func (f Friend) AttrsExcept(names ...string) []xml.Attr {
 	result := []xml.Attr{}

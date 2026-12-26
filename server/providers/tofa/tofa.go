@@ -162,7 +162,9 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			email = strings.ToLower(*u.Email)
 		}
 		active := !*u.Disabled && !u.Removed && (u.Admin || email == "" || granted[email])
-		item := provider.User{ID: id, Name: u.Username, Active: active, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: false}}
+		// A grant holds whole libraries; only the profiles people make inside
+		// their own account can be limited further.
+		item := provider.User{ID: id, Name: u.Username, Active: active, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: false, RestrictionsKnown: true}}
 		if u.Admin {
 			item.Standing = provider.StandingAdministrator
 		}

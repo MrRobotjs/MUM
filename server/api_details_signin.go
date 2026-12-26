@@ -216,7 +216,8 @@ var apiSignInDetails = map[string]apiDetail{
 	"POST /api/account/sessions/sign-out-all":    {Answer: `{"ended": 3, "signed_out_here": true}`, Errors: []apiError{apiForbidden}},
 	"GET /api/account/home": {
 		Answer: `{"access_ends_at": null, "servers": [{"server_id": 1, "server_name": "Home", "service_type": "jellyfin", "server_color": "#7c3aed", "username": "alex", "state": "ready", "url": "https://media.example.com", "access_ends_at": null}],
- "recent_plays": [{"id": "mum-9051", "server_id": 1, "server_name": "Home", "service_type": "jellyfin", "media_type": "Episode", "title": "The Pilot", "parent_title": "A Show", "played_at": "2026-12-22T21:10:00Z", "poster_url": "/api/activity/history-images/9051?…"}]}`,
+ "recent_plays": [{"id": "mum-9051", "server_id": 1, "server_name": "Home", "service_type": "jellyfin", "media_type": "Episode", "title": "The Pilot", "parent_title": "A Show", "played_at": "2026-12-22T21:10:00Z", "poster_url": "/api/activity/history-images/9051?…"}],
+ "recently_added": [{"id": 4412, "server_id": 1, "server_name": "Home", "service_type": "jellyfin", "library_name": "Films", "item_type": "movie", "title": "A film", "year": 2026, "added_at": "2026-12-22T09:00:00Z", "poster_url": "/api/media/images/4412?…"}]}`,
 		Errors: []apiError{apiForbidden},
 	},
 	"GET /api/account/watching": {

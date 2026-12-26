@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,8 +17,11 @@ import (
 // are copied field by field, so an address, a file path or the data a server
 // sent can't end up in an answer to a member.
 
-// homeRecentPlays is how many recently watched titles Home shows.
-const homeRecentPlays = 6
+// How many titles Home shows as recently watched and recently added.
+const (
+	homeRecentPlays   = 6
+	homeRecentlyAdded = 6
+)
 
 // plexWebApp opens Plex for a server without a public address.
 const plexWebApp = "https://app.plex.tv"
@@ -54,10 +58,25 @@ type homePlay struct {
 	PosterURL   *string `json:"poster_url"`
 }
 
+// homeTitle is a title that was added to a library the person can open.
+type homeTitle struct {
+	ID        int64   `json:"id"`
+	ServerID  int64   `json:"server_id"`
+	Server    string  `json:"server_name"`
+	Type      string  `json:"service_type"`
+	Library   string  `json:"library_name"`
+	Kind      string  `json:"item_type"`
+	Title     string  `json:"title"`
+	Year      *int64  `json:"year"`
+	AddedAt   string  `json:"added_at"`
+	PosterURL *string `json:"poster_url"`
+}
+
 type accountHome struct {
 	AccessEndsAt *string      `json:"access_ends_at"`
 	Servers      []homeServer `json:"servers"`
 	Recent       []homePlay   `json:"recent_plays"`
+	Added        []homeTitle  `json:"recently_added"`
 }
 
 type homeStream struct {
@@ -118,6 +137,9 @@ func (a *App) accountHomePage(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil {
 		out.Recent, err = a.readHomePlays(ctx, tx, p.UUID, session, time.Now())
+	}
+	if err == nil {
+		out.Added, err = a.readHomeAdded(ctx, tx, p.UUID, session, time.Now())
 	}
 	if err != nil {
 		domainError(w, err)
@@ -285,6 +307,43 @@ func (a *App) readHomePlays(ctx context.Context, tx *sql.Tx, user, session strin
 	return out, nil
 }
 
+// readHomeAdded reads the newest titles in the libraries someone can open. A
+// title that several of their servers have is listed once, where it is newest.
+func (a *App) readHomeAdded(ctx context.Context, tx *sql.Tx, user, session string, now time.Time) ([]homeTitle, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT i.id,m.id,m.server_nickname,m.service_type,b.name,coalesce(b.library_type,''),b.external_id,i.item_type,i.title,i.year,i.added_at,coalesce(i.thumb_path,'')<>''
+	 FROM (`+openLibrariesSQL+`) o JOIN media_libraries b ON b.id=o.library_id JOIN media_servers m ON m.id=b.server_id
+	 JOIN media_items i ON i.id IN (SELECT n.id FROM media_items n WHERE n.library_id=o.library_id AND n.parent_id IS NULL AND n.added_at<=? AND (o.explicit_shown=1 OR n.explicit=0) ORDER BY n.added_at DESC LIMIT ?)
+	 ORDER BY i.added_at DESC,i.id DESC`, user, utcTimestamp(now), 2*homeRecentlyAdded)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []homeTitle{}
+	seen := map[string]bool{}
+	for rows.Next() && len(out) < homeRecentlyAdded {
+		var t homeTitle
+		var kind, external string
+		var poster bool
+		if err := rows.Scan(&t.ID, &t.ServerID, &t.Server, &t.Type, &t.Library, &kind, &external, &t.Kind, &t.Title, &t.Year, &t.AddedAt, &poster); err != nil {
+			return nil, err
+		}
+		key := t.Kind + "|" + strings.ToLower(t.Title)
+		if t.Year != nil {
+			key += "|" + strconv.FormatInt(*t.Year, 10)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if poster && catalogueLibrarySupported(t.Type, kind, external) {
+			url := a.catalogueImageURL(session, t.ID, now)
+			t.PosterURL = &url
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
 // accountWatching serves GET /api/account/watching: the streams on the
 // person's own accounts, while their servers' news about them is fresh.
 func (a *App) accountWatching(w http.ResponseWriter, r *http.Request) {
@@ -398,4 +457,18 @@ const (
 	// A title in a library is theirs to see once they played it, or an episode of it.
 	ownPlayedTitleSQL = `SELECT 1 FROM media_items m WHERE m.id=? AND (EXISTS(SELECT 1 FROM media_activity_history h WHERE h.server_id=m.server_id AND m.external_id IN (h.item_id,h.parent_item_id,h.poster_item) AND ` + activityOwnHistory + `)
 	 OR EXISTS(` + ownImportedPlaysSQL + ` AND i.server_id=m.server_id AND m.external_id IN (i.item_id,i.poster_item)))`
+	// The libraries someone can open right now, on their own accounts. An
+	// account whose libraries or content limits MUM doesn't know opens none,
+	// and neither does one that is kept from some titles: which ones those
+	// are is only known to the server. Explicit titles are the exception, as
+	// each title says whether it is one.
+	openLibrariesSQL = `SELECT b.id AS library_id,max(coalesce(json_extract(s.service_settings,'$.explicit_hidden'),1)=0) AS explicit_shown
+	 FROM service_links l JOIN service_accounts s ON s.uuid=l.service_uuid JOIN media_servers m ON m.id=s.server_id JOIN provider_settings p ON p.provider_id=m.service_type JOIN media_libraries b ON b.server_id=m.id
+	 WHERE l.user_uuid=? AND l.link_kind='owner' AND s.removed_at IS NULL AND s.is_active=1 AND (s.access_expires_at IS NULL OR julianday(s.access_expires_at)>julianday('now'))
+	 AND m.is_active=1 AND p.enabled=1 AND b.is_available=1
+	 AND json_extract(s.service_settings,'$.library_policy_known')=1 AND json_extract(s.service_settings,'$.content_restrictions_present')=0
+	 AND (json_extract(s.service_settings,'$.all_libraries')=1 OR b.external_id IN (SELECT value FROM json_each(coalesce(s.allowed_library_ids,'[]'))))
+	 GROUP BY b.id`
+	// A title is theirs to see when they played it, or can open it.
+	ownTitleSQL = ownPlayedTitleSQL + ` UNION ALL SELECT 1 FROM media_items i WHERE i.id=? AND EXISTS(SELECT 1 FROM (` + openLibrariesSQL + `) o WHERE o.library_id=i.library_id AND (o.explicit_shown=1 OR i.explicit=0))`
 )

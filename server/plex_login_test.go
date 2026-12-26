@@ -46,7 +46,7 @@ func plexMemberToken(t *testing.T, a *App, s *Store, owner string) (string, stri
 	return responseData(t, w)["access_token"].(string), member
 }
 
-// linkPlexForTest proves Plex account 2 on the account page, which links the
+// linkPlexForTest proves Plex account 2 in Account Settings, which links the
 // Plex server accounts with that plex.tv login to the signed-in account.
 func linkPlexForTest(t *testing.T, a *App, token string) {
 	t.Helper()

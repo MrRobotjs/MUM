@@ -1,4 +1,4 @@
-/* Settings sections, shared by the account page and the user profile
+/* Settings sections, shared by Account Settings and the user profile
    settings tab: a list of flattened cards, each a title with its (i), the current state and one action. */
 .account-settings-panels [data-slot="card"] {
   display: block;

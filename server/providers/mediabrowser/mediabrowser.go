@@ -98,6 +98,30 @@ func (s *Server) Libraries(ctx context.Context) ([]provider.Library, error) {
 	return result, nil
 }
 
+// contentPolicy is the part of a user policy that hides titles inside the
+// libraries the user has.
+type contentPolicy struct {
+	MaxParentalRating          *int64
+	MaxParentalSubRating       *int64
+	BlockedTags                *[]string
+	AllowedTags                []string
+	IncludeTags                []string
+	IsTagBlockingModeInclusive bool
+	BlockUnratedItems          *[]string
+	BlockedMediaFolders        []string
+	ExcludedSubFolders         []string
+}
+
+// restricted reports whether the policy hides titles, and whether the server
+// said so: a policy without its tag and rating lists is not known.
+func (p contentPolicy) restricted() (restricted, known bool) {
+	if p.BlockedTags == nil || p.BlockUnratedItems == nil {
+		return false, false
+	}
+	lists := len(*p.BlockedTags) + len(*p.BlockUnratedItems) + len(p.AllowedTags) + len(p.IncludeTags) + len(p.BlockedMediaFolders) + len(p.ExcludedSubFolders)
+	return p.MaxParentalRating != nil || p.MaxParentalSubRating != nil || p.IsTagBlockingModeInclusive || lists > 0, true
+}
+
 func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 	var rows []struct {
 		ID              string `json:"Id"`
@@ -110,6 +134,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			EnabledFolders           []string
 			EnableContentDownloading *bool
 			EnableLiveTvAccess       *bool
+			contentPolicy
 		}
 	}
 	if err := s.Request(ctx, http.MethodGet, "/Users", nil, &rows); err != nil {
@@ -136,6 +161,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			access.LiveTVKnown = true
 			access.AllowLiveTV = *r.Policy.EnableLiveTvAccess
 		}
+		access.ContentRestricted, access.RestrictionsKnown = r.Policy.restricted()
 		// The picture tag changes whenever the user changes their picture;
 		// no tag means no picture.
 		profile := &provider.UserProfile{AvatarKnown: true}

@@ -5,6 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 
 const server = (extra = {}) => ({server_id: 1, server_name: 'Home', service_type: 'plex', server_color: '', username: 'kim', state: 'ready', url: 'https://app.plex.tv', access_ends_at: null, ...extra});
 const play = (extra = {}) => ({id: 'mum-1', server_id: 1, server_name: 'Home', service_type: 'plex', media_type: 'episode', title: 'Pilot', parent_title: 'A Show', played_at: '2026-12-25T20:00:00Z', poster_url: '/api/activity/history-images/1?s=x', ...extra});
+const added = (extra = {}) => ({id: 5, server_id: 1, server_name: 'Home', service_type: 'plex', library_name: 'Films', item_type: 'movie', title: 'New film', year: 2026, added_at: '2026-12-25T20:00:00Z', poster_url: '/api/media/images/5?s=x', ...extra});
 const stream = (extra = {}) => ({id: '9', server_id: 1, server_name: 'Home', service_type: 'plex', server_color: '#7c3aed', media_type: 'episode', title: 'Pilot', parent_title: 'Season 1', grandparent_title: 'A Show', year: '2024', paused: false,
   position_ticks: '6000000000', duration_ticks: '24000000000', last_observed_at: '2026-12-26T09:59:58Z', quality: '1080p', transcoding: true, device: 'Living room', poster_url: null, ...extra});
 const member = (extra = {}) => ({plan: {id: 3, revision: 1, values: {name: 'VIP'}, servers: []}, status: 'active', started_at: '2026-03-14T00:00:00Z', ends_at: null, access_ends_at: '2026-12-29T12:00:00Z', working: false, access: [], price: null, pay_every: [], next_plan_name: null, by_stripe: false, cancels_at: null, ...extra});
@@ -14,11 +15,12 @@ test('Home', async t => {
   const a = await loadFrontend("export * from './src/lib/home';");
 
   await t.test('answers are checked, and only a web address opens', () => {
-    const home = {access_ends_at: null, servers: [server({extra: 'no'})], recent_plays: [play()]};
+    const home = {access_ends_at: null, servers: [server({extra: 'no'})], recent_plays: [play()], recently_added: [added({summary: 'no'})]};
     assert.equal(a.parseHome(home).servers[0].url, 'https://app.plex.tv/');
+    assert.equal('summary' in a.parseHome(home).recently_added[0], false);
     assert.equal('extra' in a.parseHome(home).servers[0], false);
     assert.equal(a.parseHome({...home, servers: [server({url: 'javascript:alert(1)'})]}).servers[0].url, null);
-    for (const bad of [{access_ends_at: 'soon'}, {servers: null}, {servers: [server({state: 'other'})]}, {servers: [server({server_id: 0})]}, {recent_plays: [play({poster_url: 'https://elsewhere.test/a.jpg'})]}, {recent_plays: [play({played_at: ''})]}])
+    for (const bad of [{access_ends_at: 'soon'}, {servers: null}, {servers: [server({state: 'other'})]}, {servers: [server({server_id: 0})]}, {recent_plays: [play({poster_url: 'https://elsewhere.test/a.jpg'})]}, {recent_plays: [play({played_at: ''})]}, {recently_added: null}, {recently_added: [added({added_at: null})]}, {recently_added: [added({title: ''})]}, {recently_added: [added({poster_url: 'https://elsewhere.test/a.jpg'})]}])
       assert.throws(() => a.parseHome({...home, ...bad}), undefined, JSON.stringify(bad));
   });
 
@@ -40,7 +42,7 @@ test('Home', async t => {
   });
 
   await t.test('notices say what needs attention', () => {
-    const notices = (home, m = null) => a.homeNotices({access_ends_at: null, servers: [], recent_plays: [], ...home}, m, now, display).map(n => [n.kind, n.what ?? n.server?.server_name ?? n.member.plan.values.name, n.days]);
+    const notices = (home, m = null) => a.homeNotices({access_ends_at: null, servers: [], recent_plays: [], recently_added: [], ...home}, m, now, display).map(n => [n.kind, n.what ?? n.server?.server_name ?? n.member.plan.values.name, n.days]);
     assert.deepEqual(notices({servers: [server()]}), []);
     assert.deepEqual(notices({servers: [server({state: 'invited', url: null})]}), [['invited', 'Home', undefined]]);
     assert.deepEqual(notices({access_ends_at: '2026-12-31T12:00:00Z'}), [['ending', 'access', 5]]);
@@ -95,18 +97,18 @@ export const render=()=>renderToString(React.createElement(HomePage)).replaceAll
       : "export const useAccountDisplay=()=>({current:{display:{mode:'utc',time_format:'24',time_zone:null}},timeZone:'UTC',formatTimestamp:v=>'on '+String(v).slice(0,10),formatRelative:()=>'2 days ago'});",
   }});
   const {live, colors} = m.parseWatching({read_at: now, streams: [stream()]}, 5);
-  const home = (extra = {}) => ({home: {access_ends_at: null, servers: [], recent_plays: []}, loading: false, retry() {}, streams: [], colors: {}, ...extra});
+  const home = (extra = {}) => ({home: {access_ends_at: null, servers: [], recent_plays: [], recently_added: []}, loading: false, retry() {}, streams: [], colors: {}, ...extra});
   const show = fixture => { globalThis.homeFixture = {admin: false, issues: false, subscriptions: false, discover: false, member: null, requests: [], reported: [], home: home(), ...fixture}; return m.render(); };
   const headings = html => [...html.matchAll(/<h2[^>]*>([^<]*)/g)].map(x => x[1]);
   const request = {id: 1, media_type: 'movie', tmdb_id: 5, album_id: null, artist: null, title: 'A film', year: 2024, poster_url: null, seasons: [], is_4k: false, status: 'pending', download_stage: null, download: null, decline_reason: null, mine: true, following: false, followers: 0, created_at: now, updated_at: now};
-  const full = {home: home({home: {access_ends_at: null, servers: [server(), server({server_id: 2, server_name: 'Comics', service_type: 'kavita', url: null}), server({server_id: 3, server_name: 'Nights', service_type: 'tofa', state: 'invited', url: null, username: ''})], recent_plays: [play()]}, streams: live.sessions, colors})};
+  const full = {home: home({home: {access_ends_at: null, servers: [server(), server({server_id: 2, server_name: 'Comics', service_type: 'kavita', url: null}), server({server_id: 3, server_name: 'Nights', service_type: 'tofa', state: 'invited', url: null, username: ''})], recent_plays: [play()], recently_added: [added({summary: 'no'})]}, streams: live.sessions, colors})};
 
   const empty = show({});
   assert.deepEqual(headings(empty), []);
   assert.match(empty, /Welcome kim/);
 
   const all = show({...full, subscriptions: true, member: member({price: {amount: 500, currency: 'USD', every: 'month'}, status: 'payment_due', pay_every: ['month'], plan: {id: 3, revision: 1, servers: [], values: {name: 'VIP', price: {amount: 500, currency: 'USD', every: 'month'}, year_amount: null, length_days: null}}}), discover: true, requests: [1, 2, 3, 4].map(id => ({...request, id}))});
-  assert.deepEqual(headings(all), ['Watching now', 'Your membership', 'Your servers', 'Recent requests', 'Recently watched']);
+  assert.deepEqual(headings(all), ['Watching now', 'Your membership', 'Your servers', 'Recent requests', 'Recently added', 'Recently watched']);
   assert.match(all, /Your VIP plan isn’t paid/);
   assert.match(all, /Pay \$5 now/);
   assert.match(all, /Accept your invitation to Nights/);
@@ -116,7 +118,7 @@ export const render=()=>renderToString(React.createElement(HomePage)).replaceAll
   assert.doesNotMatch(all, /Cancel request|Terminate|history"/);
 
   // Requests and issues aren't read while they are off.
-  assert.deepEqual(headings(show({...full, requests: [request], member: member()})), ['Watching now', 'Your servers', 'Recently watched']);
+  assert.deepEqual(headings(show({...full, requests: [request], member: member()})), ['Watching now', 'Your servers', 'Recently added', 'Recently watched']);
   assert.match(show({...full, admin: true}), /See all/);
   assert.match(show({home: home({home: undefined, error: Error('Offline')})}), /Failed to load your page.*Offline.*Retry/s);
 });

@@ -13,7 +13,7 @@ import (
 // a page that doesn't add up rejects the whole snapshot.
 func TestCatalogueItems(t *testing.T) {
 	page := `{"results":[
-		{"id":"li-1","mediaType":"book","addedAt":1768228933832,"media":{"metadata":{"title":"The Snowman","titleIgnorePrefix":"Snowman","description":"A story.","publishedYear":"1996"},"coverPath":"/books/cover.jpg","duration":6719.5}},
+		{"id":"li-1","mediaType":"book","addedAt":1768228933832,"media":{"metadata":{"title":"The Snowman","titleIgnorePrefix":"Snowman","description":"A story.","publishedYear":"1996","explicit":true},"coverPath":"/books/cover.jpg","duration":6719.5}},
 		{"id":"li-2","mediaType":"podcast","media":{"metadata":{"title":"Weekly Show","titleIgnorePrefix":"","publishedYear":null},"coverPath":null}}
 	],"total":2}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,10 +33,10 @@ func TestCatalogueItems(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 	book, podcast := items[0], items[1]
-	if book.Type != "audiobook" || book.SortTitle != "Snowman" || book.Year == nil || *book.Year != 1996 || book.DurationMS == nil || *book.DurationMS != 6719500 || book.ImageTag != "cover" || book.AddedAt == "" || book.Summary != "A story." {
+	if book.Type != "audiobook" || book.SortTitle != "Snowman" || book.Year == nil || *book.Year != 1996 || book.DurationMS == nil || *book.DurationMS != 6719500 || book.ImageTag != "cover" || book.AddedAt == "" || book.Summary != "A story." || book.Explicit == nil || !*book.Explicit {
 		t.Fatalf("book %+v", book)
 	}
-	if podcast.Type != "podcast" || podcast.SortTitle != "Weekly Show" || podcast.ImageTag != "" || podcast.Year != nil {
+	if podcast.Type != "podcast" || podcast.SortTitle != "Weekly Show" || podcast.ImageTag != "" || podcast.Year != nil || podcast.Explicit != nil {
 		t.Fatalf("podcast %+v", podcast)
 	}
 	for _, bad := range []string{

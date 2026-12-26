@@ -857,8 +857,9 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 				if account.Access != nil {
 					policy["library_policy_known"] = account.Access.LibrariesKnown
 					policy["download_policy_known"] = account.Access.DownloadsKnown
-					if reporter, ok := moduleRules(s.Type).(contentRestrictionReporter); ok && reporter.ContentRestrictionsReported() {
+					if account.Access.RestrictionsKnown {
 						policy["content_restrictions_present"] = account.Access.ContentRestricted
+						policy["explicit_hidden"] = account.Access.ExplicitHidden
 					}
 					knownDownloads = account.Access.DownloadsKnown
 					allowDownloads = account.Access.AllowDownloads

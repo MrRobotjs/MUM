@@ -133,6 +133,9 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		All       *bool     `json:"sharedAllLibraries"`
 		Libraries *[]string `json:"sharedLibrariesIds"`
 		Roles     *[]string `json:"roles"`
+		Allow     *[]string `json:"labelsAllow"`
+		Exclude   *[]string `json:"labelsExclude"`
+		Age       *struct{} `json:"ageRestriction"`
 	}
 	if err := s.get(ctx, "/api/v2/users", &rows); err != nil {
 		return nil, err
@@ -157,6 +160,9 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		item := provider.User{
 			ID: u.ID, Name: u.Email, Email: u.Email, Active: active, AllLibraries: *u.All, LibraryIDs: ids,
 			Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: slices.Contains(roles, "FILE_DOWNLOAD")},
+		}
+		if u.Allow != nil && u.Exclude != nil {
+			item.Access.RestrictionsKnown, item.Access.ContentRestricted = true, u.Age != nil || len(*u.Allow)+len(*u.Exclude) > 0
 		}
 		if slices.Contains(roles, "ADMIN") {
 			item.Standing = provider.StandingAdministrator

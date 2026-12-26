@@ -29,7 +29,21 @@ export type HomePlay = {
   poster_url: string | null
 }
 
-export type Home = { access_ends_at: string | null; servers: HomeServer[]; recent_plays: HomePlay[] }
+/** A new title in a library the person can open. */
+export type HomeTitle = {
+  id: number
+  server_id: number
+  server_name: string
+  service_type: string
+  library_name: string
+  item_type: string
+  title: string
+  year: number | null
+  added_at: string
+  poster_url: string | null
+}
+
+export type Home = { access_ends_at: string | null; servers: HomeServer[]; recent_plays: HomePlay[]; recently_added: HomeTitle[] }
 
 /** One of their streams, with only what its own viewer sees. */
 export type HomeStream = {
@@ -76,10 +90,16 @@ function parsePlay(value: unknown): HomePlay {
   return { id: p.id, server_id: p.server_id, server_name: p.server_name, service_type: p.service_type, media_type: p.media_type, title: p.title, parent_title: p.parent_title, played_at: p.played_at, poster_url: p.poster_url }
 }
 
+function parseTitle(value: unknown): HomeTitle {
+  const t = value as HomeTitle
+  if (!t || !onServer(t) || !id(t.id) || typeof t.library_name !== 'string' || typeof t.item_type !== 'string' || !text(t.title) || !orNull(t.year, (v): v is number => Number.isSafeInteger(v)) || !time(t.added_at) || !orNull(t.poster_url, picture)) throw Error('Invalid title')
+  return { id: t.id, server_id: t.server_id, server_name: t.server_name, service_type: t.service_type, library_name: t.library_name, item_type: t.item_type, title: t.title, year: t.year, added_at: t.added_at, poster_url: t.poster_url }
+}
+
 export function parseHome(value: unknown): Home {
   const h = value as Home
-  if (!h || !orNull(h.access_ends_at, time) || !Array.isArray(h.servers) || !Array.isArray(h.recent_plays)) throw Error('Invalid Home page')
-  return { access_ends_at: h.access_ends_at, servers: h.servers.map(parseServer), recent_plays: h.recent_plays.map(parsePlay) }
+  if (!h || !orNull(h.access_ends_at, time) || !Array.isArray(h.servers) || !Array.isArray(h.recent_plays) || !Array.isArray(h.recently_added)) throw Error('Invalid Home page')
+  return { access_ends_at: h.access_ends_at, servers: h.servers.map(parseServer), recent_plays: h.recent_plays.map(parsePlay), recently_added: h.recently_added.map(parseTitle) }
 }
 
 export const fetchHome = async () => parseHome((await requestJson<{ data: unknown }>(HOME_API_PATH)).data)

@@ -99,7 +99,6 @@ func (s *Server) ValidRecordedID(id string) bool    { return RecordedID(id) }
 func (s *Server) ValidRemoteName(name string) bool  { return ValidUsername(name) }
 func (s *Server) PasswordMaxBytes() int             { return 72 }
 func (s *Server) PasswordASCIIOnly() bool           { return true }
-func (s *Server) ContentRestrictionsReported() bool { return true }
 func (s *Server) CheckCredentials(name, pw string) error {
 	if !ValidCredentials(name, pw) {
 		return errCredentials
@@ -299,7 +298,7 @@ func (s *Server) UsersWithLibraries(ctx context.Context, platforms []provider.Li
 	}
 	for _, user := range users {
 		if user.Role == "admin" {
-			result = append(result, provider.User{ID: strconv.FormatInt(*user.ID, 10), Name: user.Name, Email: user.Email, Active: *user.Enabled, AllLibraries: true, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: true}, Standing: provider.StandingAdministrator})
+			result = append(result, provider.User{ID: strconv.FormatInt(*user.ID, 10), Name: user.Name, Email: user.Email, Active: *user.Enabled, AllLibraries: true, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: true, RestrictionsKnown: true}, Standing: provider.StandingAdministrator})
 			continue
 		}
 		var policy UserPermissions
@@ -378,7 +377,7 @@ func (s *Server) UsersWithLibraries(ctx context.Context, platforms []provider.Li
 				}
 			}
 		}
-		result = append(result, provider.User{ID: strconv.FormatInt(*user.ID, 10), Name: user.Name, Email: user.Email, Active: *user.Enabled, AllLibraries: all, LibraryIDs: allowed, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: grants["roms.read"], ContentRestricted: contentRestricted}})
+		result = append(result, provider.User{ID: strconv.FormatInt(*user.ID, 10), Name: user.Name, Email: user.Email, Active: *user.Enabled, AllLibraries: all, LibraryIDs: allowed, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: grants["roms.read"], RestrictionsKnown: true, ContentRestricted: contentRestricted}})
 	}
 	// Whose token MUM uses: RomM answers only when the token may read its
 	// own user, so a refusal leaves the key holder unknown.

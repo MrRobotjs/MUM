@@ -12,7 +12,7 @@ import (
 
 // Linking a Discord account and signing in with it. Every account, admin or
 // user, links its own
-// Discord account on the account page. With sign-in on, a linked account signs
+// Discord account in Account Settings. With sign-in on, a linked account signs
 // in with Discord; a Discord account never creates a MUM account. The owner
 // always uses the MUM password, and accounts with admin access sign in this
 // way only when the second switch allows it. Accounts are matched only by the
@@ -219,7 +219,7 @@ func (a *App) discordAuthCallback(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	// Back to the login page, or to the account page's tab with the Discord card.
+	// Back to the login page, or to Account Settings' tab with the Discord card.
 	page := "/login?discord="
 	if at.Kind == "link" {
 		page = "/account?tab=linked-accounts&discord="

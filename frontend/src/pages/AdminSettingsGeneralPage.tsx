@@ -194,7 +194,7 @@ const GeneralSettingsForm = ({ initialValues, refresh }: GeneralSettingsFormProp
           </div>
           {sessionLengthProblem ? <p className="text-xs text-destructive">{sessionLengthProblem}</p> : null}
           <p className="text-xs text-muted-foreground">
-            Changes apply to devices already signed in. People can see and sign out their devices on their Account page, and administrators can sign a user out from the user's Settings tab.
+            Changes apply to devices already signed in. People can see and sign out their devices in Account Settings, and administrators can sign a user out from the user's Settings tab.
           </p>
           <div className={secureStatus.ok ? 'rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground' : 'rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-amber-600 dark:text-amber-400'} role="status">
             {secureStatus.text}

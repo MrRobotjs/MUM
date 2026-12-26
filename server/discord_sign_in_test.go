@@ -66,7 +66,7 @@ func discordLinked(t *testing.T, s *Store, user string) string {
 	return id
 }
 
-// Any account links its own Discord account on the account page; one Discord
+// Any account links its own Discord account in Account Settings; one Discord
 // account belongs to one profile, and unlinking clears it.
 func TestDiscordLinkAndUnlink(t *testing.T) {
 	a, s, f, owner, member, token := discordSignInApp(t, false, false)

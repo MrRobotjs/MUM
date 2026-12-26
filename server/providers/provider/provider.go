@@ -98,10 +98,15 @@ type Library struct {
 }
 
 type UserAccess struct {
-	LibrariesKnown    bool
-	DownloadsKnown    bool
-	AllowDownloads    bool
+	LibrariesKnown bool
+	DownloadsKnown bool
+	AllowDownloads bool
+	// RestrictionsKnown reports that the server said whether the account is
+	// kept from titles in its libraries: ContentRestricted for age ratings,
+	// tags and the like, ExplicitHidden for only those marked explicit.
+	RestrictionsKnown bool
 	ContentRestricted bool
+	ExplicitHidden    bool
 	// LiveTVKnown reports that the server said whether the account may watch
 	// Live TV (AllowLiveTV).
 	LiveTVKnown bool
@@ -334,6 +339,9 @@ type CatalogueItem struct {
 	Media *CatalogueMedia
 	// IDs are the title's TMDB, TVDB and IMDb IDs when the server knows them.
 	IDs ExternalIDs
+	// Explicit is whether the server marks the title as explicit, or nil when
+	// it doesn't say.
+	Explicit *bool
 }
 
 // BandwidthSample is one bin of a server's bandwidth statistics: the bytes

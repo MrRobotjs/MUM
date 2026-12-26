@@ -10,7 +10,7 @@ import (
 )
 
 // Joining a plan without an administrator: someone starts a free plan or a
-// free trial on their own account page, or accepts an invitation that carries
+// free trial in Account Settings, or accepts an invitation that carries
 // a plan.
 
 const noticeSubscriptionStarted = "SUBSCRIPTION_STARTED"

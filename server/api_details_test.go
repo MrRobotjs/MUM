@@ -679,8 +679,10 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 	activityExec(t, home.store, "UPDATE media_servers SET public_url='https://media.example.com',color='#7c3aed'")
 	call(home.app, "GET /api/account/watching", home.token, nil, nil)
 	seedWatch(t, home, "earlier", "earlier", "Movie", "Another film", time.Now().Add(-24*time.Hour), 60)
+	addHomeLibraries(t, home)
 	call(home.app, "GET /api/account/home", home.token, nil, nil)
-	activityExec(t, home.store, "UPDATE service_accounts SET is_active=0")
+	activityExec(t, home.store, "UPDATE media_items SET year=NULL,thumb_path=NULL")
+	activityExec(t, home.store, "UPDATE media_servers SET public_url=NULL")
 	call(home.app, "GET /api/account/home", home.token, nil, nil)
 
 	for route := range apiSignInDetails {

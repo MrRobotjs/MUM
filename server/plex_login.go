@@ -70,7 +70,7 @@ func plexLoginError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errPlexLoginNotOnServer):
 		fail(w, 403, "PLEX_ACCOUNT_NOT_ON_SERVER", "This Plex account isn't on any of this site's Plex servers, so it can't sign in here.")
 	case errors.Is(err, errPlexLoginUnlinked):
-		fail(w, 403, "PLEX_ACCOUNT_NOT_LINKED", "This Plex account isn't linked to a MUM account yet. Sign in another way, then link it on your account page under Media servers.")
+		fail(w, 403, "PLEX_ACCOUNT_NOT_LINKED", "This Plex account isn't linked to a MUM account yet. Sign in another way, then link it in Account Settings under Linked accounts.")
 	case errors.Is(err, ErrForbidden):
 		fail(w, 403, "PLEX_SIGN_IN_EXPIRED", "This Plex sign-in has expired or belongs to another browser. Start again.")
 	case errors.Is(err, ErrConflict):

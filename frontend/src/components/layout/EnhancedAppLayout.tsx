@@ -23,7 +23,7 @@ import {
   BreadcrumbSeparator,
 } from '@/components/ui/breadcrumb';
 
-// Home, Admin and Account pages each mount their own layout; the sidebar
+// Home, Admin and Account Settings each mount their own layout; the sidebar
 // keeps its collapsed or open state in a cookie so moving between them, or
 // reloading, doesn't open it again.
 const savedSidebarOpen = () => typeof document === 'undefined' || !document.cookie.split('; ').includes('sidebar_state=false');

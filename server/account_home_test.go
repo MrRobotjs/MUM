@@ -255,3 +255,134 @@ func TestHomeListsEachWatchedTitleOnce(t *testing.T) {
 		t.Fatal(w.Code)
 	}
 }
+
+func homeLibraryFixture(t *testing.T) (activityViewFixture, string, string) {
+	t.Helper()
+	f, other, stranger := homeStreamFixture(t)
+	addHomeLibraries(t, f)
+	return f, other, stranger
+}
+
+// addHomeLibraries adds a library the member can open and one they can't,
+// each with new titles.
+func addHomeLibraries(t *testing.T, f activityViewFixture) {
+	t.Helper()
+	activityExec(t, f.store, "INSERT INTO media_libraries(server_id,external_id,name,library_type) VALUES(?1,'open','Films','movie'),(?1,'closed','Private films','movie')", f.server)
+	for i, title := range []string{"Oldest", "Older", "Old", "Newer", "New", "Newest", "First"} {
+		homeTitleRow(t, f, "open", title, time.Duration(10-i)*time.Hour)
+	}
+	homeTitleRow(t, f, "closed", "Secret", time.Minute)
+	activityExec(t, f.store, `UPDATE service_accounts SET allowed_library_ids='["open"]',service_settings='{"all_libraries":false,"library_policy_known":true,"content_restrictions_present":false,"explicit_hidden":false}' WHERE uuid=?`, f.service)
+}
+
+func homeTitleRow(t *testing.T, f activityViewFixture, library, title string, ago time.Duration) {
+	t.Helper()
+	activityExec(t, f.store, `INSERT INTO media_items(library_id,server_id,external_id,title,item_type,year,thumb_path,added_at) SELECT id,server_id,?,?,'movie',2024,'cover',? FROM media_libraries WHERE external_id=?`,
+		library+title, title, utcTimestamp(time.Now().Add(-ago)), library)
+}
+
+func homeAdded(t *testing.T, a *App, session string) []string {
+	t.Helper()
+	titles := []string{}
+	for _, title := range homePage(t, a, session)["recently_added"].([]any) {
+		titles = append(titles, title.(map[string]any)["title"].(string))
+	}
+	return titles
+}
+
+func TestHomeListsNewTitlesYouCanOpen(t *testing.T) {
+	f, _, stranger := homeLibraryFixture(t)
+	want := []string{"First", "Newest", "New", "Newer", "Old", "Older"}
+	if got := homeAdded(t, f.app, f.token); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	first := homePage(t, f.app, f.token)["recently_added"].([]any)[0].(map[string]any)
+	if first["library_name"] != "Films" || first["item_type"] != "movie" || first["year"] != 2024.0 || !strings.HasPrefix(first["poster_url"].(string), "/api/media/images/") {
+		t.Fatal(first)
+	}
+	// Administrators see only what their own accounts open as well.
+	for _, session := range []string{stranger, f.ownerToken} {
+		if got := homeAdded(t, f.app, session); len(got) != 0 {
+			t.Fatal("somebody else's libraries", got)
+		}
+	}
+	// Episodes, titles without a date and dates still to come aren't new titles.
+	homeTitleRow(t, f, "open", "Tomorrow", -24*time.Hour)
+	homeTitleRow(t, f, "open", "Undated", 0)
+	homeTitleRow(t, f, "open", "Episode", 0)
+	activityExec(t, f.store, "UPDATE media_items SET added_at=NULL WHERE title='Undated'")
+	activityExec(t, f.store, "UPDATE media_items SET parent_id='openFirst',item_type='episode' WHERE title='Episode'")
+	if got := homeAdded(t, f.app, f.token); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	// The same film on another of their servers is listed once.
+	activityExec(t, f.store, `UPDATE service_accounts SET service_settings=json_set(service_settings,'$.all_libraries',json('true')) WHERE uuid=?`, f.service)
+	homeTitleRow(t, f, "closed", "first", 2*time.Minute)
+	if got := homeAdded(t, f.app, f.token); !slices.Equal(got, []string{"Secret", "first", "Newest", "New", "Newer", "Old"}) {
+		t.Fatal(got)
+	}
+}
+
+// Nothing is listed, and no poster is served, unless MUM is sure the person can
+// open the library and sees everything in it.
+func TestHomeHidesNewTitlesYouMayNotSee(t *testing.T) {
+	setting := func(key, value string) string {
+		return `UPDATE service_accounts SET service_settings=json_set(service_settings,'$.` + key + `',json('` + value + `'))`
+	}
+	for name, change := range map[string]string{
+		"library taken away":  "UPDATE service_accounts SET allowed_library_ids='[]'",
+		"library gone":        "UPDATE media_libraries SET is_available=0",
+		"libraries not known": setting("library_policy_known", "false"),
+		"age limit":           setting("content_restrictions_present", "true"),
+		"limits not known":    "UPDATE service_accounts SET service_settings=json_remove(service_settings,'$.content_restrictions_present','$.explicit_hidden')",
+		"no settings":         "UPDATE service_accounts SET service_settings=NULL",
+		"explicit, not known": setting("explicit_hidden", "true"),
+		"unlinked":            "DELETE FROM service_links",
+		"only delegated":      "UPDATE service_links SET link_kind='delegate'",
+		"turned off":          "UPDATE service_accounts SET is_active=0",
+		"removed":             "UPDATE service_accounts SET removed_at='2026-01-01T00:00:00.000000000Z'",
+		"ended":               "UPDATE service_accounts SET access_expires_at='2000-01-01T00:00:00.000000000Z'",
+		"server off":          "UPDATE media_servers SET is_active=0",
+		"service off":         "UPDATE provider_settings SET enabled=0",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _, _ := homeLibraryFixture(t)
+			activityExec(t, f.store, "UPDATE media_servers SET api_key='fixture-secret'")
+			var mine string
+			var id, closed int64
+			if err := f.store.reader.QueryRow("SELECT (SELECT id FROM app_sessions WHERE user_uuid=? LIMIT 1),(SELECT id FROM media_items WHERE title='First'),(SELECT id FROM media_items WHERE title='Secret')", f.user).Scan(&mine, &id, &closed); err != nil {
+				t.Fatal(err)
+			}
+			poster := func(item int64) int {
+				return apiRequest(f.app, "GET", f.app.catalogueImageURL(mine, item, time.Now()), "", nil, nil).Code
+			}
+			// The fixture's server is offline, so an allowed picture ends in 502.
+			if got := poster(id); got != 502 {
+				t.Fatal("their own library's poster", got)
+			}
+			if got := poster(closed); got != 403 {
+				t.Fatal("another library's poster", got)
+			}
+			activityExec(t, f.store, change)
+			if got := homeAdded(t, f.app, f.token); len(got) != 0 {
+				t.Fatal(got)
+			}
+			if got := poster(id); got != 403 {
+				t.Fatal("poster", got)
+			}
+		})
+	}
+}
+
+func TestHomeLeavesOutExplicitTitles(t *testing.T) {
+	f, _, _ := homeLibraryFixture(t)
+	activityExec(t, f.store, "UPDATE media_items SET explicit=0")
+	activityExec(t, f.store, "UPDATE media_items SET explicit=1 WHERE title='First'")
+	if got := homeAdded(t, f.app, f.token); got[0] != "First" {
+		t.Fatal(got)
+	}
+	activityExec(t, f.store, `UPDATE service_accounts SET service_settings=json_set(service_settings,'$.explicit_hidden',json('true'))`)
+	if got := homeAdded(t, f.app, f.token); !slices.Equal(got, []string{"Newest", "New", "Newer", "Old", "Older", "Oldest"}) {
+		t.Fatal(got)
+	}
+}

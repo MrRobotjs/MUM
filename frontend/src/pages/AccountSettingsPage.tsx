@@ -28,7 +28,7 @@ import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { faBell, faCreditCard, faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
 import { OwnSubscription } from '../components/subscriptions/OwnSubscription';
 import { useSubscriptionsFeature } from '../hooks/usePlans';
-import './AccountPage.css';
+import './AccountSettingsPage.css';
 import { UserAvatar } from '../components/users/UserAvatar';
 
 type AccountUser = {
@@ -213,7 +213,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
 
 // --- Main Page Component ---
 
-const AccountPage = () => {
+const AccountSettingsPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
   const { requests } = useDiscoverFeature();
   const subscriptions = useSubscriptionsFeature();
@@ -362,4 +362,4 @@ const AccountPage = () => {
   );
 };
 
-export default AccountPage;
+export default AccountSettingsPage;

@@ -233,6 +233,9 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		Libraries []*struct {
 			ID *int64 `json:"id"`
 		} `json:"libraries"`
+		Age *struct {
+			Rating *int `json:"ageRating"`
+		} `json:"ageRestriction"`
 	}
 	if err := s.api(ctx, http.MethodGet, "/Users", nil, &rows); err != nil {
 		return nil, err
@@ -269,6 +272,10 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			Active:     !*r.IsPending && (slices.Contains(roles, "Login") || slices.Contains(roles, "Admin")),
 			LibraryIDs: libraries,
 			Access:     &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: slices.Contains(roles, "Download") || slices.Contains(roles, "Admin")},
+		}
+		// An age rating of -1 means no limit.
+		if r.Age != nil && r.Age.Rating != nil {
+			item.Access.RestrictionsKnown, item.Access.ContentRestricted = true, *r.Age.Rating != -1
 		}
 		if slices.Contains(roles, "Admin") {
 			item.Standing = provider.StandingAdministrator

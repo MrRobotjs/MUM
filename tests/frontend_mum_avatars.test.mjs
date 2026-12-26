@@ -8,7 +8,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
 
 test('every MUM account avatar uses the shared avatar', () => {
-  for (const path of ['components/layout/NavUser.tsx', 'pages/AccountPage.tsx', 'pages/UserDetailPage.tsx', 'components/roles/RoleMembersTab.tsx', 'components/users/UserCard.tsx']) {
+  for (const path of ['components/layout/NavUser.tsx', 'pages/AccountSettingsPage.tsx', 'pages/UserDetailPage.tsx', 'components/roles/RoleMembersTab.tsx', 'components/users/UserCard.tsx']) {
     const file = source(path);
     assert.match(file, /<UserAvatar /, path);
     assert.doesNotMatch(file, /AvatarFallback|getInitials|const initials/, `${path} draws no avatar of its own`);

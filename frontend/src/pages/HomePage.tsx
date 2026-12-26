@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { HomeNotices } from '../components/home/HomeNotices';
+import { RecentlyAdded } from '../components/home/RecentlyAdded';
 import { RecentlyWatched } from '../components/home/RecentlyWatched';
 import { RecentRequests } from '../components/home/RecentRequests';
 import { seeAllClass } from '../components/home/HomeSection';
@@ -46,6 +47,7 @@ export const HomePage = () => {
         {discover ? <RecentRequests /> : null}
         {hasAnyPermission('view_issues', 'report_issues') ? <YourIssues /> : null}
       </div>
+      {home ? <RecentlyAdded titles={home.recently_added} /> : null}
       {home ? <RecentlyWatched plays={home.recent_plays} more={isAdministrator && user ? <Link {...appLinks.userHistory(user.uuid)} className={seeAllClass}>See all</Link> : undefined} /> : null}
     </div>
   );

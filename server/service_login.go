@@ -270,7 +270,7 @@ func (c *serviceCredentials) valid() bool {
 func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 	servers := []map[string]any{}
 	enabled := serviceSignInOffered(r.Context(), a.store.reader)
-	// A Plex account linked on the account page signs in whenever the Plex
+	// A Plex account linked in Account Settings signs in whenever the Plex
 	// provider is enabled, with or without media server sign-in.
 	var plexAvailable bool
 	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM provider_settings WHERE provider_id='plex' AND enabled=1)").Scan(&plexAvailable); err != nil {

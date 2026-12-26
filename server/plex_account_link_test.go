@@ -34,7 +34,7 @@ func TestPlexLinkDoesNotRestoreDisabledAccess(t *testing.T) {
 	}
 }
 
-// confirmPlexLink proves Plex account 2 on the account page and asks to link
+// confirmPlexLink proves Plex account 2 in Account Settings and asks to link
 // it, returning the response.
 func confirmPlexLink(t *testing.T, a *App, token string) (string, int, string) {
 	t.Helper()

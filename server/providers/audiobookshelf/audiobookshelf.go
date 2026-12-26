@@ -120,6 +120,8 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			Permissions struct {
 				All      *bool `json:"accessAllLibraries"`
 				Download *bool `json:"download"`
+				Tags     *bool `json:"accessAllTags"`
+				Explicit *bool `json:"accessExplicitContent"`
 			} `json:"permissions"`
 		} `json:"users"`
 	}
@@ -142,6 +144,9 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 		if u.Permissions.Download != nil {
 			access.DownloadsKnown = true
 			access.AllowDownloads = *u.Permissions.Download
+		}
+		if u.Permissions.Tags != nil && u.Permissions.Explicit != nil {
+			access.RestrictionsKnown, access.ContentRestricted, access.ExplicitHidden = true, !*u.Permissions.Tags, !*u.Permissions.Explicit
 		}
 		item := provider.User{ID: u.ID, Name: u.Name, Active: *u.Active && !u.Locked, AllLibraries: *u.Permissions.All, LibraryIDs: ids, Access: access}
 		// The root user is created with the server and is the only one.

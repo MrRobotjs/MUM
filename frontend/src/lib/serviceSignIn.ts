@@ -4,7 +4,7 @@ import { requestJson } from '../util/apiClient';
 // Sign in with a media server login (Plex, Jellyfin, Emby, Audiobookshelf,
 // Kavita). The chosen server checks its own username and password; MUM keeps
 // neither. Answers are checked before use so a malformed reply never changes
-// what the login or account page offers.
+// what the login page or Account Settings offers.
 
 export type SignInServer = { id: number; name: string; type: string; color?: string };
 export type SignInMethods = { serviceSignIn: boolean; plex: boolean; servers: SignInServer[]; discord?: boolean; tofa?: boolean };

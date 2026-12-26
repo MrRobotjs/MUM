@@ -35,6 +35,7 @@ func (s *Server) CatalogueItems(ctx context.Context, library, kind string, progr
 						SortTitle   string `json:"titleIgnorePrefix"`
 						Description string `json:"description"`
 						Year        string `json:"publishedYear"`
+						Explicit    *bool  `json:"explicit"`
 					} `json:"metadata"`
 					CoverPath *string  `json:"coverPath"`
 					Duration  *float64 `json:"duration"`
@@ -59,7 +60,7 @@ func (s *Server) CatalogueItems(ctx context.Context, library, kind string, progr
 				return nil, errors.New("provider returned an invalid or duplicate item")
 			}
 			seen[row.ID] = true
-			item := provider.CatalogueItem{ID: row.ID, Title: title, SortTitle: provider.TruncateRunes(row.Media.Metadata.SortTitle, 512), Type: kind, Summary: provider.TruncateRunes(row.Media.Metadata.Description, 8000)}
+			item := provider.CatalogueItem{ID: row.ID, Title: title, SortTitle: provider.TruncateRunes(row.Media.Metadata.SortTitle, 512), Type: kind, Summary: provider.TruncateRunes(row.Media.Metadata.Description, 8000), Explicit: row.Media.Metadata.Explicit}
 			if item.SortTitle == "" {
 				item.SortTitle = title
 			}

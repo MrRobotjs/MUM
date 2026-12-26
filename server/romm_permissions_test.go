@@ -207,7 +207,7 @@ func TestRomMEffectivePermissions(t *testing.T) {
 			}
 			u := users[0]
 			ids, _ := json.Marshal(u.LibraryIDs)
-			if u.Access == nil || !u.Access.LibrariesKnown || !u.Access.DownloadsKnown || u.AllLibraries != tc.all || u.Access.AllowDownloads != tc.downloads || u.Access.ContentRestricted != tc.restricted || u.Active != tc.active || string(ids) != tc.ids {
+			if u.Access == nil || !u.Access.LibrariesKnown || !u.Access.DownloadsKnown || !u.Access.RestrictionsKnown || u.AllLibraries != tc.all || u.Access.AllowDownloads != tc.downloads || u.Access.ContentRestricted != tc.restricted || u.Active != tc.active || string(ids) != tc.ids {
 				t.Fatalf("unexpected policy %+v access %+v ids %s", u, u.Access, ids)
 			}
 		})

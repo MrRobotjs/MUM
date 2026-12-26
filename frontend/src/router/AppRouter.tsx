@@ -78,7 +78,7 @@ import AdminSettingsPage from '../pages/AdminSettingsPage';
 import AdminNotificationsPage from '../pages/AdminNotificationsPage';
 import RequestsPage from '../pages/RequestsPage';
 const ApiDocsPage = lazy(() => import('../pages/ApiDocsPage'));
-import AccountPage from '../pages/AccountPage';
+import AccountSettingsPage from '../pages/AccountSettingsPage';
 import SetupAccountPage from '../pages/SetupAccountPage';
 import SetupAppConfigPage from '../pages/SetupAppConfigPage';
 import SetupMediaServersPage from '../pages/SetupMediaServersPage';
@@ -373,7 +373,7 @@ const inviteRoute = createRoute({ getParentRoute: () => rootRoute, path: 'invite
 const inviteLanding = createRoute({ getParentRoute: () => inviteRoute, path: '/', component: InviteLandingPage })
 const inviteWizard = createRoute({ getParentRoute: () => inviteRoute, path: '$token', component: InviteWizardPage })
 
-const accountIndex = createRoute({ getParentRoute: () => accountRoute, path: '/', component: AccountPage })
+const accountIndex = createRoute({ getParentRoute: () => accountRoute, path: '/', component: AccountSettingsPage })
 
 // Setup UI
 const setupRoute = createRoute({ getParentRoute: () => rootRoute, path: 'setup' })

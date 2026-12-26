@@ -256,7 +256,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 	}
 	// The owner has every library and can always download; plex.tv supplies
 	// no share date for it.
-	result := []provider.User{{ID: OwnerAccountID, AltID: AccountUUID(owner.UUID, owner.Thumb), AccountID: ownerAccountID(owner.ID), Name: ownerName, Email: owner.Email, Active: true, AllLibraries: true, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: true}, Profile: &provider.UserProfile{AvatarURL: UserAvatar(owner.Thumb)}, Standing: provider.StandingOwner}}
+	result := []provider.User{{ID: OwnerAccountID, AltID: AccountUUID(owner.UUID, owner.Thumb), AccountID: ownerAccountID(owner.ID), Name: ownerName, Email: owner.Email, Active: true, AllLibraries: true, LibraryIDs: []string{}, Access: &provider.UserAccess{LibrariesKnown: true, DownloadsKnown: true, AllowDownloads: true, RestrictionsKnown: true}, Profile: &provider.UserProfile{AvatarURL: UserAvatar(owner.Thumb)}, Standing: provider.StandingOwner}}
 	if home, known := ExplicitBool(owner.Home); known {
 		result[0].Relationship = &provider.UserRelationship{Home: home}
 	}
@@ -295,6 +295,7 @@ func (s *Server) Users(ctx context.Context) ([]provider.User, error) {
 			}
 			access := &provider.UserAccess{LibrariesKnown: true}
 			access.AllowDownloads, access.DownloadsKnown = ExplicitBool(u.Attr("allowSync"))
+			access.ContentRestricted, access.RestrictionsKnown = u.restricted()
 			access.AllowLiveTV, access.LiveTVKnown = ExplicitBool(u.Attr("allowTuners"))
 			result = append(result, provider.User{ID: id, AltID: AccountUUID(u.Attr("uuid"), u.Attr("thumb")), Name: name, Email: u.Attr("email"), Active: !pending, AllLibraries: grant.AllLibraries, LibraryIDs: grant.LibraryIDs, Access: access, Profile: profile, Relationship: friendRelationship(u)})
 		}

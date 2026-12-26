@@ -3,7 +3,7 @@ import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {loadFrontend} from './frontendLoader.mjs';
 
-const load = () => loadFrontend("export * from './src/lib/plans';export * from './src/lib/subscriptionSettings';export * from './src/lib/planMembers';export * from './src/lib/ownSubscription';export * from './src/lib/stripeSettings';export {invitationPayload} from './src/lib/invitations';export {setAccessToken} from './src/store/authStore';");
+const load = () => loadFrontend("export * from './src/lib/plans';export * from './src/lib/invitedPlans';export * from './src/lib/subscriptionSettings';export * from './src/lib/planMembers';export * from './src/lib/ownSubscription';export * from './src/lib/stripeSettings';export {invitationPayload} from './src/lib/invitations';export {setAccessToken} from './src/store/authStore';");
 const source = path => readFile(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
 const limits = (extra = {}) => ({movie_limit: null, movie_days: 7, season_limit: null, season_days: 7, album_limit: null, album_days: 7, ...extra});
 const given = (extra = {}) => ({server_id: 1, all_libraries: false, library_ids: ['1', '2'], allow_downloads: true, allow_4k_transcode: true, allow_live_tv: false, ...extra});
@@ -303,17 +303,43 @@ test('an invite carries a plan', async () => {
   assert.equal(a.joinTerms(saved({trial_days: null})), '$5 per month');
   assert.equal(a.joinTerms(saved({year_amount: 5000})), 'Free for 7 days, then $5 per month or $50 per year');
   assert.equal(a.joinTerms(saved({price: null, trial_days: null})), 'Free for life');
-  const plan = a.parseInvitedPlan(offer());
-  assert.deepEqual(plan, {name: 'VIP', price: {amount: 500, currency: 'USD', every: 'month'}, year_amount: null, length_days: null, trial_days: 7, pay_within_days: null});
-  assert.equal(a.payAfterJoining(plan), null);
-  assert.match(a.payAfterJoining(a.parseInvitedPlan(offer({trial_days: null, pay_within_days: 3}))), /within 3 days/);
-  assert.deepEqual(a.parseInvitedPlan(plan), plan, 'a remembered invite reads the same');
-  const {year_amount, ...older} = plan;
-  assert.deepEqual(a.parseInvitedPlan(older), plan, 'one remembered without a yearly price too');
-  assert.equal(a.parseInvitedPlan(undefined), null);
-  assert.throws(() => a.parseInvitedPlan({name: ''}));
-  const sent = a.invitationPayload({plan_id: 3, membership_expires_at: '2099-01-01', server_ids: [1]});
-  assert.deepEqual([sent.plan_id, sent.grants, sent.membership_duration_days], [3, [], null]);
+  const invited = offer({pay_first: true, full: false});
+  const [data] = a.invitedPlansData([{...invited, extra: 1}]);
+  assert.equal('extra' in data, false);
+  assert.deepEqual(a.invitedPlansData([data]), [data], 'a remembered invite reads the same');
+  const plan = a.invitedPlan(data);
+  assert.deepEqual([plan.id, plan.values.name, plan.pay_first, plan.full], [3, 'VIP', true, false]);
+  assert.deepEqual([a.invitedPlansData(undefined), a.invitedPlansData(null)], [[], []]);
+  for (const bad of [[{name: ''}], [offer()], 'x', Array(21).fill(invited)]) assert.throws(() => a.invitedPlansData(bad));
+  const sent = a.invitationPayload({plan_ids: [3, 4], membership_expires_at: '2099-01-01', server_ids: [1]});
+  assert.deepEqual([sent.plan_ids, sent.show_subscriptions, sent.grants, sent.membership_duration_days], [[3, 4], true, [], null]);
+  assert.throws(() => a.invitationPayload({plan_ids: []}), /at least one plan/);
+  const friends = a.invitationPayload({server_ids: [1], all_library_server_ids: [1]});
+  assert.equal(friends.show_subscriptions, false, 'an invite to servers hides them unless asked');
+});
+
+test('subscriptions can be shown to and hidden from people', async t => {
+  const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
+  t.after(() => { globalThis.fetch = oldFetch; globalThis.window = oldWindow; });
+  globalThis.window = {location: {origin: 'http://mum.test'}};
+  const a = await load();
+  a.setAccessToken('session');
+  let answer = {members: [], shown: false}, sent;
+  globalThis.fetch = async r => { if (r.method !== 'GET') sent = [r.method, new URL(r.url).pathname, await r.json()]; return Response.json({data: answer}); };
+  assert.deepEqual(await a.fetchUserSubscription('u-1'), {member: null, shown: false});
+  answer = {members: [], shown: null};
+  await assert.rejects(a.fetchUserSubscription('u-1'));
+  answer = {changed: ['u-1'], kept: [{user_uuid: 'u-2', reason: 'on_plan'}]};
+  assert.deepEqual(await a.showSubscriptions(['u-1', 'u-2'], false), answer);
+  assert.deepEqual(sent, ['PUT', '/api/users/subscriptions/shown', {user_uuids: ['u-1', 'u-2'], shown: false}]);
+  answer = {changed: [], kept: [{user_uuid: 'u-2', reason: 'other'}]};
+  await assert.rejects(a.showSubscriptions(['u-2'], false));
+  const kept = (...reasons) => reasons.map((reason, i) => ({user_uuid: `u-${i}`, reason}));
+  assert.equal(a.shownMessage({changed: ['a', 'b'], kept: []}, false), 'Subscriptions are hidden from 2 people.');
+  assert.equal(a.shownMessage({changed: ['a'], kept: kept('on_plan', 'administrator', 'no_mum_account')}, false),
+    'Subscriptions are hidden from 1 person. 1 person on a plan still sees them. End the plan first to hide them. 1 administrator always sees them. 1 person without a MUM account was left out.');
+  assert.match(a.shownMessage({changed: [], kept: kept('on_plan', 'on_plan')}, false), /^Nothing was changed\. 2 people on a plan still see them\./);
+  assert.equal(a.shownMessage({changed: [], kept: []}, true), 'Subscriptions were already shown.');
 });
 
 test('Subscriptions has its pages and is hidden while it is off', async () => {

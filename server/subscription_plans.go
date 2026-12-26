@@ -295,7 +295,18 @@ func (a *App) plansView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"plans": plans, "currencies": planCurrencies, "payments": payments})
+	payFirst := []int64{}
+	for _, p := range plans {
+		first, err := paysWithInvitation(r.Context(), tx, p)
+		if err != nil {
+			domainError(w, err)
+			return
+		}
+		if first {
+			payFirst = append(payFirst, p.ID)
+		}
+	}
+	respond(w, 200, map[string]any{"plans": plans, "currencies": planCurrencies, "payments": payments, "pay_first": payFirst})
 }
 
 // planView serves GET /api/plans/{plan}.

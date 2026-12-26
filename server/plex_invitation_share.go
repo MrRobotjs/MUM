@@ -358,7 +358,7 @@ func plexAccountOwnedByOther(ctx context.Context, tx *sql.Tx, server int64, acco
 // the regular Plex user sync then records.
 func (a *App) commitPlexInvitationStep(ctx context.Context, jobID, userUUID string, inviteID int64, s ManagedServer, g InvitationGrant, username string, accepted bool) error {
 	return a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := provisionStillAllowed(ctx, tx, inviteID, s); err != nil {
+		if err := provisionStillAllowed(ctx, tx, jobID, inviteID, s); err != nil {
 			return err
 		}
 		var account string

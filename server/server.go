@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -234,6 +235,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/plan-members/{member}/end", a.endPlanMember)
 	handle("POST /api/plan-members/{member}/change", a.changeMemberPlan)
 	handle("POST /api/plan-members/end-held", a.endHeldMembers)
+	handle("PUT /api/users/subscriptions/shown", a.showSubscriptions)
 	handle("POST /api/settings/destinations", a.saveNotificationDestination)
 	handle("POST /api/settings/destinations/test", a.testNotificationDestination)
 	handle("POST /api/settings/destinations/preview", a.previewNotificationDestination)
@@ -546,6 +548,9 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/public/invitations/{token}/discord-authorization", a.invitationDiscordStatus)
 	handle("GET /api/discord/callback", a.discordCallback)
 	handle("POST /api/public/invitations/{token}/redeem", a.redeemInvitation)
+	handle("POST /api/public/invitations/{token}/payment", a.openSignUpPayment)
+	handle("POST /api/public/invitations/{token}/payment/check", a.checkSignUpPayment)
+	handle("POST /api/public/invitations/{token}/payment/cancel", a.cancelSignUpPayment)
 	handle("GET /api/provisioning-jobs/{job}", a.getProvisioningJob)
 	handle("GET /api/provisioning-jobs", a.listProvisioningJobs)
 	handle("POST /api/provisioning-jobs/{job}/plex/{server}/{plex_action}", a.plexAdministratorJobAction)
@@ -849,7 +854,12 @@ func (a *App) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	flags := features.flags()
-	flags["subscriptions"] = subscriptions.Enabled
+	var hidden bool
+	if err := a.store.reader.QueryRowContext(r.Context(), "SELECT subscriptions_hidden FROM user_accounts WHERE uuid=?", p.UUID).Scan(&hidden); err != nil {
+		domainError(w, err)
+		return
+	}
+	flags["subscriptions"] = subscriptions.Enabled && (!hidden || slices.Contains(p.Permissions, "administrator"))
 	respond(w, 200, map[string]any{"user": p, "permissions": p.Permissions, "setup_complete": a.setting(r.Context(), "SETUP_COMPLETE", "") == "true", "feature_flags": flags, "app_name": a.setting(r.Context(), "APP_NAME", "MUM")})
 }
 

@@ -426,7 +426,7 @@ func TestAPIInviteExamplesMatchRealAnswers(t *testing.T) {
 	check("GET /api/public/invitation-paths/{path}", apiRequest(a, "GET", "/api/public/invitation-paths/movie-night", "", nil, nil))
 	activityExec(t, s, "UPDATE subscription_settings SET enabled=1")
 	plan := createPlan(t, a, owner, planBody(servers[0], map[string]any{"servers": []map[string]any{{"server_id": servers[0], "all_libraries": false, "library_ids": []string{"movies"}, "allow_downloads": false, "allow_4k_transcode": true, "allow_live_tv": false}}}))
-	withPlan := responseData(t, apiRequest(a, "POST", "/api/invitations", owner, map[string]any{"plan_id": plan["id"], "grants": []any{}}, nil))
+	withPlan := responseData(t, apiRequest(a, "POST", "/api/invitations", owner, map[string]any{"plan_ids": []any{plan["id"]}, "grants": []any{}}, nil))
 	check("GET /api/public/invitations/{token}", apiRequest(a, "GET", "/api/public/invitations/"+withPlan["token"].(string), "", nil, nil))
 	attempt := redeemBody("alex", newUUID())
 	used := check("POST /api/public/invitations/{token}/redeem", apiRequest(a, "POST", public+"/redeem", "", attempt, nil))
@@ -441,6 +441,17 @@ func TestAPIInviteExamplesMatchRealAnswers(t *testing.T) {
 	_, token = invite(servers[1], nil)
 	stopped := responseData(t, apiRequest(a, "POST", "/api/public/invitations/"+token+"/redeem", "", redeemBody("sam", newUUID()), nil))
 	check("GET /api/provisioning-jobs/{job}", apiRequest(a, "GET", "/api/provisioning-jobs/"+stopped["id"].(string), owner, nil, nil))
+
+	paid, _, _, _, public, _, stripe := signUpToPay(t, nil)
+	pay := func(route, step, request string) map[string]any {
+		return check("POST /api/public/invitations/{token}/payment"+route, apiRequest(paid, "POST", public+"/payment"+step, "", map[string]any{"request_id": request}, nil))
+	}
+	request := startSignUpPayment(t, paid, public)
+	pay("/cancel", "/cancel", request)
+	request = startSignUpPayment(t, paid, public)
+	pay("", "", request)
+	stripe.pay("active", time.Now().AddDate(0, 1, 0))
+	pay("/check", "/check", request)
 
 	discord, _, _, _, gated := discordInvitationApp(t)
 	_, token = gated(true)

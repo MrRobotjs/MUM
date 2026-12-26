@@ -644,34 +644,33 @@ func TestStaffCannotPayForAPlan(t *testing.T) {
 	}
 }
 
-func TestInvitationToAPlanToPayForGivesDaysToPay(t *testing.T) {
-	a, s, owner, _, path, _ := invitedPlanSetup(t, map[string]any{"trial_days": nil})
+// Someone who can't sign in to MUM with the account the invitation makes could
+// never manage a payment, so they join the plan and pay their administrator.
+func TestInvitationDoesNotAskForAPaymentNobodyCouldManage(t *testing.T) {
+	a, s, owner, _, path, f := invitedPlanSetup(t, map[string]any{"trial_days": nil})
 	startStripe(t, a)
+	payFirst := func() any {
+		return responseData(t, apiRequest(a, "GET", path, "", nil, nil))["plans"].([]any)[0].(map[string]any)["pay_first"]
+	}
+	activityExec(t, s, "INSERT INTO settings(key,value) VALUES('SERVICE_SIGN_IN','true') ON CONFLICT(key) DO UPDATE SET value='true'")
+	if got := payFirst(); got != false {
+		t.Fatal("asked to pay without Stripe", got)
+	}
 	if code, body := connectStripe(t, a, owner, testStripeKey, false); code != 200 {
 		t.Fatal(code, body)
 	}
-	days := func() any {
-		return responseData(t, apiRequest(a, "GET", path, "", nil, nil))["plan"].(map[string]any)["pay_within_days"]
+	if got := payFirst(); got != true {
+		t.Fatal(got)
 	}
-	// Someone who can't sign in to MUM couldn't pay.
 	activityExec(t, s, "DELETE FROM settings WHERE key='SERVICE_SIGN_IN'")
-	if got := days(); got != nil {
+	if got := payFirst(); got != false {
 		t.Fatal(got)
 	}
-	activityExec(t, s, "INSERT INTO settings(key,value) VALUES('SERVICE_SIGN_IN','true')")
-	if got := days(); got != 3.0 {
-		t.Fatal(got)
-	}
-	if w := apiRequest(a, "POST", path+"/redeem", "", redeemBody("Newcomer", newUUID()), nil); w.Code != 201 {
+	if w := apiRequest(a, "POST", path+"/redeem", "", redeemBody("Newcomer", newUUID()), nil); w.Code != 201 || responseData(t, w)["status"] != "completed" || f.creates.Load() != 1 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	m := responseData(t, apiRequest(a, "GET", "/api/plan-members", owner, nil, nil))["members"].([]any)[0].(map[string]any)
-	ends, err := time.Parse(time.RFC3339, m["access_ends_at"].(string))
-	if left := time.Until(ends); m["status"] != "payment_due" || err != nil || left < 71*time.Hour || left > 73*time.Hour || countNotices(t, s, noticeSubscriptionDue, "recipient") != 1 {
-		t.Fatal(m, err)
-	}
-	checkEndings(t, a)
-	if own := ownPage(t, a, ownSession(t, s, m["user_uuid"].(string)))["member"].(map[string]any); !slices.Equal(strings1(own["pay_every"]), []string{"month"}) {
-		t.Fatal(own)
+	if m["status"] != "active" || m["by_stripe"] != false {
+		t.Fatal(m)
 	}
 }

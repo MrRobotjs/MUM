@@ -1,4 +1,4 @@
-import type { InvitedPlan } from './plans';
+import type { InvitedPlan } from './invitedPlans';
 
 export type WizardStep = {
   id: string;
@@ -94,7 +94,7 @@ export type WizardState = {
     allow_live_tv: boolean;
     allow_4k_transcode: boolean;
     membership_duration_days: number | null;
-    /** The plan accepting it puts the person on. */
+    /** The plan they join, once it is picked. */
     plan: InvitedPlan | null;
     grant_library_ids: string[] | null;
     require_discord_auth: boolean;
@@ -103,6 +103,8 @@ export type WizardState = {
     effective_server_count: number;
     disabled_server_count: number;
   };
+  /** The plans to pick from. */
+  plans: InvitedPlan[];
   steps: WizardStep[];
   next_step_id: string | null;
   plex: {

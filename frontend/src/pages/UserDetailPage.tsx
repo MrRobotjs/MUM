@@ -465,7 +465,7 @@ const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise
     {user.user_type==='service'&&<ServiceRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<HumanExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
     {user.user_type!=='service'&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type==='local'&&isAdministrator&&<UserSubscriptionCard target={user.uuid} name={user.username || 'this person'}/>}
+    {user.user_type==='local'&&isAdministrator&&<UserSubscriptionCard target={user.uuid} name={user.display_name || user.username || 'this person'} administrator={user.roles.some(role=>role.administrator)}/>}
     {user.user_type!=='service'&&isAdministrator&&<UserRequestLimitsCard target={user.uuid}/>}
   </div>
   </div>

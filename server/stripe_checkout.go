@@ -44,13 +44,15 @@ type stripeCheckout struct {
 	// customer is who already pays, and replaces their subscription that is
 	// cancelled once this page is paid.
 	customer, replaces string
+	// job is the sign-up with an invitation this pays for.
+	job string
 }
 
-const stripeCheckoutColumns = "id,user_uuid,plan_id,plan_name,price_amount,price_currency,price_every,coalesce(first_payment_at,0),return_url,expires_at,coalesce(session_id,''),coalesce(url,''),state,returned_at IS NOT NULL,created_at,coalesce(customer,''),coalesce(replaces,'')"
+const stripeCheckoutColumns = "id,user_uuid,plan_id,plan_name,price_amount,price_currency,price_every,coalesce(first_payment_at,0),return_url,expires_at,coalesce(session_id,''),coalesce(url,''),state,returned_at IS NOT NULL,created_at,coalesce(customer,''),coalesce(replaces,''),coalesce(job_id,'')"
 
 func scanStripeCheckout(row rowScanner) (stripeCheckout, error) {
 	var c stripeCheckout
-	err := row.Scan(&c.id, &c.user, &c.plan, &c.planName, &c.price.Amount, &c.price.Currency, &c.price.Every, &c.firstPayment, &c.returnURL, &c.expiresAt, &c.session, &c.url, &c.state, &c.returned, &c.createdAt, &c.customer, &c.replaces)
+	err := row.Scan(&c.id, &c.user, &c.plan, &c.planName, &c.price.Amount, &c.price.Currency, &c.price.Every, &c.firstPayment, &c.returnURL, &c.expiresAt, &c.session, &c.url, &c.state, &c.returned, &c.createdAt, &c.customer, &c.replaces, &c.job)
 	return c, err
 }
 
@@ -218,7 +220,7 @@ func planServerFull(ctx context.Context, tx *sql.Tx, user string, p plan) (bool,
 			continue
 		}
 		var paying int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stripe_checkouts c JOIN plan_servers ps ON ps.plan_id=c.plan_id AND ps.server_id=?1 WHERE c.user_uuid<>?2 AND c.state IN ('opening','open')
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM stripe_checkouts c JOIN plan_servers ps ON ps.plan_id=c.plan_id AND ps.server_id=?1 WHERE c.user_uuid<>?2 AND c.job_id IS NULL AND c.state IN ('opening','open')
 		 AND NOT EXISTS(SELECT 1 FROM service_links l JOIN service_accounts a ON a.uuid=l.service_uuid WHERE l.user_uuid=c.user_uuid AND l.link_kind='owner' AND a.server_id=?1 AND a.removed_at IS NULL AND a.is_active=1)`, s.ServerID, user).Scan(&paying); err != nil {
 			return false, err
 		}
@@ -229,9 +231,13 @@ func planServerFull(ctx context.Context, tx *sql.Tx, user string, p plan) (bool,
 	return false, nil
 }
 
-// returnAddress is where Stripe sends the browser back to: the address MUM was
-// opened at.
+// returnAddress is where Stripe sends the browser back to.
 func returnAddress(r *http.Request) string {
+	return openedAddress(r) + "/account?tab=subscription"
+}
+
+// openedAddress is the address MUM was opened at.
+func openedAddress(r *http.Request) string {
 	base := "http://" + r.Host
 	if requestHTTPS(r) {
 		base = "https://" + r.Host
@@ -239,7 +245,7 @@ func returnAddress(r *http.Request) string {
 	if o, err := url.Parse(r.Header.Get("Origin")); err == nil && (o.Scheme == "https" || o.Scheme == "http") && o.Host != "" {
 		base = o.Scheme + "://" + o.Host
 	}
-	return base + "/account?tab=subscription"
+	return base
 }
 
 func (a *App) paymentAllowed(w http.ResponseWriter, user string) bool {
@@ -298,7 +304,7 @@ func (a *App) checkoutAddress(r *http.Request, user string, planID, revision int
 			if err := accountPreferenceAuthority(ctx, tx, user, bearer(r)); err != nil {
 				return err
 			}
-			if err := requireSubscriptions(ctx, tx); err != nil {
+			if err := requireShownSubscriptions(ctx, tx, user); err != nil {
 				return err
 			}
 			var err error

@@ -1,8 +1,9 @@
-import { joinTerms, payAfterJoining } from '../lib/plans';
+import { joinTerms, type PlanPrice } from '../lib/plans';
+import { ChoosePlan, InvitePayment, PayForPlan } from '../components/invites/InvitePlanSteps';
 import { formatDisplayTimestamp } from '../lib/accountDisplay';
 import { invitationServerLimits } from '../lib/invitationConstraints';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
-import { useParams } from '@tanstack/react-router';
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { cn } from '@/lib/utils';
 import { buildDiscordAvatarUrl } from '@/lib/discord';
 
@@ -53,7 +54,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { ServiceIcon } from '@/components/services/ServiceIcon'
 import { serverColorStyle } from '@/lib/serverColor'
 
-import { InvitationDraft, loadPublicInvitation, serviceSignInNotice } from '../lib/invitationWizard';
+import { InvitationDraft, loadPublicInvitation, serviceSignInNotice, type RedemptionReceipt } from '../lib/invitationWizard';
 import type { WizardStep, WizardServer, WizardState, CompletionResponse } from '../lib/invitationWizardTypes';
 import {passwordLimitText} from '../lib/textLimits';
 
@@ -314,7 +315,7 @@ const ServerAccessDetails = ({ server, invite, grantLibraryIds }: ServerAccessDe
                     {invite.plan ? (
                       <div className="flex items-center gap-2">
                         <FontAwesomeIcon icon={faCreditCard} className="w-4 text-muted-foreground" />
-                        <span>Plan: <strong>{invite.plan.name}, {joinTerms(invite.plan)}</strong></span>
+                        <span>Plan: <strong>{invite.plan.values.name}, {joinTerms(invite.plan.values)}</strong></span>
                       </div>
                     ) : invite.membership_duration_days ? (
                       <div className="flex items-center gap-2">
@@ -372,6 +373,10 @@ export const InviteWizardPage = () => {
   const plexAttempt = useRef(0);
   const [startingDiscord, setStartingDiscord] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const [pickingPlan, setPickingPlan] = useState(false);
+  // Stripe sends them back here after paying.
+  const returned = (useSearch({ strict: false }) as { payment?: string }).payment === 'done';
+  const navigate = useNavigate();
   const [completion, setCompletion] = useState<CompletionResponse['data'] | null>(null);
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const discordAvatarUrl = state?.discord.user
@@ -548,23 +553,57 @@ export const InviteWizardPage = () => {
     }
   };
 
-  const handleComplete = async () => {
+  // Which plan they join decides the servers and the steps after it; null goes back to picking one.
+  const handlePickPlan = async (id: number | null) => {
+    const current = draft.current;
+    if (!current || pickingPlan) return;
+    if (id !== null && id === state?.invite.plan?.id) { setSelectedStepId(null); return; }
+    setPickingPlan(true);
+    try {
+      await current.pickPlan(id);
+      setSelectedStepId(null);
+      if (draft.current === current) setState(current.view());
+    } catch (err) {
+      showError((err as Error).message);
+    } finally {
+      setPickingPlan(false);
+    }
+  };
+
+  const startOver = () => {
+    void navigate({ to: '/invite/$token', params: { token }, search: {}, replace: true });
+    void loadState();
+  };
+
+  const finish = (current: InvitationDraft, receipt: RedemptionReceipt) => {
+    if (receipt.status === 'failed') throw new Error(`Provisioning requires administrator review. Reference: ${receipt.id}. Completed upstream accounts may already have access.`);
+    if (receipt.status === 'cancelled') throw new Error(`This provisioning job was cancelled by an administrator. Reference: ${receipt.id}. Contact the administrator before starting again.`);
+    if (receipt.status !== 'completed') throw new Error(`Provisioning is in progress. Check again using this tab. Reference: ${receipt.id}.`);
+    const finalState = current.view();
+    setState(finalState);
+    setCompletion({ username: finalState.account.data?.username ?? '', servers: finalState.servers, state: finalState });
+    draft.current = null;
+    setAccountForm(defaultAccountFormState);
+    setServerForms({});
+  };
+
+  // every: how often they pay, for a plan that is paid for before anything is set up.
+  const handleComplete = async (every?: PlanPrice['every']) => {
     const current = draft.current;
     if (!current) return;
     const revision = loadRevision.current;
+    let leaving = false;
     setCompleting(true);
     try {
-      const receipt = await current.redeem();
+      const receipt = await current.redeem(every);
       if (revision !== loadRevision.current) return;
-      if (receipt.status === 'failed') throw new Error(`Provisioning requires administrator review. Reference: ${receipt.id}. Completed upstream accounts may already have access.`);
-      if (receipt.status === 'cancelled') throw new Error(`This provisioning job was cancelled by an administrator. Reference: ${receipt.id}. Contact the administrator before starting again.`);
-      if (receipt.status !== 'completed') throw new Error(`Provisioning is in progress. Check again using this tab. Reference: ${receipt.id}.`);
-      const finalState = current.view();
-      setState(finalState);
-      setCompletion({ username: finalState.account.data?.username ?? '', servers: finalState.servers, state: finalState });
-      draft.current = null;
-      setAccountForm(defaultAccountFormState);
-      setServerForms({});
+      if (receipt.status === 'awaiting_payment') {
+        const page = await current.openPayment();
+        leaving = true;
+        window.location.assign(page);
+        return;
+      }
+      finish(current, receipt);
     } catch (err) {
       if (revision !== loadRevision.current) return;
       if ((err as { code?: string }).code === 'SERVERS_CHANGED') {
@@ -579,14 +618,31 @@ export const InviteWizardPage = () => {
         }
         return;
       }
+      if ((err as { code?: string }).code === 'PLAN_FULL' && (state?.plans.length ?? 0) > 1) await handlePickPlan(null);
+      // Their place is kept once the sign-up was sent, so the page follows that.
+      if (current.paying) setState(current.view());
       showError('Invite not ready: ' + (err as Error).message);
     } finally {
-      if (revision === loadRevision.current) setCompleting(false);
+      if (revision === loadRevision.current && !leaving) setCompleting(false);
     }
   };
 
+  // The browser's Back button at Stripe can bring this page back as it was left.
+  useEffect(() => {
+    const shown = (event: PageTransitionEvent) => {
+      if (!event.persisted || !draft.current?.paying) return;
+      setCompleting(false);
+      setState(draft.current.view());
+    };
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, []);
+
   const activeStepId = useMemo(() => {
     if (!state?.steps?.length) return null;
+
+    // The plan comes first: it decides the servers.
+    if (state.plans.length > 1 && !state.invite.plan) return 'plan';
 
     // Discord sign-in leaves the page, and typed credentials are kept only in
     // memory, so a required Discord step comes before account details.
@@ -659,6 +715,12 @@ export const InviteWizardPage = () => {
       icon: ReactElement;
     }> = [];
 
+    const planSteps = (id: 'plan' | 'pay') => state?.steps.filter((step) => step.id === id).map((step) => ({
+      id: step.id, name: step.name, required: step.required, completed: step.completed, isActive: currentStepId === step.id,
+      canSelect: step.completed || step.id === activeStepId, targetStepId: step.id, icon: <FontAwesomeIcon icon={faCreditCard} className="text-xs" />,
+    })) ?? [];
+    steps.push(...planSteps('plan'));
+
     if (accountStep) {
       steps.push({
         id: 'user_account',
@@ -698,8 +760,10 @@ export const InviteWizardPage = () => {
       });
     }
 
+    steps.push(...planSteps('pay'));
     return steps;
   }, [
+    state,
     accountStep,
     discordStep,
     currentStepId,
@@ -840,8 +904,7 @@ export const InviteWizardPage = () => {
               </div>
               <h2 className="text-3xl font-bold text-green-600 dark:text-green-400 mb-3">{completion.username ? `Welcome, ${completion.username}!` : 'Setup complete!'}</h2>
               <p className="text-muted-foreground text-lg">Your invitation has been completed successfully</p>
-              {completion.state.invite.plan ? <p className="text-muted-foreground mt-2">You’re on the {completion.state.invite.plan.name} plan.</p> : null}
-              {completion.state.invite.plan && payAfterJoining(completion.state.invite.plan) ? <p className="mt-2 font-medium">{payAfterJoining(completion.state.invite.plan)}</p> : null}
+              {completion.state.invite.plan ? <p className="text-muted-foreground mt-2">You’re on the {completion.state.invite.plan.values.name} plan.</p> : null}
               {completion.state.meta.service_sign_in && serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM', 'TOFA'].includes(server.service_type))) ? (
                 <p className="text-muted-foreground mt-2">{serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM', 'TOFA'].includes(server.service_type)))}</p>
               ) : (
@@ -949,11 +1012,14 @@ export const InviteWizardPage = () => {
 
           {/* Content */}
           <div className="p-6 sm:p-8">
-            {draft.current?.recovering ? (
+            {draft.current?.paying && state.invite.plan ? (
+              <InvitePayment draft={draft.current} plan={state.invite.plan} returned={returned} onStartOver={startOver}
+                onCompleted={(receipt) => { if (draft.current) finish(draft.current, receipt); }} />
+            ) : draft.current?.recovering ? (
               <div className="space-y-4 text-center">
                 <h2 className="text-xl font-semibold">Check your invitation</h2>
                 <p className="text-muted-foreground">This browser has a saved invitation attempt. Check its result without submitting it again. If the attempt cannot be found, contact your administrator.</p>
-                <Button onClick={handleComplete} disabled={completing}>{completing ? 'Checking...' : 'Check result'}</Button>
+                <Button onClick={() => void handleComplete()} disabled={completing}>{completing ? 'Checking...' : 'Check result'}</Button>
               </div>
             ) : isPaused ? (
               <div className="space-y-4">
@@ -970,6 +1036,7 @@ export const InviteWizardPage = () => {
                     <FontAwesomeIcon icon={faRotateRight} className="mr-2" />
                     Refresh Status
                   </Button>
+                  {state.plans.length > 1 ? <Button onClick={() => void handlePickPlan(null)} disabled={pickingPlan} className="mt-4 ml-2">Choose another plan</Button> : null}
                 </div>
 
                 {hasDisabledServers ? (
@@ -1026,18 +1093,19 @@ export const InviteWizardPage = () => {
                             <FontAwesomeIcon icon={faArrowRight} className="ml-2" />
                           </Button>
                         )}
+                        {state.meta.needs_skip_choice && state.plans.length > 1 ? <Button variant="outline" onClick={() => void handlePickPlan(null)} disabled={pickingPlan} className="mt-4 ml-2">Choose another plan</Button> : null}
                       </div>
                     </div>
                   </div>
                 ) : null}
 
                 {state.meta.needs_skip_choice ? null : (<>
-                {state.invite.plan ? (
+                {state.invite.plan && currentStepId !== 'plan' && currentStepId !== 'pay' ? (
                   <div className="mb-6 flex items-center gap-3 rounded-xl border bg-muted/40 p-4">
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faCreditCard} className="size-4 text-primary" /></span>
                     <div className="min-w-0">
-                      <p className="font-medium wrap-break-word">You’re joining the {state.invite.plan.name} plan</p>
-                      <p className="text-sm text-muted-foreground">{joinTerms(state.invite.plan)}{state.invite.plan.pay_within_days === null ? '' : '. You pay after you’ve joined.'}</p>
+                      <p className="font-medium wrap-break-word">You’re joining the {state.invite.plan.values.name} plan</p>
+                      <p className="text-sm text-muted-foreground">{joinTerms(state.invite.plan.values)}{state.invite.plan.pay_first ? '. You pay at the end, before your access is set up.' : ''}</p>
                     </div>
                   </div>
                 ) : null}
@@ -1205,6 +1273,9 @@ export const InviteWizardPage = () => {
 
             {/* Step Content */}
             <div className="step-content space-y-6">
+              {currentStepId === 'plan' ? <ChoosePlan plans={state.plans} picked={state.invite.plan?.id ?? null} busy={pickingPlan} onPick={(id) => void handlePickPlan(id)} /> : null}
+              {currentStepId === 'pay' && state.invite.plan ? <PayForPlan plan={state.invite.plan} busy={completing} onPay={(every) => void handleComplete(every)} /> : null}
+
               {/* User Account Step */}
               {state.account.allowed && currentStepId === 'user_account' && (
                 <div className="bg-muted/50 border rounded-lg p-6">
@@ -1776,7 +1847,7 @@ export const InviteWizardPage = () => {
                   </div>
 
                   <Button
-                    onClick={handleComplete}
+                    onClick={() => void handleComplete()}
                     disabled={completing}
                     className="w-full h-14 text-lg"
                   >

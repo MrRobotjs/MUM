@@ -555,3 +555,88 @@ test('Plex Home invitations in the wizard',async()=>{
  assert.deepEqual(view.disabled_servers.map(s=>s.reason),['home_full']);
  const wrong=plexHome();wrong.grants[1].invite_to_plex_home=true;assert.throws(()=>new InvitationDraft('token',wrong,storagePort()),/grant/);
 });
+
+// Two plans over the two servers: one to pay first, one free.
+const invitedPlan = (id, name, server, extra = {}) => ({ id, revision: 1, name, description: '', price: { amount: 500, currency: 'USD', every: 'month' }, year_amount: 5000, length_days: null, trial_days: null,
+  servers: [{ server_id: server, server_name: 'First', service_type: 'jellyfin', all_libraries: false, libraries: ['Movies'], allow_downloads: false, allow_4k_transcode: true, allow_live_tv: false }],
+  request_permissions: [], request_limits: { movie_limit: null, movie_days: 7, season_limit: null, season_days: 7, album_limit: null, album_days: 7 }, pay_first: true, full: false, ...extra });
+const plansInvitation = picked => {
+  const invite = invitation();
+  const keep = picked === 5 ? 1 : 0;
+  return { ...invite, plans: [invitedPlan(3, 'VIP', 11), invitedPlan(5, 'Free', 12, { price: null, year_amount: null, pay_first: false })], plan_id: picked ?? null,
+    ...(picked ? { servers: [invite.servers[keep]], grants: [invite.grants[keep]] } : {}) };
+};
+const plansServer = (t, answers = {}) => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const sent = [];
+  globalThis.fetch = async (url, options) => {
+    const [path, query] = url.replace('/api/public/invitations/token', '').split('?');
+    sent.push([path || '/', query ?? null, options.body ? JSON.parse(options.body) : null]);
+    if (answers[path]) return answers[path]();
+    return Response.json({ data: plansInvitation(query ? Number(query.slice(5)) : null) });
+  };
+  return sent;
+};
+const planReceipt = (status, extra = {}) => ({ id: 'job-reference', status, requires_review: false, steps: [{ server_id: 11, status: status === 'completed' ? 'completed' : 'pending', stage: 'queued' }], ...extra });
+
+test('a plan is picked first and decides the servers', async t => {
+  plansServer(t);
+  const { InvitationDraft } = await loadModule();
+  const storage = storagePort();
+  const draft = new InvitationDraft('token', plansInvitation(null), storage);
+  assert.deepEqual(draft.view().steps.map(step => step.id), ['plan']);
+  assert.deepEqual([draft.view().servers.length, draft.view().plans.length, draft.view().account.allowed], [0, 2, false]);
+  await draft.pickPlan(3);
+  assert.deepEqual(draft.view().steps.map(step => step.id), ['plan', 'user_account', 'server_access_11', 'pay']);
+  await draft.pickPlan(5);
+  assert.deepEqual(draft.view().steps.map(step => step.id), ['plan', 'user_account', 'server_access_12'], 'a free plan has nothing to pay');
+  assert.ok([...storage.values.entries()].some(([key, value]) => key === 'mum.invitation.plan.token' && value === '5'), 'remembered while Discord is open');
+  await draft.pickPlan(null);
+  assert.equal(draft.view().next_step_id, 'plan');
+});
+
+test('the only plan of an invitation is not asked about', async () => {
+  const { InvitationDraft } = await loadModule();
+  const invite = plansInvitation(3);
+  const draft = new InvitationDraft('token', { ...invite, plans: [invite.plans[0]] }, storagePort());
+  assert.deepEqual(draft.view().steps.map(step => step.id), ['user_account', 'server_access_11', 'pay']);
+});
+
+test('a plan is paid for before anything is set up', async t => {
+  let paid = false;
+  const answer = data => Response.json({ data });
+  const sent = plansServer(t, {
+    '/redeem': () => answer(planReceipt('awaiting_payment', { paid: false })),
+    '/payment': () => answer({ url: 'https://checkout.stripe.example/pay' }),
+    '/payment/check': () => answer(paid ? planReceipt('completed', { paid: true }) : planReceipt('awaiting_payment', { paid: false })),
+    '/payment/cancel': () => answer({ cancelled: true }),
+  });
+  const { InvitationDraft } = await loadModule();
+  const storage = storagePort();
+  const draft = new InvitationDraft('token', plansInvitation(3), storage, '01234567-89ab-4cde-8fab-0123456789ab');
+  draft.saveAccount(account());
+  assert.equal(draft.paying, false);
+  assert.equal((await draft.redeem('year')).status, 'awaiting_payment');
+  assert.deepEqual([sent[0][2].plan_id, sent[0][2].every, draft.paying], [3, 'year', true]);
+  assert.equal(await draft.openPayment(), 'https://checkout.stripe.example/pay');
+  assert.equal((await draft.checkPayment()).status, 'awaiting_payment');
+
+  // Coming back from Stripe reads the same sign-up again.
+  const saved = JSON.parse(storage.values.get('mum.invitation.attempt.token'));
+  assert.ok(!JSON.stringify([...storage.values]).includes('private-profile-password'));
+  const back = new InvitationDraft('token', saved.invitation, storage, saved.requestID, true, saved.every);
+  assert.deepEqual([back.paying, back.period], [true, 'year']);
+  paid = true;
+  assert.equal((await back.checkPayment()).status, 'completed');
+
+  await draft.cancelPayment();
+  assert.equal(storage.values.get('mum.invitation.attempt.token'), 'null', 'a reload starts again');
+  assert.ok(sent.slice(1).every(([, , body]) => body.request_id === '01234567-89ab-4cde-8fab-0123456789ab'));
+});
+
+test('a page to pay that is not secure is not opened', async t => {
+  plansServer(t, { '/payment': () => Response.json({ data: { url: 'http://pay.example' } }) });
+  const { InvitationDraft } = await loadModule();
+  await assert.rejects(new InvitationDraft('token', plansInvitation(3), storagePort()).openPayment(), /couldn’t be opened/);
+});

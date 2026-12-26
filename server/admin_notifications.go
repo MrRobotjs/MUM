@@ -100,8 +100,9 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
  coalesce(n.issue_id,0),coalesce(iss.kind,''),CASE WHEN iss.state='open' THEN 'open' WHEN iss.closure_reason='done' THEN 'fixed' WHEN iss.closure_reason='not_planned' THEN 'not_planned' WHEN iss.closure_reason='duplicate' THEN 'duplicate' ELSE '' END,coalesce(iss.subject,''),iss.duplicate_of,coalesce(iss.reported_by=n.recipient_uuid,0),coalesce(iss.progress,''),coalesce((SELECT kind FROM media_issue_posts WHERE issue_id=iss.id AND (n.notification_type<>'ISSUE_OPENED' OR created_at=n.occurred_at) ORDER BY id DESC LIMIT 1),''),
  coalesce((SELECT CASE WHEN iss.anonymous AND p.author_uuid=iss.reported_by AND NOT ? THEN ? ELSE `+humanNameSQL("pu")+` END FROM media_issue_posts p JOIN user_accounts pu ON pu.uuid=p.author_uuid WHERE p.issue_id=iss.id AND p.kind='message'
   AND (p.author_uuid=iss.reported_by OR EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=iss.id AND f.user_uuid=p.author_uuid)) ORDER BY p.id DESC LIMIT 1),''),
- coalesce(pl.name,sc.plan_name,''),CASE WHEN n.audience='administrators' THEN coalesce(`+humanNameSQL("mu")+`,'Someone') ELSE '' END,coalesce(pm.grace_ends_at,''),EXISTS(SELECT 1 FROM plan_access x WHERE x.member_id=pm.id AND x.state='attention'),coalesce(pm.trial,0),coalesce(pm.by_stripe,0),
- coalesce((SELECT p.name FROM plan_members next JOIN plans p ON p.id=next.plan_id WHERE next.user_uuid=pm.user_uuid AND next.id>pm.id AND next.started_at=pm.ended_at),'')`+
+ coalesce(pl.name,sc.plan_name,''),CASE WHEN n.audience='administrators' THEN coalesce(`+humanNameSQL("mu")+`,(SELECT j.requested_username FROM provisioning_jobs j WHERE j.id=sc.job_id),'Someone') ELSE '' END,coalesce(pm.grace_ends_at,''),EXISTS(SELECT 1 FROM plan_access x WHERE x.member_id=pm.id AND x.state='attention'),coalesce(pm.trial,0),coalesce(pm.by_stripe,0),
+ coalesce((SELECT p.name FROM plan_members next JOIN plans p ON p.id=next.plan_id WHERE next.user_uuid=pm.user_uuid AND next.id>pm.id AND next.started_at=pm.ended_at),''),
+ sc.job_id IS NOT NULL AND sc.state='done',coalesce((SELECT j.status='failed' FROM provisioning_jobs j WHERE j.id=sc.job_id),0)`+
 		strings.Replace(notificationFrom, " WHERE ", ` LEFT JOIN media_requests q ON q.id=n.request_id LEFT JOIN media_issues iss ON iss.id=n.issue_id
  LEFT JOIN request_titles t ON t.id=coalesce(q.title_id,iss.title_id) LEFT JOIN user_accounts asker ON asker.uuid=coalesce(q.requested_by,iss.reported_by)
  LEFT JOIN plan_members pm ON pm.id=n.member_id LEFT JOIN plans pl ON pl.id=pm.plan_id LEFT JOIN stripe_checkouts sc ON sc.id=n.checkout_id LEFT JOIN user_accounts mu ON mu.uuid=coalesce(pm.user_uuid,sc.user_uuid) WHERE `, 1)+
@@ -124,7 +125,7 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		var subscription subscriptionNotice
 		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &albumID, &artist, &title, &year, &asker, &reason,
 			&issue, &problem, &issueStatus, &issueSubject, &duplicateOf, &yours, &issueProgress, &issueLastKind, &replier,
-			&subscription.Plan, &subscription.Who, &subscription.AccessEnds, &subscription.Left, &subscription.Trial, &subscription.ByStripe, &subscription.Next); err != nil {
+			&subscription.Plan, &subscription.Who, &subscription.AccessEnds, &subscription.Left, &subscription.Trial, &subscription.ByStripe, &subscription.Next, &subscription.SignUp, &subscription.Review); err != nil {
 			break
 		}
 		if issue != 0 {
@@ -157,6 +158,9 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 			link := "/account?tab=subscription"
 			if subscription.Who != "" || item.Kind == noticeEndingsHeld {
 				link = "/admin/subscriptions"
+			}
+			if subscription.SignUp {
+				link = "/admin/invites"
 			}
 			item.Link = &link
 			items = append(items, item)

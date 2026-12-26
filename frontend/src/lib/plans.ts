@@ -82,20 +82,6 @@ export function parsePrice(p: PlanPrice | null): PlanPrice | null {
   return p && { amount: p.amount, currency: p.currency, every: p.every }
 }
 
-/** The plan an invite carries, as someone opening it sees it. */
-export type InvitedPlan = Pick<PlanValues, 'name' | 'price' | 'year_amount' | 'length_days' | 'trial_days'> & {
-  /** How many days they have to pay after joining, or null when they don't have to. */
-  pay_within_days: number | null
-}
-
-export function parseInvitedPlan(value: unknown): InvitedPlan | null {
-  if (value === null || value === undefined) return null
-  // An invite remembered from before plans had yearly prices has none.
-  const p = { ...value, year_amount: (value as InvitedPlan).year_amount ?? null } as InvitedPlan
-  if (typeof p.name !== 'string' || !p.name || !validPrice(p.price) || !validYearAmount(p) || !optional(p.length_days, 3650) || !optional(p.trial_days, 90) || !optional(p.pay_within_days ?? null, 30)) throw Error('Invalid plan')
-  return { name: p.name, price: parsePrice(p.price), year_amount: p.year_amount, length_days: p.length_days, trial_days: p.trial_days, pay_within_days: p.pay_within_days ?? null }
-}
-
 /** What a plan costs and gives. */
 export function parsePlanValues(value: unknown): PlanValues {
   const p = value as PlanValues
@@ -292,19 +278,15 @@ export function joinTerms(plan: Pick<PlanValues, 'price' | 'year_amount' | 'leng
   return !plan.price || plan.trial_days === null ? price : `Free for ${count(plan.trial_days, 'day')}, then ${price}`
 }
 
-/** When someone who accepted an invite has to pay, or null when they don't have to. */
-export const payAfterJoining = (plan: InvitedPlan): string | null =>
-  plan.pay_within_days === null ? null : `Sign in to MUM within ${count(plan.pay_within_days, 'day')} and pay under Subscription in your account to keep it.`
-
 export const PLANS_PATH = '/api/plans'
 
-/** payments is whether people can pay through Stripe. */
-export type PlanList = { plans: Plan[]; currencies: string[]; payments: boolean }
+/** payments is whether people can pay through Stripe, pay_first the plans someone invited pays for before joining. */
+export type PlanList = { plans: Plan[]; currencies: string[]; payments: boolean; pay_first: number[] }
 
 export async function fetchPlans(path: string): Promise<PlanList> {
   const { data } = await requestJson<{ data: PlanList }>(path)
-  if (!data || !Array.isArray(data.plans) || !Array.isArray(data.currencies) || !data.currencies.every((c) => typeof c === 'string') || typeof data.payments !== 'boolean') throw Error('Invalid plans')
-  return { plans: data.plans.map(parsePlan), currencies: data.currencies, payments: data.payments }
+  if (!data || !Array.isArray(data.plans) || !Array.isArray(data.currencies) || !data.currencies.every((c) => typeof c === 'string') || typeof data.payments !== 'boolean' || !Array.isArray(data.pay_first) || !data.pay_first.every((v) => Number.isSafeInteger(v))) throw Error('Invalid plans')
+  return { plans: data.plans.map(parsePlan), currencies: data.currencies, payments: data.payments, pay_first: [...data.pay_first] }
 }
 
 /** Saves the form as a new plan, or over the plan it was opened from. */

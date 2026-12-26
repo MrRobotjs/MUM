@@ -40,9 +40,10 @@ export type InviteLibrary = {
 };
 
 export type InviteRow = {
-  /** The plan people join with it. */
-  plan_id?: number | null;
-  plan_name?: string | null;
+  /** The plans people pick from. */
+  plans?: { id: number; name: string }[];
+  /** Whether people who join with it see subscriptions. */
+  show_subscriptions?: boolean;
 	revision?: number;
 	reserved_uses?: number;
 	all_library_server_ids?: number[];

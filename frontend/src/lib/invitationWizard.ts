@@ -3,7 +3,8 @@ import { isInvitationCode } from './invitationCode';
 import { isServiceType } from '../config/serviceTypes';
 import type { WizardState } from './invitationWizardTypes';
 import {newPasswordFits} from './textLimits';
-import { parseInvitedPlan, type InvitedPlan } from './plans';
+import { invitedPlan, invitedPlansData, isPeriod, type InvitedPlan, type InvitedPlanData } from './invitedPlans';
+import type { PlanPrice } from './plans';
 
 export type PublicInvitation = {
   id: number;
@@ -20,8 +21,10 @@ export type PublicInvitation = {
   discord: { required: boolean; requires_guild: boolean; available: boolean; invite_url: string | null };
   // Invitees sign in to MUM with their media server login (SERVICE_SIGN_IN).
   service_sign_in?: boolean;
-  // The plan accepting it puts the person on.
-  plan?: InvitedPlan | null;
+  // The plans to pick from, and the picked or only one. Servers and grants are
+  // that plan's, or those of all the plans together until one is picked.
+  plans?: InvitedPlanData[];
+  plan_id?: number | null;
 };
 export type DiscordProof = { authorization_id: string; status: 'pending' | 'exchanging' | 'verified' | 'consumed' | 'failed' | 'expired'; error_code: string | null;
   user: { id: string; username: string; avatar: string | null } | null; guild_verified: boolean | null; invite_url: string | null };
@@ -34,7 +37,8 @@ type DraftAccount = {
 };
 type Credentials = { username: string; email: string; password: string; password_confirm: string };
 export type RedemptionReceipt = {
-  id: string; status: 'running' | 'completed' | 'failed' | 'cancelled'; requires_review: boolean;
+  id: string; status: 'awaiting_payment' | 'running' | 'completed' | 'failed' | 'cancelled'; requires_review: boolean;
+  paid?: boolean;
   steps: { server_id: number; status: string; stage: string; error_code?: string; tofa?: { state: string; requires_review: boolean } }[];
   skipped_servers?: { server_id: number; reason: string }[];
 };
@@ -45,16 +49,20 @@ type RedemptionRequest = {
   discord_authorization_id?: string;
   plex_authorization_id?: string;
   skipped_server_ids?: number[];
+  plan_id?: number;
+  every?: PlanPrice['every'];
 };
 // The invitee's Plex sign-in for this invitation (bound to this browser by an
 // HttpOnly cookie). MUM shares the invited libraries with this Plex account.
 export type PlexProof = { id: string; status: 'pending' | 'verified' | 'confirmed'; account: { id: string; username: string } | null };
-type SavedAttempt = { version: 1; requestID: string; invitation: PublicInvitation };
+type SavedAttempt = { version: 1; requestID: string; invitation: PublicInvitation; every?: PlanPrice['every'] };
 
 function storagePort(): StoragePort | undefined {
   try { return window.sessionStorage; } catch { return undefined; }
 }
 const storageKey = (token: string) => `mum.invitation.attempt.${token}`;
+// The picked plan is remembered because signing in with Discord leaves the page.
+const planKey = (token: string) => `mum.invitation.plan.${token}`;
 function newRequestID() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   bytes[6] = (bytes[6] & 15) | 64;
@@ -112,9 +120,12 @@ function publicSnapshot(value: unknown): PublicInvitation {
   const discord = { required: d.required, requires_guild: d.requires_guild, available: d.available, invite_url: d.invite_url };
   const serviceSignIn = (v as { service_sign_in?: unknown }).service_sign_in;
   if (serviceSignIn !== undefined && typeof serviceSignIn !== 'boolean') throw new Error('Invalid invitation sign-in setting');
+  const plans = invitedPlansData(v.plans);
+  const planID = v.plan_id ?? null;
+  if (planID !== null && !plans.some(p => p.id === planID)) throw new Error('Invalid invitation plan');
   const accepting = (v as { accepting?: unknown }).accepting ?? servers.some(server => server.status === 'open');
   if (typeof accepting !== 'boolean' || accepting !== servers.some(server => server.status === 'open')) throw new Error('Invalid invitation server status');
-  return { id: v.id, revision: v.revision, expires_at: v.expires_at, max_uses: v.max_uses, current_uses: v.current_uses, reserved_uses: v.reserved_uses, servers, accepting, grants, discord, service_sign_in: serviceSignIn === true, plan: parseInvitedPlan(v.plan) };
+  return { id: v.id, revision: v.revision, expires_at: v.expires_at, max_uses: v.max_uses, current_uses: v.current_uses, reserved_uses: v.reserved_uses, servers, accepting, grants, discord, service_sign_in: serviceSignIn === true, plans, plan_id: planID };
 }
 
 const discordStatuses = ['pending', 'exchanging', 'verified', 'consumed', 'failed', 'expired'];
@@ -151,7 +162,7 @@ function savedAttempt(token: string, storage?: StoragePort): SavedAttempt | unde
   try {
     const saved = JSON.parse(storage?.getItem(storageKey(token)) ?? 'null') as SavedAttempt | null;
     if (saved?.version === 1 && typeof saved.requestID === 'string' && /^[0-9a-f-]{36}$/i.test(saved.requestID)) {
-      return { version: 1, requestID: saved.requestID, invitation: publicSnapshot(saved.invitation) };
+      return { version: 1, requestID: saved.requestID, invitation: publicSnapshot(saved.invitation), ...(isPeriod(saved.every) ? { every: saved.every } : {}) };
     }
   } catch { /* Untrusted or unavailable browser storage is never authoritative. */ }
   return undefined;
@@ -206,18 +217,34 @@ export async function loadPublicInvitation(value: string, storage = storagePort(
 async function loadPublicInvitationByToken(token: string, storage: StoragePort | undefined): Promise<InvitationDraft> {
   const saved = savedAttempt(token, storage);
   try {
-    const current = publicSnapshot(await publicRequest(token));
+    const current = await loadWithPlan(token, storage);
     // Keep the original server scope when looking up a saved attempt.
     const matching = saved?.invitation.id === current.id ? saved : null;
-    const draft = new InvitationDraft(token, matching ? { ...matching.invitation, service_sign_in: current.service_sign_in } : current, storage, matching?.requestID, Boolean(matching));
+    const draft = new InvitationDraft(token, matching ? { ...matching.invitation, service_sign_in: current.service_sign_in } : current, storage, matching?.requestID, Boolean(matching), matching?.every);
     if (current.discord.required && !draft.recovering) await draft.refreshDiscord();
     return draft;
   } catch (error) {
     // A reserved/consumed/revoked invitation can still return an existing receipt
     // using its browser-held reference. Cached metadata cannot authorize work.
-    if ((error as { status?: number }).status === 410 && saved) return new InvitationDraft(token, saved.invitation, storage, saved.requestID, true);
+    if ((error as { status?: number }).status === 410 && saved) return new InvitationDraft(token, saved.invitation, storage, saved.requestID, true, saved.every);
     throw error;
   }
+}
+
+// loadWithPlan reads an invitation with the plan picked before in this tab. A
+// plan that can't be picked any more is forgotten.
+async function loadWithPlan(token: string, storage: StoragePort | undefined): Promise<PublicInvitation> {
+  let picked: string | null = null;
+  try { picked = storage?.getItem(planKey(token)) ?? null; } catch { /* Storage is optional. */ }
+  if (picked && /^[1-9]\d{0,15}$/.test(picked)) {
+    try {
+      const invitation = publicSnapshot(await publicRequest(token, `?plan=${picked}`));
+      if (!invitation.plans?.find(p => p.id === invitation.plan_id)?.full) return invitation;
+    } catch (error) {
+      if (![400, 409].includes((error as { status?: number }).status ?? 0)) throw error;
+    }
+  }
+  return publicSnapshot(await publicRequest(token));
 }
 
 export class InvitationDraft {
@@ -231,8 +258,10 @@ export class InvitationDraft {
   private plex: PlexProof | null = null;
   // The invitee chose to continue without the full or unavailable servers.
   private skipAgreed = false;
+  // The place is kept until it is paid for.
+  private awaitingPayment = false;
 
-  constructor(private token: string, private invitation: PublicInvitation, private storage = storagePort(), requestID?: string, readonly recovering = false) {
+  constructor(private token: string, private invitation: PublicInvitation, private storage = storagePort(), requestID?: string, readonly recovering = false, private every?: PlanPrice['every']) {
     this.invitation = publicSnapshot(invitation);
     this.requestID = requestID ?? newRequestID();
     this.uncertain = recovering;
@@ -266,6 +295,38 @@ export class InvitationDraft {
     return this.invitation.servers.filter(server => server.status !== 'open');
   }
 
+  private plans(): InvitedPlan[] {
+    return (this.invitation.plans ?? []).map(invitedPlan);
+  }
+
+  private plan(): InvitedPlan | null {
+    return this.plans().find(p => p.id === this.invitation.plan_id) ?? null;
+  }
+
+  // The invitation leaves it to them which plan they join, and they haven't said.
+  private unpicked() {
+    return this.plans().length > 0 && this.plan() === null;
+  }
+
+  // paying says whether this sign-up was sent and is about a payment, so the
+  // page follows that instead of asking for details.
+  get paying() {
+    return this.awaitingPayment || this.uncertain && this.plan()?.pay_first === true;
+  }
+
+  // Which plan they join decides the servers, so those are read again. null
+  // goes back to picking one.
+  async pickPlan(id: number | null) {
+    this.mutable();
+    const current = publicSnapshot(await publicRequest(this.token, id === null ? '' : `?plan=${id}`));
+    if (current.id !== this.invitation.id || id !== null && current.plan_id !== id) throw new Error('The invitation changed. Reload the page.');
+    this.invitation = { ...current, service_sign_in: this.invitation.service_sign_in };
+    this.skipAgreed = false;
+    // Details that aren't enough for the plan's servers are asked again.
+    try { if (this.account) this.checkAccount(this.account); } catch { this.account = undefined; this.credentials.clear(); }
+    try { this.storage?.setItem(planKey(this.token), id === null ? '' : String(id)); } catch { /* Storage is optional. */ }
+  }
+
   // Full or unavailable servers are never skipped silently: the invitee is
   // told which and why, and chooses to continue with the others.
   agreeToSkip() {
@@ -278,9 +339,10 @@ export class InvitationDraft {
   // the account details already entered are kept.
   async refreshServers() {
     this.mutable();
-    const current = publicSnapshot(await publicRequest(this.token));
+    const picked = (this.invitation.plans?.length ?? 0) > 1 && this.invitation.plan_id ? `?plan=${this.invitation.plan_id}` : '';
+    const current = publicSnapshot(await publicRequest(this.token, picked));
     if (current.id !== this.invitation.id) throw new Error('The invitation changed. Reload the page.');
-    this.invitation = { ...this.invitation, revision: current.revision, servers: current.servers, grants: current.grants, accepting: current.accepting, plan: current.plan };
+    this.invitation = { ...this.invitation, revision: current.revision, servers: current.servers, grants: current.grants, accepting: current.accepting, plans: current.plans, plan_id: current.plan_id };
     this.skipAgreed = false;
   }
 
@@ -337,12 +399,16 @@ export class InvitationDraft {
     if (this.frozen) throw new Error('An attempt has already been submitted. Check its result with the saved details.');
   }
 
-  saveAccount(account: DraftAccount) {
-    this.mutable();
+  private checkAccount(account: DraftAccount) {
     if (this.needsServerCredentials() && !validUsername(account.username)) throw new Error('Enter a username of 1 to 255 characters');
     if (this.hasTofa() && !validInviteEmail(account.email.trim())) throw new Error('Enter a valid email address for Tofa invitations');
     if (this.needsServerCredentials() && !validPassword(account.password)) throw new Error('The password must be 12 to 1024 characters');
     if (this.needsServerCredentials() && account.password !== account.confirm_password) throw new Error('Passwords do not match');
+  }
+
+  saveAccount(account: DraftAccount) {
+    this.mutable();
+    this.checkAccount(account);
     this.account = { ...account, username: account.username.trim(), email: account.email.trim() };
     // Changing shared choices invalidates prepared per-server details.
     this.credentials.clear();
@@ -371,7 +437,9 @@ export class InvitationDraft {
 
   view(): WizardState {
     const a = this.account;
-    const servers = this.openServers().map(s => {
+    const plans = this.plans(), plan = this.plan(), unpicked = this.unpicked();
+    // Until a plan is picked it isn't known which servers they join.
+    const servers = (unpicked ? [] : this.openServers()).map(s => {
       const grant = this.invitation.grants.find(g => g.server_id === s.id)!;
       const credentials = this.formFor(s.id);
       // Plex access comes from the invitee's Plex sign-in, not a username/password.
@@ -384,72 +452,111 @@ export class InvitationDraft {
         features: { allow_downloads: grant.allow_downloads, invite_to_plex_home: grant.invite_to_plex_home === true, allow_live_tv: false, allow_4k_transcode: grant.allow_4k_transcode !== false } };
     });
     const discordRequired = this.invitation.discord.required;
-    const steps = [...(discordRequired ? [{ id: 'discord', name: 'Discord', icon: 'discord', required: true, completed: this.discordVerified() }] : []),
-      ...(this.needsServerCredentials() || this.hasTofa() ? [{ id: 'user_account', name: this.needsServerCredentials() ? 'Server credentials' : 'Email', icon: 'user-plus', required: true, completed: Boolean(a) }] : []),
+    const steps = [...(plans.length > 1 ? [{ id: 'plan', name: 'Plan', icon: 'credit-card', required: true, completed: !unpicked }] : []),
+      ...(discordRequired ? [{ id: 'discord', name: 'Discord', icon: 'discord', required: true, completed: this.discordVerified() }] : []),
+      ...(!unpicked && (this.needsServerCredentials() || this.hasTofa()) ? [{ id: 'user_account', name: this.needsServerCredentials() ? 'Server credentials' : 'Email', icon: 'user-plus', required: true, completed: Boolean(a) }] : []),
       // One Plex sign-in step covers the invitation's Plex server; every other
       // server has its own step, named after the server. A Tofa step only
       // shows where its emailed invitation goes, so it is done once the
       // account has a valid email.
-      ...(this.hasPlex() ? [{ id: 'plex', name: servers.find(s => s.service_type === 'PLEX')!.name, icon: 'plex', required: true, completed: this.plexConfirmed() }] : []),
-      ...servers.filter(s => s.service_type !== 'PLEX').map(s => ({ id: `server_access_${s.id}`, name: s.name, icon: 'server', required: true, completed: s.completed, server_id: s.id, server_name: s.name, server_type: s.service_type, server_color: s.color }))];
+      ...(!unpicked && this.hasPlex() ? [{ id: 'plex', name: servers.find(s => s.service_type === 'PLEX')!.name, icon: 'plex', required: true, completed: this.plexConfirmed() }] : []),
+      ...servers.filter(s => s.service_type !== 'PLEX').map(s => ({ id: `server_access_${s.id}`, name: s.name, icon: 'server', required: true, completed: s.completed, server_id: s.id, server_name: s.name, server_type: s.service_type, server_color: s.color })),
+      ...(plan?.pay_first ? [{ id: 'pay', name: 'Pay', icon: 'credit-card', required: true, completed: false }] : [])];
     return {
       invite: { id: this.invitation.id, token: this.token, custom_path: null, expires_at: this.invitation.expires_at,
         max_uses: this.invitation.max_uses, current_uses: this.invitation.current_uses + this.invitation.reserved_uses,
         is_active: true, is_paused: !this.invitation.accepting, allow_downloads: this.invitation.grants.some(g => g.allow_downloads),
-        invite_to_plex_home: this.invitation.grants.some(g => g.invite_to_plex_home === true), allow_live_tv: false, allow_4k_transcode: this.invitation.grants.every(g => g.allow_4k_transcode !== false), membership_duration_days: null, plan: this.invitation.plan ?? null,
+        invite_to_plex_home: this.invitation.grants.some(g => g.invite_to_plex_home === true), allow_live_tv: false, allow_4k_transcode: this.invitation.grants.every(g => g.allow_4k_transcode !== false), membership_duration_days: null, plan,
         grant_library_ids: this.invitation.grants.flatMap(g => g.library_ids.map(id => `${g.server_id}::${id}`)),
         require_discord_auth: discordRequired, require_discord_guild_membership: this.invitation.discord.requires_guild, server_count: servers.length,
-        effective_server_count: servers.length, disabled_server_count: this.closedServers().length },
+        effective_server_count: servers.length, disabled_server_count: unpicked ? 0 : this.closedServers().length },
+      plans: plans.map(p => ({ ...p, servers: p.servers.map(s => ({ ...s, color: this.invitation.servers.find(o => o.id === s.id)?.color })) })),
       steps, next_step_id: steps.find(s => !s.completed)?.id ?? null,
-      plex: { has_plex_servers: this.hasPlex(), authenticated: this.plexConfirmed(), user: this.plexConfirmed() && this.plex?.account ? { username: this.plex.account.username } : null, conflict: null },
+      plex: { has_plex_servers: !unpicked && this.hasPlex(), authenticated: this.plexConfirmed(), user: this.plexConfirmed() && this.plex?.account ? { username: this.plex.account.username } : null, conflict: null },
       discord: { oauth_enabled: discordRequired && this.invitation.discord.available, requires_auth: discordRequired, requires_guild: this.invitation.discord.requires_guild,
         authenticated: this.discordVerified(), user: this.discordVerified() && this.discord?.user ? { id: this.discord.user.id, username: this.discord.user.username, avatar: this.discord.user.avatar } : null,
         invite_url: this.discord?.invite_url ?? this.invitation.discord.invite_url, guild_verified: this.discord?.guild_verified ?? null,
         guild_error: this.discord?.status === 'failed' ? discordMessages[this.discord.error_code ?? ''] ?? 'Discord sign-in failed. Try again.' : this.discord?.status === 'expired' ? 'Discord sign-in expired. Sign in again.' : null },
-      account: { allowed: this.needsServerCredentials() || this.hasTofa(), completed: Boolean(a), data: a ? { username: a.username, email: a.email } : null,
+      account: { allowed: !unpicked && (this.needsServerCredentials() || this.hasTofa()), completed: Boolean(a), data: a ? { username: a.username, email: a.email } : null,
         preferences: { use_same_username: a?.use_same_username ?? true, use_same_email: a?.use_same_email ?? true, use_same_password: a?.use_same_password ?? true } },
       servers,
-      disabled_servers: this.closedServers().map(s => ({ id: s.id, name: s.name, service_type: s.provider.toUpperCase(), is_active: s.status !== 'unavailable', service_enabled: true, effective_active: false, reason: s.status })),
-      meta: { server_label: servers.length === 1 ? 'server' : 'servers', has_multiple_servers: servers.length > 1, service_sign_in: this.invitation.service_sign_in === true,
-        needs_skip_choice: this.invitation.accepting && this.closedServers().length > 0 && !this.skipAgreed, skip_agreed: this.skipAgreed },
+      disabled_servers: (unpicked ? [] : this.closedServers()).map(s => ({ id: s.id, name: s.name, service_type: s.provider.toUpperCase(), is_active: s.status !== 'unavailable', service_enabled: true, effective_active: false, reason: s.status })),
+      meta: { server_label: !unpicked && servers.length === 1 ? 'server' : 'servers', has_multiple_servers: servers.length > 1, service_sign_in: this.invitation.service_sign_in === true,
+        needs_skip_choice: !unpicked && this.invitation.accepting && this.closedServers().length > 0 && !this.skipAgreed, skip_agreed: this.skipAgreed },
     };
   }
 
-  redeem(): Promise<RedemptionReceipt> {
+  // forget drops a sign-up that is over, so a reload starts again.
+  forget() {
+    try { this.storage?.setItem(storageKey(this.token), 'null'); } catch { /* Storage is optional. */ }
+  }
+
+  // The page at Stripe where they pay for the plan.
+  async openPayment(): Promise<string> {
+    const { url } = await publicRequest<{ url: unknown }>(this.token, '/payment', { request_id: this.requestID });
+    if (typeof url !== 'string' || new URL(url).protocol !== 'https:') throw new Error('Stripe’s page couldn’t be opened');
+    return url;
+  }
+
+  // Has MUM look for the payment, and says how far the sign-up is.
+  async checkPayment(): Promise<RedemptionReceipt> {
+    return this.readReceipt(await publicRequest<RedemptionReceipt>(this.token, '/payment/check', { request_id: this.requestID }));
+  }
+
+  // They don't want to pay after all: their place is given back.
+  async cancelPayment() {
+    await publicRequest(this.token, '/payment/cancel', { request_id: this.requestID });
+    this.forget();
+  }
+
+  // How often they pay, once that was sent.
+  get period() { return this.every; }
+
+  // readReceipt checks how far a sign-up is against what was asked for.
+  private readReceipt(receipt: RedemptionReceipt): RedemptionReceipt {
+    if (receipt && typeof receipt === 'object' && ('plex_progress' in receipt || Array.isArray(receipt.steps) && receipt.steps.some(step => step && typeof step === 'object' && 'plex' in step))) {
+      if (!this.hasPlex() || !Array.isArray(receipt.steps) || receipt.steps.some(step => 'plex' in step && !this.openServers().some(server => server.id === step.server_id && server.provider === 'plex'))) throw new Error('Plex receipts require the dedicated pending flow; invalid server scope.');
+      const progress = (receipt as RedemptionReceipt & { plex_progress?: { phase?: string; requires_review?: boolean } }).plex_progress;
+      if (receipt.status === 'completed' && (!progress || progress.phase !== 'completed' || progress.requires_review !== false || receipt.steps.some(step => {
+        if (!this.openServers().some(server => server.id === step.server_id && server.provider === 'plex')) return false;
+        const plex = (step as typeof step & { plex?: { state?: string; completion_recorded?: boolean } }).plex;
+        return !plex || plex.state !== 'access_observed' || plex.completion_recorded !== true;
+      }))) throw new Error('Invalid Plex completion receipt');
+    }
+    if (!receipt || typeof receipt.id !== 'string' || !['awaiting_payment', 'running', 'completed', 'failed', 'cancelled'].includes(receipt.status) || typeof receipt.requires_review !== 'boolean' || !Array.isArray(receipt.steps) ||
+        receipt.steps.length !== this.openServers().length || new Set(receipt.steps.map(s => s.server_id)).size !== receipt.steps.length ||
+        receipt.steps.some(s => !this.openServers().some(server => server.id === s.server_id)) || receipt.status === 'failed' && !receipt.requires_review || receipt.status === 'cancelled' && receipt.requires_review ||
+        !Array.isArray(receipt.skipped_servers ?? []) || (receipt.skipped_servers ?? []).map(s => s.server_id).sort((x, y) => x - y).join() !== this.closedServers().map(s => s.id).sort((x, y) => x - y).join() ||
+        receipt.status === 'completed' && (receipt.requires_review || receipt.steps.some(s => s.status !== 'completed'))) throw new Error('Invalid provisioning receipt; keep this tab open and check again');
+    this.awaitingPayment = receipt.status === 'awaiting_payment';
+    return receipt;
+  }
+
+  redeem(every?: PlanPrice['every']): Promise<RedemptionReceipt> {
     if (this.pending) return this.pending;
     if (!this.frozen && !this.uncertain) {
-      if (this.view().steps.some(s => s.required && !s.completed)) return Promise.reject(new Error('Complete every server and required step first'));
+      if (this.view().steps.some(s => s.required && !s.completed && s.id !== 'pay')) return Promise.reject(new Error('Complete every server and required step first'));
       if (!this.invitation.accepting || this.closedServers().length > 0 && !this.skipAgreed) return Promise.reject(new Error('Choose whether to continue without the servers that are full or unavailable'));
       const skipped = this.closedServers().map(s => s.id);
+      const plan = this.plan();
+      this.every = plan?.pay_first ? every : undefined;
       this.frozen = { invitation_revision: this.invitation.revision, request_id: this.requestID, username: this.account?.username ?? '', password: this.account?.password ?? '', email: this.account?.email ?? '',
         server_credentials: this.openServers().filter(s => s.provider !== 'plex' && s.provider !== 'tofa').map(s => { const c = this.formFor(s.id); return { server_id: s.id, username: c.username, password: c.password }; }),
         ...(skipped.length ? { skipped_server_ids: skipped } : {}),
         ...(this.invitation.discord.required && this.discord ? { discord_authorization_id: this.discord.authorization_id } : {}),
-        ...(this.hasPlex() && this.plex ? { plex_authorization_id: this.plex.id } : {}) };
-      try { this.storage?.setItem(storageKey(this.token), JSON.stringify({ version: 1, requestID: this.requestID, invitation: publicSnapshot(this.invitation) } satisfies SavedAttempt)); } catch { /* In-tab recovery can still use the reference. */ }
+        ...(this.hasPlex() && this.plex ? { plex_authorization_id: this.plex.id } : {}),
+        ...(plan ? { plan_id: plan.id } : {}), ...(this.every ? { every: this.every } : {}) };
+      try { this.storage?.setItem(storageKey(this.token), JSON.stringify({ version: 1, requestID: this.requestID, invitation: publicSnapshot(this.invitation), ...(this.every ? { every: this.every } : {}) } satisfies SavedAttempt)); } catch { /* In-tab recovery can still use the reference. */ }
     }
     // Discord and Plex sign-ins are bound to this browser by HttpOnly cookies.
     const request = this.uncertain ? { request_id: this.requestID, recover: true } : this.frozen;
     this.pending = publicRequest<RedemptionReceipt>(this.token, '/redeem', request, this.invitation.discord.required || this.hasPlex()).then(receipt => {
-      if (receipt && typeof receipt === 'object' && ('plex_progress' in receipt || Array.isArray(receipt.steps) && receipt.steps.some(step => step && typeof step === 'object' && 'plex' in step))) {
-        if (!this.hasPlex() || !Array.isArray(receipt.steps) || receipt.steps.some(step => 'plex' in step && !this.openServers().some(server => server.id === step.server_id && server.provider === 'plex'))) throw new Error('Plex receipts require the dedicated pending flow; invalid server scope.');
-        const progress = (receipt as RedemptionReceipt & { plex_progress?: { phase?: string; requires_review?: boolean } }).plex_progress;
-        if (receipt.status === 'completed' && (!progress || progress.phase !== 'completed' || progress.requires_review !== false || receipt.steps.some(step => {
-          if (!this.openServers().some(server => server.id === step.server_id && server.provider === 'plex')) return false;
-          const plex = (step as typeof step & { plex?: { state?: string; completion_recorded?: boolean } }).plex;
-          return !plex || plex.state !== 'access_observed' || plex.completion_recorded !== true;
-        }))) throw new Error('Invalid Plex completion receipt');
-      }
-      if (!receipt || typeof receipt.id !== 'string' || !['running', 'completed', 'failed', 'cancelled'].includes(receipt.status) || typeof receipt.requires_review !== 'boolean' || !Array.isArray(receipt.steps) ||
-          receipt.steps.length !== this.openServers().length || new Set(receipt.steps.map(s => s.server_id)).size !== receipt.steps.length ||
-          receipt.steps.some(s => !this.openServers().some(server => server.id === s.server_id)) || receipt.status === 'failed' && !receipt.requires_review || receipt.status === 'cancelled' && receipt.requires_review ||
-          !Array.isArray(receipt.skipped_servers ?? []) || (receipt.skipped_servers ?? []).map(s => s.server_id).sort((x, y) => x - y).join() !== this.closedServers().map(s => s.id).sort((x, y) => x - y).join() ||
-          receipt.status === 'completed' && (receipt.requires_review || receipt.steps.some(s => s.status !== 'completed'))) throw new Error('Invalid provisioning receipt; keep this tab open and check again');
+      this.readReceipt(receipt);
       this.uncertain=true;
       return receipt;
     }).catch(error => {
       const rejected=error as {status?:number;code?:string};
-      const notReserved = rejected.status===400 && ['INVALID_EMAIL','INVALID_REDEMPTION','INVALID_CREDENTIALS','INVALID_REVISION','INVALID_BODY','INVALID_KAVITA_CREDENTIALS','INVALID_AUDIOBOOKSHELF_CREDENTIALS','INVALID_KOMGA_CREDENTIALS','DISCORD_AUTH_REQUIRED','DISCORD_ACCOUNT_IN_USE','PLEX_AUTH_REQUIRED'].includes(rejected.code ?? '') || rejected.status===409 && ['PLEX_ACCOUNT_IN_USE','USERNAME_UNAVAILABLE','SERVERS_CHANGED'].includes(rejected.code ?? '');
+      const notReserved = rejected.status===400 && ['INVALID_EMAIL','INVALID_REDEMPTION','INVALID_PLAN_CHOICE','INVALID_CREDENTIALS','INVALID_REVISION','INVALID_BODY','INVALID_KAVITA_CREDENTIALS','INVALID_AUDIOBOOKSHELF_CREDENTIALS','INVALID_KOMGA_CREDENTIALS','DISCORD_AUTH_REQUIRED','DISCORD_ACCOUNT_IN_USE','PLEX_AUTH_REQUIRED'].includes(rejected.code ?? '') || rejected.status===409 && ['PLEX_ACCOUNT_IN_USE','PLAN_FULL','USERNAME_UNAVAILABLE','SERVERS_CHANGED'].includes(rejected.code ?? '');
       if (!this.uncertain && notReserved) {
         this.frozen=undefined;
         try { this.storage?.setItem(storageKey(this.token),'null'); } catch { /* Storage is optional. */ }

@@ -63,8 +63,13 @@ func (a *App) wakeStripe() {
 	}
 }
 
-// checkStripe reads every payment page and subscription that is due.
+// checkStripe reads every payment page and subscription that is due, and then
+// goes on with the sign-ups that were paid for.
 func (a *App) checkStripe(ctx context.Context) error {
+	return errors.Join(a.readStripe(ctx), a.followSignUps(ctx, time.Now()))
+}
+
+func (a *App) readStripe(ctx context.Context) error {
 	now := time.Now()
 	// A page whose address was never given out can't have been paid on.
 	if err := a.dropLostCheckouts(ctx, now); err != nil {
@@ -184,6 +189,9 @@ func (a *App) settleCheckout(ctx context.Context, c stripeCheckout, paid stripe.
 		}
 		if n, err := result.RowsAffected(); err != nil || n == 0 {
 			return err
+		}
+		if c.job != "" {
+			return paidSignUp(ctx, tx, c, paid, at)
 		}
 		member, gives, err := payingMembership(ctx, tx, c, now)
 		if err != nil {

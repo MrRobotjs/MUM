@@ -33,10 +33,11 @@ type invitationRecord struct {
 	CustomPath     *string           `json:"custom_path"`
 	MembershipDays *int              `json:"membership_duration_days"`
 	Archived       *string           `json:"archived_at"`
-	// PlanID and PlanName are the plan people join with this invitation. Its
-	// servers are then the invitation's grants.
-	PlanID   *int64  `json:"plan_id"`
-	PlanName *string `json:"plan_name"`
+	// Plans are the plans people can pick from with this invitation. Its grants
+	// are then what those plans give together.
+	Plans []invitationPlan `json:"plans"`
+	// ShowSubscriptions says whether the people who accept it see plans.
+	ShowSubscriptions bool `json:"show_subscriptions"`
 	// Administrators see the generated short code or the first 12 characters
 	// of a longer code on the invite card.
 	TokenPrefix string `json:"token_prefix,omitempty"`
@@ -44,7 +45,13 @@ type invitationRecord struct {
 	sealed      []byte
 }
 
-const invitationRecordSelect = `SELECT i.id,i.expires_at,i.max_uses,i.current_uses,i.is_active,(SELECT count(*) FROM provisioning_jobs j WHERE j.invite_id=i.id AND j.reservation_held=1),i.revision,i.created_at,coalesce(i.require_discord_auth,0),coalesce(i.require_discord_guild_membership,0),coalesce(i.custom_path,i.archived_custom_path),i.membership_duration_days,i.token,s.ciphertext,i.archived_at,i.plan_id,p.name FROM invites i LEFT JOIN invitation_secrets s ON s.invite_id=i.id LEFT JOIN plans p ON p.id=i.plan_id`
+// invitationPlan names a plan an invitation offers.
+type invitationPlan struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+const invitationRecordSelect = `SELECT i.id,i.expires_at,i.max_uses,i.current_uses,i.is_active,(SELECT count(*) FROM provisioning_jobs j WHERE j.invite_id=i.id AND j.reservation_held=1),i.revision,i.created_at,coalesce(i.require_discord_auth,0),coalesce(i.require_discord_guild_membership,0),coalesce(i.custom_path,i.archived_custom_path),i.membership_duration_days,i.token,s.ciphertext,i.archived_at,i.show_subscriptions,(SELECT json_group_array(json_object('id',p.id,'name',p.name) ORDER BY ip.position) FROM invitation_plans ip JOIN plans p ON p.id=ip.plan_id WHERE ip.invite_id=i.id) FROM invites i LEFT JOIN invitation_secrets s ON s.invite_id=i.id`
 
 func includeArchivedInvitations(r *http.Request) bool {
 	return r.URL.Query().Get("include_archived") == "1"
@@ -54,7 +61,11 @@ func scanInvitationRecord(row rowScanner) (invitationRecord, error) {
 	var item invitationRecord
 	var expires, path, archived sql.NullString
 	var maxUses, days sql.NullInt64
-	err := row.Scan(&item.ID, &expires, &maxUses, &item.Uses, &item.Active, &item.Reserved, &item.Revision, &item.Created, &item.Discord, &item.Guild, &path, &days, &item.digest, &item.sealed, &archived, &item.PlanID, &item.PlanName)
+	var plans string
+	err := row.Scan(&item.ID, &expires, &maxUses, &item.Uses, &item.Active, &item.Reserved, &item.Revision, &item.Created, &item.Discord, &item.Guild, &path, &days, &item.digest, &item.sealed, &archived, &item.ShowSubscriptions, &plans)
+	if err == nil {
+		err = json.Unmarshal([]byte(plans), &item.Plans)
+	}
 	if archived.Valid {
 		item.Archived = &archived.String
 	}
@@ -240,14 +251,15 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 		Guild      bool              `json:"require_discord_guild_membership"`
 		CustomPath *string           `json:"custom_path"`
 		Days       *int              `json:"membership_duration_days"`
-		PlanID     *int64            `json:"plan_id"`
+		PlanIDs    []int64           `json:"plan_ids"`
+		Show       bool              `json:"show_subscriptions"`
 	}
 	if !decodeStrictBody(w, r, &input) {
 		return
 	}
 	expires, maxUses, days, valid := invitationOptions(input.Expires, input.MaxUses, input.Days)
-	if !valid || !validInvitationAccess(input.PlanID, input.Grants, days) {
-		fail(w, 400, "INVALID_INVITATION", "Use a future expiry (or none), a positive number of uses (or unlimited), and either a plan or 1–20 server grants with 1–36500 membership days (or none)")
+	if !valid || !validInvitationAccess(input.PlanIDs, input.Grants, days) {
+		fail(w, 400, "INVALID_INVITATION", "Use a future expiry (or none), a positive number of uses (or unlimited), and either 1–20 plans or 1–20 server grants with 1–36500 membership days (or none)")
 		return
 	}
 	var customPath string
@@ -277,7 +289,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		var err error
-		if input.Grants, err = invitationGrants(r.Context(), tx, input.PlanID, input.Grants); err != nil {
+		if input.Grants, err = invitationGrants(r.Context(), tx, input.PlanIDs, input.Grants); err != nil {
 			return err
 		}
 		if customPath != "" {
@@ -298,7 +310,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		now := utcTimestamp(time.Now())
-		result, err := tx.ExecContext(r.Context(), "INSERT INTO invites(token,expires_at,max_uses,created_by_owner_id,created_at,updated_at,is_active,require_discord_auth,require_discord_guild_membership,custom_path,membership_duration_days,plan_id) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),?,?)", tokenHash(token), expires, maxUses, p.ID, now, now, active, input.Discord, input.Guild, customPath, days, input.PlanID)
+		result, err := tx.ExecContext(r.Context(), "INSERT INTO invites(token,expires_at,max_uses,created_by_owner_id,created_at,updated_at,is_active,require_discord_auth,require_discord_guild_membership,custom_path,membership_duration_days,show_subscriptions) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),?,?)", tokenHash(token), expires, maxUses, p.ID, now, now, active, input.Discord, input.Guild, customPath, days, input.Show || len(input.PlanIDs) > 0)
 		if err != nil {
 			return err
 		}
@@ -310,6 +322,9 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if err := writeInvitationGrants(r.Context(), tx, id, input.Grants); err != nil {
+			return err
+		}
+		if err := writeInvitationPlans(r.Context(), tx, id, input.PlanIDs); err != nil {
 			return err
 		}
 		return auditAction(r.Context(), tx, p.UUID, "invitation.create")
@@ -326,7 +341,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 	if customPath != "" {
 		path = customPath
 	}
-	respond(w, 201, map[string]any{"id": id, "revision": 1, "token": token, "require_discord_auth": input.Discord, "require_discord_guild_membership": input.Guild, "expires_at": expires, "max_uses": maxUses, "grants": input.Grants, "is_active": active, "custom_path": path, "membership_duration_days": days, "plan_id": input.PlanID})
+	respond(w, 201, map[string]any{"id": id, "revision": 1, "token": token, "require_discord_auth": input.Discord, "require_discord_guild_membership": input.Guild, "expires_at": expires, "max_uses": maxUses, "grants": input.Grants, "is_active": active, "custom_path": path, "membership_duration_days": days, "plan_ids": append([]int64{}, input.PlanIDs...), "show_subscriptions": input.Show || len(input.PlanIDs) > 0})
 }
 
 func (a *App) listInvitations(w http.ResponseWriter, r *http.Request) {
@@ -479,15 +494,22 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 		fail(w, 410, "INVITATION_UNAVAILABLE", "Invitation is expired, revoked or fully reserved")
 		return
 	}
-	joins, err := a.publicInvitedPlan(r.Context(), id)
+	picked, ok := pickedPlan(w, r)
+	if !ok {
+		return
+	}
+	plans, chosen, err := a.publicInvitedPlans(r.Context(), id, picked)
 	if err != nil {
 		if !invitedPlanError(w, err) {
 			domainError(w, err)
 		}
 		return
 	}
-	grants, err := loadInvitationGrants(r.Context(), a.store.reader, id)
-	if err != nil {
+	var grants []InvitationGrant
+	var planID any
+	if chosen != nil {
+		grants, planID = chosen.grants(), chosen.ID
+	} else if grants, err = loadInvitationGrants(r.Context(), a.store.reader, id); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -567,7 +589,7 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 	}
 	// Invitees are users: they sign in with their media login when users may.
 	serviceSignIn, _ := serviceSignInSettings(r.Context(), a.store.reader)
-	respond(w, 200, map[string]any{"id": id, "revision": revision, "expires_at": nullableText(expires), "max_uses": invitationLimit(maxUses), "current_uses": uses, "reserved_uses": reserved, "servers": servers, "accepting": accepting, "grants": grants, "plan": joins, "discord": discord, "service_sign_in": serviceSignIn})
+	respond(w, 200, map[string]any{"id": id, "revision": revision, "expires_at": nullableText(expires), "max_uses": invitationLimit(maxUses), "current_uses": uses, "reserved_uses": reserved, "servers": servers, "accepting": accepting, "grants": grants, "plans": plans, "plan_id": planID, "discord": discord, "service_sign_in": serviceSignIn})
 }
 
 type redemptionInput struct {
@@ -585,6 +607,10 @@ type redemptionInput struct {
 	// SkippedServerIDs are the invited servers the invitee agreed to go
 	// without after being told they are full or unavailable.
 	SkippedServerIDs []int64 `json:"skipped_server_ids,omitempty"`
+	// PlanID is the plan they picked, which an invitation with several needs,
+	// and Every how often they pay for it.
+	PlanID *int64 `json:"plan_id,omitempty"`
+	Every  string `json:"every,omitempty"`
 	// Recover only looks up the attempt this request ID started; it never
 	// starts one. The browser uses it after losing track of an attempt.
 	Recover bool `json:"recover,omitempty"`
@@ -629,7 +655,13 @@ type redemptionJob struct {
 	ReviewError     string           `json:"review_error_code,omitempty"`
 	ResumeAvailable bool             `json:"resume_available"`
 	Skipped         []skippedServer  `json:"skipped_servers"`
+	// Paid is set once they paid for the plan they picked.
+	Paid bool `json:"paid"`
 }
+
+// signUpStatusSQL is a sign-up's status in the job j: one that was paid for and
+// waits for its next try is still running.
+const signUpStatusSQL = `CASE WHEN j.resolution='cancelled' THEN 'cancelled' WHEN j.payment='waiting' THEN 'awaiting_payment' WHEN j.payment='paid' AND j.status='pending' THEN 'running' ELSE j.status END`
 
 func (a *App) loadRedemption(ctx context.Context, id string) (redemptionJob, error) {
 	j := redemptionJob{ID: id, Steps: []redemptionStep{}, Skipped: []skippedServer{}}
@@ -639,7 +671,7 @@ func (a *App) loadRedemption(ctx context.Context, id string) (redemptionJob, err
 	}
 	defer tx.Rollback()
 	var skipped string
-	if err := tx.QueryRowContext(ctx, "SELECT CASE WHEN resolution='cancelled' THEN 'cancelled' ELSE status END,user_uuid,coalesce(error_code,''),revision,invite_id,reservation_held,review_token IS NOT NULL,coalesce(review_error_code,''),coalesce(skipped_servers,'[]') FROM provisioning_jobs WHERE id=?", id).Scan(&j.Status, &j.UserUUID, &j.Error, &j.Revision, &j.InviteID, &j.Reserved, &j.Reviewing, &j.ReviewError, &skipped); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT "+signUpStatusSQL+",user_uuid,coalesce(error_code,''),revision,invite_id,reservation_held,review_token IS NOT NULL,coalesce(review_error_code,''),coalesce(skipped_servers,'[]'),coalesce(payment,'')='paid' FROM provisioning_jobs j WHERE id=?", id).Scan(&j.Status, &j.UserUUID, &j.Error, &j.Revision, &j.InviteID, &j.Reserved, &j.Reviewing, &j.ReviewError, &skipped, &j.Paid); err != nil {
 		return j, err
 	}
 	if err := json.Unmarshal([]byte(skipped), &j.Skipped); err != nil {
@@ -715,6 +747,10 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.PlanID != nil && *input.PlanID < 1 || !validEvery(input.Every) {
+		fail(w, 400, "INVALID_PLAN_CHOICE", "Pick one of the invitation's plans, paid every month or year")
+		return
+	}
 	credentials := map[int64]redemptionCredentials{}
 	if len(input.ServerCredentials) > 20 {
 		fail(w, 400, "INVALID_CREDENTIALS", "Too many server credentials")
@@ -775,6 +811,10 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(discordInviteCookie); err == nil {
 		discordCookie = cookie.Value
 	}
+	// Details that wait for a payment are sealed; the key is read before the
+	// reservation transaction.
+	aead, _ := a.store.invitationAEAD(ctx, false)
+	waits := false
 	var inviteID int64
 	var grants []InvitationGrant
 	var skipped []skippedServer
@@ -785,6 +825,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 	// which then decides with them.
 	a.refreshPlexCounts(ctx, a.invitedServers(ctx, tokenHash(r.PathValue("token"))))
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
+		waits = false
 		if busy, err := editSourceBusy(ctx, tx, 0, ""); err != nil {
 			return err
 		} else if busy {
@@ -801,7 +842,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		if input.InvitationRevision != nil && *input.InvitationRevision != revision {
 			return ErrConflict
 		}
-		joins, err := invitedPlan(ctx, tx, inviteID)
+		joins, err := chosenInvitedPlan(ctx, tx, inviteID, input.PlanID)
 		if err != nil {
 			return err
 		}
@@ -827,8 +868,10 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		if duplicate {
 			return ErrConflict
 		}
-		grants, err = loadInvitationGrants(ctx, tx, inviteID)
-		if err != nil {
+		var planID any
+		if joins != nil {
+			grants, planID = joins.grants(), joins.ID
+		} else if grants, err = loadInvitationGrants(ctx, tx, inviteID); err != nil {
 			return err
 		}
 		if len(grants) == 0 {
@@ -929,7 +972,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			encoded, _ := json.Marshal(skipped)
 			skippedJSON = string(encoded)
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held,requested_username,skipped_servers) VALUES(?,?,?,'running',?,?,?,1,nullif(?,''),?)", jobID, inviteID, userUUID, now, now, tokenHash(input.RequestID), label, skippedJSON); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held,requested_username,skipped_servers,plan_id) VALUES(?,?,?,'running',?,?,?,1,nullif(?,''),?,?)", jobID, inviteID, userUUID, now, now, tokenHash(input.RequestID), label, skippedJSON, planID); err != nil {
 			return err
 		}
 		for _, g := range grants {
@@ -973,6 +1016,17 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
+		if joins != nil {
+			if waits, err = paysWithInvitation(ctx, tx, *joins); err != nil {
+				return err
+			}
+		}
+		if waits {
+			work := signUp{job: jobID, user: userUUID, invite: inviteID, input: input, plexAccount: plexAccount, plexUsername: plexUsername, plexKey: plexKey}
+			if err := work.waitForPayment(ctx, tx, aead, *joins); err != nil {
+				return err
+			}
+		}
 		return auditAction(ctx, tx, "", "invitation.reserve")
 	})
 	if err != nil {
@@ -1010,60 +1064,14 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	for _, g := range grants {
-		s := servers[g.ServerID]
-		c := serverLogin(input, credentials, s.ID)
-		provider, providerErr := newServerConnection(ProviderConfig{s.Type, s.URL, s.apiKey}, a.ProviderHTTP)
-		if providerErr != nil {
-			err = providerErr
-			break
-		}
-		if sharesServer(s.Type) {
-			var accepted bool
-			accepted, err = provider.sharePlexInvitation(ctx, plexAccount, plexUsername, g, func(stage, remoteID string) error {
-				return a.provisionCheckpoint(ctx, jobID, inviteID, s, stage, remoteID)
-			})
-			if err != nil {
-				if plexRefusedAsFull(err) {
-					a.markMemberLimitReached(s.ID)
-				}
-				break
+	if !waits {
+		work := signUp{job: jobID, user: userUUID, invite: inviteID, input: input, credentials: credentials, grants: grants, servers: servers, plexAccount: plexAccount, plexUsername: plexUsername, plexKey: plexKey}
+		if err := a.setUp(ctx, work); err != nil {
+			a.logSignUpFailure(work, err)
+			if saveErr := a.failRedemption(jobID, "REVIEW_REQUIRED"); saveErr != nil {
+				fail(w, 503, "JOB_STATE_UNCERTAIN", "Provisioning state could not be saved; administrator review is required")
+				return
 			}
-			// Accepted as the invitee with their own sign-in, so they have nothing
-			// to accept from Plex's email.
-			if !accepted {
-				accepted = a.acceptPlexInvitationAsInvitee(ctx, provider, plexKey, g)
-			}
-			if err = a.commitPlexInvitationStep(ctx, jobID, userUUID, inviteID, s, g, plexUsername, accepted); err != nil {
-				break
-			}
-			continue
-		}
-		if emailsInvitations(s.Type) {
-			if err = a.sendTofaInvitation(ctx, jobID, inviteID, s, input.Email, g); err != nil {
-				break
-			}
-			continue
-		}
-		err = provider.provisionUser(ctx, c.Username, c.Password, g, func(stage, remoteID string) error {
-			return a.provisionCheckpoint(ctx, jobID, inviteID, s, stage, remoteID)
-		})
-		if err != nil {
-			break
-		}
-		if err = a.commitProvisionedStep(ctx, jobID, userUUID, inviteID, s, g, c.Username); err != nil {
-			break
-		}
-	}
-	if err == nil {
-		err = a.completeRedemption(ctx, jobID, userUUID, inviteID, servers)
-	}
-	if err != nil {
-		code, status := invitationFailureLog(err)
-		a.logger.Warn("Invitation provisioning failed; administrator review required", "job", jobID, "invite_id", inviteID, "code", code, "upstream_status", status)
-		if saveErr := a.failRedemption(jobID, "REVIEW_REQUIRED"); saveErr != nil {
-			fail(w, 503, "JOB_STATE_UNCERTAIN", "Provisioning state could not be saved; administrator review is required")
-			return
 		}
 	}
 	job, err := a.loadRedemption(r.Context(), jobID)
@@ -1102,16 +1110,19 @@ func publicRedemption(j redemptionJob) map[string]any {
 	if j.Plex != nil {
 		review = review || j.Plex.RequiresReview
 	}
-	result := map[string]any{"id": j.ID, "status": j.Status, "error_code": j.Error, "steps": steps, "requires_review": review, "skipped_servers": j.Skipped}
+	result := map[string]any{"id": j.ID, "status": j.Status, "error_code": j.Error, "steps": steps, "requires_review": review, "skipped_servers": j.Skipped, "paid": j.Paid}
 	if j.Plex != nil {
 		result["plex_progress"] = j.Plex
 	}
 	return result
 }
 
-func provisionStillAllowed(ctx context.Context, tx *sql.Tx, inviteID int64, s ManagedServer) error {
+// provisionStillAllowed checks that an invitation may still set up an account
+// on a server. Someone who paid keeps their place when the invitation is turned
+// off or expires in the meantime.
+func provisionStillAllowed(ctx context.Context, tx *sql.Tx, jobID string, inviteID int64, s ManagedServer) error {
 	var valid bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM invites i JOIN media_servers s ON s.id=? JOIN provider_settings p ON p.provider_id=s.service_type WHERE i.id=? AND i.is_active=1 AND (i.expires_at IS NULL OR julianday(i.expires_at)>julianday('now')) AND s.is_active=1 AND p.enabled=1 AND s.revision=?)`, s.ID, inviteID, s.Revision).Scan(&valid)
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM invites i JOIN media_servers s ON s.id=? JOIN provider_settings p ON p.provider_id=s.service_type WHERE i.id=? AND (i.is_active=1 AND (i.expires_at IS NULL OR julianday(i.expires_at)>julianday('now')) OR EXISTS(SELECT 1 FROM provisioning_jobs j WHERE j.id=? AND j.invite_id=i.id AND j.payment='paid')) AND s.is_active=1 AND p.enabled=1 AND s.revision=?)`, s.ID, inviteID, jobID, s.Revision).Scan(&valid)
 	if err != nil {
 		return err
 	}
@@ -1135,7 +1146,7 @@ func (a *App) provisionCheckpoint(requestCtx context.Context, jobID string, invi
 			return ErrConflict
 		}
 		// Persist the returned identity even when revocation raced the request.
-		validation = provisionStillAllowed(ctx, tx, inviteID, s)
+		validation = provisionStillAllowed(ctx, tx, jobID, inviteID, s)
 		return nil
 	})
 	if err != nil {
@@ -1149,7 +1160,7 @@ func (a *App) provisionCheckpoint(requestCtx context.Context, jobID string, invi
 
 func (a *App) commitProvisionedStep(ctx context.Context, jobID, userUUID string, inviteID int64, s ManagedServer, g InvitationGrant, remoteName string) error {
 	return a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := provisionStillAllowed(ctx, tx, inviteID, s); err != nil {
+		if err := provisionStillAllowed(ctx, tx, jobID, inviteID, s); err != nil {
 			return err
 		}
 		var remoteID string
@@ -1176,7 +1187,7 @@ func (a *App) commitProvisionedStep(ctx context.Context, jobID, userUUID string,
 func (a *App) completeRedemption(ctx context.Context, jobID, userUUID string, inviteID int64, servers map[int64]ManagedServer) error {
 	return a.store.write(ctx, func(tx *sql.Tx) error {
 		for _, s := range servers {
-			if err := provisionStillAllowed(ctx, tx, inviteID, s); err != nil {
+			if err := provisionStillAllowed(ctx, tx, jobID, inviteID, s); err != nil {
 				return err
 			}
 		}
@@ -1232,7 +1243,7 @@ func (a *App) failRedemption(jobID, code string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	return a.store.write(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE provisioning_jobs SET status='failed',error_code=?,updated_at=? WHERE id=? AND status='running'", code, utcTimestamp(time.Now()), jobID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE provisioning_jobs SET status='failed',error_code=?,sign_up=NULL,updated_at=? WHERE id=? AND status='running'", code, utcTimestamp(time.Now()), jobID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, "UPDATE provisioning_steps SET status='failed',error_code=? WHERE job_id=? AND status IN ('pending','running')", code, jobID)
@@ -1275,10 +1286,15 @@ func (a *App) recoverProvisioning(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, "UPDATE provisioning_jobs SET review_token=NULL,review_actor_uuid=NULL,review_access_hash=NULL,review_role_revision=NULL,review_operation=NULL,review_error_code=CASE WHEN status='completed' OR resolution='cancelled' THEN NULL ELSE 'INTERRUPTED_REVIEW_REQUIRED' END,revision=revision+1 WHERE review_token IS NOT NULL"); err != nil {
 			return err
 		}
+		// Someone who paid is set up again when nothing was in the middle of being
+		// sent to a server.
+		if _, err := tx.ExecContext(ctx, "UPDATE provisioning_jobs SET status='pending',try_at=NULL WHERE status='running' AND payment='paid' AND sign_up IS NOT NULL AND NOT EXISTS(SELECT 1 FROM provisioning_steps s WHERE s.job_id=provisioning_jobs.id AND s.status NOT IN ('pending','completed'))"); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE provisioning_steps SET status='failed',error_code='INTERRUPTED_REVIEW_REQUIRED' WHERE job_id IN (SELECT id FROM provisioning_jobs WHERE status='running' AND request_hash IS NOT NULL) AND status IN ('pending','running')"); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "UPDATE provisioning_jobs SET status='failed',error_code='INTERRUPTED_REVIEW_REQUIRED',updated_at=? WHERE status='running' AND request_hash IS NOT NULL", utcTimestamp(time.Now()))
+		_, err := tx.ExecContext(ctx, "UPDATE provisioning_jobs SET status='failed',error_code='INTERRUPTED_REVIEW_REQUIRED',sign_up=NULL,updated_at=? WHERE status='running' AND request_hash IS NOT NULL", utcTimestamp(time.Now()))
 		return err
 	})
 }
@@ -1326,7 +1342,7 @@ func (a *App) listProvisioningJobs(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	// The username is the one the invitee chose, or the account's when that
 	// was not recorded.
-	rows, err := tx.QueryContext(r.Context(), "SELECT j.rowid,j.id,CASE WHEN j.resolution='cancelled' THEN 'cancelled' ELSE j.status END,j.user_uuid,coalesce(j.error_code,''),j.updated_at,j.created_at,j.invite_id,coalesce(j.requested_username,u.local_username,'') FROM provisioning_jobs j LEFT JOIN user_accounts u ON u.uuid=j.user_uuid WHERE j.request_hash IS NOT NULL AND j.rowid<?"+strings.ReplaceAll(filter, "invite_id", "j.invite_id")+" ORDER BY j.rowid DESC LIMIT 101", args...)
+	rows, err := tx.QueryContext(r.Context(), "SELECT j.rowid,j.id,"+signUpStatusSQL+",j.user_uuid,coalesce(j.error_code,''),j.updated_at,j.created_at,j.invite_id,coalesce(j.requested_username,u.local_username,'') FROM provisioning_jobs j LEFT JOIN user_accounts u ON u.uuid=j.user_uuid WHERE j.request_hash IS NOT NULL AND j.rowid<?"+strings.ReplaceAll(filter, "invite_id", "j.invite_id")+" ORDER BY j.rowid DESC LIMIT 101", args...)
 	if err != nil {
 		domainError(w, err)
 		return

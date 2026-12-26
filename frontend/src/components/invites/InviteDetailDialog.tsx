@@ -3,7 +3,7 @@ import { mutate as mutateSWR } from 'swr';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faArrowUpRightFromSquare, faBan, faBoxArchive, faCalendarDays, faCircleInfo, faCopy, faHashtag, faPen, faPhotoFilm,
+  faArrowUpRightFromSquare, faBan, faBoxArchive, faCalendarDays, faCircleInfo, faCopy, faCreditCard, faHashtag, faPen, faPhotoFilm,
   faPlay, faServer, faTicketSimple, faTriangleExclamation, faUsers, type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
@@ -13,6 +13,7 @@ import { Spinner } from '../ui/spinner';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { ServiceIcon } from '../services/ServiceIcon';
 import { useServers } from '@/hooks/useServers';
+import { useSubscriptionsFeature } from '@/hooks/usePlans';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ProvisioningReviewDialog } from './ProvisioningReviewDialog';
 import { useAlerts } from '../../contexts/AlertContext';
@@ -41,7 +42,7 @@ type InviteDetail = {
   id: number; token: string; custom_path?: string | null; share_url?: string | null; is_active: boolean; is_expired: boolean;
   has_reached_max_uses: boolean; is_usable: boolean; is_paused?: boolean; is_archived?: boolean; expires_at?: string | null;
   max_uses?: number | null; current_uses: number; remaining_uses?: number | null; require_discord_auth?: boolean;
-  require_discord_guild_membership?: boolean; plan_name?: string | null; membership_duration_days?: number | null; servers: InviteServer[]; usage: InviteUsage[];
+  require_discord_guild_membership?: boolean; plans?: { id: number; name: string }[]; show_subscriptions?: boolean; membership_duration_days?: number | null; servers: InviteServer[]; usage: InviteUsage[];
 };
 type Section = 'overview' | 'servers' | 'usage';
 
@@ -62,6 +63,7 @@ function usageStatus(u: InviteUsage): { label: string; tone: string; review: boo
   if (u.accepted_invite) return { label: 'Completed', tone: 'text-emerald-600', review: Boolean(u.plex_review_available) };
   if (u.status === 'failed') return { label: 'Needs review', tone: 'text-destructive', review: true };
   if (u.status === 'cancelled') return { label: 'Cancelled', tone: 'text-muted-foreground', review: true };
+  if (u.status === 'awaiting_payment') return { label: 'Waiting for payment', tone: 'text-amber-500', review: false };
   return { label: 'In progress', tone: 'text-amber-500', review: Boolean(u.plex_review_available) };
 }
 
@@ -78,6 +80,7 @@ function SummaryTile({ icon, label, value, note }: { icon: IconDefinition; label
 export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: number | null; onClose: () => void; onEdit: (inviteId: number) => void }) {
   const {servers: colorServers} = useServers();
   const { formatTimestamp } = useAccountDisplay();
+  const subscriptions = useSubscriptionsFeature();
   const { success, warning, error: showError } = useAlerts();
   const desktop = useMediaQuery('(min-width: 1024px)');
   const activeInvite = useRef(inviteId);
@@ -182,7 +185,9 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faDiscord} className="w-4 text-muted-foreground" />
           {detail.require_discord_guild_membership ? 'Discord sign-in and membership of your Discord server' : detail.require_discord_auth ? 'Discord sign-in' : 'No Discord sign-in'}</p>
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faCalendarDays} className="w-4 text-muted-foreground" />
-          {detail.plan_name ? `Puts them on the ${detail.plan_name} plan` : detail.membership_duration_days ? `Access lasts ${detail.membership_duration_days} day${detail.membership_duration_days === 1 ? '' : 's'}` : 'Access doesn’t expire'}</p>
+          {detail.plans?.length === 1 ? `Puts them on the ${detail.plans[0].name} plan` : detail.plans?.length ? `They pick a plan: ${detail.plans.map(plan => plan.name).join(', ')}` : detail.membership_duration_days ? `Access lasts ${detail.membership_duration_days} day${detail.membership_duration_days === 1 ? '' : 's'}` : 'Access doesn’t expire'}</p>
+        {subscriptions && <p className="flex items-center gap-2"><FontAwesomeIcon icon={faCreditCard} className="w-4 text-muted-foreground" />
+          {detail.show_subscriptions ? 'They see subscriptions' : 'Subscriptions are hidden from them'}</p>}
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faTicketSimple} className="w-4 text-muted-foreground" />
           {detail.custom_path ? `Custom path: ${detail.custom_path}` : `Code: ${detail.token}`}</p>
       </div>

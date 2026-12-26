@@ -114,6 +114,40 @@ export async function fetchPlanMembers(path: string): Promise<PlanMember[]> {
   return data.members.map(parsePlanMember)
 }
 
+/** One person's plan, and whether they see subscriptions at all. */
+export type UserSubscription = { member: PlanMember | null; shown: boolean }
+
+export async function fetchUserSubscription(user: string): Promise<UserSubscription> {
+  const { data } = await requestJson<{ data: { members: unknown[]; shown: unknown } }>(planMembersPath(user))
+  if (!data || !Array.isArray(data.members) || typeof data.shown !== 'boolean') throw Error('Invalid subscription')
+  return { member: data.members.length ? parsePlanMember(data.members[0]) : null, shown: data.shown }
+}
+
+/** Why someone keeps seeing subscriptions, or can't have them. */
+export const KEPT_REASONS = ['on_plan', 'administrator', 'no_mum_account'] as const
+export type ShownChange = { changed: string[]; kept: { user_uuid: string; reason: typeof KEPT_REASONS[number] }[] }
+
+/** Shows or hides the Subscription page, plans and prices for people. */
+export async function showSubscriptions(users: readonly string[], shown: boolean): Promise<ShownChange> {
+  const { data } = await requestJson<{ data: ShownChange }>('/api/users/subscriptions/shown', { method: 'PUT', retryAuthentication: false, body: JSON.stringify({ user_uuids: users, shown }) })
+  if (!data || !Array.isArray(data.changed) || !data.changed.every(text) || !Array.isArray(data.kept) || !data.kept.every((k) => k && text(k.user_uuid) && oneOf(KEPT_REASONS, k.reason))) throw Error('Invalid subscription change')
+  return data
+}
+
+const people = (n: number) => (n === 1 ? '1 person' : `${n} people`)
+
+/** What changed for the chosen people, and who was left out. */
+export function shownMessage({ changed, kept }: ShownChange, shown: boolean): string {
+  const count = (reason: typeof KEPT_REASONS[number]) => kept.filter((k) => k.reason === reason).length
+  const onPlan = count('on_plan'), staff = count('administrator'), noAccount = count('no_mum_account')
+  return [
+    changed.length ? `Subscriptions are ${shown ? 'shown to' : 'hidden from'} ${people(changed.length)}.` : kept.length ? 'Nothing was changed.' : `Subscriptions were already ${shown ? 'shown' : 'hidden'}.`,
+    onPlan ? `${people(onPlan)} on a plan still ${onPlan === 1 ? 'sees' : 'see'} them. End the plan first to hide them.` : '',
+    staff ? `${staff === 1 ? '1 administrator always sees' : `${staff} administrators always see`} them.` : '',
+    noAccount ? `${people(noAccount)} without a MUM account ${noAccount === 1 ? 'was' : 'were'} left out.` : '',
+  ].filter(Boolean).join(' ')
+}
+
 const send = (path: string, body: object) => requestJson<{ data: unknown }>(path, { method: 'POST', retryAuthentication: false, body: JSON.stringify(body) })
 
 /** Puts a person on a plan, for its length, in its free trial or for life. MUM gives the access after this answers. */

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -132,7 +133,8 @@ type invitationUpdate struct {
 	Discord  bool              `json:"require_discord_auth"`
 	Guild    bool              `json:"require_discord_guild_membership"`
 	Days     *int              `json:"membership_duration_days"`
-	PlanID   *int64            `json:"plan_id"`
+	PlanIDs  []int64           `json:"plan_ids"`
+	Show     bool              `json:"show_subscriptions"`
 }
 
 func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
@@ -149,8 +151,8 @@ func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	expires, maxUses, days, valid := invitationOptions(input.Expires, input.MaxUses, input.Days)
-	if !valid || input.Revision < 1 || !validInvitationAccess(input.PlanID, input.Grants, days) {
-		fail(w, 400, "INVALID_INVITATION", "Provide the current revision, a future expiry (or none), a positive number of uses (or unlimited), and either a plan or 1–20 server grants with 1–36500 membership days (or none)")
+	if !valid || input.Revision < 1 || !validInvitationAccess(input.PlanIDs, input.Grants, days) {
+		fail(w, 400, "INVALID_INVITATION", "Provide the current revision, a future expiry (or none), a positive number of uses (or unlimited), and either 1–20 plans or 1–20 server grants with 1–36500 membership days (or none)")
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
@@ -168,14 +170,17 @@ func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
 		if err := validateInvitationDiscord(r.Context(), tx, input.Discord, input.Guild); err != nil {
 			return err
 		}
-		grants, err := invitationGrants(r.Context(), tx, input.PlanID, input.Grants)
+		grants, err := invitationGrants(r.Context(), tx, input.PlanIDs, input.Grants)
 		if err != nil {
 			return err
 		}
 		if err := writeInvitationGrants(r.Context(), tx, id, grants); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(r.Context(), "UPDATE invites SET expires_at=?,max_uses=?,membership_duration_days=?,plan_id=?,is_active=?,require_discord_auth=?,require_discord_guild_membership=?,revision=revision+1,updated_at=? WHERE id=?", expires, maxUses, days, input.PlanID, input.Active, input.Discord, input.Guild, utcTimestamp(time.Now()), id); err != nil {
+		if err := writeInvitationPlans(r.Context(), tx, id, input.PlanIDs); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(r.Context(), "UPDATE invites SET expires_at=?,max_uses=?,membership_duration_days=?,show_subscriptions=?,is_active=?,require_discord_auth=?,require_discord_guild_membership=?,revision=revision+1,updated_at=? WHERE id=?", expires, maxUses, days, input.Show || len(input.PlanIDs) > 0, input.Active, input.Discord, input.Guild, utcTimestamp(time.Now()), id); err != nil {
 			return err
 		}
 		return auditAction(r.Context(), tx, p.UUID, "invitation.update")
@@ -233,15 +238,15 @@ func (a *App) invitationActions(w http.ResponseWriter, r *http.Request) {
 						return ErrConflict
 					}
 				}
-				joins, err := invitedPlan(r.Context(), tx, id)
+				plans, err := invitedPlans(r.Context(), tx, id)
 				if err != nil {
 					return err
 				}
-				if joins != nil {
+				if len(plans) > 0 {
 					if err := requireSubscriptions(r.Context(), tx); err != nil {
 						return err
 					}
-					if joins.ArchivedAt != nil {
+					if !slices.ContainsFunc(plans, func(p plan) bool { return p.ArchivedAt == nil }) {
 						return errPlanArchived
 					}
 				}
@@ -307,6 +312,7 @@ var purgeInvitationSQL = []string{
 	"DELETE FROM tofa_invitation_receipts WHERE job_id IN (SELECT id FROM provisioning_jobs WHERE invite_id=?1)",
 	"DELETE FROM provisioning_steps WHERE job_id IN (SELECT id FROM provisioning_jobs WHERE invite_id=?1)",
 	"DELETE FROM invitation_discord_proofs WHERE invite_id=?1 OR job_id IN (SELECT id FROM provisioning_jobs WHERE invite_id=?1)",
+	"UPDATE stripe_checkouts SET job_id=NULL WHERE job_id IN (SELECT id FROM provisioning_jobs WHERE invite_id=?1)",
 	"DELETE FROM provisioning_jobs WHERE invite_id=?1",
 	"DELETE FROM plex_invitation_authorizations WHERE invite_id=?1",
 	"DELETE FROM invite_servers WHERE invite_id=?1",
@@ -314,6 +320,7 @@ var purgeInvitationSQL = []string{
 	"DELETE FROM invite_usages WHERE invite_id=?1",
 	"DELETE FROM notifications WHERE invite_id=?1",
 	"DELETE FROM invitation_grants WHERE invite_id=?1",
+	"DELETE FROM invitation_plans WHERE invite_id=?1",
 	"DELETE FROM invitation_secrets WHERE invite_id=?1",
 	"DELETE FROM invites WHERE id=?1",
 }

@@ -47,7 +47,7 @@ func (a *App) beginTofaInvitation(ctx context.Context, jobID string, inviteID in
 	now := utcTimestamp(time.Now())
 	fp := providerFingerprint(s)
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := provisionStillAllowed(ctx, tx, inviteID, s); err != nil {
+		if err := provisionStillAllowed(ctx, tx, jobID, inviteID, s); err != nil {
 			return err
 		}
 		var eligible bool
@@ -100,7 +100,7 @@ func (a *App) recordTofaInvitation(requestCtx context.Context, jobID string, inv
 		if _, err := tx.ExecContext(ctx, `UPDATE provisioning_steps SET stage=?,status='running' WHERE job_id=? AND server_id=? AND status IN ('pending','running') AND EXISTS(SELECT 1 FROM provisioning_jobs WHERE id=? AND status='running')`, stage, jobID, s.ID, jobID); err != nil {
 			return err
 		}
-		validation = provisionStillAllowed(ctx, tx, inviteID, s)
+		validation = provisionStillAllowed(ctx, tx, jobID, inviteID, s)
 		return nil
 	})
 	if err != nil {
@@ -114,7 +114,7 @@ func (a *App) recordTofaInvitation(requestCtx context.Context, jobID string, inv
 
 func (a *App) commitTofaInvitationStep(ctx context.Context, jobID string, inviteID int64, s ManagedServer) error {
 	return a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := provisionStillAllowed(ctx, tx, inviteID, s); err != nil {
+		if err := provisionStillAllowed(ctx, tx, jobID, inviteID, s); err != nil {
 			return err
 		}
 		var ok bool

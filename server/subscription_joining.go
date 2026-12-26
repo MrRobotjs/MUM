@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -249,8 +248,8 @@ func (j planJoiner) start(p plan, full bool, now time.Time) planStart {
 func takenPlaces(ctx context.Context, tx *sql.Tx, plan int64, user string) (int, error) {
 	var n int
 	err := tx.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM plan_members m WHERE m.plan_id=?1 AND m.user_uuid<>?2 AND `+currentMembershipSQL+`)
-	 +(SELECT count(*) FROM provisioning_jobs j JOIN invites i ON i.id=j.invite_id WHERE i.plan_id=?1 AND j.reservation_held=1)
-	 +(SELECT count(*) FROM stripe_checkouts c WHERE c.plan_id=?1 AND c.user_uuid<>?2 AND c.state IN ('opening','open') AND NOT EXISTS(SELECT 1 FROM plan_members m WHERE m.user_uuid=c.user_uuid AND m.plan_id=?1 AND `+currentMembershipSQL+`))`, plan, user).Scan(&n)
+	 +(SELECT count(*) FROM provisioning_jobs j WHERE j.plan_id=?1 AND j.reservation_held=1)
+	 +(SELECT count(*) FROM stripe_checkouts c WHERE c.plan_id=?1 AND c.job_id IS NULL AND c.user_uuid<>?2 AND c.state IN ('opening','open') AND NOT EXISTS(SELECT 1 FROM plan_members m WHERE m.user_uuid=c.user_uuid AND m.plan_id=?1 AND `+currentMembershipSQL+`))`, plan, user).Scan(&n)
 	return n, err
 }
 
@@ -266,8 +265,9 @@ func planFull(ctx context.Context, tx *sql.Tx, p plan, user string) (bool, error
 // plan they are on, and the other plans that are shown.
 func readOwnSubscription(ctx context.Context, tx *sql.Tx, user string) (ownSubscription, error) {
 	out := ownSubscription{Plans: []offeredPlan{}}
-	settings, err := readSubscriptionSettings(ctx, tx)
-	if err != nil || !settings.Enabled {
+	if err := requireShownSubscriptions(ctx, tx, user); errors.Is(err, errSubscriptionsOff) {
+		return out, nil
+	} else if err != nil {
 		return out, err
 	}
 	out.Enabled = true
@@ -416,7 +416,7 @@ func (a *App) startOwnPlan(r *http.Request, user string, planID, revision int64)
 		if err := accountPreferenceAuthority(ctx, tx, user, bearer(r)); err != nil {
 			return err
 		}
-		if err := requireSubscriptions(ctx, tx); err != nil {
+		if err := requireShownSubscriptions(ctx, tx, user); err != nil {
 			return err
 		}
 		p, err := readPlan(ctx, tx, planID)
@@ -568,6 +568,10 @@ func newPlanMember(ctx context.Context, tx *sql.Tx, j joiningMember, now time.Ti
 	if err != nil {
 		return 0, err
 	}
+	// Whoever is on a plan sees it.
+	if _, err := tx.ExecContext(ctx, "UPDATE user_accounts SET subscriptions_hidden=0 WHERE uuid=? AND subscriptions_hidden=1", j.user); err != nil {
+		return 0, err
+	}
 	return member, setMemberPrice(ctx, tx, member, price)
 }
 
@@ -644,287 +648,4 @@ func (a *App) retryOwnAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	a.startPlanRun(run)
 	respond(w, 202, out)
-}
-
-// invitedPlan is the plan an invitation carries, if it does.
-func invitedPlan(ctx context.Context, tx *sql.Tx, invite int64) (*plan, error) {
-	var id sql.NullInt64
-	if err := tx.QueryRowContext(ctx, "SELECT plan_id FROM invites WHERE id=?", invite).Scan(&id); err != nil || !id.Valid {
-		return nil, err
-	}
-	p, err := readPlan(ctx, tx, id.Int64)
-	return &p, err
-}
-
-// checkInvitedPlan refuses an invitation whose plan can't be joined now.
-func checkInvitedPlan(ctx context.Context, tx *sql.Tx, p *plan) error {
-	if p == nil {
-		return nil
-	}
-	if err := requireSubscriptions(ctx, tx); err != nil {
-		return err
-	}
-	if p.ArchivedAt != nil {
-		return errPlanArchived
-	}
-	full, err := planFull(ctx, tx, *p, "")
-	if err == nil && full {
-		return errPlanFull
-	}
-	return err
-}
-
-// invitationGrants are the servers an invitation is saved with: its plan's
-// when it carries one, or the ones chosen. Each is checked.
-func invitationGrants(ctx context.Context, tx *sql.Tx, planID *int64, chosen []InvitationGrant) ([]InvitationGrant, error) {
-	grants := chosen
-	if planID != nil {
-		if err := requireSubscriptions(ctx, tx); err != nil {
-			return nil, err
-		}
-		p, err := readPlan(ctx, tx, *planID)
-		if err != nil {
-			return nil, err
-		}
-		if p.ArchivedAt != nil {
-			return nil, errPlanArchived
-		}
-		grants = p.grants()
-	}
-	seen := map[int64]bool{}
-	for i, g := range grants {
-		if seen[g.ServerID] {
-			return nil, ErrConflict
-		}
-		seen[g.ServerID] = true
-		if _, err := validateInvitationGrant(ctx, tx, g); err != nil {
-			return nil, err
-		}
-		if g.LibraryIDs == nil {
-			grants[i].LibraryIDs = []string{}
-		}
-	}
-	return grants, nil
-}
-
-func (p plan) grants() []InvitationGrant {
-	grants := make([]InvitationGrant, 0, len(p.Servers))
-	for _, s := range p.Servers {
-		grants = append(grants, s.grant())
-	}
-	return grants
-}
-
-func writeInvitationGrants(ctx context.Context, tx *sql.Tx, invite int64, grants []InvitationGrant) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM invitation_grants WHERE invite_id=?", invite); err != nil {
-		return err
-	}
-	for _, g := range grants {
-		ids, err := json.Marshal(append([]string{}, g.LibraryIDs...))
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO invitation_grants(invite_id,server_id,all_libraries,library_ids,allow_downloads,allow_4k_transcode,purge_protected,invite_to_plex_home,allow_live_tv) VALUES(?,?,?,?,?,?,?,?,?)",
-			invite, g.ServerID, g.AllLibraries, string(ids), g.AllowDownloads, g.Allows4KTranscode(), g.Protected(), g.InvitesToHome(), g.AllowsLiveTV()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// updatePlanInvitations gives the invitations that carry a plan its new
-// servers. Someone in the middle of accepting one gets what they were shown.
-func updatePlanInvitations(ctx context.Context, tx *sql.Tx, p plan) error {
-	invites, err := memberIDs(ctx, tx, "SELECT id FROM invites WHERE plan_id=? AND archived_at IS NULL", p.ID)
-	if err != nil {
-		return err
-	}
-	for _, id := range invites {
-		if err := writeInvitationGrants(ctx, tx, id, p.grants()); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "UPDATE invites SET revision=revision+1,updated_at=? WHERE id=?", utcTimestamp(time.Now()), id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// joinInvitedPlan puts the person whose account an invitation set up on the
-// plan it carries, with the free trial if the plan has one. The invitation
-// made their accounts, so all of that access ends with the plan.
-func joinInvitedPlan(ctx context.Context, tx *sql.Tx, job string) error {
-	var invite int64
-	var user string
-	if err := tx.QueryRowContext(ctx, "SELECT invite_id,user_uuid FROM provisioning_jobs WHERE id=?", job).Scan(&invite, &user); err != nil {
-		return err
-	}
-	p, err := invitedPlan(ctx, tx, invite)
-	if err != nil || p == nil {
-		return err
-	}
-	now := time.Now()
-	// Their place was held since they began, so only a count from before this
-	// membership could say the plan is full.
-	joining := *p
-	joining.MaxMembers = nil
-	days, err := invitedPayDays(ctx, tx, *p)
-	if err != nil {
-		return err
-	}
-	id, err := newPlanMember(ctx, tx, joiningMember{user: user, plan: joining, trial: p.TrialDays != nil, endsAll: true, payWithin: days}, now)
-	if err != nil {
-		return err
-	}
-	if days > 0 {
-		if err := errors.Join(notifyMember(ctx, tx, id, noticeSubscriptionDue, now), notifyAboutMember(ctx, tx, id, noticeSubscriptionDue, now)); err != nil {
-			return err
-		}
-	}
-	for _, s := range p.Servers {
-		access, err := invitedAccess(ctx, tx, job, user, s.ServerID)
-		if err != nil {
-			return err
-		}
-		given, err := access.given.stored()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO plan_access(member_id,server_id,service_uuid,state,code,given,updated_at) VALUES(?,?,?,?,nullif(?,''),?,?)",
-			id, s.ServerID, access.service, access.state, access.code, given, utcTimestamp(now)); err != nil {
-			return err
-		}
-	}
-	return auditDetails(ctx, tx, "", "plan_member.invited", map[string]any{"user_uuid": user, "plan": p.ID, "plan_name": p.Name, "invitation": invite})
-}
-
-// invitedPayDays is how many days someone who joins with an invitation has to
-// pay for its plan, or 0 when they don't have to: the plan is free or starts
-// with a trial, or they couldn't pay, because payments are closed or they
-// can't sign in to MUM with their new media server account.
-func invitedPayDays(ctx context.Context, tx *sql.Tx, p plan) (int, error) {
-	if p.Price == nil || p.TrialDays != nil {
-		return 0, nil
-	}
-	if open, err := paymentsOpen(ctx, tx); err != nil || !open {
-		return 0, err
-	}
-	var signsIn bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM plan_servers ps JOIN media_servers s ON s.id=ps.server_id WHERE ps.plan_id=? AND s.service_type IN "+serviceSignInTypesSQL+")", p.ID).Scan(&signsIn); err != nil {
-		return 0, err
-	}
-	if users, _ := serviceSignInSettings(ctx, tx); !users || !signsIn {
-		return 0, nil
-	}
-	settings, err := readSubscriptionSettings(ctx, tx)
-	return max(1, settings.GraceDays), err
-}
-
-type invitedServerAccess struct {
-	service     sql.NullString
-	state, code string
-	given       planGiven
-}
-
-// invitedAccess is what an invitation set up on one server of its plan. The
-// person has to accept a Plex or Tofa invitation before the access works.
-func invitedAccess(ctx context.Context, tx *sql.Tx, job, user string, server int64) (invitedServerAccess, error) {
-	out := invitedServerAccess{state: "attention", code: planNoAccount, given: planGiven{LibraryIDs: []string{}}}
-	var snapshot, kind string
-	err := tx.QueryRowContext(ctx, "SELECT p.grant_snapshot,s.service_type FROM provisioning_steps p JOIN media_servers s ON s.id=p.server_id WHERE p.job_id=? AND p.server_id=? AND p.status='completed'", job, server).Scan(&snapshot, &kind)
-	if errors.Is(err, sql.ErrNoRows) {
-		// They went without this server because it was full or unavailable.
-		return out, nil
-	}
-	if err != nil {
-		return out, err
-	}
-	var g InvitationGrant
-	if err := json.Unmarshal([]byte(snapshot), &g); err != nil {
-		return out, err
-	}
-	out.given = planGiven{AllLibraries: g.AllLibraries, LibraryIDs: append([]string{}, g.LibraryIDs...), AllowDownloads: g.AllowDownloads, Allow4KTranscode: g.Allows4KTranscode(), AllowLiveTV: g.AllowsLiveTV()}
-	var count int
-	if err := tx.QueryRowContext(ctx, memberAccountsSQL, user, server).Scan(&count, &out.service); err != nil {
-		return out, err
-	}
-	if count == 0 {
-		if emailsInvitations(kind) {
-			out.code = planInvited
-		}
-		return out, nil
-	}
-	var active bool
-	if err := tx.QueryRowContext(ctx, "SELECT is_active FROM service_accounts WHERE uuid=?", out.service.String).Scan(&active); err != nil {
-		return out, err
-	}
-	if out.state, out.code = "given", ""; !active {
-		out.state, out.code = "attention", planInvited
-	}
-	return out, nil
-}
-
-// openInvitation is true while someone still has to accept the emailed
-// invitation a server was joined with, and has no account there yet.
-func openInvitation(ctx context.Context, tx *sql.Tx, user string, server int64) (bool, error) {
-	var open bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tofa_invitation_receipts r JOIN provisioning_jobs j ON j.id=r.job_id WHERE j.user_uuid=? AND r.server_id=? AND r.state IN ('queued','waiting','invited','joined'))`, user, server).Scan(&open)
-	return open, err
-}
-
-// validInvitationAccess checks that an invitation gives either a plan, whose
-// own length counts, or 1 to 20 servers.
-func validInvitationAccess(planID *int64, grants []InvitationGrant, days any) bool {
-	if planID != nil {
-		return *planID > 0 && len(grants) == 0 && days == nil
-	}
-	return len(grants) > 0 && len(grants) <= 20
-}
-
-// invitedPlanOffer is the plan the way someone with an invitation sees it.
-type invitedPlanOffer struct {
-	planOffer
-	// PayWithinDays is how long they have to pay after joining, if they do.
-	PayWithinDays *int `json:"pay_within_days"`
-}
-
-// publicInvitedPlan is the plan someone sees on an invitation that carries
-// one, or an error when it can't be joined now.
-func (a *App) publicInvitedPlan(ctx context.Context, invite int64) (*invitedPlanOffer, error) {
-	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	p, err := invitedPlan(ctx, tx, invite)
-	if err != nil || p == nil {
-		return nil, err
-	}
-	if err := checkInvitedPlan(ctx, tx, p); err != nil {
-		return nil, err
-	}
-	days, err := invitedPayDays(ctx, tx, *p)
-	if err != nil {
-		return nil, err
-	}
-	out := invitedPlanOffer{}
-	if days > 0 {
-		out.PayWithinDays = &days
-	}
-	out.planOffer, err = readPlanOffer(ctx, tx, *p)
-	return &out, err
-}
-
-// invitedPlanError answers someone whose invitation's plan can't be joined,
-// and reports whether it did.
-func invitedPlanError(w http.ResponseWriter, err error) bool {
-	switch {
-	case errors.Is(err, errPlanFull):
-		fail(w, 409, "PLAN_FULL", "Every place on this plan is taken")
-	case errors.Is(err, errSubscriptionsOff) || errors.Is(err, errPlanArchived):
-		fail(w, 410, "INVITATION_UNAVAILABLE", "This invitation's plan isn't offered any more")
-	default:
-		return false
-	}
-	return true
 }

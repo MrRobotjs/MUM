@@ -24,6 +24,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import type { InviteRow, InviteServerFeature } from './InvitesTable';
 import { serverIsFullForInvite } from '../../lib/memberCapacity';
 import { useServers } from '@/hooks/useServers';
+import { useSubscriptionsFeature } from '@/hooks/usePlans';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServerStack } from '@/components/users/PersonServers';
 import { DetailRow } from '@/components/common/DetailRow';
@@ -120,6 +121,8 @@ export const InviteCard = ({
 }: InviteCardProps) => {
   const { servers } = useServers();
   const { formatTimestamp } = useAccountDisplay();
+  const subscriptions = useSubscriptionsFeature();
+  const plans = invite.plans?.map((plan) => plan.name).join(', ');
   const perServerFeatures = resolveServerFeatures(invite);
   const hasMembershipDuration = Boolean(invite.membership_duration_days);
   const statusMeta = getInviteStatusMeta(invite);
@@ -291,7 +294,8 @@ export const InviteCard = ({
           <DetailRow icon={faUsers} iconClassName={maxed ? 'text-amber-500' : 'text-blue-400'} label="Uses:" title={`Uses: ${usesLabel}`}>
             {usesLabel}
           </DetailRow>
-          {invite.plan_name ? <DetailRow icon={faCreditCard} iconClassName="text-blue-400" label="Plan:" title={`Plan: ${invite.plan_name}`}>{invite.plan_name}</DetailRow> : null}
+          {plans ? <DetailRow icon={faCreditCard} iconClassName="text-blue-400" label={invite.plans?.length === 1 ? 'Plan:' : 'Plans:'} title={`People can join: ${plans}`}>{plans}</DetailRow>
+            : subscriptions ? <DetailRow icon={faCreditCard} iconClassName={invite.show_subscriptions ? 'text-blue-400' : 'text-muted-foreground'} label="Subscriptions:" title={invite.show_subscriptions ? 'People who join see the plans and their prices' : 'People who join see no plans or prices'}>{invite.show_subscriptions ? 'Shown' : 'Hidden'}</DetailRow> : null}
         </div>
 
         {/* Content: Servers, Libraries, Features */}

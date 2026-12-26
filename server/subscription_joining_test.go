@@ -156,8 +156,8 @@ func TestPlansSomeoneCantStartThemselves(t *testing.T) {
 	full := memberPlan(t, a, s, owner, nil, map[string]any{"name": "Full", "max_members": 1})
 	me := ownSession(t, s, user)
 	now := utcTimestamp(time.Now())
-	activityExec(t, s, `INSERT INTO invites(token,created_at,updated_at,is_active,plan_id) VALUES('held',?,?,1,?)`, now, now, full["id"])
-	activityExec(t, s, `INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held) SELECT ?,i.id,u.uuid,'running',?,?,?,1 FROM invites i,user_accounts u WHERE i.token='held' AND u.kind='owner'`, newUUID(), now, now, tokenHash("held"))
+	activityExec(t, s, `INSERT INTO invites(token,created_at,updated_at,is_active) VALUES('held',?,?,1)`, now, now)
+	activityExec(t, s, `INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held,plan_id) SELECT ?,i.id,u.uuid,'running',?,?,?,1,? FROM invites i,user_accounts u WHERE i.token='held' AND u.kind='owner'`, newUUID(), now, now, tokenHash("held"), full["id"])
 	page := ownPage(t, a, me)
 	if offered(t, page, "Hidden") != nil || offered(t, page, "Paid")["blocked"] != planStartPaid || offered(t, page, "Full")["blocked"] != planStartFull {
 		t.Fatal(page)
@@ -251,12 +251,12 @@ func invitedPlanSetup(t *testing.T, extra map[string]any) (*App, *Store, string,
 	body := planBody(servers[0], map[string]any{"servers": []map[string]any{{"server_id": servers[0], "all_libraries": false, "library_ids": []string{"movies"}, "allow_downloads": false, "allow_4k_transcode": true, "allow_live_tv": false}}})
 	maps.Copy(body, extra)
 	plan := createPlan(t, a, owner, body)
-	w := apiRequest(a, "POST", "/api/invitations", owner, map[string]any{"plan_id": plan["id"], "grants": []any{}}, nil)
+	w := apiRequest(a, "POST", "/api/invitations", owner, map[string]any{"plan_ids": []any{plan["id"]}, "grants": []any{}}, nil)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	data := responseData(t, w)
-	if data["plan_id"] != plan["id"] || len(data["grants"].([]any)) != 1 {
+	if data["plan_ids"].([]any)[0] != plan["id"] || data["show_subscriptions"] != true || len(data["grants"].([]any)) != 1 {
 		t.Fatal(data)
 	}
 	return a, s, owner, plan, "/api/public/invitations/" + data["token"].(string), f
@@ -265,7 +265,7 @@ func invitedPlanSetup(t *testing.T, extra map[string]any) (*App, *Store, string,
 func TestInvitationPutsSomeoneOnItsPlan(t *testing.T) {
 	a, s, owner, plan, path, _ := invitedPlanSetup(t, map[string]any{"max_members": 1})
 	public := responseData(t, apiRequest(a, "GET", path, "", nil, nil))
-	if public["plan"].(map[string]any)["name"] != "VIP" || public["plan"].(map[string]any)["trial_days"] != float64(7) {
+	if public["plan_id"] != plan["id"] || public["plans"].([]any)[0].(map[string]any)["name"] != "VIP" || public["plans"].([]any)[0].(map[string]any)["trial_days"] != float64(7) {
 		t.Fatal(public)
 	}
 	w := apiRequest(a, "POST", path+"/redeem", "", redeemBody("Newcomer", newUUID()), nil)
@@ -312,10 +312,10 @@ func TestInvitationFollowsItsPlan(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if countRows(t, s, "SELECT count(*) FROM invitation_grants g JOIN invites i ON i.id=g.invite_id WHERE i.plan_id IS NOT NULL AND g.all_libraries=1 AND g.allow_downloads=1 AND i.revision=2") != 1 {
+	if countRows(t, s, "SELECT count(*) FROM invitation_grants g JOIN invites i ON i.id=g.invite_id WHERE EXISTS(SELECT 1 FROM invitation_plans ip WHERE ip.invite_id=i.id) AND g.all_libraries=1 AND g.allow_downloads=1 AND i.revision=2") != 1 {
 		t.Fatal("the invitation still gives what the plan had")
 	}
-	if countRows(t, s, "SELECT count(*) FROM invitation_grants g JOIN invites i ON i.id=g.invite_id WHERE i.plan_id IS NULL AND g.all_libraries=0") != 1 {
+	if countRows(t, s, "SELECT count(*) FROM invitation_grants g JOIN invites i ON i.id=g.invite_id WHERE NOT EXISTS(SELECT 1 FROM invitation_plans ip WHERE ip.invite_id=i.id) AND g.all_libraries=0") != 1 {
 		t.Fatal("another invitation changed")
 	}
 	for _, off := range []string{"UPDATE subscription_settings SET enabled=0", "UPDATE plans SET archived_at='2026-01-01T00:00:00Z'"} {
@@ -331,7 +331,7 @@ func TestInvitationFollowsItsPlan(t *testing.T) {
 	if f.creates.Load() != 0 {
 		t.Fatal("an account was made")
 	}
-	if w := apiRequest(a, "POST", "/api/invitations", owner, map[string]any{"plan_id": plan["id"], "grants": []any{}}, nil); errorCode(t, w.Body.String()) != "PLAN_ARCHIVED" {
+	if w := apiRequest(a, "POST", "/api/invitations", owner, map[string]any{"plan_ids": []any{plan["id"]}, "grants": []any{}}, nil); errorCode(t, w.Body.String()) != "PLAN_ARCHIVED" {
 		t.Fatal(w.Body.String())
 	}
 }
@@ -340,13 +340,13 @@ func TestInvitationGivesAPlanOrServersNotBoth(t *testing.T) {
 	a, s, owner, plan, _, _ := invitedPlanSetup(t, nil)
 	server := plan["servers"].([]any)[0].(map[string]any)["server_id"]
 	grants := []map[string]any{{"server_id": server, "all_libraries": true, "library_ids": []string{}}}
-	for _, body := range []map[string]any{{"plan_id": plan["id"], "grants": grants}, {"plan_id": plan["id"], "membership_duration_days": 30}, {"plan_id": 0}, {"grants": []any{}}} {
+	for _, body := range []map[string]any{{"plan_ids": []any{plan["id"]}, "grants": grants}, {"plan_ids": []any{plan["id"]}, "membership_duration_days": 30}, {"plan_ids": []any{0}}, {"plan_ids": []any{plan["id"], plan["id"]}}, {"grants": []any{}}} {
 		if w := apiRequest(a, "POST", "/api/invitations", owner, body, nil); w.Code != 400 {
 			t.Fatal(w.Code, w.Body.String())
 		}
 	}
 	// Saving an invitation can move it from its plan to servers and back.
-	id := countRows(t, s, "SELECT id FROM invites WHERE plan_id IS NOT NULL")
+	id := countRows(t, s, "SELECT invite_id FROM invitation_plans")
 	save := func(revision int, more map[string]any) {
 		body := map[string]any{"revision": revision, "is_active": true, "grants": []any{}}
 		maps.Copy(body, more)
@@ -355,12 +355,12 @@ func TestInvitationGivesAPlanOrServersNotBoth(t *testing.T) {
 		}
 	}
 	save(1, map[string]any{"grants": grants})
-	if countRows(t, s, "SELECT count(*) FROM invites WHERE plan_id IS NOT NULL") != 0 {
+	if countRows(t, s, "SELECT count(*) FROM invitation_plans") != 0 {
 		t.Fatal("still carries the plan")
 	}
-	save(2, map[string]any{"plan_id": plan["id"]})
+	save(2, map[string]any{"plan_ids": []any{plan["id"]}})
 	w := apiRequest(a, "GET", "/api/invitations", owner, nil, nil)
-	if !strings.Contains(w.Body.String(), `"plan_name":"VIP"`) {
+	if !strings.Contains(w.Body.String(), `"name":"VIP"}]`) {
 		t.Fatal(w.Body.String())
 	}
 }

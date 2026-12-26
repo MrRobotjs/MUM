@@ -17,6 +17,8 @@ import { badgeFilterGroups, badgeFilterValue, parseBadgeFilter } from '../lib/se
 import { countUserFilters, userFiltersLabel } from '../lib/usersListFilters';
 import { useSyncStatus } from '../hooks/useSyncStatus';
 import { useAuth } from '../contexts/AuthContext';
+import { useSubscriptionsFeature } from '../hooks/usePlans';
+import { showSubscriptions, shownMessage } from '../lib/planMembers';
 import { useAlerts } from '../contexts/AlertContext';
 import type { UserColumns } from '../components/users/UsersTable';
 import { Button } from '../components/ui/button';
@@ -74,6 +76,9 @@ import {
   faEllipsis,
   faUserPlus,
   faRotate,
+  faCreditCard,
+  faEye,
+  faEyeSlash,
 } from '@fortawesome/free-solid-svg-icons';
 import type { SelectionModifiers } from '../components/users/UsersTable';
 
@@ -109,6 +114,7 @@ export const UsersListPage = () => {
   const [selectionAnchorUserId, setSelectionAnchorUserId] = useState<string | null>(null);
   const { syncStatus } = useSyncStatus();
   const { hasPermission } = useAuth();
+  const subscriptions = useSubscriptionsFeature();
   const { success, error } = useAlerts();
 
   // Selection state
@@ -299,6 +305,16 @@ export const UsersListPage = () => {
       error(`Failed to delete users: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
       mutate();
+    }
+  };
+
+  const handleShowSubscriptions = async (shown: boolean) => {
+    try {
+      const change = await showSubscriptions(Array.from(selectedUserIds), shown);
+      (change.kept.length && !change.changed.length ? error : success)(shownMessage(change, shown));
+      setSelectedUserIds(new Set());
+    } catch (err) {
+      error(`Failed to ${shown ? 'show' : 'hide'} subscriptions: ${err instanceof Error ? err.message : 'Unknown error'}`);
     }
   };
 
@@ -730,6 +746,20 @@ export const UsersListPage = () => {
               <FontAwesomeIcon icon={faTrash} className="mr-0 sm:mr-2" />
               <span className="hidden sm:inline">Delete Selected</span>
             </Button>
+            {subscriptions && hasPermission('administrator') && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="secondary" aria-label="Subscriptions for the selected people">
+                    <FontAwesomeIcon icon={faCreditCard} className="mr-0 sm:mr-2" />
+                    <span className="hidden sm:inline">Subscriptions</span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem onSelect={() => void handleShowSubscriptions(true)}><FontAwesomeIcon icon={faEye} />Show subscriptions</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void handleShowSubscriptions(false)}><FontAwesomeIcon icon={faEyeSlash} />Hide subscriptions</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
             <Button variant="secondary" onClick={toggleSelectAll}>
               <FontAwesomeIcon
                 icon={

@@ -101,7 +101,7 @@ var (
 )
 
 var apiPlanDetails = map[string]apiDetail{
-	"GET /api/plans":  {Answer: `{"plans": [` + apiExamplePlan + `], "currencies": ["EUR", "USD"], "payments": true}`},
+	"GET /api/plans":  {Answer: `{"plans": [` + apiExamplePlan + `], "currencies": ["EUR", "USD"], "payments": true, "pay_first": []}`},
 	"POST /api/plans": {Body: apiPlanBody, Example: `{` + apiExamplePlanBody + `}`, Status: 201, Answer: apiExamplePlan, Errors: apiPlanErrors},
 	"GET /api/plans/{plan}": {
 		Path: apiPlanPath, Answer: apiExamplePlan, Errors: []apiError{apiBadPlanID, apiNoPlan},
@@ -120,7 +120,7 @@ var apiPlanDetails = map[string]apiDetail{
 	},
 	"GET /api/plan-members": {
 		Query:  []apiField{{Name: "user", Type: "string", About: "Only this person, by the `uuid` of their MUM account. The list is empty when they aren't on a plan."}},
-		Answer: `{"members": [` + apiExamplePlanMember + `]}`, Errors: []apiError{{400, "INVALID_PLAN_MEMBER", "The person's ID isn't valid, or the address has something else in it."}},
+		Answer: `{"members": [` + apiExamplePlanMember + `], "shown": null}`, Errors: []apiError{{400, "INVALID_PLAN_MEMBER", "The person's ID isn't valid, or the address has something else in it."}},
 	},
 	"POST /api/plan-members": {
 		Body: []apiField{

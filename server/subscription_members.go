@@ -215,7 +215,19 @@ func (a *App) planMembersView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"members": members})
+	// Whether the person sees subscriptions, when asked about one person.
+	var shown *bool
+	if user != "" {
+		var hidden bool
+		if err := tx.QueryRowContext(r.Context(), "SELECT subscriptions_hidden FROM user_accounts WHERE uuid=?", user).Scan(&hidden); err == nil {
+			hidden = !hidden
+			shown = &hidden
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			domainError(w, err)
+			return
+		}
+	}
+	respond(w, 200, map[string]any{"members": members, "shown": shown})
 }
 
 // addMonths is the same day n months later, or that month's last day.

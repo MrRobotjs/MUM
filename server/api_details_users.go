@@ -99,6 +99,14 @@ var apiUserDetails = map[string]apiDetail{
 		Errors: []apiError{{409, "SYNC_BUSY", "Another sync is running."}},
 	},
 	"GET /api/users/{user}/activation": {Path: apiUserPath, Answer: apiExampleActivation, Errors: []apiError{apiBadChoice, apiForbidden, apiNotFound}},
+	"PUT /api/users/subscriptions/shown": {
+		Body: []apiField{{Name: "user_uuids", Type: "strings", Required: true, About: "The people, by the `uuid` of their MUM accounts, 1 to 1,000, each once."},
+			{Name: "shown", Type: "boolean", Required: true, About: "`false` hides the Subscription page, the plans and their prices from them, so you manage their access by hand."}},
+		Example: `{"user_uuids": ["` + apiExamplePerson + `"], "shown": false}`,
+		Answer:  `{"changed": ["` + apiExamplePerson + `"], "kept": [{"user_uuid": "9f1c2e4a-7b3d-4c58-8a6e-0d5f2b7c1e93", "reason": "on_plan"}]}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_USERS", "Nobody or more than 1,000 people were chosen, someone was named twice, or `shown` is missing."}, apiForbidden,
+			apiSubscriptionsOff, apiNotJSON},
+	},
 	"PUT /api/users/{user}/activation": {
 		Path: apiUserPath,
 		Body: []apiField{apiExpectActor, apiExpectTarget, apiActivateRev, apiProfileRev, apiRoleRev, apiExpectActive,

@@ -96,7 +96,7 @@ func readServerCapacity(ctx context.Context, q capacityReader, server int64, kin
 	   AND (is_active=1 OR coalesce(json_extract(service_settings,'$.invitation_pending'),0)=1) AND coalesce(json_extract(service_settings,'$.activity_observed'),0)<>1),
 	 (SELECT count(DISTINCT external_user_id) FROM service_accounts WHERE server_id IN (SELECT value FROM json_each(?1)) AND external_user_id<>?2 AND removed_at IS NULL
 	   AND is_active=1 AND coalesce(json_extract(service_settings,'$.plex_home'),0)=1),
-	 (SELECT count(*) FROM provisioning_steps st JOIN provisioning_jobs j ON j.id=st.job_id WHERE j.status='running' AND st.status IN ('pending','running')
+	 (SELECT count(*) FROM provisioning_steps st JOIN provisioning_jobs j ON j.id=st.job_id WHERE j.status IN ('pending','running') AND st.status IN ('pending','running')
 	   AND st.server_id IN (SELECT value FROM json_each(?1))
 	   AND NOT EXISTS(SELECT 1 FROM service_accounts sa WHERE sa.server_id=st.server_id AND sa.external_user_id=st.remote_id AND sa.removed_at IS NULL)),
 	 (SELECT coalesce(max(member_limit_reached),0) FROM media_servers WHERE id IN (SELECT value FROM json_each(?1)))`,

@@ -56,7 +56,7 @@ func resumeAuthority(ctx context.Context, tx *sql.Tx, actor string, job redempti
 	if err := resumeProfileSafe(ctx, tx, job); err != nil {
 		return err
 	}
-	if err := provisionStillAllowed(ctx, tx, job.InviteID, target.Server); err != nil {
+	if err := provisionStillAllowed(ctx, tx, job.ID, job.InviteID, target.Server); err != nil {
 		return err
 	}
 	current, err := scanServer(tx.QueryRowContext(ctx, serverSelect+" WHERE s.id=?", target.Server.ID))

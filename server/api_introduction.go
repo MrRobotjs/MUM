@@ -65,6 +65,8 @@ curl -X POST http://localhost:5699/api/invitations \
 
 4. The person opens your MUM's address followed by ~/invite/~ and the ~token~ from the answer. ~GET /api/invitations/{invitation}/share-link~ gives that path again later.
 
+To let the person pick a plan instead, send ~plan_ids~ with the ~id~ of one or more plans from ~GET /api/plans~ and leave out ~grants~. When people can pay through Stripe, a plan with a price is paid for before anything is set up. An invite with ~grants~ hides subscriptions from whoever joins, unless you send ~show_subscriptions~ as ~true~.
+
 ### Approve a request
 
 1. ~GET /api/admin-requests~ lists the requests waiting for a decision. Take the ~id~ and ~revision~ of one.

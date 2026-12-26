@@ -145,6 +145,24 @@ func memberIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]in
 	return ids, rows.Err()
 }
 
+// textIDs is memberIDs for IDs that are text.
+func textIDs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // notePlanEndings reminds people the day before, and sets when the access of
 // those whose time is over ends. The grace period starts when MUM sees it, so
 // nobody loses access without notice because MUM was off. Members who pay
@@ -596,6 +614,9 @@ type subscriptionNotice struct {
 	Resolved, Left, Trial bool
 	// ByStripe is set while Stripe takes the member's payments.
 	ByStripe bool
+	// SignUp is set for someone who paid while accepting an invitation and whose
+	// accounts aren't set up yet, and Review when an administrator has to look.
+	SignUp, Review bool
 }
 
 // daysLeft says how long is left in whole days, rounded up.
@@ -620,6 +641,18 @@ func (n subscriptionNotice) text() (title, message string) {
 		}
 		return "Plans waiting for you", "Many plans ended at once, so MUM kept everyone's access. Check who should lose theirs on Subscriptions."
 	case noticePaidWrong:
+		if n.SignUp {
+			message = n.Who + " paid for " + n.Plan + " with an invitation, but MUM couldn't set up their access yet."
+			switch {
+			case n.Resolved:
+				message = n.Who + " paid for " + n.Plan + " with an invitation. Their access is set up now."
+			case n.Review:
+				message += " Open the invitation and review their sign-up. If it isn't finished a day after they paid, MUM cancels the subscription."
+			default:
+				message += " MUM keeps trying for a day and then cancels the subscription."
+			}
+			return "A paid sign-up isn't finished", message
+		}
 		return "A payment needs you", n.Who + " paid for " + n.Plan + " but can't be on that plan. MUM cancelled the subscription. Refund them in Stripe if they were charged."
 	case noticeSubscriptionStarted:
 		message = n.Who + " started " + n.Plan + "."
@@ -876,6 +909,20 @@ func (a *App) endHeldMembers(w http.ResponseWriter, r *http.Request) {
 func requireSubscriptions(ctx context.Context, tx *sql.Tx) error {
 	settings, err := readSubscriptionSettings(ctx, tx)
 	if err == nil && !settings.Enabled {
+		return errSubscriptionsOff
+	}
+	return err
+}
+
+// requireShownSubscriptions also refuses someone subscriptions are hidden from,
+// as if they were off.
+func requireShownSubscriptions(ctx context.Context, tx *sql.Tx, user string) error {
+	if err := requireSubscriptions(ctx, tx); err != nil {
+		return err
+	}
+	var hidden bool
+	err := tx.QueryRowContext(ctx, "SELECT subscriptions_hidden FROM user_accounts WHERE uuid=?", user).Scan(&hidden)
+	if err == nil && hidden {
 		return errSubscriptionsOff
 	}
 	return err

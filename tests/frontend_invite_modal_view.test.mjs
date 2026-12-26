@@ -65,17 +65,26 @@ test('editing an invite marks changes and holds closing until reset',async t=>{e
  dialog().props.onOpenChange(false);assert.equal(closed,1);
 });
 
-// An invite can carry a plan instead of servers of its own: it then sends the
-// plan only, and leaves the length to it.
-test('an invite can give a plan',async t=>{environment(t);globalThis.inviteDesktop=true;const m=await load();m.setAccessToken('session');
- const plan={id:3,revision:2,name:'VIP',description:'',shown:true,price:{amount:500,currency:'USD',every:'month'},length_days:null,trial_days:7,max_members:null,servers:[{server_id:1,all_libraries:true,library_ids:[],allow_downloads:true,allow_4k_transcode:true,allow_live_tv:false}],request_permissions:[],request_limits:{movie_limit:null,movie_days:7,season_limit:null,season_days:7,album_limit:null,album_days:7},archived_at:null};
- let sent;const h=harness(m.InviteModal,{open:true,onClose(){},onSubmit(v){sent=v;},plans:[plan,{...plan,id:4,name:'Old',archived_at:'2026-12-25T10:00:00Z'}]});t.after(()=>h.cleanup());let tree=await h.flush();
- const choice=nodes(tree).find(n=>n.type==='Select');assert.equal(choice.props.value,'servers');
- assert.deepEqual(nodes(choice).filter(n=>n.type==='SelectItem').map(n=>n.props.value),['servers','3'],'archived plans aren’t offered');
- choice.props.onValueChange('3');tree=await h.flush();
- assert.ok(text(tree,'joins this plan'));assert.ok(!text(tree,'No servers available'));
+// An invite can offer plans instead of servers of its own: it then sends the
+// plans only, leaves the length to them and always shows subscriptions.
+test('an invite can offer plans to pick from',async t=>{environment(t);globalThis.inviteDesktop=true;const m=await load();m.setAccessToken('session');
+ const plan={id:3,revision:2,name:'VIP',description:'',shown:true,price:{amount:500,currency:'USD',every:'month'},year_amount:null,length_days:null,trial_days:7,max_members:null,servers:[{server_id:1,all_libraries:true,library_ids:[],allow_downloads:true,allow_4k_transcode:true,allow_live_tv:false}],request_permissions:[],request_limits:{movie_limit:null,movie_days:7,season_limit:null,season_days:7,album_limit:null,album_days:7},archived_at:null};
+ let sent;const h=harness(m.InviteModal,{open:true,onClose(){},onSubmit(v){sent=v;},payFirst:[6],plans:[{...plan,id:6,name:'Max',trial_days:null},{...plan,id:7,name:'Kids',trial_days:null},plan,{...plan,id:4,name:'Old',archived_at:'2026-12-25T10:00:00Z'},{...plan,id:5,name:'Basic'}]});t.after(()=>h.cleanup());let tree=await h.flush();
+ const shown=()=>nodes(tree).find(n=>n.type==='Switch'&&n.props['aria-labelledby']==='invite-subscriptions').props;
+ assert.deepEqual([shown().checked,shown().disabled],[false,false],'hidden for an invite to servers');
+ const choice=nodes(tree).find(n=>n.type?.name==='Choice');assert.equal(choice.props.value,'servers');
+ choice.props.onChange('plans');tree=await h.flush();
+ assert.deepEqual([shown().checked,shown().disabled],[true,true]);assert.ok(!text(tree,'No servers available'));
+ const rows=()=>nodes(nodes(tree).find(n=>n.type==='ul'&&n.props['aria-label']==='Plans')).filter(n=>n.type==='button');
+ assert.deepEqual(rows().map(row=>nodes(row).find(x=>typeof x==='string')),['Max','Kids','VIP','Basic'],'archived plans aren’t offered');
+ const submit=()=>nodes(tree).find(n=>n.type==='Button'&&n.key==='submit').props.onClick();
+ await submit();tree=await h.flush();assert.equal(sent,undefined,'at least one plan is needed');
+ for(const i of [0,1]){rows()[i].props.onClick();tree=await h.flush();}
+ assert.ok(text(tree,'Max is paid for with Stripe before'));assert.ok(text(tree,'doesn’t collect the payment for Kids'));
+ for(const i of [0,1,2,3]){rows()[i].props.onClick();tree=await h.flush();}
+ assert.deepEqual(rows().map(row=>row.props['aria-pressed']),[false,false,true,true]);assert.ok(!text(tree,'Stripe'),'a trial has nothing to pay yet');assert.ok(text(tree,'picks one of these plans'));
  nodes(nodes(tree).find(n=>n.props?.['aria-label']==='Invite sections')).filter(n=>n.type==='button')[2].props.onClick();tree=await h.flush();
  assert.ok(!text(tree,'Membership Expiration'));
- await nodes(tree).find(n=>n.type==='Button'&&n.key==='submit').props.onClick();
- assert.equal(sent.plan_id,3);assert.deepEqual(sent.server_ids,[]);
+ await submit();
+ assert.deepEqual([sent.plan_ids,sent.server_ids],[[3,5],[]]);
 });

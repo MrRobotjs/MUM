@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	apiExampleJob     = "5b0c9f3e-2d17-4a86-9c5e-7f1a3e6b8d24"
@@ -10,21 +13,25 @@ const (
 
 	apiExampleInvite = `{"id": 12, "expires_at": "2027-06-30T00:00:00Z", "max_uses": 5, "current_uses": 1, "reserved_uses": 0, "is_active": true,
  "grants": [` + apiExampleGrant + `], "revision": 1, "created_at": "2026-12-01T18:30:00Z", "require_discord_auth": false, "require_discord_guild_membership": false,
- "custom_path": null, "membership_duration_days": 30, "archived_at": null, "plan_id": null, "plan_name": null, "token_prefix": "aB3dE5"}`
+ "custom_path": null, "membership_duration_days": 30, "archived_at": null, "plans": [], "show_subscriptions": false, "token_prefix": "aB3dE5"}`
+
+	apiExamplePlansInvite = `{"id": 13, "expires_at": null, "max_uses": null, "current_uses": 0, "reserved_uses": 0, "is_active": true,
+ "grants": [` + apiExampleGrant + `], "revision": 1, "created_at": "2026-12-02T18:30:00Z", "require_discord_auth": false, "require_discord_guild_membership": false,
+ "custom_path": "join", "membership_duration_days": null, "archived_at": null, "plans": [{"id": 4, "name": "Basic"}, {"id": 3, "name": "VIP"}], "show_subscriptions": true, "token_prefix": "Qz7mK2"}`
 
 	apiExampleRedeemed = `{"id": "` + apiExampleJob + `", "status": "completed", "error_code": "",
- "steps": [{"server_id": 1, "status": "completed", "stage": "completed", "error_code": ""}], "requires_review": false, "skipped_servers": []}`
+ "steps": [{"server_id": 1, "status": "completed", "stage": "completed", "error_code": ""}], "requires_review": false, "skipped_servers": [], "paid": false}`
 
 	apiExampleStoppedJob = `{"id": "` + apiExampleJob + `", "status": "failed", "error_code": "REVIEW_REQUIRED", "user_uuid": "` + apiExamplePerson + `",
  "steps": [{"password_ascii_only": false, "cleanup_scope": "account", "password_max_bytes": 1024, "server_id": 1, "status": "failed", "stage": "setting_password",
  "remote_id": "7c1e5a", "error_code": "REVIEW_REQUIRED", "remote_username": "alex", "cleanup_state": "pending", "manual_resolution_required": false,
  "manual_resolution_allowed": false, "resume_state": "pending"}],
- "revision": 1, "invite_id": 12, "reservation_held": true, "review_in_progress": false, "resume_available": true, "skipped_servers": []}`
+ "revision": 1, "invite_id": 12, "reservation_held": true, "review_in_progress": false, "resume_available": true, "skipped_servers": [], "paid": false}`
 	apiExampleResumedJob = `{"id": "` + apiExampleJob + `", "status": "completed", "user_uuid": "` + apiExamplePerson + `",
  "steps": [{"password_ascii_only": false, "cleanup_scope": "account", "password_max_bytes": 1024, "server_id": 1, "status": "completed", "stage": "completed",
  "remote_id": "7c1e5a", "remote_username": "alex", "cleanup_state": "pending", "manual_resolution_required": false, "manual_resolution_allowed": false,
  "resume_state": "completed"}],
- "revision": 3, "invite_id": 12, "reservation_held": false, "review_in_progress": false, "resume_available": false, "skipped_servers": []}`
+ "revision": 3, "invite_id": 12, "reservation_held": false, "review_in_progress": false, "resume_available": false, "skipped_servers": [], "paid": false}`
 	apiExamplePlexJob = `{"plex_progress": {"phase": "completed", "requires_review": false, "operation_in_progress": false, "completion_available": false},
  "id": "` + apiExampleJob + `", "status": "completed", "user_uuid": "` + apiExamplePerson + `",
  "steps": [{"plex": {"completion_recorded": true, "verification_scope": "` + plexLibraryVerificationScope + `", "verified_at": "2026-12-01T18:32:00Z",
@@ -32,7 +39,7 @@ const (
  "password_ascii_only": false, "cleanup_scope": "media", "password_max_bytes": 1024, "server_id": 2, "status": "completed", "stage": "completed",
  "remote_id": "1234567", "remote_username": "alex", "cleanup_state": "pending", "manual_resolution_required": false, "manual_resolution_allowed": false,
  "resume_state": "pending"}],
- "revision": 2, "invite_id": 12, "reservation_held": false, "review_in_progress": false, "resume_available": false, "skipped_servers": []}`
+ "revision": 2, "invite_id": 12, "reservation_held": false, "review_in_progress": false, "resume_available": false, "skipped_servers": [], "paid": false}`
 )
 
 // Fields and errors that several endpoints about invites share.
@@ -47,8 +54,12 @@ var (
 	apiRiskAck    = apiField{Name: "acknowledge_in_flight_risk", Type: "boolean", Required: true, About: "Must be `true`: something sent to a server earlier may still take effect."}
 	apiWhy        = apiField{Name: "reason", Type: "string", Required: true, About: "Why, in 10 to 1,000 characters. It is kept in the log of changes."}
 
-	apiInvitePlan = apiField{Name: "plan_id", Type: "integer or null", About: "The plan people join with the invite. The invite then gives the plan's servers, also when the plan changes later. Leave out `grants` and `membership_duration_days` with it."}
-	apiGrants     = apiField{Name: "grants", Type: "objects", About: "What the invite gives, for 1 to 20 servers, each once. Needed unless there is a `plan_id`.", Fields: []apiField{
+	apiInvitePlans = apiField{Name: "plan_ids", Type: "integers", About: "The plans the person picks one of, up to 20, in the order they are shown. The invite then gives the servers of the picked plan, also when the plan changes later. Leave out `grants` and `membership_duration_days` with it."}
+	apiInviteShows = apiField{Name: "show_subscriptions", Type: "boolean", About: "Whether people who join with the invite see subscriptions: the Subscription page, the plans and their prices. Leaving it out means `false`. An invite to plans always shows them."}
+	apiSignUpBody  = []apiField{apiAttemptID}
+	apiNoSignUp    = apiError{404, "ATTEMPT_NOT_FOUND", "There is no such use of this invite. If it was never paid for, nothing was charged or set up."}
+	apiBadSignUp   = apiError{400, "INVALID_RECEIPT_REFERENCE", "The code or `request_id` isn't valid."}
+	apiGrants      = apiField{Name: "grants", Type: "objects", About: "What the invite gives, for 1 to 20 servers, each once. Needed unless there are `plan_ids`.", Fields: []apiField{
 		{Name: "server_id", Type: "integer", Required: true, About: "The server."},
 		{Name: "all_libraries", Type: "boolean", About: "Gives every library, instead of `library_ids`."},
 		{Name: "library_ids", Type: "strings", About: "The libraries it gives, by the server's own library IDs. Needed unless `all_libraries` is `true`."},
@@ -66,12 +77,12 @@ var (
 
 	apiNoInvite      = apiError{404, "NOT_FOUND", "There is no such invite."}
 	apiBadInviteID   = apiError{400, "INVALID_ID", "The invite's ID isn't valid."}
-	apiBadInvite     = apiError{400, "INVALID_INVITATION", "The end date, the uses, the days or the number of servers isn't valid, or a plan was sent together with servers or days."}
-	apiInviteNoPlan  = []apiError{{409, "PLAN_ARCHIVED", "The plan is archived. Restore it first."}, apiSubscriptionsOff}
-	apiInvitePlaces  = apiError{409, "PLAN_FULL", "Every place on the invite's plan is taken."}
+	apiBadInvite     = apiError{400, "INVALID_INVITATION", "The end date, the uses, the days or the number of servers isn't valid, a plan was named twice, or plans were sent together with servers or days."}
+	apiInviteNoPlan  = []apiError{{409, "PLAN_ARCHIVED", "One of the plans is archived. Restore it first."}, apiSubscriptionsOff}
+	apiInvitePlaces  = apiError{409, "PLAN_FULL", "Every place on the picked plan, or on all of the invite's plans, is taken."}
 	apiBadCursor     = apiError{400, "INVALID_CURSOR", "`before` isn't valid."}
 	apiNoDiscordYet  = apiError{409, "DISCORD_NOT_CONFIGURED", "Discord sign-in isn't set up in Settings, or membership was asked for without sign-in or without a Discord server set up."}
-	apiInviteGone    = apiError{410, "INVITATION_UNAVAILABLE", "The invite is off, has ended or has no uses left, or its plan isn't offered any more."}
+	apiInviteGone    = apiError{410, "INVITATION_UNAVAILABLE", "The invite is off, has ended or has no uses left, or none of its plans is offered any more."}
 	apiManyInvites   = apiError{429, "INVITATION_RATE_LIMIT", "Too many tries from this address. Wait a minute."}
 	apiManyPlex      = apiError{429, "PLEX_AUTHORIZATION_LIMIT", "Too soon or too many. Wait two seconds before asking again."}
 	apiPlexNoAnswer  = apiError{502, "PLEX_INVITATION_AUTHORIZATION_UNAVAILABLE", "Plex couldn't be asked, or its answer couldn't be used."}
@@ -99,18 +110,18 @@ var (
 
 var apiInviteDetails = map[string]apiDetail{
 	"GET /api/invitations": {
-		Query: []apiField{apiBefore, apiArchived}, Answer: `[` + apiExampleInvite + `]`, Meta: `{"next_before": null}`,
+		Query: []apiField{apiBefore, apiArchived}, Answer: `[` + apiExamplePlansInvite + `, ` + apiExampleInvite + `]`, Meta: `{"next_before": null}`,
 		Errors: []apiError{apiBadCursor, apiForbidden},
 	},
 	"POST /api/invitations": {
 		Sometimes: []apiField{{Name: "grants.allow_live_tv", About: "Whether people can watch Live TV, on servers where that can be set."}},
-		Body: slices.Concat([]apiField{apiGrants, apiInvitePlan}, apiInviteLimits, []apiField{
+		Body: slices.Concat([]apiField{apiGrants, apiInvitePlans, apiInviteShows}, apiInviteLimits, []apiField{
 			{Name: "custom_path", Type: "string or null", About: "Your own address for the link, 3 to 100 letters, numbers, `-` or `_`, but not exactly 43. Leave it out for a made-up code."},
 			{Name: "is_active", Type: "boolean", About: "Whether it can be used right away. Leaving it out means `true`."}}),
 		Example: `{"grants": [` + apiExampleGrant + `], "expires_at": "2027-06-30T00:00:00Z", "max_uses": 5, "membership_duration_days": 30}`,
 		Status:  201,
 		Answer: `{"id": 12, "revision": 1, "token": "aB3dE5", "require_discord_auth": false, "require_discord_guild_membership": false, "expires_at": "2027-06-30T00:00:00Z", "max_uses": 5,
- "grants": [` + apiExampleGrant + `], "is_active": true, "custom_path": null, "membership_duration_days": 30, "plan_id": null}`,
+ "grants": [` + apiExampleGrant + `], "is_active": true, "custom_path": null, "membership_duration_days": 30, "plan_ids": [], "show_subscriptions": false}`,
 		Errors: append(slices.Clone(apiInviteNoPlan), apiBadBody, apiBadInvite, apiError{400, "INVALID_CUSTOM_PATH", "The custom address isn't valid."}, apiForbidden,
 			apiError{404, "NOT_FOUND", "There is no such server or plan."},
 			apiError{409, "CONFLICT", "A server was named twice, is off or can't get accounts from MUM, or a library or option doesn't fit it."},
@@ -123,7 +134,7 @@ var apiInviteDetails = map[string]apiDetail{
 	"PATCH /api/invitations/{invitation}": {
 		Path: apiInvitePath,
 		Body: slices.Concat([]apiField{{Name: "revision", Type: "integer", Required: true, About: "The invite's `revision` you read."},
-			apiAbout(apiGrants, "What the invite gives, for 1 to 20 servers, each once. This replaces what it gave. Needed unless there is a `plan_id`."), apiInvitePlan,
+			apiAbout(apiGrants, "What the invite gives, for 1 to 20 servers, each once. This replaces what it gave. Needed unless there are `plan_ids`."), apiInvitePlans, apiInviteShows,
 			{Name: "is_active", Type: "boolean", Required: true, About: "Whether it can be used. Leaving it out turns the invite off."}}, apiInviteLimits),
 		Example: `{"revision": 1, "grants": [` + apiExampleGrant + `], "is_active": true, "expires_at": "2027-06-30T00:00:00Z", "max_uses": 10, "membership_duration_days": 30}`,
 		Answer:  `{"id": 12, "revision": 2}`,
@@ -199,11 +210,12 @@ var apiInviteDetails = map[string]apiDetail{
 	"GET /api/public/invitations/{token}": {
 		Sometimes: []apiField{{Name: "grants.invite_to_plex_home", About: "Whether the invite is for the Plex Home, for Plex servers."}},
 		Path:      []apiField{apiCodePath},
+		Query:     []apiField{{Name: "plan", Type: "integer", About: "The plan the person picked, to see `servers` and `grants` for it. Without it they are those of all its plans together."}},
 		Answer: `{"id": 12, "revision": 1, "expires_at": "2027-06-30T00:00:00Z", "max_uses": 5, "current_uses": 1, "reserved_uses": 0,
  "servers": [{"id": 1, "name": "Home", "provider": "jellyfin", "color": null, "access_url": "https://watch.example.com", "libraries": [{"id": "1", "name": "Movies"}, {"id": "2", "name": "TV Shows"}], "status": "open"}],
- "accepting": true, "grants": [{"server_id": 1, "all_libraries": false, "library_ids": ["1", "2"], "allow_downloads": true, "allow_4k_transcode": false}], "plan": {` + apiExampleOffer + `, "pay_within_days": null},
+ "accepting": true, "grants": [{"server_id": 1, "all_libraries": false, "library_ids": ["1", "2"], "allow_downloads": true, "allow_4k_transcode": false, "allow_live_tv": false}], "plans": [{` + apiExampleOffer + `, "pay_first": false, "full": false}], "plan_id": 3,
  "discord": {"required": false, "requires_guild": false, "available": false, "invite_url": null}, "service_sign_in": true}`,
-		Errors: []apiError{apiNoInvite, {409, "LIBRARY_UNAVAILABLE", "A library it gives is gone from its server."}, apiInvitePlaces, apiInviteGone, apiManyInvites},
+		Errors: []apiError{{400, "INVALID_PLAN_CHOICE", "`plan` isn't one of the invite's plans."}, apiNoInvite, {409, "LIBRARY_UNAVAILABLE", "A library it gives is gone from its server."}, apiInvitePlaces, apiInviteGone, apiManyInvites},
 	},
 	"POST /api/public/invitations/{token}/redeem": {
 		Sometimes: apiPlexProgress,
@@ -221,10 +233,13 @@ var apiInviteDetails = map[string]apiDetail{
 			{Name: "plex_authorization_id", Type: "string", About: "For invites to a Plex server: the `id` of the confirmed Plex sign-in."},
 			{Name: "discord_authorization_id", Type: "string", About: "For invites that ask for Discord: the `authorization_id` of the proven Discord account."},
 			{Name: "skipped_server_ids", Type: "integers", About: "The servers the person agreed to go without. They must be exactly those whose `status` isn't `open`: `full`, `home_full` (no place left in the Plex Home) or `unavailable`."},
+			{Name: "plan_id", Type: "integer", About: "For invites to several plans: the one the person picked. It can be left out when there is only one."},
+			{Name: "every", Type: "string", About: "For a plan that is paid for first (`pay_first`): how often. Leave it out for the plan's own period. `year` also works for a monthly plan with a `year_amount`.", Values: []string{"month", "year"}},
 			{Name: "recover", Type: "boolean", About: "Only looks up the use that `request_id` started, and never starts one."}},
 		Example: `{"request_id": "` + apiExampleAttempt + `", "username": "alex", "password": "correct horse battery", "invitation_revision": 1}`,
 		Status:  201, Answer: apiExampleRedeemed,
 		Errors: []apiError{apiBadBody, {400, "INVALID_REVISION", "`invitation_revision` isn't valid."}, {400, "INVALID_REDEMPTION", "`request_id`, the username or the password isn't valid."},
+			{400, "INVALID_PLAN_CHOICE", "No plan was picked and the invite has several, the plan isn't one of them, or it can't be paid that often."},
 			{400, "INVALID_EMAIL", "The email address isn't valid, or is missing and Tofa needs it."},
 			{400, "INVALID_CREDENTIALS", "A server's login is missing or isn't valid. Audiobookshelf, Kavita, Komga and RomM have their own rules and codes, such as `INVALID_KOMGA_CREDENTIALS`."},
 			{400, "DISCORD_AUTH_REQUIRED", "The invite asks for Discord and this browser hasn't proven an account, or it doesn't ask and one was sent."},
@@ -241,6 +256,24 @@ var apiInviteDetails = map[string]apiDetail{
 		Example:   `{"job_id": "` + apiExampleJob + `", "request_id": "` + apiExampleAttempt + `"}`, Answer: apiExampleRedeemed,
 		Errors: []apiError{apiBadBody, {400, "INVALID_RECEIPT_REFERENCE", "The code, `job_id` or `request_id` isn't valid."},
 			{403, "RECEIPT_UNAVAILABLE", "No use of this invite has that `job_id` and `request_id`."}, apiNotJSON, apiManyInvites},
+	},
+	"POST /api/public/invitations/{token}/payment": {
+		Path: []apiField{apiCodePath}, Body: apiSignUpBody, Example: `{"request_id": "` + apiExampleAttempt + `"}`,
+		Answer: `{"url": "https://checkout.stripe.com/c/pay/cs_live_a1B2c3D4"}`,
+		Errors: append(slices.Concat([]apiError{apiBadBody, apiBadSignUp, apiNoSignUp}, apiStripeErrors),
+			apiError{409, "PAYMENTS_CLOSED", "Stripe isn't connected or doesn't accept its key, it has a test key and test payments aren't allowed, or Subscriptions is off."},
+			apiError{409, "PAYMENT_CONFIRMING", "It is paid for already and MUM is setting up the access."}, apiNotJSON, apiManyInvites),
+	},
+	"POST /api/public/invitations/{token}/payment/check": {
+		Sometimes: apiPlexProgress,
+		Path:      []apiField{apiCodePath}, Body: apiSignUpBody, Example: `{"request_id": "` + apiExampleAttempt + `"}`,
+		Answer: strings.Replace(apiExampleRedeemed, `"paid": false`, `"paid": true`, 1),
+		Errors: []apiError{apiBadBody, apiBadSignUp, apiNoSignUp, apiNotJSON, apiManyInvites},
+	},
+	"POST /api/public/invitations/{token}/payment/cancel": {
+		Path: []apiField{apiCodePath}, Body: apiSignUpBody, Example: `{"request_id": "` + apiExampleAttempt + `"}`, Answer: `{"cancelled": true}`,
+		Errors: append(slices.Concat([]apiError{apiBadBody, apiBadSignUp, apiNoSignUp}, apiStripeErrors),
+			apiError{409, "PAYMENT_CONFIRMING", "It is paid for already, so it can't be cancelled."}, apiNotJSON, apiManyInvites),
 	},
 	"POST /api/public/invitations/{token}/discord-authorizations": {
 		Path: []apiField{apiCodePath}, Body: []apiField{apiInviteRev}, Example: `{"invitation_revision": 1}`, Status: 201,

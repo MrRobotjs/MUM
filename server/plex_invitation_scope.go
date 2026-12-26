@@ -60,6 +60,10 @@ func loadPlexInvitationScope(ctx context.Context, tx *sql.Tx, digest string, rev
 			return scope, err
 		}
 		if !server.EffectiveActive {
+			// A server that is off is left out when the invitation is accepted.
+			if server.Type != "plex" {
+				continue
+			}
 			return scope, ErrConflict
 		}
 		if server.Type != "plex" {

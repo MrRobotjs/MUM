@@ -70,6 +70,8 @@ func newProvisioningFixture(t *testing.T, mode string) *provisioningFixture {
 				return
 			}
 			fmt.Fprint(w, `{"Id":"new-user"}`)
+		case "GET /System/Info":
+			fmt.Fprint(w, `{"ServerName":"fixture"}`)
 		case "GET /Users/new-user":
 			if f.mode == "policy_missing" {
 				fmt.Fprint(w, `{"Policy":{}}`)

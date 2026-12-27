@@ -91,3 +91,11 @@ func TestLastSignInDoesNotInferFromSession(t *testing.T) {
 		t.Fatalf("inferred last sign-in from session: %s", last.String)
 	}
 }
+
+func TestOverseerrRemovalMigrationLeavesNothingBehind(t *testing.T) {
+	_, s := testApp(t)
+	var left int
+	if err := s.reader.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name LIKE '%overseerr%' OR sql LIKE '%overseerr%'").Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d tables, columns or triggers left: %v", left, err)
+	}
+}

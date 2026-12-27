@@ -23,5 +23,5 @@ Do not include real passwords, API keys, tokens or personal data from your own m
 
 In scope: the MUM application (the Go server and the web interface), its Docker image and its release files.
 
-Out of scope: vulnerabilities in Plex, Jellyfin, Emby, Kavita, Audiobookshelf, Komga, RomM, Discord, Overseerr
+Out of scope: vulnerabilities in Plex, Jellyfin, Emby, Kavita, Audiobookshelf, Komga, RomM, Discord
 or other connected services themselves. Report those to the service's own maintainers.

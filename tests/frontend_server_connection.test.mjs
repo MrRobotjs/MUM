@@ -27,11 +27,9 @@ test('current saved-server connection checks',async t=>{
 });
 test('a connection test result holds until a tested field changes',async()=>{
  const {connectionFieldsKey:key}=await load();
- const tested={url:'https://media.test',api_key:'k',server_nickname:'One',public_url:'',overseerr_enabled:false,overseerr_url:'https://requests.test',overseerr_api_key:''};
- for(const other of [{server_nickname:'Two'},{public_url:'https://public.test'},{is_active:false},{overseerr_url:'https://other.test'},{url:' https://media.test '}])assert.equal(key({...tested,...other}),key(tested),JSON.stringify(other));
- for(const changed of [{url:'https://other.test'},{api_key:'k2'},{overseerr_enabled:true},{password:'p'}])assert.notEqual(key({...tested,...changed}),key(tested),JSON.stringify(changed));
- const overseerr={...tested,overseerr_enabled:true};
- assert.notEqual(key({...overseerr,overseerr_api_key:'o'}),key(overseerr));
+ const tested={url:'https://media.test',api_key:'k',server_nickname:'One',public_url:''};
+ for(const other of [{server_nickname:'Two'},{public_url:'https://public.test'},{is_active:false},{url:' https://media.test '}])assert.equal(key({...tested,...other}),key(tested),JSON.stringify(other));
+ for(const changed of [{url:'https://other.test'},{api_key:'k2'},{username:'u'},{password:'p'}])assert.notEqual(key({...tested,...changed}),key(tested),JSON.stringify(changed));
 });
 test('server forms keep a passed test and the edit page tests only changed connection settings',()=>{
  const file=path=>readFileSync(new URL(`../frontend/src/${path}`,import.meta.url),'utf8');

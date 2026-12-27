@@ -14,11 +14,6 @@ test('current profile projection and unknown capabilities',async t=>{
  await t.test('invalid targets make no request and multiline notes remain legitimate text',async()=>{const a=await setup();let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({data:{...dto(),notes:'One\nTwo\tThree'}})};await assert.rejects(a.fetchProfileMetadata(actor,'../other'));assert.equal(calls,0);assert.equal((await a.fetchProfileMetadata(actor,target)).notes,'One\nTwo\tThree')});
  await t.test('failed and late reads never replay, rotate or retain a newer session',async()=>{for(const mode of ['401','403','lost','token','cancel']){const a=await setup(),abort=new AbortController();let calls=0;globalThis.fetch=async r=>{calls++;assert.equal(r.method,'GET');if(mode==='lost')throw Error('lost');if(mode==='token')a.setAccessToken('newer');if(mode==='cancel')abort.abort();if(mode==='401'||mode==='403')return Response.json({error:{message:'denied'}},{status:Number(mode)});return Response.json({data:dto()})};await assert.rejects(a.fetchProfileMetadata(actor,target,abort.signal));assert.equal(calls,1);assert.equal(a.getAccessToken(),mode==='token'?'newer':'session')}});
 });
-test('Overseerr capability follows the server-side profile kind only',async t=>{
- const oldFetch=globalThis.fetch,oldWindow=globalThis.window;t.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow});globalThis.window={location:{origin:'http://mum.test'}};
- const service=(provider)=>({...dto(),user_type:'service',is_purge_whitelisted:false,server_id:1,server_nickname:'Fixture server',service_type:provider});
- for(const [row,expected] of [[service('plex'),true],[service('emby'),false],[{...dto(),capabilities:{overseerr:true}},false]]){const a=await load();a.setAccessToken('session');globalThis.fetch=async()=>Response.json({data:row});assert.equal((await a.fetchProfileMetadata(actor,target)).capabilities.overseerr,expected)}
-});
 test('library access status must be explicit',async t=>{
  const oldFetch=globalThis.fetch,oldWindow=globalThis.window;t.after(()=>{globalThis.fetch=oldFetch;globalThis.window=oldWindow});globalThis.window={location:{origin:'http://mum.test'}};
  const a=await load();a.setAccessToken('session');

@@ -45,7 +45,7 @@ The people, servers and titles in these pictures are invented.
 | Comics, manga and books | Kavita, Komga |
 | Games | RomM |
 
-It also connects to Radarr, Sonarr, Lidarr, Overseerr, Discord and Stripe. Servers differ in what they allow, so MUM offers only what each one supports.
+It also connects to Radarr, Sonarr, Lidarr, Discord and Stripe. Servers differ in what they allow, so MUM offers only what each one supports.
 
 ## Quick start
 

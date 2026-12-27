@@ -446,8 +446,8 @@ func moduleCapabilities(m mediaModule) []string {
 	if _, ok := instance.(userReader); ok {
 		capabilities = append(capabilities, "users.read", "users.sync")
 	}
-	// Plex sharing (Edit share changes, provisioning by sharing and the Overseerr
-	// integration) is still implemented by the core's sharing workflow.
+	// Plex sharing (Edit share changes, provisioning by sharing) is
+	// still implemented by the core's sharing workflow.
 	plexSharing := m.Definition.Access == provider.AccessShare
 	if _, ok := instance.(libraryAccessEditor); ok || plexSharing {
 		capabilities = append(capabilities, "users.libraries.update")
@@ -471,9 +471,6 @@ func moduleCapabilities(m mediaModule) []string {
 	}
 	if m.Definition.DownloadLabels {
 		capabilities = append(capabilities, "labels.downloads.sync")
-	}
-	if m.Definition.Overseerr {
-		capabilities = append(capabilities, "integrations.overseerr")
 	}
 	return capabilities
 }

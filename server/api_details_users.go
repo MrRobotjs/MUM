@@ -175,15 +175,6 @@ var apiUserDetails = map[string]apiDetail{
 		Errors: []apiError{apiBadBody, {400, "INVALID_REQUEST_LIMITS", "A limit isn't 1 to 1,000, or its days aren't 1 to 365."}, {404, "USER_NOT_FOUND", "There is no such MUM account."},
 			{409, "REQUEST_LIMITS_CHANGED", "The limits changed since they were read. Read them again."}, apiNotJSON},
 	},
-	"GET /api/users/{user}/overseerr": {
-		Path: apiUserPath,
-		Answer: `[{"server_id": 1, "server_name": "Home", "overseerr_user_id": null, "overseerr_username": null, "overseerr_email": null, "is_linked": false,
- "last_sync_at": null, "requests": [], "requests_pagination": null, "request_error": null},
- {"server_id": 2, "server_name": "Cabin", "overseerr_user_id": 5, "overseerr_username": "alex", "overseerr_email": "alex@example.com", "is_linked": true, "last_sync_at": "2026-12-23T18:00:00Z", "requests": [{"id": 41, "status": 1, "type": "movie", "createdAt": "2026-11-01T00:00:00.000Z",
- "media": {"mediaType": "movie", "tmdbId": 603, "status": 2, "details": {"title": "A Movie", "releaseDate": "1999-03-31", "posterPath": "/poster.jpg", "overview": "What it is about.", "voteAverage": 8.2}}}],
- "requests_pagination": {"current_page": 1, "has_next": false, "has_prev": false, "results_per_page": 5, "total_pages": 1, "total_results": 1}, "request_error": null}]`,
-		Errors: []apiError{apiForbidden, apiNotFound, {409, "CONFLICT", "This address takes no filters, or the person has too many accounts to show."}},
-	},
 	"GET /api/users/{user}/debug": {
 		Sometimes: []apiField{{Name: "user_info.server_name", About: "The server, for an account on a media server."}, {Name: "user_info.service_type", About: "The kind of server."}, {Name: "user_info.external_user_id", About: "The account's ID there."}, {Name: "user_info.external_user_alt_id", About: "Its other ID there, for Plex."}},
 		Path:      apiUserPath,

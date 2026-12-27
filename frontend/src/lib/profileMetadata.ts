@@ -4,7 +4,7 @@ import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
 import {parseAccountBadges,type AccountBadge} from './serviceBadges';
 import {parseAccountRoles,type AccountRole} from './accountRoles';
-export type ProfileCapabilities={resetPassword:false;editSettings:false;manageLinks:false;overseerr:boolean};
+export type ProfileCapabilities={resetPassword:false;editSettings:false;manageLinks:false};
 export type UserDetail = {
   uuid: string;
   username?: string | null;
@@ -99,7 +99,7 @@ export async function fetchProfileMetadata(actor:string,target:string,signal?:Ab
    local_username:service?null:p.username||null,external_username:service?p.username||null:null,external_email:service?p.email||null:null,external_user_id:externalUserId,external_user_alt_id:externalUserAltId,avatar_url:(p.avatar_url as string|null|undefined)??null,service_type:service?p.service_type:null,server_id:service?p.server_id as number:null,server_nickname:service?p.server_nickname:null,service_types:service?[p.service_type]:[],server_names:service&&p.server_nickname?[p.server_nickname]:[],linked_local_user:parent,libraries:p.libraries,has_all_libraries:p.has_all_libraries,library_policy_known:p.library_policy_known,
    linked_service_count:p.linked_service_count as number,roles:parseAccountRoles(p.roles),admin_access_waiting:p.admin_access_waiting===true,badges:parseAccountBadges(p.badges),
    allow_4k_transcode:p.allow_4k_transcode as boolean|null,is_purge_whitelisted:p.is_purge_whitelisted as boolean|null,access_state:service?accessState(p.access_state):null,is_discord_bot_whitelisted:null,is_home_user:null,shares_back:null,
-   last_login_at:p.mum_last_login_at,access_expires_at:p.access_expires_at,capabilities:{resetPassword:false,editSettings:false,manageLinks:false,overseerr:service&&p.service_type==='plex'}};
+   last_login_at:p.mum_last_login_at,access_expires_at:p.access_expires_at,capabilities:{resetPassword:false,editSettings:false,manageLinks:false}};
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel);}
 }
 

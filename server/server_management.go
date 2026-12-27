@@ -37,28 +37,23 @@ type ManagedServer struct {
 	Updated         string `json:"updated_at"`
 	Revision        int64  `json:"revision"`
 	ConfigRevision  int64  `json:"-"`
-	Overseerr       bool   `json:"overseerr_enabled"`
-	OverseerrURL    string `json:"overseerr_url"`
-	HasOverseerrKey bool   `json:"has_overseerr_api_key"`
 	// Capacity is the member count against the service's limit, for services
 	// that have one; set by the server list and detail reads.
-	Capacity     *serverCapacity `json:"member_capacity,omitempty"`
-	apiKey       string
-	overseerrKey string
+	Capacity *serverCapacity `json:"member_capacity,omitempty"`
+	apiKey   string
 }
 
 const serverSelect = `SELECT s.id,s.server_nickname,coalesce(s.server_name,''),s.service_type,s.url,
  coalesce(s.public_url,''),s.is_active,coalesce(p.enabled,0),coalesce(s.api_key,''),
- coalesce(s.last_version,''),coalesce(s.last_sync_at,''),coalesce(s.created_at,''),coalesce(s.updated_at,''),s.revision,s.last_status,coalesce(s.last_status_check,''),s.config_revision,s.overseerr_enabled,coalesce(s.overseerr_url,''),coalesce(s.overseerr_api_key,''),s.cache_images,s.color
+ coalesce(s.last_version,''),coalesce(s.last_sync_at,''),coalesce(s.created_at,''),coalesce(s.updated_at,''),s.revision,s.last_status,coalesce(s.last_status_check,''),s.config_revision,s.cache_images,s.color
  FROM media_servers s LEFT JOIN provider_settings p ON p.provider_id=s.service_type`
 
 type rowScanner interface{ Scan(...any) error }
 
 func scanServer(row rowScanner) (ManagedServer, error) {
 	var s ManagedServer
-	err := row.Scan(&s.ID, &s.Name, &s.ServerName, &s.Type, &s.URL, &s.PublicURL, &s.Active, &s.ProviderEnabled, &s.apiKey, &s.Version, &s.LastSync, &s.Created, &s.Updated, &s.Revision, &s.LastStatus, &s.LastStatusCheck, &s.ConfigRevision, &s.Overseerr, &s.OverseerrURL, &s.overseerrKey, &s.CacheImages, &s.Color)
+	err := row.Scan(&s.ID, &s.Name, &s.ServerName, &s.Type, &s.URL, &s.PublicURL, &s.Active, &s.ProviderEnabled, &s.apiKey, &s.Version, &s.LastSync, &s.Created, &s.Updated, &s.Revision, &s.LastStatus, &s.LastStatusCheck, &s.ConfigRevision, &s.CacheImages, &s.Color)
 	s.HasAPIKey = s.apiKey != ""
-	s.HasOverseerrKey = s.overseerrKey != ""
 	s.EffectiveActive = s.Active && s.ProviderEnabled
 	if definition, ok := providerDefinition(s.Type); ok {
 		s.VersionCheck = versionCheck(definition.TestedVersion, s.Version)
@@ -111,9 +106,6 @@ func (a *App) providers(w http.ResponseWriter, r *http.Request) {
 		}
 		if supportsDownloadLabels(def.ID) {
 			capabilities = append(capabilities, "labels.downloads.sync")
-		}
-		if moduleDefinition(def.ID).Overseerr {
-			capabilities = append(capabilities, "integrations.overseerr")
 		}
 		features := []mediaServiceFeature{}
 		if m, ok := findMediaModule(def.ID); ok {
@@ -228,17 +220,14 @@ func (a *App) getServer(w http.ResponseWriter, r *http.Request) {
 }
 
 type serverInput struct {
-	Name         *string `json:"server_nickname"`
-	Type         *string `json:"service_type"`
-	URL          *string `json:"url"`
-	APIKey       *string `json:"api_key"`
-	PublicURL    *string `json:"public_url"`
-	Active       *bool   `json:"is_active"`
-	Color        *string `json:"color"`
-	Revision     *int64  `json:"revision"`
-	Overseerr    *bool   `json:"overseerr_enabled"`
-	OverseerrURL *string `json:"overseerr_url"`
-	OverseerrKey *string `json:"overseerr_api_key"`
+	Name      *string `json:"server_nickname"`
+	Type      *string `json:"service_type"`
+	URL       *string `json:"url"`
+	APIKey    *string `json:"api_key"`
+	PublicURL *string `json:"public_url"`
+	Active    *bool   `json:"is_active"`
+	Color     *string `json:"color"`
+	Revision  *int64  `json:"revision"`
 }
 
 type nicknameConflict struct{ name, kind string }
@@ -355,36 +344,6 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_SERVER", err.Error())
 		return
 	}
-	before := []any{s.Overseerr, s.OverseerrURL, s.overseerrKey}
-	if input.Overseerr != nil {
-		s.Overseerr = *input.Overseerr
-	}
-	if input.OverseerrURL != nil {
-		s.OverseerrURL = strings.TrimRight(strings.TrimSpace(*input.OverseerrURL), "/")
-	}
-	// An omitted or empty key keeps the stored key; it is never returned.
-	if input.OverseerrKey != nil && *input.OverseerrKey != "" {
-		s.overseerrKey = *input.OverseerrKey
-	}
-	overseerrChanged := create || before[0] != s.Overseerr || before[1] != s.OverseerrURL || before[2] != s.overseerrKey
-	if s.Overseerr {
-		if !moduleDefinition(s.Type).Overseerr {
-			fail(w, 422, "UNSUPPORTED_INTEGRATION", "Overseerr can be attached only to a Plex server")
-			return
-		}
-		if err := validateOverseerrConfig(s.OverseerrURL, s.overseerrKey); err != nil {
-			fail(w, 400, "INVALID_OVERSEERR", err.Error())
-			return
-		}
-		// Verify a changed configuration before saving; the test runs outside the writer.
-		if overseerrChanged {
-			client, _ := newOverseerrClient(s.OverseerrURL, s.overseerrKey, a.ProviderHTTP)
-			if _, _, err := client.test(r.Context()); err != nil {
-				fail(w, 502, "OVERSEERR_UNAVAILABLE", overseerrMessage(err))
-				return
-			}
-		}
-	}
 	if input.Revision != nil && *input.Revision != s.Revision {
 		domainError(w, ErrConflict)
 		return
@@ -418,7 +377,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 			return conflict
 		}
 		if create {
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO media_servers(server_nickname,service_type,url,api_key,public_url,is_active,created_at,updated_at,overseerr_enabled,overseerr_url,overseerr_api_key,cache_images,color) VALUES(?,?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?,?)`, s.Name, s.Type, s.URL, s.apiKey, s.PublicURL, s.Active, now, now, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.CacheImages, s.Color)
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO media_servers(server_nickname,service_type,url,api_key,public_url,is_active,created_at,updated_at,cache_images,color) VALUES(?,?,?,?,?,?,?,?,?,?)`, s.Name, s.Type, s.URL, s.apiKey, s.PublicURL, s.Active, now, now, s.CacheImages, s.Color)
 			if err != nil {
 				return err
 			}
@@ -451,7 +410,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else {
-			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,overseerr_enabled=?,overseerr_url=nullif(?,''),overseerr_api_key=nullif(?,''),color=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Overseerr, s.OverseerrURL, s.overseerrKey, s.Color, now, s.ID, s.Revision)
+			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,color=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Color, now, s.ID, s.Revision)
 			if err != nil {
 				return err
 			}
@@ -492,13 +451,6 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	if monitoringDefault {
 		a.logger.Info("Activity monitoring enabled by default", "server_id", s.ID, "provider", s.Type, "interval_seconds", 30)
 	}
-	// Link a newly attached Overseerr right away; failures are recorded and the
-	// next users sync retries. The save itself has already committed.
-	if s.Overseerr && overseerrChanged {
-		refreshCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		_ = a.refreshOverseerrLinks(refreshCtx, s.ID)
-		cancel()
-	}
 	saved, err := a.loadServer(r.Context(), s.ID)
 	if err != nil {
 		domainError(w, err)
@@ -524,7 +476,7 @@ func (a *App) deleteServer(w http.ResponseWriter, r *http.Request) {
 		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
 			return err
 		}
-		for _, table := range []string{"service_accounts", "media_libraries", "media_stream_history", "log_entries", "notifications", "invite_servers", "invite_server_features", "invitation_grants", "provisioning_steps", "overseerr_user_links"} {
+		for _, table := range []string{"service_accounts", "media_libraries", "media_stream_history", "log_entries", "notifications", "invite_servers", "invite_server_features", "invitation_grants", "provisioning_steps"} {
 			var count int
 			if err := tx.QueryRowContext(r.Context(), "SELECT count(*) FROM "+table+" WHERE server_id=?", id).Scan(&count); err != nil {
 				return err
@@ -572,11 +524,8 @@ func (a *App) testProviderConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		URL              string `json:"url"`
-		APIKey           string `json:"api_key"`
-		OverseerrEnabled bool   `json:"overseerr_enabled"`
-		OverseerrURL     string `json:"overseerr_url"`
-		OverseerrKey     string `json:"overseerr_api_key"`
+		URL    string `json:"url"`
+		APIKey string `json:"api_key"`
 	}
 	if !decodeBody(w, r, &input) {
 		return
@@ -591,21 +540,7 @@ func (a *App) testProviderConnection(w http.ResponseWriter, r *http.Request) {
 		fail(w, 502, "UPSTREAM_FAILED", err.Error())
 		return
 	}
-	result := map[string]any{"success": true, "message": "Connected to " + info.Name, "server": info}
-	if input.OverseerrEnabled {
-		// Links are computed only for a saved server after its users sync.
-		check := map[string]any{"success": false, "linked_users": []any{}}
-		client, err := newOverseerrClient(input.OverseerrURL, input.OverseerrKey, a.ProviderHTTP)
-		if err != nil {
-			check["message"] = err.Error()
-		} else if version, total, err := client.test(r.Context()); err != nil {
-			check["message"] = overseerrMessage(err)
-		} else {
-			check["success"], check["message"] = true, fmt.Sprintf("Connected to Overseerr v%s; %d users visible", version, total)
-		}
-		result["overseerr"] = check
-	}
-	respond(w, 200, result)
+	respond(w, 200, map[string]any{"success": true, "message": "Connected to " + info.Name, "server": info})
 }
 func (a *App) testSavedServer(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.require(w, r, "administrator")
@@ -1009,11 +944,6 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 	// Platforms added to RomM are hidden from accounts MUM disabled.
 	if libraries {
 		a.keepPlatformsHidden(ctx, s.ID, provider)
-	}
-	// Overseerr links follow the committed Plex users; a failure is recorded on
-	// the Overseerr state and never fails the Plex sync.
-	if users && moduleDefinition(s.Type).Overseerr {
-		_ = a.refreshOverseerrLinks(ctx, s.ID)
 	}
 	return map[string]int{"libraries": len(libs), "users": len(accounts), "added": added, "updated": updated, "removed": removed}, nil
 }

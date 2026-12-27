@@ -64,10 +64,6 @@ Whoever has the key can manage your server. Don't show it in pictures or message
 
 Tofa offers two kinds of key. **Full admin** lets MUM do everything it can with Tofa. **Read only, can stop streams** is enough to watch what's playing, but MUM can't invite people or change them.
 
-### Overseerr
-
-A Plex server has an **Overseerr** tab. Fill it in if you use Overseerr with that server and want its accounts linked to the people in MUM.
-
 ## Keep it up to date
 
 MUM reads each server's users and libraries by itself. Under **Settings → System → Jobs** you choose how often for each server, whether it also happens when MUM starts, and whether to include TV episodes and music tracks.

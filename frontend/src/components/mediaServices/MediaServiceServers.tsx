@@ -181,7 +181,6 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
                       <Row label="Last synced">
                         {server.last_sync_at ? <span title={formatTimestamp(server.last_sync_at)}>{formatRelative(server.last_sync_at)}</span> : 'Not synced yet'}
                       </Row>
-                      {server.overseerr_enabled ? <Row label="Overseerr">{server.overseerr_url ? <ExternalLink href={server.overseerr_url} /> : 'On'}</Row> : null}
                     </div>
                     <ServerVersionNote service={service} server={server} />
                     {!service.enabled ? <p className="text-xs text-muted-foreground">Turn {service.name} on to change this server’s switch.</p> : null}

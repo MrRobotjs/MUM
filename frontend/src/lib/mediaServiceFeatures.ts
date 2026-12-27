@@ -10,5 +10,5 @@ export const MEDIA_SERVICE_FEATURE_GROUPS: readonly MediaServiceFeatureGroup[] =
   { title: 'Users', icon: faUsers, features: [['users.sync', 'Sync accounts'], ['users.invites', 'Invites'], ['users.library_access', 'Library access']] },
   { title: 'Libraries', icon: faLayerGroup, features: [['libraries.sync', 'Sync libraries'], ['libraries.titles', 'Browse titles'], ['libraries.collections', 'Collections']] },
   { title: 'Activity', icon: faTowerBroadcast, features: [['activity.live', 'Live streams'], ['activity.stop', 'Stop streams'], ['activity.history_import', 'Import play history']] },
-  { title: 'Extras', icon: faCircleNodes, features: [['extras.overseerr', 'Overseerr requests'], ['extras.download_labels', 'Download labels'], ['extras.resources', 'Server resources']] },
+  { title: 'Extras', icon: faCircleNodes, features: [['extras.download_labels', 'Download labels'], ['extras.resources', 'Server resources']] },
 ];

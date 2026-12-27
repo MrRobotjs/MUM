@@ -45,15 +45,9 @@ func TestAPIServerExamplesMatchRealAnswers(t *testing.T) {
 	empty := map[string]any{}
 	on := func(server int64) []string { return []string{"{server}", fmt.Sprint(server)} }
 
-	// Servers, with an Overseerr on the one of Plex.
-	overseerr := newOverseerrFixture(t)
+	// Servers.
 	a, s, token, _, _ := roleReadFixture(t)
-	plexServer := overseerrServer(t, a, token, overseerr)
-	seedPlexAccount(t, s, plexServer, "1001", "viewer")
-	if err := a.refreshOverseerrLinks(t.Context(), plexServer); err != nil {
-		t.Fatal(err)
-	}
-	c.call(a, "POST /api/servers/{server}/overseerr/requests/{request}/{action}", "", token, nil, nil, "{server}", fmt.Sprint(plexServer), "{request}", "41", "{action}", "approve")
+	plexServer := createManagedServer(t, a, token, "plex", "http://plex.fixture.invalid")
 	c.call(a, "GET /api/servers", "?service_type=plex", token, nil, nil)
 	c.call(a, "GET /api/providers/{provider}/servers", "", token, nil, nil, "{provider}", "plex")
 	c.call(a, "GET /api/servers/{server}", "", token, nil, nil, on(plexServer)...)
@@ -69,7 +63,7 @@ func TestAPIServerExamplesMatchRealAnswers(t *testing.T) {
 	fields := func(name string) map[string]any {
 		return map[string]any{"server_nickname": name, "url": upstream.URL, "api_key": "fixture-secret"}
 	}
-	c.call(a, "POST /api/providers/{provider}/test-connection", "", token, map[string]any{"url": upstream.URL, "api_key": "fixture-secret", "overseerr_enabled": true, "overseerr_url": overseerr.server.URL, "overseerr_api_key": overseerr.key}, nil, "{provider}", "jellyfin")
+	c.call(a, "POST /api/providers/{provider}/test-connection", "", token, map[string]any{"url": upstream.URL, "api_key": "fixture-secret"}, nil, "{provider}", "jellyfin")
 	added, _ := c.call(a, "POST /api/providers/{provider}/servers", "", token, fields("First"), nil, "{provider}", "jellyfin")
 	first := int64(added["id"].(float64))
 	c.call(a, "DELETE /api/servers/{server}", "", token, nil, nil, on(first)...)

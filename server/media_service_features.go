@@ -21,7 +21,7 @@ var mediaServiceFeatureKeys = []string{
 	"users.sync", "users.invites", "users.library_access",
 	"libraries.sync", "libraries.titles", "libraries.collections",
 	"activity.live", "activity.stop", "activity.history_import",
-	"extras.overseerr", "extras.download_labels", "extras.resources",
+	"extras.download_labels", "extras.resources",
 }
 
 // moduleFeatures lists a module's features in mediaServiceFeatureKeys order.
@@ -43,7 +43,6 @@ func moduleFeatures(m mediaModule) []mediaServiceFeature {
 		"activity.live":           live,
 		"activity.stop":           stops,
 		"activity.history_import": slices.Contains(importableHistory, m.Definition.ID),
-		"extras.overseerr":        has("integrations.overseerr"),
 		"extras.download_labels":  has("labels.downloads.sync"),
 		"extras.resources":        resources,
 	}

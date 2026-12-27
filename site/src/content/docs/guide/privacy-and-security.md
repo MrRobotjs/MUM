@@ -14,7 +14,7 @@ To do its work, MUM needs keys that can manage your servers. **Anyone who can re
 | MUM passwords | As a hash (Argon2id). The password can't be read back. |
 | Sign-ins | As a hash, with the device, address and time, so you can see and end them. |
 | Invite links, Plex sign-ins, Stripe key | Encrypted. The keys for that are separate files in the same folder. |
-| Keys for your media servers, Arr apps and Overseerr, and your own TMDB key | Readable in the database. MUM needs them as they are. |
+| Keys for your media servers and Arr apps, and your own TMDB key | Readable in the database. MUM needs them as they are. |
 | Discord app secret and webhooks | Readable in the database. |
 
 MUM doesn't store the passwords your guests choose in an invite, or the ones people type when they sign in with their media server login. It passes them on to that server.

@@ -1,7 +1,6 @@
 export * from './UsersTable';
 export * from "./ServiceAccountsCard";
 export * from "./ServiceAccountLinkModal";
-export * from "./OverseerrCard";
 export * from './UserSettingsCard';
 export * from './SyncUsersButton';
 export * from './ViewToggle';

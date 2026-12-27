@@ -8,7 +8,7 @@ const (
 	apiExampleServer = `"id": 1, "server_nickname": "Home", "server_name": "HOMESERVER", "service_type": "plex", "url": "http://192.168.1.20:32400", "public_url": "", "is_active": true,
  "cache_images": true, "color": "#e5a00d", "provider_enabled": true, "effective_active": true, "has_api_key": true, "last_version": "1.43.0", "version_check": "tested",
  "last_sync_at": "2026-12-23T04:00:00Z", "last_status": true, "last_status_check": "2026-12-23T18:29:00Z", "created_at": "2026-11-01T10:00:00Z", "updated_at": "2026-12-23T04:00:00Z",
- "revision": 14, "overseerr_enabled": false, "overseerr_url": "", "has_overseerr_api_key": false`
+ "revision": 14`
 	apiExampleCapacity = `"member_capacity": {"members": 42, "limit": 100, "home_members": 3, "home_limit": 15, "state": "open", "home_state": "open"}`
 	apiExampleInfo     = `"server": {"name": "HOMESERVER", "version": "1.43.0"}`
 
@@ -37,14 +37,10 @@ var (
 		{Name: "public_url", Type: "string", About: "The address people use to open the server."},
 		{Name: "is_active", Type: "boolean", About: "Whether MUM uses the server. A new server is on unless this is `false`."},
 		{Name: "color", Type: "string", About: "The server's colour, such as `#e5a00d`, or empty for the default."},
-		{Name: "overseerr_enabled", Type: "boolean", About: "Connects an Overseerr to the server. Plex only; the connection is tested before it is saved."},
-		{Name: "overseerr_url", Type: "string", About: "Overseerr's address."},
-		{Name: "overseerr_api_key", Type: "string", About: "Overseerr's API key. Leaving it out or empty keeps the saved one."},
 	}
 	apiSaveServerErrors = []apiError{apiBadBody, {400, "INVALID_SERVER", "The name, an address or the key is missing or isn't valid."}, {400, "INVALID_SERVER_NICKNAME", "The name has other characters than allowed, or no letter or number."},
-		{400, "INVALID_SERVER_COLOR", "The colour isn't six hexadecimal digits after a `#`."}, {400, "INVALID_OVERSEERR", "Overseerr's address or key isn't valid."},
-		{409, "SERVER_NICKNAME_CONFLICT", "Another server of this kind has a name that is too alike."}, apiNotJSON,
-		{422, "UNSUPPORTED_INTEGRATION", "Overseerr only works with Plex servers."}, {502, "OVERSEERR_UNAVAILABLE", "Overseerr couldn't be reached or refused the key."}}
+		{400, "INVALID_SERVER_COLOR", "The colour isn't six hexadecimal digits after a `#`."},
+		{409, "SERVER_NICKNAME_CONFLICT", "Another server of this kind has a name that is too alike."}, apiNotJSON}
 	apiSyncErrors = []apiError{apiBadBody, apiBadRevision, apiNoServer, {409, "CONFLICT", "The server or its media service is turned off, or the server changed since it was read."},
 		{409, "SYNC_BUSY", "Another sync is running."}, apiNotJSON, {502, "SYNC_FAILED", "The server couldn't be read. What MUM had saved is kept."}}
 
@@ -68,7 +64,7 @@ func apiSyncDetail(scope, counts string) apiDetail {
 
 var apiServerDetails = map[string]apiDetail{
 	"GET /api/providers": {Answer: `[{"id": "plex", "name": "Plex", "description": "Plex Media Server", "tested_version": "1.43.0", "enabled": true, "server_count": 1,
- "capabilities": ["auth.api_key", "server.test", "libraries.read", "users.sync"], "features": [{"key": "users.invites", "supported": true}, {"key": "extras.overseerr", "supported": true}]}]`},
+ "capabilities": ["auth.api_key", "server.test", "libraries.read", "users.sync"], "features": [{"key": "users.invites", "supported": true}, {"key": "extras.resources", "supported": true}]}]`},
 	"POST /api/providers/{provider}/enable":  {Path: apiMediaService, Answer: `{"id": "plex", "enabled": true}`, Errors: []apiError{apiNoService}},
 	"POST /api/providers/{provider}/disable": {Path: apiMediaService, Answer: `{"id": "plex", "enabled": false}`, Errors: []apiError{apiNoService}},
 	"GET /api/providers/{provider}/servers":  {Path: apiMediaService, Answer: `[{` + apiExampleServer + `, ` + apiExampleCapacity + `}]`, Errors: []apiError{apiNoService}},
@@ -79,14 +75,11 @@ var apiServerDetails = map[string]apiDetail{
 		Errors: append(slices.Clone(apiSaveServerErrors), apiError{400, "PROVIDER_MISMATCH", "The body names another kind of server than the address."}),
 	},
 	"POST /api/providers/{provider}/test-connection": {
-		Path: apiMediaService,
-		Body: []apiField{{Name: "url", Type: "string", Required: true, About: "The server's address."}, {Name: "api_key", Type: "string", Required: true, About: "Its key or token."},
-			{Name: "overseerr_enabled", Type: "boolean", About: "Also tests an Overseerr. Its result comes back as `overseerr`, which is left out otherwise."},
-			{Name: "overseerr_url", Type: "string", About: "Overseerr's address."}, {Name: "overseerr_api_key", Type: "string", About: "Overseerr's API key."}},
-		Example: `{"url": "http://192.168.1.20:32400", "api_key": "the server's token", "overseerr_enabled": true, "overseerr_url": "http://192.168.1.20:5055", "overseerr_api_key": "Overseerr's key"}`,
-		Answer: `{"success": true, "message": "Connected to HOMESERVER", ` + apiExampleInfo + `,
- "overseerr": {"success": true, "message": "Connected to Overseerr v1.34.0; 42 users visible", "linked_users": []}}`,
-		Errors: []apiError{apiBadBody, {400, "INVALID_SERVER", "The kind of server, the address or the key isn't valid."}, apiNotJSON, {502, "UPSTREAM_FAILED", "The server couldn't be reached or refused the key. The message says why."}},
+		Path:    apiMediaService,
+		Body:    []apiField{{Name: "url", Type: "string", Required: true, About: "The server's address."}, {Name: "api_key", Type: "string", Required: true, About: "Its key or token."}},
+		Example: `{"url": "http://192.168.1.20:32400", "api_key": "the server's token"}`,
+		Answer:  `{"success": true, "message": "Connected to HOMESERVER", ` + apiExampleInfo + `}`,
+		Errors:  []apiError{apiBadBody, {400, "INVALID_SERVER", "The kind of server, the address or the key isn't valid."}, apiNotJSON, {502, "UPSTREAM_FAILED", "The server couldn't be reached or refused the key. The message says why."}},
 	},
 	"GET /api/servers": {
 		Query:  []apiField{{Name: "service_type", Type: "string", About: "Only servers of this kind."}, {Name: "active_only", Type: "boolean", About: "`true` leaves out servers that are turned off."}},
@@ -166,15 +159,6 @@ var apiServerDetails = map[string]apiDetail{
 		Answer: `{"server_id": 1, "timespan": "seconds", "generated_at": "2026-12-23T18:30:00Z", "samples": [{"at": "2026-12-23T18:29:58Z", "bytes": 1250000, "lan": false, "account_id": "1234567", "device_id": "12"}],
  "accounts": [{"id": "1234567", "name": "alex"}], "devices": [{"id": "12", "name": "Living room"}]}`,
 		Errors: append([]apiError{{400, "INVALID_TIMESPAN", "The timespan isn't one of these."}, {400, "INVALID_SINCE", "`since` isn't a time in the past."}}, apiNoStatistics...),
-	},
-	"POST /api/servers/{server}/overseerr/requests/{request}/{action}": {
-		Path: append(slices.Clone(apiServerPath), apiField{Name: "request", Type: "integer", Required: true, About: "The request's ID in Overseerr."},
-			apiField{Name: "action", Type: "string", Required: true, About: "What to decide.", Values: []string{"approve", "decline"}}),
-		Answer: `{"request_id": 41, "status": 2, "outcome": "approved"}`,
-		Errors: []apiError{{400, "INVALID_OVERSEERR_ACTION", "The request's ID or the action isn't valid."}, apiNoServer, {409, "CONFLICT", "The server has no Overseerr."},
-			{409, "OVERSEERR_USER_NOT_LINKED", "Nobody linked in MUM made this request."}, {409, "OVERSEERR_REQUEST_NOT_PENDING", "It was already decided the other way."},
-			{409, "OVERSEERR_ACTION_NOT_VERIFIED", "Overseerr answered, but the request didn't change."}, {502, "OVERSEERR_UNAVAILABLE", "Overseerr couldn't be reached or refused the key."},
-			{503, "OVERSEERR_OUTCOME_UNCERTAIN", "Overseerr didn't answer, so the change may have been made. Look before trying again."}},
 	},
 
 	"POST /api/plex/authorizations": {

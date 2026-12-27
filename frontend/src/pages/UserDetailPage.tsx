@@ -12,7 +12,6 @@ import {HistoryPoster,HistoryTable,initialHistoryView,type HistoryView} from '..
 import {historyServiceName,offeredSource,type HistoryService,type TimelineSource} from '../lib/identityTimeline';
 import {useAuth} from '../contexts/AuthContext';
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/components/ui/select';
-import { useOverseerr } from '../hooks/useOverseerr';
 import { useServers } from '../hooks/useServers';
 import { useServerRoutes } from '../lib/serverRoutes';
 import { serverColorStyle } from '../lib/serverColor';
@@ -22,9 +21,6 @@ import {useIdentityPlayTotals} from '../hooks/useIdentityPlayTotals';
 import {nowPlaying,recentPlayText,watchTime,type PlayPeriod} from '../lib/identityPlayTotals';
 import {playerLogo} from '../lib/playerPlatforms';
 import {Progress} from '@/components/ui/progress';
-import {
-  OverseerrCard
-} from '../components/users';
 import {ProfileAccountLinks} from '../components/users/ProfileAccountLinks';
 import {useProfileAccountSnapshot} from '../hooks/useProfileAccountSnapshot';
 import {ProfileNotesCard} from '../components/users/ProfileNotesCard';
@@ -85,7 +81,7 @@ import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { Spinner } from '@/components/ui/spinner'
 import { UserAvatar } from '../components/users/UserAvatar';
 
-type TabKey = 'profile' | 'history' | 'settings' | 'linked-accounts' | 'overseerr' | 'security';
+type TabKey = 'profile' | 'history' | 'settings' | 'linked-accounts' | 'security';
 
 const getPlaybackInfo = (state?: string) => {
   const s = state?.toLowerCase() || '';
@@ -545,12 +541,6 @@ export const UserDetailPage = () => {
   const [historyView,setHistoryView]=useState<HistoryView>(initialHistoryView);
   useEffect(()=>{setHistoryView(initialHistoryView);},[effectiveUuid]);
   const history=useIdentityTimeline(effectiveUuid,historyView.server,historyView.records,historyView,activeTab==='history');
-  const {
-    overseerrLinks,
-    loading: overseerrLoading,
-    error: overseerrError
-  } = useOverseerr(effectiveUuid,Boolean(user?.capabilities.overseerr));
-  const { servers: plexServers } = useServers({ serviceType: 'plex', activeOnly: true });
   const routes = useServerRoutes();
 
 
@@ -592,19 +582,6 @@ export const UserDetailPage = () => {
   }
 
   const isServiceUser = user.user_type.toLowerCase() === 'service';
-  const plexServerNicknames = new Set(
-    (user.server_names ?? [])
-      .map((name) => name?.toLowerCase())
-      .filter((name): name is string => Boolean(name))
-  );
-  const isPlexUser = (user.service_types ?? []).some((type) => type?.toLowerCase() === 'plex');
-  const plexServerWithOverseerr = plexServers.find(
-    (server) =>
-      server.overseerr_enabled &&
-      (plexServerNicknames.has(server.server_nickname?.toLowerCase() ?? '') ||
-        plexServerNicknames.has(server.server_name?.toLowerCase() ?? ''))
-  );
-  const showOverseerrTab = isPlexUser && Boolean(plexServerWithOverseerr);
   const showSecurityTab = !isServiceUser;
 
   const heroTheme = getServiceMeta(user.service_type ?? user.service_types?.[0]);
@@ -615,7 +592,6 @@ export const UserDetailPage = () => {
     { key: 'history', label: 'History' },
     { key: 'linked-accounts', label: 'Linked accounts' },
     { key: 'settings', label: 'Settings' },
-    { key: 'overseerr', label: 'Overseerr', hidden: !user.capabilities.overseerr||!showOverseerrTab },
     { key: 'security', label: 'Security', hidden: !showSecurityTab }
   ];
 
@@ -705,14 +681,6 @@ export const UserDetailPage = () => {
 
           <TabsContent value="settings" className="pt-5">
             <SettingsTab user={user} refreshUser={refreshUser}/>
-          </TabsContent>
-
-          <TabsContent value="overseerr" className="pt-5">
-            {user.capabilities.overseerr?<OverseerrCard
-              links={overseerrLinks}
-              loading={overseerrLoading}
-              error={(overseerrError as Error) ?? undefined}
-            />:<p className="text-sm text-muted-foreground">Overseerr is unavailable in this profile view.</p>}
           </TabsContent>
 
           <TabsContent value="security" className="pt-5">

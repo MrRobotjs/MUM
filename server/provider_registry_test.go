@@ -15,7 +15,7 @@ func TestModuleCapabilitiesMatchPreviousLists(t *testing.T) {
 	// Every service with library access editing also syncs library items.
 	catalogued := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.libraries.update", "libraries.items.sync", "users.provision", "invitations.redeem", "labels.downloads.sync"}
 	// Plex provisions by sharing and keeps its sharing features in the core.
-	plexList := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.libraries.update", "users.downloads.update", "users.live_tv.update", "users.plex_home.update", "libraries.items.sync", "users.provision", "invitations.redeem", "labels.downloads.sync", "integrations.overseerr"}
+	plexList := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.libraries.update", "users.downloads.update", "users.live_tv.update", "users.plex_home.update", "libraries.items.sync", "users.provision", "invitations.redeem", "labels.downloads.sync"}
 	// Jellyfin and Emby also change Downloads and Live TV (the Features edit).
 	mediaFeatures := []string{"auth.api_key", "server.test", "libraries.read", "libraries.sync", "users.read", "users.sync", "users.libraries.update", "users.downloads.update", "users.live_tv.update", "libraries.items.sync", "users.provision", "invitations.redeem", "labels.downloads.sync"}
 	// Kavita and Audiobookshelf change Downloads only.

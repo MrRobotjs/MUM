@@ -29,7 +29,6 @@ var Definition = provider.Definition{
 	Access:          provider.AccessShare,
 	OwnerAccountID:  OwnerAccountID,
 	MemberLimit:     true,
-	Overseerr:       true,
 	TranscodePolicy: true,
 }
 

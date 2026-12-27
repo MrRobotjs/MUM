@@ -225,7 +225,7 @@ const adminUsers = createRoute({
     server: typeof search.server === 'string' || typeof search.server === 'number' ? String(search.server) : undefined,
   }),
 })
-const userTabs = ['profile', 'history', 'settings', 'linked-accounts', 'overseerr', 'security'] as const
+const userTabs = ['profile', 'history', 'settings', 'linked-accounts', 'security'] as const
 type UserTab = typeof userTabs[number]
 
 const adminUserByUuid = createRoute({

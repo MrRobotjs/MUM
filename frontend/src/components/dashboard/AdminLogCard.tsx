@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faClipboardList, faGear, faRotate, faServer, faShieldHalved, faTicket, faUserGear, faWandMagicSparkles, faFilm, faCircleInfo, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
+import { faClipboardList, faGear, faRotate, faServer, faShieldHalved, faTicket, faUserGear, faWandMagicSparkles, faCircleInfo, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
@@ -22,7 +22,6 @@ export function adminEventIcon(action: string | null): IconDefinition {
   if (a.startsWith('service.remote_access.')) return faShieldHalved;
   if (a.startsWith('service.') || a.startsWith('account.')) return faUserGear;
   if (a.startsWith('provisioning.')) return faWandMagicSparkles;
-  if (a.startsWith('overseerr.')) return faFilm;
   return faCircleInfo;
 }
 

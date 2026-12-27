@@ -25,9 +25,6 @@ export type Server = {
   /** How last_version compares with the release MUM was tested against; empty when either is unknown. */
   version_check?: 'tested' | 'newer' | 'older' | '';
   last_sync_at?: string | null;
-  overseerr_enabled?: boolean;
-  has_overseerr_api_key?: boolean;
-  overseerr_url?: string | null;
   websocket_refresh_interval?: number;
 };
 

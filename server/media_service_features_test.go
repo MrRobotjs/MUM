@@ -37,14 +37,14 @@ func TestMediaServiceFeatures(t *testing.T) {
 		}
 	}
 	want := map[string]map[string]bool{
-		// Plex: everything MUM does, including Overseerr and the server's resource graphs.
+		// Plex: everything MUM does, including the server's resource graphs.
 		"plex": {"users.sync": true, "users.invites": true, "users.library_access": true, "libraries.titles": true, "libraries.collections": true,
-			"activity.live": true, "activity.stop": true, "activity.history_import": true, "extras.overseerr": true, "extras.resources": true},
-		"jellyfin": {"users.sync": true, "activity.live": true, "activity.stop": true, "activity.history_import": true, "extras.overseerr": false, "extras.resources": false},
+			"activity.live": true, "activity.stop": true, "activity.history_import": true, "extras.resources": true},
+		"jellyfin": {"users.sync": true, "activity.live": true, "activity.stop": true, "activity.history_import": true, "extras.resources": false},
 		"tofa":     {"users.sync": true, "activity.live": true, "activity.stop": true, "users.invites": true, "libraries.titles": true},
 		// Audiobookshelf can't be watched live, but its listening history can be imported.
 		"audiobookshelf": {"activity.live": false, "activity.stop": false, "activity.history_import": true},
-		"kavita":         {"activity.live": false, "activity.history_import": false, "extras.overseerr": false},
+		"kavita":         {"activity.live": false, "activity.history_import": false},
 	}
 	for id, features := range want {
 		if supported[id] == nil {

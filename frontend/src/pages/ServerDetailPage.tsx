@@ -81,8 +81,6 @@ type ServerDetail = {
   created_at?: string | null;
   updated_at?: string | null;
   websocket_refresh_interval?: number | null;
-  overseerr_enabled?: boolean | null;
-  overseerr_url?: string | null;
   status?: ServerStatusPayload;
   member_capacity?: unknown;
 };
@@ -195,7 +193,6 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
     if (envelope.type === 'ServerHealth') void quietRefresh.current();
   }), []);
   const serverHost = formatUrlHost(server?.url);
-  const publicHost = formatUrlHost(server?.public_url);
   const totalItems = useMemo(
     // The server's count, else the synced catalogue's (Plex reports none).
     () => libraries.reduce((sum, lib) => sum + (lib.item_count ?? (lib.catalogue?.synced_at ? lib.catalogue.item_count ?? 0 : 0)), 0),
@@ -435,12 +432,6 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
                       <span className="font-medium text-right">{server.websocket_refresh_interval}s</span>
                     </div>
                   ) : null}
-                  <div className="flex justify-between gap-4">
-                    <span className="text-muted-foreground">Overseerr:</span>
-                    <span className="font-medium text-right">
-                      {server.overseerr_enabled ? `Enabled${publicHost && server.overseerr_url ? ` (${formatUrlHost(server.overseerr_url)})` : ''}` : 'Disabled'}
-                    </span>
-                  </div>
                   {statusError ? (
                     <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
                       {statusError}

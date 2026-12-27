@@ -25,8 +25,6 @@ func auditEventMessage(action string) string {
 	switch {
 	case strings.HasPrefix(action, "provisioning."):
 		return "A provisioning job changed"
-	case strings.HasPrefix(action, "overseerr."):
-		return "An Overseerr request was reviewed"
 	case strings.HasPrefix(action, "activity."):
 		return "Activity monitoring recorded an update"
 	}

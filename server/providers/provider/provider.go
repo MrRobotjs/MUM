@@ -39,9 +39,6 @@ type Definition struct {
 	// MemberLimit reports that the service limits how many people a server
 	// can be shared with, so MUM counts them.
 	MemberLimit bool
-	// Overseerr reports that an Overseerr instance can be attached to a
-	// server of this service.
-	Overseerr bool
 	// TranscodePolicy reports that MUM can enforce a 4K transcode policy: the
 	// server reports transcode decisions and MUM can stop those streams.
 	TranscodePolicy bool

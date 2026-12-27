@@ -23,7 +23,7 @@ type fakePlexHistory struct {
 	entries []string // one XML element each
 	methods []string
 	queries []string // the raw query of every request
-	failAt  int // start offset that answers 503; -1 never
+	failAt  int      // start offset that answers 503; -1 never
 	block   chan struct{}
 	onPage  func(f *fakePlexHistory, start int) // called after a page is served, with f.mu held
 }

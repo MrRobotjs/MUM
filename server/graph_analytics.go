@@ -127,7 +127,7 @@ var graphDevicePalette = []string{"#06b6d4", "#3b82f6", "#8b5cf6", "#64748b", "#
 
 func readGraphDevices(ctx context.Context, tx *sql.Tx, q graphQuery, since string, active map[int64]bool) (graphDeviceCounts, error) {
 	out := graphDeviceCounts{Devices: map[int64]map[string]int64{}, Methods: map[int64]map[string]int64{}}
-	rows, err := tx.QueryContext(ctx, `SELECT h.server_id,coalesce(h.client,''),coalesce(h.device_name,''),coalesce(h.play_method,''),count(*) FROM media_activity_history h
+	rows, err := tx.QueryContext(ctx, `SELECT h.server_id,coalesce(h.client,''),coalesce(h.device_name,''),coalesce(h.play_method,''),count(*) FROM `+timedPlays+` h
 	 WHERE h.first_seen_at>=? AND (?=0 OR h.server_id=?) GROUP BY 1,2,3,4`, since, q.Server, q.Server)
 	if err != nil {
 		return out, err
@@ -192,7 +192,7 @@ func graphTopBuckets(counts map[string]int64, limit int) ([]string, bool) {
 // active source and hour of the day in the query's zone. Timestamps are
 // fixed-width UTC, so the window is a string comparison.
 func readGraphHourly(ctx context.Context, tx *sql.Tx, q graphQuery, since string, active map[int64]bool) (map[int64]*[24]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT h.server_id,`+zoneQuarterColumns("h.first_seen_at")+`,count(*) FROM media_activity_history h
+	rows, err := tx.QueryContext(ctx, `SELECT h.server_id,`+zoneQuarterColumns("h.first_seen_at")+`,count(*) FROM `+timedPlays+` h
 	 WHERE h.first_seen_at>=? AND (?=0 OR h.server_id=?) GROUP BY 1,2,3`, since, q.Server, q.Server)
 	if err != nil {
 		return nil, err
@@ -228,7 +228,7 @@ func readGraphWatchTime(ctx context.Context, tx *sql.Tx, q graphQuery, since str
 	rows, err := tx.QueryContext(ctx, `SELECT h.server_id,`+zoneQuarterColumns("h.first_seen_at")+`,
 	 sum(CASE WHEN julianday(h.last_seen_at)>julianday(h.first_seen_at) THEN (julianday(h.last_seen_at)-julianday(h.first_seen_at))*86400.0
 	  WHEN h.position_ticks>0 THEN h.position_ticks/10000000.0 ELSE 0 END)
-	 FROM media_activity_history h WHERE h.first_seen_at>=? AND (?=0 OR h.server_id=?) GROUP BY 1,2,3`, since, q.Server, q.Server)
+	 FROM `+timedPlays+` h WHERE h.first_seen_at>=? AND (?=0 OR h.server_id=?) GROUP BY 1,2,3`, since, q.Server, q.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +476,7 @@ func (a *App) graphAnalytics(w http.ResponseWriter, r *http.Request) {
 	meta := graphMeta{
 		GeneratedAt: utcTimestamp(now),
 		Filters:     map[string]any{"days": query.Days, "server_id": server, "server_mode": mode, "scoped_server_count": scoped, "tz": query.Zone.String()},
-		Sources: map[string]string{"hourly_activity": "media_activity_history.first_seen_at (hours in the tz filter's zone)",
+		Sources: map[string]string{"hourly_activity": "first_seen_at of plays MUM recorded or imported from Tautulli (hours in the tz filter's zone)",
 			"device_preferences":  "media_activity_history.client and device_name (classified; device names are not returned)",
 			"playback_health":     "media_activity_history.play_method (last reported per observation)",
 			"watch_time_activity": "media_activity_history first_seen_at/last_seen_at span, else position_ticks (days in the tz filter's zone)"},

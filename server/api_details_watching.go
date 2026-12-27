@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	apiExampleWatched = `{"observation_source": "ws", "server_id": "1", "provider": "plex", "observed_at": "2026-12-23T18:29:58Z", "age_seconds": 2, "freshness": "fresh", "pending": "none", "last_result": "fresh"`
@@ -16,9 +19,12 @@ const (
  "ended_observation_at": null, "end_reason": null, "paused": false, "position_ticks": "18000000000", "duration_ticks": "27000000000"}`
 	apiExampleRecorded = `{` + apiExampleStream + `, "ended_observation_at": "2026-12-23T18:30:00Z", "end_reason": "not_observed", "library_name": "TV Shows", "client": "Plex Web", "poster_url": "/api/activity/history-images/9051?…"}`
 	apiExampleCounts   = `"recorded_observations": "120", "ended_observations": "119", "retained_current_observations": "1", "fresh_current_observations": "1"`
-	apiExampleTimeline = `{"source": "mum", "id": "mum-9051", "server_id": "1", "service_uuid": "` + apiExampleService + `", "media_type": "episode", "title": "The Pilot", "parent_title": "A Show", "library_name": "TV Shows", "played_at": "2026-12-22T21:10:00Z",
+	apiExampleTimeline = `{"source": "mum", "from_tautulli": false, "id": "mum-9051", "server_id": "1", "service_uuid": "` + apiExampleService + `", "media_type": "episode", "title": "The Pilot", "parent_title": "A Show", "library_name": "TV Shows", "played_at": "2026-12-22T21:10:00Z",
  "client": "Plex Web", "play_method": "direct_play", "position_ticks": "27000000000", "duration_ticks": "27000000000", "platform": "Chrome", "player": "Living room", "ip_address": "203.0.113.7", "stopped_at": "2026-12-22T21:55:00Z", "paused_seconds": "60",
  "watched_seconds": "2640", "in_progress": false, "listened_seconds": null, "person_uuid": "` + apiExamplePerson + `", "person_name": "alex", "link": {"library_id": 2, "media_id": 310, "episode_id": 4412}, "poster_url": "/api/activity/history-images/9051?…"}`
+	apiTautulliReading = `{"server_id": 1, "state": "reading", "source": "connection", "error_code": null, "progress": {"step": "waiting", "done": 0, "total": null, "seconds": 0}, "summary": null}`
+	apiTautulliReady   = `{"server_id": 1, "state": "ready", "source": "connection", "error_code": null, "progress": null, "summary": {"plays": 18240, "people": 23, "unknown_people": 2, "oldest_play": "2019-03-02T19:00:00Z", "newest_play": "2026-12-23T17:00:00Z",
+ "new_plays": 8740, "updated_plays": 6400, "already_stored": 0, "already_recorded": 3100, "skipped": 4, "other_servers": false}}`
 	apiExampleShownServer = `[{"server_id": "1", "name": "Home", "service_type": "plex", "live": true, "history": true}]`
 	apiExampleGroup       = `"plays": {"movies": 1, "tv": 3}, "seconds": {"movies": 3600, "tv": 9000}`
 	apiExampleMethods     = `"plays": {"direct_play": 3, "transcode": 1}, "seconds": {"direct_play": 9000, "transcode": 3600}`
@@ -38,6 +44,8 @@ var (
 	apiBadImport    = apiError{400, "INVALID_HISTORY_IMPORT", "The person or the server isn't valid."}
 	apiNoImport     = apiError{409, "HISTORY_UNAVAILABLE", "The server keeps no history MUM can import, is turned off or has no key."}
 	apiImportBusy   = apiError{409, "HISTORY_RUNNING", "The server's history is already being imported."}
+	apiNoTautulli   = apiError{409, "HISTORY_UNAVAILABLE", "The server isn't a Plex server, is turned off or has no key."}
+	apiTautulliBusy = apiError{409, "TAUTULLI_BUSY", "Another Tautulli history is being read."}
 	apiPlayIDs      = []apiField{{Name: "ids", Type: "strings", Required: true, About: "The plays' `id`s, 1 to 500. All of them have to belong here, or none is deleted."}}
 	apiBadPlayIDs   = apiError{400, "INVALID_HISTORY_DELETE", "There are none, too many or repeated IDs, or one isn't valid."}
 	apiPlayActive   = apiError{409, "HISTORY_PLAY_ACTIVE", "One of the plays is still going on."}
@@ -161,7 +169,7 @@ var apiWatchingDetails = map[string]apiDetail{
 	},
 	"GET /api/servers/{server}/play-history": {
 		Path: apiServerPath,
-		Answer: `{"server_id": 1, "state": "completed", "scope": "server", "started_at": "2026-12-20T10:00:00Z", "finished_at": "2026-12-20T10:04:00Z", "total": 5000, "read": 5000, "added": 4800, "already_stored": 100, "already_recorded": 60, "unknown_accounts": 40,
+		Answer: `{"server_id": 1, "state": "completed", "scope": "server", "started_at": "2026-12-20T10:00:00Z", "finished_at": "2026-12-20T10:04:00Z", "total": 5000, "read": 5000, "added": 4800, "updated": 0, "already_stored": 100, "already_recorded": 60, "unknown_accounts": 40,
  "error_code": null, "stored_plays": 4900, "oldest_play": "2021-02-01T20:00:00Z", "newest_play": "2026-11-01T19:00:00Z", "mum_since": "2026-11-01T20:00:00Z"}`,
 		Errors: []apiError{apiNoServer},
 	},
@@ -171,8 +179,27 @@ var apiWatchingDetails = map[string]apiDetail{
 	"GET /api/servers/{server}/play-history/imports": {
 		Path: apiServerPath,
 		Answer: `{"server_id": 1, "imports": [{"id": 6, "source": "server", "state": "completed", "started_at": "2026-12-20T10:00:00Z", "finished_at": "2026-12-20T10:04:00Z", "started_by": {"uuid": "` + apiExampleActor + `", "name": "owner"}, "total": 5000, "read": 5000,
- "added": 4800, "already_stored": 100, "already_recorded": 60, "unknown_accounts": 40, "accounts": 12, "media": {"movie": 800, "episode": 4000}, "oldest_play": "2021-02-01T20:00:00Z", "newest_play": "2026-11-01T19:00:00Z", "error_code": null}]}`,
+ "added": 4800, "updated": 0, "already_stored": 100, "already_recorded": 60, "unknown_accounts": 40, "accounts": 12, "media": {"movie": 800, "episode": 4000}, "oldest_play": "2021-02-01T20:00:00Z", "newest_play": "2026-11-01T19:00:00Z", "error_code": null}]}`,
 		Errors: []apiError{apiNoServer},
+	},
+	"GET /api/servers/{server}/play-history/tautulli": {Path: apiServerPath, Answer: apiTautulliReady, Errors: []apiError{apiNoServer}},
+	"DELETE /api/servers/{server}/play-history/tautulli": {
+		Path: apiServerPath, Answer: `{"server_id": 1, "state": "none", "source": null, "error_code": null, "progress": null, "summary": null}`, Errors: []apiError{apiNoServer},
+	},
+	"POST /api/servers/{server}/play-history/tautulli/connect": {
+		Path: apiServerPath, Status: 202,
+		Body: []apiField{{Name: "address", Type: "string", Required: true, About: "Where Tautulli is, starting with `http://` or `https://`, with its path if it has one."},
+			{Name: "api_key", Type: "string", Required: true, About: "Tautulli's API key, from its **Settings → Web Interface**. It is used once and not saved."}},
+		Example: `{"address": "http://192.168.1.20:8181", "api_key": "the API key"}`, Answer: apiTautulliReading,
+		Errors: []apiError{apiBadBody, {400, "INVALID_TAUTULLI", "The address or the API key isn't valid."}, apiNoServer, apiNoTautulli, apiTautulliBusy, apiNotJSON, apiShuttingDown},
+	},
+	"POST /api/servers/{server}/play-history/tautulli/file": {
+		Path: apiServerPath, Status: 202, Answer: strings.Replace(apiTautulliReading, "connection", "file", 1),
+		Errors: []apiError{apiNoServer, apiNoTautulli, apiTautulliBusy, {413, "FILE_TOO_LARGE", "The file is larger than 4 GB."}, {415, "FILE_REQUIRED", "The body isn't sent as `application/octet-stream`."}, apiShuttingDown},
+	},
+	"POST /api/servers/{server}/play-history/tautulli/import": {
+		Path: apiServerPath, Status: 202, Answer: `{"server_id": 1, "state": "running", "started_at": "2026-12-23T18:30:00Z"}`,
+		Errors: []apiError{apiNoServer, apiNoTautulli, {409, "TAUTULLI_NOT_CHECKED", "There is no finished check for this server, or its hour is over."}, apiImportBusy, apiShuttingDown},
 	},
 	"GET /api/activity/identities/{identity}/history-import": {
 		Path: apiPersonPath, Query: []apiField{{Name: "server", Type: "integer", Required: true, About: "The server the history is on."}},
@@ -189,7 +216,7 @@ var apiWatchingDetails = map[string]apiDetail{
 	"GET /api/activity/statistics": {
 		Query: []apiField{{Name: "days", Type: "integer", About: "How many days back, up to 3650, or `0` for all time. 7 is the default."}, apiWhichServer,
 			{Name: "order", Type: "string", About: "What makes a title or person rank higher. `plays` is the default.", Values: []string{"plays", "duration"}},
-			{Name: "imported", Type: "string", About: "`1` also counts imported plays from before MUM started recording a server.", Values: []string{"0", "1"}}},
+			{Name: "imported", Type: "string", About: "`1` also counts imported plays: all of those from Tautulli, and the others from before MUM started recording a server.", Values: []string{"0", "1"}}},
 		Answer: `{"days": 7, "server_id": null, "order": "plays", "with_imported": false, "totals": {"plays": 120, "seconds": 432000, "people": 9, "titles": 44},
  "sections": [{"kind": "shows", "items": [{"server_id": 1, "title": "A Show", "subtitle": null, "plays": 12, "seconds": 32000, "people": 3, "poster_url": "/api/activity/history-images/9051?…", "not_in_library": true, "played_at": "2026-12-22T21:10:00Z",
  "user_uuid": "` + apiExamplePerson + `", "library_id": 2, "library_type": "show", "avatar_url": "/api/service-avatars/12?…", "user_name": "alex", "link": {"library_id": 2, "media_id": 310, "episode_id": null}, "server_ids": [1]}]}],
@@ -222,7 +249,7 @@ var apiWatchingDetails = map[string]apiDetail{
  "users_media": [{"label": "alex", "id": "` + apiExamplePerson + `", ` + apiExampleGroup + `}], "users_modes": [{"label": "alex", "id": "` + apiExamplePerson + `", ` + apiExampleMethods + `}],
  "platforms_media": [{"label": "Chrome", ` + apiExampleGroup + `}], "platforms_modes": [{"label": "Chrome", ` + apiExampleMethods + `}],
  "source_resolution": [{"label": "1080p", "plays": {"total": 4}, "seconds": {"total": 12600}}], "source_resolution_missing": 0, "stream_resolution": [{"label": "720p", "plays": {"total": 4}, "seconds": {"total": 12600}}], "stream_resolution_missing": 2}`,
-		Meta:   `{"unavailable": false, "notes": ["Recorded activity only; imported plays are not included."]}`,
+		Meta:   `{"unavailable": false, "notes": ["Plays MUM recorded or imported from Tautulli. Plays from a server's own history are not included."]}`,
 		Errors: []apiError{apiBadGraph},
 	},
 }

@@ -7,7 +7,7 @@ const load = () => loadFrontend("export * from './src/lib/playHistory';export {s
 const source = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
 
 const run = {id: 7, source: 'server', state: 'completed', started_at: '2026-12-18T10:00:00Z', finished_at: '2026-12-18T10:02:05Z', started_by: {uuid: 'u1', name: 'Admin'},
-  total: 1500, read: 1500, added: 1234, already_stored: 200, already_recorded: 66, unknown_accounts: 3, accounts: 12, media: {movie: 1000, episode: 234},
+  total: 1500, read: 1500, added: 1234, updated: 0, already_stored: 200, already_recorded: 66, unknown_accounts: 3, accounts: 12, media: {movie: 1000, episode: 234},
   oldest_play: '2024-01-02T00:00:00Z', newest_play: '2026-12-17T00:00:00Z', error_code: null};
 
 function serve(t, body) {
@@ -55,6 +55,9 @@ test('a run is summed up in a line, and its details in plain words', async () =>
   assert.equal(importRunTitle(parsed, 'plex'), 'Added 1,234 plays');
   assert.equal(importRunTitle({...parsed, added: 1}, 'plex'), 'Added 1 play');
   assert.equal(importRunTitle({...parsed, added: 0}, 'plex'), 'Nothing new to add');
+  assert.equal(importRunTitle({...parsed, updated: 6400}, 'plex'), 'Added 1,234 plays and details to 6,400');
+  assert.equal(importRunTitle({...parsed, added: 0, updated: 1}, 'plex'), 'Added details to 1 play');
+  assert.equal(importRunTitle({...parsed, state: 'failed', errorCode: 'file_unreadable'}, 'plex'), 'Stopped: Tautulli’s history could not be read');
   assert.equal(importRunTitle({...parsed, state: 'running'}, 'plex'), 'Importing');
   assert.equal(importRunTitle({...parsed, state: 'failed', errorCode: 'server_read_failed'}, 'plex'), 'Stopped: Plex could not be read');
   assert.equal(importRunTitle({...parsed, state: 'stopped', errorCode: 'interrupted'}, 'jellyfin'), 'Interrupted when MUM stopped');

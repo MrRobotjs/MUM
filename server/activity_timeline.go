@@ -30,7 +30,9 @@ import (
 var timelinePageSize = 100
 
 type timelineItem struct {
-	Source      string  `json:"source"` // "mum" or the server's type
+	Source string `json:"source"` // "mum" or the server's type
+	// Whether an imported play has Tautulli's details.
+	Tautulli    bool    `json:"from_tautulli"`
 	ID          string  `json:"id"`
 	Server      string  `json:"server_id"`
 	Service     string  `json:"service_uuid"`
@@ -40,13 +42,13 @@ type timelineItem struct {
 	LibraryName *string `json:"library_name"`
 	// When MUM first saw the play, or the time the server recorded for it.
 	PlayedAt string `json:"played_at"`
-	// Recorded by MUM only; null for imported plays. Position and duration
+	// Known for MUM's plays and those from Tautulli. Position and duration
 	// are also known for plays imported from Audiobookshelf.
 	Client     *string `json:"client"` // the app (Plex's product)
 	PlayMethod *string `json:"play_method"`
 	Position   *string `json:"position_ticks"`
 	Duration   *string `json:"duration_ticks"`
-	// MUM's plays only: the platform, when MUM last
+	// MUM's plays and those from Tautulli only: the platform, when MUM last
 	// saw the play, its paused time (null for plays recorded before MUM kept
 	// it) and its watched time, counted as on the Profile tab. The player (a
 	// device name) and IP address are for administrators only.
@@ -133,7 +135,7 @@ func (f timelineFilter) includesMUM(server timelineServer) bool {
 }
 
 func (f timelineFilter) includesImported(server timelineServer) bool {
-	return f.Records != "mum" && server.History && len(f.Methods) == 0
+	return f.Records != "mum" && server.History
 }
 
 type timelineCursor struct {
@@ -527,17 +529,22 @@ func timelinePersonNameForService(person, service string) string {
 func readTimelineImported(ctx context.Context, tx *sql.Tx, actor string, q activityReadQuery, c timelineCursor, f timelineFilter) ([]timelineItem, error) {
 	query := `SELECT i.rowid,i.server_id,s.uuid,ms.service_type,coalesce(i.media_type,''),coalesce(i.title,''),coalesce(i.grandparent_title,i.parent_title),
 	 (SELECT l.name FROM media_libraries l WHERE l.server_id=i.server_id AND l.external_id=i.library_id),i.viewed_at,i.poster_path IS NOT NULL,i.position_seconds,i.duration_seconds,i.listened_seconds,
+	 i.started_at IS NOT NULL,i.client,i.play_method,i.platform,CASE WHEN ? THEN i.device_name END,CASE WHEN ? THEN i.ip_address END,i.stopped_at,i.paused_seconds,i.watched_seconds,
 	 ` + timelineImportedPerson + `,` + timelinePersonNameForService(timelineImportedPerson, "s.uuid") + `,
-	 coalesce(i.item_id,''),'',coalesce(i.poster_item,'')
+	 coalesce(i.item_id,''),coalesce(i.parent_item_id,''),coalesce(i.poster_item,'')
 	 FROM history_imports i JOIN media_servers ms ON ms.id=i.server_id JOIN service_accounts s ON s.server_id=i.server_id AND s.external_user_id=i.account_id
 	 WHERE (i.viewed_at<? OR i.viewed_at=? AND ?='p' AND i.rowid<?)`
-	args := []any{c.At, c.At, c.Source, c.ID}
+	args := []any{q.All, q.All, c.At, c.At, c.Source, c.ID}
 	if f.Server != 0 {
 		query += ` AND i.server_id=?`
 		args = append(args, f.Server)
 	}
 	if len(f.Types) > 0 {
 		in, inArgs := inList(historyCategory("i.media_type"), f.Types)
+		query, args = query+in, append(args, inArgs...)
+	}
+	if len(f.Methods) > 0 {
+		in, inArgs := inList("i.play_method", f.Methods)
 		query, args = query+in, append(args, inArgs...)
 	}
 	filter, filterArgs := importedPlayFilter(actor, q)
@@ -555,8 +562,9 @@ func readTimelineImported(ctx context.Context, tx *sql.Tx, actor string, q activ
 	for rows.Next() {
 		var item timelineItem
 		var server int64
-		var position, duration, listened sql.NullInt64
+		var position, duration, listened, paused, watched sql.NullInt64
 		if err := rows.Scan(&item.rowID, &server, &item.Service, &item.Source, &item.Kind, &item.Title, &item.ParentTitle, &item.LibraryName, &item.PlayedAt, &item.hasPoster, &position, &duration, &listened,
+			&item.Tautulli, &item.Client, &item.PlayMethod, &item.Platform, &item.Player, &item.IP, &item.StoppedAt, &paused, &watched,
 			&item.PersonUUID, &item.PersonName, &item.item, &item.parent, &item.art); err != nil {
 			return nil, err
 		}
@@ -568,10 +576,14 @@ func readTimelineImported(ctx context.Context, tx *sql.Tx, actor string, q activ
 			return &text
 		}
 		item.Position, item.Duration = ticks(position), ticks(duration)
-		if listened.Valid {
-			v := strconv.FormatInt(listened.Int64, 10)
-			item.Listened = &v
+		seconds := func(v sql.NullInt64) *string {
+			if !v.Valid {
+				return nil
+			}
+			text := strconv.FormatInt(v.Int64, 10)
+			return &text
 		}
+		item.Listened, item.Paused, item.Watched = seconds(listened), seconds(paused), seconds(watched)
 		item.ID = item.Source + "-" + strconv.FormatInt(item.rowID, 10)
 		item.Server = strconv.FormatInt(server, 10)
 		item.serverID = server

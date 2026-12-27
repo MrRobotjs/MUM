@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// Graphs use recorded observations, not imported play entries, so the same
-// playback cannot be counted twice. Missing attributes are reported as unknown.
+// Graphs use the plays whose times are known (timedPlays), not the entries of
+// a server's own history. Missing attributes are reported as unknown.
 type graphBreakdownRow struct {
 	Label   string           `json:"label"`
 	ID      string           `json:"id,omitempty"`
@@ -166,7 +166,7 @@ func (a *App) graphBreakdowns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "meta": map[string]any{"unavailable": !available, "notes": []string{"Recorded activity only; imported plays are not included.", "Concurrent peaks use observed first-to-last intervals and the last recorded delivery mode; actual playback may differ. Mode peaks are independent."}}})
+	_ = json.NewEncoder(w).Encode(map[string]any{"data": data, "meta": map[string]any{"unavailable": !available, "notes": []string{"Plays MUM recorded or imported from Tautulli. Plays from a server's own history are not included.", "Concurrent peaks use observed first-to-last intervals and the last recorded delivery mode; actual playback may differ. Mode peaks are independent."}}})
 }
 
 func readGraphBreakdowns(ctx context.Context, tx *sql.Tx, q graphQuery, personFilter, rank string, now time.Time, active map[int64]bool) (map[string]any, error) {
@@ -208,7 +208,7 @@ func readGraphBreakdowns(ctx context.Context, tx *sql.Tx, q graphQuery, personFi
 	 CASE lower(h.media_type) WHEN 'movie' THEN 'movies' WHEN 'episode' THEN 'tv' WHEN 'track' THEN 'music' WHEN 'audio' THEN 'music' WHEN 'photo' THEN 'photos' ELSE 'other' END,
 	 coalesce(h.play_method,''),coalesce(h.platform,''),coalesce(h.client,''),coalesce(h.source_resolution,''),coalesce(h.stream_resolution,''),`+mumWatchedSeconds+`,coalesce(h.owner_uuid,h.service_uuid),
 	 coalesce((SELECT u.local_username FROM user_accounts u WHERE u.uuid=coalesce(h.owner_uuid,h.service_uuid)),(SELECT sa.external_username FROM service_accounts sa WHERE sa.uuid=coalesce(h.owner_uuid,h.service_uuid)),'Unknown')
-	 FROM media_activity_history h WHERE h.first_seen_at<? AND (h.last_seen_at>=? OR h.first_seen_at>=?) AND (?=0 OR h.server_id=?) AND (?='' OR coalesce(h.owner_uuid,h.service_uuid)=?) AND h.server_id IN (SELECT value FROM json_each(?)) LIMIT 100001`, utcTimestamp(end), utcTimestamp(start), utcTimestamp(start), q.Server, q.Server, personFilter, personFilter, string(activeJSON))
+	 FROM `+timedPlays+` h WHERE h.first_seen_at<? AND (h.last_seen_at>=? OR h.first_seen_at>=?) AND (?=0 OR h.server_id=?) AND (?='' OR coalesce(h.owner_uuid,h.service_uuid)=?) AND h.server_id IN (SELECT value FROM json_each(?)) LIMIT 300001`, utcTimestamp(end), utcTimestamp(start), utcTimestamp(start), q.Server, q.Server, personFilter, personFilter, string(activeJSON))
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +216,7 @@ func readGraphBreakdowns(ctx context.Context, tx *sql.Tx, q graphQuery, personFi
 	count, edgeCount := 0, 0
 	for rows.Next() {
 		count++
-		if count > 100000 {
+		if count > 300000 {
 			return nil, ErrConflict
 		}
 		var server, seconds int64
@@ -311,7 +311,7 @@ func readGraphBreakdowns(ctx context.Context, tx *sql.Tx, q graphQuery, personFi
 			}
 			edges[day] = append(edges[day], graphIntervalEdge{begin, mode, 1}, graphIntervalEdge{next, mode, -1})
 			edgeCount += 2
-			if edgeCount > 500000 {
+			if edgeCount > 1500000 {
 				return nil, ErrConflict
 			}
 			begin = next

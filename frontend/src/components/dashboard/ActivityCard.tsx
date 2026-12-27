@@ -252,8 +252,8 @@ export function ActivityStatistics({ fixedServer }: { fixedServer?: { id: number
                   <button type="button" className="text-muted-foreground hover:text-foreground" aria-label="About imported history"><FontAwesomeIcon icon={faCircleInfo} /></button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-xs space-y-2">
-                  <p>All plays adds the plays imported from each Plex, Jellyfin and Emby server’s own history, from before MUM started recording that server, so older activity shows up. From MUM’s first recorded play on a server, only MUM’s recordings count, so nothing is counted twice.</p>
-                  <p>Imported plays don’t say how long they lasted or what played them, so they count as plays but add no time (Time and Play duration leave them out), and Most active platforms only covers MUM’s recordings. With All plays, shows and albums are grouped by name.</p>
+                  <p>All plays adds the plays imported from each Plex, Jellyfin and Emby server’s own history, from before MUM started recording that server, so older activity shows up. From MUM’s first recorded play on a server, only MUM’s recordings count, so nothing is counted twice. Plays from Tautulli never repeat MUM’s, so all of them count.</p>
+                  <p>Plays from a server’s own history don’t say how long they lasted or what played them, so they add no time and aren’t in Most active platforms. MUM’s recordings and plays from Tautulli do. With All plays, shows and albums are grouped by name.</p>
                   <p>Audiobookshelf always uses its imported history.</p>
                 </TooltipContent>
               </Tooltip>

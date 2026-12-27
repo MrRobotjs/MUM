@@ -14,11 +14,11 @@ const target = '22222222-2222-4222-8222-222222222222';
 const service = '33333333-3333-4333-8333-333333333333';
 const mum = {source: 'mum', id: 'mum-7', server_id: '1', service_uuid: service, media_type: 'movie', title: 'Film', parent_title: null, library_name: 'Movies',
   played_at: '2026-11-10T20:00:00.000000000Z', client: 'Plex Web', play_method: 'direct_play', position_ticks: '600', duration_ticks: '1200',
-  platform: 'Chrome', player: 'Living room', ip_address: '172.56.183.189', stopped_at: '2026-11-10T20:10:00.000000000Z', paused_seconds: '60', watched_seconds: '540', listened_seconds: null, in_progress: false,
+  platform: 'Chrome', player: 'Living room', ip_address: '172.56.183.189', stopped_at: '2026-11-10T20:10:00.000000000Z', paused_seconds: '60', watched_seconds: '540', listened_seconds: null, in_progress: false, from_tautulli: false,
   person_uuid: target, person_name: 'viewer'};
 const plex = {source: 'plex', id: 'plex-3', server_id: '1', service_uuid: service, media_type: 'episode', title: 'Pilot', parent_title: 'A Show', library_name: null,
   played_at: '2024-04-30T18:00:00.000000000Z', client: null, play_method: null, position_ticks: null, duration_ticks: null,
-  platform: null, player: null, ip_address: null, stopped_at: null, paused_seconds: null, watched_seconds: null, listened_seconds: null, in_progress: false,
+  platform: null, player: null, ip_address: null, stopped_at: null, paused_seconds: null, watched_seconds: null, listened_seconds: null, in_progress: false, from_tautulli: false,
   person_uuid: target, person_name: 'viewer'};
 const jelly = {...plex, source: 'jellyfin', id: 'jellyfin-4', server_id: '2', title: 'Film', parent_title: null};
 const book = {...plex, source: 'audiobookshelf', id: 'audiobookshelf-5', server_id: '3', media_type: 'book', title: 'A Book', parent_title: 'An Author', position_ticks: '900000000', duration_ticks: '36000000000', listened_seconds: '3600'};
@@ -67,6 +67,19 @@ test('identity timeline adapter', async t => {
     assert.deepEqual(Object.fromEntries(seen.searchParams), {scope: 'all', records: 'all'});
     assert.equal(result.server_id, '3');
     assert.equal(result.items[0].listened_seconds, '3600');
+  });
+
+  await t.test('an imported play has details only when they came from Tautulli', async () => {
+    const m = await load(); m.setAccessToken('session');
+    const detailed = {...plex, from_tautulli: true, client: 'Plex Web', play_method: 'transcode', platform: 'Chrome', player: 'Living room', ip_address: '203.0.113.7',
+      stopped_at: '2024-04-30T18:30:00.000000000Z', paused_seconds: '60', watched_seconds: '1740', position_ticks: '600', duration_ticks: '1200'};
+    let row = detailed;
+    globalThis.fetch = async () => Response.json({data: page({items: [row]})});
+    assert.equal((await m.fetchIdentityTimeline(actor, target, 'all', all)).items[0].watched_seconds, '1740');
+    for (const bad of [{...detailed, from_tautulli: false}, {...detailed, from_tautulli: undefined}, {...detailed, source: 'jellyfin', id: 'jellyfin-3'}, {...detailed, poster_url: 'https://elsewhere.test/x'}]) {
+      row = bad;
+      await assert.rejects(m.fetchIdentityTimeline(actor, target, 'all', all));
+    }
   });
 
   await t.test('keeps the signed poster link of an imported play', async () => {

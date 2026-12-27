@@ -150,20 +150,22 @@ func (a *App) activityStatistics(w http.ResponseWriter, r *http.Request) {
 	}
 	// The plays the cards count for monitored servers: MUM's recordings, and
 	// with imported history each server's imported plays from before MUM first
-	// recorded on it, so no play is counted twice. Imported plays fill the same
-	// columns: an episode under its show, no length (first and last seen are
-	// the same moment), no platform, and a negative ID so its poster is signed
+	// recorded on it, so no play is counted twice; plays from Tautulli never
+	// repeat MUM's, so all of them count. Imported plays fill the same columns:
+	// an episode under its show, no length (first and last seen are the same
+	// moment) and no platform unless Tautulli told them, and a negative ID so its poster is signed
 	// as an imported one.
 	history := "media_activity_history"
 	if withImported {
 		history = `(SELECT id,server_id,item_id,media_type,title,parent_title,parent_item_id,poster_path,poster_item,owner_uuid,service_uuid,
-		  first_seen_at,last_seen_at,paused_seconds,duration_ticks,platform,library_name FROM media_activity_history
+		  first_seen_at,last_seen_at,paused_seconds,duration_ticks,platform,library_name,play_method FROM media_activity_history
 		 UNION ALL SELECT -im.rowid,im.server_id,coalesce(im.item_id,''),coalesce(im.media_type,''),coalesce(im.title,''),
-		  CASE WHEN lower(im.media_type)='episode' THEN coalesce(im.grandparent_title,im.parent_title) ELSE im.parent_title END,NULL,im.poster_path,im.poster_item,
+		  CASE WHEN lower(im.media_type)='episode' THEN coalesce(im.grandparent_title,im.parent_title) ELSE im.parent_title END,im.parent_item_id,im.poster_path,im.poster_item,
 		  (SELECT l.user_uuid FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner'),coalesce(sa.uuid,'import:'||im.server_id||':'||im.account_id),
-		  im.viewed_at,im.viewed_at,0,NULL,NULL,(SELECT l.name FROM media_libraries l WHERE l.server_id=im.server_id AND l.external_id=im.library_id)
+		  im.viewed_at,coalesce(im.playing_until,im.viewed_at),coalesce(im.paused_seconds,0),CASE WHEN im.started_at IS NOT NULL THEN im.duration_seconds*10000000 END,im.platform,
+		  (SELECT l.name FROM media_libraries l WHERE l.server_id=im.server_id AND l.external_id=im.library_id),im.play_method
 		  FROM history_imports im JOIN media_servers s ON s.id=im.server_id LEFT JOIN service_accounts sa ON sa.server_id=im.server_id AND sa.external_user_id=im.account_id
-		  WHERE s.service_type IN (` + monitored + `) AND im.viewed_at<coalesce((SELECT min(h0.first_seen_at) FROM media_activity_history h0 WHERE h0.server_id=im.server_id),'9999'))`
+		  WHERE s.service_type IN (` + monitored + `) AND (im.started_at IS NOT NULL OR im.viewed_at<coalesce((SELECT min(h0.first_seen_at) FROM media_activity_history h0 WHERE h0.server_id=im.server_id),'9999')))`
 	}
 	// Each filter takes the window start and the server (0 for every server) twice.
 	recordedWhere := ` h.first_seen_at>=? AND (?=0 OR h.server_id=?)`
@@ -368,8 +370,8 @@ func (a *App) activityStatistics(w http.ResponseWriter, r *http.Request) {
 	}
 	rows.Close()
 
-	// The most streams playing at once, from MUM's recordings.
-	concurrent, err := readConcurrentPeaks(ctx, tx, since, server)
+	// The most streams playing at once, from the same plays.
+	concurrent, err := readConcurrentPeaks(ctx, tx, since, server, history)
 	if err != nil {
 		domainError(w, err)
 		return

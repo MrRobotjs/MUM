@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import useSWR from 'swr'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronDown, faCircleExclamation, faClockRotateLeft, faDatabase, faFileImport, type IconDefinition } from '@fortawesome/free-solid-svg-icons'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { useAccountDisplay } from '@/hooks/useAccountDisplay'
 import { useAlerts } from '@/contexts'
@@ -15,6 +14,7 @@ import {
   historyServiceName, importDaysAgo, importRunDuration, importRunMedia, importRunTitle, playHistorySummary, readHistoryImports, readPlayHistory, startPlayHistoryImport,
   type HistoryImportRun, type HistoryService, type PlayHistoryStatus,
 } from '@/lib/playHistory'
+import { ImportProgress, TautulliImportFooter, TautulliImportSection, useTautulliImport } from './TautulliImport'
 
 type Section = 'import' | 'tautulli' | 'history'
 
@@ -68,14 +68,16 @@ export function HistoryImportDialog({ server, service, open, onOpenChange }: {
     return () => { live = false; if (timer) clearTimeout(timer) }
   }, [open, server.id, run, refreshRuns])
 
+  const importStarted = useCallback(() => { setRun(n => n + 1); void refreshRuns() }, [refreshRuns])
+  const tautulli = useTautulliImport({ server, open: open && section === 'tautulli', onImportStarted: importStarted })
+
   const startImport = async () => {
     if (starting || running) return
     setStarting(true)
     try {
       await startPlayHistoryImport(server.id)
       success(`Importing play history from ${server.server_nickname}.`)
-      setRun(n => n + 1)
-      void refreshRuns()
+      importStarted()
     } catch (err) {
       showError(err instanceof Error && err.message ? err.message : 'The import could not be started.')
     } finally {
@@ -89,7 +91,7 @@ export function HistoryImportDialog({ server, service, open, onOpenChange }: {
     { value: 'history', label: 'Import history', icon: faClockRotateLeft },
   ]
 
-  const footer = (
+  const footer = section === 'tautulli' ? <TautulliImportFooter tautulli={tautulli} running={running} onClose={() => onOpenChange(false)} /> : (
     <>
       <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
       {section === 'import' ? (
@@ -97,8 +99,6 @@ export function HistoryImportDialog({ server, service, open, onOpenChange }: {
           {starting || running ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faFileImport} />}
           {running ? 'Importing' : `Import from ${name}`}
         </Button>
-      ) : section === 'tautulli' ? (
-        <Button disabled><FontAwesomeIcon icon={faDatabase} />Import from Tautulli</Button>
       ) : null}
     </>
   )
@@ -127,19 +127,15 @@ export function HistoryImportDialog({ server, service, open, onOpenChange }: {
                 Reads {server.server_nickname}&apos;s own play history so MUM&apos;s History, Last Streamed{service === 'plex' ? ' and purges' : ''} count plays from before MUM was watching.
                 It only reads from {name}. Running it again adds only plays MUM doesn&apos;t have yet.
               </p>
-              <div className="rounded-lg border bg-muted/20 p-4">
+              {status?.state === 'running' && !statusError ? <ImportProgress status={status} service={service} display={display} /> : <div className="rounded-lg border bg-muted/20 p-4">
                 {statusError ? <p className="text-destructive">{statusError}</p>
                   : status ? <p>{playHistorySummary(status, service, display)}</p>
                     : <p className="flex items-center gap-2 text-muted-foreground"><Spinner className="size-4" />Reading the last import…</p>}
-              </div>
+              </div>}
             </Section>
           ) : section === 'tautulli' ? (
             <Section title="Import from Tautulli">
-              <p>Imports the play history a Tautulli install recorded for {server.server_nickname}, including plays from before Plex kept them.</p>
-              <Alert variant="info">
-                <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
-                <AlertDescription>Importing from Tautulli isn&apos;t available yet.</AlertDescription>
-              </Alert>
+              <TautulliImportSection tautulli={tautulli} status={status} lastRun={runs.data?.find(item => item.source === 'tautulli')} display={display} />
             </Section>
           ) : (
             <Section title="Import history">
@@ -186,6 +182,7 @@ function ImportRun({ run, service, formatTimestamp }: { run: HistoryImportRun; s
     ['Took', importRunDuration(run)],
     ['Entries read', run.total ? `${number(run.read)} of ${number(run.total)}` : number(run.read)],
     ['Plays added', number(run.added)],
+    ['Plays that gained details', run.updated ? number(run.updated) : ''],
     ['Plays from', span],
     ['Kinds', importRunMedia(run.media)],
     ['Accounts', run.added ? number(run.accounts) : ''],

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,9 +18,10 @@ import (
 // saw them use. The source picker is the History tab's: everything, MUM's
 // plays, or one service's imported plays, counted with the same filters.
 //
-// Watched time comes only from MUM's plays: the time MUM saw the play, less
+// Watched time comes from MUM's plays: the time MUM saw the play, less
 // the paused time it counted (unknown for plays recorded before it counted
-// pauses), never more than the item's length. Imported plays say that
+// pauses), never more than the item's length. Plays imported
+// from Tautulli have a watched time too. Other imported plays say that
 // something was played, not for how long (Audiobookshelf reports the book's
 // length, not the time listened), so they count as plays without time, and
 // each period says how many of its plays have time. Counts are decimal
@@ -75,6 +77,10 @@ const (
 
 // mumWatchedSeconds is one MUM play's watched time.
 const mumWatchedSeconds = `max(0,min(CAST(round((julianday(h.last_seen_at)-julianday(h.first_seen_at))*86400) AS INTEGER)-coalesce(h.paused_seconds,0),coalesce(h.duration_ticks/10000000,9223372036854775807)))`
+
+// importedWatchedSeconds is one imported play's watched time: only plays from
+// Tautulli have one.
+const importedWatchedSeconds = `coalesce(i.watched_seconds,0)`
 
 func (a *App) identityPlayTotals(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r)
@@ -161,7 +167,7 @@ func queryPlayTotals(ctx context.Context, tx *sql.Tx, actor string, q activityRe
 			Scan(&v.plays[0], &v.seconds[0], &v.plays[1], &v.seconds[1], &v.plays[2], &v.seconds[2], &v.plays[3], &v.seconds[3])
 		return v, err
 	}
-	var mum, imported sums
+	var mum, imported, detailed sums
 	var err error
 	if withMUM {
 		if mum, err = count("h.first_seen_at", mumWatchedSeconds, ` FROM media_activity_history h WHERE 1=1`+mumFilter, mumArgs); err != nil {
@@ -169,14 +175,17 @@ func queryPlayTotals(ctx context.Context, tx *sql.Tx, actor string, q activityRe
 		}
 	}
 	if withImported {
-		if imported, err = count("i.viewed_at", "0", importedFrom, importArgs); err != nil {
+		if imported, err = count("i.viewed_at", importedWatchedSeconds, importedFrom, importArgs); err != nil {
+			return identityPlayTotals{}, err
+		}
+		if detailed, err = count("i.viewed_at", importedWatchedSeconds, importedFrom+` AND i.watched_seconds IS NOT NULL`, importArgs); err != nil {
 			return identityPlayTotals{}, err
 		}
 	}
-	// Every MUM play has time; no imported play does.
+	// Every MUM play has time; of the imported ones, those from Tautulli.
 	out := identityPlayTotals{Imported: strconv.FormatInt(imported.plays[3], 10), Recent: []recentPlay{}, Players: []playerPlays{}}
 	for i, name := range []string{"day", "week", "month", "all"} {
-		out.Periods = append(out.Periods, playPeriod{name, strconv.FormatInt(mum.plays[i]+imported.plays[i], 10), strconv.FormatInt(mum.plays[i], 10), strconv.FormatInt(mum.seconds[i], 10)})
+		out.Periods = append(out.Periods, playPeriod{name, strconv.FormatInt(mum.plays[i]+imported.plays[i], 10), strconv.FormatInt(mum.plays[i]+detailed.plays[i], 10), strconv.FormatInt(mum.seconds[i]+detailed.seconds[i], 10)})
 	}
 	// The newest plays of the chosen sources; at the same time an imported
 	// play comes first, as on the History tab.
@@ -218,13 +227,17 @@ func queryPlayTotals(ctx context.Context, tx *sql.Tx, actor string, q activityRe
 		return cmp.Compare(boolRank(x.Source == "mum"), boolRank(y.Source == "mum"))
 	})
 	out.Recent = out.Recent[:min(len(out.Recent), playTotalsRecent)]
-	if !withMUM {
-		return out, nil
-	}
 	// Plays per app and platform; each app keeps its most used platform (a tie
 	// goes to the first name) and the apps are ranked by all their plays.
-	rows, err := tx.QueryContext(ctx, `SELECT h.client,h.platform,count(*) FROM media_activity_history h WHERE h.client IS NOT NULL`+mumFilter+
-		` GROUP BY h.client,h.platform ORDER BY h.client,h.platform`, mumArgs...)
+	var used []string
+	var usedArgs []any
+	if withMUM {
+		used, usedArgs = append(used, `SELECT h.client AS client,h.platform AS platform FROM media_activity_history h WHERE h.client IS NOT NULL`+mumFilter), append(usedArgs, mumArgs...)
+	}
+	if withImported {
+		used, usedArgs = append(used, `SELECT i.client,i.platform`+importedFrom+` AND i.client IS NOT NULL`), append(usedArgs, importArgs...)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT client,platform,count(*) FROM (`+strings.Join(used, " UNION ALL ")+`) GROUP BY client,platform ORDER BY client,platform`, usedArgs...)
 	if err != nil {
 		return identityPlayTotals{}, err
 	}

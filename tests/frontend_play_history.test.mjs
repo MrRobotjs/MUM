@@ -10,7 +10,7 @@ async function load() {
 }
 
 const status = (extra = {}) => ({server_id: 3, state: 'completed', started_at: '2026-11-15T10:00:00Z', finished_at: '2026-11-15T10:01:00Z', total: 9533, read: 9533,
-  added: 9400, already_stored: 0, already_recorded: 133, unknown_accounts: 12, error_code: null, stored_plays: 9400, oldest_play: '2024-04-30T18:00:00.000000000Z',
+  added: 9400, updated: 0, already_stored: 0, already_recorded: 133, unknown_accounts: 12, error_code: null, stored_plays: 9400, oldest_play: '2024-04-30T18:00:00.000000000Z',
   newest_play: '2026-11-15T09:00:00.000000000Z', mum_since: '2026-11-06T07:00:46.446411724Z', ...extra});
 // Dates appear as the account shows them: here UTC, in this machine's locale.
 const utc = {mode: 'utc', time_format: '24', time_zone: null}, tokyo = {mode: 'named', time_format: '24', time_zone: 'Asia/Tokyo'};

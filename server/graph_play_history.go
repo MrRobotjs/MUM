@@ -13,8 +13,7 @@ import (
 )
 
 // Play history on the Graphs pages: watched time per period, stacked by media
-// type, from MUM's recordings on the servers in scope (imported history has no
-// length). Periods are days for up to two weeks, weeks counted back from today
+// type, from the plays with known times on the servers in scope (timedPlays). Periods are days for up to two weeks, weeks counted back from today
 // for up to 120 days, and calendar months beyond that, in the viewer's zone
 // like the other graphs. The media and person filters narrow the bars and totals; the
 // people list covers everyone who played something in the window, for the
@@ -194,7 +193,7 @@ func readPlayHistory(ctx context.Context, tx *sql.Tx, q playHistoryQuery, since 
 	 `+mumWatchedSeconds+`,coalesce(h.owner_uuid,h.service_uuid),
 	 coalesce((SELECT u.local_username FROM user_accounts u WHERE u.uuid=coalesce(h.owner_uuid,h.service_uuid)),
 	  (SELECT a.external_username FROM service_accounts a WHERE a.uuid=coalesce(h.owner_uuid,h.service_uuid)),'Unknown')
-	 FROM media_activity_history h WHERE h.first_seen_at>=? AND (?=0 OR h.server_id=?)`, since, q.graph.Server, q.graph.Server)
+	 FROM `+timedPlays+` h WHERE h.first_seen_at>=? AND (?=0 OR h.server_id=?)`, since, q.graph.Server, q.graph.Server)
 	if err != nil {
 		return nil, err
 	}

@@ -54,7 +54,7 @@ const readPageSize = (): ServerAccountPageSize => {
   } catch { return 25; }
 };
 
-const recordsLabels: Record<TimelineRecords, string> = { all: 'All plays', mum: 'Recorded by MUM', server: 'From server history' };
+const recordsLabels: Record<TimelineRecords, string> = { all: 'All plays', mum: 'Recorded by MUM', server: 'Imported' };
 
 const columnHelper = createAppColumnHelper<ServerAccount>();
 const noAccounts: ServerAccount[] = [];

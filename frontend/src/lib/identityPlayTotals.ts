@@ -56,8 +56,8 @@ export async function fetchIdentityPlayTotals(actor: string, target: string, sco
       // Newest first.
       data.recent_plays.some((p, i) => i > 0 && Date.parse((data.recent_plays as RecentPlay[])[i - 1].played_at) < Date.parse(p.played_at)) || !Array.isArray(data.players) || !data.players.every(player)) throw new Error('Invalid play totals');
   const all = data.periods[3];
-  // MUM's plays have time and imported ones do not, so all time adds up.
-  if (BigInt(all.timed_plays) + BigInt(data.imported_plays) !== BigInt(all.plays)) throw new Error('Invalid play totals');
+  // MUM's plays always have time; of the imported ones, those from Tautulli do.
+  if (BigInt(data.imported_plays) > BigInt(all.plays) || BigInt(all.timed_plays) + BigInt(data.imported_plays) < BigInt(all.plays)) throw new Error('Invalid play totals');
   return Object.freeze({ actor_uuid: actor, scope, target_uuid: target, source, sources: Object.freeze([...data.sources as HistoryService[]]),
     imported_plays: data.imported_plays, periods: Object.freeze(data.periods.map(p => Object.freeze({ period: p.period, plays: p.plays, timed_plays: p.timed_plays, seconds: p.seconds }))),
     recent_plays: Object.freeze((data.recent_plays as RecentPlay[]).map(p => Object.freeze({ ...p }))),

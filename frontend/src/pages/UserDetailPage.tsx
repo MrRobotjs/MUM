@@ -115,13 +115,13 @@ const periodTiles:Record<PlayPeriod['period'],{title:string;icon:IconDefinition;
   all:{title:'All time',icon:faInfinity,iconColor:'text-orange-600 dark:text-orange-300',gradient:'from-orange-50 to-orange-100 dark:from-orange-900/20 dark:to-orange-800/20'},
 };
 
-// Only MUM's plays have time; say so when a period also holds imported plays.
-const timeCaption=(p:PlayPeriod)=>p.plays==='0'||p.timed_plays===p.plays?'':p.timed_plays==='0'?'Imported plays don’t record watch time':`Time from ${BigInt(p.timed_plays).toLocaleString()} of ${BigInt(p.plays).toLocaleString()} plays`;
+// MUM's plays and those from Tautulli have time; say so when a period also holds others.
+const timeCaption=(p:PlayPeriod)=>p.plays==='0'||p.timed_plays===p.plays?'':p.timed_plays==='0'?'These plays don’t record watch time':`Time from ${BigInt(p.timed_plays).toLocaleString()} of ${BigInt(p.plays).toLocaleString()} plays`;
 
 const activityDescription=(source:TimelineSource,imported?:string)=>
   source==='mum'?'Plays MUM recorded while they were playing.':
-  source!=='all'?`Plays imported from the ${historyServiceName[source]} server’s own history.`:
-  imported&&imported!=='0'?`Plays MUM recorded, plus ${BigInt(imported).toLocaleString()} imported from the servers’ own history.`:'Plays MUM recorded, plus any imported from the servers’ own history.';
+  source!=='all'?`Plays imported from the ${historyServiceName[source]} server’s own history${source==='plex'?' or from Tautulli':''}.`:
+  imported&&imported!=='0'?`Plays MUM recorded, plus ${BigInt(imported).toLocaleString()} imported.`:'Plays MUM recorded, plus any imported ones.';
 
 // Keeps these player theme utilities in the stylesheet: w-11 dark:border-border/70 dark:bg-muted/20
 // The Profile tab: what the person is playing now, their account at a glance,
@@ -359,7 +359,7 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
                       </div>}
                       {timeCaption(period) && <div className="account-time-caption mt-2 flex items-center gap-1 text-xs text-muted-foreground">
                         {timeCaption(period)}
-                        <SettingInfo title="Watch time"><p>Watch time only counts plays MUM recorded itself, because MUM saw how long they lasted.</p><p>Plays imported from a server’s own history say what was played and when, but not for how long, so they count as plays without adding any time.</p></SettingInfo>
+                        <SettingInfo title="Watch time"><p>Watch time counts plays MUM recorded itself and plays imported from Tautulli, because those say how long they lasted.</p><p>Plays imported from a server’s own history say what was played and when, but not for how long, so they count as plays without adding any time.</p></SettingInfo>
                       </div>}
                     </div>
                   );
@@ -371,12 +371,12 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
 
         <Card>
           <CardHeading icon={faTv} title="Players" description="The apps they play on, most used first.">
-            <SettingInfo title="Players"><p>The apps MUM saw this person play on, most used first. Imported plays don’t say which app was used, so only plays MUM recorded count here.</p><p>The logo shows the platform Plex reports, such as Android or Roku. Jellyfin and Emby don’t report one, so MUM goes by the app’s name.</p></SettingInfo>
+            <SettingInfo title="Players"><p>The apps this person played on, most used first. Plays from a server’s own history don’t say which app was used, so only plays MUM recorded or imported from Tautulli count here.</p><p>The logo shows the platform Plex reports, such as Android or Roku. Jellyfin and Emby don’t report one, so MUM goes by the app’s name.</p></SettingInfo>
           </CardHeading>
           <CardContent>
             {!totals ? (
               <p className="text-sm text-muted-foreground">{totalsError?'Couldn’t load players.':'Loading players…'}</p>
-            ) : source !== 'all' && source !== 'mum' ? (
+            ) : source !== 'all' && source !== 'mum' && totals.players.length === 0 ? (
               <p className="text-sm text-muted-foreground">Imported plays don’t say which app was used. Choose Combined or MUM to see players.</p>
             ) : totals.players.length === 0 ? (
               <div className="flex flex-col items-center gap-3 py-8 text-muted-foreground/60">

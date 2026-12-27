@@ -75,19 +75,19 @@ func (a *App) playHistoryStatus(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	out := map[string]any{"server_id": id, "state": "never", "started_at": nil, "finished_at": nil, "total": 0, "read": 0, "added": 0,
+	out := map[string]any{"server_id": id, "state": "never", "started_at": nil, "finished_at": nil, "total": 0, "read": 0, "added": 0, "updated": 0,
 		"already_stored": 0, "already_recorded": 0, "unknown_accounts": 0, "error_code": nil, "stored_plays": 0, "oldest_play": nil, "newest_play": nil}
 	out["scope"] = nil
 	var state, started string
 	var finished, code sql.NullString
 	var account bool
-	var total, read, added, stored, recorded, unknown int
-	err = tx.QueryRowContext(r.Context(), "SELECT state,started_at,finished_at,total,read_count,added,already_stored,already_recorded,unknown_accounts,error_code,account_id IS NOT NULL FROM history_import_runs WHERE server_id=?", id).
-		Scan(&state, &started, &finished, &total, &read, &added, &stored, &recorded, &unknown, &code, &account)
+	var total, read, added, updated, stored, recorded, unknown int
+	err = tx.QueryRowContext(r.Context(), "SELECT state,started_at,finished_at,total,read_count,added,updated,already_stored,already_recorded,unknown_accounts,error_code,account_id IS NOT NULL FROM history_import_runs WHERE server_id=?", id).
+		Scan(&state, &started, &finished, &total, &read, &added, &updated, &stored, &recorded, &unknown, &code, &account)
 	if err == nil {
 		out["state"], out["started_at"], out["finished_at"], out["error_code"] = state, started, nullableString(finished), nullableString(code)
 		out["scope"] = map[bool]string{true: "account", false: "server"}[account]
-		out["total"], out["read"], out["added"], out["already_stored"], out["already_recorded"], out["unknown_accounts"] = total, read, added, stored, recorded, unknown
+		out["total"], out["read"], out["added"], out["updated"], out["already_stored"], out["already_recorded"], out["unknown_accounts"] = total, read, added, updated, stored, recorded, unknown
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		domainError(w, err)
 		return
@@ -139,14 +139,9 @@ func (a *App) startPlayHistoryImport(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "HISTORY_UNAVAILABLE", unavailable)
 		return
 	}
-	a.provisionMu.Lock()
-	if a.provisionClosing {
-		a.provisionMu.Unlock()
-		fail(w, 503, "SHUTTING_DOWN", "MUM is shutting down")
+	if !a.startBackground(w) {
 		return
 	}
-	a.provisionWG.Add(1)
-	a.provisionMu.Unlock()
 	started := false
 	defer func() {
 		if !started {
@@ -155,24 +150,7 @@ func (a *App) startPlayHistoryImport(w http.ResponseWriter, r *http.Request) {
 	}()
 	now := utcTimestamp(time.Now())
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, actor.UUID, "administrator"); err != nil {
-			return err
-		}
-		var running bool
-		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM history_import_runs WHERE server_id=? AND state='running')", id).Scan(&running); err != nil {
-			return err
-		}
-		if running {
-			return errHistoryRunning
-		}
-		if _, err := tx.ExecContext(r.Context(), `INSERT INTO history_import_runs(server_id,state,started_at) VALUES(?,'running',?)
-		 ON CONFLICT(server_id) DO UPDATE SET state='running',started_at=excluded.started_at,finished_at=NULL,total=0,read_count=0,added=0,already_stored=0,already_recorded=0,unknown_accounts=0,error_code=NULL,account_id=NULL`, id, now); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(r.Context(), "INSERT INTO history_import_log(server_id,source,started_by,state,started_at) VALUES(?,'server',?,'running',?)", id, actor.UUID, now); err != nil {
-			return err
-		}
-		return auditAction(r.Context(), tx, actor.UUID, "server.play_history_import")
+		return startHistoryRun(r.Context(), tx, actor.UUID, id, "server", now)
 	})
 	if errors.Is(err, errHistoryRunning) {
 		fail(w, 409, "HISTORY_RUNNING", "An import is already running for this server.")
@@ -191,6 +169,29 @@ func (a *App) startPlayHistoryImport(w http.ResponseWriter, r *http.Request) {
 }
 
 var errHistoryRunning = errors.New("history import running")
+
+// startHistoryRun takes the server's one import slot for a whole-server run
+// from its own history or Tautulli's, and starts the run's line in the log.
+func startHistoryRun(ctx context.Context, tx *sql.Tx, actor string, server int64, source, now string) error {
+	if err := requirePermission(ctx, tx, actor, "administrator"); err != nil {
+		return err
+	}
+	var running bool
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM history_import_runs WHERE server_id=? AND state='running')", server).Scan(&running); err != nil {
+		return err
+	}
+	if running {
+		return errHistoryRunning
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO history_import_runs(server_id,state,started_at) VALUES(?,'running',?)
+	 ON CONFLICT(server_id) DO UPDATE SET state='running',started_at=excluded.started_at,finished_at=NULL,total=0,read_count=0,added=0,updated=0,already_stored=0,already_recorded=0,unknown_accounts=0,error_code=NULL,account_id=NULL`, server, now); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO history_import_log(server_id,source,started_by,state,started_at) VALUES(?,?,?,'running',?)", server, source, actor, now); err != nil {
+		return err
+	}
+	return auditAction(ctx, tx, actor, map[string]string{"server": "server.play_history_import", "tautulli": "server.tautulli_import"}[source])
+}
 
 // runHistoryImport imports the server's whole history and records how the
 // run ended.
@@ -299,6 +300,15 @@ func (a *App) storeHistoryPage(ctx context.Context, server int64, kind string, p
 			account, known, err := resolveHistoryAccount(ctx, tx, server, kind, entry.AccountID)
 			if err != nil {
 				return err
+			}
+			// The same play may be there with Tautulli's details.
+			var detailed bool
+			if err := tx.QueryRowContext(ctx, importedFromTautulli, server, account, utcTimestamp(entry.ViewedAt.Add(playMatchBefore)), utcTimestamp(entry.ViewedAt.Add(-playMatchAfter)), entry.ItemID, entry.Title, entry.Type).Scan(&detailed); err != nil {
+				return err
+			}
+			if detailed {
+				stored++
+				continue
 			}
 			if entry.ItemID != "" {
 				var seen bool

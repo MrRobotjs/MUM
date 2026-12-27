@@ -10,7 +10,8 @@ export { historyServiceName, type HistoryService } from './playHistory';
 // that server's own history, or both, with optional type and stream filters.
 // The reply lists every server the person has an account on and the
 // categories they have on the one shown. Imported plays have no player or
-// quality; only Audiobookshelf reports how far, how long and time listened.
+// quality, except those from Tautulli; Audiobookshelf reports how far, how
+// long and time listened.
 // Posters are signed administrator links; an imported play's comes from its
 // own route.
 
@@ -37,7 +38,9 @@ export type TimelineItem = Readonly<{
   play_method: TimelineMethod | null;
   position_ticks: string | null;
   duration_ticks: string | null;
-  // MUM's plays only (null on imported ones). The
+  // An imported play with Tautulli's details.
+  from_tautulli: boolean;
+  // MUM's plays and those from Tautulli (null on other imported ones). The
   // player (a device name) and IP address come to administrators only.
   platform: string | null;
   player: string | null;
@@ -90,13 +93,13 @@ function item(value: unknown, seen: Set<string>): TimelineItem {
       v.poster_url !== undefined && !text(v.poster_url) ||
       v.link !== undefined && (!v.link || typeof v.link !== 'object' || !Number.isSafeInteger((v.link as Record<string,unknown>).library_id) || Number((v.link as Record<string,unknown>).library_id) < 1 || !Number.isSafeInteger((v.link as Record<string,unknown>).media_id) || Number((v.link as Record<string,unknown>).media_id) < 1 || ((v.link as Record<string,unknown>).episode_id !== null && (!Number.isSafeInteger((v.link as Record<string,unknown>).episode_id) || Number((v.link as Record<string,unknown>).episode_id) < 1))) ||
       !optionalText(v.platform) || !optionalText(v.player) || !optionalText(v.ip_address) || !time(v.stopped_at) || !whole(v.paused_seconds) || !whole(v.watched_seconds) ||
-      !whole(v.listened_seconds) || v.source !== 'audiobookshelf' && v.listened_seconds !== null || typeof v.in_progress !== 'boolean' || fromServer && v.in_progress ||
+      !whole(v.listened_seconds) || v.source !== 'audiobookshelf' && v.listened_seconds !== null || typeof v.in_progress !== 'boolean' || typeof v.from_tautulli !== 'boolean' || v.from_tautulli && v.source !== 'plex' || fromServer && v.in_progress ||
       !uuid(v.person_uuid) || !text(v.person_name) ||
       // MUM always knows when it last saw its own play and how long it was watched.
       !fromServer && (v.stopped_at === null || v.watched_seconds === null) ||
-      // Imported plays record no player or quality; only Audiobookshelf reports progress.
-      fromServer && (v.client !== null || v.play_method !== null || v.platform !== null || v.player !== null || v.ip_address !== null || v.stopped_at !== null || v.paused_seconds !== null || v.watched_seconds !== null || v.source !== 'audiobookshelf' && (v.position_ticks !== null || v.duration_ticks !== null) ||
-        v.poster_url !== undefined && !isPlayPoster(v.poster_url, 'imported')) ||
+      // Other imported plays record no player or quality; only Audiobookshelf reports progress.
+      fromServer && !v.from_tautulli && (v.client !== null || v.play_method !== null || v.platform !== null || v.player !== null || v.ip_address !== null || v.stopped_at !== null || v.paused_seconds !== null || v.watched_seconds !== null || v.source !== 'audiobookshelf' && (v.position_ticks !== null || v.duration_ticks !== null)) ||
+      fromServer && v.poster_url !== undefined && !isPlayPoster(v.poster_url, 'imported') ||
       // A MUM play's poster is its catalogue poster or the one MUM stored with it.
       !fromServer && v.poster_url !== undefined && !isPlayPoster(v.poster_url, 'mum')) throw new Error('Invalid history item');
   seen.add(v.id as string);

@@ -2,7 +2,7 @@ import { requestJson } from '../util/apiClient';
 import { formatDisplayTimestamp, type DisplayValues } from './accountDisplay';
 
 // Importing a server's own play history from Plex,
-// Jellyfin, Emby or Audiobookshelf. The import only reads from the server and
+// Jellyfin, Emby or Audiobookshelf, and how imports went (Tautulli's too). The import only reads from the server and
 // can run again at any time: later runs add only plays MUM does not have yet.
 // The History tab and Last Streamed show these plays; the Plex purge counts
 // them with MUM's own.
@@ -18,6 +18,8 @@ export type PlayHistoryStatus = {
   total: number;
   read: number;
   added: number;
+  // Plays from the server's own history that gained Tautulli's details.
+  updated: number;
   already_stored: number;
   already_recorded: number;
   unknown_accounts: number;
@@ -29,7 +31,7 @@ export type PlayHistoryStatus = {
 };
 
 const states = ['never', 'running', 'completed', 'failed', 'stopped'];
-const counts = ['total', 'read', 'added', 'already_stored', 'already_recorded', 'unknown_accounts', 'stored_plays'] as const;
+const counts = ['total', 'read', 'added', 'updated', 'already_stored', 'already_recorded', 'unknown_accounts', 'stored_plays'] as const;
 const validServer = (id: number) => Number.isInteger(id) && id > 0;
 
 export async function readPlayHistory(serverId: number): Promise<PlayHistoryStatus> {
@@ -54,7 +56,7 @@ export async function startPlayHistoryImport(serverId: number): Promise<void> {
 const number = (n: number) => n.toLocaleString('en-US');
 const reasons = (name: string): Record<string, string> => ({
   server_read_failed: `${name} could not be read`, page_mismatch: `${name} returned an unexpected page`, store_failed: 'MUM could not save the plays',
-  server_removed: 'the server was removed', interrupted: 'was interrupted when MUM stopped', shutdown: 'was interrupted when MUM stopped',
+  file_unreadable: 'Tautulli’s history could not be read', server_removed: 'the server was removed', interrupted: 'was interrupted when MUM stopped', shutdown: 'was interrupted when MUM stopped',
 });
 
 // A day in the account's timezone, or null before the display settings are read.
@@ -63,13 +65,14 @@ const day = (value: string | null, settings: DisplayValues | undefined) => forma
 export function playHistorySummary(s: PlayHistoryStatus, service: HistoryService, settings?: DisplayValues): string {
   const name = historyServiceName[service];
   if (s.state === 'never') return 'Not imported yet.';
-  if (s.state === 'running') return `Importing: ${number(s.read)} of ${number(s.total)} entries read.`;
+  if (s.state === 'running') return s.total ? `Importing: ${number(s.read)} of ${number(s.total)} entries read.` : 'Importing: starting.';
   const oldest = day(s.oldest_play, settings);
   const held = s.stored_plays && oldest ? ` MUM holds ${number(s.stored_plays)} ${name} plays from ${oldest}.` : '';
   const plays = (n: number) => `${number(n)} play${n === 1 ? '' : 's'}`;
   if (s.state === 'completed') {
     const recorded = s.already_recorded ? ` (${number(s.already_recorded)} already recorded by MUM)` : '';
-    return `Last import added ${plays(s.added)}${recorded}.${held}`;
+    const gained = s.updated ? ` and details to ${plays(s.updated)}` : '';
+    return `Last import added ${plays(s.added)}${gained}${recorded}.${held}`;
   }
   const reason = reasons(name)[s.error_code ?? ''] ?? 'of an error';
   const why = reason.startsWith('was ') ? `The last import ${reason}` : `The last import stopped because ${reason}`;
@@ -100,6 +103,7 @@ export type HistoryImportRun = {
   total: number;
   read: number;
   added: number;
+  updated: number;
   alreadyStored: number;
   alreadyRecorded: number;
   unknownAccounts: number;
@@ -111,7 +115,7 @@ export type HistoryImportRun = {
 };
 
 const runStates = ['running', 'completed', 'failed', 'stopped'];
-const runCounts = { total: 'total', read: 'read', added: 'added', alreadyStored: 'already_stored', alreadyRecorded: 'already_recorded', unknownAccounts: 'unknown_accounts', accounts: 'accounts' } as const;
+const runCounts = { total: 'total', read: 'read', added: 'added', updated: 'updated', alreadyStored: 'already_stored', alreadyRecorded: 'already_recorded', unknownAccounts: 'unknown_accounts', accounts: 'accounts' } as const;
 const count = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 const text = (value: unknown): value is string | null => value === null || typeof value === 'string';
 
@@ -149,7 +153,8 @@ export function importDaysAgo(startedAt: string, now = new Date()): string {
 /** A run in one line: what it added, or why it ended early. */
 export function importRunTitle(run: HistoryImportRun, service: HistoryService): string {
   if (run.state === 'running') return 'Importing';
-  if (run.state === 'completed') return run.added ? `Added ${number(run.added)} play${run.added === 1 ? '' : 's'}` : 'Nothing new to add';
+  const plays = (n: number) => `${number(n)} play${n === 1 ? '' : 's'}`;
+  if (run.state === 'completed') return run.added ? `Added ${plays(run.added)}${run.updated ? ` and details to ${number(run.updated)}` : ''}` : run.updated ? `Added details to ${plays(run.updated)}` : 'Nothing new to add';
   const reason = reasons(historyServiceName[service])[run.errorCode ?? ''] ?? 'of an error';
   return reason.startsWith('was ') ? reason.replace(/^was i/, 'I') : `Stopped: ${reason}`;
 }

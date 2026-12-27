@@ -86,6 +86,7 @@ type App struct {
 	imageCache       imageCache
 	diskImages       *diskImageCache
 	debugLogs        *debugPayloadLog
+	tautulli         tautulliBoard
 	plexCounts       plexCountCache
 	refreshProgress  refreshProgressBoard
 	liveLibraries    liveLibraryBoard
@@ -178,6 +179,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	if err := recoverHistoryImports(context.Background(), store); err != nil {
 		return nil, err
 	}
+	a.clearTautulliCopies()
 	a.hub = newRealtimeHub(store)
 	mux := http.NewServeMux()
 	// Every API route pattern is recorded for the generated OpenAPI document,
@@ -483,6 +485,11 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/servers/{server}/library-activity", a.serverLibraryActivity)
 	handle("POST /api/servers/{server}/play-history/import", a.startPlayHistoryImport)
 	handle("GET /api/servers/{server}/play-history/imports", a.playHistoryImports)
+	handle("GET /api/servers/{server}/play-history/tautulli", a.tautulliStatus)
+	handle("DELETE /api/servers/{server}/play-history/tautulli", a.discardTautulli)
+	handle("POST /api/servers/{server}/play-history/tautulli/connect", a.connectTautulli)
+	handle("POST /api/servers/{server}/play-history/tautulli/file", a.uploadTautulli)
+	handle("POST /api/servers/{server}/play-history/tautulli/import", a.importTautulli)
 	handle("GET /api/libraries", a.listLibraries)
 	handle("GET /api/libraries/{library}", a.listLibraries)
 	handle("GET /api/libraries/{library}/media", a.libraryCatalogueItems)

@@ -165,7 +165,7 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
  LEFT JOIN user_accounts parent ON parent.uuid=owner.user_uuid
  LEFT JOIN (SELECT h.service_uuid AS account,count(*) AS plays,sum(` + mumWatchedSeconds + `) AS secs,max(h.first_seen_at) AS last
   FROM media_activity_history h WHERE h.server_id=? GROUP BY h.service_uuid) m ON m.account=a.uuid AND ?
- LEFT JOIN (SELECT s.uuid AS account,count(*) AS plays,max(im.viewed_at) AS last
+ LEFT JOIN (SELECT s.uuid AS account,count(*) AS plays,coalesce(sum(im.watched_seconds),0) AS secs,max(im.viewed_at) AS last
   FROM history_imports im JOIN service_accounts s ON s.server_id=im.server_id AND s.external_user_id=im.account_id WHERE im.server_id=? GROUP BY s.uuid) h ON h.account=a.uuid AND ?`
 	fromArgs := []any{server, withMUM, server, withImported}
 	var total int
@@ -178,7 +178,7 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
  a.created_at,a.service_join_date,parent.last_login_at,coalesce(a.notes,''),coalesce(` + humanNameSQL("parent") + `,''),
  ` + accountBadgesSQL("a.uuid") + `,
  EXISTS(SELECT 1 FROM service_accounts dup WHERE dup.server_id=a.server_id AND dup.removed_at IS NULL AND dup.external_username=a.external_username AND dup.uuid<>a.uuid),
- coalesce(m.plays,0)+coalesce(h.plays,0) AS plays,CASE WHEN ? THEN coalesce(m.secs,0) END AS watch,
+ coalesce(m.plays,0)+coalesce(h.plays,0) AS plays,CASE WHEN ? OR h.secs>0 THEN coalesce(m.secs,0)+coalesce(h.secs,0) END AS watch,
  CASE WHEN m.last IS NULL THEN h.last WHEN h.last IS NULL OR m.last>=h.last THEN m.last ELSE h.last END AS last_streamed` +
 		from + where + " ORDER BY " + serverAccountSorts[sort] + " LIMIT ? OFFSET ?"
 	queryArgs := append(append(append([]any{withMUM}, fromArgs...), args...), size, (page-1)*size)

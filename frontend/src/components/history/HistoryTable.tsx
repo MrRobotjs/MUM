@@ -92,8 +92,8 @@ const historyColumnHints: Partial<Record<HistoryColumn, string>> = {
   product: 'The app they played on',
   player: 'The device’s name',
   decision: 'How the server sent the stream: Direct Play, Direct Stream or Transcode',
-  started: 'When playback started: from Plex’s notification when MUM received one, otherwise MUM’s first check of the server, or the time the server recorded',
-  stopped: 'When playback stopped: from Plex’s notification when MUM received one, otherwise MUM’s last check of the server',
+  started: 'When playback started: from Plex’s notification when MUM received one, otherwise MUM’s first check of the server, or the time the server or Tautulli recorded',
+  stopped: 'When playback stopped: from Plex’s notification when MUM received one, otherwise MUM’s last check of the server, or the time Tautulli recorded',
   duration: 'Time watched: from start to stop, less paused time',
   listened: 'How long the session was listened to',
 };
@@ -145,7 +145,8 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
   const [deleting, setDeleting] = useState(false);
   const allServers = everyone && page?.server_id === 'all';
   const shown = allServers ? {server_id:'all',name:'All Servers',service_type:'all',live:page?.servers.some(s=>s.live) ?? false,history:true} : page?.servers.find(s => s.server_id === page.server_id);
-  const streams = Boolean(shown?.live) && view.records !== 'server';
+  // Of the imported plays only Tautulli's say how they were streamed.
+  const streams = Boolean(shown?.live) && (view.records !== 'server' || view.methods.length > 0 || Boolean(page?.items.some(i => i.from_tautulli)));
   const shownType = shown?.service_type ?? '';
   const serverSignature = JSON.stringify((page?.servers ?? []).map(s => [s.server_id, s.service_type, s.name]));
   const serverNames = useMemo(() => JSON.parse(serverSignature) as [string, string, string][], [serverSignature]);
@@ -154,7 +155,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
   // The table's columns: the shown server type's, with a delete column in delete mode.
   const columns = useMemo(() => {
     const cell = (column: HistoryColumn, row: TimelineItem) => {
-      const service = row.source === 'mum' ? null : historyServiceName[row.source];
+      const service = row.source === 'mum' ? null : row.from_tautulli ? 'Tautulli' : historyServiceName[row.source];
       const none = <span className="text-muted-foreground" title={service ? `Not recorded by ${service}` : 'Not recorded'}>—</span>;
       switch (column) {
         case 'poster': return <HistoryPoster url={row.poster_url} title={row.title} />;
@@ -170,7 +171,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
           {row.parent_title && shownType !== 'audiobookshelf' && <div className="text-xs text-muted-foreground">{row.parent_title}</div>}
         </>; }
         case 'library': return row.library_name ? <span><FontAwesomeIcon icon={faFolder} className="mr-1 h-3 w-3" />{row.library_name}</span> : none;
-        case 'source': return service ? <span className="inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold bg-muted text-muted-foreground" title={`Imported from the ${service} server's own play history`}>{service} history</span> : <span>Recorded by MUM</span>;
+        case 'source': return service ? <span className="inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold bg-muted text-muted-foreground" title={row.from_tautulli ? 'Imported from Tautulli' : `Imported from the ${service} server's own play history`}>{row.from_tautulli ? service : `${service} history`}</span> : <span>Recorded by MUM</span>;
         case 'user': return <Link {...appLinks.user(row.person_uuid)} className="account-library-link">{row.person_name}</Link>;
         case 'platform': return row.platform ?? none;
         case 'product': return row.client ?? none;
@@ -276,7 +277,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
       <SelectContent>
         <SelectItem value="all">All plays</SelectItem>
         <SelectItem value="mum">Recorded by MUM</SelectItem>
-        <SelectItem value="server">From server history</SelectItem>
+        <SelectItem value="server">Imported</SelectItem>
       </SelectContent>
     </Select>}
   </>;

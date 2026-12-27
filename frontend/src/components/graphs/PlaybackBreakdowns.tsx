@@ -31,7 +31,7 @@ export function PlaybackBreakdowns({ days, serverId, tab, separated }: { days: n
     <div className="flex flex-wrap items-center gap-3">
       <Select value={metric} onValueChange={v => setMetric(v as 'plays' | 'seconds')}><SelectTrigger className="w-auto" aria-label="Breakdown metric"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="plays">Play Count</SelectItem><SelectItem value="seconds">Watch Time</SelectItem></SelectContent></Select>
       <Select value={user} onValueChange={setUser}><SelectTrigger className="w-auto" aria-label="Breakdown user"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All Users</SelectItem>{(people?.data?.users ?? []).map(person => <SelectItem key={person.uuid} value={person.uuid}>{person.name}</SelectItem>)}</SelectContent></Select>
-      <span className="text-xs text-muted-foreground">Recorded MUM activity only; imported history is excluded.{separated ? ' These breakdowns combine all selected servers.' : ''}</span>
+      <span className="text-xs text-muted-foreground">Plays MUM recorded or imported from Tautulli. Plays from a server’s own history aren’t included.{separated ? ' These breakdowns combine all selected servers.' : ''}</span>
     </div>
     {graphs.map(graph => {
       const selectedMetric = graph.concurrent ? 'plays' : metric;

@@ -76,7 +76,7 @@ func TestCatalogueSyncSavesExternalIDs(t *testing.T) {
 		t.Fatal("IDs not cleared", read())
 	}
 	for _, bad := range []string{"tmdb_id=0", "tvdb_id=-1", "tmdb_id='abc'", "tmdb_id=1.5", "imdb_id='0133093'", "imdb_id='tt12'", "imdb_id='tt01330x3'", "musicbrainz_ref='f5093c06-23e3-404f-aeaa-40f72885ee3a'", "musicbrainz_ref='artist/f5093c06-23e3-404f-aeaa-40f72885ee3a'", "musicbrainz_ref='release/../x'"} {
-		if _, err := s.writer.Exec("UPDATE media_items SET "+bad+" WHERE external_id='film'"); err == nil {
+		if _, err := s.writer.Exec("UPDATE media_items SET " + bad + " WHERE external_id='film'"); err == nil {
 			t.Fatalf("%s accepted", bad)
 		}
 	}

@@ -40,7 +40,7 @@ func readCatalogueItemPlays(ctx context.Context, tx *sql.Tx, server, library int
 	plays := `SELECT 'mum' AS source,coalesce(h.owner_uuid,h.service_uuid) AS person,h.first_seen_at AS at,` + mumWatchedSeconds + ` AS secs,h.title AS title
 	 FROM media_activity_history h WHERE ` + mumWhere + `
 	 UNION ALL
-	 SELECT 'imported',` + timelineImportedPerson + `,i.viewed_at,0,coalesce(i.title,'')
+	 SELECT 'imported',` + timelineImportedPerson + `,i.viewed_at,` + importedWatchedSeconds + `,coalesce(i.title,'')
 	 FROM history_imports i LEFT JOIN service_accounts s ON s.server_id=i.server_id AND s.external_user_id=i.account_id WHERE ` + importedWhere
 	args := append(append([]any{}, mumArgs...), importedArgs...)
 

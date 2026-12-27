@@ -15,7 +15,7 @@ type syncScheduler struct {
 	done              chan struct{}
 	healthDone        chan struct{} // closed when the server health monitor stops
 	refreshDone       chan struct{}
-	keepSearchingDone     chan struct{} // closed when the Keep searching worker stops
+	keepSearchingDone chan struct{} // closed when the Keep searching worker stops
 	autoLanguagesDone chan struct{} // closed when the Auto Languages worker stops
 	albumEditionsDone chan struct{} // closed when the album edition worker stops
 	planEndingsDone   chan struct{} // closed when the plan endings worker stops

@@ -223,7 +223,7 @@ func (a *App) startPersonHistoryImport(w http.ResponseWriter, r *http.Request) {
 			return errHistoryRunning
 		}
 		if _, err := tx.ExecContext(r.Context(), `INSERT INTO history_import_runs(server_id,state,started_at,account_id) VALUES(?,'running',?,?)
-		 ON CONFLICT(server_id) DO UPDATE SET state='running',started_at=excluded.started_at,finished_at=NULL,total=0,read_count=0,added=0,already_stored=0,already_recorded=0,unknown_accounts=0,error_code=NULL,account_id=excluded.account_id`,
+		 ON CONFLICT(server_id) DO UPDATE SET state='running',started_at=excluded.started_at,finished_at=NULL,total=0,read_count=0,added=0,updated=0,already_stored=0,already_recorded=0,unknown_accounts=0,error_code=NULL,account_id=excluded.account_id`,
 			body.Server, now, accounts[0]); err != nil {
 			return err
 		}

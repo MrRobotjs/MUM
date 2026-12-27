@@ -30,7 +30,7 @@ import { columnLabel, serverLayout, type Column } from '../../lib/serverLibraryL
 // only, for the chosen records. A server has few libraries, so
 // the whole list is read at once and sorted in the browser.
 
-const recordsLabels: Record<TimelineRecords, string> = { all: 'All plays', mum: 'Recorded by MUM', server: 'From server history' };
+const recordsLabels: Record<TimelineRecords, string> = { all: 'All plays', mum: 'Recorded by MUM', server: 'Imported' };
 // Sorted by its value; a missing value comes last both ways, as on the Users page.
 const columnSort: Record<Column, { value: (library: ServerLibrary) => string | number | undefined; text?: boolean; descFirst?: boolean }> = {
   library: { value: l => l.name.toLowerCase(), text: true },

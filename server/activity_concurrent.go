@@ -12,7 +12,7 @@ import (
 // repeats. It is taken for every play and again for each play method. Plays
 // still going count (their last sighting is their stop so far), and with
 // every server shown the peak is across all of them. Only MUM's recordings
-// know when a play started and stopped, so imported history never counts.
+// and plays from Tautulli know when a play started and stopped.
 
 type concurrentPeak struct {
 	Kind    string `json:"kind"` // all, transcode, direct_stream or direct_play
@@ -67,10 +67,10 @@ func peakConcurrent(kind string, spans []concurrentSpan) (concurrentPeak, bool) 
 	return peak, true
 }
 
-// readConcurrentPeaks finds the peaks among recorded plays seen since the
+// readConcurrentPeaks finds the peaks among plays seen since the
 // window's start (any time when since is empty), on one server or all (0).
-func readConcurrentPeaks(ctx context.Context, tx *sql.Tx, since string, server int64) ([]concurrentPeak, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT first_seen_at,last_seen_at,coalesce(play_method,'') FROM media_activity_history
+func readConcurrentPeaks(ctx context.Context, tx *sql.Tx, since string, server int64, plays string) ([]concurrentPeak, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT first_seen_at,last_seen_at,coalesce(play_method,'') FROM `+plays+`
 	 WHERE last_seen_at>=? AND (?=0 OR server_id=?)`, since, server, server)
 	if err != nil {
 		return nil, err

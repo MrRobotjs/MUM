@@ -61,7 +61,7 @@ func TestGraphBreakdownLimitExcludesInactiveSources(t *testing.T) {
 	inactiveService := seedService(t, f.store, 10002)
 	now := time.Now().UTC().Truncate(time.Minute)
 	at := utcTimestamp(now.Add(-time.Hour))
-	activityExec(t, f.store, `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100001)
+	activityExec(t, f.store, `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<300001)
 	 INSERT INTO media_activity_history(server_id,external_session_id,service_uuid,item_id,media_type,title,first_seen_at,last_seen_at,ended_at,end_reason,paused)
 	 SELECT 10002,'inactive-'||i,?,'item','Movie','inactive',?,?,?,'not_observed',0 FROM n`, inactiveService, at, at, at)
 	seedWatch(t, f, "visible", "item", "Movie", "active", now.Add(-time.Hour), 1)

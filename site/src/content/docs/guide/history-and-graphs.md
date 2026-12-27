@@ -10,7 +10,7 @@ MUM saves what people play from the day you add a server. To see older plays, [b
 **History** lists plays from Plex, Jellyfin, Emby and Audiobookshelf. Filter it by server, person, or where the record came from:
 
 - **Recorded by MUM** was seen while it played.
-- **From server history** was read from the server afterwards and has fewer details.
+- **Imported** was read afterwards, from the server's own history or from Tautulli. Plays from a server's own history have fewer details.
 
 A person's own page has a **History** tab with only their plays.
 
@@ -20,7 +20,7 @@ A person's own page has a **History** tab with only their plays.
 
 ## Graphs
 
-**Graphs** turns the history into pictures: plays per day and hour, how many streams ran at once, and the most active people and platforms. They cover Plex, Jellyfin and Emby.
+**Graphs** turns the history into pictures: plays per day and hour, how many streams ran at once, and the most active people and platforms. They cover Plex, Jellyfin and Emby, for up to a year at a time. They use plays MUM recorded and plays [imported from Tautulli](../old-history/#import-from-tautulli), not a server's own history.
 
 ![Graphs of plays over time](../../../assets/graphs.webp)
 

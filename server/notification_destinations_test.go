@@ -139,7 +139,7 @@ func TestNotificationDestinationSettings(t *testing.T) {
 		"reserved name":     {"username": "Discord bot"},
 		"no name":           {"name": " "},
 		"unknown type":      {"type": "email"},
-		"bad parameter":   {"triggers": []map[string]any{{"trigger": triggerServerDown, "title": "{server} down for {user}"}}},
+		"bad parameter":     {"triggers": []map[string]any{{"trigger": triggerServerDown, "title": "{server} down for {user}"}}},
 		"bad condition":     {"conditions": []map[string]any{{"field": "server", "operator": "contains", "value": "1"}}},
 		"bad colour":        {"colour": 0x1000000},
 		"plain http avatar": {"avatar_url": "http://example.com/a.png"},
@@ -482,7 +482,7 @@ func TestTextOfTriggersThatAreOffIsKeptButNeverPosts(t *testing.T) {
 	for name, bad := range map[string]map[string]any{
 		"unknown trigger": {"saved_texts": []map[string]any{{"trigger": "ACCOUNT_DELETED", "title": "x"}}},
 		"on and off":      {"saved_texts": []map[string]any{pending(map[string]any{"title": "x"})}},
-		"bad parameter": {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": "{user}"}}},
+		"bad parameter":   {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": "{user}"}}},
 		"too long":        {"saved_texts": []map[string]any{{"trigger": triggerServerDown, "title": strings.Repeat("x", 257)}}},
 	} {
 		if w := apiRequest(a, "POST", "/api/settings/destinations", owner, destinationBody(bad), nil); w.Code != 400 {

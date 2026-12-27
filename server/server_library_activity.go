@@ -18,7 +18,8 @@ import (
 // its show, as on the library's own page; a play whose item isn't catalogued
 // yet falls back to the library name recorded with it, when exactly one of
 // this server's libraries has that name. An imported play carries the
-// server's library id. Watch time comes only from MUM's recordings.
+// server's library id. Watch time comes from MUM's
+// recordings and from plays imported from Tautulli.
 
 // serverLibraryPlays assigns each of this server's MUM plays to a library
 // (or NULL). Its parameter is the server ID.
@@ -95,7 +96,7 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 	}
 	imported := map[int64]*serverLibraryActivity{}
 	if withImported {
-		if err := readServerLibraryActivity(ctx, tx, imported, `SELECT l.id,count(*),0,max(im.viewed_at),
+		if err := readServerLibraryActivity(ctx, tx, imported, `SELECT l.id,count(*),coalesce(sum(im.watched_seconds),0),max(im.viewed_at),
 		 (SELECT im2.rowid FROM history_imports im2 WHERE im2.server_id=l.server_id AND im2.library_id=l.external_id ORDER BY im2.viewed_at DESC,im2.rowid DESC LIMIT 1)
 		 FROM history_imports im JOIN media_libraries l ON l.server_id=im.server_id AND l.external_id=im.library_id WHERE im.server_id=? GROUP BY l.id`, server); err != nil {
 			domainError(w, err)
@@ -186,6 +187,9 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 		}
 		if h := imported[l.id]; h != nil {
 			item["plays"] = item["plays"].(int) + h.plays
+			if watched, ok := item["watch_seconds"].(int64); ok || h.secs > 0 {
+				item["watch_seconds"] = watched + h.secs
+			}
 			if last, ok := item["last_streamed_at"].(string); !ok || h.last > last {
 				item["last_streamed_at"] = h.last
 			}

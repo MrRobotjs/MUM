@@ -6,6 +6,7 @@ import { faClock, faPen, faPlay, faCircleInfo } from '@fortawesome/free-solid-sv
 import { PageHeader } from '../components';
 import { NextRunCells, TaskState } from '../components/settings/NextRunCells';
 import { RefreshRunLog } from '../components/settings/RefreshRunLog';
+import { ServerChip } from '../components/settings/ServerChip';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Checkbox } from '../components/ui/checkbox';
@@ -17,11 +18,8 @@ import { narrowPinnedCell, narrowPinnedHead, Table, TableBody, TableCell, TableH
 import { useAlerts } from '../contexts';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { isTaskRunning, useScheduledTasks, type ScheduledTask } from '../hooks/useScheduledTasks';
-import { useServers } from '../hooks/useServers';
-import { getServiceBadgeClass, getServiceIcon } from '../config/mediaServiceMetadata';
 import { scheduledTaskState } from '../lib/providerSocketDetails';
 import { formatTaskInterval } from '../lib/scheduledTaskDisplay';
-import { serverColorStyle } from '../lib/serverColor';
 import { cn } from '../lib/utils';
 import { startLibrariesRefresh } from '../lib/serverLibraries';
 import { fetchRefreshSettings, jobSettings, saveRefreshSettings, validIntervalHours, withJobSettings, type JobSettings, type RefreshSettings } from '../lib/serverRefreshSettings';
@@ -30,15 +28,6 @@ import { autoLanguageJobState, fetchAutoLanguagesList, runAutoLanguagesNow, type
 import { AutoLanguagesDialog } from '../components/mediaServices/AutoLanguagesDialog';
 
 const OUTCOMES: Record<ScheduledTask['last_code'], string> = { NEVER_RUN: 'Never run', SUCCEEDED: 'Succeeded', WARNINGS: 'Succeeded with warnings', FAILED: 'Failed', CANCELLED: 'Cancelled', INTERRUPTED: 'Interrupted' };
-
-function ServerChip({ task }: { task: Pick<ScheduledTask, 'provider' | 'server_id' | 'server_name'> }) {
-  const { servers } = useServers();
-  return (
-    <span style={serverColorStyle(task.provider, servers.find(server => server.id === task.server_id)?.color)} className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-semibold ${getServiceBadgeClass(task.provider)}`}>
-      {getServiceIcon(task.provider, 'size-3')}<span className="sr-only">{task.provider}: </span>{task.server_name}
-    </span>
-  );
-}
 
 const AUTO_LANGUAGE_STATES = { off: 'Off', running: 'Running', recovering: 'Recovering', scheduled: 'Scheduled', paused: 'Paused' } as const;
 
@@ -162,7 +151,7 @@ export const AdminSettingsJobsPage = () => {
                   const busy = running || starting === task.id;
                   return (
                     <TableRow key={task.id} className="group cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setDetailsId(task.id)}>
-                      <TableCell className="min-w-36 font-medium whitespace-normal md:whitespace-nowrap"><div className="flex flex-wrap items-center gap-2"><span>{task.name}</span><ServerChip task={task} /></div></TableCell>
+                      <TableCell className="min-w-36 font-medium whitespace-normal md:whitespace-nowrap"><div className="flex flex-wrap items-center gap-2"><span>{task.name}</span><ServerChip server={task} /></div></TableCell>
                       <TableCell>{running ? <span className="inline-flex items-center gap-1 text-xs text-emerald-600"><Spinner className="size-3" />{task.state === 'running' ? 'Running' : 'Recovering'}</span> : <TaskState state={scheduledTaskState(task.state)} />}</TableCell>
                       <TableCell>{formatTaskInterval(task.interval_seconds)}</TableCell>
                       {/* Server refreshes run one at a time, so a due job can wait for another server's refresh to finish. */}
@@ -188,7 +177,7 @@ export const AdminSettingsJobsPage = () => {
                   const chip = { provider: 'plex', server_id: job.server_id, server_name: job.server_name };
                   return (
                     <TableRow key={id} className="group cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setLanguagesOf(job)}>
-                      <TableCell className="min-w-36 font-medium whitespace-normal md:whitespace-nowrap"><div className="flex flex-wrap items-center gap-2"><span>Auto Languages check</span><ServerChip task={chip} /></div></TableCell>
+                      <TableCell className="min-w-36 font-medium whitespace-normal md:whitespace-nowrap"><div className="flex flex-wrap items-center gap-2"><span>Auto Languages check</span><ServerChip server={chip} /></div></TableCell>
                       <TableCell>{running ? <span className="inline-flex items-center gap-1 text-xs text-emerald-600"><Spinner className="size-3" />{AUTO_LANGUAGE_STATES[state]}</span> : <TaskState state={scheduledTaskState(state === 'off' ? 'disabled' : state)} label={AUTO_LANGUAGE_STATES[state]} />}</TableCell>
                       <TableCell>{job.nightly ? `Daily at ${job.nightly_time}` : 'Run now only'}</TableCell>
                       <NextRunCells value={job.enabled ? job.next_run_at : null} display={displaySettings?.display} empty="Not scheduled" dueLabel="Waiting to start"

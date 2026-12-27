@@ -6,7 +6,7 @@ import {
   faShield,
   faTags,
   faServer,
-  faClock,
+  faClockRotateLeft, faHardDrive, faBook,
   faCode,
   faChevronRight,
   faCircleInfo,
@@ -24,11 +24,13 @@ interface SettingsCategoryProps {
   description: string;
   icon: React.ReactNode;
   href: string;
+  /** Opens in a new tab: the page has no sidebar to come back with. */
+  newTab?: boolean;
 }
 
-const SettingsCategory = ({ title, description, icon, href }: SettingsCategoryProps) => {
+const SettingsCategory = ({ title, description, icon, href, newTab }: SettingsCategoryProps) => {
   return (
-    <Link to={href} className="block">
+    <Link to={href} className="block" {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
       <Card className="group cursor-pointer transition-all hover:border-primary hover:shadow-md">
         <CardHeader>
           <div className="flex items-start justify-between">
@@ -62,7 +64,6 @@ export const AdminSettingsPage = () => {
       />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <SettingsCategory title="Info" description="View runtime information and background tasks" icon={<FontAwesomeIcon icon={faCircleInfo} className="size-6" />} href="/admin/settings/info" />
         {/* General Settings */}
         <SettingsCategory
           title="General"
@@ -136,15 +137,32 @@ export const AdminSettingsPage = () => {
           href={appPaths.destinations}
         />
 
-        {/* Jobs & Cache */}
+        {/* System, in the sidebar's order */}
         <SettingsCategory
-          title="Jobs & Cache"
-          description="Refresh jobs for each server, and the images kept on disk"
-          icon={<FontAwesomeIcon icon={faClock} className="size-6" />}
+          title="Info"
+          description="View runtime information and live updates"
+          icon={<FontAwesomeIcon icon={faCircleInfo} className="size-6" />}
+          href="/admin/settings/info"
+        />
+        <SettingsCategory
+          title="Jobs"
+          description="Refresh each server&apos;s users and libraries"
+          icon={<FontAwesomeIcon icon={faClockRotateLeft} className="size-6" />}
           href="/admin/settings/jobs"
         />
-
-        {/* API Debug */}
+        <SettingsCategory
+          title="Cache"
+          description="Images kept on disk for each server"
+          icon={<FontAwesomeIcon icon={faHardDrive} className="size-6" />}
+          href="/admin/settings/cache"
+        />
+        <SettingsCategory
+          title="API Docs"
+          description="Everything MUM&apos;s API offers, with examples"
+          icon={<FontAwesomeIcon icon={faBook} className="size-6" />}
+          href="/admin/api-docs"
+          newTab
+        />
         <SettingsCategory
           title="API Debug"
           description="Test and debug API endpoints with live requests"

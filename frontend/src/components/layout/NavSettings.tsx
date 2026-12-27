@@ -12,7 +12,6 @@ import {
   faServer,
   faCloudArrowDown,
   faCode,
-  faClock,
   faClockRotateLeft,
   faHardDrive,
   faChevronRight,
@@ -22,6 +21,7 @@ import {
   faBell,
   faCompass,
   faCreditCard,
+  faScrewdriverWrench,
 } from "@fortawesome/free-solid-svg-icons"
 import { Link, useLocation } from "@tanstack/react-router"
 import { appPaths } from '../../router/appLinks'
@@ -49,6 +49,8 @@ type NavItem = {
   url: string
   icon: IconDefinition
   permission?: string
+  /** Opens in a new tab: the page has no sidebar to come back with. */
+  newTab?: boolean
 }
 
 type NavSection = {
@@ -93,12 +95,6 @@ export function NavSettings() {
   type SettingsItem = NavItem | NavSection
 
   const settingsItems: SettingsItem[] = [
-    {
-      title: 'Info',
-      url: '/admin/settings/info',
-      icon: faCircleInfo,
-      permission: 'manage_advanced_settings',
-    },
     {
       title: 'General',
       url: '/admin/settings/general',
@@ -165,9 +161,15 @@ export function NavSettings() {
       permission: 'manage_discord_settings',
     },
     {
-      title: 'Jobs & Cache',
-      icon: faClock,
+      title: 'System',
+      icon: faScrewdriverWrench,
       items: [
+        {
+          title: 'Info',
+          url: '/admin/settings/info',
+          icon: faCircleInfo,
+          permission: 'manage_advanced_settings',
+        },
         {
           title: 'Jobs',
           url: '/admin/settings/jobs',
@@ -180,19 +182,20 @@ export function NavSettings() {
           icon: faHardDrive,
           permission: 'manage_advanced_settings',
         },
+        {
+          title: 'API Docs',
+          url: '/admin/api-docs',
+          icon: faBook,
+          permission: 'manage_advanced_settings',
+          newTab: true,
+        },
+        {
+          title: 'API Debug',
+          url: '/admin/settings/api-debug',
+          icon: faCode,
+          permission: 'manage_advanced_settings',
+        },
       ],
-    },
-    {
-      title: 'API Debug',
-      url: '/admin/settings/api-debug',
-      icon: faCode,
-      permission: 'manage_advanced_settings',
-    },
-    {
-      title: 'API Docs',
-      url: '/admin/api-docs',
-      icon: faBook,
-      permission: 'manage_advanced_settings',
     },
   ]
 
@@ -258,10 +261,17 @@ export function NavSettings() {
                         {visibleItems.map((subItem) => (
                           <SidebarMenuSubItem key={subItem.title}>
                             <SidebarMenuSubButton asChild isActive={isNavItemActive(subItem.url)}>
-                              <Link to={subItem.url} onClick={handleNavLinkClick}>
-                                <FontAwesomeIcon icon={subItem.icon} className="h-4 w-4" />
-                                <span>{subItem.title}</span>
-                              </Link>
+                              {subItem.newTab ? (
+                                <a href={subItem.url} target="_blank" rel="noopener noreferrer">
+                                  <FontAwesomeIcon icon={subItem.icon} className="h-4 w-4" />
+                                  <span>{subItem.title}</span>
+                                </a>
+                              ) : (
+                                <Link to={subItem.url} onClick={handleNavLinkClick}>
+                                  <FontAwesomeIcon icon={subItem.icon} className="h-4 w-4" />
+                                  <span>{subItem.title}</span>
+                                </Link>
+                              )}
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         ))}
@@ -274,20 +284,6 @@ export function NavSettings() {
           } else {
             // Simple nav item
             if (!filterByPermission(item)) return null
-
-            // Special handling for API Docs - open in new tab
-            if (item.title === 'API Docs') {
-              return (
-                <SidebarMenuItem key={item.title}>
-                <SidebarMenuButton asChild tooltip={item.title}>
-                  <a href={item.url} target="_blank" rel="noopener noreferrer">
-                      <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
-                      <span>{item.title}</span>
-                    </a>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )
-            }
 
             return (
               <SidebarMenuItem key={item.title}>

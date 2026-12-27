@@ -38,7 +38,7 @@ They have accounts that aren't linked yet. See [Link accounts together](../link-
 
 ## A new library or person is missing
 
-Open the server in MUM and choose **Sync users** or **Sync libraries**. Under **Settings → Jobs & Cache → Jobs** you set how often that happens by itself.
+Open the server in MUM and choose **Sync users** or **Sync libraries**. Under **Settings → System → Jobs** you set how often that happens by itself.
 
 ## A request stays on Searching
 
@@ -50,4 +50,4 @@ Docker: `docker compose logs -f mum`. Without Docker, it's in MUM's window. For 
 
 ## Ask for help
 
-Join the [Discord server](https://discord.gg/QGHQWpGNgX) or [report a problem](https://github.com/MrRobotjs/MUM/issues/new). Say which version you have (see **Settings → Info**) and what you expected. Remove names, email addresses and keys from logs and pictures first.
+Join the [Discord server](https://discord.gg/QGHQWpGNgX) or [report a problem](https://github.com/MrRobotjs/MUM/issues/new). Say which version you have (see **Settings → System → Info**) and what you expected. Remove names, email addresses and keys from logs and pictures first.

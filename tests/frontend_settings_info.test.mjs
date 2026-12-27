@@ -6,27 +6,28 @@ const read = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta
 
 test('Info settings has a route, navigation and real monitoring status', () => {
   const nav = read('components/layout/NavSettings.tsx');
-  assert.ok(nav.indexOf("title: 'Info'") < nav.indexOf("title: 'General'"));
+  assert.match(nav, /url: '\/admin\/settings\/info'/);
   assert.match(read('router/AppRouter.tsx'), /settings\/info/);
   const info = read('pages/AdminSettingsInfoPage.tsx');
   assert.match(info, /MUM Configuration/);
-  assert.match(info, /Background checks/);
-  assert.match(info, /<TableHead>Next Run In<\/TableHead>/);
-  assert.match(info, /<TableHead className="max-md:hidden">Next Run Time<\/TableHead>/);
-  assert.match(info, /colSpan=\{5\}/);
-  assert.match(info, /useActivityMonitoring/);
-  assert.match(info, /Check for active sessions/);
-  assert.match(info, /Provider subscription/);
-  assert.match(info, /socketMonitoringStatus\(task\)/);
-  assert.match(info, /<TaskState state=\{isSocketConnected\(task\)\?'active':'inactive'\} label="WebSocket"/);
+  assert.match(info, /<LiveUpdatesCard \/>/);
+  const live = read('components/settings/LiveUpdatesCard.tsx');
+  assert.match(live, /useActivityMonitoring/);
+  assert.match(live, /<TableHead>Connection<\/TableHead>/);
+  assert.match(live, /<TableHead>Last update<\/TableHead>/);
+  assert.match(live, /if \(!actor\) return null/);
+  // Checks nobody can change or run are not listed.
+  assert.doesNotMatch(info + live, /Background checks|account expiry|Check server health/);
   // Refreshing users and libraries moved to Jobs.
   assert.doesNotMatch(info, /ScheduledTaskRow|RefreshRunLog|Task Details/);
   assert.doesNotMatch(info, /<CardTitle>Activity Monitoring<\/CardTitle>/);
 });
 
-test('Jobs & Cache is a Settings section with a page for each', () => {
+test('System is the last Settings section, with the pages about MUM itself', () => {
   const nav = read('components/layout/NavSettings.tsx');
-  assert.match(nav, /title: 'Jobs & Cache'[\s\S]*?title: 'Jobs',\s*url: '\/admin\/settings\/jobs'[\s\S]*?title: 'Cache',\s*url: '\/admin\/settings\/cache'/);
+  const system = nav.slice(nav.indexOf("title: 'System'"), nav.indexOf('const canAccessSettings'));
+  assert.deepEqual([...system.matchAll(/title: '([^']+)'/g)].map(match => match[1]), ['System', 'Info', 'Jobs', 'Cache', 'API Docs', 'API Debug']);
+  assert.match(system, /url: '\/admin\/api-docs',[^}]*newTab: true/);
   assert.doesNotMatch(nav, /settings\/advanced/);
   const router = read('router/AppRouter.tsx');
   assert.match(router, /path: 'settings\/jobs'/);
@@ -43,7 +44,7 @@ test('job and cache rows act through labelled icon buttons', () => {
   const jobs = read('pages/AdminSettingsJobsPage.tsx');
   assert.match(jobs, /aria-label=\{`Edit \$\{task\.name\.toLowerCase\(\)\} for \$\{task\.server_name\}`\}/);
   assert.match(jobs, /aria-label=\{`Run \$\{task\.name\.toLowerCase\(\)\} for \$\{task\.server_name\} now`\}/);
-  assert.match(jobs, /getServiceBadgeClass\(task\.provider\)/);
+  assert.match(jobs, /<ServerChip server=\{task\} \/>/);
   const cache = read('pages/AdminSettingsCachePage.tsx');
   assert.match(cache, /aria-label=\{`Clear cached images for \$\{label\}`\}/);
   assert.match(cache, /<UnsavedChangesBar dirty=\{dirty\}/);

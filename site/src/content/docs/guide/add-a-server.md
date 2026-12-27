@@ -70,7 +70,7 @@ A Plex server has an **Overseerr** tab. Fill it in if you use Overseerr with tha
 
 ## Keep it up to date
 
-MUM reads each server's users and libraries by itself. Under **Settings → Jobs & Cache → Jobs** you choose how often for each server, whether it also happens when MUM starts, and whether to include TV episodes and music tracks.
+MUM reads each server's users and libraries by itself. Under **Settings → System → Jobs** you choose how often for each server, whether it also happens when MUM starts, and whether to include TV episodes and music tracks.
 
 To read a server right now, open it and choose **Sync users** or **Sync libraries**.
 

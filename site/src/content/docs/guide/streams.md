@@ -38,4 +38,4 @@ Turn it on per Plex server under **Settings → Media Servers → Plex**. You de
 ## If a stream is missing
 
 - Audiobookshelf, Kavita, Komga and RomM don't report streams to MUM.
-- **Settings → Info** shows whether MUM is getting live updates from each server. If those stop, MUM asks the server regularly instead, so changes can appear a little later.
+- **Settings → System → Info → Live updates** shows whether each server is connected and when its last update came. If a connection drops, MUM keeps trying to reconnect, and streams can be out of date until it's back. Choose a server to see what went wrong.

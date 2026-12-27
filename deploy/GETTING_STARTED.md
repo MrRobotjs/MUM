@@ -70,7 +70,7 @@ The folder contains:
 - `mum-config.json`: network settings (see below).
 - `invitation.key` and `plex.key`: encryption keys. **These cannot be recreated.** Without them, encrypted invitation links and Plex credentials are lost.
 - `stripe.key`: protects your Stripe key, if you take payments. Without it, enter the Stripe key again.
-- `Image Cache`: cached server images, organized by service and server. Configure the shared or per-server disk limit under **Settings → Jobs & Cache → Cache**; the default shared limit is 1 GiB. Cached images can be removed and fetched again when available.
+- `Image Cache`: cached server images, organized by service and server. Configure the shared or per-server disk limit under **Settings → System → Cache**; the default shared limit is 1 GiB. Cached images can be removed and fetched again when available.
 - `.mum.lock`: stops two copies of MUM from using the same folder. Leave it alone.
 
 ### Backups
@@ -258,7 +258,7 @@ docker compose logs -f mum
 
 Logs include startup, monitoring configuration, poll session counts and changes, provider sync results, log persistence stalls/recovery and shutdown. Provider credentials and raw session payloads are omitted. For more detail, use `--log-level debug` with the executable, or set `MUM_LOG_LEVEL: debug` under the Compose service's `environment` and recreate it. Supported levels are `debug`, `info` (default), `warn` and `error`.
 
-New active Plex, Jellyfin and Emby servers added by the owner use native WebSocket notifications for faster updates, with complete HTTP snapshots and polling every 30 seconds for recovery. **Settings → Info** shows the connection of each server.
+Active Plex, Jellyfin, Emby and Tofa servers tell MUM about playback over a live WebSocket connection. If it drops, MUM keeps trying to reconnect. **Settings → System → Info** shows the connection of each server.
 
 ## Licence
 

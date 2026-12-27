@@ -6,6 +6,19 @@ export function parseCalendarDate(value: string): Date | null {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? date : null;
 }
 
+/** The moment a calendar date starts in this browser's time zone. */
+export function localDayStart(value: string): Date | null {
+  if (!parseCalendarDate(value)) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** The calendar date after today in this browser's time zone, as a date field's value. */
+export function tomorrow(now = new Date()): string {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+}
+
 export function parseOffsetTimestamp(value: string): Date | null {
   if (!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) || !parseCalendarDate(value.slice(0, 10))) return null;
   const date = new Date(value);

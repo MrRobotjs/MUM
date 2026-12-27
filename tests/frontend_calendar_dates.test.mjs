@@ -9,6 +9,14 @@ async function load() { return import(`${await bundle("export * from './src/util
 const named = { mode: 'named', time_format: '24', time_zone: 'America/Denver' };
 const form = () => ({ expires_at: '2099-07-15', max_uses: 2, is_active: true, server_ids: [9], grant_library_ids: ['9::movies'] });
 
+test('a date field starts its day at local midnight and tomorrow crosses months and years', async () => {
+  const a = await load();
+  assert.equal(a.localDayStart('2030-03-04').getTime(), new Date(2030, 2, 4).getTime());
+  for (const bad of ['', '2026-02-30', '12026-01-01']) assert.equal(a.localDayStart(bad), null);
+  assert.equal(a.tomorrow(new Date(2026, 11, 31, 23, 59)), '2027-01-01');
+  assert.equal(a.tomorrow(new Date(2028, 1, 28, 0, 0)), '2028-02-29');
+});
+
 test('calendar, relative display and invitation expiry semantics', async t => {
   await t.test('calendar parsing rejects normalized or ambiguous inputs and preserves bucket labels', async () => {
     const a = await load();

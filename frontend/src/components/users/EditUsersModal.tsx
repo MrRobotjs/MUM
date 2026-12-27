@@ -10,12 +10,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../ui/select';
-import { Calendar } from '../ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { type Library } from '../../hooks/useLibraries';
 import { useProviderFeatures } from '../../hooks/useProviderFeatures';
 import { useServerOptions } from '../../hooks/useServerOptions';
 import { requestJson } from '../../util/apiClient';
+import { localDayStart, tomorrow } from '../../util/calendarDates';
 import { EditOperationsClient, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
 import { savedEditIds, saveEditIds, readEditReceipts, canFinishEditReview } from '../../lib/editOperations';
 import { runReviewedEdits, type ReviewedEdit, type ReviewedEditResult } from '../../lib/reviewedEdits';
@@ -205,7 +204,11 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const [extendDays, setExtendDays] = useState<number>(30);
 
   // Set Expiration state
-  const [expirationDate, setExpirationDate] = useState<Date | undefined>(undefined);
+  // What the date field holds. A typed date can be before the first one allowed, so it counts only once it is valid.
+  const [expirationDay, setExpirationDay] = useState('');
+  const firstExpirationDay = tomorrow();
+  const readExpirationDay = (day: string) => day >= firstExpirationDay ? localDayStart(day) ?? undefined : undefined;
+  const expirationDate = readExpirationDay(expirationDay);
   const [expirationMode, setExpirationMode] = useState<'set' | 'extend' | 'clear'>('set');
   // Which selected users have an expiration date; null until read.
   const [expiryOverview, setExpiryOverview] = useState<EditExpiryOverview | null>(null);
@@ -296,7 +299,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       setLibrarySelectionsError(null);
       setUnsupportedLibraryServiceUsers([]);
       setExpirationMode('set');
-      setExpirationDate(undefined);
+      setExpirationDay('');
       setExtendDays(30);
       setFeatureAccounts(null);
       setFeaturesError(null);
@@ -937,33 +940,28 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             {expirationMode === 'set' ? (
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
-                  <Label>
+                  <Label htmlFor="expiration-date">
                     <FontAwesomeIcon icon={faCalendar} className="mr-2" />
                     Expiration Date
                   </Label>
                   {expirationChanged(expirationDate) && <ChangedMark />}
                 </div>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" className="h-11 w-full justify-start text-left font-normal">
-                      <FontAwesomeIcon icon={faCalendar} className="mr-2" />
-                      {expirationDate ? expirationDate.toLocaleDateString() : 'Select date...'}
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-auto p-0" align="start">
-                    <Calendar
-                      mode="single"
-                      selected={expirationDate}
-                      onSelect={(date) => { setExpirationDate(date); change('manage_expiration', expirationChanged(date)); }}
-                      disabled={(date) => date < new Date()}
-                      autoFocus
-                    />
-                  </PopoverContent>
-                </Popover>
+                <Input
+                  id="expiration-date"
+                  type="date"
+                  min={firstExpirationDay}
+                  max="9999-12-31"
+                  value={expirationDay}
+                  onChange={(e) => { setExpirationDay(e.target.value); change('manage_expiration', expirationChanged(readExpirationDay(e.target.value))); }}
+                  className="h-11"
+                />
                 {expirationDate && (
                   <p className="text-sm text-muted-foreground">
                     Users will lose access on {expirationDate.toLocaleDateString()}
                   </p>
+                )}
+                {expirationDay && !expirationDate && (
+                  <p className="text-sm text-destructive">Choose a date after today.</p>
                 )}
               </div>
             ) : expirationMode === 'extend' ? (

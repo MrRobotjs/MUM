@@ -28,7 +28,6 @@
     "leaflet.markercluster": "^2.0.0",
     "radix-ui": "^1.10.1",
     "react": "^19.3.1",
-    "react-day-picker": "^10.0.3",
     "react-dom": "^19.3.1",
     "react-is": "^19.3.1",
     "recharts": "^3.11.3",

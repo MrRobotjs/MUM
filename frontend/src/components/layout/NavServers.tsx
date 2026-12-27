@@ -1,3 +1,4 @@
+import { SidebarIconRail, iconRailGroup, iconRailButton } from "@/components/layout/SidebarIconRail"
 import { appPaths, appLinks, serverRoutePath } from '../../router/appLinks';
 import { serverNicknameSlug } from '../../lib/serverNickname';
 import { useServerRoutes } from '../../lib/serverRoutes';
@@ -173,7 +174,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
     >
       {/* Collapsed with this server open, one tray runs from the server's
           icon through its page icons. */}
-      <SidebarMenuItem style={serverColorStyle(server.service_type, server.color)} className={open ? "group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:bg-sidebar-accent/50 group-data-[collapsible=icon]:pb-0.5" : undefined}>
+      <SidebarMenuItem style={serverColorStyle(server.service_type, server.color)} className={open ? iconRailGroup : undefined}>
         <CollapsibleTrigger asChild>
           <SidebarMenuButton tooltip={server.server_nickname} isActive={onServerPage && !open} className="pr-12">
             {serviceIcon}
@@ -341,14 +342,14 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
             viewed opens by itself. Expanded and on phones the list above
             shows these pages. */}
         {open && (
-          <div className="mt-0.5 hidden flex-col items-center gap-0.5 group-data-[collapsible=icon]:flex">
+          <SidebarIconRail>
             {serverPagesFor(server.service_type).map((page) => (
               <SidebarMenuButton
                 key={page.title}
                 asChild
                 tooltip={`${server.server_nickname} · ${page.title}`}
                 isActive={pathname === serverRoutePath(page.to, serverSlug) || (page.suffix === "/libraries" && pathname.startsWith(`${librariesPath}/`)) || (page.suffix === "/users" && serverUserNav(usersPath, pathname, usersOpen).iconActive)}
-                className="text-sidebar-foreground/70 data-[active=true]:text-sidebar-accent-foreground [&>svg]:size-3.5"
+                className={iconRailButton}
               >
                 <Link
                   to={page.to}
@@ -362,7 +363,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
                 </Link>
               </SidebarMenuButton>
             ))}
-          </div>
+          </SidebarIconRail>
         )}
       </SidebarMenuItem>
     </Collapsible >

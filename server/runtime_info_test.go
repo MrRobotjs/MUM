@@ -21,7 +21,7 @@ func TestRuntimeInfoObservedFactsAndOwnerPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := result.Data
-	if d.GoVersion != runtime.Version() || d.Platform != runtime.GOOS+"/"+runtime.GOARCH || d.Database != "SQLite" || d.DatabaseVersion == "" || d.Timezone == "" || d.DatabaseFile == nil || d.DataDirectory == nil || filepath.Dir(*d.DatabaseFile) != f.store.dataDir || *d.DataDirectory != f.store.dataDir {
+	if d.Version != version || d.GoVersion != runtime.Version() || d.Platform != runtime.GOOS+"/"+runtime.GOARCH || d.Database != "SQLite" || d.DatabaseVersion == "" || d.Timezone == "" || d.DatabaseFile == nil || d.DataDirectory == nil || filepath.Dir(*d.DatabaseFile) != f.store.dataDir || *d.DataDirectory != f.store.dataDir {
 		t.Fatalf("invalid runtime information: %+v", d)
 	}
 	for _, absent := range []string{"python_version", "git_branch", "invitation.key", "plex.key", "password", "api_key"} {

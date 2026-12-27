@@ -10,6 +10,7 @@ import (
 
 type runtimeInformation struct {
 	Actor           string  `json:"actor_uuid"`
+	Version         string  `json:"version"`
 	GoVersion       string  `json:"go_version"`
 	Platform        string  `json:"platform"`
 	Timezone        string  `json:"timezone"`
@@ -42,7 +43,7 @@ func (a *App) runtimeInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	zone, offset := time.Now().Zone()
-	info := runtimeInformation{Actor: p.UUID, GoVersion: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
+	info := runtimeInformation{Actor: p.UUID, Version: version, GoVersion: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		Timezone: zone, TimezoneOffset: offset, Database: "SQLite", LogStorage: "SQLite log_entries; process output"}
 	if err = tx.QueryRowContext(r.Context(), "SELECT sqlite_version()").Scan(&info.DatabaseVersion); err != nil {
 		domainError(w, err)

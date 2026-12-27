@@ -40,6 +40,10 @@ export const AdminSettingsInfoPage = () => {
           ) : (
             <div className="grid grid-cols-1 gap-3 text-sm md:grid-cols-2">
               <div className="flex flex-col gap-1">
+                <span className="font-medium text-muted-foreground">MUM Version</span>
+                <span className="font-mono break-all">{config.version === 'dev' ? 'Development build' : config.version}</span>
+              </div>
+              <div className="flex flex-col gap-1">
                 <span className="font-medium text-muted-foreground">Build Status</span>
                 <span className="font-mono">{config.build_modified === null ? 'Not recorded' : config.build_modified ? 'Modified workspace build' : 'Clean workspace build'}</span>
               </div>

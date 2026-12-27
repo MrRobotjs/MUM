@@ -29,6 +29,9 @@ test('System is the last Settings section, with the pages about MUM itself', () 
   assert.deepEqual([...system.matchAll(/title: '([^']+)'/g)].map(match => match[1]), ['System', 'Info', 'Jobs', 'Cache', 'API Docs', 'API Debug']);
   assert.match(system, /url: '\/admin\/api-docs',[^}]*newTab: true/);
   assert.doesNotMatch(nav, /settings\/advanced/);
+  // Minimized to icons, an open section still shows its pages.
+  assert.match(nav, /<SidebarIconRail>[\s\S]*?<SettingsPageLink page=\{subItem\}/);
+  assert.match(read('pages/AdminSettingsInfoPage.tsx'), /MUM Version/);
   const router = read('router/AppRouter.tsx');
   assert.match(router, /path: 'settings\/jobs'/);
   assert.match(router, /path: 'settings\/cache'/);

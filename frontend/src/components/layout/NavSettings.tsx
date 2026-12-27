@@ -43,6 +43,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { useAuth } from "@/contexts/AuthContext"
+import { SidebarIconRail, iconRailButton, iconRailGroup } from "./SidebarIconRail"
 
 type NavItem = {
   title: string
@@ -61,13 +62,24 @@ type NavSection = {
 }
 
 // A collapsible Settings section, open while one of its pages is shown. Its
-// title is highlighted when it stands in for that page: collapsed, or with
-// the sidebar minimized to icons (where sections show no page list).
-function SettingsSection({ active, children }: { active: boolean; children: (highlighted: boolean) => React.ReactElement }) {
-  const { state } = useSidebar()
+// title is highlighted when it stands in for that page: while it is closed.
+function SettingsSection({ active, children }: { active: boolean; children: (section: { open: boolean; highlighted: boolean }) => React.ReactElement }) {
   const [open, setOpen] = React.useState(active)
   React.useEffect(() => { if (active) setOpen(true) }, [active])
-  return <Collapsible asChild open={open} onOpenChange={setOpen}>{children(active && (!open || state === "collapsed"))}</Collapsible>
+  return <Collapsible asChild open={open} onOpenChange={setOpen}>{children({ open, highlighted: active && !open })}</Collapsible>
+}
+
+// One page of a section, as its icon and name. The menu button around it adds the rest of the props.
+function SettingsPageLink({ page, onNavigate, ...props }: { page: NavItem; onNavigate: () => void } & Omit<React.ComponentProps<"a">, "href" | "onClick">) {
+  const content = (
+    <>
+      <FontAwesomeIcon icon={page.icon} className="h-4 w-4" />
+      <span>{page.title}</span>
+    </>
+  )
+  return page.newTab
+    ? <a {...props} href={page.url} target="_blank" rel="noopener noreferrer">{content}</a>
+    : <Link {...props} to={page.url} onClick={onNavigate}>{content}</Link>
 }
 
 export function NavSettings() {
@@ -244,8 +256,8 @@ export function NavSettings() {
 
             return (
               <SettingsSection key={item.title} active={isAnySubItemActive}>
-                {(highlighted) => (
-                  <SidebarMenuItem>
+                {({ open, highlighted }) => (
+                  <SidebarMenuItem className={open ? iconRailGroup : undefined}>
                     <CollapsibleTrigger asChild>
                       <SidebarMenuButton tooltip={item.title} isActive={highlighted}>
                         <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
@@ -261,22 +273,21 @@ export function NavSettings() {
                         {visibleItems.map((subItem) => (
                           <SidebarMenuSubItem key={subItem.title}>
                             <SidebarMenuSubButton asChild isActive={isNavItemActive(subItem.url)}>
-                              {subItem.newTab ? (
-                                <a href={subItem.url} target="_blank" rel="noopener noreferrer">
-                                  <FontAwesomeIcon icon={subItem.icon} className="h-4 w-4" />
-                                  <span>{subItem.title}</span>
-                                </a>
-                              ) : (
-                                <Link to={subItem.url} onClick={handleNavLinkClick}>
-                                  <FontAwesomeIcon icon={subItem.icon} className="h-4 w-4" />
-                                  <span>{subItem.title}</span>
-                                </Link>
-                              )}
+                              <SettingsPageLink page={subItem} onNavigate={handleNavLinkClick} />
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         ))}
                       </SidebarMenuSub>
                     </CollapsibleContent>
+                    {open && (
+                      <SidebarIconRail>
+                        {visibleItems.map((subItem) => (
+                          <SidebarMenuButton key={subItem.title} asChild tooltip={`${item.title} · ${subItem.title}`} isActive={isNavItemActive(subItem.url)} className={iconRailButton}>
+                            <SettingsPageLink page={subItem} onNavigate={handleNavLinkClick} aria-label={`${item.title} ${subItem.title}`} />
+                          </SidebarMenuButton>
+                        ))}
+                      </SidebarIconRail>
+                    )}
                   </SidebarMenuItem>
                 )}
               </SettingsSection>

@@ -147,7 +147,7 @@ var apiSettingDetails = map[string]apiDetail{
 		Answer: `{"accounts": [{"uuid": "` + apiExamplePerson + `", "username": "alex", "email": null, "is_admin": false, "avatar_url": "/api/service-avatars/12?…", "servers": [{"name": "Home", "service_type": "plex"}]}]}`,
 	},
 	"GET /api/settings/runtime-info": {
-		Answer: `{"actor_uuid": "` + apiExampleActor + `", "go_version": "go1.27.3", "platform": "linux/amd64", "timezone": "UTC", "timezone_offset_seconds": 0, "database_type": "SQLite", "database_version": "3.54.1", "database_file": "/data/mum.db", "data_directory": "/data",
+		Answer: `{"actor_uuid": "` + apiExampleActor + `", "version": "v2026.12.27-beta.3", "go_version": "go1.27.3", "platform": "linux/amd64", "timezone": "UTC", "timezone_offset_seconds": 0, "database_type": "SQLite", "database_version": "3.54.1", "database_file": "/data/mum.db", "data_directory": "/data",
  "log_storage": "SQLite log_entries; process output", "build_revision": null, "build_modified": null}`,
 		Errors: []apiError{{400, "INVALID_RUNTIME_QUERY", "This address takes no choices."}},
 	},

@@ -9,6 +9,7 @@ import { useArrAppSummaries } from "@/hooks/useArrAppSummaries"
 import { arrAppSlug, type ArrApp } from "@/lib/arrApps"
 import { attentionCount } from "@/lib/stuckDownloads"
 import { appLinks } from "@/router/appLinks"
+import { SidebarIconRail, iconRailGroup, iconRailButton } from "@/components/layout/SidebarIconRail"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   SidebarGroup,
@@ -39,7 +40,7 @@ const ArrAppNavItem = ({ app, slug, attention, pathname, onNavigate }: { app: Ar
   useEffect(() => { if (onAppPage) setOpen(true) }, [onAppPage])
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen}>
-      <SidebarMenuItem className={open ? "group-data-[collapsible=icon]:rounded-md group-data-[collapsible=icon]:bg-sidebar-accent/50 group-data-[collapsible=icon]:pb-0.5" : undefined}>
+      <SidebarMenuItem className={open ? iconRailGroup : undefined}>
         <SidebarMenuButton asChild tooltip={app.name} isActive={onAppPage && !open} className="pr-8">
           <Link {...appLinks.arrApp(slug)} onClick={() => { setOpen(true); onNavigate() }}>
             <ArrMark kind={app.kind} className="size-4" />
@@ -70,17 +71,17 @@ const ArrAppNavItem = ({ app, slug, attention, pathname, onNavigate }: { app: Ar
         {/* Collapsed to icons, an open app shows its pages as a small rail
             under its icon, as an open media server does. */}
         {open ? (
-          <div className="mt-0.5 hidden flex-col items-center gap-0.5 group-data-[collapsible=icon]:flex">
+          <SidebarIconRail>
             {pages.map((page) => (
               <SidebarMenuButton key={page.title} asChild tooltip={`${app.name} · ${page.title}`} isActive={pathname === page.path}
-                className="text-sidebar-foreground/70 data-[active=true]:text-sidebar-accent-foreground [&>svg]:size-3.5">
+                className={iconRailButton}>
                 <Link {...page.link} activeOptions={{ exact: true }} onClick={onNavigate} aria-label={`${app.name} ${page.title}`}>
                   <FontAwesomeIcon icon={page.icon} />
                   <span>{page.title}</span>
                 </Link>
               </SidebarMenuButton>
             ))}
-          </div>
+          </SidebarIconRail>
         ) : null}
       </SidebarMenuItem>
     </Collapsible>

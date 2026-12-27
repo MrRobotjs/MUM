@@ -32,7 +32,7 @@
     "@radix-ui/react-switch": "^1.4.8",
     "@radix-ui/react-tabs": "^1.2.8",
     "@radix-ui/react-tooltip": "^1.5.3",
-    "@scalar/api-reference-react": "0.9.102",
+    "@scalar/api-reference-react": "0.9.107",
     "@tabler/icons-react": "^3.62.0",
     "@tanstack/react-router": "^1.172.1",
     "@tanstack/react-table": "^9.3.8",

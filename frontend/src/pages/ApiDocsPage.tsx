@@ -78,6 +78,9 @@ export const ApiDocsPage = () => {
             darkMode: document.documentElement.classList.contains('dark'),
             searchHotKey: 'k',
             showSidebar: true,
+            // The document stays on this server: no links or chat that send it to an AI service.
+            agent: { disabled: true },
+            hideOpenInAiLinks: true,
             authentication: {
               preferredSecurityScheme: 'BearerAuth',
             },

@@ -3,6 +3,7 @@ import { useBlocker } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
+import { useToastsAbove } from '@/hooks/useToastsAbove'
 import { useUnsavedWarning } from '@/hooks/useUnsavedWarning'
 
 export interface UnsavedChangesBarProps {
@@ -25,6 +26,7 @@ export interface UnsavedChangesBarProps {
 export const UnsavedChangesBar = ({ dirty, saving, onReset, formId, saveLabel = 'Save changes' }: UnsavedChangesBarProps) => {
   const bar = useRef<HTMLDivElement>(null)
   const { warning, warn } = useUnsavedWarning(dirty, bar)
+  useToastsAbove(dirty, bar)
 
   useBlocker({
     shouldBlockFn: () => {

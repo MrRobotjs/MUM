@@ -20,8 +20,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme}
-      className="toaster group"
+      className="toaster group [transition:transform_400ms,bottom_200ms]! motion-reduce:transition-none!"
       position={isMobile ? "top-center" : "bottom-right"}
+      // Higher while a save bar shows (useToastsAbove), so its buttons stay clear.
+      offset={{ bottom: "var(--toast-bottom, 24px)" }}
       closeButton
       icons={{
         success: <FontAwesomeIcon icon={faCircleCheck} className="size-4" />,

@@ -24,6 +24,7 @@ type playPoster struct {
 	imported     bool   // the row is an imported play rather than MUM's
 	stored       bool   // the play kept a poster reference
 	player       string // set to sign for this member, who sees only titles they played
+	profile      string // set for the people who see this person's profile
 }
 
 func (a *App) playPosterURL(ctx context.Context, tx *sql.Tx, session string, p playPoster, now time.Time) (string, error) {
@@ -37,6 +38,14 @@ func (a *App) playPosterURL(ctx context.Context, tx *sql.Tx, session string, p p
 			err := tx.QueryRowContext(ctx, `SELECT coalesce(thumb_path,'')<>'' FROM media_items WHERE id=?`, link.Media).Scan(&thumb)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return "", err
+			}
+			if thumb && p.profile != "" {
+				if thumb, err = profilePosterShown(ctx, tx, p.profile, profilePosterLibrary, link.Media); err != nil {
+					return "", err
+				}
+				if thumb {
+					return a.profilePosterURL(session, p.profile, profilePosterLibrary, link.Media, now), nil
+				}
 			}
 			if thumb && p.player != "" {
 				err := checkPosterReader(ctx, tx, p.player, ownPlayedTitleSQL, link.Media, p.player, p.player, p.player)
@@ -78,6 +87,10 @@ func (a *App) playPosterURL(ctx context.Context, tx *sql.Tx, session string, p p
 	switch {
 	case !p.stored:
 		return "", nil
+	case p.profile != "" && p.imported:
+		return a.profilePosterURL(session, p.profile, profilePosterImported, p.row, now), nil
+	case p.profile != "":
+		return a.profilePosterURL(session, p.profile, profilePosterRecorded, p.row, now), nil
 	case p.imported:
 		return a.signedImageURL(importedHistoryPosterPurpose, "/api/activity/imported-history-images", session, p.row, now), nil
 	default:

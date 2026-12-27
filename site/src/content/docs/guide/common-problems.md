@@ -8,7 +8,7 @@ description: Fixes for the things that most often go wrong.
 - Open the server's address in a browser on the computer MUM runs on. If that doesn't work, MUM can't reach it either.
 - In Docker, don't use `localhost`. Use the computer's own address, such as `192.168.1.10`.
 - Check `http` or `https` and the port.
-- Make a new key on the server and enter it in MUM. An administrator has to make it.
+- [Make a new key](../add-a-server/#find-the-key) on the server and enter it in MUM. An administrator has to make it.
 
 ## The page doesn't open
 
@@ -18,7 +18,7 @@ description: Fixes for the things that most often go wrong.
 
 ## People can't sign in
 
-- Invited people use their media server login. Turn on **Allow users to sign in with their media server login** under **Settings → General**.
+- Invited people use their media server login. Turn on **Allow users to sign in with their media server login** under **Settings → Users → General**.
 - Administrators need a MUM password, unless you allow otherwise there.
 - If signing in works with `https://` but not with `http://`, `secure_cookies` is on. That's how it should be over the internet.
 - After too many wrong tries MUM makes people wait. Behind a proxy, [tell MUM about it](../open-to-others/#tell-mum-about-the-proxy), or everyone shares one count.
@@ -38,7 +38,7 @@ They have accounts that aren't linked yet. See [Link accounts together](../link-
 
 ## A new library or person is missing
 
-Open the server in MUM and choose **Sync users** or **Sync libraries**. Under **Settings → Jobs** you set how often that happens by itself.
+Open the server in MUM and choose **Sync users** or **Sync libraries**. Under **Settings → Jobs & Cache → Jobs** you set how often that happens by itself.
 
 ## A request stays on Searching
 

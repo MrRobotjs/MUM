@@ -9,12 +9,19 @@ import (
 )
 
 func (a *App) readActivityImageSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
-	return a.readActivityPictureSource(ctx, session, item, false)
+	return a.readActivityPosterSourceFor(ctx, session, item, func(ctx context.Context, tx *sql.Tx, actor string) error {
+		return checkPosterReader(ctx, tx, actor, ownLivePlaySQL, item, actor, actor)
+	})
+}
+func (a *App) readActivityPosterSourceFor(ctx context.Context, session string, item int64, mayRead posterReader) (catalogueImageSource, error) {
+	return a.readActivityPictureSource(ctx, session, item, false, mayRead)
 }
 func (a *App) readActivityAvatarSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
-	return a.readActivityPictureSource(ctx, session, item, true)
+	return a.readActivityPictureSource(ctx, session, item, true, func(ctx context.Context, tx *sql.Tx, actor string) error {
+		return requirePermission(ctx, tx, actor, "administrator")
+	})
 }
-func (a *App) readActivityPictureSource(ctx context.Context, session string, item int64, avatar bool) (catalogueImageSource, error) {
+func (a *App) readActivityPictureSource(ctx context.Context, session string, item int64, avatar bool, mayRead posterReader) (catalogueImageSource, error) {
 	var source catalogueImageSource
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -27,13 +34,7 @@ func (a *App) readActivityPictureSource(ctx context.Context, session string, ite
 		}
 		return source, err
 	}
-	reader := func() error {
-		return checkPosterReader(ctx, tx, source.Actor, ownLivePlaySQL, item, source.Actor, source.Actor)
-	}
-	if avatar {
-		reader = func() error { return requirePermission(ctx, tx, source.Actor, "administrator") }
-	}
-	if err := reader(); err != nil {
+	if err := mayRead(ctx, tx, source.Actor); err != nil {
 		return source, err
 	}
 	externalColumn, tagColumn := `coalesce(json_extract(c.display_json,'$.poster_item'),'')`, `coalesce(json_extract(c.display_json,'$.poster_path'),'')`
@@ -94,6 +95,12 @@ const activityHistoryPosterPurpose = "activity-history-poster"
 // and the enabled provider are rechecked on every fetch, and only a validated
 // catalogue reference is ever used.
 func (a *App) readActivityHistoryImageSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
+	return a.readActivityHistoryImageSourceFor(ctx, session, item, func(ctx context.Context, tx *sql.Tx, actor string) error {
+		return checkPosterReader(ctx, tx, actor, ownPlaySQL, item, actor, actor)
+	})
+}
+
+func (a *App) readActivityHistoryImageSourceFor(ctx context.Context, session string, item int64, mayRead posterReader) (catalogueImageSource, error) {
 	var source catalogueImageSource
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -106,7 +113,7 @@ func (a *App) readActivityHistoryImageSource(ctx context.Context, session string
 		}
 		return source, err
 	}
-	if err := checkPosterReader(ctx, tx, source.Actor, ownPlaySQL, item, source.Actor, source.Actor); err != nil {
+	if err := mayRead(ctx, tx, source.Actor); err != nil {
 		return source, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),coalesce(nullif(h.poster_item,''),nullif(h.parent_item_id,''),h.item_id,''),coalesce(h.poster_path,''),s.id,s.config_revision,coalesce(h.parent_item_id,'')
@@ -131,6 +138,12 @@ const importedHistoryPosterPurpose = "imported-history-poster"
 // MUM play: a session that may see the play, an active server, an enabled provider
 // and a reference valid for that kind of server.
 func (a *App) readImportedHistoryImageSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
+	return a.readImportedHistoryImageSourceFor(ctx, session, item, func(ctx context.Context, tx *sql.Tx, actor string) error {
+		return checkPosterReader(ctx, tx, actor, ownImportedPlaysSQL+` AND i.rowid=?`, actor, item)
+	})
+}
+
+func (a *App) readImportedHistoryImageSourceFor(ctx context.Context, session string, item int64, mayRead posterReader) (catalogueImageSource, error) {
 	var source catalogueImageSource
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -143,7 +156,7 @@ func (a *App) readImportedHistoryImageSource(ctx context.Context, session string
 		}
 		return source, err
 	}
-	if err := checkPosterReader(ctx, tx, source.Actor, ownImportedPlaysSQL+` AND i.rowid=?`, source.Actor, item); err != nil {
+	if err := mayRead(ctx, tx, source.Actor); err != nil {
 		return source, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),coalesce(nullif(i.poster_item,''),i.item_id,''),coalesce(i.poster_path,''),s.id,s.config_revision

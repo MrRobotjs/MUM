@@ -16,6 +16,7 @@ import { ARR_APP_SETTINGS_TABS, type ArrAppSettingsTab } from './appLinks';
 import DashboardPage from '../pages/DashboardPage';
 import GraphsPage from '../pages/GraphsPage';
 import HomePage from '../pages/HomePage';
+import ProfilePage from '../pages/ProfilePage';
 import DiscoverPage from '../pages/DiscoverPage';
 import DiscoverTitlePage from '../pages/DiscoverTitlePage';
 import DiscoverCollectionPage from '../pages/DiscoverCollectionPage';
@@ -135,6 +136,10 @@ const adminDashboard = createRoute({ getParentRoute: () => adminRoute, path: 'da
 const adminGraphs = createRoute({ getParentRoute: () => adminRoute, path: 'graphs', component: GraphsPage })
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: 'home', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
 const homeIndex = createRoute({ getParentRoute: () => homeRoute, path: '/', component: HomePage })
+// Your own profile, or somebody else's by their account's UUID.
+const profileRoute = createRoute({ getParentRoute: () => rootRoute, path: 'profile', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
+const ownProfile = createRoute({ getParentRoute: () => profileRoute, path: '/', component: ProfilePage })
+const personProfile = createRoute({ getParentRoute: () => profileRoute, path: '$userUuid', component: ProfilePage })
 // Issues don't need Discover: they can be about a server or anything else.
 const issuesRoute = createRoute({ getParentRoute: () => rootRoute, path: 'issues', component: () => <SignedInGuard><AppShell /></SignedInGuard> })
 const issuesIndex = createRoute({ getParentRoute: () => issuesRoute, path: '/', component: IssuesPage })
@@ -186,7 +191,7 @@ const discoverTitle = createRoute({
 const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
 const requestsRoute = createRoute({ getParentRoute: () => rootRoute, path: 'requests', component: () => <SignedInGuard><AppShell discoverOnly /></SignedInGuard> })
 const requestsIndex = createRoute({ getParentRoute: () => requestsRoute, path: '/', component: RequestsPage })
-const adminAccountTabs = ['overview', 'credentials', 'linked-accounts', 'subscription', 'preferences', 'notifications'] as const
+const adminAccountTabs = ['overview', 'privacy', 'credentials', 'linked-accounts', 'subscription', 'preferences', 'notifications'] as const
 type AdminAccountTab = typeof adminAccountTabs[number]
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -397,6 +402,7 @@ const routeTree = rootRoute.addChildren([
   issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),
   requestsRoute.addChildren([requestsIndex]),
   accountRoute.addChildren([accountIndex]),
+  profileRoute.addChildren([ownProfile, personProfile]),
   adminRoute.addChildren([
     adminIndexRedirect,
     adminWildcardRedirect,

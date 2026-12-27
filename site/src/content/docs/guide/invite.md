@@ -10,7 +10,10 @@ An invite is a link. Whoever opens it gets accounts on the servers you picked, w
 1. Open **Invites** and choose **Create Invite**.
 2. Under **Servers & libraries**, choose a server. All of its libraries are selected; clear the ones to leave out.
 3. Turn on **Allow Downloads**, **Live TV** or **Allow 4K Transcode** if they should have them. You see only what the server supports.
-4. Choose **Create Invite** and copy the link.
+4. Choose **Create Invite**.
+5. In the list, click the invite's link to copy it, and send it to your guest.
+
+MUM says **Invite link copied!** To see what your guest will see, try [Your first invite](../first-invite/).
 
 ![The Create Invite window with libraries chosen on two servers](../../../assets/invite.webp)
 

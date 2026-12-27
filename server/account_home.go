@@ -254,6 +254,27 @@ func homeServerURL(kind, public string) *string {
 // readHomePlays reads the titles someone watched last, each once: a show
 // counts as one title. What is still playing is left out.
 func (a *App) readHomePlays(ctx context.Context, tx *sql.Tx, user, session string, now time.Time) ([]homePlay, error) {
+	latest, err := a.readLatestPlays(ctx, tx, user, session, homeRecentPlays, false, now)
+	if err != nil {
+		return nil, err
+	}
+	out := []homePlay{}
+	for _, p := range latest {
+		out = append(out, homePlay{ID: p.ID, ServerID: p.serverID, Server: p.server.Name, Type: p.server.Type, Kind: p.Kind, Title: p.Title, ParentTitle: p.ParentTitle, PlayedAt: p.PlayedAt, PosterURL: p.poster})
+	}
+	return out, nil
+}
+
+// latestPlay is the last time someone played a title.
+type latestPlay struct {
+	timelineItem
+	server timelineServer
+	poster *string
+}
+
+// readLatestPlays reads the titles someone played last, for themselves or, with
+// shared, for the people who see their profile.
+func (a *App) readLatestPlays(ctx context.Context, tx *sql.Tx, user, session string, limit int, shared bool, now time.Time) ([]latestPlay, error) {
 	servers, err := readTimelineServers(ctx, tx, user, activityReadQuery{History: true, Target: user})
 	if err != nil {
 		return nil, err
@@ -265,6 +286,9 @@ func (a *App) readHomePlays(ctx context.Context, tx *sql.Tx, user, session strin
 	for _, s := range servers {
 		byID[s.ID] = s
 		filter := timelineFilter{Server: s.id, Records: "all"}
+		if shared {
+			filter.SharedBy = user
+		}
 		if s.newest == "" {
 			continue
 		}
@@ -284,7 +308,7 @@ func (a *App) readHomePlays(ctx context.Context, tx *sql.Tx, user, session strin
 		}
 	}
 	slices.SortFunc(plays, func(x, y timelineItem) int { return strings.Compare(y.sortKey, x.sortKey) })
-	out := []homePlay{}
+	out := []latestPlay{}
 	seen := map[string]bool{}
 	for _, it := range plays {
 		name := it.Title
@@ -297,16 +321,19 @@ func (a *App) readHomePlays(ctx context.Context, tx *sql.Tx, user, session strin
 			continue
 		}
 		seen[key] = true
-		poster, err := a.playPosterURL(ctx, tx, session, playPoster{server: it.serverID, item: it.item, parent: it.parent, art: it.art,
-			row: it.rowID, imported: it.Source != "mum", stored: it.hasPoster, player: user}, now)
+		wanted := playPoster{server: it.serverID, item: it.item, parent: it.parent, art: it.art, row: it.rowID, imported: it.Source != "mum", stored: it.hasPoster, player: user}
+		if shared {
+			wanted.player, wanted.profile = "", user
+		}
+		poster, err := a.playPosterURL(ctx, tx, session, wanted, now)
 		if err != nil {
 			return nil, err
 		}
-		play := homePlay{ID: it.ID, ServerID: it.serverID, Server: byID[it.Server].Name, Type: byID[it.Server].Type, Kind: it.Kind, Title: it.Title, ParentTitle: it.ParentTitle, PlayedAt: it.PlayedAt}
+		play := latestPlay{timelineItem: it, server: byID[it.Server]}
 		if poster != "" {
-			play.PosterURL = &poster
+			play.poster = &poster
 		}
-		if out = append(out, play); len(out) == homeRecentPlays {
+		if out = append(out, play); len(out) == limit {
 			break
 		}
 	}
@@ -433,6 +460,9 @@ func (a *App) readHomeStreams(ctx context.Context, tx *sql.Tx, user, access stri
 	}
 	return out, fences, nil
 }
+
+// posterReader checks whether an account may see one picture right now.
+type posterReader func(ctx context.Context, tx *sql.Tx, actor string) error
 
 // checkPosterReader lets administrators see every play's poster, and anyone
 // else only those of plays on their own accounts. owned is the ownership

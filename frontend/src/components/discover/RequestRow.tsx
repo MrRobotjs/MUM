@@ -6,6 +6,7 @@ import { MEDIA_TYPE_LABELS } from '../../lib/discover'
 import { requestSearchText } from '../../lib/requestsPage'
 import { requestedSeasons, type ReviewRequest } from '../../lib/requestReview'
 import { canWithdraw, describeDownload, describeFollowers, type MediaRequest, type NamedTitle, type RequestDownload } from '../../lib/requests'
+import type { ProfileRequest } from '../../lib/profiles'
 import { appLinks, appPaths } from '../../router/appLinks'
 import { Poster } from '../library/LibraryOverview'
 import { AccountAvatar } from '../users/AccountAvatar'
@@ -149,6 +150,11 @@ export const MyRequestRow = ({ request, busy = false, onWithdraw }: {
     </TitleRow>
   )
 }
+
+/** A request on somebody's profile: the title and how it is going, nothing more. */
+export const ProfileRequestRow = ({ request, ago }: { request: ProfileRequest; ago: string }) => (
+  <TitleRow title={request} about={describeTitle(request, request.seasons, `Requested ${ago.toLowerCase()}`)}><RequestStatusPill request={request} /></TitleRow>
+)
 
 /** A title and its type, for the Blocklist's rows. */
 export const describeBlockedTitle = (title: RowTitle, blocked: string) => describeTitle(title, [], blocked)

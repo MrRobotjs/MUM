@@ -5,13 +5,13 @@ import {loadFrontend} from './frontendLoader.mjs';
 test('header account menu offers account actions and administrator settings', async t => {
   const Original = globalThis.MessageChannel, channels = [];
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
-  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.accountMenuAdmin; });
+  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.accountMenuAdmin; delete globalThis.accountMenuProfiles; });
   const m = await loadFrontend(`
 import React from 'react'; import {renderToString} from 'react-dom/server';
 import {NavUser} from './src/components/layout/NavUser';
 export const render=()=>renderToString(React.createElement(NavUser,{user:{name:'Alex',username:'alex123',email:'alex@example.test',avatar:''}}));`, {mock:{
-    filter:s => s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/ThemeContext$|components\/ui\/dropdown-menu$|components\/ui\/sidebar$/.test(s),
-    module:s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>()=>{};' : /AuthContext$/.test(s) ? 'export const useAuth=()=>({hasAdminAccess:globalThis.accountMenuAdmin});' : /ThemeContext$/.test(s) ? "export const useTheme=()=>({theme:'dark',setTheme(){}});" : /sidebar$/.test(s) ? `import React from 'react'; export const useSidebar=()=>({isMobile:false}); export const SidebarMenu=({children})=>React.createElement('div',null,children), SidebarMenuItem=SidebarMenu, SidebarMenuButton=({children,...p})=>React.createElement('button',p,children);` : `import React from 'react';
+    filter:s => s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/ThemeContext$|components\/ui\/dropdown-menu$|components\/ui\/sidebar$|hooks\/useProfile$/.test(s),
+    module:s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>()=>{};' : /AuthContext$/.test(s) ? 'export const useAuth=()=>({hasAdminAccess:globalThis.accountMenuAdmin});' : /useProfile$/.test(s) ? 'export const useProfilesFeature=()=>globalThis.accountMenuProfiles!==false;' : /ThemeContext$/.test(s) ? "export const useTheme=()=>({theme:'dark',setTheme(){}});" : /sidebar$/.test(s) ? `import React from 'react'; export const useSidebar=()=>({isMobile:false}); export const SidebarMenu=({children})=>React.createElement('div',null,children), SidebarMenuItem=SidebarMenu, SidebarMenuButton=({children,...p})=>React.createElement('button',p,children);` : `import React from 'react';
 export const DropdownMenu=({children})=>React.createElement('div',null,children);
 export const DropdownMenuTrigger=({children})=>children;
 export const DropdownMenuContent=({children})=>React.createElement('div',null,children);
@@ -26,6 +26,9 @@ export const DropdownMenuGroup=DropdownMenu,DropdownMenuLabel=DropdownMenu,Dropd
   assert.match(admin, /Account Settings/);
   assert.match(admin, /App Settings/);
   assert.match(admin, /Log out/);
+  assert.ok(admin.indexOf('View Profile') > 0 && admin.indexOf('View Profile') < admin.indexOf('Account Settings'));
+  globalThis.accountMenuProfiles = false;
+  assert.doesNotMatch(m.render(), /View Profile/);
   globalThis.accountMenuAdmin = false;
   assert.doesNotMatch(m.render(), /App Settings/);
 });
@@ -38,8 +41,8 @@ test('choosing a page in the account menu closes it; Appearance stays open to cy
 import React from 'react'; import {renderToString} from 'react-dom/server';
 import {NavUser} from './src/components/layout/NavUser';
 export const render=()=>renderToString(React.createElement(NavUser,{user:{name:'Alex',avatar:''}}));`, {mock:{
-    filter:s => s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/ThemeContext$|components\/ui\/dropdown-menu$/.test(s),
-    module:s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>to=>(globalThis.accountMenuNavigations??=[]).push(to.to);' : /AuthContext$/.test(s) ? 'export const useAuth=()=>({hasAdminAccess:true});' : /ThemeContext$/.test(s) ? "export const useTheme=()=>({theme:'dark',setTheme(){}});" : `import React from 'react';
+    filter:s => s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/ThemeContext$|components\/ui\/dropdown-menu$|hooks\/useProfile$/.test(s),
+    module:s => s === '@tanstack/react-router' ? 'export const useNavigate=()=>to=>(globalThis.accountMenuNavigations??=[]).push(to.to);' : /AuthContext$/.test(s) ? 'export const useAuth=()=>({hasAdminAccess:true});' : /useProfile$/.test(s) ? 'export const useProfilesFeature=()=>globalThis.accountMenuProfiles!==false;' : /ThemeContext$/.test(s) ? "export const useTheme=()=>({theme:'dark',setTheme(){}});" : `import React from 'react';
 export const DropdownMenu=({children})=>React.createElement('div',null,children);
 export const DropdownMenuTrigger=({children})=>children;
 export const DropdownMenuContent=DropdownMenu,DropdownMenuGroup=DropdownMenu,DropdownMenuLabel=DropdownMenu,DropdownMenuSeparator=()=>null;
@@ -47,11 +50,13 @@ export const DropdownMenuItem=({children,onSelect})=>{(globalThis.accountMenuIte
   }});
   globalThis.accountMenuItems = [];
   m.render();
-  const [account, settings, appearance] = globalThis.accountMenuItems;
+  const [profile, account, settings, appearance] = globalThis.accountMenuItems;
   const kept = select => { let prevented = false; select({ preventDefault() { prevented = true; } }); return prevented; };
+  assert.equal(kept(profile), false, 'View Profile must close the menu');
   assert.equal(kept(account), false, 'Account Settings must close the menu');
   assert.equal(kept(settings), false, 'App Settings must close the menu');
   assert.equal(kept(appearance), true, 'Appearance must stay open');
-  assert.equal(globalThis.accountMenuNavigations.length, 2);
-  assert.equal(globalThis.accountMenuNavigations[1], '/admin/settings/general');
+  assert.equal(globalThis.accountMenuNavigations.length, 3);
+  assert.equal(globalThis.accountMenuNavigations[0], '/profile');
+  assert.equal(globalThis.accountMenuNavigations[2], '/admin/settings/general');
 });

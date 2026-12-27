@@ -1,5 +1,7 @@
 import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useProfilesFeature } from '../../hooks/useProfile';
+import { appPaths } from '../../router/appLinks';
 import { LOGIN_PATH, ACCOUNT_PATH } from '../../router/routePaths';
 "use client"
 
@@ -8,6 +10,7 @@ import {
   faRightFromBracket,
   faUserCircle,
   faGear,
+  faSliders,
   faMoon,
   faSun,
   faDesktop,
@@ -38,6 +41,7 @@ export function NavUser({
 }) {
   const navigate = useNavigate()
   const { hasAdminAccess } = useAuth()
+  const profiles = useProfilesFeature()
   const { theme, setTheme } = useTheme()
   const themeLabel = theme === 'dark' ? 'Dark' : theme === 'light' ? 'Light' : 'System'
 
@@ -83,8 +87,14 @@ export function NavUser({
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem onSelect={() => navigate({ to: ACCOUNT_PATH })}>
+              {profiles && (
+              <DropdownMenuItem onSelect={() => navigate({ to: appPaths.ownProfile })}>
                 <FontAwesomeIcon icon={faUserCircle} className="h-4 w-4" />
+                View Profile
+              </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={() => navigate({ to: ACCOUNT_PATH })}>
+                <FontAwesomeIcon icon={faSliders} className="h-4 w-4" />
                 Account Settings
               </DropdownMenuItem>
               {hasAdminAccess && (

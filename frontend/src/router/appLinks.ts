@@ -47,6 +47,8 @@ export const appPaths = {
   discoverPerson: '/discover/person/$personId',
   discoverCredits: '/discover/$mediaType/$tmdbId/$part',
   requests: '/requests',
+  ownProfile: '/profile',
+  profile: '/profile/$userUuid',
   invites: '/admin/invites',
 } as const;
 
@@ -91,6 +93,7 @@ export const appLinks = {
   discoverAlbum: (id: string) => ({to: appPaths.discoverAlbum, params: {albumId: id}}),
   requestedTitle: (title: TitleRef) => title.media_type === 'album' ? appLinks.discoverAlbum(title.album_id) : appLinks.discoverTitle(title),
   discoverPerson: (id: number) => ({to: appPaths.discoverPerson, params: {personId: String(id)}}),
+  profile: (userUuid: string) => ({to: appPaths.profile, params: {userUuid}}),
   issue: (id: number) => ({to: appPaths.issue, params: {issueId: String(id)}}),
   // A title's page opens the form with the title chosen.
   newIssue: (title?: DescribedTitleRef) => ({to: appPaths.newIssue, search: !title ? {} : title.media_type === 'album' ? {media_type: title.media_type, album_id: title.album_id} : {media_type: title.media_type, tmdb_id: title.tmdb_id, ...(title.media_type === 'tv' && title.tvdb_id ? {tvdb: title.tvdb_id} : {})}}),

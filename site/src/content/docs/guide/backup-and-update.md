@@ -51,7 +51,7 @@ docker compose start
 In Windows PowerShell write `"${PWD}"` instead of `"$PWD"`.
 
 :::caution[Keep backups private]
-They contain your servers' keys and your users' details.
+They contain your servers' keys and your users' details. See [Privacy and security](../privacy-and-security/).
 :::
 
 ## What's in the folder
@@ -60,5 +60,6 @@ They contain your servers' keys and your users' details.
 | --- | --- |
 | `mum.sqlite`, with `-wal` and `-shm` | The database. |
 | `invitation.key`, `plex.key` | Keys that protect invite links and Plex sign-ins. They can't be made again. |
+| `stripe.key` | Protects your Stripe key, if you take payments. Without it you enter the Stripe key again. |
 | `mum-config.json` | How MUM can be reached. |
 | `Image Cache` | Saved pictures. MUM can load these again, so you may leave them out of a backup. |

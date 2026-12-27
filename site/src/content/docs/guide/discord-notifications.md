@@ -24,6 +24,8 @@ Open **Settings → Destinations** and add one. It has five parts:
 | Text | The title and message for each event. |
 | Test | Sends a sample message. |
 
+Save it, then send a test. MUM says **Test message sent**, and the message appears in the channel.
+
 ## Events you can choose
 
 - **Playback:** start, stop, pause and resume.

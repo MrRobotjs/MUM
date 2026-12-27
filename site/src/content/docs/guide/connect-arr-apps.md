@@ -11,7 +11,8 @@ MUM works with Radarr for movies, Sonarr for shows and Lidarr for music. You can
 2. Choose the type and give it a name.
 3. Enter the address MUM can reach it at, such as `http://192.168.1.10:7878`.
 4. Paste the API key. You find it in the app under **Settings → General**.
-5. Test the connection, then add it.
+5. Test the connection. **You should see** **Connected** with the app's name and version.
+6. Add it. The app then appears under **Arr Apps** in the menu.
 
 **Link address** is optional. It's the address your browser uses to open the app, if that's a different one.
 

@@ -688,6 +688,12 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 	activityExec(t, home.store, "UPDATE media_servers SET public_url=NULL")
 	call(home.app, "GET /api/account/home", home.token, nil, nil)
 
+	activityExec(t, home.store, "UPDATE media_activity_history SET parent_title='A Show',parent_item_id='show' WHERE title='Another film'")
+	call(home.app, "GET /api/account/profile-settings", home.token, nil, nil)
+	call(home.app, "PUT /api/account/profile-settings", home.token, profileBody(0, nil), nil)
+	seedProfileRequest(t, home)
+	call(home.app, "GET /api/profiles/{user}", home.token, nil, nil, "{user}", home.user)
+
 	for route := range apiSignInDetails {
 		if !checked[route] {
 			t.Error("not compared with a real answer:", route)

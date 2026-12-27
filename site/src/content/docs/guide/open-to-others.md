@@ -67,7 +67,7 @@ MUM_TRUSTED_PROXIES: "172.16.0.0/12" # your proxy's address or range
 MUM_SECURE_COOKIES: "true" # only if everyone uses https
 ```
 
-List only your own proxy. If people can also reach port 5699 directly, block that, for example with a firewall rule.
+[Startup options](../startup-options/) lists all of these settings. List only your own proxy. If people can also reach port 5699 directly, block that, for example with a firewall rule.
 
 ## Set the public address
 
@@ -75,11 +75,12 @@ Enter the address under **Settings → General → Public Address**. MUM uses it
 
 ## How people sign in
 
-Also under **Settings → General**:
+Under **Settings → Users → General**:
 
 - **Allow users to sign in with their media server login:** people use the name and password they already have, or their Plex account. Turn this on if you want invited people to use MUM.
 - **Allow administrators to sign in with their media server login:** best left off. Then a stolen media server password can't be used to run MUM.
-- **Sign out after inactivity** and **Maximum sign-in length** decide how long people stay signed in.
+
+**Sign out after inactivity** and **Maximum sign-in length** decide how long people stay signed in. Both are under **Settings → General**.
 
 ## Put it on a phone
 

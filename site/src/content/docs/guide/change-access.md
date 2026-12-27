@@ -20,6 +20,8 @@ You can change one person or many at once. MUM makes the change on the media ser
 | Linked accounts | Which MUM account each server account belongs to. |
 | Server access | Disable, re-enable or delete their server account. |
 
+To check a change, open the person's page: it lists the libraries they can open now. You can also look at the account on the media server itself.
+
 ### 4K transcoding
 
 With **Allow 4K Transcode** off, MUM stops a stream when the server has to convert a 4K video for that person. Playing a 4K video as it is stays possible.

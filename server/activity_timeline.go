@@ -94,6 +94,8 @@ type timelineFilter struct {
 	Server         int64
 	Records        string // "all", "mum" or "server"
 	Types, Methods []string
+	// SharedBy leaves out the plays this person keeps off their profile.
+	SharedBy string
 }
 
 // timelineCategories are the type filters, in toolbar order.
@@ -421,6 +423,9 @@ func readTimelineMUM(ctx context.Context, tx *sql.Tx, actor string, q activityRe
 		in, inArgs := inList("h.play_method", f.Methods)
 		query, args = query+in, append(args, inArgs...)
 	}
+	if f.SharedBy != "" {
+		query, args = query+` AND `+recordedPlayShownSQL, append(args, f.SharedBy, f.SharedBy)
+	}
 	rows, err := tx.QueryContext(ctx, query+` ORDER BY h.first_seen_at DESC,h.id DESC LIMIT ?`, append(args, timelinePageSize+1)...)
 	if err != nil {
 		return nil, err
@@ -538,6 +543,9 @@ func readTimelineImported(ctx context.Context, tx *sql.Tx, actor string, q activ
 	filter, filterArgs := importedPlayFilter(actor, q)
 	query += filter
 	args = append(args, filterArgs...)
+	if f.SharedBy != "" {
+		query, args = query+` AND `+importedPlayShownSQL, append(args, f.SharedBy, f.SharedBy)
+	}
 	rows, err := tx.QueryContext(ctx, query+` ORDER BY i.viewed_at DESC,i.rowid DESC LIMIT ?`, append(args, timelinePageSize+1)...)
 	if err != nil {
 		return nil, err

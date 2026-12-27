@@ -23,6 +23,8 @@ Nothing changes until you choose, and dismissed matches can be restored.
 2. Choose **Add a server account**.
 3. Pick the server, then the account.
 
+**You should see** the account on the person's page, next to their other ones.
+
 If the account belongs to someone else, MUM shows what will move before anything happens. Use **Move to another account** to go the other way, or **Unlink** to separate an account again.
 
 For several people at once, select them on **Users**, choose **Edit Users** and open **Linked accounts**.

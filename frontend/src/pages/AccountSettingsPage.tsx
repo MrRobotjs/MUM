@@ -25,9 +25,12 @@ import { AccountDisplayCard } from '../components/users/AccountDisplayCard';
 import { RequestNotificationsCard } from '../components/users/RequestNotificationsCard';
 import { useDiscoverFeature } from '../hooks/useDiscoverFeature';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
-import { faBell, faCreditCard, faKey, faLink, faSliders, faUser } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faCreditCard, faKey, faLink, faSliders, faUser, faUserLock } from '@fortawesome/free-solid-svg-icons';
 import { OwnSubscription } from '../components/subscriptions/OwnSubscription';
 import { useSubscriptionsFeature } from '../hooks/usePlans';
+import { useProfilesFeature } from '../hooks/useProfile';
+import { ProfilePrivacy } from '../components/profile/ProfilePrivacy';
+import { YourProfileCard } from '../components/profile/YourProfileCard';
 import './AccountSettingsPage.css';
 import { UserAvatar } from '../components/users/UserAvatar';
 
@@ -68,7 +71,7 @@ const getApiErrorMessage = (error: unknown) => {
   return 'Unexpected error';
 };
 
-type TabType = 'overview' | 'credentials' | 'linked-accounts' | 'subscription' | 'preferences' | 'notifications';
+type TabType = 'overview' | 'privacy' | 'credentials' | 'linked-accounts' | 'subscription' | 'preferences' | 'notifications';
 
 type InitialCredentialsFormProps = {
   initialUsername: string;
@@ -217,6 +220,7 @@ const AccountSettingsPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
   const { requests } = useDiscoverFeature();
   const subscriptions = useSubscriptionsFeature();
+  const profiles = useProfilesFeature();
   const { formatTimestamp: formatIsoDate } = useAccountDisplay();
   const { success, error: showError } = useAlerts();
 
@@ -294,6 +298,8 @@ const AccountSettingsPage = () => {
   // Generate keys for form components to reset when account data changes
   const accountKey = `${account.user.uuid}-${account.user.username}-${account.user.email}`;
 
+  const contactEmail = <AccountEmailCard key={`email-${accountKey}`} onChanged={refreshAccount} />;
+
   const displayName = account.user.display_name || account.user.username || 'MUM User';
   const accountRole = isOwner ? 'Owner' : hasAdminAccess ? 'Administrator' : 'User';
 
@@ -319,8 +325,13 @@ const AccountSettingsPage = () => {
             <div><dt>MUM password</dt><dd>{account.user.has_password ? 'Configured' : 'Not configured'}</dd></div>
           </dl>
           <div className="account-settings-panels border-t pt-8">
-            <AccountEmailCard key={`email-${accountKey}`} onChanged={refreshAccount} />
+            {profiles ? <YourProfileCard>{contactEmail}</YourProfileCard> : contactEmail}
           </div>
+        </section>}
+
+        {activeTab === "privacy" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+          <TabHeading icon={faUserLock} title="Privacy" description="Who can see your profile, and what’s on it" />
+          {profiles ? <ProfilePrivacy /> : <p className="text-sm text-muted-foreground">Profiles aren’t used here.</p>}
         </section>}
 
         {activeTab === "credentials" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">

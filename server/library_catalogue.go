@@ -858,6 +858,12 @@ type catalogueImageSource struct {
 // Each call opens a fresh snapshot. Never retain it during provider I/O: the
 // delivery check must see revocations and source changes committed meanwhile.
 func (a *App) readCatalogueImageSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
+	return a.readCatalogueImageSourceFor(ctx, session, item, func(ctx context.Context, tx *sql.Tx, actor string) error {
+		return checkPosterReader(ctx, tx, actor, ownTitleSQL, item, actor, actor, actor, item, actor)
+	})
+}
+
+func (a *App) readCatalogueImageSourceFor(ctx context.Context, session string, item int64, mayRead posterReader) (catalogueImageSource, error) {
 	var source catalogueImageSource
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -870,7 +876,7 @@ func (a *App) readCatalogueImageSource(ctx context.Context, session string, item
 		}
 		return source, err
 	}
-	if err := checkPosterReader(ctx, tx, source.Actor, ownTitleSQL, item, source.Actor, source.Actor, source.Actor, item, source.Actor); err != nil {
+	if err := mayRead(ctx, tx, source.Actor); err != nil {
 		return source, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),i.external_id,coalesce(i.thumb_path,''),l.id,s.id,s.config_revision,coalesce(l.library_type,''),l.external_id
@@ -897,6 +903,14 @@ func (a *App) catalogueImageProxy(w http.ResponseWriter, r *http.Request) {
 func (a *App) serveSignedImage(w http.ResponseWriter, r *http.Request, param, purpose string,
 	read func(context.Context, string, int64) (catalogueImageSource, error),
 	fetch func(context.Context, *serverConnection, catalogueImageSource) (string, []byte, error)) {
+	a.servePicture(w, r, param, purpose, purpose, read, fetch)
+}
+
+// servePicture serves a picture of a kind (purpose) whose link was signed for
+// signedFor, which can be narrower: a picture on somebody's profile.
+func (a *App) servePicture(w http.ResponseWriter, r *http.Request, param, signedFor, purpose string,
+	read func(context.Context, string, int64) (catalogueImageSource, error),
+	fetch func(context.Context, *serverConnection, catalogueImageSource) (string, []byte, error)) {
 	// A cached success would bypass authorization on subsequent image fetches.
 	w.Header().Set("Cache-Control", "private, no-store")
 	itemID, err := strconv.ParseInt(r.PathValue(param), 10, 64)
@@ -905,7 +919,7 @@ func (a *App) serveSignedImage(w http.ResponseWriter, r *http.Request, param, pu
 	session, signature := query.Get("s"), query.Get("g")
 	now := time.Now()
 	if err != nil || itemID <= 0 || expErr != nil || session == "" || len(session) > 128 || expires < now.Unix() || expires > now.Add(catalogueImageTTL+imageLinkStep+time.Minute).Unix() ||
-		!hmac.Equal([]byte(signature), []byte(a.signCatalogueImage(purpose, session, itemID, expires))) {
+		!hmac.Equal([]byte(signature), []byte(a.signCatalogueImage(signedFor, session, itemID, expires))) {
 		fail(w, 403, "IMAGE_LINK_INVALID", "This image link is invalid or expired")
 		return
 	}

@@ -51,6 +51,9 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
       return;
     }
 
+    // A profile is named on its own page.
+    if (paths[0] === 'profile' && !admin && index === 1) return;
+
     // An issue is named by its number; the form is New issue.
     if (paths[0] === 'issues' && index === 1) {
       breadcrumbs.push({ label: segment === 'new' ? 'New issue' : `Issue #${segment}`, href: currentPath });

@@ -132,6 +132,12 @@ var apiSettingDetails = map[string]apiDetail{
 		Example: `{"title": "Maintenance", "text": "The servers are off on Saturday morning."}`, Answer: `{"message": {"title": "Maintenance", "text": "The servers are off on Saturday morning."}}`,
 		Errors: []apiError{apiBadBody, {400, "INVALID_MESSAGE", "The title or text is missing or too long, or there is a title without a text."}, apiNotJSON},
 	},
+	"GET /api/settings/profiles": {Answer: `{"enabled": true}`},
+	"PUT /api/settings/profiles": {
+		Body:    []apiField{{Name: "enabled", Type: "boolean", Required: true, About: "Whether people have profiles."}},
+		Example: `{"enabled": true}`, Answer: `{"enabled": true}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_SETTING", "`enabled` is missing."}, apiNotJSON},
+	},
 	"GET /api/settings/sign-in": {Answer: apiExampleSignIn},
 	"PUT /api/settings/sign-in": {
 		Body:    []apiField{{Name: "service_sign_in", Type: "boolean", Required: true, About: "Whether people can sign in with their media server account."}, {Name: "service_sign_in_admins", Type: "boolean", Required: true, About: "Whether administrators can too."}},
@@ -251,15 +257,20 @@ var apiPictureDetails = map[string]apiDetail{
 	"GET /api/activity/images/{item}":                  apiPictureDetail("item"),
 	"GET /api/activity/history-images/{item}":          apiPictureDetail("item"),
 	"GET /api/activity/imported-history-images/{item}": apiPictureDetail("item"),
+	"GET /api/profiles/{user}/posters/{kind}/{item}":   apiPictureDetail("user", "kind", "item"),
 	"GET /api/activity/avatars/{item}":                 apiPictureDetail("item"),
 	"GET /api/user-avatars/{item}":                     apiPictureDetail("item"),
 	"GET /api/service-avatars/{item}":                  apiPictureDetail("item"),
 	"GET /api/discord-avatars/{item}":                  apiPictureDetail("item"),
 }
 
-func apiPictureDetail(part string) apiDetail {
+func apiPictureDetail(parts ...string) apiDetail {
+	path := make([]apiField, len(parts))
+	for i, part := range parts {
+		path[i] = apiLinkPart(part)
+	}
 	return apiDetail{
-		Path: []apiField{apiLinkPart(part)}, Query: []apiField{apiLinkPart("s"), apiLinkPart("e"), apiLinkPart("g")}, Picture: true,
+		Path: path, Query: []apiField{apiLinkPart("s"), apiLinkPart("e"), apiLinkPart("g")}, Picture: true,
 		Errors: []apiError{{403, "IMAGE_LINK_INVALID", "The link is wrong or has run out. Read what it came with again for a new one."}, {404, "NOT_FOUND", "There is no such picture any more."}, {409, "CONFLICT", "The picture changed while it was fetched. Try again."},
 			{502, "IMAGE_UNAVAILABLE", "The picture couldn't be loaded."}, {503, "IMAGE_PROXY_BUSY", "Too many pictures are being loaded. Try again in a second."}},
 	}

@@ -244,6 +244,12 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("DELETE /api/settings/destinations/{destination}", a.changeNotificationDestination)
 	handle("GET /api/account/sessions", a.accountSessions)
 	handle("GET /api/account/home", a.accountHomePage)
+	handle("GET /api/account/profile-settings", a.ownProfileSettings)
+	handle("PUT /api/account/profile-settings", a.saveProfileSettings)
+	handle("GET /api/profiles/{user}", a.profileView)
+	handle("GET /api/profiles/{user}/posters/{kind}/{item}", a.profilePoster)
+	handle("GET /api/settings/profiles", a.profilesSettingView)
+	handle("PUT /api/settings/profiles", a.saveProfilesSetting)
 	handle("GET /api/account/watching", a.accountWatching)
 	handle("GET /api/account/subscription", a.accountSubscription)
 	handle("POST /api/account/subscription", a.startSubscription)
@@ -863,6 +869,10 @@ func (a *App) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	flags["subscriptions"] = subscriptions.Enabled && (!hidden || slices.Contains(p.Permissions, "administrator"))
+	if flags["profiles"], err = profilesEnabled(r.Context(), a.store.reader); err != nil {
+		domainError(w, err)
+		return
+	}
 	respond(w, 200, map[string]any{"user": p, "permissions": p.Permissions, "setup_complete": a.setting(r.Context(), "SETUP_COMPLETE", "") == "true", "feature_flags": flags, "app_name": a.setting(r.Context(), "APP_NAME", "MUM")})
 }
 

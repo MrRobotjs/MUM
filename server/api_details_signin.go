@@ -114,7 +114,7 @@ var apiSignInDetails = map[string]apiDetail{
 	},
 	"GET /api/auth/session": {
 		Answer: `{"user": ` + apiExampleMe + `, "permissions": ["request_movies"], "setup_complete": true,
- "feature_flags": {"discover": true, "request_movies": true, "request_tv": true, "request_music": false, "request_movies_4k": false, "request_tv_4k": false, "subscriptions": false}, "app_name": "MUM"}`,
+ "feature_flags": {"discover": true, "request_movies": true, "request_tv": true, "request_music": false, "request_movies_4k": false, "request_tv_4k": false, "subscriptions": false, "profiles": true}, "app_name": "MUM"}`,
 	},
 	"POST /api/auth/refresh": {
 		Answer: `{` + apiExampleSignedIn + `}`,
@@ -225,6 +225,36 @@ var apiSignInDetails = map[string]apiDetail{
  "paused": false, "position_ticks": "18000000000", "duration_ticks": "27000000000", "last_observed_at": "2026-12-23T18:29:58Z", "quality": "Original (6.9 Mbps)", "transcoding": false, "device": "Living room", "poster_url": "/api/activity/images/9051?…"}]}`,
 		Errors: []apiError{apiForbidden, {409, "CONFLICT", "A server or an account changed at the same moment. Read it again."}},
 	},
+	"GET /api/account/profile-settings": {Answer: apiExampleProfileSettings, Errors: []apiError{apiForbidden, apiProfilesOff}},
+	"PUT /api/account/profile-settings": {
+		Body: []apiField{{Name: "revision", Type: "integer", Required: true, About: "The `revision` you read. It is 0 before the first save."},
+			{Name: "name", Type: "string", Required: true, About: "The name on your profile, up to 40 characters. Empty is allowed while only you see it."},
+			{Name: "about", Type: "string", Required: true, About: "A few words about you, up to 200 characters. It can be empty."},
+			{Name: "visible_to", Type: "string", Required: true, Values: []string{profileForMe, profileForEveryone}, About: "Who can see your profile: `me` is only you, `everyone` is everyone who is signed in."},
+			{Name: "sections", Type: "object", Required: true, About: "Which parts other people see. Send all of them.", Fields: []apiField{
+				{Name: "watching_now", Type: "boolean", Required: true, About: "What you are playing now."},
+				{Name: "recently_watched", Type: "boolean", Required: true, About: "The titles you watched last, by day."},
+				{Name: "most_watched", Type: "boolean", Required: true, About: "The titles you played most this year."},
+				{Name: "requests", Type: "boolean", Required: true, About: "What you requested, and how it is going."},
+				{Name: "joined", Type: "boolean", Required: true, About: "The month you joined."}}},
+			{Name: "private_libraries", Type: "integers", Required: true, About: "The `id` of every library whose titles stay off your profile. While a server has one, a title whose library MUM doesn't know stays off too."}},
+		Example: `{"revision": 2, "name": "Alex", "about": "Slow films and long books.", "visible_to": "everyone", "sections": {"watching_now": false, "recently_watched": true, "most_watched": true, "requests": false, "joined": true}, "private_libraries": [3]}`,
+		Answer:  apiExampleProfileSettings,
+		Errors: []apiError{apiBadBody, {400, "INVALID_PROFILE", "A field is missing, or `visible_to` isn't one of its values."}, {400, "INVALID_PROFILE_NAME", "The name is too long, or has characters that can't be seen."},
+			{400, "INVALID_PROFILE_ABOUT", "The text about you is too long, or has characters that can't be seen."}, {400, "PROFILE_NAME_REQUIRED", "Others can only see a profile that has a name."},
+			{400, "UNKNOWN_LIBRARY", "A library isn't one of the `libraries` of your profile settings."}, apiForbidden, apiProfilesOff, {409, "PROFILE_CHANGED", "The settings changed since you read them. Read them again."}, apiNotJSON},
+	},
+	"GET /api/profiles/{user}": {
+		Path:  []apiField{{Name: "user", Type: "string", Required: true, About: "The account's `uuid`."}},
+		Query: []apiField{{Name: "as", Type: "string", Values: []string{"others"}, About: "Send `others` to see your own profile as other people do."}},
+		Answer: `{"user_uuid": "` + apiExamplePerson + `", "mine": true, "name": "Alex", "about": "Slow films and long books.", "joined": "2026-03",
+ "sharing": {"visible_to": "everyone", "sections": ` + apiExampleProfileSections + `},
+ "watching_now": [{"media_type": "episode", "title": "The Pilot", "parent_title": "Season 1", "grandparent_title": "A Show", "paused": false, "percent": 42, "private": false, "poster_url": "/api/activity/images/9051?…"}],
+ "recently_watched": [{"media_type": "episode", "title": "A Show", "subtitle": "The Pilot", "days_ago": 1, "private": false, "poster_url": "/api/activity/history-images/9051?…"}],
+ "most_watched": [{"media_type": "episode", "title": "A Show", "count": 12, "counted": "episodes", "private": false, "poster_url": "/api/media/images/4412?…"}],
+ "requests": [{"media_type": "movie", "tmdb_id": 603, "album_id": null, "title": "A film", "artist": null, "year": 2026, "seasons": [], "status": "processing", "download_stage": "downloading", "days_ago": 2, "poster_url": "/api/discover/images?…"}]}`,
+		Errors: []apiError{{400, "INVALID_PROFILE_VIEW", "`as` can only be `others`."}, apiForbidden, apiProfilesOff, {404, "PROFILE_UNAVAILABLE", "The person keeps the profile to themselves, or there is no such account. Which one isn't said."}},
+	},
 	"GET /api/account/service-links": {
 		Sometimes: []apiField{{Name: "links.avatar_url", About: "The account's picture, if it has one."}},
 		Answer: `{"links": [{"service_uuid": "` + apiExampleService + `", "server_id": 1, "server_name": "Home", "server_type": "jellyfin", "username": "alex", "can_unlink": false, "server_color": "#7c3aed", "avatar_url": "/api/service-avatars/31?…"}],
@@ -247,3 +277,11 @@ var apiSignInDetails = map[string]apiDetail{
 	},
 	"DELETE /api/account/discord": {Answer: `{"linked": false}`},
 }
+
+const (
+	apiExampleProfileSections = `{"watching_now": false, "recently_watched": true, "most_watched": true, "requests": false, "joined": true}`
+	apiExampleProfileSettings = `{"revision": 3, "name": "Alex", "about": "Slow films and long books.", "visible_to": "everyone", "sections": ` + apiExampleProfileSections + `,
+ "libraries": [{"id": 3, "name": "Films", "server_name": "Home", "service_type": "jellyfin", "private": true}]}`
+)
+
+var apiProfilesOff = apiError{404, "PROFILES_OFF", "Profiles are turned off for this MUM."}

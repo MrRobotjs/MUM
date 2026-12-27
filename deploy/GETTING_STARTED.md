@@ -101,13 +101,14 @@ Use your own file name and data folder.
 
 ## Letting other people reach MUM
 
-At first MUM only answers on the computer it runs on (`127.0.0.1:5699`). You choose how others reach it. Change the settings in `mum-config.json` in the data folder, then restart MUM:
+At first MUM only answers on the computer it runs on (`127.0.0.1:5699`). You choose how others reach it under **Settings → System → Network**, then restart MUM. The page shows what is waiting for the restart. The same settings are in `mum-config.json` in the data folder, in case you need to correct one without opening MUM:
 
 ```json
 {
   "listen": "127.0.0.1:5699",
   "secure_cookies": false,
-  "trusted_proxies": []
+  "trusted_proxies": [],
+  "open_browser": true
 }
 ```
 
@@ -115,13 +116,15 @@ At first MUM only answers on the computer it runs on (`127.0.0.1:5699`). You cho
 |---|---|
 | `listen` | Address and port MUM listens on. `127.0.0.1:5699` = this computer only. `0.0.0.0:5699` = every network connection on this computer. |
 | `secure_cookies` | `true` makes browsers send the login cookie over HTTPS only. Turn it on only if everyone uses an `https://` address, or logging in over plain `http://` will stop working. |
+| `open_browser` | `true` opens MUM in the default browser of this computer when it starts. Not used in Docker. |
+| `log_level` | How much MUM writes to its window: `debug`, `info`, `warn` or `error`. You can also change it under **Settings → System → Info**. |
 | `trusted_proxies` | IP addresses (or ranges like `172.16.0.0/12`) of reverse proxies that MUM should trust for the visitor's real address and for HTTPS. |
 
-If the file contains a mistake, such as a misspelled setting, MUM refuses to start and names the file and the problem. Each setting can also be given when starting MUM, and that wins over the file: `--listen`, `--secure-cookies`, `--trusted-proxies`, or the environment variables `MUM_LISTEN`, `MUM_SECURE_COOKIES`, `MUM_TRUSTED_PROXIES`.
+If the file contains a mistake, such as a misspelled setting, MUM refuses to start and names the file and the problem. Each setting can also be given when starting MUM, and that wins over the file and the settings pages: `--listen`, `--secure-cookies`, `--trusted-proxies`, `--log-level`, or the environment variables `MUM_LISTEN`, `MUM_SECURE_COOKIES`, `MUM_TRUSTED_PROXIES`, `MUM_LOG_LEVEL`.
 
 ### Option A: your home network only
 
-1. Set `"listen": "0.0.0.0:5699"` and restart MUM. It now prints `listening on all network interfaces`.
+1. Under **Settings → System → Network**, set **Who can reach MUM** to **Every device on your network**. Save and restart MUM. It now prints `listening on all network interfaces`.
 2. On Windows, allow MUM through the firewall when asked. Choose **Private networks**.
 3. Others on your network open `http://<this computer's IP>:5699`, for example `http://192.168.1.20:5699`.
 
@@ -256,7 +259,7 @@ The executable writes timestamped INFO, WARN and ERROR messages to its console. 
 docker compose logs -f mum
 ```
 
-Logs include startup, monitoring configuration, poll session counts and changes, provider sync results, log persistence stalls/recovery and shutdown. Provider credentials and raw session payloads are omitted. For more detail, use `--log-level debug` with the executable, or set `MUM_LOG_LEVEL: debug` under the Compose service's `environment` and recreate it. Supported levels are `debug`, `info` (default), `warn` and `error`.
+Logs include startup, monitoring configuration, poll session counts and changes, provider sync results, log persistence stalls/recovery and shutdown. Provider credentials and raw session payloads are omitted. For more detail, set **Log Level** to **Debug** under **Settings → System → Info**. You can also use `--log-level debug` with the executable, or set `MUM_LOG_LEVEL: debug` under the Compose service's `environment` and recreate it; the page then can't change it. Supported levels are `debug`, `info` (default), `warn` and `error`.
 
 Active Plex, Jellyfin, Emby and Tofa servers tell MUM about playback over a live WebSocket connection. If it drops, MUM keeps trying to reconnect. **Settings → System → Info** shows the connection of each server.
 

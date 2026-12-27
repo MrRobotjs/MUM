@@ -52,25 +52,30 @@ func TestSocketPlaybackDiagnosticRedactsIdentifiers(t *testing.T) {
 
 func TestConsoleLogLevelsAndSafeErrors(t *testing.T) {
 	var output bytes.Buffer
-	logger, err := newConsoleLogger(&output, "debug")
+	level := new(slog.LevelVar)
+	logger := newConsoleLogger(&output, level)
+	debug, err := parseLogLevel("debug")
 	if err != nil {
 		t.Fatal(err)
 	}
+	level.Set(debug)
 	logger.Debug("poll started", "server_id", 1)
 	if !strings.Contains(output.String(), "level=DEBUG") {
 		t.Fatal(output.String())
 	}
 	output.Reset()
-	logger, err = newConsoleLogger(&output, "")
+	// The same logger follows a later change.
+	info, err := parseLogLevel("")
 	if err != nil {
 		t.Fatal(err)
 	}
+	level.Set(info)
 	logger.Debug("hidden")
 	logger.Info("visible")
 	if strings.Contains(output.String(), "hidden") || !strings.Contains(output.String(), "level=INFO") {
 		t.Fatal(output.String())
 	}
-	if _, err := newConsoleLogger(&output, "secret-invalid-value"); err == nil || strings.Contains(err.Error(), "secret-invalid-value") {
+	if _, err := parseLogLevel("secret-invalid-value"); err == nil || strings.Contains(err.Error(), "secret-invalid-value") {
 		t.Fatal("invalid level not safely rejected", err)
 	}
 	for _, tc := range []struct {

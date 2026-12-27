@@ -1,19 +1,20 @@
 import { useSystemConfig } from '../hooks/useSystemConfig';
 import { PageHeader } from '../components';
 import { LiveUpdatesCard } from '../components/settings/LiveUpdatesCard';
+import { LogLevelCard } from '../components/settings/LogLevelCard';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '../components/ui/card';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Spinner } from '@/components/ui/spinner'
 import { faShield } from '@fortawesome/free-solid-svg-icons';
 
 export const AdminSettingsInfoPage = () => {
-  const { config, loading: configLoading, error: configError } = useSystemConfig();
+  const { config, loading: configLoading, error: configError, refresh } = useSystemConfig();
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Info"
-        description="Runtime information and live updates"
+        description="Runtime information, the log and live updates"
       />
 
       {/* MUM Configuration Section */}
@@ -87,6 +88,8 @@ export const AdminSettingsInfoPage = () => {
           )}
         </CardContent>
       </Card>
+
+      {config ? <LogLevelCard level={config.log_level} fixedBy={config.log_level_fixed_by} refresh={refresh} /> : null}
 
       <LiveUpdatesCard />
     </div>

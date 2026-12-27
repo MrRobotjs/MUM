@@ -9,9 +9,9 @@ In Docker, MUM can be reached by every computer on your network. Without Docker 
 
 Skip this part if you use Docker.
 
-1. Stop MUM.
-2. Open `mum-config.json` in the [data folder](../install/#where-your-data-is) and set `"listen": "0.0.0.0:5699"`.
-3. Start MUM. If Windows asks, allow it on **Private networks**.
+1. Open **Settings → System → Network** and set **Who can reach MUM** to **Every device on your network**.
+2. Save, then close MUM.
+3. Start MUM again. If Windows asks, allow it on **Private networks**.
 4. Others open `http://<this computer's address>:5699`, for example `http://192.168.1.20:5699`.
 
 ## Over the internet
@@ -50,28 +50,22 @@ location / {
 
 MUM then sees each visitor's real address and knows the connection is encrypted.
 
-Without Docker, in `mum-config.json`:
+1. Open **Settings → System → Network**.
+2. Under **Trusted Proxies**, enter your proxy's address or range: `127.0.0.1` if it runs on the same computer as MUM, or often `172.16.0.0/12` in Docker.
+3. Turn on **Secure Cookies** only if everyone opens MUM with `https://`.
+4. Save, then restart MUM. The page shows how.
 
-```json
-{
-  "listen": "127.0.0.1:5699",
-  "secure_cookies": true,
-  "trusted_proxies": ["127.0.0.1"]
-}
-```
-
-With Docker, under `environment`:
-
-```yaml
-MUM_TRUSTED_PROXIES: "172.16.0.0/12" # your proxy's address or range
-MUM_SECURE_COOKIES: "true" # only if everyone uses https
-```
-
-[Startup options](../startup-options/) lists all of these settings. List only your own proxy. If people can also reach port 5699 directly, block that, for example with a firewall rule.
+You can also set these where MUM is started. See [Startup options](../startup-options/). List only your own proxy. If people can also reach port 5699 directly, block that, for example with a firewall rule.
 
 ## Set the public address
 
-Enter the address under **Settings → General → Public Address**. MUM uses it for invite links and for signing in with Discord.
+Enter the address under **Settings → System → Network → Public Address**. Type only the domain, such as `mum.example.com`. MUM puts `https://` in front, or `http://` for an address on your home network. You can choose the other one. MUM uses the address for invite links and for signing in with Discord.
+
+## Show MUM in a dashboard
+
+Other websites can't show MUM inside their own pages, where someone could be tricked into clicking something. If you use a dashboard that does this, turn on **Allow MUM inside other websites** under **Settings → System → Network** and enter the dashboard's address.
+
+People stay signed in there only if both share a domain, such as `dashboard.example.com` and `mum.example.com`.
 
 ## How people sign in
 
@@ -80,7 +74,7 @@ Under **Settings → Users → General**:
 - **Allow users to sign in with their media server login:** people use the name and password they already have, or their Plex account. Turn this on if you want invited people to use MUM.
 - **Allow administrators to sign in with their media server login:** best left off. Then a stolen media server password can't be used to run MUM.
 
-**Sign out after inactivity** and **Maximum sign-in length** decide how long people stay signed in. Both are under **Settings → General**.
+**Sign out after inactivity** and **Maximum sign-in length** decide how long people stay signed in. Both are under **Settings → Users → General**.
 
 ## Put it on a phone
 

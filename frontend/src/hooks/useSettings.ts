@@ -1,16 +1,9 @@
 import useSWR from 'swr';
 import { requestJson } from '../util/apiClient';
+import type { NetworkSettings } from '../lib/networkSettings';
 
 export type GeneralSettings = {
   app_name: string;
-  /** The address people outside the server's network use to reach MUM; "" when not set. */
-  public_address: string;
-  /** A sign-in ends after this many days without use. */
-  session_idle_days: number;
-  /** A sign-in ends this many days after it began, however active. */
-  session_max_days: number;
-  /** Whether this visit reached MUM over HTTPS as MUM sees it, and whether cookies are always marked secure. */
-  sessions?: { https_detected: boolean; secure_cookies_forced: boolean };
 };
 
 export type DiscordSettings = {
@@ -69,6 +62,17 @@ export const useGeneralSettings = () => {
     error,
     refresh: mutate,
   };
+};
+
+/** How MUM is reached. While a change waits for a restart it is read again regularly, so the message goes away once MUM has restarted. */
+export const useNetworkSettings = () => {
+  const { data, error, isLoading, mutate } = useSWR<{ data: NetworkSettings }>(
+    '/api/settings/network',
+    (url: string) => requestJson<{ data: NetworkSettings }>(url),
+    { refreshInterval: (latest) => (latest?.data.restart_needed.length ? 5000 : 0) }
+  );
+
+  return { settings: data?.data ?? null, loading: isLoading, error, refresh: mutate };
 };
 
 export const useDiscordSettings = () => {

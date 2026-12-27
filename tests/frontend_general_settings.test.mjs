@@ -1,18 +1,29 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import {loadFrontend} from './frontendLoader.mjs';
 
-const directory = fileURLToPath(new URL('../frontend/', import.meta.url));
-async function load() {
-  
-  return loadFrontend("export * from './src/lib/generalSettings';");
-}
+test('session lengths are whole days in range', async () => {
+  const { sessionLengthProblem } = await loadFrontend("export * from './src/lib/sessionSettings';");
+  assert.equal(sessionLengthProblem({ idleDays: 7, maxDays: 30 }), null);
+  assert.equal(sessionLengthProblem({ idleDays: 90, maxDays: 365 }), null);
+  for (const idleDays of [0, 91, 1.5, NaN]) assert.match(sessionLengthProblem({ idleDays, maxDays: 365 }), /1 to 90/);
+  for (const maxDays of [0, 366, 2.5]) assert.match(sessionLengthProblem({ idleDays: 1, maxDays }), /1 to 365/);
+  assert.match(sessionLengthProblem({ idleDays: 31, maxDays: 30 }), /longer than the maximum/);
+});
 
-test('general settings save sends only the editable application fields', async () => {
-  const { generalSettingsPayload } = await load();
-  const form = { session_idle_days: 7, session_max_days: 30, app_name: 'Family Media', public_address: ' https://media.example.test ', jwt_cookie_secure: true, jwt_access_token_expires_minutes: 60, jwt_refresh_token_expires_days: 30, api_timeout_seconds: 9, enable_navbar_stream_badge: true, session_monitoring_interval: 5 };
-  assert.deepEqual(generalSettingsPayload(form), { app_name: 'Family Media', public_address: 'https://media.example.test', session_idle_days: 7, session_max_days: 30 });
+test('sessions are with the sign-in settings and the cookie note is on Network', async () => {
+  const read = path => readFileSync(new URL(`../frontend/src/${path}`, import.meta.url), 'utf8');
+  assert.match(read('pages/AdminSettingsUserGeneralPage.tsx'), /<SignInSettingsCard[\s\S]*<SessionSettingsCard[\s\S]*<ProfilesSettingCard/);
+  assert.doesNotMatch(read('pages/AdminSettingsGeneralPage.tsx'), /session_idle_days|https_detected/);
+  const { cookieStatus } = await loadFrontend("export * from './src/lib/networkSettings';");
+  const saved = { https_detected: false, secure_cookies: false, restart_needed: [] };
+  assert.equal(cookieStatus({ ...saved, https_detected: true }, true).ok, true);
+  assert.match(cookieStatus(saved, false).text, /fine on your own network/);
+  assert.deepEqual([cookieStatus(saved, true).ok, /Trusted Proxies/.test(cookieStatus(saved, true).text)], [false, true]);
+  assert.match(cookieStatus({ ...saved, secure_cookies: true }, false).text, /always marked secure/);
+  // Turned on but not used until the restart.
+  assert.match(cookieStatus({ ...saved, secure_cookies: true, restart_needed: ['secure_cookies'] }, false).text, /plain http/);
 });
 
 // Where an address can be reached from decides the warnings on invite links
@@ -37,5 +48,5 @@ test('public address reach and warnings', async () => {
   const ip = m.publicAddressNotes('http://203.0.113.7').join(' ');
   assert.match(ip, /IP address/);
   assert.match(ip, /https:\/\//);
-  assert.match(m.publicAddressNotes('mum.example.com').join(' '), /full address/);
+  assert.match(m.publicAddressNotes('mum.example.com').join(' '), /domain or an IP address/);
 });

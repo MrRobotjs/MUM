@@ -17,6 +17,7 @@ import {
   faChevronRight,
   faBook,
   faCircleInfo,
+  faNetworkWired,
   faPlug,
   faBell,
   faCompass,
@@ -180,6 +181,12 @@ export function NavSettings() {
           title: 'Info',
           url: '/admin/settings/info',
           icon: faCircleInfo,
+          permission: 'manage_advanced_settings',
+        },
+        {
+          title: 'Network',
+          url: '/admin/settings/network',
+          icon: faNetworkWired,
           permission: 'manage_advanced_settings',
         },
         {

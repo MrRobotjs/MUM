@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -51,6 +52,8 @@ type App struct {
 	provisionCancel     context.CancelFunc
 	loginMu             sync.Mutex
 	attempts            map[string]attemptWindow
+	startup             *startupSettings
+	framePolicy         atomic.Pointer[framePolicy]
 	SecureCookies       bool
 	TrustedProxies      []netip.Prefix // Reverse proxies whose X-Forwarded-* headers are honoured.
 	ProviderHTTP        *http.Client
@@ -113,6 +116,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
 	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), planEndingsDone: make(chan struct{}), planEndingsWake: make(chan struct{}, 1), stripeDone: make(chan struct{}), stripeWake: make(chan struct{}, 1), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
+	a.startup = defaultStartupSettings(store.dataDir)
+	a.framePolicy.Store(newFramePolicy(a.frameSites(context.Background())))
 	a.autoLanguages = newAutoLanguageRuntime()
 	a.healthNow = make(chan int64, 32)
 	a.providerSockets = &providerSocketRuntime{workers: map[int64]*providerSocketWorker{}, done: make(chan struct{}), dialSlots: make(chan struct{}, 8)}
@@ -342,6 +347,11 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/setup/complete", a.setupComplete)
 	handle("GET /api/settings/general", a.generalSettings)
 	handle("PATCH /api/settings/general", a.saveGeneralSettings)
+	handle("GET /api/settings/sessions", a.sessionSettings)
+	handle("PUT /api/settings/sessions", a.saveSessionSettings)
+	handle("GET /api/settings/network", a.networkSettings)
+	handle("PATCH /api/settings/network", a.saveNetworkSettings)
+	handle("PUT /api/settings/log-level", a.saveLogLevel)
 	handle("PUT /api/settings/home-message", a.saveHomeMessage)
 	handle("GET /api/settings/sign-in", a.signInSettings)
 	handle("GET /api/settings/sign-in/passwordless", a.passwordlessAccounts)
@@ -582,6 +592,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = withSessionDevice(a.applyForwarded(r))
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		a.framePolicy.Load().apply(w.Header())
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store")
 		}
@@ -978,9 +989,7 @@ func (a *App) setupComplete(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"setup_complete": true})
 }
 func (a *App) generalSettings(w http.ResponseWriter, r *http.Request) {
-	idle, max := sessionLimits(r.Context(), a.store.reader)
-	respond(w, 200, map[string]any{"app_name": a.setting(r.Context(), "APP_NAME", "MUM"), "public_address": a.publicAddress(r.Context()),
-		"session_idle_days": int(idle / (24 * time.Hour)), "session_max_days": int(max / (24 * time.Hour)), "sessions": a.sessionsSecureStatus(r)})
+	respond(w, 200, map[string]any{"app_name": a.setting(r.Context(), "APP_NAME", "MUM")})
 }
 func (a *App) health(w http.ResponseWriter, r *http.Request) {
 	if a.store.reader.PingContext(r.Context()) != nil || a.queue.Err() != nil {

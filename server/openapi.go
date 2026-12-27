@@ -48,7 +48,7 @@ var publicAPIRoutes = map[string]string{
 	"POST /api/auth/tofa/{attempt}/poll":                                               "Checks Tofa authorization and signs in the verified account",
 	"POST /api/auth/tofa/{attempt}/cancel":                                             "Cancels a browser-bound Tofa sign-in attempt",
 	"POST /api/auth/logout":                                                            "Ends the session named by the HttpOnly refresh cookie, if any",
-	"GET /api/settings/general":                                                        "Application name and URLs shown on sign-in pages",
+	"GET /api/settings/general":                                                        "Application name shown on sign-in pages",
 	"GET /api/media/images/{item}":                                                     "Signed, short-lived link; the session is rechecked on every fetch",
 	"GET /api/discover/images":                                                         "Signed, short-lived link to TMDB, TVDB, Cover Art Archive or Fanart.tv artwork; the session is rechecked on every fetch",
 	"GET /api/media/collections/images/{collection}":                                   "Signed, short-lived link; the session is rechecked on every fetch",

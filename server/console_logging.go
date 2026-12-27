@@ -26,21 +26,23 @@ func imageFailureDetails(err error) (string, int) {
 	}
 }
 
-func newConsoleLogger(out io.Writer, level string) (*slog.Logger, error) {
-	var value slog.Level
+// The level can change while MUM runs.
+func newConsoleLogger(out io.Writer, level *slog.LevelVar) *slog.Logger {
+	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: level}))
+}
+
+func parseLogLevel(level string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(level)) {
 	case "", "info":
-		value = slog.LevelInfo
+		return slog.LevelInfo, nil
 	case "debug":
-		value = slog.LevelDebug
+		return slog.LevelDebug, nil
 	case "warn":
-		value = slog.LevelWarn
+		return slog.LevelWarn, nil
 	case "error":
-		value = slog.LevelError
-	default:
-		return nil, errors.New("log level must be debug, info, warn or error")
+		return slog.LevelError, nil
 	}
-	return slog.New(slog.NewTextHandler(out, &slog.HandlerOptions{Level: value})), nil
+	return slog.LevelInfo, errors.New("log level must be debug, info, warn or error")
 }
 
 // Allowlisted codes only: errors can contain credential-bearing URLs, SQL,

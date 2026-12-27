@@ -57,6 +57,8 @@ MUM fetches most pictures itself and passes them on. A few, such as Discord prof
 7. Set **Maximum Uses** or an expiration on invites, and delete the ones you don't need.
 8. [Back up](../backup-and-update/) before every update, and update regularly.
 
+Other websites can't show MUM inside their own pages, where someone could be tricked into clicking something, unless you [allow a dashboard](../open-to-others/#show-mum-in-a-dashboard) to. A link to MUM always works.
+
 ## If something leaked
 
 1. Remove MUM's key on each media server and Arr app, make a new one and enter it in MUM.

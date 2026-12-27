@@ -25,9 +25,9 @@ services:
       - mum-data:/data   # SQLite database, keys and mum-config.json; back this up
     environment:
       TZ: America/Denver   # your time zone
-      MUM_LOG_LEVEL: info   # debug, info, warn or error
       # Behind a reverse proxy (Caddy, nginx, Traefik...) that terminates HTTPS,
-      # trust it so the real client address and https scheme are used:
+      # trust it so the real client address and https scheme are used. You can
+      # also set this and the next one in MUM, under Settings > System > Network:
       # MUM_TRUSTED_PROXIES: "172.16.0.0/12"
       # Force Secure cookies even when HTTPS is not detected:
       # MUM_SECURE_COOKIES: "true"

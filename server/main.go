@@ -37,7 +37,7 @@ func run() error {
 	trustedProxies := flag.String("trusted-proxies", "", "comma-separated reverse proxy IPs/CIDRs whose X-Forwarded-* headers are trusted")
 	recoverOwner := flag.Bool("recover-owner", false, "recover existing local owner credentials offline (interactive terminal required)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	logLevel := flag.String("log-level", os.Getenv("MUM_LOG_LEVEL"), "console log level: debug, info (default), warn or error; overrides MUM_LOG_LEVEL")
+	logLevel := flag.String("log-level", "", "console log level: debug, info (default), warn or error (default: MUM_LOG_LEVEL, else "+runtimeConfigFile+")")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return errors.New("positional arguments are not supported")
@@ -46,10 +46,19 @@ func run() error {
 		fmt.Println(versionLine())
 		return nil
 	}
-	logger, err := newConsoleLogger(os.Stderr, *logLevel)
+	// The settings file is read once the data directory is locked; until then
+	// the command line or the environment decides the log level.
+	firstLevel := *logLevel
+	if firstLevel == "" {
+		firstLevel = os.Getenv("MUM_LOG_LEVEL")
+	}
+	initialLevel, err := parseLogLevel(firstLevel)
 	if err != nil {
 		return err
 	}
+	level := new(slog.LevelVar)
+	level.Set(initialLevel)
+	logger := newConsoleLogger(os.Stderr, level)
 	slog.SetDefault(logger)
 	logger.Info("MUM starting", "version", versionLine())
 	explicitDirectory, serverOptions := false, false
@@ -64,6 +73,8 @@ func run() error {
 			serverOptions, flags.SecureCookies = true, secureCookies
 		case "trusted-proxies":
 			serverOptions, flags.TrustedProxies = true, trustedProxies
+		case "log-level":
+			flags.LogLevel = logLevel
 		}
 	})
 	if *dataDir == "" {
@@ -100,6 +111,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if savedLevel, err := parseLogLevel(settings.LogLevel); err == nil {
+		level.Set(savedLevel)
+	}
 	queue, err := NewLogQueue(store, QueueOptions{})
 	if err != nil {
 		return err
@@ -115,6 +129,7 @@ func run() error {
 	}
 	app.SecureCookies = settings.SecureCookies
 	app.TrustedProxies = settings.TrustedProxies
+	app.startup = &startupSettings{path: filepath.Join(*dataDir, runtimeConfigFile), getenv: os.Getenv, flags: flags, running: settings, level: level}
 	defer app.CloseProvisioning()
 	defer app.CloseCatalogue()
 	defer app.CloseScheduler()
@@ -133,6 +148,11 @@ func run() error {
 	go func() { failures <- server.Serve(listener) }()
 	fmt.Printf("MUM dashboard: %s\nData directory: %s\n", dashboardURL(listener.Addr()), *dataDir)
 	logger.Info("HTTP server ready", "listen", listener.Addr().String())
+	if settings.OpenBrowser && !inDocker(os.Getenv) {
+		if err := openBrowser(localURL(listener.Addr())); err != nil {
+			logger.Warn("Could not open the browser")
+		}
+	}
 	var serveErr error
 	select {
 	case <-ctx.Done():
@@ -168,12 +188,16 @@ func run() error {
 // (0.0.0.0 or [::]) is also reachable from other devices, port forwarding or
 // a reverse proxy; locally it is opened through localhost.
 func dashboardURL(addr net.Addr) string {
-	tcp, ok := addr.(*net.TCPAddr)
-	if !ok {
-		return "http://" + addr.String()
+	if tcp, ok := addr.(*net.TCPAddr); ok && (tcp.IP == nil || tcp.IP.IsUnspecified()) {
+		return localURL(addr) + " (listening on all network interfaces)"
 	}
-	if tcp.IP == nil || tcp.IP.IsUnspecified() {
-		return fmt.Sprintf("http://localhost:%d (listening on all network interfaces)", tcp.Port)
+	return localURL(addr)
+}
+
+// localURL is the address alone, as a browser on this machine opens it.
+func localURL(addr net.Addr) string {
+	if tcp, ok := addr.(*net.TCPAddr); ok && (tcp.IP == nil || tcp.IP.IsUnspecified()) {
+		return fmt.Sprintf("http://localhost:%d", tcp.Port)
 	}
 	return "http://" + addr.String()
 }

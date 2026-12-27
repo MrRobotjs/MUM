@@ -273,9 +273,3 @@ func (a *App) endUserSessions(w http.ResponseWriter, r *http.Request) {
 	a.hub.closeAccountConnections(target)
 	respond(w, 200, map[string]any{"user_uuid": target, "ended": ended})
 }
-
-// sessionsSecureStatus reports whether this request reached MUM over HTTPS,
-// as MUM sees it, and whether cookies are always marked secure.
-func (a *App) sessionsSecureStatus(r *http.Request) map[string]any {
-	return map[string]any{"https_detected": requestHTTPS(r), "secure_cookies_forced": a.SecureCookies}
-}

@@ -35,7 +35,7 @@ If the list is empty, MUM may still be reading the server. If it stays empty, op
 **You should see** a green page that welcomes your guest by name and lists the server.
 
 :::note[The link doesn't open?]
-The link starts with your **Public Address**, if you set one under **Settings → General**. Check that this address works, or see [Open MUM to other people](../open-to-others/).
+The link starts with your **Public Address**, if you set one under **Settings → System → Network**. Check that this address works, or see [Open MUM to other people](../open-to-others/).
 :::
 
 ## 4. Check the result

@@ -33,10 +33,32 @@ export function addressReach(address: string): AddressReach | null {
 /** The warning to show with an invite link built from an address, or null when it's a domain name. */
 export function inviteLinkWarning(link: string): string | null {
   switch (addressReach(link)) {
-    case 'local': return 'This link only works on your own network. Set a Public Address in Settings → General so people outside can open it.';
-    case 'ip': return 'This link shows your server’s IP address to everyone you send it to. A domain name is safer: set one as the Public Address in Settings → General.';
+    case 'local': return 'This link only works on your own network. Set a Public Address in Settings → System → Network so people outside can open it.';
+    case 'ip': return 'This link shows your server’s IP address to everyone you send it to. A domain name is safer: set one as the Public Address in Settings → System → Network.';
     default: return null;
   }
+}
+
+export type AddressScheme = 'https://' | 'http://';
+const schemePattern = /^(https?:\/\/)/i;
+
+/** Parts of an address: the http:// or https:// before it, and what people type. */
+export function splitAddress(address: string): { scheme: AddressScheme | null; rest: string } {
+  const value = address.trim(), found = schemePattern.exec(value)?.[1];
+  return { scheme: found ? found.toLowerCase() as AddressScheme : null, rest: found ? value.slice(found.length) : value };
+}
+
+/** The one an address normally uses: https:// for a domain, http:// for an IP address or a name on a home network. */
+export function usualScheme(rest: string): AddressScheme {
+  const host = rest.trim().toLowerCase().split('/')[0], name = host.replace(/:\d*$/, '');
+  const home = /^[\d.]+$/.test(name) || name.startsWith('[') || name === 'localhost' || /\.(local|lan|home\.arpa|localhost)$/.test(name) || name !== '' && !name.includes('.') && host !== name;
+  return home ? 'http://' : 'https://';
+}
+
+/** Puts http:// or https:// before an address that has neither. Empty stays empty. */
+export function fullAddress(address: string): string {
+  const { scheme, rest } = splitAddress(address);
+  return rest ? `${scheme ?? usualScheme(rest)}${rest}` : '';
 }
 
 /** Notes about an address entered as the Public Address (empty when it's fine). */
@@ -44,10 +66,10 @@ export function publicAddressNotes(address: string): string[] {
   const value = address.trim();
   if (!value) return [];
   const reach = addressReach(value);
-  if (reach === null) return ['Enter a full address starting with http:// or https://, such as https://mum.example.com.'];
+  if (reach === null) return ['Enter a domain or an IP address, such as mum.example.com.'];
   try {
     const url = new URL(value);
-    if (url.pathname !== '/' || url.search || url.hash) return ['Use just the address, without a path after it, such as https://mum.example.com.'];
+    if (url.pathname !== '/' || url.search || url.hash) return ['Use just the address, without a path after it, such as mum.example.com.'];
   } catch { /* Classified above. */ }
   const notes: string[] = [];
   if (reach === 'local') notes.push('This address only works on your own network, so invitees outside it can’t open invite links.');

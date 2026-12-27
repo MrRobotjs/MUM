@@ -24,7 +24,7 @@ You only need one server to continue. The rest can wait.
 ## 3. Name it
 
 - **Application Name** is what people see at the top of MUM and on invites. Use something they recognize.
-- **Public Address** is the address people outside your home use, such as `https://mum.example.com`. Leave it empty if you don't have one yet. You can set it later under **Settings → General**.
+- **Public Address** is the address people outside your home use, such as `mum.example.com`. MUM puts `https://` in front. Leave it empty if you don't have one yet. You can set it later under **Settings → System → Network**.
 
 ## After setup
 

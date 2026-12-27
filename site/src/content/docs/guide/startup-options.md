@@ -3,7 +3,7 @@ title: Startup options
 description: Every setting MUM reads when it starts, in the file, in Docker and on the command line.
 ---
 
-Almost everything in MUM is set in the app itself. These few settings are read when MUM starts, so restart it after a change.
+You can change most of these in MUM itself, under **Settings → System → Network** and **Settings → System → Info**. This page is for setting them where MUM is started, or for getting back in after a mistake.
 
 | Setting | In Docker | At first |
 | --- | --- | --- |
@@ -12,24 +12,32 @@ Almost everything in MUM is set in the app itself. These few settings are read w
 | Trusted proxies | `MUM_TRUSTED_PROXIES` | None |
 | Data folder | `MUM_DATA_DIR` | [Depends on your system](../install/#where-your-data-is) |
 | Log level | `MUM_LOG_LEVEL` | `info` |
+| Open the browser when MUM starts | Not used in Docker | On for a new installation |
 
 Without Docker you can use the same names as environment variables, or set them in the file or on the command line.
 
-If you set the same thing in more than one place, the command line wins, then the environment variable, then the file.
+If you set the same thing in more than one place, the command line wins, then the environment variable, then the file. The settings pages change the file. They show a setting from the command line or an environment variable, but can't change it.
+
+## In MUM
+
+**Settings → System → Network** has the address and port, trusted proxies and secure cookies. They have a **Requires restart** badge. After you save one, the page shows what is waiting and how to restart. The message goes away when MUM runs with the new settings.
+
+**Settings → System → Info** has the log level, which changes right away.
 
 ## The file
 
-MUM creates `mum-config.json` in its data folder the first time it starts:
+MUM creates `mum-config.json` in its data folder the first time it starts. Restart MUM after you edit it:
 
 ```json
 {
   "listen": "127.0.0.1:5699",
   "secure_cookies": false,
-  "trusted_proxies": []
+  "trusted_proxies": [],
+  "open_browser": true
 }
 ```
 
-If there's a mistake in it, MUM doesn't start. Its window or log names the file and the problem. The data folder and the log level can't be set in this file.
+If there's a mistake in it, MUM doesn't start. Its window or log names the file and the problem. The log level is `"log_level"`, such as `"log_level": "debug"`. The data folder can't be set in this file.
 
 ## In Docker
 
@@ -42,7 +50,7 @@ environment:
   MUM_SECURE_COOKIES: "true"
 ```
 
-Leave `MUM_LISTEN` and `MUM_DATA_DIR` alone in Docker. The image already sets them to fit. To use another port, change the left number under `ports`.
+Leave `MUM_LISTEN`, `MUM_DATA_DIR` and `MUM_DOCKER` alone in Docker. The image already sets them to fit. To use another port, change the left number under `ports`.
 
 `TZ` is your time zone. MUM uses it for things that follow the clock, such as the hours in which it may search.
 
@@ -53,6 +61,8 @@ Leave `MUM_LISTEN` and `MUM_DATA_DIR` alone in Docker. The image already sets th
 **`secure_cookies`:** turn it on only if everyone opens MUM with `https://`. Signing in over plain `http://` stops working.
 
 **`trusted_proxies`:** the address of your reverse proxy, or a range such as `172.16.0.0/12`. Separate several with commas on the command line and in environment variables. Never list addresses you don't control: whoever is on the list can tell MUM a false address.
+
+**`open_browser`:** opens MUM in the default browser of the computer it runs on.
 
 **Log level:** `debug`, `info`, `warn` or `error`. Use `debug` while you look for a problem, then go back to `info`.
 

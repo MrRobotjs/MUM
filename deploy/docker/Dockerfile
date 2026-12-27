@@ -40,7 +40,8 @@ LABEL org.opencontainers.image.title="MUM" \
       org.opencontainers.image.source="https://github.com/MrRobotjs/MUM" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 ENV MUM_DATA_DIR=/data \
-    MUM_LISTEN=0.0.0.0:5699
+    MUM_LISTEN=0.0.0.0:5699 \
+    MUM_DOCKER=true
 VOLUME /data
 EXPOSE 5699
 USER mum

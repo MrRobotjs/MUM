@@ -1,5 +1,6 @@
 import { FormEvent, useState } from 'react'
-import { addressReach, publicAddressNotes } from '../lib/publicAddress'
+import { PublicAddressInput } from '../components/settings/PublicAddressInput'
+import { addressReach } from '../lib/publicAddress'
 import { requestJson } from '../util/apiClient'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '../components/ui/button'
@@ -102,14 +103,7 @@ function SetupAppContent() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="setup-public-address">Public Address (optional)</Label>
-                <Input
-                  id="setup-public-address"
-                  type="url"
-                  placeholder="https://mum.example.com"
-                  value={publicAddress}
-                  onChange={(e) => setPublicAddress(e.target.value)}
-                />
-                {publicAddressNotes(publicAddress).map(note => <p key={note} className="text-xs text-amber-600 dark:text-amber-400">{note}</p>)}
+                <PublicAddressInput id="setup-public-address" value={publicAddress} onChange={setPublicAddress} />
               </div>
               <Button type="submit" className="w-full" disabled={submitting}>
                 {submitting && <Spinner className="mr-2 h-4 w-4" />}
@@ -132,7 +126,7 @@ function SetupAppContent() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground leading-relaxed">
           <p>
-            Invite links and Discord sign-in use it. You can leave it empty and set it later in Settings → General: invite
+            Invite links and Discord sign-in use it. You can leave it empty and set it later in Settings → System → Network: invite
             links then use the address you're browsing on, and Discord sign-in stays off.
           </p>
           <p>

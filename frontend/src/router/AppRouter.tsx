@@ -74,6 +74,7 @@ import PlanEditPage from '../pages/PlanEditPage';
 import AdminSettingsJobsPage from '../pages/AdminSettingsJobsPage';
 import AdminSettingsCachePage from '../pages/AdminSettingsCachePage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
+import AdminSettingsNetworkPage from '../pages/AdminSettingsNetworkPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
 import AdminSettingsPage from '../pages/AdminSettingsPage';
 import AdminNotificationsPage from '../pages/AdminNotificationsPage';
@@ -317,6 +318,7 @@ const adminSettingsInfo = createRoute({
   path: 'settings/info',
   component: AdminSettingsInfoPage,
 })
+const adminSettingsNetwork = createRoute({ getParentRoute: () => adminRoute, path: 'settings/network', component: AdminSettingsNetworkPage })
 const adminSettingsJobs = createRoute({
   getParentRoute: () => adminRoute,
   path: 'settings/jobs',
@@ -436,6 +438,7 @@ const routeTree = rootRoute.addChildren([
     adminSettings,
     adminSettingsGeneral,
     adminSettingsInfo,
+    adminSettingsNetwork,
     adminSettingsJobs,
     adminSettingsCache,
     adminRoles,

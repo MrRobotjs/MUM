@@ -257,7 +257,7 @@ func TestShorterSessionLimitsApplyToExistingAccess(t *testing.T) {
 	owner, _ := bootstrapOwner(t, a)
 	victim, cookie := signInOwner(t, a, "Older fixture")
 	activityExec(t, s, "UPDATE app_sessions SET last_used_at=? WHERE user_agent='Older fixture'", utcTimestamp(time.Now().Add(-48*time.Hour)))
-	w := apiRequest(a, "PATCH", "/api/settings/general", owner, map[string]any{"app_name": "MUM", "public_address": "", "session_idle_days": 1, "session_max_days": 30}, nil)
+	w := apiRequest(a, "PUT", "/api/settings/sessions", owner, map[string]any{"session_idle_days": 1, "session_max_days": 30}, nil)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}

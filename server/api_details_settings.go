@@ -3,9 +3,11 @@ package main
 import "slices"
 
 const (
-	apiExampleGeneral = `"app_name": "MUM", "public_address": "https://mum.example.com", "session_idle_days": 7, "session_max_days": 30`
-	apiExampleSignIn  = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false}`
-	apiExampleDiscord = `"enable_oauth": true, "client_id": "123456789012345678", "guild_id": "223456789012345678", "server_invite_url": "https://discord.gg/example", "redirect_uri_invite": "https://mum.example.com/api/discord/callback", "default_require_discord_auth": false,
+	apiExampleSessions = `{"session_idle_days": 7, "session_max_days": 30}`
+	apiExampleNetwork  = `"public_address": "https://mum.example.com", "listen": "0.0.0.0:5699", "trusted_proxies": ["172.16.0.0/12"], "secure_cookies": true, "open_browser": false, "frame_sites": ["https://dashboard.example.com"]`
+	apiExampleNetNow   = `{` + apiExampleNetwork + `, "running_listen": "0.0.0.0:5699", "https_detected": true, "docker": true, "fixed_by": {"listen": "MUM_LISTEN", "trusted_proxies": null, "secure_cookies": null}, "restart_needed": ["trusted_proxies"]}`
+	apiExampleSignIn   = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false}`
+	apiExampleDiscord  = `"enable_oauth": true, "client_id": "123456789012345678", "guild_id": "223456789012345678", "server_invite_url": "https://discord.gg/example", "redirect_uri_invite": "https://mum.example.com/api/discord/callback", "default_require_discord_auth": false,
  "default_require_discord_guild_membership": false, "sign_in_enabled": true, "sign_in_admins": false`
 	apiExampleDiscordNow = `{` + apiExampleDiscord + `, "revision": 2, "client_secret_set": true, "guild_name": "My server", "verified_at": "2026-12-20T10:00:00Z", "invite_ready": true, "membership_ready": true, "redirect_problem": null, "enable_bot": false, "bot_token_set": false,
  "bot_log_channel_id": null, "thread_channel_id": null, "monitored_role_id": null, "enable_membership_requirement": false, "whitelist_sharers": false, "oauth_auth_url": null, "redirect_uri_admin": null, "admin_linked": false, "admin_user": null}`
@@ -18,6 +20,8 @@ const (
 // Fields and errors that several settings share.
 var (
 	apiSavedRev     = apiField{Name: "revision", Type: "integer", Required: true, About: "The settings' `revision` you read."}
+	apiConfigFile   = apiError{409, "CONFIG_FILE_INVALID", "Someone left a mistake in `mum-config.json`. Correct it in the data folder."}
+	apiLogLevels    = []string{"debug", "info", "warn", "error"}
 	apiSignInErrors = []apiError{apiBadBody, {400, "INVALID_SETTINGS", "Something is missing."}, apiNotJSON}
 	apiCacheMode    = apiField{Name: "mode", Type: "string", Required: true, About: "Shares the common limit, has its own, or keeps nothing. Turning one off clears its pictures.", Values: []string{"global", "override", "disabled"}}
 	apiCacheLimit   = apiField{Name: "limit_mb", Type: "integer", Required: true, About: "Its own limit in MB, 1 to 1048576. Used with `override`."}
@@ -118,13 +122,34 @@ var apiMessageDetails = map[string]apiDetail{
 }
 
 var apiSettingDetails = map[string]apiDetail{
-	"GET /api/settings/general": {Answer: `{` + apiExampleGeneral + `, "sessions": {"https_detected": true, "secure_cookies_forced": false}}`},
+	"GET /api/settings/general": {Answer: `{"app_name": "MUM"}`},
 	"PATCH /api/settings/general": {
-		Body: []apiField{{Name: "app_name", Type: "string", Required: true, About: "What this MUM is called, up to 100 characters."}, {Name: "public_address", Type: "string", Required: true, About: "The address people use, without a path. It can be empty."},
-			{Name: "session_idle_days", Type: "integer", Required: true, About: "Days without use before someone is signed out, 1 to 90."}, {Name: "session_max_days", Type: "integer", Required: true, About: "Days before everyone has to sign in again, 1 to 365."}},
-		Example: `{` + apiExampleGeneral + `}`, Answer: `{` + apiExampleGeneral + `}`,
-		Errors: []apiError{apiBadBody, {400, "INVALID_SETTINGS", "Something is missing. All four are needed."}, {400, "INVALID_NAME", "The name is empty or too long."}, {400, "INVALID_URL", "The address isn't valid or has a path."},
-			{400, "INVALID_SESSION_LENGTH", "The days are out of range, or the first is longer than the second."}, apiNotJSON},
+		Body:    []apiField{{Name: "app_name", Type: "string", Required: true, About: "What this MUM is called, up to 100 characters."}},
+		Example: `{"app_name": "MUM"}`, Answer: `{"app_name": "MUM"}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_SETTINGS", "The name is missing."}, {400, "INVALID_NAME", "The name is empty or too long."}, apiNotJSON},
+	},
+	"GET /api/settings/sessions": {Answer: apiExampleSessions},
+	"PUT /api/settings/sessions": {
+		Body:    []apiField{{Name: "session_idle_days", Type: "integer", Required: true, About: "Days without use before someone is signed out, 1 to 90."}, {Name: "session_max_days", Type: "integer", Required: true, About: "Days before everyone has to sign in again, 1 to 365."}},
+		Example: apiExampleSessions, Answer: apiExampleSessions,
+		Errors: []apiError{apiBadBody, {400, "INVALID_SETTINGS", "Something is missing. Both are needed."}, {400, "INVALID_SESSION_LENGTH", "The days are out of range, or the first is longer than the second."}, apiNotJSON},
+	},
+	"GET /api/settings/network": {Answer: apiExampleNetNow, Errors: []apiError{apiConfigFile}},
+	"PATCH /api/settings/network": {
+		Body: []apiField{{Name: "public_address", Type: "string", Required: true, About: "The address people outside your network use, starting with `http://` or `https://` and without a path. It can be empty."},
+			{Name: "listen", Type: "string", Required: true, About: "The IP address and port MUM answers on. `127.0.0.1:5699` is only this computer, `0.0.0.0:5699` every network it is connected to."},
+			{Name: "trusted_proxies", Type: "strings", Required: true, About: "The addresses or ranges of your own reverse proxies. MUM believes what they say about who is visiting."},
+			{Name: "secure_cookies", Type: "boolean", Required: true, About: "Whether signing in only works over `https://`."}, {Name: "open_browser", Type: "boolean", Required: true, About: "Whether MUM opens in the browser when it starts. It does nothing in Docker."},
+			{Name: "frame_sites", Type: "strings", Required: true, About: "The websites that may show MUM inside their own pages, up to 20. Leave the list empty to allow none."}},
+		Example: `{` + apiExampleNetwork + `}`, Answer: apiExampleNetNow,
+		Errors: []apiError{apiBadBody, {400, "INVALID_SETTINGS", "Something is missing. All six are needed."}, {400, "INVALID_URL", "The public address isn't valid or has a path."}, {400, "INVALID_FRAME_SITES", "A website isn't a plain address, or there are more than 20."},
+			{400, "INVALID_LISTEN", "It isn't an IP address and a port."}, {400, "INVALID_PROXIES", "A trusted proxy isn't an IP address or range."}, {409, "SETTING_FIXED", "You changed something that is set where MUM is started. `fixed_by` says where."},
+			{409, "ADDRESS_UNAVAILABLE", "MUM can't use this address and port. Another program may be using the port."}, apiConfigFile, apiNotJSON, {500, "CONFIG_NOT_SAVED", "The public address and websites were saved, but MUM couldn't write its settings file."}},
+	},
+	"PUT /api/settings/log-level": {
+		Body:    []apiField{{Name: "log_level", Type: "string", Required: true, About: "The least important kind of message to write.", Values: apiLogLevels}},
+		Example: `{"log_level": "debug"}`, Answer: `{"log_level": "debug"}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_LOG_LEVEL", "It isn't one of these."}, {409, "SETTING_FIXED", "It is set where MUM is started. `log_level_fixed_by` of **Get facts about this installation** says where."}, apiConfigFile, apiNotJSON, {500, "CONFIG_NOT_SAVED", "MUM couldn't write its settings file."}},
 	},
 	"PUT /api/settings/home-message": {
 		Body: []apiField{{Name: "title", Type: "string", Required: true, About: "A title above the message, up to 100 characters. It can be empty."},
@@ -148,7 +173,7 @@ var apiSettingDetails = map[string]apiDetail{
 	},
 	"GET /api/settings/runtime-info": {
 		Answer: `{"actor_uuid": "` + apiExampleActor + `", "version": "v2026.12.27-beta.3", "go_version": "go1.27.3", "platform": "linux/amd64", "timezone": "UTC", "timezone_offset_seconds": 0, "database_type": "SQLite", "database_version": "3.54.1", "database_file": "/data/mum.db", "data_directory": "/data",
- "log_storage": "SQLite log_entries; process output", "build_revision": null, "build_modified": null}`,
+ "log_storage": "SQLite log_entries; process output", "build_revision": null, "build_modified": null, "log_level": "info", "log_level_fixed_by": null}`,
 		Errors: []apiError{{400, "INVALID_RUNTIME_QUERY", "This address takes no choices."}},
 	},
 

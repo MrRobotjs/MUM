@@ -15,18 +15,19 @@ description: Fixes for the things that most often go wrong.
 - Is the port already in use? In Docker, change the left number: `"5700:5699"`.
 - Without Docker, MUM answers only on its own computer at first. See [Open MUM to other people](../open-to-others/).
 - If MUM doesn't start after you changed `mum-config.json`, read its window or log. It names the mistake.
+- If you can't reach MUM after a change under **Settings → System → Network**, correct it in [the file](../startup-options/#the-file) and restart MUM.
 
 ## People can't sign in
 
 - Invited people use their media server login. Turn on **Allow users to sign in with their media server login** under **Settings → Users → General**.
 - Administrators need a MUM password, unless you allow otherwise there.
-- If signing in works with `https://` but not with `http://`, `secure_cookies` is on. That's how it should be over the internet.
+- If signing in works with `https://` but not with `http://`, **Secure Cookies** is on. That's how it should be over the internet.
 - After too many wrong tries MUM makes people wait. Behind a proxy, [tell MUM about it](../open-to-others/#tell-mum-about-the-proxy), or everyone shares one count.
 
 ## Signing in with Discord fails
 
 - The Redirect URL in Discord's developer portal must be exactly the one MUM shows.
-- Set **Public Address** under **Settings → General**.
+- Set **Public Address** under **Settings → System → Network**. It has to start with `https://`.
 
 ## Pages don't update by themselves
 
@@ -46,7 +47,7 @@ The Arr app hasn't found a release. Open the title in the app and search there t
 
 ## Read the log
 
-Docker: `docker compose logs -f mum`. Without Docker, it's in MUM's window. For more detail, set `MUM_LOG_LEVEL` to `debug`, or start MUM with `--log-level debug`.
+Docker: `docker compose logs -f mum`. Without Docker, it's in MUM's window. For more detail, set **Log Level** to **Debug** under **Settings → System → Info**.
 
 ## Ask for help
 

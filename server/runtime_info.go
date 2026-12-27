@@ -22,6 +22,8 @@ type runtimeInformation struct {
 	LogStorage      string  `json:"log_storage"`
 	BuildRevision   *string `json:"build_revision"`
 	BuildModified   *bool   `json:"build_modified"`
+	LogLevel        string  `json:"log_level"`
+	LogLevelFixedBy *string `json:"log_level_fixed_by"`
 }
 
 // runtimeInfo reports observed facts, never arbitrary environment/build settings.
@@ -45,6 +47,7 @@ func (a *App) runtimeInfo(w http.ResponseWriter, r *http.Request) {
 	zone, offset := time.Now().Zone()
 	info := runtimeInformation{Actor: p.UUID, Version: version, GoVersion: runtime.Version(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		Timezone: zone, TimezoneOffset: offset, Database: "SQLite", LogStorage: "SQLite log_entries; process output"}
+	info.LogLevel, info.LogLevelFixedBy = a.startup.logLevel()
 	if err = tx.QueryRowContext(r.Context(), "SELECT sqlite_version()").Scan(&info.DatabaseVersion); err != nil {
 		domainError(w, err)
 		return

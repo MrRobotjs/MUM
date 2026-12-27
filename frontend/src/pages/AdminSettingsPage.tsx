@@ -10,6 +10,7 @@ import {
   faCode,
   faChevronRight,
   faCircleInfo,
+  faNetworkWired,
   faPlug,
   faBell,
   faCompass,
@@ -67,7 +68,7 @@ export const AdminSettingsPage = () => {
         {/* General Settings */}
         <SettingsCategory
           title="General"
-          description="Configure application name, URL, and global settings"
+          description="Set the application name"
           icon={<FontAwesomeIcon icon={faGear} className="size-6" />}
           href="/admin/settings/general"
         />
@@ -75,7 +76,7 @@ export const AdminSettingsPage = () => {
         {/* User Settings */}
         <SettingsCategory
           title="User Settings"
-          description="Configure default user settings and preferences"
+          description="Set how people sign in, how long they stay signed in, and profiles"
           icon={<FontAwesomeIcon icon={faUsers} className="size-6" />}
           href="/admin/settings/users/general"
         />
@@ -140,9 +141,15 @@ export const AdminSettingsPage = () => {
         {/* System, in the sidebar's order */}
         <SettingsCategory
           title="Info"
-          description="View runtime information and live updates"
+          description="View runtime information, the log level and live updates"
           icon={<FontAwesomeIcon icon={faCircleInfo} className="size-6" />}
           href="/admin/settings/info"
+        />
+        <SettingsCategory
+          title="Network"
+          description="Set how MUM is reached, and which proxies and websites it trusts"
+          icon={<FontAwesomeIcon icon={faNetworkWired} className="size-6" />}
+          href="/admin/settings/network"
         />
         <SettingsCategory
           title="Jobs"

@@ -8,12 +8,13 @@ import { Label } from '../ui/label';
 import { Spinner } from '../ui/spinner';
 
 /** The session lengths as part of a page's form, like the sign-in settings. */
-export const useSessionSettingsForm = () => {
+export const useSessionSettingsForm = (enabled = true) => {
   const [saved, setSaved] = useState<SessionSettings | null>(null);
   const [value, setValue] = useState<SessionSettings>({ idleDays: 7, maxDays: 30 });
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
     getSessionSettings().then((settings) => {
       if (!current) return;
@@ -21,7 +22,7 @@ export const useSessionSettingsForm = () => {
       setValue(settings);
     }, (err) => { if (current) setLoadError((err as Error).message); });
     return () => { current = false; };
-  }, []);
+  }, [enabled]);
 
   const changed = saved !== null && (value.idleDays !== saved.idleDays || value.maxDays !== saved.maxDays);
   const save = useCallback(async () => {

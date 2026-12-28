@@ -26,7 +26,7 @@ import (
 // usenet downloads still waiting at 0% and downloads above the size limit
 // are never struck. Downloads the app couldn't import are listed, and
 // removed only when that switch is on. Dry run reports what would be removed
-// and removes nothing. Removals act for the administrator who turned them on
+// and removes nothing. Removals act for the person who turned them on
 // and are audited under that account.
 
 const (
@@ -293,11 +293,11 @@ type stuckView struct {
 }
 
 func (a *App) listStuckDownloads(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_arr_apps")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -382,9 +382,9 @@ func readStuckDownloads(ctx context.Context, tx *sql.Tx) ([]stuckView, error) {
 
 // saveStuckDownloads serves PUT /api/arr-apps/{app}/stuck-downloads.
 // Saving with removal on (enabled and not a dry run) makes the saving
-// administrator the account removals act for.
+// person the account removals act for.
 func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "stuck_downloads")
 	if !ok {
 		return
 	}
@@ -410,7 +410,7 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 		authorizer = actor.UUID
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "stuck_downloads"); err != nil {
 			return err
 		}
 		var exists bool
@@ -453,7 +453,7 @@ func (a *App) saveStuckDownloads(w http.ResponseWriter, r *http.Request) {
 
 // runStuckDownloadsNow moves the next run of an enabled, idle app to now.
 func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "stuck_downloads")
 	if !ok {
 		return
 	}
@@ -466,7 +466,7 @@ func (a *App) runStuckDownloadsNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "stuck_downloads"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), "UPDATE stuck_downloads_settings SET next_run_at=? WHERE app_id=? AND enabled=1 AND run_state='idle' AND app_id IN (SELECT id FROM arr_apps WHERE enabled=1)", utcTimestamp(time.Now()), id)
@@ -568,7 +568,7 @@ func (a *App) claimStuckRun(ctx context.Context, now time.Time) (*stuckJob, erro
 
 // removalAuthorized checks, just before anything is removed, that this runner
 // still holds the run, the settings are the ones the run started with,
-// removal is still on and the administrator it acts for still is one. It
+// removal is still on and the person it acts for may still remove. It
 // returns that account, or a message saying why nothing is removed.
 func (a *App) removalAuthorized(ctx context.Context, job *stuckJob) (string, string, error) {
 	var actor, message string
@@ -588,16 +588,16 @@ func (a *App) removalAuthorized(ctx context.Context, job *stuckJob) (string, str
 			message = "The settings changed during the run; nothing removed"
 			return nil
 		case !by.Valid:
-			message = "Removal needs an administrator to save the settings again"
+			message = "Removal needs someone with Stuck Downloads to save the settings again"
 			return nil
 		}
-		p, err := loadPrincipal(ctx, tx, by.String)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && (!p.Admin || !p.Active) {
-			message = "The administrator who turned on removal no longer has access; save the settings again"
-			return nil
-		}
+		held, err := hasPermission(ctx, tx, by.String, "stuck_downloads")
 		if err != nil {
 			return err
+		}
+		if !held {
+			message = "The person who turned on removal no longer has access; save the settings again"
+			return nil
 		}
 		actor = by.String
 		return nil

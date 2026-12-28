@@ -4,13 +4,10 @@ import { fullServersWarning } from '../lib/memberCapacity';
 import { useState, useMemo, useEffect, useEffectEvent, type FormEvent, type ReactElement } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useAlerts } from '../contexts/AlertContext';
+import { useAuth } from '../contexts/AuthContext';
 import { appPaths } from '../router/appLinks';
 import { useInvites } from '../hooks/useInvites';
-import { useAdminApi } from '../hooks/useAdminApi';
-import { useMediaServices } from '../hooks/useMediaServices';
-import { useInviteSummary } from '../hooks/useInviteSummary';
-import { useDiscordSettings } from '../hooks/useSettings';
-import { usePlans, useSubscriptionsFeature } from '../hooks/usePlans';
+import { useInvitationOptions } from '../hooks/useInvitationOptions';
 import { InvitesTable, InviteRow, InviteModal, InviteFormValues, InviteDetailDialog, InviteCard, FeatureMeta } from '../components/invites';
 import { saveInvitation, applyInvitationAction, invitationShareURL, openInvitation, membershipDateFromDays } from '../lib/invitations';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -190,15 +187,16 @@ export const InvitesPage = () => {
   });
   const [inviteSettingsDirty, setInviteSettingsDirty] = useState(false);
   const [inviteSettingsSaving, setInviteSettingsSaving] = useState(false);
-  const { data: serversData } = useAdminApi<{ data: { id: number; server_nickname: string }[] }>('/servers', true);
-  // Shares the media services cache; a raw read of the same key would get whichever shape loaded first.
-  const { services: mediaServices } = useMediaServices();
-  const { summary } = useInviteSummary();
+  const { hasPermission, isAdministrator } = useAuth();
+  const canCreate = hasPermission('create_invites');
+  const canEdit = hasPermission('edit_invites');
+  const canRevoke = hasPermission('revoke_invites');
+  const canSelect = canEdit || canRevoke;
   // Discord defaults pre-tick new invites; readiness decides which Discord
   // requirements the invite form offers.
-  const { settings: discordSettings, error: discordError } = useDiscordSettings();
-  const { data: plans } = usePlans(useSubscriptionsFeature());
-  const { invites, pagination, loading, error, refresh } = useInvites({
+  const { data: options } = useInvitationOptions(canCreate || canEdit);
+  const discordSettings = options?.discord;
+  const { invites, servers, pagination, loading, error, refresh } = useInvites({
     status: statusFilter === 'all' ? undefined : statusFilter,
     page,
     search: searchTerm || undefined,
@@ -222,11 +220,12 @@ export const InvitesPage = () => {
   }, [settingsOpen, discordSettings]);
 
   const inviteFeatureSupport = useMemo(() => {
-    return mediaServices.reduce<Record<string, string[]>>((acc, service) => {
-      acc[service.id] = service.capabilities.includes('invitations.redeem') && service.id !== 'tofa' ? ['allow_downloads'] : [];
+    return servers.reduce<Record<string, string[]>>((acc, server) => {
+      const type = server.service_type.toLowerCase();
+      acc[type] = server.takes_invites && type !== 'tofa' ? ['allow_downloads'] : [];
       return acc;
     }, {});
-  }, [mediaServices]);
+  }, [servers]);
 
   const featureMeta = useMemo(() => buildFeatureMeta(inviteFeatureSupport), [inviteFeatureSupport]);
 
@@ -286,10 +285,10 @@ export const InvitesPage = () => {
   const navigate = useNavigate();
   const inviteToPlan = useEffectEvent((id: number) => {
     void navigate({ to: appPaths.invites, search: {}, replace: true });
-    if (plans?.plans.some((plan) => plan.id === id && !plan.archived_at)) openCreateModal([id]);
+    if (canCreate && options?.plans?.some((plan) => plan.id === id && !plan.archived_at)) openCreateModal([id]);
     else showError('That plan isn’t offered any more.');
   });
-  const readyToInvite = Boolean(plans && (discordSettings || discordError));
+  const readyToInvite = Boolean(options);
   useEffect(() => {
     if (invitedPlan && readyToInvite) inviteToPlan(invitedPlan);
   }, [invitedPlan, readyToInvite]);
@@ -386,9 +385,9 @@ export const InvitesPage = () => {
 
   const headerActions = (
     <div className="flex items-center gap-2">
-      <Button onClick={() => openCreateModal()}>
+      {canCreate && <Button onClick={() => openCreateModal()}>
         <FontAwesomeIcon icon={faPlus} className="mr-2" /> Create Invite
-      </Button>
+      </Button>}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="sm" type="button" title="More options" aria-label="More options">
@@ -414,12 +413,14 @@ export const InvitesPage = () => {
               <span className="flex-1">Card View</span>
               {viewMode === 'cards' && <FontAwesomeIcon icon={faCheck} fixedWidth className="ml-2 text-primary" />}
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>Settings</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
-              <FontAwesomeIcon icon={faSliders} fixedWidth className="mr-2" />
-              <span className="flex-1">Invite Settings</span>
-            </DropdownMenuItem>
+            {isAdministrator && <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>Settings</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
+                <FontAwesomeIcon icon={faSliders} fixedWidth className="mr-2" />
+                <span className="flex-1">Invite Settings</span>
+              </DropdownMenuItem>
+            </>}
           </DropdownMenuContent>
         </DropdownMenuPortal>
       </DropdownMenu>
@@ -430,8 +431,8 @@ export const InvitesPage = () => {
     <div className="space-y-6">
       {/* Header */}
       <PageHeader
-        title={`Manage Invites (${pagination?.total_items ?? 0})`}
-        description="Create and manage shareable access to your media servers."
+        title={`${canCreate || canSelect ? 'Manage Invites' : 'Invites'} (${pagination?.total_items ?? 0})`}
+        description={canCreate || canSelect ? 'Create and manage shareable access to your media servers.' : 'What people get when they join your media servers with an invite.'}
         actions={headerActions}
       />
 
@@ -454,11 +455,11 @@ export const InvitesPage = () => {
             </Select>
           </div>
           <div className="flex flex-col gap-2">
-            <Label>Search by Path</Label>
+            <Label>{canCreate ? 'Search by Path' : 'Search'}</Label>
             <Input
               type="text"
               name="search_path"
-              placeholder="Custom path part"
+              placeholder={canCreate ? 'Custom path part' : 'Plan or server'}
               value={searchInput}
               onChange={(event) => setSearchInput(event.target.value)}
             />
@@ -471,7 +472,7 @@ export const InvitesPage = () => {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All servers</SelectItem>
-                {(serversData?.data ?? []).map((server) => (
+                {servers.map((server) => (
                   <SelectItem key={server.id} value={server.id.toString()}>
                     {server.server_nickname}
                   </SelectItem>
@@ -494,7 +495,7 @@ export const InvitesPage = () => {
       {selectedIds.size > 0 && (
         <div className="mb-4 p-4 rounded-lg border shadow-sm">
           <div className="flex items-center flex-wrap gap-2">
-            {viewingArchived ? (
+            {viewingArchived ? canRevoke && (
               <Button
                 type="button"
                 variant="destructive"
@@ -506,7 +507,7 @@ export const InvitesPage = () => {
               </Button>
             ) : (
               <>
-                <Button
+                {canRevoke && <Button
                   type="button"
                   variant="destructive"
                   onClick={() => handleInvitationAction('delete')}
@@ -514,23 +515,23 @@ export const InvitesPage = () => {
                   <FontAwesomeIcon icon={faTrash} className="mr-0 sm:mr-2" />
                   <span className="hidden sm:inline-block">Delete ({selectedIds.size} selected)</span>
                   <span className="inline-block sm:hidden">({selectedIds.size})</span>
-                </Button>
-                <Button
+                </Button>}
+                {canRevoke && <Button
                   type="button"
                   variant="outline"
                   onClick={() => handleInvitationAction('disable')}
                 >
                   <FontAwesomeIcon icon={faBan} className="mr-0 sm:mr-2" />
                   <span className="hidden sm:inline-block">Disable Selected</span>
-                </Button>
-                <Button
+                </Button>}
+                {canEdit && <Button
                   type="button"
                   variant="outline"
                   onClick={() => handleInvitationAction('enable')}
                 >
                   <FontAwesomeIcon icon={faCheck} className="mr-0 sm:mr-2" />
                   <span className="hidden sm:inline-block">Enable Selected</span>
-                </Button>
+                </Button>}
               </>
             )}
             <Button
@@ -562,12 +563,12 @@ export const InvitesPage = () => {
         <InvitesTable
           invites={invites}
           selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
+          onToggleSelect={canSelect ? toggleSelect : undefined}
           onSelectAll={handleSelectAll}
           loading={loading}
-          onEdit={openEditModal}
+          onEdit={canEdit ? openEditModal : undefined}
           onViewDetail={openInviteDetails}
-          onOpen={handleOpenLink}
+          onOpen={canCreate ? handleOpenLink : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -587,11 +588,11 @@ export const InvitesPage = () => {
                 key={invite.id}
                 invite={invite}
                 selected={selectedIds.has(invite.id)}
-                onToggleSelect={toggleSelect}
-                onEdit={openEditModal}
+                onToggleSelect={canSelect ? toggleSelect : undefined}
+                onEdit={canEdit ? openEditModal : undefined}
                 onViewDetail={openInviteDetails}
-                onOpen={handleOpenLink}
-                onCopyLink={handleCopyLink}
+                onOpen={canCreate ? handleOpenLink : undefined}
+                onCopyLink={canCreate ? handleCopyLink : undefined}
                 featureMeta={featureMeta}
                 getServiceBadgeClass={getServiceBadgeClass}
                 getServiceIcon={renderServiceIcon}
@@ -637,8 +638,8 @@ export const InvitesPage = () => {
         }}
         initialValues={editingInitialValues}
         isEditing={Boolean(editingInvite)}
-        plans={plans?.plans}
-        payFirst={plans?.pay_first}
+        plans={options?.plans ?? undefined}
+        payFirst={options?.pay_first}
         discord={{ ready: Boolean(discordSettings?.invite_ready), membership: Boolean(discordSettings?.membership_ready) }}
         onSubmit={handleSaveInvite}
         loading={saving}

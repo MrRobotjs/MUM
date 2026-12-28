@@ -145,22 +145,25 @@ function MediaPoster({ src, alt, className, loading, fallback }: {
 
 export const MediaDetailPage = () => {
   const { libraryId, mediaId } = useParams({ from: MEDIA_ROUTE });
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
-  if (!user || !isAdministrator || !auth.accessToken) return null;
+  if (!user || !hasPermission('view_libraries') || !auth.accessToken) return null;
   return <MediaDetailPageView key={JSON.stringify([user.uuid, auth.accessToken, libraryId, mediaId])} />;
 };
 
 /** An episode's page: the same layout as its show's, with Overview and Activity. */
 export const EpisodeDetailPage = () => {
   const { libraryId, mediaId, episodeId } = useParams({ from: EPISODE_ROUTE });
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
-  if (!user || !isAdministrator || !auth.accessToken) return null;
+  if (!user || !hasPermission('view_libraries') || !auth.accessToken) return null;
   return <MediaDetailPageView key={JSON.stringify([user.uuid, auth.accessToken, libraryId, mediaId, episodeId])} />;
 };
 
 const MediaDetailPageView = () => {
+  const { hasPermission } = useAuth();
+  const canSync = hasPermission('sync_libraries');
+  const canViewPlays = hasPermission('view_history');
   const { formatTimestamp, formatRelative } = useAccountDisplay();
   const { success, error: showError, info } = useAlerts();
   // On an episode's page mediaId is its show and episodeId the episode.
@@ -566,7 +569,8 @@ const MediaDetailPageView = () => {
   // watch time only where it records them. Book, comic and game servers have neither.
   const recorded = serverLayout(serviceType).recorded === true;
   const hasPlays = recorded || HISTORY_SERVICES.has(serviceType ?? '');
-  const shownTab: TabType = !hasPlays && activeTab === 'activity' ? 'overview' : activeTab;
+  const showsActivity = hasPlays && canViewPlays;
+  const shownTab: TabType = !showsActivity && activeTab === 'activity' ? 'overview' : activeTab;
   const childCount = (isTVShow || listsChildren) && mediaItem.episode_count != null;
 
   return (
@@ -692,7 +696,7 @@ const MediaDetailPageView = () => {
               {listWords.Noun}
             </TabsTrigger>
           )}
-          {hasPlays && (
+          {showsActivity && (
             <TabsTrigger value="activity">
               <FontAwesomeIcon icon={faChartLine} className="mr-2 h-4 w-4" />
               Activity
@@ -798,7 +802,7 @@ const MediaDetailPageView = () => {
                 </h3>
 
                 {/* Actions */}
-                <div className="flex flex-wrap gap-2">
+                {canSync && <div className="flex flex-wrap gap-2">
                   <Button
                     variant="destructive"
                     size="sm"
@@ -833,7 +837,7 @@ const MediaDetailPageView = () => {
                       </>
                     )}
                   </Button>
-                </div>
+                </div>}
               </div>
 
               {/* Search and Sort */}
@@ -1100,7 +1104,7 @@ const MediaDetailPageView = () => {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <TabHeading icon={listWords.icon} title={listWords.Noun}
                     description={episodesLoading && !episodesTotalItems ? `${listWords.Noun} in ${mediaItem.title}` : `${episodesTotalItems.toLocaleString()} ${episodesTotalItems === 1 ? listWords.one : listWords.noun} in MUM’s catalogue`} />
-                  <div className="flex items-center gap-2">
+                  {canSync && <div className="flex items-center gap-2">
                     <Button variant="outline" size="sm" onClick={handleSyncEpisodes} disabled={syncing || purgingEpisodes || needsInspection || !childSupported}>
                       <FontAwesomeIcon icon={faRotate} className={syncing ? 'animate-spin' : undefined} />
                       {syncing ? 'Syncing…' : `Sync ${listWords.noun}`}
@@ -1116,7 +1120,7 @@ const MediaDetailPageView = () => {
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
-                  </div>
+                  </div>}
                 </div>
                 {/* Shown only when the last sync or purge couldn't be confirmed: Sync stays locked until the saved state is read again. */}
                 {needsInspection && (

@@ -182,7 +182,7 @@ func TestActivityDeliveryRechecksLiveAuthorityAndRevisions(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := activityReadFixture(t)
 			q := activityReadQuery{All: mode == "role"}
-			tx, err := f.store.beginActivityView(t.Context(), f.user, f.token, q.All)
+			tx, err := f.store.beginActivityView(t.Context(), f.user, f.token, q.readers()...)
 			if err != nil {
 				t.Fatal(err)
 			}

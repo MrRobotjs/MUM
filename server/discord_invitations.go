@@ -63,9 +63,10 @@ func readDiscordInvite(ctx context.Context, q queryRower, digest string) (discor
 	return i, err
 }
 
-// discordReady reports whether invitations may require Discord sign-in.
+// discordReady reports whether Discord may say who someone is: on invitations,
+// when linking and when signing in.
 func discordReady(s discordSettings) bool {
-	return s.Enabled && s.ClientID != "" && s.secret != "" && s.VerifiedAt != ""
+	return s.Enabled && s.ClientID != "" && s.secret != "" && s.VerifiedAt != "" && !s.SignInWaiting
 }
 
 func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {

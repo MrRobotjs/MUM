@@ -16,7 +16,7 @@ var errArrNoRequestSettings = errors.New("no request settings chosen")
 // turning it off leaves none, and no other app takes over. Nothing is sent to
 // the app.
 func (a *App) setArrTakesRequests(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_arr_apps")
 	if !ok {
 		return
 	}
@@ -38,7 +38,7 @@ func (a *App) setArrTakesRequests(w http.ResponseWriter, r *http.Request) {
 	}
 	var saved arrApp
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "edit_arr_apps"); err != nil {
 			return err
 		}
 		var kind, name string

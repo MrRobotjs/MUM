@@ -54,7 +54,7 @@ export const AdminSettingsInfoPage = () => {
               </div>
               <div className="flex flex-col gap-1">
                 <span className="font-medium text-muted-foreground">Database Location</span>
-                <span className="font-mono break-all">{config.database_file ?? 'Owner only'}</span>
+                <span className="font-mono break-all">{config.database_file ?? 'Not recorded'}</span>
               </div>
               <div className="flex flex-col gap-1">
                 <span className="font-medium text-muted-foreground">Database Type</span>
@@ -66,7 +66,7 @@ export const AdminSettingsInfoPage = () => {
               </div>
               <div className="flex flex-col gap-1">
                 <span className="font-medium text-muted-foreground">Application Data Directory</span>
-                <span className="font-mono break-all">{config.data_directory ?? 'Owner only'}</span>
+                <span className="font-mono break-all">{config.data_directory ?? 'Not recorded'}</span>
               </div>
               <div className="flex flex-col gap-1">
                 <span className="font-medium text-muted-foreground">Platform</span>

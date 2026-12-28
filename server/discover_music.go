@@ -36,7 +36,7 @@ type discoverAlbum struct {
 	// Request is the album's open request, if it has one.
 	Request *discoverRequestState `json:"request"`
 	// Blocked is true when the album is on the request blocklist; only
-	// administrators see blocked albums.
+	// people with Block Titles see blocked albums.
 	Blocked       bool `json:"blocked"`
 	blockedReason *string
 }
@@ -51,7 +51,7 @@ type discoverAlbumPage struct {
 	Genres      []string     `json:"genres"`
 	Label       string       `json:"label"`
 	Tracks      []albumTrack `json:"tracks"`
-	// BlockedReason is why an administrator blocked it, if they said.
+	// BlockedReason is why it was blocked, if they said.
 	BlockedReason *string `json:"blocked_reason"`
 }
 
@@ -91,7 +91,7 @@ func (a *App) discoverAlbums(ctx context.Context, actor Principal, session strin
 		if !serverColor.MatchString(entry.Color) {
 			entry.Color = ""
 		}
-		if actor.Admin {
+		if actor.can("view_libraries") {
 			entry.Link = &link
 		}
 		i := slices.IndexFunc(out, func(v discoverAlbum) bool { return v.ID == album })
@@ -253,7 +253,7 @@ func (a *App) discoverAlbumHandler(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if found[0].Blocked && !actor.Admin {
+	if found[0].Blocked && !actor.can("block_titles") {
 		fail(w, 404, "ALBUM_NOT_FOUND", "No such album")
 		return
 	}

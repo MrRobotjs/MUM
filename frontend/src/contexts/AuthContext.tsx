@@ -58,6 +58,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   // The server sends every permission the account holds now, with what
   // Administrator and other permissions include already added.
   const isAdministrator = permissions.includes('administrator');
+  const seesMediaServers = permissions.includes('view_media_servers');
   const prefetchedForUserRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -65,8 +66,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return;
     }
 
-    // /api/providers is administrator-only; ordinary sessions would only get 403s.
-    if (!isAuthenticated || !user || !hasAdminAccess) {
+    // Others would only get 403s from /api/providers.
+    if (!isAuthenticated || !user || !seesMediaServers) {
       prefetchedForUserRef.current = null;
       return;
     }
@@ -77,7 +78,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     prefetchedForUserRef.current = user.id;
     void prefetchMediaServices();
-  }, [loading, isAuthenticated, user, hasAdminAccess]);
+  }, [loading, isAuthenticated, user, seesMediaServers]);
 
   const hasPermission = (permission: Permission): boolean => permissions.includes(permission);
   const hasAnyPermission = (...requiredPermissions: Permission[]): boolean => requiredPermissions.some(hasPermission);

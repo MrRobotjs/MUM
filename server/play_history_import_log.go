@@ -27,7 +27,7 @@ const closeHistoryImportLogSQL = `UPDATE history_import_log SET state=r.state,fi
  FROM history_import_runs r WHERE r.server_id=history_import_log.server_id AND r.state<>'running' AND history_import_log.state='running'`
 
 func (a *App) playHistoryImports(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "import_history")
 	if !ok {
 		return
 	}
@@ -41,7 +41,7 @@ func (a *App) playHistoryImports(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := requirePermission(r.Context(), tx, actor.UUID, "administrator"); err != nil {
+	if err := requirePermission(r.Context(), tx, actor.UUID, "import_history"); err != nil {
 		domainError(w, err)
 		return
 	}

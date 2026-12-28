@@ -14,11 +14,10 @@ import { useAuth } from '@/contexts/AuthContext'
 import { refreshRoleViews } from '@/lib/adminRoleChanges'
 import { EVERYONE_PERMISSIONS_PATH, everyoneChanged, fetchEveryonePermissions, saveEveryonePermissions } from '@/lib/everyonePermissions'
 
-// @everyone has no look and no member list; only what everyone can do. The
-// permissions below Administrator are saved; the unimplemented ones can't be given yet.
+// @everyone has no look and no member list; only what everyone can do.
 export const RoleEveryonePage = () => {
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, hasPermission } = useAuth()
   const { success, error: showError } = useAlerts()
   const { data: saved, error, mutate } = useSWR(EVERYONE_PERMISSIONS_PATH, fetchEveryonePermissions, { revalidateOnFocus: false })
   const [form, setForm] = useState<string[] | null>(null)
@@ -79,8 +78,7 @@ export const RoleEveryonePage = () => {
 
         <div className="mt-6 min-h-100">
           <TabsContent value="permissions" className="mt-0">
-            <RolePermissionFields administrator={false} onAdministratorChange={() => {}} available={false} canGrant={false} showAdministrator={false}
-              memberPermissions={current} onMemberPermissionsChange={saved ? setForm : undefined} memberAvailable />
+            <RolePermissionFields everyone memberPermissions={current} onMemberPermissionsChange={saved && hasPermission('edit_everyone') ? setForm : undefined} />
           </TabsContent>
         </div>
       </Tabs>

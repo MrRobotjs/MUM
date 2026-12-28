@@ -49,7 +49,7 @@ func (a *App) plexMembership(ctx context.Context, account string) ([]plexMemberS
 	 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type AND p.enabled=1
 	 LEFT JOIN server_refresh_schedules r ON r.server_id=s.id AND r.scope='users'
 	 LEFT JOIN server_user_observations o ON o.server_id=s.id
-	 WHERE s.service_type='plex' AND s.is_active=1 ORDER BY s.id`, plexOwnerAccountID, account, plexOwnerAccountID, account)
+	 WHERE s.service_type='plex' AND s.is_active=1 AND s.sign_in_waiting=0 ORDER BY s.id`, plexOwnerAccountID, account, plexOwnerAccountID, account)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +212,7 @@ func plexSignInNeedsMembership(ctx context.Context, db queryRower, account strin
 	var needs bool
 	err := db.QueryRowContext(ctx, `WITH shares AS (SELECT EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner') AS owned
 	 FROM service_accounts sa JOIN media_servers m ON m.id=sa.server_id JOIN provider_settings p ON p.provider_id=m.service_type
-	 WHERE m.service_type='plex' AND m.is_active=1 AND p.enabled=1 AND ((sa.external_user_id<>? AND sa.external_user_id=?) OR (sa.external_user_id=? AND sa.external_account_id=?)))
+	 WHERE m.service_type='plex' AND m.is_active=1 AND m.sign_in_waiting=0 AND p.enabled=1 AND ((sa.external_user_id<>? AND sa.external_user_id=?) OR (sa.external_user_id=? AND sa.external_account_id=?)))
 	 SELECT NOT EXISTS(SELECT 1 FROM shares WHERE owned)`, plexOwnerAccountID, account, plexOwnerAccountID, account).Scan(&needs)
 	return needs, err
 }

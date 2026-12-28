@@ -21,7 +21,7 @@ func (a *App) readUserAvatarSource(ctx context.Context, session string, item int
 		}
 		return source, err
 	}
-	if err := requirePermission(ctx, tx, source.Actor, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, source.Actor, "view_users"); err != nil {
 		return source, err
 	}
 	// External identity and configuration are part of the post-I/O comparison.

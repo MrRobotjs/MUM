@@ -9,6 +9,7 @@ import { PointerActivationConstraints, PointerSensor } from '@dnd-kit/dom'
 import { useRoles, type AdminRole } from '../hooks/useRoles'
 import { PageHeader } from '../components'
 import { useAlerts, useTheme } from '../contexts'
+import { useAuth } from '../contexts/AuthContext'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -31,6 +32,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { useResolvedIconDefinition } from '@/hooks/useResolvedIconDefinition'
 import {
   faShieldHalved,
+  faEye,
   faPenToSquare,
   faTrashCan,
   faGripVertical,
@@ -46,6 +48,7 @@ export const RolesPage = () => {
   const { roles, loading, error, refresh, reorderAvailable, creationAvailable, actor, catalog } = useRoles()
   const { success, error: showError } = useAlerts()
   const { theme } = useTheme()
+  const { hasPermission } = useAuth()
   const themePrimaryHex = useMemo(
     () => resolveCssVarHex('--primary', '#3b82f6'),
     [theme]
@@ -167,7 +170,7 @@ export const RolesPage = () => {
       <PageHeader
         title="Roles"
         description="One ranked list of roles for everyone. A role's permissions decide what it does; a role without any is a label."
-        actions={<><Button variant="outline" onClick={() => void refresh()} disabled={loading}>Refresh Roles</Button><Button onClick={handleCreate} disabled={!creationAvailable}>Create Role</Button></>}
+        actions={<><Button variant="outline" onClick={() => void refresh()} disabled={loading}>Refresh Roles</Button>{hasPermission('create_roles') && <Button onClick={handleCreate} disabled={!creationAvailable}>Create Role</Button>}</>}
       />
 
       {error ? (
@@ -244,11 +247,12 @@ export const RolesPage = () => {
                           disabled={!reorderAvailable || !role.can_reorder || reordering}
                           onEdit={handleEdit}
                           onDelete={handleDelete}
+                          canDelete={hasPermission('delete_roles')}
                         />
                       ))}
                     </DragDropProvider>
                   )}
-                  <EveryoneRow onOpen={() => navigate({ to: '/admin/settings/roles/everyone' })} />
+                  <EveryoneRow canEdit={hasPermission('edit_everyone')} onOpen={() => navigate({ to: '/admin/settings/roles/everyone' })} />
                 </TableBody>
               </Table>
             </div>
@@ -262,7 +266,7 @@ export const RolesPage = () => {
 
 // @everyone: what every account can do before its roles add more. It is always
 // last, can't be moved or deleted, and everyone holds it.
-const EveryoneRow = ({ onOpen }: { onOpen: () => void }) => (
+const EveryoneRow = ({ canEdit, onOpen }: { canEdit: boolean; onOpen: () => void }) => (
   <TableRow className="group">
     <TableCell className="w-12" />
     <TableCell>
@@ -290,8 +294,8 @@ const EveryoneRow = ({ onOpen }: { onOpen: () => void }) => (
     </TableCell>
     <TableCell className={cn(narrowPinnedCell, 'text-right')}>
       <Button variant="ghost" size="sm" onClick={onOpen}>
-        <FontAwesomeIcon icon={faPenToSquare} className="mr-1 size-3" />
-        <span className="hidden md:inline">Edit</span>
+        <FontAwesomeIcon icon={canEdit ? faPenToSquare : faEye} className="mr-1 size-3" />
+        <span className="hidden md:inline">{canEdit ? 'Edit' : 'View'}</span>
       </Button>
     </TableCell>
   </TableRow>
@@ -311,9 +315,10 @@ interface SortableRoleRowProps {
   themePrimaryHex: string
   onEdit: (role: AdminRole) => void
   onDelete: (role: AdminRole) => void
+  canDelete: boolean
 }
 
-const SortableRoleRow = ({ role, index, disabled, onEdit, onDelete, themePrimaryHex }: SortableRoleRowProps) => {
+const SortableRoleRow = ({ role, index, disabled, onEdit, onDelete, canDelete, themePrimaryHex }: SortableRoleRowProps) => {
   // The row is the sortable element; dragging starts only from the grip button.
   // dnd-kit moves and animates the row itself while it is dragged.
   const { ref, handleRef, isDragging } = useSortable({
@@ -408,10 +413,10 @@ const SortableRoleRow = ({ role, index, disabled, onEdit, onDelete, themePrimary
       <TableCell className={cn(narrowPinnedCell, 'text-right')}>
         <div className="flex items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => onEdit(role)}>
-            <FontAwesomeIcon icon={faPenToSquare} className="mr-1 size-3" />
-            <span className="hidden md:inline">Edit</span>
+            <FontAwesomeIcon icon={role.can_update || role.member_changes_available ? faPenToSquare : faEye} className="mr-1 size-3" />
+            <span className="hidden md:inline">{role.can_update || role.member_changes_available ? 'Edit' : 'View'}</span>
           </Button>
-          {!role.is_auto_managed && (
+          {canDelete && !role.is_auto_managed && (
             <Button
               variant="ghost"
               size="sm"

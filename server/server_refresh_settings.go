@@ -16,7 +16,7 @@ type serverRefreshSettingsDTO struct {
 }
 
 func (a *App) serverRefreshSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.requireAny(w, r, refreshSchedulers...)
 	if !ok {
 		return
 	}
@@ -29,7 +29,7 @@ func (a *App) serverRefreshSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+		tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), refreshSchedulers...)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -64,7 +64,7 @@ func (a *App) serverRefreshSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), refreshSchedulers...); err != nil {
 			return err
 		}
 		var revision, serverRevision int64

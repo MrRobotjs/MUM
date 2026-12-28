@@ -36,6 +36,8 @@ import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { Spinner } from '@/components/ui/spinner'
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { capacityTone, homeCapacityLabel, memberCapacityLabel, readMemberCapacity, type MemberCapacity } from '../../lib/memberCapacity';
+import { fetchShareableServers } from '../../lib/shareableServers';
+import { useAuth } from '@/contexts/AuthContext';
 import { serverColorStyle } from '@/lib/serverColor';
 import { shake, useUnsavedWarning } from '@/hooks/useUnsavedWarning';
 import { ChangedMark } from '@/components/common/ChangedMark';
@@ -197,6 +199,7 @@ const draftKey = (draft: InviteDraft): string => {
 const listNames = (names: string[]) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 
 export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing, loading, discord, plans, payFirst }: InviteModalProps) => {
+  const { hasPermission } = useAuth();
   const [form, setForm] = useState<InviteFormValues>(defaultValues);
   const [servers, setServers] = useState<Server[]>([]);
   const [selectedServerIds, setSelectedServerIds] = useState<Set<number>>(new Set());
@@ -360,12 +363,9 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
   const loadServers = async () => {
     setLoadingServers(true);
     try {
-      const [response, providers] = await Promise.all([
-        requestJson<{ data: Server[] }>('/api/servers'),
-        requestJson<{ data: { id: string; capabilities: string[] }[] }>('/api/providers'),
-      ]);
-      const supported = new Set(providers.data.filter(p => p.capabilities.includes('invitations.redeem')).map(p => p.id));
-      setServers(response.data.filter(s => supported.has(s.service_type.toLowerCase())).map(s => ({ ...s, member_capacity: readMemberCapacity(s.member_capacity) })));
+      const shareable = await fetchShareableServers();
+      // Libraries are filled in once their server is chosen.
+      setServers(shareable.filter(s => s.takes_invites).map(s => ({ ...s, libraries: undefined, member_capacity: readMemberCapacity(s.member_capacity) })));
     } catch (error) {
       console.error('Failed to load servers:', error);
     } finally {
@@ -400,8 +400,8 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
 
     try {
       if (forceRefresh) await requestJson(`/api/servers/${serverId}/sync-libraries`, { method: 'POST' });
-      const response = await requestJson<{ data: { external_id: string; name: string }[] }>(`/api/libraries?server_id=${serverId}`);
-      const libraries: Library[] = response.data.map(l => ({ id: l.external_id, external_id: l.external_id, name: l.name }));
+      const found = (await fetchShareableServers()).find(s => s.id === serverId)?.libraries ?? [];
+      const libraries: Library[] = found.map(l => ({ id: l.external_id, external_id: l.external_id, name: l.name }));
       if (Array.isArray(libraries)) {
         setServers(prev => prev.map(s => s.id === serverId ? { ...s, libraries, loadingLibraries: false } : s));
         if (autoSelectLibraries) {
@@ -887,7 +887,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                 onNone={() => deselectAllLibraries(server.id)}
                                 changed={id => libraryChanged(server.id, id)}
                                 fill={desktop}
-                                actions={
+                                actions={hasPermission('sync_libraries') ? (
                                   <Button
                                     type="button"
                                     variant="ghost"
@@ -902,7 +902,7 @@ export const InviteModal = ({ open, onClose, onSubmit, initialValues, isEditing,
                                   >
                                     <FontAwesomeIcon icon={faRotate} />
                                   </Button>
-                                }
+                                ) : undefined}
                                 status={server.loadingLibraries ? (
                                   <div className="col-span-2 flex items-center justify-center gap-2 text-sm text-muted-foreground">
                                     <Spinner className="h-4 w-4 text-primary" />

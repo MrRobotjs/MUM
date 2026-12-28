@@ -51,7 +51,8 @@ type timelineItem struct {
 	// MUM's plays and those from Tautulli only: the platform, when MUM last
 	// saw the play, its paused time (null for plays recorded before MUM kept
 	// it) and its watched time, counted as on the Profile tab. The player (a
-	// device name) and IP address are for administrators only.
+	// device name) is shown to who sees everyone's history, and the IP address
+	// to who may see addresses.
 	Platform  *string `json:"platform"`
 	Player    *string `json:"player"`
 	IP        *string `json:"ip_address"`
@@ -199,13 +200,17 @@ func (a *App) identityTimeline(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.All)
+	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
 	if err := checkActivityTarget(ctx, tx, actor.UUID, q); err != nil {
+		domainError(w, err)
+		return
+	}
+	if err := q.readPlaces(ctx, tx, actor.UUID); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -243,7 +248,7 @@ func (a *App) identityTimeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Authority is checked again right before delivery, as for the history list.
-	check, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.All)
+	check, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err == nil {
 		err = checkActivityTarget(ctx, check, actor.UUID, q)
 		check.Rollback()
@@ -294,20 +299,26 @@ func readTimelinePage(ctx context.Context, tx *sql.Tx, actor string, q activityR
 }
 
 // signTimelinePosters gives each play its poster link (playPosterURL),
-// signed for administrators.
+// signed for the reader.
 func (a *App) signTimelinePosters(ctx context.Context, tx *sql.Tx, actor, token string, items []timelineItem) error {
 	if len(items) == 0 {
 		return nil
 	}
-	session, err := readCatalogueAuthority(ctx, tx, actor, token)
+	session, err := readCatalogueAuthority(ctx, tx, actor, token, "view_history")
+	if err != nil {
+		return err
+	}
+	linked, err := hasPermission(ctx, tx, actor, "view_libraries")
 	if err != nil {
 		return err
 	}
 	now := time.Now().UTC()
 	for i := range items {
 		it := &items[i]
-		if it.Link, err = readTimelineItemLink(ctx, tx, it.serverID, it.item); err != nil {
-			return err
+		if linked {
+			if it.Link, err = readTimelineItemLink(ctx, tx, it.serverID, it.item); err != nil {
+				return err
+			}
 		}
 		if it.PosterURL, err = a.playPosterURL(ctx, tx, session, playPoster{server: it.serverID, item: it.item, parent: it.parent, art: it.art,
 			row: it.rowID, imported: it.Source != "mum", stored: it.hasPoster}, now); err != nil {
@@ -409,7 +420,7 @@ func readTimelineMUM(ctx context.Context, tx *sql.Tx, actor string, q activityRe
 	 coalesce(h.owner_uuid,h.service_uuid),` + timelinePersonNameForService("coalesce(h.owner_uuid,h.service_uuid)", "h.service_uuid") + `,
 	 h.item_id,coalesce(h.parent_item_id,''),coalesce(h.poster_item,'')
 	 FROM media_activity_history h WHERE (h.first_seen_at<? OR h.first_seen_at=? AND ('m'<? OR ?='m' AND h.id<?))`
-	args := []any{q.All, q.All, c.At, c.At, c.Source, c.Source, c.ID}
+	args := []any{q.All, q.Places, c.At, c.At, c.Source, c.Source, c.ID}
 	filter, filterArgs := mumPlayFilter(actor, q)
 	query += filter
 	args = append(args, filterArgs...)
@@ -534,7 +545,7 @@ func readTimelineImported(ctx context.Context, tx *sql.Tx, actor string, q activ
 	 coalesce(i.item_id,''),coalesce(i.parent_item_id,''),coalesce(i.poster_item,'')
 	 FROM history_imports i JOIN media_servers ms ON ms.id=i.server_id JOIN service_accounts s ON s.server_id=i.server_id AND s.external_user_id=i.account_id
 	 WHERE (i.viewed_at<? OR i.viewed_at=? AND ?='p' AND i.rowid<?)`
-	args := []any{q.All, q.All, c.At, c.At, c.Source, c.ID}
+	args := []any{q.All, q.Places, c.At, c.At, c.Source, c.ID}
 	if f.Server != 0 {
 		query += ` AND i.server_id=?`
 		args = append(args, f.Server)

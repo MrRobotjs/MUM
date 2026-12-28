@@ -202,30 +202,32 @@ test('dashboard adapters', async t => {
     assert.equal(calls.filter(c => c === 'GET /api/servers').length, 1);
   });
 
-  await t.test('dashboard hook isolates session caches, rejects late results and hides data without administrator authority', async () => {
+  await t.test('dashboard hook isolates session caches, rejects late results and hides data without the permission it needs', async () => {
     const m = await loadHook();
     const previous = globalThis.dashboardHook;
     try {
-      const state = globalThis.dashboardHook = { auth: { user: { uuid: actor }, isAdministrator: true }, cache: new Map() };
+      const state = globalThis.dashboardHook = { auth: { user: { uuid: actor }, held: ['view_logs'], hasPermission: p => state.auth.held.includes(p) }, cache: new Map() };
       m.setAccessToken('first-session');
-      m.useDashboardData('dashboard:recent-events', async () => 'unused');
+      m.useDashboardData('dashboard:recent-events', async () => 'unused', 0, 'view_logs');
       const firstKey = JSON.stringify(state.key);
       state.cache.set(firstKey, 'private first-session data');
-      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null).data, 'private first-session data');
+      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null, 0, 'view_logs').data, 'private first-session data');
       let finish;
-      m.useDashboardData('dashboard:recent-events', () => new Promise(resolve => { finish = resolve; }));
+      m.useDashboardData('dashboard:recent-events', () => new Promise(resolve => { finish = resolve; }), 0, 'view_logs');
       const pending = state.fetcher();
       m.setAccessToken('second-session');
       finish('late private data');
       await assert.rejects(pending, /session changed/);
-      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null).data, null);
+      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null, 0, 'view_logs').data, null);
       assert.notEqual(JSON.stringify(state.key), firstKey);
-      state.auth.isAdministrator = false;
-      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null).data, null);
+      state.auth.held = ['view_history'];
+      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null, 0, 'view_logs').data, null);
       assert.equal(state.key, null);
-      state.auth.isAdministrator = true;
+      m.useDashboardData('activity:30', async () => null, 0, 'view_history');
+      assert.notEqual(state.key, null);
+      state.auth.held = ['view_logs'];
       m.setAccessToken(null);
-      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null).data, null);
+      assert.equal(m.useDashboardData('dashboard:recent-events', async () => null, 0, 'view_logs').data, null);
       assert.equal(state.key, null);
     } finally { globalThis.dashboardHook = previous; }
   });

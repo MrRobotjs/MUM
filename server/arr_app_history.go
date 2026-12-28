@@ -18,10 +18,10 @@ const (
 	searchHistoryLimit = 5000
 )
 
-// beginArrAppRead starts an administrator's read of one app's pages and says
+// beginArrAppRead starts a read of one app's pages and says
 // what kind of app it is. It has answered the request when ok is false.
 func (a *App) beginArrAppRead(w http.ResponseWriter, r *http.Request) (tx *sql.Tx, id int64, kind string, ok bool) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return nil, 0, "", false
 	}
@@ -29,7 +29,7 @@ func (a *App) beginArrAppRead(w http.ResponseWriter, r *http.Request) (tx *sql.T
 	if !ok {
 		return nil, 0, "", false
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_arr_apps")
 	if err == nil {
 		err = tx.QueryRowContext(r.Context(), "SELECT kind FROM arr_apps WHERE id=?", id).Scan(&kind)
 		if errors.Is(err, sql.ErrNoRows) {

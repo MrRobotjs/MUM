@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -82,8 +83,9 @@ func purgeDecision(p purgeAccount, rule editPurgeRule, now time.Time) string {
 }
 
 // purgeAccountsSQL reads Plex server accounts that are not removed. The guard
-// covers accounts linked to the owner, the actor or any administrator.
-// Arguments: the actor, then a service account and a Plex user ID to restrict
+// covers accounts linked to the owner, the actor or any administrator, and
+// those of people who don't rank below the actor.
+// Arguments: the actor, the rank everyone must be below, then a service account and a Plex user ID to restrict
 // to, each twice, or "".
 var purgeAccountsSQL = `SELECT a.uuid,coalesce(a.external_username,''),coalesce(a.external_email,''),a.external_user_id,s.id,s.is_active=1,s.server_nickname,
  coalesce(a.service_join_date,a.created_at),
@@ -93,17 +95,20 @@ var purgeAccountsSQL = `SELECT a.uuid,coalesce(a.external_username,''),coalesce(
  EXISTS(SELECT 1 FROM service_account_badges b WHERE b.service_uuid=a.uuid AND b.badge='shares_back'),
  EXISTS(SELECT 1 FROM service_account_badges b WHERE b.service_uuid=a.uuid AND b.badge='home_user'),
  EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=a.uuid AND (u.kind='owner' OR u.uuid=?
-  OR ` + holdsAdministratorSQL("u.uuid") + `)),
+  OR ` + holdsAdministratorSQL("u.uuid") + `)) OR coalesce((SELECT max(r.position) FROM admin_roles r WHERE r.id IN (` + roleIDsSQL("a.uuid") + `)),-1)>=?,
  coalesce(a.external_avatar_url,''),coalesce((SELECT i.id FROM identities i WHERE i.uuid=a.uuid AND i.kind='service'),0)
  FROM service_accounts a JOIN media_servers s ON s.id=a.server_id
  WHERE s.service_type='plex' AND a.removed_at IS NULL AND a.external_user_id IS NOT NULL AND (?='' OR a.uuid=?) AND (?='' OR a.external_user_id=?)`
 
-type purgeQuerier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
-func loadPurgeAccounts(ctx context.Context, q purgeQuerier, actor, only, external string) ([]purgeAccount, error) {
-	rows, err := q.QueryContext(ctx, purgeAccountsSQL, actor, only, only, external, external)
+func loadPurgeAccounts(ctx context.Context, q *sql.Tx, actor, only, external string) ([]purgeAccount, error) {
+	reach, err := readAdminRoleHierarchyActor(ctx, q, actor, "delete_users")
+	if err != nil {
+		return nil, err
+	}
+	if reach.Owner {
+		reach.Ceiling = math.MaxInt32
+	}
+	rows, err := q.QueryContext(ctx, purgeAccountsSQL, actor, reach.Ceiling, only, only, external, external)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +146,7 @@ func loadPurgeAccounts(ctx context.Context, q purgeQuerier, actor, only, externa
 // removes the friendship, which ends the person's access to the owner's other
 // Plex servers too, so every Plex account of the same person must meet the
 // rule as well.
-func purgeTargetReason(ctx context.Context, q purgeQuerier, actor, service string, rule editPurgeRule) (string, error) {
+func purgeTargetReason(ctx context.Context, q *sql.Tx, actor, service string, rule editPurgeRule) (string, error) {
 	accounts, err := loadPurgeAccounts(ctx, q, actor, service, "")
 	if err != nil {
 		return "", err
@@ -234,7 +239,7 @@ func parsePurgeQuery(values map[string][]string) (editPurgeRule, int64, bool) {
 }
 
 func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "delete_users")
 	if !ok {
 		return
 	}
@@ -249,7 +254,7 @@ func (a *App) eligibleForPurge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), "delete_users"); err != nil {
 		domainError(w, err)
 		return
 	}

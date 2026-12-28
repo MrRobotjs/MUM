@@ -6,9 +6,9 @@ import test from 'node:test';
 const path = file => new URL(`../frontend/src/${file}`, import.meta.url);
 const source = file => readFileSync(path(file), 'utf8');
 
-test('the Users page offers Add User to administrators', () => {
+test('the Users page offers Add User to people who may create users', () => {
   const page = source('pages/UsersListPage.tsx');
-  assert.match(page, /hasPermission\('administrator'\) && \(\s*<Button size="sm" onClick=\{\(\) => setShowAddUser\(true\)\}>/);
+  assert.match(page, /hasPermission\('create_users'\) && \(\s*<Button size="sm" onClick=\{\(\) => setShowAddUser\(true\)\}>/);
   assert.match(page, /<AddUserDialog open=\{showAddUser\} onOpenChange=\{setShowAddUser\} onAdded=\{\(\) => mutate\(\)\} \/>/);
 });
 
@@ -30,5 +30,4 @@ test('Manage Admins is removed everywhere', () => {
   }
   const permissions = source('components/roles/RolePermissionFields.tsx');
   assert.doesNotMatch(permissions, /create_admin|edit_admin|delete_admin|view_admins_tab/);
-  assert.match(permissions, /create_users: \{\s*label: 'Create Users'/);
 });

@@ -8,7 +8,7 @@ const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r});return
 const flush=async()=>{for(let n=0;n<12;n++)await new Promise(r=>setImmediate(r));};
 const actor='12345678-1234-1234-1234-123456789abc';
 function harness(){
- const h={params:{serverType:'jellyfin',serverId:'1',libraryId:'1',mediaId:'10'},tab:'episodes',auth:{user:{uuid:actor},isAdministrator:true},alerts:[],instances:[],current:null};
+ const h={params:{serverType:'jellyfin',serverId:'1',libraryId:'1',mediaId:'10'},tab:'episodes',auth:{user:{uuid:actor},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true},alerts:[],instances:[],current:null};
  h.useState=initial=>{const c=h.current,i=c.index++;if(!(i in c.slots))c.slots[i]=typeof initial==='function'?initial():initial;return [c.slots[i],value=>{c.slots[i]=typeof value==='function'?value(c.slots[i]):value}];};
  h.useRef=initial=>{const c=h.current,i=c.index++;return c.slots[i]??(c.slots[i]={current:initial});};
  h.useEffect=(effect,deps)=>{const c=h.current,i=c.index++,old=c.slots[i];if(!old||!deps||deps.some((v,n)=>!Object.is(v,old.deps[n]))){c.effects.push(()=>{old?.cleanup?.();c.slots[i]={deps,cleanup:effect()};});}};

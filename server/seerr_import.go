@@ -263,7 +263,7 @@ func (a *App) startSeerrImport(w http.ResponseWriter, r *http.Request) {
 	check.state, check.step, check.done, check.total, check.began = "importing", "importing", 0, 0, time.Now()
 	a.seerr.mu.Unlock()
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 			return err
 		}
 		return auditDetails(r.Context(), tx, actor.UUID, "request.seerr_import", map[string]any{"requests": input.Requests, "issues": input.Issues, "blocked_titles": input.BlockedTitles})

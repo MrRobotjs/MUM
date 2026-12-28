@@ -10,7 +10,8 @@ import (
 )
 
 func (a *App) getInvitation(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	p, ok := a.require(w, r, "view_invites")
+	if !ok {
 		return
 	}
 	id, ok := pathID(w, r, "invitation")
@@ -26,7 +27,7 @@ func (a *App) getInvitation(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	item, err := scanInvitationRecord(tx.QueryRowContext(r.Context(), invitationRecordSelect+` WHERE i.id=? AND (i.archived_at IS NULL OR ?)`, id, includeArchivedInvitations(r)))
 	if err == nil {
-		item.withTokenPrefix(aead)
+		item.showLink(aead, p.can("create_invites"))
 		item.Grants, err = loadInvitationGrants(r.Context(), tx, id)
 	}
 	if err == nil {
@@ -40,7 +41,7 @@ func (a *App) getInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) invitationShareLink(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "create_invites")
 	if !ok {
 		return
 	}
@@ -58,7 +59,7 @@ func (a *App) invitationShareLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "create_invites"); err != nil {
 			return err
 		}
 		var digest string
@@ -138,7 +139,7 @@ type invitationUpdate struct {
 }
 
 func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_invites")
 	if !ok {
 		return
 	}
@@ -156,7 +157,7 @@ func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "edit_invites"); err != nil {
 			return err
 		}
 		var revision int64
@@ -193,7 +194,8 @@ func (a *App) updateInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) invitationActions(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	// Turning invites on needs Edit Invites, everything else Revoke Invites.
+	p, ok := a.requireAny(w, r, "revoke_invites", "edit_invites")
 	if !ok {
 		return
 	}
@@ -208,12 +210,20 @@ func (a *App) invitationActions(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ACTION", "Choose enable, disable, archive or purge for 1–1000 invitations")
 		return
 	}
+	needed := "revoke_invites"
+	if input.Action == "enable" {
+		needed = "edit_invites"
+	}
+	if !p.can(needed) {
+		fail(w, 403, "FORBIDDEN", permissionByName(needed).Label+" permission required")
+		return
+	}
 	if input.Action == "purge" {
 		a.purgeInvitations(w, r, p, input.IDs)
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), needed); err != nil {
 			return err
 		}
 		seen := map[int64]bool{}
@@ -334,7 +344,7 @@ var purgeInvitationSQL = []string{
 // for review is refused so no in-flight or uncertain work loses its record.
 func (a *App) purgeInvitations(w http.ResponseWriter, r *http.Request, p Principal, ids []int64) {
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "revoke_invites"); err != nil {
 			return err
 		}
 		seen := map[int64]bool{}

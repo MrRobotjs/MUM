@@ -137,21 +137,22 @@ const OpenInArrApp = ({ request }: { request: ReviewRequest }) => {
 
 /** What else can be done with the title itself. */
 const TitleOptions = ({ title, requests }: { title: ManagedTitle; requests: ReviewRequest[] }) => {
-  const { isAdministrator } = useAuth()
+  const { hasPermission } = useAuth()
+  const canBlock = hasPermission('block_titles')
   const { unblock, unblocking } = useUnblockTitle()
   const [blocking, setBlocking] = useState(false)
   const what = MANAGED[title.media_type]
-  if (!isAdministrator && requests.length === 0) return null
+  if (!canBlock && requests.length === 0) return null
   return (
     <Section title="Options">
       <ul className="divide-y overflow-hidden rounded-xl border">
-        {isAdministrator ? sentRequests(requests).map((r) => <OpenInArrApp key={r.id} request={r} />) : null}
+        {hasPermission('view_arr_apps') ? sentRequests(requests).map((r) => <OpenInArrApp key={r.id} request={r} />) : null}
         {requests.length ? (
           <li><Link to={appPaths.requests} search={{ tab: 'all', q: requestSearchText(title.title) }} className={cn(OPTION, PRESSABLE)}>
             <OptionText icon={faInbox} name="Show on the Requests page" about="See it with everyone’s requests" />
           </Link></li>
         ) : null}
-        {isAdministrator ? (
+        {canBlock ? (
           <li>
             {title.blocked ? (
               <button type="button" className={cn(OPTION, PRESSABLE)} disabled={unblocking} onClick={() => void unblock(title)}>
@@ -165,7 +166,7 @@ const TitleOptions = ({ title, requests }: { title: ManagedTitle; requests: Revi
           </li>
         ) : null}
       </ul>
-      {isAdministrator ? <BlockTitleDialog title={title} open={blocking} onOpenChange={setBlocking} /> : null}
+      {canBlock ? <BlockTitleDialog title={title} open={blocking} onOpenChange={setBlocking} /> : null}
     </Section>
   )
 }

@@ -2,6 +2,7 @@ import { appPaths, appLinks } from '../../router/appLinks';
 import { useMemo } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { type MediaService } from '../../hooks/useMediaServices'
+import { useAuth } from '../../contexts/AuthContext'
 import { useServers } from '../../hooks/useServers'
 import { useMediaServiceToggle } from '../../hooks/useMediaServiceToggle'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -31,6 +32,8 @@ const grid = 'grid gap-4 md:grid-cols-2 xl:grid-cols-3'
 export const MediaServiceList = ({ services, loading, setup = false }: { services: readonly MediaService[]; loading: boolean; setup?: boolean }) => {
   const navigate = useNavigate()
   const { servers } = useServers()
+  const { hasAnyPermission } = useAuth()
+  const canEdit = hasAnyPermission('edit_media_servers')
   const { busy, toggle } = useMediaServiceToggle()
 
   const serverNames = useMemo(() => {
@@ -55,7 +58,7 @@ export const MediaServiceList = ({ services, loading, setup = false }: { service
   }
   const card = (service: MediaService) => (
     <MediaServiceCard key={service.id} service={service} serverNames={serverNames.get(service.id) ?? []} busy={busy === service.id}
-      onToggle={toggle} onManage={manage} onAddServer={addServer} />
+      onToggle={toggle} onManage={manage} onAddServer={addServer} canEdit={canEdit} />
   )
   const on = services.filter(s => s.enabled), available = services.filter(s => !s.enabled)
   return (

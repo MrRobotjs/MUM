@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCircleCheck, faCloudArrowDown, faRotate, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { useAlerts } from '@/contexts';
+import { useAuth } from '@/contexts/AuthContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -30,10 +31,11 @@ const HEALTH_LABELS = { unchecked: 'Unknown', online: 'Online', offline: 'Offlin
  */
 export const ArrAppsCard = () => {
   const { data, error, mutate } = useArrAppSummaries();
-  const { data: health, mutate: mutateHealth } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000);
+  const { data: health, mutate: mutateHealth } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000, 'view_arr_apps');
   const { formatTimestamp } = useAccountDisplay();
-  // Only administrators get this summary, so the app list is asked for once it's here.
   const { apps } = useArrApps((data?.length ?? 0) > 0);
+  const { hasPermission } = useAuth();
+  const canReset = hasPermission('keep_searching');
   const { success, error: showError } = useAlerts();
   const now = useNow(data?.some(row => [row, row.stuck_downloads].some(run => run.state === 'scheduled' && run.next_run_at)) ?? false);
   const [selected, setSelected] = useState<ArrAppSummary | null>(null);
@@ -96,7 +98,7 @@ export const ArrAppsCard = () => {
             </Feature>
             <div className="mt-auto flex w-full items-center justify-between gap-2 border-t pt-3">
               <p className="text-xs text-muted-foreground">{row.missing_total.toLocaleString()} missing · {row.upgrade_total.toLocaleString()} {row.upgrade_total === 1 ? 'upgrade' : 'upgrades'}<br />since {formatTimestamp(row.since_at, 'date')}</p>
-              <Button type="button" variant="outline" size="sm" disabled={!row.reset_allowed || busy} aria-label={`Reset ${row.name} totals`} title={row.reset_allowed ? 'Reset totals' : 'Wait until the current run finishes'} onClick={() => setSelected(row)}><FontAwesomeIcon icon={faRotate} />Reset</Button>
+              {canReset && <Button type="button" variant="outline" size="sm" disabled={!row.reset_allowed || busy} aria-label={`Reset ${row.name} totals`} title={row.reset_allowed ? 'Reset totals' : 'Wait until the current run finishes'} onClick={() => setSelected(row)}><FontAwesomeIcon icon={faRotate} />Reset</Button>}
             </div>
           </div>;
         })}

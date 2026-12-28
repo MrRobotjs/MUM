@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faPlay } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
+import { useAuth } from '../../contexts/AuthContext'
 import { useNow } from '../../hooks/useNow'
 import { ARR_APPS } from '../../lib/arrApps'
 import { ELIGIBLE_TEXT, cooldownSpan, overviewBudget, overviewChips, overviewCount, overviewFooter, type OverviewApp } from '../../lib/arrAppsOverview'
@@ -23,6 +24,7 @@ import { cn } from '@/lib/utils'
  */
 export const ArrAppOverviewCard = ({ app, slug, now, onRan }: { app: OverviewApp; slug: string; now: number; onRan: () => unknown }) => {
   const { success, error: showError } = useAlerts()
+  const { hasPermission } = useAuth()
   const [running, setRunning] = useState(false)
   const runNow = async () => {
     setRunning(true)
@@ -94,9 +96,9 @@ export const ArrAppOverviewCard = ({ app, slug, now, onRan }: { app: OverviewApp
             <p className="text-sm tabular-nums">{footer.next}</p>
             <p className="text-xs">{footer.last}</p>
           </div>
-          <Button variant="outline" size="sm" className={cn(on && ARR_LOOK[app.type].text)} onClick={() => void runNow()} disabled={!on || app.running || running}>
+          {hasPermission('keep_searching') && <Button variant="outline" size="sm" className={cn(on && ARR_LOOK[app.type].text)} onClick={() => void runNow()} disabled={!on || app.running || running}>
             {running ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faPlay} />}Run now
-          </Button>
+          </Button>}
         </div>
       </CardContent>
     </Card>

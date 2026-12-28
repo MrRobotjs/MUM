@@ -6,7 +6,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 const directory = fileURLToPath(new URL('../frontend/', import.meta.url));
 
 // Render AuthProvider once with stubbed React (effects run immediately), a
-// stubbed session hook and a spy for the administrator-only media services prefetch.
+// stubbed session hook and a spy for the media services prefetch.
 async function load() {
   
   return loadFrontend("export { AuthProvider } from './src/contexts/AuthContext';",{mock:{filter:/^react(\/jsx-runtime)?$|hooks\/useSession$|cache\/mediaServicesCache$/,module:path=>(args => {
@@ -19,9 +19,9 @@ async function load() {
 
 const user = (admin) => ({ id: 7, uuid: '00000000-0000-4000-8000-000000000007', username: 'carol', user_type: 'local', is_active: true, created_at: '2026-11-05T00:00:00Z', has_admin_access: admin });
 
-test('media services are prefetched only for administrator sessions', async () => {
+test('media services are prefetched only for people who can view media servers', async () => {
   const { AuthProvider } = await load();
-  for (const [name, session, expected] of [['ordinary user', { user: user(false), permissions: [] }, 0], ['administrator', { user: user(true), permissions: ['administrator'] }, 1], ['signed out', null, 0]]) {
+  for (const [name, session, expected] of [['ordinary user', { user: user(false), permissions: [] }, 0], ['administrator', { user: user(true), permissions: ['administrator', 'view_media_servers'] }, 1], ['someone with View Media Servers', { user: user(false), permissions: ['view_media_servers'] }, 1], ['someone with View Streams', { user: user(false), permissions: ['view_streams'] }, 0], ['signed out', null, 0]]) {
     globalThis.authStub = { prefetches: 0, session: { session, loading: false, error: undefined, refresh: async () => {} } };
     AuthProvider({ children: null });
     assert.equal(globalThis.authStub.prefetches, expected, name);

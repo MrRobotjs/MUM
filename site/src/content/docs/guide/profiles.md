@@ -42,8 +42,8 @@ Requests don't belong to a library. Turn **Requests** off to keep those to yours
 
 Your sign-in name, email address, servers and devices, and the time you watched something.
 
-:::note[Administrators]
-Administrators can always see plays and requests in the admin pages. The privacy settings are about your profile, and don't change that. On your profile itself they see what everyone else sees.
+:::note[Administrators and helpers]
+Administrators, and helpers whose role allows it, can always see plays and requests in the admin pages. The privacy settings are about your profile, and don't change that. On your profile itself they see what everyone else sees.
 :::
 
 ## Turn profiles off for everyone

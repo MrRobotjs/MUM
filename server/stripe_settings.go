@@ -233,7 +233,7 @@ func stripeError(w http.ResponseWriter, err error) {
 
 // stripeSettingsView serves GET /api/settings/subscriptions/stripe.
 func (a *App) stripeSettingsView(w http.ResponseWriter, r *http.Request) {
-	tx, ok := a.administratorRead(w, r)
+	tx, ok := a.permittedRead(w, r, "payment_settings")
 	if !ok {
 		return
 	}
@@ -249,7 +249,7 @@ func (a *App) stripeSettingsView(w http.ResponseWriter, r *http.Request) {
 // saveStripeSettings serves PUT /api/settings/subscriptions/stripe. A new key
 // is tried at Stripe before it is saved.
 func (a *App) saveStripeSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "payment_settings")
 	if !ok {
 		return
 	}
@@ -282,7 +282,7 @@ func (a *App) saveStripeSettings(w http.ResponseWriter, r *http.Request) {
 	var out stripeSettingsAnswer
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(ctx, tx, actor.UUID, bearer(r), "payment_settings"); err != nil {
 			return err
 		}
 		saved, err := readStripeSettings(ctx, tx)
@@ -333,7 +333,7 @@ func (a *App) tryStripeKey(ctx context.Context, actor, access, key string) (live
 		return false, "", err
 	}
 	defer tx.Rollback()
-	if err := notificationAuthority(ctx, tx, actor, access); err != nil {
+	if err := sessionPermission(ctx, tx, actor, access, "payment_settings"); err != nil {
 		return false, "", err
 	}
 	var paying, page string
@@ -376,7 +376,7 @@ func stripeUnused(ctx context.Context, tx *sql.Tx) error {
 
 // disconnectStripe serves POST /api/settings/subscriptions/stripe/disconnect.
 func (a *App) disconnectStripe(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "payment_settings")
 	if !ok {
 		return
 	}
@@ -393,7 +393,7 @@ func (a *App) disconnectStripe(w http.ResponseWriter, r *http.Request) {
 	var out stripeSettingsAnswer
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(ctx, tx, actor.UUID, bearer(r), "payment_settings"); err != nil {
 			return err
 		}
 		saved, err := readStripeSettings(ctx, tx)

@@ -40,6 +40,7 @@ func TestRoutesNeedAdministratorUnlessListed(t *testing.T) {
 	a, s := testApp(t)
 	owner, _ := bootstrapOwner(t, a)
 	newTMDBFixture(t, a)
+	newMusicFixture(t, a)
 	everything := []string{}
 	for _, p := range permissionCatalogue {
 		if p.ID != "admin" {
@@ -48,6 +49,8 @@ func TestRoutesNeedAdministratorUnlessListed(t *testing.T) {
 	}
 	_, full := requestMember(t, a, s, owner, "everything", everything...)
 	_, bare := requestMember(t, a, s, owner, "nothing")
+	// Some of these routes sign the caller out, so the other checks use others.
+	_, member := requestMember(t, a, s, owner, "member")
 	_, administrator := requestMember(t, a, s, owner, "administrator", "admin")
 	var ownerID string
 	if err := s.reader.QueryRow("SELECT uuid FROM user_accounts WHERE kind='owner'").Scan(&ownerID); err != nil {
@@ -55,48 +58,51 @@ func TestRoutesNeedAdministratorUnlessListed(t *testing.T) {
 	}
 	access := documentedAccess()
 	holders := map[string]string{}
-	leaks, ungated, owned, closed := []string{}, []string{}, []string{}, []string{}
-	for _, r := range a.apiRoutes {
-		name := r.Method + " " + r.Path
-		switch permission := access[name]; permission {
-		case forAnyone, forBrowser:
-		case forMembers:
-			session, err := s.issueSession(t.Context(), bare, false)
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := pathParameter.ReplaceAllString(r.Path, routePlaceholders[0])
-			if strings.Contains(apiRequest(a, r.Method, path, session.Access, map[string]any{}, nil).Body.String(), "permission required") {
-				closed = append(closed, name)
-			}
-		case forAdministrators, forOwner:
-			if !refused(t, a, s, full, r.Method, r.Path) {
-				leaks = append(leaks, name)
-			}
-			byAdministrator := refused(t, a, s, administrator, r.Method, r.Path)
-			if permission == forOwner && !byAdministrator || permission != forOwner && byAdministrator && !refused(t, a, s, ownerID, r.Method, r.Path) {
-				owned = append(owned, name)
-			}
-		default:
-			if _, ok := holders[permission]; !ok {
-				_, holders[permission] = requestMember(t, a, s, owner, "holder-"+permission, permission)
-			}
-			if !refused(t, a, s, bare, r.Method, r.Path) || refused(t, a, s, holders[permission], r.Method, r.Path) {
-				ungated = append(ungated, name+" ("+permission+")")
-			}
+	for _, permission := range access {
+		switch permission {
+		case forAnyone, forBrowser, forMembers, forAdministrators, forOwner:
+			continue
+		}
+		if _, ok := holders[permission]; !ok {
+			_, holders[permission] = requestMember(t, a, s, owner, "holder-"+permission, permission)
 		}
 	}
-	if len(leaks) > 0 {
-		t.Errorf("non-administrators reach routes documented as for administrators:\n%s", strings.Join(leaks, "\n"))
-	}
-	if len(ungated) > 0 {
-		t.Errorf("documented permissions don't gate their routes:\n%s", strings.Join(ungated, "\n"))
-	}
-	if len(closed) > 0 {
-		t.Errorf("routes documented as for everyone need a permission:\n%s", strings.Join(closed, "\n"))
-	}
-	if len(owned) > 0 {
-		t.Errorf("routes documented wrongly as the owner's, or not as the owner's:\n%s", strings.Join(owned, "\n"))
+	for _, r := range a.apiRoutes {
+		name := r.Method + " " + r.Path
+		permission := access[name]
+		if permission == forAnyone || permission == forBrowser {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			switch permission {
+			case forMembers:
+				session, err := s.issueSession(t.Context(), member, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path := pathParameter.ReplaceAllString(r.Path, routePlaceholders[0])
+				if strings.Contains(apiRequest(a, r.Method, path, session.Access, map[string]any{}, nil).Body.String(), "permission required") {
+					t.Error("documented as for everyone, but needs a permission")
+				}
+			case forAdministrators, forOwner:
+				if !refused(t, a, s, full, r.Method, r.Path) {
+					t.Error("documented as for administrators, but others reach it")
+				}
+				byAdministrator := refused(t, a, s, administrator, r.Method, r.Path)
+				if permission == forOwner && !byAdministrator || permission != forOwner && byAdministrator && !refused(t, a, s, ownerID, r.Method, r.Path) {
+					t.Error("documented wrongly as the owner's, or not as the owner's")
+				}
+			default:
+				if !refused(t, a, s, bare, r.Method, r.Path) {
+					t.Errorf("reached without the %s permission", permission)
+				}
+				// The empty body itself is refused by a few routes, also for the owner.
+				if refused(t, a, s, holders[permission], r.Method, r.Path) && !refused(t, a, s, ownerID, r.Method, r.Path) {
+					t.Errorf("refused with the %s permission", permission)
+				}
+			}
+		})
 	}
 }
 

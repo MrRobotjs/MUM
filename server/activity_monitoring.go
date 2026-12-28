@@ -199,7 +199,7 @@ func (a *App) runOneActivityMonitor(parent context.Context) error {
 }
 
 func (a *App) activityMonitorSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_media_servers")
 	if !ok {
 		return
 	}
@@ -207,7 +207,7 @@ func (a *App) activityMonitorSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_MONITOR_QUERY", "Monitoring settings take no query options")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "edit_media_servers")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -263,10 +263,10 @@ func (a *App) activityMonitorSettings(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, map[string]any{"actor_uuid": actor.UUID, "configuration_available": actor.Kind == "owner", "runtime_available": running, "checkpoint_error": checkpointError, "tasks": tasks})
+	respond(w, 200, map[string]any{"actor_uuid": actor.UUID, "configuration_available": true, "runtime_available": running, "checkpoint_error": checkpointError, "tasks": tasks})
 }
 func (a *App) configureActivityMonitor(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_media_servers")
 	if !ok {
 		return
 	}
@@ -278,7 +278,7 @@ func (a *App) configureActivityMonitor(w http.ResponseWriter, r *http.Request) {
 	if !decodeStrictBody(w, r, &input) {
 		return
 	}
-	if actor.Kind != "owner" || actor.UUID != input.Actor {
+	if actor.UUID != input.Actor {
 		domainError(w, ErrForbidden)
 		return
 	}
@@ -294,21 +294,19 @@ func (a *App) configureActivityMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	var revision int64
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "edit_media_servers"); err != nil {
 			return err
 		}
-		current, err := loadPrincipal(r.Context(), tx, actor.UUID)
-		if err != nil {
+		// Checks always run for the owner, whoever changes them.
+		var owner string
+		if err := tx.QueryRowContext(r.Context(), "SELECT uuid FROM user_accounts WHERE kind='owner'").Scan(&owner); err != nil {
 			return err
-		}
-		if current.Kind != "owner" {
-			return ErrForbidden
 		}
 		var stored, serverRevision int64
 		var active bool
 		var oldToken *string
 		var provider string
-		err = tx.QueryRowContext(r.Context(), `SELECT q.revision,s.config_revision,(s.is_active=1 AND p.enabled=1),q.claim_token,s.service_type FROM activity_monitor_schedules q JOIN media_servers s ON s.id=q.server_id JOIN provider_settings p ON p.provider_id=s.service_type WHERE q.server_id=?`, server).Scan(&stored, &serverRevision, &active, &oldToken, &provider)
+		err := tx.QueryRowContext(r.Context(), `SELECT q.revision,s.config_revision,(s.is_active=1 AND p.enabled=1),q.claim_token,s.service_type FROM activity_monitor_schedules q JOIN media_servers s ON s.id=q.server_id JOIN provider_settings p ON p.provider_id=s.service_type WHERE q.server_id=?`, server).Scan(&stored, &serverRevision, &active, &oldToken, &provider)
 		if err != nil {
 			return err
 		}
@@ -320,7 +318,7 @@ func (a *App) configureActivityMonitor(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		_, err = tx.ExecContext(r.Context(), `UPDATE activity_monitor_schedules SET socket_pending=0,socket_enabled=?,socket_revision=socket_revision+1,enabled=?,interval_seconds=?,configured_server_revision=?,authorized_by=?,next_run_at=CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,run_state=CASE WHEN run_state='running' THEN 'cancelled' ELSE run_state END,last_code=CASE WHEN run_state='running' THEN 'CANCELLED' ELSE last_code END,finished_at=CASE WHEN run_state='running' THEN ? ELSE finished_at END,claim_token=NULL,runner_id=NULL,lease_until=NULL,revision=revision+1 WHERE server_id=?`, socketEnabled, *input.Enabled, input.Interval, serverRevision, actor.UUID, *input.Enabled, utcTimestamp(time.Now()), server)
+		_, err = tx.ExecContext(r.Context(), `UPDATE activity_monitor_schedules SET socket_pending=0,socket_enabled=?,socket_revision=socket_revision+1,enabled=?,interval_seconds=?,configured_server_revision=?,authorized_by=?,next_run_at=CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,run_state=CASE WHEN run_state='running' THEN 'cancelled' ELSE run_state END,last_code=CASE WHEN run_state='running' THEN 'CANCELLED' ELSE last_code END,finished_at=CASE WHEN run_state='running' THEN ? ELSE finished_at END,claim_token=NULL,runner_id=NULL,lease_until=NULL,revision=revision+1 WHERE server_id=?`, socketEnabled, *input.Enabled, input.Interval, serverRevision, owner, *input.Enabled, utcTimestamp(time.Now()), server)
 		if err != nil {
 			return err
 		}

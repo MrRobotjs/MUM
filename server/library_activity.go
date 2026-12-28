@@ -34,9 +34,11 @@ type libraryActivityRequest struct {
 	session string
 }
 
-func (a *App) beginLibraryActivity(w http.ResponseWriter, r *http.Request) (libraryActivityRequest, bool) {
+// beginLibraryActivity admits holders of the permission: View Libraries for a
+// library's totals, View History for who played what.
+func (a *App) beginLibraryActivity(w http.ResponseWriter, r *http.Request, permission string) (libraryActivityRequest, bool) {
 	var q libraryActivityRequest
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, permission)
 	if !ok {
 		return q, false
 	}
@@ -64,7 +66,7 @@ func (a *App) beginLibraryActivity(w http.ResponseWriter, r *http.Request) (libr
 	// The window starts at midnight in the viewer's zone so the chart has
 	// exactly `days` daily buckets.
 	q.cutoff = zoneMidnight(zoneToday(time.Now(), q.zone).AddDate(0, 0, -(q.days-1)), q.zone)
-	tx, err := a.store.beginActivityView(r.Context(), p.UUID, bearer(r), true)
+	tx, err := a.store.beginActivityView(r.Context(), p.UUID, bearer(r), permission)
 	if err != nil {
 		domainError(w, err)
 		return q, false
@@ -86,7 +88,7 @@ func (q libraryActivityRequest) args() []any {
 }
 
 func (a *App) libraryStats(w http.ResponseWriter, r *http.Request) {
-	q, ok := a.beginLibraryActivity(w, r)
+	q, ok := a.beginLibraryActivity(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -229,7 +231,7 @@ func (a *App) libraryActivity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q, ok := a.beginLibraryActivity(w, r)
+	q, ok := a.beginLibraryActivity(w, r, "view_history")
 	if !ok {
 		return
 	}
@@ -248,7 +250,7 @@ func (a *App) itemActivity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q, ok := a.beginLibraryActivity(w, r)
+	q, ok := a.beginLibraryActivity(w, r, "view_history")
 	if !ok {
 		return
 	}
@@ -279,7 +281,7 @@ func (a *App) episodeActivity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q, ok := a.beginLibraryActivity(w, r)
+	q, ok := a.beginLibraryActivity(w, r, "view_history")
 	if !ok {
 		return
 	}

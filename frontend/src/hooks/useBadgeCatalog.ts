@@ -8,8 +8,8 @@ export const BADGE_CATALOG_KEY = 'badges:catalog';
 
 /** Every server with the badges it can report and how many accounts have each. */
 export function useBadgeCatalog() {
-  const { isAdministrator } = useAuth();
-  return useSWR(isAdministrator ? BADGE_CATALOG_KEY : null, readBadgeCatalog);
+  const { hasAnyPermission } = useAuth();
+  return useSWR(hasAnyPermission('view_users', 'general_settings') ? BADGE_CATALOG_KEY : null, readBadgeCatalog);
 }
 
 /** A service's name as the app shows it. */

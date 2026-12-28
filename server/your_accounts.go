@@ -42,7 +42,7 @@ func ownerOnlyTx(ctx context.Context, tx *sql.Tx, actor, access string) error {
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
-	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, "administrator")
 	if err != nil {
 		return err
 	}

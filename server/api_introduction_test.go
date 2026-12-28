@@ -100,6 +100,10 @@ func TestAPILiveEventsMatchTheCode(t *testing.T) {
 		t.Fatal("events weren't found in the code", sent)
 	}
 	a, _ := testApp(t)
+	administrator := Principal{UUID: "person", Admin: true}
+	for _, p := range permissionCatalogue {
+		administrator.held = append(administrator.held, p.Name)
+	}
 	listed := map[string]bool{}
 	for _, e := range apiLiveEvents {
 		if !sent[e.Type] {
@@ -107,8 +111,11 @@ func TestAPILiveEventsMatchTheCode(t *testing.T) {
 		}
 		listed[e.Type] = true
 		channel := strings.ReplaceAll(e.Channel, "YOUR-UUID", "person")
-		if !a.hub.canSubscribe(t.Context(), Principal{UUID: "person", Admin: true}, channel) {
+		if !a.hub.canSubscribe(t.Context(), administrator, channel) {
 			t.Error("administrators can't have", e.Channel)
+		}
+		if e.Audience != forMembers && e.Audience != forAdministrators && !a.hub.canSubscribe(t.Context(), Principal{UUID: "person", held: []string{e.Audience}}, channel) {
+			t.Errorf("%s is refused with its permission", e.Channel)
 		}
 		if member := a.hub.canSubscribe(t.Context(), Principal{UUID: "person"}, channel); member != (e.Audience == forMembers) {
 			t.Error("the wrong people are named for", e.Channel)

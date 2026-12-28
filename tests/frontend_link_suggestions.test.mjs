@@ -56,7 +56,7 @@ test('link suggestions adapter', async t => {
 
 test('the Users page gathers reviews behind one Review button instead of banners', () => {
   const page = readFileSync(new URL('../frontend/src/pages/UsersListPage.tsx', import.meta.url), 'utf8');
-  assert.match(page, /hasPermission\('administrator'\) && <UsersReviewButton /);
+  assert.match(page, /\(canLink \|\| canDelete\) && <UsersReviewButton /);
   assert.match(page, /<DropdownMenuItem onSelect=\{\(\) => setShowReview\(true\)\}>/);
   assert.doesNotMatch(page, /<LinkSuggestions|<ServerAccessReview/);
   const review = readFileSync(new URL('../frontend/src/components/users/UsersReview.tsx', import.meta.url), 'utf8');

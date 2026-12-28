@@ -121,18 +121,24 @@ func TestProfileNotesDelegatedServiceOwnershipAndSession(t *testing.T) {
 	}
 	service := seedService(t, s, seedServer(t, s))
 	path := func(user string) string { return "/api/users/" + user + "/notes" }
-	if w := apiRequest(a, "GET", path(service), token, nil, nil); w.Code != 403 {
-		t.Fatal("unowned service", w.Code)
+	readOnly := func(user, reason string) {
+		t.Helper()
+		notes := responseData(t, apiRequest(a, "GET", path(user), token, nil, nil))
+		if notes["capabilities"].(map[string]any)["edit_notes"] != false {
+			t.Fatal(reason, notes)
+		}
+		if w := apiRequest(a, "PUT", path(user), token, profileNotesBody(notes, "refused"), nil); w.Code != 403 {
+			t.Fatal(reason, w.Code)
+		}
 	}
+	readOnly(service, "unowned service")
 	if err = s.LinkServiceAccounts(t.Context(), owner.UUID, target, []string{service}); err != nil {
 		t.Fatal(err)
 	}
 	before := responseData(t, apiRequest(a, "GET", path(service), token, nil, nil))
 	responseData(t, apiRequest(a, "PUT", path(service), token, profileNotesBody(before, "delegated"), nil))
 	for _, user := range []string{actor, owner.UUID} {
-		if w := apiRequest(a, "GET", path(user), token, nil, nil); w.Code != 403 {
-			t.Fatal("protected human", w.Code)
-		}
+		readOnly(user, "protected human")
 	}
 	before = responseData(t, apiRequest(a, "GET", path(service), token, nil, nil))
 	if _, err = s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'high')", target); err != nil {
@@ -147,9 +153,7 @@ func TestProfileNotesDelegatedServiceOwnershipAndSession(t *testing.T) {
 	if err = s.UnlinkServiceAccount(t.Context(), owner.UUID, target, service); err != nil {
 		t.Fatal(err)
 	}
-	if w := apiRequest(a, "GET", path(service), token, nil, nil); w.Code != 403 {
-		t.Fatal("removed ownership", w.Code)
-	}
+	readOnly(service, "removed ownership")
 	// Owner reads still work, but a link cycle invalidates their earlier proof.
 	before = responseData(t, apiRequest(a, "GET", path(service), ownerToken, nil, nil))
 	if err = s.LinkServiceAccounts(t.Context(), owner.UUID, target, []string{service}); err != nil {

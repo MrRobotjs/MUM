@@ -58,3 +58,6 @@ const rolePersonJoins = `LEFT JOIN user_accounts u ON u.uuid=i.uuid LEFT JOIN se
 
 // rolePersonRankSQL is the position of a person's highest role, -1 for none.
 var rolePersonRankSQL = `coalesce((SELECT max(r.position) FROM admin_roles r WHERE r.id IN (` + roleIDsSQL("i.uuid") + `)),-1)`
+
+// rolePersonAdministratorSQL is true for a person with an Administrator role.
+var rolePersonAdministratorSQL = `EXISTS(SELECT 1 FROM admin_role_permissions rp WHERE rp.permission_id='admin' AND rp.role_id IN (` + roleIDsSQL("i.uuid") + `))`

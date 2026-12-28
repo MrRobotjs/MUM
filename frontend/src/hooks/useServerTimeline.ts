@@ -15,10 +15,10 @@ const readConnection=()=>getRealtimeState().connected;
 // the one with the newest play. While a change loads, the previous page stays
 // with `pending` set.
 export function useServerTimeline(server:string|undefined,user:string|undefined,records:TimelineRecords,filters:TimelineFilters,enabled=true){
-  const {user:me,isAdministrator}=useAuth();
+  const {user:me,hasPermission}=useAuth();
   const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
   const connected=useSyncExternalStore(subscribeConnection,readConnection,()=>false);
-  const actor=enabled&&isAdministrator&&session.accessToken?me?.uuid:undefined;
+  const actor=enabled&&hasPermission('view_history')&&session.accessToken?me?.uuid:undefined;
   const types=filters.types.join(','),methods=filters.methods.join(',');
   const key=`${actor}|${session.accessToken}|${server??''}|${user??''}|${records}|${types}|${methods}`;
   const [navigation,setNavigation]=useState<{key:string;cursors:(string|undefined)[]}>({key,cursors:[undefined]});

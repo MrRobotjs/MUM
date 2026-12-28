@@ -216,7 +216,7 @@ func (a *App) discoverAlbumFor(w http.ResponseWriter, r *http.Request) (Principa
 		return actor, session, albumDetails{}, false
 	}
 	d, ok := a.albumOrFail(w, r, r.PathValue("album"))
-	if !ok || actor.Admin {
+	if !ok || actor.can("block_titles") {
 		return actor, session, d, ok
 	}
 	var blocked bool

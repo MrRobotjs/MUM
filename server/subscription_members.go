@@ -55,6 +55,8 @@ type planMember struct {
 	// Stripe doesn't know them.
 	StripeURL     *string `json:"stripe_url"`
 	StripeMissing bool    `json:"stripe_missing"`
+	// CanChange is whether the caller may change this membership.
+	CanChange bool `json:"can_change"`
 
 	Working bool                 `json:"working"`
 	Servers []memberServerAccess `json:"servers"`
@@ -196,11 +198,47 @@ func planMemberError(w http.ResponseWriter, err error) {
 	}
 }
 
+// markChangeableMembers marks the members an account may change.
+func markChangeableMembers(ctx context.Context, tx *sql.Tx, members []planMember, actor string) error {
+	reach, err := readAdminRoleHierarchyActor(ctx, tx, actor, "manage_members")
+	if errors.Is(err, ErrForbidden) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for i := range members {
+		err := checkMemberReach(ctx, tx, reach, members[i].UserUUID)
+		if err != nil && !errors.Is(err, ErrForbidden) {
+			return err
+		}
+		members[i].CanChange = err == nil
+	}
+	return nil
+}
+
+// mayChangeMember is whether the actor may change one person's subscription.
+func mayChangeMember(ctx context.Context, tx *sql.Tx, actor, user string) (bool, error) {
+	reach, err := readAdminRoleHierarchyActor(ctx, tx, actor, "manage_members")
+	if err == nil {
+		err = checkMemberReach(ctx, tx, reach, user)
+	}
+	if errors.Is(err, ErrForbidden) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // planMembersView serves GET /api/plan-members: everyone on a plan, or with
 // ?user= the person's own membership.
 func (a *App) planMembersView(w http.ResponseWriter, r *http.Request) {
-	tx, ok := a.administratorRead(w, r)
+	actor, ok := a.require(w, r, "view_subscriptions")
 	if !ok {
+		return
+	}
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_subscriptions")
+	if err != nil {
+		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
@@ -215,19 +253,30 @@ func (a *App) planMembersView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	// Whether the person sees subscriptions, when asked about one person.
-	var shown *bool
+	if err := markChangeableMembers(r.Context(), tx, members, actor.UUID); err != nil {
+		domainError(w, err)
+		return
+	}
+	// Whether the person sees subscriptions and the caller may change that and
+	// their plan, when asked about one person.
+	var shown, manage *bool
 	if user != "" {
 		var hidden bool
 		if err := tx.QueryRowContext(r.Context(), "SELECT subscriptions_hidden FROM user_accounts WHERE uuid=?", user).Scan(&hidden); err == nil {
 			hidden = !hidden
 			shown = &hidden
+			can, err := mayChangeMember(r.Context(), tx, actor.UUID, user)
+			if err != nil {
+				domainError(w, err)
+				return
+			}
+			manage = &can
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			domainError(w, err)
 			return
 		}
 	}
-	respond(w, 200, map[string]any{"members": members, "shown": shown})
+	respond(w, 200, map[string]any{"members": members, "shown": shown, "can_manage": manage})
 }
 
 // addMonths is the same day n months later, or that month's last day.
@@ -263,7 +312,7 @@ func memberEnd(p plan, forLife bool, every string, now time.Time) *string {
 // addPlanMember serves POST /api/plan-members. The answer comes at once; MUM
 // then gives the access on each server.
 func (a *App) addPlanMember(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -288,10 +337,15 @@ func (a *App) addPlanMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := newUUID()
+	var run planAccessRun
 	var out planMember
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+		reach, err := memberAuthority(ctx, tx, actor.UUID, bearer(r))
+		if err != nil {
+			return err
+		}
+		if err := checkMemberReach(ctx, tx, reach, in.User); err != nil {
 			return err
 		}
 		if err := requireSubscriptions(ctx, tx); err != nil {
@@ -326,7 +380,10 @@ func (a *App) addPlanMember(w http.ResponseWriter, r *http.Request) {
 		if err := queuePlanAccess(ctx, tx, id, p); err != nil {
 			return err
 		}
-		if out, err = readPlanMember(ctx, tx, id); err != nil {
+		if run, err = a.planGivingRun(ctx, tx, reach, bearer(r), id, token); err != nil {
+			return err
+		}
+		if out, err = changedPlanMember(ctx, tx, id); err != nil {
 			return err
 		}
 		return auditDetails(ctx, tx, actor.UUID, "plan_member.add", map[string]any{"user_uuid": in.User, "plan": p.ID, "plan_name": p.Name, "trial": in.Trial, "ends_at": out.EndsAt})
@@ -335,7 +392,7 @@ func (a *App) addPlanMember(w http.ResponseWriter, r *http.Request) {
 		planMemberError(w, err)
 		return
 	}
-	a.startPlanAccess(out.ID, actor.UUID, bearer(r), token)
+	a.startPlanRun(run)
 	respond(w, 201, out)
 }
 
@@ -394,6 +451,58 @@ func checkMayJoin(ctx context.Context, tx *sql.Tx, user string, p plan) error {
 	return err
 }
 
+// memberAuthority reads what someone may reach with Manage Members, whose
+// session must be current.
+func memberAuthority(ctx context.Context, tx *sql.Tx, actor, access string) (adminRoleHierarchyActor, error) {
+	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
+		return adminRoleHierarchyActor{}, err
+	}
+	return readAdminRoleHierarchyActor(ctx, tx, actor, "manage_members")
+}
+
+// checkMemberReach refuses to change the subscription of someone who doesn't
+// rank below the caller, themselves included. Administrators reach everyone.
+func checkMemberReach(ctx context.Context, tx *sql.Tx, reach adminRoleHierarchyActor, user string) error {
+	if reach.holds("admin") {
+		return nil
+	}
+	return checkAdminRoleHierarchyTarget(ctx, tx, reach, user)
+}
+
+// planGivingRun is the run that gives a member their access after someone put
+// them on a plan. An administrator's goes on with their own session. Manage
+// Members alone doesn't let anyone edit accounts, so those runs use a key that
+// is good only for giving this member what the plan has.
+func (a *App) planGivingRun(ctx context.Context, tx *sql.Tx, reach adminRoleHierarchyActor, access string, member int64, token string) (planAccessRun, error) {
+	if reach.holds("admin") {
+		return planAccessRun{app: a, member: member, actor: reach.UUID, access: access, token: token}, nil
+	}
+	if err := requireSubscriptions(ctx, tx); err != nil {
+		return planAccessRun{}, err
+	}
+	return a.claimPlanGiving(ctx, tx, member)
+}
+
+// changedPlanMember reads a member for the answer to whoever changed them.
+func changedPlanMember(ctx context.Context, tx *sql.Tx, id int64) (planMember, error) {
+	m, err := readPlanMember(ctx, tx, id)
+	m.CanChange = err == nil
+	return m, err
+}
+
+// permittedMemberChange is memberChange for someone who may change this member.
+func permittedMemberChange(ctx context.Context, tx *sql.Tx, actor, access string, id, revision int64) (planMember, adminRoleHierarchyActor, error) {
+	reach, err := memberAuthority(ctx, tx, actor, access)
+	if err != nil {
+		return planMember{}, reach, err
+	}
+	m, err := memberChange(ctx, tx, id, revision)
+	if err != nil {
+		return m, reach, err
+	}
+	return m, reach, checkMemberReach(ctx, tx, reach, m.UserUUID)
+}
+
 // memberChange reads the member a request names inside its transaction, and
 // refuses an old revision or one whose access is being given.
 func memberChange(ctx context.Context, tx *sql.Tx, id, revision int64) (planMember, error) {
@@ -430,7 +539,7 @@ func memberRequest(w http.ResponseWriter, r *http.Request) (id, revision int64, 
 // is still missing, and checks what couldn't be confirmed. For someone whose
 // plan ended it tries again to take what they still have.
 func (a *App) giveMemberAccess(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -438,14 +547,12 @@ func (a *App) giveMemberAccess(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run := planAccessRun{app: a, member: id, actor: actor.UUID, access: bearer(r), token: newUUID()}
+	token := newUUID()
+	var run planAccessRun
 	var out planMember
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
-			return err
-		}
-		m, err := memberChange(ctx, tx, id, revision)
+		m, reach, err := permittedMemberChange(ctx, tx, actor.UUID, bearer(r), id, revision)
 		if err != nil {
 			return err
 		}
@@ -463,7 +570,7 @@ func (a *App) giveMemberAccess(w http.ResponseWriter, r *http.Request) {
 			if err := resolveHeldNotice(ctx, tx); err != nil {
 				return err
 			}
-			if out, err = readPlanMember(ctx, tx, id); err != nil {
+			if out, err = changedPlanMember(ctx, tx, id); err != nil {
 				return err
 			}
 			return auditDetails(ctx, tx, actor.UUID, "plan_member.end", map[string]any{"user_uuid": m.UserUUID, "plan": m.PlanID, "plan_name": m.PlanName})
@@ -472,13 +579,16 @@ func (a *App) giveMemberAccess(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE plan_members SET run_token=?,revision=revision+1,updated_at=? WHERE id=?", run.token, utcTimestamp(time.Now()), id); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE plan_members SET run_token=?,revision=revision+1,updated_at=? WHERE id=?", token, utcTimestamp(time.Now()), id); err != nil {
 			return err
 		}
 		if err := queuePlanAccess(ctx, tx, id, p); err != nil {
 			return err
 		}
-		if out, err = readPlanMember(ctx, tx, id); err != nil {
+		if run, err = a.planGivingRun(ctx, tx, reach, bearer(r), id, token); err != nil {
+			return err
+		}
+		if out, err = changedPlanMember(ctx, tx, id); err != nil {
 			return err
 		}
 		return auditDetails(ctx, tx, actor.UUID, "plan_member.give_access", map[string]any{"user_uuid": m.UserUUID, "plan": p.ID})
@@ -495,7 +605,7 @@ func (a *App) giveMemberAccess(w http.ResponseWriter, r *http.Request) {
 // requests and limits stop at once; the access on the servers stays. Payments
 // through Stripe are cancelled first.
 func (a *App) removePlanMember(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -510,10 +620,7 @@ func (a *App) removePlanMember(w http.ResponseWriter, r *http.Request) {
 	}
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
-			return err
-		}
-		m, err := memberChange(ctx, tx, id, revision)
+		m, _, err := permittedMemberChange(ctx, tx, actor.UUID, bearer(r), id, revision)
 		if err != nil {
 			return err
 		}

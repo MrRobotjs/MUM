@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -233,10 +234,17 @@ func (a *App) WaitScheduler(ctx context.Context) error {
 }
 func (a *App) CloseScheduler() { a.StopScheduler(); _ = a.WaitScheduler(context.Background()) }
 
-// scheduledTasksChannel tells administrators' pages that the task list
+// scheduledTasksChannel tells the open pages that the task list
 // changed (a refresh started or finished, or a schedule changed) so they read
 // it again. The event carries no task data: the read itself is authorized.
 const scheduledTasksChannel = "system.scheduled_tasks"
+
+// scheduledTaskReaders are the permissions that open the task list.
+var scheduledTaskReaders = []string{"edit_media_servers", "sync_libraries", "system_settings"}
+
+// refreshSchedulers are the permissions that open and change when a server is
+// refreshed.
+var refreshSchedulers = []string{"edit_media_servers", "system_settings"}
 
 // tasksChanged is called after the change has committed, never inside a
 // database transaction.
@@ -247,7 +255,7 @@ func (a *App) tasksChanged() {
 }
 
 func (a *App) scheduledTasks(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.requireAny(w, r, scheduledTaskReaders...)
 	if !ok {
 		return
 	}
@@ -255,12 +263,14 @@ func (a *App) scheduledTasks(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_TASK_QUERY", "Task reads take no query options")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), scheduledTaskReaders...)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
+	// Sync Libraries alone shows only the library refreshes.
+	everything := slices.ContainsFunc(refreshSchedulers, actor.can)
 	rows, err := tx.QueryContext(r.Context(), `SELECT q.server_id,q.revision,s.revision,s.server_nickname,s.service_type,q.scope,q.interval_seconds,q.run_state,q.next_run_at,q.started_at,q.finished_at,q.last_code,q.attempts,coalesce(q.runner_id,''),(s.is_active=1 AND p.enabled=1 AND EXISTS(SELECT 1 FROM user_accounts u WHERE u.kind='owner' AND u.is_active=1 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now')))) FROM server_refresh_schedules q JOIN media_servers s ON s.id=q.server_id JOIN provider_settings p ON p.provider_id=s.service_type ORDER BY q.server_id,q.scope LIMIT 2001`)
 	if err != nil {
 		domainError(w, err)
@@ -277,6 +287,9 @@ func (a *App) scheduledTasks(w http.ResponseWriter, r *http.Request) {
 		var eligible bool
 		if err = rows.Scan(&task.Server, &task.Revision, &task.ServerRevision, &task.Name, &task.Provider, &task.Scope, &task.Interval, &task.State, &task.Next, &task.Started, &task.Finished, &task.Code, &task.Attempts, &runner, &eligible); err != nil {
 			break
+		}
+		if task.Scope != "libraries" && !everything {
+			continue
 		}
 		if task.Scope == "libraries" {
 			if _, supported := moduleRules(task.Provider).(libraryReader); !supported {

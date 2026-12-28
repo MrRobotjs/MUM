@@ -32,7 +32,7 @@ type accountLinkRecord struct {
 }
 
 func accountLinkTargetAuthority(ctx context.Context, tx *sql.Tx, actor, target string) error {
-	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, "link_accounts")
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,32 @@ func accountLinkTargetAuthority(ctx context.Context, tx *sql.Tx, actor, target s
 		}
 		return nil
 	}
-	return checkAdminRoleHierarchyTarget(ctx, tx, authority, target)
+	if err := checkAdminRoleHierarchyTarget(ctx, tx, authority, target); err != nil {
+		return err
+	}
+	return checkRolesHeld(ctx, tx, authority, target)
+}
+
+// waitingRolesGivable reports whether the actor may give the roles waiting on
+// a server account: linking it gives them to the person.
+func waitingRolesGivable(ctx context.Context, tx *sql.Tx, actor, service string) (bool, error) {
+	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, "link_accounts")
+	if err != nil || authority.Owner {
+		return err == nil, err
+	}
+	err = checkAdminRoleHierarchyTarget(ctx, tx, authority, service)
+	if err == nil {
+		err = checkRolesHeld(ctx, tx, authority, service)
+	}
+	var administrator bool
+	if err == nil {
+		// Only the owner gives Administrator.
+		err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM service_account_roles s JOIN admin_role_permissions p ON p.role_id=s.role_id WHERE s.service_uuid=? AND p.permission_id='admin')", service).Scan(&administrator)
+	}
+	if errors.Is(err, ErrForbidden) {
+		return false, nil
+	}
+	return err == nil && !administrator, err
 }
 
 func readAccountLink(ctx context.Context, tx *sql.Tx, actor, access, target, service string) (accountLinkRecord, error) {
@@ -102,6 +127,12 @@ func readAccountLink(ctx context.Context, tx *sql.Tx, actor, access, target, ser
 	out.ProfileRevision = strconv.FormatInt(profile, 10)
 	// A delegate association is not silently promoted to primary ownership.
 	out.CanLink = eligible && !owner.Valid && !associated
+	if out.CanLink {
+		var err error
+		if out.CanLink, err = waitingRolesGivable(ctx, tx, actor, service); err != nil {
+			return out, err
+		}
+	}
 	out.CanUnlink = owner.Valid && owner.String == target
 	if out.CanUnlink {
 		other, err := otherSignInMethod(ctx, tx, target, []string{service})
@@ -123,7 +154,7 @@ func readAccountLink(ctx context.Context, tx *sql.Tx, actor, access, target, ser
 }
 
 func (a *App) accountLinkCapabilities(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "link_accounts")
 	if !ok {
 		return
 	}
@@ -145,7 +176,7 @@ func (a *App) accountLinkCapabilities(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) changeAccountLink(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "link_accounts")
 	if !ok {
 		return
 	}

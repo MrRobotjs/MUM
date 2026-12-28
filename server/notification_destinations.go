@@ -388,7 +388,7 @@ func (a *App) runDueDelivery(ctx context.Context) (bool, error) {
 // notificationDestinations serves GET /api/settings/destinations: the destinations,
 // the triggers they can post and the details conditions can test.
 func (a *App) notificationDestinations(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -398,7 +398,7 @@ func (a *App) notificationDestinations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "integrations_destinations"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -635,7 +635,7 @@ func nullIfEmpty(s string) any {
 // saveNotificationDestination serves POST /api/settings/destinations (add)
 // and PUT /api/settings/destinations/{destination} (replace, revision-guarded).
 func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -663,7 +663,7 @@ func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request
 	webhookChanged := id != ""
 	missing, sourceGone := false, false
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "integrations_destinations"); err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
@@ -743,7 +743,7 @@ func (a *App) saveNotificationDestination(w http.ResponseWriter, r *http.Request
 // off) and DELETE .../destinations/{destination}?revision= (remove with its waiting
 // messages).
 func (a *App) changeNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -768,7 +768,7 @@ func (a *App) changeNotificationDestination(w http.ResponseWriter, r *http.Reque
 	}
 	missing := false
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "integrations_destinations"); err != nil {
 			return err
 		}
 		current, err := readNotificationDestination(r.Context(), tx, destinationID)
@@ -883,7 +883,7 @@ func (a *App) sampleBody(ctx context.Context, in sampleMessage, form destination
 // previewNotificationDestination serves POST /api/settings/destinations/preview:
 // the message a test would send for the trigger, without sending it.
 func (a *App) previewNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -902,7 +902,7 @@ func (a *App) previewNotificationDestination(w http.ResponseWriter, r *http.Requ
 		domainError(w, err)
 		return
 	}
-	err = notificationAuthority(r.Context(), tx, actor.UUID, bearer(r))
+	err = sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "integrations_destinations")
 	tx.Rollback()
 	if err != nil {
 		domainError(w, err)
@@ -915,7 +915,7 @@ func (a *App) previewNotificationDestination(w http.ResponseWriter, r *http.Requ
 // one sample message for a trigger, with the form's text and look, to the
 // webhook typed in or the saved destination's.
 func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -929,14 +929,14 @@ func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request
 		fail(w, 400, problem.code, problem.message)
 		return
 	}
-	// The session and administrator access are checked, and the saved
+	// The session and the permission are checked, and the saved
 	// webhook read, before anything is sent.
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		domainError(w, err)
 		return
 	}
-	err = notificationAuthority(r.Context(), tx, actor.UUID, bearer(r))
+	err = sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "integrations_destinations")
 	if err == nil && id == "" && in.DestinationID > 0 {
 		var saved notificationDestination
 		if saved, err = readNotificationDestination(r.Context(), tx, in.DestinationID); err == nil {
@@ -977,7 +977,7 @@ func (a *App) testNotificationDestination(w http.ResponseWriter, r *http.Request
 	respond(w, 200, map[string]any{"sent": true})
 }
 
-// deliveryMessages describe delivery codes for administrators.
+// deliveryMessages describe delivery codes.
 var deliveryMessages = map[string]string{
 	deliverySent:        "Sent",
 	deliveryRateLimited: "Discord asked MUM to slow down",

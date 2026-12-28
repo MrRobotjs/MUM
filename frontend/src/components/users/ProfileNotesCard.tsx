@@ -9,9 +9,9 @@ import {Button} from '../ui/button';
 import {Textarea} from '../ui/textarea';
 import {Label} from '../ui/label';
 
-export function ProfileNotesCard({target,refreshUser}:{target:string;refreshUser:()=>Promise<unknown>}){
-  const {user,isAdministrator}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const actor=isAdministrator&&session.accessToken?user?.uuid:undefined;
+export function ProfileNotesCard({target,refreshUser,onEditable}:{target:string;refreshUser:()=>Promise<unknown>;onEditable?:(editable:boolean)=>void}){
+  const {user,hasPermission}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
+  const actor=hasPermission('view_users')&&session.accessToken?user?.uuid:undefined;
   const visible=useRef<ProfileNotesEditor|null>(null);
   const editor=useMemo(()=>{const value:ProfileNotesEditor=new ProfileNotesEditor(actor??'',target,()=>visible.current===value);return value;},[actor,target,session.accessToken]);
   visible.current=editor;
@@ -41,14 +41,16 @@ export function ProfileNotesCard({target,refreshUser}:{target:string;refreshUser
     }catch(error){say({text:String(error instanceof Error?error.message:error),error:true});}
     finally{update();}
   };
-  const bound=editor.current()&&!!editor.base;
+  const bound=editor.current()&&!!editor.base,editable=bound&&editor.base!.capabilities.edit_notes;
+  useEffect(()=>{if(bound)onEditable?.(editable);},[bound,editable,onEditable]);
   return <Card>
     <SettingHeader title="Notes" summary={bound?'':editor.busy?'Loading…':'Unavailable'} info={<>
-      <p>Keep track of context for this user: preferences, escalations and notes from other admins.</p>
+      <p>Keep track of context for this user: preferences, escalations and notes from others who manage users.</p>
       <p>Notes can hold up to 16 KB of text.</p>
     </>}/>
     <CardContent>
-      {bound&&<form className="space-y-4" onSubmit={event=>void save(event)}>
+      {bound&&!editable&&<p className="whitespace-pre-wrap break-words text-sm">{editor.base?.notes||<span className="text-muted-foreground">No notes.</span>}</p>}
+      {bound&&editable&&<form className="space-y-4" onSubmit={event=>void save(event)}>
         <div className="space-y-2"><Label htmlFor="profile-notes" className="sr-only">Notes</Label><Textarea id="profile-notes" rows={4} value={editor.draft} disabled={editor.busy||editor.needsRead} onChange={event=>{if(editor.current()&&!editor.busy&&!editor.needsRead){editor.draft=event.target.value;update();}}} placeholder="e.g., Prefers 1080p remux, invited from Discord, local-only for now..."/></div>
         {!validNotes(editor.draft)&&<p className="text-sm text-destructive">Notes exceed the 16 KB limit or contain unsupported characters.</p>}
         <CardActions><Button type="submit" disabled={editor.busy||editor.needsRead||!validNotes(editor.draft)||editor.draft===editor.base?.notes}>{editor.busy?'Saving…':'Save notes'}</Button></CardActions>

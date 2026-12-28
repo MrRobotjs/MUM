@@ -27,10 +27,9 @@ type runtimeInformation struct {
 }
 
 // runtimeInfo reports observed facts, never arbitrary environment/build settings.
-// Filesystem locations are visible to the owner and full administrators
-// (beginAdminRoleRead requires the Administrator permission; 2026-11-16).
+// It includes filesystem locations, so it needs System Settings.
 func (a *App) runtimeInfo(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -38,7 +37,7 @@ func (a *App) runtimeInfo(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_RUNTIME_QUERY", "Runtime information does not accept query parameters")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), p.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), p.UUID, bearer(r), "system_settings")
 	if err != nil {
 		domainError(w, err)
 		return

@@ -14,7 +14,7 @@ import { DetailRow } from '@/components/common/DetailRow';
 import { cn } from '@/lib/utils';
 import { Badge, OwnerBadge, RoleBadge, ServiceBadge, badgeLinkClass } from '../common/Badge';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
-import { useServers } from '@/hooks/useServers';
+import { useUserServers } from '../../hooks/useUserServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { UserAvatar } from './UserAvatar';
@@ -22,6 +22,8 @@ import { PersonServersPanel, ServerStack } from './PersonServers';
 import { personSummary } from '@/lib/personServers';
 import { accessStateLabel, accessStateTitle } from '../../lib/accessState';
 import { requestJson } from '@/util/apiClient';
+import { useAuth } from '../../contexts/AuthContext';
+import { fetchUserServerLibraries } from '../../lib/userServers';
 import { useMediaQuery } from '@/store/mediaQueryStore';
 import { ConfirmAction } from './AccountSettings';
 import { EditOperationsClient, editOutcomeMessage, libraryIdsWithout, runEditOperation } from '@/lib/editOperations';
@@ -103,7 +105,10 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const [serversOpen, setServersOpen] = useState(false);
   const serviceType = user.service_type?.toLowerCase();
   const palette = getServicePalette(serviceType);
-  const { servers } = useServers();
+  const { servers } = useUserServers();
+  const { isAdministrator, hasPermission } = useAuth();
+  const canEdit = hasPermission('edit_users');
+  const canOpenProfile = hasPermission('view_users');
   const server = servers.find(item => item.id === user.server_id);
   const colorStyle = serverColorStyle(serviceType, server?.color);
 
@@ -164,7 +169,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
         metaKey: e.metaKey,
         source: 'card',
       });
-    } else {
+    } else if (canOpenProfile) {
       if (onOpenProfile) onOpenProfile();
       else navigate({ to: buildUserProfilePath(user), state: { userUuid: user.uuid } });
     }
@@ -192,7 +197,6 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           allowed_library_ids?: string[] | null;
         };
       };
-      type LibrariesResponse = { data: Array<{ name: string; external_id?: string | null }> };
 
       const detail = (await requestJson<UserDetailResponse>(`/api/users/${user.uuid}`))?.data;
       if (!detail || String(detail.user_type ?? '').toLowerCase() !== 'service') {
@@ -201,7 +205,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
       if (!detail.server_id) {
         throw new Error('No server is associated with this service user.');
       }
-      const serverLibraries = (await requestJson<LibrariesResponse>(`/api/libraries?server_id=${detail.server_id}`))?.data ?? [];
+      const serverLibraries = await fetchUserServerLibraries(detail.server_id);
       const nextAllowedIds = libraryIdsWithout(
         serverLibraries,
         { all: Boolean(detail.has_all_libraries), ids: detail.allowed_library_ids ?? [] },
@@ -240,7 +244,10 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const renderRemovableLibraryBadge = (library: string, libraryKey: string) => {
     const isHovered = hoveredLibraryKey === libraryKey;
     const isRemoving = removingLibraryKeys.has(libraryKey);
-    if (touch && isService) {
+    if (!canEdit || !isService) {
+      return <Badge key={libraryKey} color={palette.avatar} hover={false} icon={faFolder}>{library}</Badge>;
+    }
+    if (touch) {
       return (
         <button
           key={libraryKey}
@@ -698,7 +705,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
 
       </CardContent>
       <CardFooter className="mt-auto justify-end border-t border-border/90 px-4 py-3 pt-3!">
-        <Button
+        {isAdministrator && <Button
           variant="ghost"
           size="sm"
           onClick={(e) => {
@@ -708,7 +715,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           title="Show Server Data"
         >
           <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
-        </Button>
+        </Button>}
         {(isService || personServers.length > 0) && onEdit && (
           <Button variant="ghost" size="sm" title="Edit User" aria-label="Edit User" onClick={(e) => {
             e.stopPropagation();
@@ -717,7 +724,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
             <FontAwesomeIcon icon={faPenToSquare} className="h-4 w-4" />
           </Button>
         )}
-        <Button
+        {canOpenProfile && <Button
           variant="ghost"
           size="sm"
           onClick={(e) => {
@@ -728,7 +735,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           title="View User Profile"
         >
           <FontAwesomeIcon icon={faUser} className="h-4 w-4" />
-        </Button>
+        </Button>}
       </CardFooter>
 
       <ServerDataDialog

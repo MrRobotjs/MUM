@@ -1,4 +1,5 @@
 import { requestJson } from '../util/apiClient'
+import type { MUMAccountOption } from './mumAccounts'
 import { parsePrice, type PlanPrice } from './plans'
 
 export const MEMBER_ACCESS_CODES = ['no_account', 'several_accounts', 'turned_off', 'protected', 'server_unavailable', 'busy', 'library_missing', 'libraries_fixed', 'refused', 'uncertain', 'interrupted', 'plex_home', 'invited'] as const
@@ -57,6 +58,8 @@ export type PlanMember = {
   stripe_missing: boolean
   /** MUM is changing their access right now. */
   working: boolean
+  /** The person looking may change it. */
+  can_change: boolean
   servers: MemberServer[]
 }
 
@@ -76,9 +79,9 @@ export function parsePlanMember(value: unknown): PlanMember {
   const m = value as PlanMember
   if (!m || !id(m.id) || !id(m.revision) || !text(m.user_uuid) || typeof m.name !== 'string' || !id(m.plan_id) || !text(m.plan_name) || !oneOf(MEMBER_STATUSES, m.status) || !text(m.started_at) ||
     m.next_plan_name !== null && !text(m.next_plan_name) || m.ends_at !== null && !text(m.ends_at) || m.access_ends_at !== null && !text(m.access_ends_at) || typeof m.ends_all_access !== 'boolean' || typeof m.held !== 'boolean' || typeof m.working !== 'boolean' ||
-    typeof m.by_stripe !== 'boolean' || typeof m.stripe_missing !== 'boolean' || m.cancels_at !== null && !text(m.cancels_at) || m.stripe_url !== null && !(text(m.stripe_url) && m.stripe_url.startsWith('https://dashboard.stripe.com/')) || !Array.isArray(m.servers)) throw Error('Invalid plan member')
+    typeof m.by_stripe !== 'boolean' || typeof m.can_change !== 'boolean' || typeof m.stripe_missing !== 'boolean' || m.cancels_at !== null && !text(m.cancels_at) || m.stripe_url !== null && !(text(m.stripe_url) && m.stripe_url.startsWith('https://dashboard.stripe.com/')) || !Array.isArray(m.servers)) throw Error('Invalid plan member')
   return { id: m.id, revision: m.revision, user_uuid: m.user_uuid, name: m.name || 'Unnamed account', plan_id: m.plan_id, plan_name: m.plan_name, status: m.status, started_at: m.started_at, ends_at: m.ends_at,
-    access_ends_at: m.access_ends_at, price: parsePrice(m.price), next_plan_name: m.next_plan_name, ends_all_access: m.ends_all_access, held: m.held, by_stripe: m.by_stripe, cancels_at: m.cancels_at, stripe_url: m.stripe_url, stripe_missing: m.stripe_missing, working: m.working, servers: m.servers.map(parseMemberServer) }
+    access_ends_at: m.access_ends_at, price: parsePrice(m.price), next_plan_name: m.next_plan_name, ends_all_access: m.ends_all_access, held: m.held, by_stripe: m.by_stripe, cancels_at: m.cancels_at, stripe_url: m.stripe_url, stripe_missing: m.stripe_missing, can_change: m.can_change, working: m.working, servers: m.servers.map(parseMemberServer) }
 }
 
 /** What the date of someone's access means, such as "Renews" or "Free until". */
@@ -114,17 +117,17 @@ export async function fetchPlanMembers(path: string): Promise<PlanMember[]> {
   return data.members.map(parsePlanMember)
 }
 
-/** One person's plan, and whether they see subscriptions at all. */
-export type UserSubscription = { member: PlanMember | null; shown: boolean }
+/** One person's plan, whether they see subscriptions at all, and whether the person looking may change both. */
+export type UserSubscription = { member: PlanMember | null; shown: boolean; can_manage: boolean }
 
 export async function fetchUserSubscription(user: string): Promise<UserSubscription> {
-  const { data } = await requestJson<{ data: { members: unknown[]; shown: unknown } }>(planMembersPath(user))
-  if (!data || !Array.isArray(data.members) || typeof data.shown !== 'boolean') throw Error('Invalid subscription')
-  return { member: data.members.length ? parsePlanMember(data.members[0]) : null, shown: data.shown }
+  const { data } = await requestJson<{ data: { members: unknown[]; shown: unknown; can_manage: unknown } }>(planMembersPath(user))
+  if (!data || !Array.isArray(data.members) || typeof data.shown !== 'boolean' || typeof data.can_manage !== 'boolean') throw Error('Invalid subscription')
+  return { member: data.members.length ? parsePlanMember(data.members[0]) : null, shown: data.shown, can_manage: data.can_manage }
 }
 
 /** Why someone keeps seeing subscriptions, or can't have them. */
-export const KEPT_REASONS = ['on_plan', 'administrator', 'no_mum_account'] as const
+export const KEPT_REASONS = ['on_plan', 'administrator', 'no_mum_account', 'ranks_above'] as const
 export type ShownChange = { changed: string[]; kept: { user_uuid: string; reason: typeof KEPT_REASONS[number] }[] }
 
 /** Shows or hides the Subscription page, plans and prices for people. */
@@ -139,13 +142,21 @@ const people = (n: number) => (n === 1 ? '1 person' : `${n} people`)
 /** What changed for the chosen people, and who was left out. */
 export function shownMessage({ changed, kept }: ShownChange, shown: boolean): string {
   const count = (reason: typeof KEPT_REASONS[number]) => kept.filter((k) => k.reason === reason).length
-  const onPlan = count('on_plan'), staff = count('administrator'), noAccount = count('no_mum_account')
+  const onPlan = count('on_plan'), staff = count('administrator'), noAccount = count('no_mum_account'), above = count('ranks_above')
   return [
     changed.length ? `Subscriptions are ${shown ? 'shown to' : 'hidden from'} ${people(changed.length)}.` : kept.length ? 'Nothing was changed.' : `Subscriptions were already ${shown ? 'shown' : 'hidden'}.`,
     onPlan ? `${people(onPlan)} on a plan still ${onPlan === 1 ? 'sees' : 'see'} them. End the plan first to hide them.` : '',
     staff ? `${staff === 1 ? '1 administrator always sees' : `${staff} administrators always see`} them.` : '',
     noAccount ? `${people(noAccount)} without a MUM account ${noAccount === 1 ? 'was' : 'were'} left out.` : '',
+    above ? `${people(above)} whose highest role isn’t below yours ${above === 1 ? 'was' : 'were'} left out.` : '',
   ].filter(Boolean).join(' ')
+}
+
+/** Who can be put on a plan: people who aren't on one, within the reach of the person looking. */
+export async function fetchAddablePeople(): Promise<MUMAccountOption[]> {
+  const { data } = await requestJson<{ data: { user_uuid: string; name: string; email: string | null }[] }>(`${PLAN_MEMBERS_PATH}/people`)
+  if (!Array.isArray(data) || !data.every((p) => text(p?.user_uuid) && typeof p.name === 'string')) throw Error('Invalid list of people')
+  return data.map((p) => ({ uuid: p.user_uuid, displayName: p.name || 'Unnamed account', username: null, email: p.email, avatarUrl: null, userType: 'local' }))
 }
 
 const send = (path: string, body: object) => requestJson<{ data: unknown }>(path, { method: 'POST', retryAuthentication: false, body: JSON.stringify(body) })

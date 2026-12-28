@@ -37,7 +37,7 @@ const episodeCode = (row: LibraryMediaInfoRow) => row.season_number !== null && 
 
 export function MediaInfoTable({ libraryId, libraryName, serverSlug }: { libraryId: number; libraryName: string; serverSlug: string }) {
   const { formatTimestamp, formatRelative } = useAccountDisplay();
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(25);
@@ -55,7 +55,7 @@ export function MediaInfoTable({ libraryId, libraryName, serverSlug }: { library
   const sort = (sorting[0]?.id ?? 'title') as MediaInfoSort;
   const desc = sorting[0]?.desc ?? false;
   // Cached per signed-in session, so one person's rows never show after another signs in.
-  const key = isAdministrator && user?.uuid && session.accessToken ? ['library-media-info', user.uuid, session.accessToken, libraryId, page, pageSize, sort, desc, search] as const : null;
+  const key = hasPermission('view_libraries') && user?.uuid && session.accessToken ? ['library-media-info', user.uuid, session.accessToken, libraryId, page, pageSize, sort, desc, search] as const : null;
   const { data, error, isLoading } = useSWR(key,
     ([, , , id, p, size, s, d, q]) => fetchLibraryMediaInfo(id, { page: p, pageSize: size, sort: s, desc: d, search: q }), { keepPreviousData: true });
 

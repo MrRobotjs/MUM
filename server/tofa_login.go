@@ -180,7 +180,7 @@ func (a *App) startTofaLogin(w http.ResponseWriter, r *http.Request) {
 		owner = p.UUID
 	}
 	var server int64
-	if err := a.store.reader.QueryRowContext(ctx, `SELECT s.id FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1 ORDER BY s.id LIMIT 1`).Scan(&server); err != nil {
+	if err := a.store.reader.QueryRowContext(ctx, `SELECT s.id FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND s.sign_in_waiting=0 AND p.enabled=1 ORDER BY s.id LIMIT 1`).Scan(&server); err != nil {
 		serviceLoginError(w, errServiceLoginServer)
 		return
 	}
@@ -224,7 +224,7 @@ type tofaServerSnapshot struct {
 }
 
 func (a *App) tofaServerSnapshots(ctx context.Context) ([]tofaServerSnapshot, error) {
-	rows, err := a.store.reader.QueryContext(ctx, `SELECT s.id FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1 ORDER BY s.id`)
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT s.id FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND s.sign_in_waiting=0 AND p.enabled=1 ORDER BY s.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +384,7 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 	err = a.tofaLogin.finish(id, cookie.Value, func() (string, error) {
 		err := a.store.write(ctx, func(tx *sql.Tx) error {
 			var count int
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1`).Scan(&count); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND s.sign_in_waiting=0 AND p.enabled=1`).Scan(&count); err != nil {
 				return err
 			}
 			if count != len(snapshots) {

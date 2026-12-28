@@ -181,7 +181,7 @@ const wait = async (fn) => {
         module: (path) =>
           ((a) => {
             if (a.path.endsWith('AuthContext'))
-              return { contents: 'export const useAuth=()=>({user:{uuid:"fixture"},isAdministrator:true});' };
+              return { contents: 'export const useAuth=()=>({user:{uuid:"fixture"},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});' };
             if (a.path.endsWith('ThemeContext'))
               return { contents: 'export const useTheme=()=>({theme:"dark"});' };
             if (a.path.endsWith('authStore'))

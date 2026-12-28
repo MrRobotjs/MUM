@@ -1,4 +1,5 @@
 import { appPaths, appLinks } from '../../router/appLinks';
+import { useAuth } from '../../contexts/AuthContext';
 import { useServerRoutes } from '../../lib/serverRoutes';
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
@@ -21,7 +22,8 @@ export function mediaTypeIcon(type: string): IconDefinition | null {
 // its page in the library when the item has been catalogued.
 export function LastPlayed({ serverId, play }: { serverId: number; play: ServerAccountPlay }) {
   const routes = useServerRoutes();
-  const slug = routes.slugFor(serverId);
+  const { hasPermission } = useAuth();
+  const slug = hasPermission('view_libraries') ? routes.slugFor(serverId) : undefined;
   const [failed, setFailed] = useState(false);
   const icon = mediaTypeIcon(play.media_type);
   const text = <span className="block"><span className="block">{icon && <FontAwesomeIcon icon={icon} className="mr-1 h-3 w-3 text-muted-foreground" aria-hidden="true" />}{play.title || 'Removed item'}</span>{play.parent_title && <span className="block text-xs text-muted-foreground">{play.parent_title}</span>}</span>;
@@ -32,7 +34,7 @@ export function LastPlayed({ serverId, play }: { serverId: number; play: ServerA
     : text;
   if (!play.poster_url || failed) return target;
   return <Tooltip>
-    <TooltipTrigger asChild>{play.link ? target : <span tabIndex={0} className="account-last-played-link">{text}</span>}</TooltipTrigger>
+    <TooltipTrigger asChild>{play.link && slug ? target : <span tabIndex={0} className="account-last-played-link">{text}</span>}</TooltipTrigger>
     <TooltipContent side="right" className="account-poster-tip">
       <img src={play.poster_url} alt={play.title || 'Media poster'} onError={() => setFailed(true)} />
     </TooltipContent>

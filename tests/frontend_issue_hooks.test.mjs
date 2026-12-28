@@ -12,7 +12,7 @@ const mocks = {
     swr: 'export default (key, fetcher) => { globalThis.__swr.push({key, fetcher}); return {data: undefined}; }; export const useSWRConfig = () => ({mutate() {}});',
     'swr/infinite': 'export default () => ({data: undefined, setSize() {}, mutate() {}});',
   })[specifier] ?? (specifier.endsWith('AuthContext')
-    ? "export const useAuth = () => ({user: {uuid: 'u-1'}, hasPermission: () => true, isAdministrator: true});"
+    ? "export const useAuth = () => ({user: {uuid: 'u-1'}, hasPermission: () => true, isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});"
     : specifier.endsWith('authStore')
       ? "export const getAuthSnapshot = () => ({status: 'authenticated', generation: 3}); export const subscribeToAuthStore = () => () => {};"
       : "export class ApiError extends Error{} export const requestJson = async path => { globalThis.__paths.push(path); return {data: globalThis.__reply(path)}; };"),

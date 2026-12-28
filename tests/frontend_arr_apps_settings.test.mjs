@@ -20,13 +20,13 @@ test('Settings > Arr Apps has a list and a page per app, and the old per-kind pa
   assert.equal(existsSync('frontend/src/pages/AdminSettingsArrAppPage.tsx'), true);
 });
 
-test('the settings sidebar lists Arr Apps right after Media Servers, for administrators', () => {
+test('the settings sidebar lists Arr Apps right after Media Servers', () => {
   const nav = source('components/layout/NavSettings.tsx');
   const media = nav.indexOf("title: 'Media Servers'");
   const arr = nav.indexOf("title: 'Arr Apps'");
   const next = nav.indexOf("title: 'Integrations'");
   assert.ok(media > 0 && arr > media && arr < next, 'Arr Apps sits between Media Servers and Integrations');
-  assert.match(nav.slice(arr, next), /url: appPaths\.arrAppsSettings[\s\S]*permission: 'administrator'/);
+  assert.match(nav.slice(arr, next), /url: appPaths\.arrAppsSettings/);
 });
 
 test('the Arr Apps list shows each app with its jobs and the ways in', () => {

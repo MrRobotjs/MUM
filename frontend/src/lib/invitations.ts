@@ -3,6 +3,7 @@ import { isInvitationCode } from './invitationCode';
 import { requestJson } from '../util/apiClient';
 import { invitationExpiryTimestamp } from '../util/calendarDates';
 import { readMemberCapacity } from './memberCapacity';
+import { fetchShareableServers, type ShareableServer } from './shareableServers';
 import type { InviteRow } from '../components/invites/InvitesTable';
 import type { InviteFormValues } from '../components/invites/InviteModal';
 
@@ -22,10 +23,9 @@ export type InvitationRecord = { id: number; revision: number; created_at: strin
   plans?: { id: number; name: string }[];
   // Whether people who join with it see subscriptions.
   show_subscriptions?: boolean };
-export type InvitationServer = { id: number; server_nickname: string; service_type: string; is_active: boolean; provider_enabled: boolean; effective_active: boolean; public_url?: string; member_capacity?: unknown };
-type Library = { id: number; server_id: number; external_id: string; name: string; library_type: string };
+type Library = { server_id: number; external_id: string; name: string; library_type: string };
 export type RecentInvitationUsage = { id: string; plex_username?: string; discord_username?: string; accepted_invite: boolean; used_at: string | null; status_message?: string };
-export type InvitationCatalog ={ records: InvitationRecord[]; servers: InvitationServer[]; libraries: Library[] };
+export type InvitationCatalog ={ records: InvitationRecord[]; servers: ShareableServer[]; libraries: Library[] };
 type CursorResponse<T> = { data: T[]; meta: { next_before: number | null } };
 type Job = { plex_progress?: { phase: string }; id: string; invite_id: number; status: string; user_uuid: string; username?: string; error_code: string; created_at: string; updated_at: string };
 
@@ -50,20 +50,18 @@ async function cursorRecords<T>(path: string): Promise<T[]> {
 }
 
 export async function fetchInvitationCatalog(): Promise<InvitationCatalog> {
-  const [records, servers, libraries] = await Promise.all([
+  const [records, servers] = await Promise.all([
     // Archived (deleted) invitations are included and shown only under the Archived filter.
     cursorRecords<InvitationRecord>('/api/invitations?include_archived=1'),
-    requestJson<{ data: InvitationServer[] }>('/api/servers'),
-    requestJson<{ data: Library[] }>('/api/libraries'),
+    fetchShareableServers(),
   ]);
-  if (!Array.isArray(servers.data) || !Array.isArray(libraries.data)) throw new Error('Invalid server or library catalog');
-  return { records, servers: servers.data, libraries: libraries.data };
+  return { records, servers, libraries: servers.flatMap(s => s.libraries.map(l => ({ ...l, server_id: s.id }))) };
 }
 
 export function invitationRow(record: InvitationRecord, catalog: InvitationCatalog): InviteRow {
   const servers = record.grants.map(g => {
     const server = catalog.servers.find(s => s.id === g.server_id);
-    return { id: g.server_id, server_nickname: server?.server_nickname ?? `Server #${g.server_id}`, service_type: server?.service_type ?? '',
+    return { id: g.server_id, server_nickname: server?.server_nickname ?? `Server #${g.server_id}`, service_type: server?.service_type ?? '', color: server?.color,
       is_active: server?.is_active ?? false, service_enabled: server?.provider_enabled ?? false, effective_active: server?.effective_active ?? false,
       member_capacity: readMemberCapacity(server?.member_capacity), invite_to_plex_home: g.invite_to_plex_home === true };
   });
@@ -76,7 +74,7 @@ export function invitationRow(record: InvitationRecord, catalog: InvitationCatal
   const archived = Boolean(record.archived_at);
   const usable = !archived && record.is_active && !expired && !maxed && !paused;
   // The card shows the custom path, else the code's first 12 characters.
-  return { id: record.id, revision: record.revision, token: record.token_prefix || `Invitation #${record.id}`, custom_path: record.custom_path ?? undefined,
+  return { id: record.id, revision: record.revision, token: record.token_prefix || `Invite #${record.id}`, custom_path: record.custom_path ?? undefined,
     plans: record.plans ?? [], show_subscriptions: record.show_subscriptions === true,
     membership_duration_days: record.membership_duration_days ?? undefined, is_archived: archived, archived_at: record.archived_at ?? null, created_at: record.created_at,
     expires_at: record.expires_at, max_uses: record.max_uses, current_uses: record.current_uses, reserved_uses: record.reserved_uses,

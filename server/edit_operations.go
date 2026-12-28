@@ -112,11 +112,22 @@ func editServerAction(action string) bool {
 	return action == "update_libraries" || action == "update_features" || action == "set_plex_home" || editAccessAction(action)
 }
 
-func editAuthorityTx(ctx context.Context, tx *sql.Tx, actor, access string) error {
+// editPermission is the permission an edit needs.
+func editPermission(action string) string {
+	switch action {
+	case "delete_users":
+		return "delete_users"
+	case "link_local", "unlink_local", "move_local":
+		return "link_accounts"
+	}
+	return "edit_users"
+}
+
+func editAuthorityTx(ctx context.Context, tx *sql.Tx, actor, access, name string) error {
 	if err := sessionOrPlanAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
-	return requirePermission(ctx, tx, actor, "administrator")
+	return requirePermission(ctx, tx, actor, name)
 }
 
 func editServiceTarget(ctx context.Context, tx *sql.Tx, id string) (editTarget, error) {
@@ -145,6 +156,24 @@ func editServiceTarget(ctx context.Context, tx *sql.Tx, id string) (editTarget, 
 // service account, then the actor twice.
 var protectedServiceSQL = `SELECT EXISTS(SELECT 1 FROM service_links l JOIN user_accounts u ON u.uuid=l.user_uuid WHERE l.service_uuid=? AND (u.kind='owner' OR u.uuid=?
  OR (` + holdsAdministratorSQL("u.uuid") + ` AND NOT EXISTS(SELECT 1 FROM user_accounts o WHERE o.uuid=? AND o.kind='owner'))))`
+
+// protectedService reports whether an edit leaves a server account alone: it is
+// protected, or the person it belongs to doesn't rank below the actor.
+func protectedService(ctx context.Context, tx *sql.Tx, actor, service, name string) (bool, error) {
+	var protected bool
+	if err := tx.QueryRowContext(ctx, protectedServiceSQL, service, actor, actor).Scan(&protected); err != nil || protected {
+		return protected, err
+	}
+	reach, err := readAdminRoleHierarchyActor(ctx, tx, actor, name)
+	if err != nil || reach.Owner {
+		return false, err
+	}
+	err = checkAdminRoleHierarchyTarget(ctx, tx, reach, service)
+	if errors.Is(err, ErrForbidden) {
+		return true, nil
+	}
+	return false, err
+}
 
 func editSourceBusy(ctx context.Context, tx *sql.Tx, server int64, except string) (bool, error) {
 	var busy bool
@@ -200,7 +229,7 @@ func saveEdit(ctx context.Context, tx *sql.Tx, b *editStored) error {
 }
 
 func (a *App) readEditReceipt(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_users")
 	if !ok {
 		return
 	}
@@ -210,12 +239,12 @@ func (a *App) readEditReceipt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	err = editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r))
+	err = editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), "view_users")
 	var stored editStored
 	if err == nil {
 		stored, err = loadEdit(r.Context(), tx, r.PathValue("operation"))
 	}
-	if err == nil && stored.Actor != actor.UUID {
+	if err == nil && (stored.Actor != actor.UUID || !actor.can(editPermission(stored.Action))) {
 		err = ErrForbidden
 	}
 	if err != nil {
@@ -233,7 +262,7 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	r = r.WithContext(ctx)
 
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_users")
 	if !ok {
 		return
 	}
@@ -256,6 +285,10 @@ func (a *App) prepareEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		seen[id] = true
+	}
+	if name := editPermission(input.Operation.Action); !actor.can(name) {
+		fail(w, 403, "FORBIDDEN", permissionByName(name).Label+" permission required")
+		return
 	}
 	slices.Sort(input.UUIDs)
 	slices.Sort(input.Operation.LibraryIDs)
@@ -282,7 +315,7 @@ func (a *App) newEdit(ctx context.Context, actor, access, request, hash string, 
 		return stored, false, err
 	}
 	defer tx.Rollback()
-	if err = editAuthorityTx(ctx, tx, actor, access); err != nil {
+	if err = editAuthorityTx(ctx, tx, actor, access, editPermission(op.Action)); err != nil {
 		return stored, false, err
 	}
 	var existing, previous string
@@ -330,8 +363,6 @@ func (a *App) newEdit(ctx context.Context, actor, access, request, hash string, 
 		}
 		if result.Outcome == "pending" {
 			if target.Kind == "service" && (stored.Action == "delete_users" || editServerAction(stored.Action)) {
-				// Full administrators remove and update server accounts like the
-				// owner, except the protected ones below.
 				target, err = editServiceTarget(ctx, tx, id)
 				if err != nil {
 					return stored, false, err
@@ -345,9 +376,9 @@ func (a *App) newEdit(ctx context.Context, actor, access, request, hash string, 
 					result.Reason = "pending_work"
 				}
 				// The owner's and the caller's own server accounts are never deleted
-				// here; administrators' accounts only by the owner.
-				var protected bool
-				err = tx.QueryRowContext(ctx, protectedServiceSQL, id, actor, actor).Scan(&protected)
+				// here; administrators' accounts only by the owner, and other people's
+				// only by someone ranked above them.
+				protected, err := protectedService(ctx, tx, actor, id, editPermission(op.Action))
 				if err != nil {
 					return stored, false, err
 				}
@@ -428,7 +459,7 @@ func (a *App) newEdit(ctx context.Context, actor, access, request, hash string, 
 		}
 		provider := client
 		provider.editAuthority = func(ctx context.Context) error {
-			return a.editPreparedAuthority(ctx, stored.Actor, access, stored.Role, *target)
+			return a.editPreparedAuthority(ctx, stored.Actor, access, stored.Action, stored.Role, *target)
 		}
 		request, e := a.editProviderRequest(ctx, stored.Operation, *target)
 		var snapshot editProviderSnapshot
@@ -511,7 +542,7 @@ func (a *App) newEdit(ctx context.Context, actor, access, request, hash string, 
 		stored.Effects = append(stored.Effects, "4K transcoding is MUM policy for Plex, Jellyfin and Emby server accounts. When it is off, MUM stops a stream once when the server transcodes a 4K source; direct play is never stopped.")
 	}
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := editAuthorityTx(ctx, tx, stored.Actor, access); err != nil {
+		if err := editAuthorityTx(ctx, tx, stored.Actor, access, editPermission(stored.Action)); err != nil {
 			return err
 		}
 		var current int64
@@ -583,13 +614,13 @@ func checkEditTarget(ctx context.Context, tx *sql.Tx, actor, access string, op e
 	return nil
 }
 
-func (a *App) editPreparedAuthority(ctx context.Context, actor, access string, role int64, target editTarget) error {
+func (a *App) editPreparedAuthority(ctx context.Context, actor, access, action string, role int64, target editTarget) error {
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := editAuthorityTx(ctx, tx, actor, access); err != nil {
+	if err := editAuthorityTx(ctx, tx, actor, access, editPermission(action)); err != nil {
 		return err
 	}
 	var current int64

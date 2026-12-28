@@ -126,7 +126,7 @@ func serviceSignInAdmission(ctx context.Context, tx *sql.Tx, source string, serv
 // The caller's writer transaction serializes this with every other link.
 func resolveServiceAccount(ctx context.Context, tx *sql.Tx, serverID int64, externalID string, create bool) (user, service string, err error) {
 	var kind string
-	if err = tx.QueryRowContext(ctx, "SELECT service_type FROM media_servers WHERE id=?", serverID).Scan(&kind); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT service_type FROM media_servers WHERE id=? AND sign_in_waiting=0", serverID).Scan(&kind); err != nil {
 		return "", "", errServiceLoginServer
 	}
 	match, id := "sa.external_user_id=?", externalID
@@ -183,10 +183,13 @@ func serverSignInAvailable(ctx context.Context, db queryRower, serverID int64, t
 	return serverAccountAvailable(ctx, db, serverID, types)
 }
 
+// serverAccountAvailable checks that serverID may say whose account is whose:
+// an active, enabled server of one of types that isn't waiting for an
+// administrator to allow it.
 func serverAccountAvailable(ctx context.Context, db queryRower, serverID int64, types string) error {
 	var available bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
-	 WHERE s.id=? AND s.is_active=1 AND p.enabled=1 AND s.service_type IN `+types+`)`, serverID).Scan(&available); err != nil {
+	 WHERE s.id=? AND s.is_active=1 AND s.sign_in_waiting=0 AND p.enabled=1 AND s.service_type IN `+types+`)`, serverID).Scan(&available); err != nil {
 		return err
 	}
 	if !available {
@@ -279,7 +282,7 @@ func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 	}
 	if enabled {
 		rows, err := a.store.reader.QueryContext(r.Context(), `SELECT s.id,s.server_nickname,s.service_type,s.color FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type
-		 WHERE s.is_active=1 AND p.enabled=1 AND s.service_type IN `+serviceSignInTypesSQL+` ORDER BY s.server_nickname COLLATE NOCASE,s.id`)
+		 WHERE s.is_active=1 AND s.sign_in_waiting=0 AND p.enabled=1 AND s.service_type IN `+serviceSignInTypesSQL+` ORDER BY s.server_nickname COLLATE NOCASE,s.id`)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -308,7 +311,7 @@ func (a *App) signInMethods(w http.ResponseWriter, r *http.Request) {
 	}
 	var tofaAvailable bool
 	if enabled {
-		if err := a.store.reader.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND p.enabled=1)`).Scan(&tofaAvailable); err != nil {
+		if err := a.store.reader.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM media_servers s JOIN provider_settings p ON p.provider_id=s.service_type WHERE s.service_type='tofa' AND s.is_active=1 AND s.sign_in_waiting=0 AND p.enabled=1)`).Scan(&tofaAvailable); err != nil {
 			domainError(w, err)
 			return
 		}
@@ -355,8 +358,8 @@ func (a *App) issueServiceSession(ctx context.Context, serverID int64, login pro
 	var tokens sessionTokens
 	var principal Principal
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		if !serviceSignInOffered(ctx, tx) {
-			return errServiceLoginDisabled
+		if err := serverSignInAvailable(ctx, tx, serverID, serviceSignInTypesSQL); err != nil {
+			return err
 		}
 		user, service, err := resolveServiceAccount(ctx, tx, serverID, login.ID, true)
 		if err != nil {

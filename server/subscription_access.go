@@ -50,19 +50,14 @@ func queuePlanAccess(ctx context.Context, tx *sql.Tx, member int64, p plan) erro
 }
 
 // planAccessRun gives one member their access. It acts for the administrator
-// who asked, and stops when their session or rights end. A run the member
-// started themselves, or one that takes the access instead, uses the key made
-// for it.
+// who asked, and stops when their session or rights end. A run someone else
+// started, or one that takes the access instead, uses the key made for it.
 type planAccessRun struct {
 	app           *App
 	member        int64
 	actor, access string
 	token         string
 	ending        bool
-}
-
-func (a *App) startPlanAccess(member int64, actor, access, token string) {
-	a.startPlanRun(planAccessRun{app: a, member: member, actor: actor, access: access, token: token})
 }
 
 // startPlanRun does the work in the background once a provider slot is free.

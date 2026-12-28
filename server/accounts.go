@@ -195,7 +195,7 @@ func (s *Store) RemoveAdminRole(ctx context.Context, actor, target, role string)
 
 func (s *Store) changeAdminRole(ctx context.Context, actor, target, role string, grant bool) error {
 	return s.write(ctx, func(tx *sql.Tx) error {
-		authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+		authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, "assign_roles")
 		if err != nil {
 			return err
 		}
@@ -204,6 +204,11 @@ func (s *Store) changeAdminRole(ctx context.Context, actor, target, role string,
 		}
 		if err := checkAdminRoleHierarchyTarget(ctx, tx, authority, target); err != nil {
 			return err
+		}
+		if grant {
+			if err := checkAssignableRoles(ctx, tx, authority, []string{role}); err != nil {
+				return err
+			}
 		}
 		statement := "INSERT INTO admin_privileges(user_uuid,role_id) VALUES(?,?) ON CONFLICT DO NOTHING"
 		action := "admin.role.assign"

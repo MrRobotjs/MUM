@@ -30,7 +30,7 @@ func readSubscriptionSettings(ctx context.Context, q queryRower) (subscriptionSe
 
 // subscriptionSettingsView serves GET /api/settings/subscriptions.
 func (a *App) subscriptionSettingsView(w http.ResponseWriter, r *http.Request) {
-	tx, ok := a.administratorRead(w, r)
+	tx, ok := a.permittedRead(w, r, "payment_settings")
 	if !ok {
 		return
 	}
@@ -45,7 +45,7 @@ func (a *App) subscriptionSettingsView(w http.ResponseWriter, r *http.Request) {
 
 // saveSubscriptionSettings serves PUT /api/settings/subscriptions.
 func (a *App) saveSubscriptionSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "payment_settings")
 	if !ok {
 		return
 	}
@@ -63,7 +63,7 @@ func (a *App) saveSubscriptionSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "payment_settings"); err != nil {
 			return err
 		}
 		// Nobody keeps being charged while MUM doesn't follow the payments.
@@ -93,20 +93,16 @@ func (a *App) saveSubscriptionSettings(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// administratorRead opens one consistent read for a signed-in administrator.
+// permittedRead opens one consistent read for someone signed in who holds the
+// permission.
 // The caller rolls it back.
-func (a *App) administratorRead(w http.ResponseWriter, r *http.Request) (*sql.Tx, bool) {
-	actor, ok := a.require(w, r, "administrator")
+func (a *App) permittedRead(w http.ResponseWriter, r *http.Request, name string) (*sql.Tx, bool) {
+	actor, ok := a.require(w, r, name)
 	if !ok {
 		return nil, false
 	}
-	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), name)
 	if err != nil {
-		domainError(w, err)
-		return nil, false
-	}
-	if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
-		_ = tx.Rollback()
 		domainError(w, err)
 		return nil, false
 	}

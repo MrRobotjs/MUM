@@ -101,9 +101,10 @@ func (a *App) activitySummary(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ACTIVITY_SUMMARY_QUERY", "Use only own/all scope and an optional canonical server ID")
 		return
 	}
+	q.Summary = true
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.All)
+	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err != nil {
 		domainError(w, err)
 		return

@@ -1,6 +1,6 @@
 import { HOME_PATH } from '@/router/routePaths';
 import { AdminAccessWaitingBanner } from './AdminAccessWaitingBanner';
-import { generateBreadcrumbs } from './breadcrumbs';
+import { generateBreadcrumbs, openBreadcrumbs } from './breadcrumbs';
 import { useCurrentBreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, Link } from '@tanstack/react-router';
@@ -38,14 +38,14 @@ export const EnhancedAppLayout = ({
   children,
   showSidebar = true,
 }: EnhancedAppLayoutProps) => {
-  const { hasAdminAccess, user } = useAuth();
+  const { hasPermission, hasAnyPermission, user } = useAuth();
   const location = useLocation();
   const isMobile = useIsMobile();
   const [showMobileHeader, setShowMobileHeader] = useState(true);
   const lastScrollY = useRef(0);
 
   const appName = useAppName();
-  const breadcrumbs = generateBreadcrumbs(location.pathname, useCurrentBreadcrumbNames());
+  const breadcrumbs = openBreadcrumbs(generateBreadcrumbs(location.pathname, useCurrentBreadcrumbNames()), hasPermission);
 
   useEffect(() => {
     if (!showSidebar || !isMobile) {
@@ -171,7 +171,7 @@ export const EnhancedAppLayout = ({
               </BreadcrumbList>
             </Breadcrumb>
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              {hasAdminAccess && <ActivityDropdown />}
+              {hasAnyPermission('edit_media_servers', 'sync_libraries', 'system_settings') && <ActivityDropdown />}
               <NotificationsDrawer />
               <NavUser user={{ name: user?.display_name || user?.username || 'User', avatar: '' }} />
             </div>

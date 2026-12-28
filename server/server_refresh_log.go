@@ -226,10 +226,10 @@ type refreshRun struct {
 	Entries  []refreshLogEntry `json:"entries"`
 }
 
-// serverRefreshRuns lists a refresh task's recent runs, newest first, for the
-// administrators who can see the scheduled tasks.
+// serverRefreshRuns lists a refresh task's recent runs, newest first, for
+// the people who can see the scheduled tasks.
 func (a *App) serverRefreshRuns(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.requireAny(w, r, refreshSchedulers...)
 	if !ok {
 		return
 	}
@@ -243,7 +243,7 @@ func (a *App) serverRefreshRuns(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_TASK_QUERY", "Use scope=users or scope=libraries")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), refreshSchedulers...)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -286,8 +286,8 @@ func (a *App) serverRefreshRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows.Close()
-	// Posters are shown to administrators who can read the catalogue.
-	session, authorityErr := readCatalogueAuthority(r.Context(), tx, actor.UUID, bearer(r))
+	// Posters are shown to who can see libraries.
+	session, authorityErr := readCatalogueAuthority(r.Context(), tx, actor.UUID, bearer(r), "view_libraries")
 	if authorityErr == nil {
 		if err := a.addRefreshLogPosters(r.Context(), tx, server, session, runs); err != nil {
 			domainError(w, err)

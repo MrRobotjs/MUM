@@ -5,10 +5,11 @@ import {loadFrontend} from './frontendLoader.mjs';
 // Renders the invite dialog without a browser: React is replaced by a small
 // hook harness and UI components by their names, so the tree can be inspected.
 function load(){
- return loadFrontend("export {InviteModal} from './src/components/invites/InviteModal';export {setAccessToken} from './src/store/authStore';",{mock:{filter:/^react(?:\/jsx-runtime)?$|\/ui\/|^@\/components$|store\/mediaQueryStore$|@fortawesome\/react-fontawesome/,module:path=>(({path:p})=>{
+ return loadFrontend("export {InviteModal} from './src/components/invites/InviteModal';export {setAccessToken} from './src/store/authStore';",{mock:{filter:/^react(?:\/jsx-runtime)?$|\/ui\/|^@\/components$|store\/mediaQueryStore$|contexts\/AuthContext$|@fortawesome\/react-fontawesome/,module:path=>(({path:p})=>{
   if(p==='react/jsx-runtime')return{contents:'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;export const Fragment="fragment";'};
   if(p==='react')return{contents:'export const useState=(v)=>globalThis.inviteView.state(v);export const useEffect=(f,d)=>globalThis.inviteView.effect(f,d);export const useMemo=(f)=>f();export const cloneElement=v=>v;export const useRef=(v)=>globalThis.inviteView.state({current:v})[0];'};
   if(p.endsWith('mediaQueryStore'))return{contents:'export const useMediaQuery=()=>globalThis.inviteDesktop===true;'};
+  if(p.endsWith('AuthContext'))return{contents:'export const useAuth=()=>({isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});'};
   if(p==='@/components')return{contents:'export const ServiceIcon="ServiceIcon";'};
   const names=p.endsWith('/collapsible')?['Collapsible','CollapsibleContent','CollapsibleTrigger']:p.endsWith('/select')?['Select','SelectContent','SelectItem','SelectTrigger','SelectValue']:p.endsWith('react-fontawesome')?['FontAwesomeIcon']:p.endsWith('/responsive-dialog')?['ResponsiveDialog']:[p.split('/').at(-1).replace(/^./,x=>x.toUpperCase())];
   return{contents:names.map(n=>`export const ${n}=${JSON.stringify(n)};`).join('')};

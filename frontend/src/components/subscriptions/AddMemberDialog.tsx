@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { faRightLeft, faUserPlus } from '@fortawesome/free-solid-svg-icons'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -11,10 +11,8 @@ import { MUMAccountPicker } from '../users/MUMAccountPicker'
 import { useAlerts } from '../../contexts'
 import { usePlans } from '../../hooks/usePlans'
 import type { MUMAccountOption } from '../../lib/mumAccounts'
-import { addPlanMember, changeMemberPlan, type PlanMember } from '../../lib/planMembers'
+import { addPlanMember, changeMemberPlan, fetchAddablePeople, type PlanMember } from '../../lib/planMembers'
 import { formatRate, priceEvery, priceText, type Plan, type PlanPrice } from '../../lib/plans'
-
-const NOBODY: readonly string[] = []
 
 /** How long someone put on the plan by hand has it. */
 const lasts = (plan: Plan, forLife: boolean, trial: boolean, every: PlanPrice['every'] | undefined) =>
@@ -23,8 +21,8 @@ const lasts = (plan: Plan, forLife: boolean, trial: boolean, every: PlanPrice['e
     : plan.price ? `They have it for one ${every ?? plan.price.every} from today. MUM doesn’t collect the payment.`
       : `They have it for ${plan.length_days} ${plan.length_days === 1 ? 'day' : 'days'} from today.`
 
-/** Puts a person on a plan, or moves a member to another one. Without a person it asks for one; members are already on a plan and aren't offered. */
-export function AddMemberDialog({ person, member, members = NOBODY, close, onAdded }: { person?: { uuid: string; name: string }; member?: PlanMember; members?: readonly string[]; close: () => void; onAdded: () => Promise<unknown> }) {
+/** Puts a person on a plan, or moves a member to another one. Without a person it asks for one who isn't on a plan. */
+export function AddMemberDialog({ person, member, close, onAdded }: { person?: { uuid: string; name: string }; member?: PlanMember; close: () => void; onAdded: () => Promise<unknown> }) {
   const { success, error: showError } = useAlerts()
   const { data, error } = usePlans()
   const plans = useMemo(() => (data?.plans ?? []).filter((p) => !p.archived_at && p.id !== member?.plan_id), [data, member])
@@ -35,7 +33,6 @@ export function AddMemberDialog({ person, member, members = NOBODY, close, onAdd
   const [yearly, setYearly] = useState(false)
   const [endsAll, setEndsAll] = useState(false)
   const [busy, setBusy] = useState(false)
-  const offered = useCallback((a: MUMAccountOption) => a.userType !== 'owner' && !members.includes(a.uuid), [members])
   const who = member ? { uuid: member.user_uuid, name: member.name } : person ?? (chosen ? { uuid: chosen.uuid, name: chosen.displayName } : null)
   const plan = plans.find((p) => String(p.id) === planId)
   const year = plan?.price?.every === 'month' ? priceEvery(plan, 'year') : null
@@ -72,7 +69,7 @@ export function AddMemberDialog({ person, member, members = NOBODY, close, onAdd
         </>
       }>
       <div className="space-y-5">
-        {person || member ? null : <MUMAccountPicker id="plan-member" offered={offered} selected={chosen} onSelect={setChosen} />}
+        {person || member ? null : <MUMAccountPicker id="plan-member" load={fetchAddablePeople} selected={chosen} onSelect={setChosen} />}
         <div className="space-y-2">
           <Label htmlFor="plan-member-plan">Plan</Label>
           {error ? <p className="text-sm text-destructive">{(error as Error).message}</p> : data && !plans.length ? <p className="text-sm text-muted-foreground">{member ? 'There is no other plan. Create one first.' : 'There are no plans yet. Create one first.'}</p> : (

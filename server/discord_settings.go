@@ -38,13 +38,17 @@ type discordSettings struct {
 	SignInAdmins bool
 	DefaultAuth  bool
 	DefaultGuild bool
+	// SignInWaiting is set when someone without Administrator changed the
+	// client ID, secret or redirect address: whoever controls those can say who
+	// signs in, so Discord isn't used until an administrator allows it.
+	SignInWaiting bool
 }
 
 func readDiscordSettings(ctx context.Context, q queryRower) (discordSettings, error) {
 	var s discordSettings
 	err := q.QueryRowContext(ctx, `SELECT revision,oauth_enabled,coalesce(client_id,''),coalesce(client_secret,''),coalesce(redirect_uri_invite,''),coalesce(guild_id,''),coalesce(guild_name,''),coalesce(server_invite_url,''),coalesce(verified_at,''),
-	 sign_in_enabled,sign_in_admins,default_require_auth,default_require_guild FROM discord_settings WHERE singleton=1`).
-		Scan(&s.Revision, &s.Enabled, &s.ClientID, &s.secret, &s.RedirectURI, &s.GuildID, &s.GuildName, &s.InviteURL, &s.VerifiedAt, &s.SignIn, &s.SignInAdmins, &s.DefaultAuth, &s.DefaultGuild)
+	 sign_in_enabled,sign_in_admins,default_require_auth,default_require_guild,sign_in_waiting FROM discord_settings WHERE singleton=1`).
+		Scan(&s.Revision, &s.Enabled, &s.ClientID, &s.secret, &s.RedirectURI, &s.GuildID, &s.GuildName, &s.InviteURL, &s.VerifiedAt, &s.SignIn, &s.SignInAdmins, &s.DefaultAuth, &s.DefaultGuild, &s.SignInWaiting)
 	return s, err
 }
 
@@ -194,14 +198,14 @@ func (a *App) discordSettingsDTO(ctx context.Context, s discordSettings) map[str
 		"oauth_auth_url": nil, "redirect_uri_invite": nullable(redirect), "redirect_problem": discordRedirectProblem(redirect), "redirect_uri_admin": nil,
 		"default_require_discord_auth": s.DefaultAuth, "default_require_discord_guild_membership": s.DefaultGuild, "enable_membership_requirement": false,
 		"guild_id": nullable(s.GuildID), "guild_name": nullable(s.GuildName), "server_invite_url": nullable(s.InviteURL),
-		"sign_in_enabled": s.SignIn, "sign_in_admins": s.SignIn && s.SignInAdmins, "invite_ready": inviteReady, "membership_ready": inviteReady && s.GuildID != "",
+		"sign_in_enabled": s.SignIn, "sign_in_admins": s.SignIn && s.SignInAdmins, "sign_in_waiting": s.SignInWaiting, "invite_ready": inviteReady, "membership_ready": inviteReady && s.GuildID != "",
 		"enable_bot": false, "bot_token_set": false, "monitored_role_id": nil, "thread_channel_id": nil, "bot_log_channel_id": nil,
 		"whitelist_sharers": false, "admin_linked": false, "admin_user": nil, "verified_at": nullable(s.VerifiedAt),
 	}
 }
 
 func (a *App) getDiscordSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -212,7 +216,7 @@ func (a *App) getDiscordSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var s discordSettings
-	if err = notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err == nil {
+	if err = sessionPermission(r.Context(), tx, p.UUID, bearer(r), "integrations_destinations"); err == nil {
 		s, err = readDiscordSettings(r.Context(), tx)
 	}
 	if err == nil {
@@ -240,6 +244,8 @@ type discordSettingsInput struct {
 	RequireGuild bool `json:"default_require_discord_guild_membership"`
 	SignIn       bool `json:"sign_in_enabled"`
 	SignInAdmins bool `json:"sign_in_admins"`
+	// AllowSignIn lets MUM use an application that waits.
+	AllowSignIn bool `json:"allow_sign_in"`
 	// Features that are not implemented: accepted only when off/empty.
 	Bot           bool   `json:"enable_bot"`
 	Membership    bool   `json:"enable_membership_requirement"`
@@ -261,7 +267,7 @@ func validRedirectURI(raw string) bool {
 }
 
 func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -322,6 +328,17 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 	requireGuild := input.RequireGuild
 	requireAuth := input.RequireAuth || requireGuild
 	signInAdmins := input.SignIn && input.SignInAdmins
+	// Who can sign in belongs to Sign-in Settings.
+	changesSignIn := input.SignIn != current.SignIn || signInAdmins != current.SignInAdmins
+	if changesSignIn && !p.can("sign_in_settings") {
+		fail(w, 403, "FORBIDDEN", "Sign-in Settings permission required to change who can sign in with Discord")
+		return
+	}
+	if input.AllowSignIn && !p.Admin {
+		fail(w, 403, "FORBIDDEN", "Only an administrator can allow sign-in with Discord")
+		return
+	}
+	changesApplication := clientID != current.ClientID || secret != current.secret || redirect != current.RedirectURI
 	if (requireAuth || input.SignIn) && !input.Enabled {
 		fail(w, 400, "DISCORD_OAUTH_REQUIRED", "Turn on Discord before requiring Discord on new invites or allowing sign-in with Discord")
 		return
@@ -369,12 +386,28 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var saved discordSettings
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "integrations_destinations"); err != nil {
 			return err
 		}
+		if changesSignIn {
+			if err := requirePermission(r.Context(), tx, p.UUID, "sign_in_settings"); err != nil {
+				return err
+			}
+		}
+		administrator, err := hasPermission(r.Context(), tx, p.UUID, "administrator")
+		if err != nil {
+			return err
+		}
+		if input.AllowSignIn && !administrator {
+			return ErrForbidden
+		}
+		waiting := current.SignInWaiting
+		if input.AllowSignIn || changesApplication {
+			waiting = !administrator
+		}
 		result, err := tx.ExecContext(r.Context(), `UPDATE discord_settings SET oauth_enabled=?,client_id=nullif(?,''),client_secret=nullif(?,''),redirect_uri_invite=nullif(?,''),guild_id=nullif(?,''),guild_name=nullif(?,''),server_invite_url=nullif(?,''),verified_at=nullif(?,''),
-		 default_require_auth=?,default_require_guild=?,sign_in_enabled=?,sign_in_admins=?,updated_at=?,revision=revision+1 WHERE singleton=1 AND revision=?`,
-			input.Enabled, clientID, secret, redirect, guild, guildName, invite, verified, requireAuth, requireGuild, input.SignIn, signInAdmins, utcTimestamp(time.Now()), current.Revision)
+		 default_require_auth=?,default_require_guild=?,sign_in_enabled=?,sign_in_admins=?,sign_in_waiting=?,updated_at=?,revision=revision+1 WHERE singleton=1 AND revision=?`,
+			input.Enabled, clientID, secret, redirect, guild, guildName, invite, verified, requireAuth, requireGuild, input.SignIn, signInAdmins, waiting, utcTimestamp(time.Now()), current.Revision)
 		if err != nil {
 			return err
 		}
@@ -382,7 +415,7 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 			return ErrConflict
 		}
 		details, _ := json.Marshal(map[string]any{"enable_oauth": input.Enabled, "client_id": clientID, "secret_changed": secret != current.secret, "verified": verified != "",
-			"guild_id": guild, "sign_in": input.SignIn, "sign_in_admins": signInAdmins, "default_require_auth": requireAuth, "default_require_guild": requireGuild})
+			"guild_id": guild, "sign_in": input.SignIn, "sign_in_admins": signInAdmins, "sign_in_waiting": waiting, "default_require_auth": requireAuth, "default_require_guild": requireGuild})
 		if _, err = tx.ExecContext(r.Context(), "INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,'settings.discord.save',?,?)", p.UUID, string(details), utcTimestamp(time.Now())); err != nil {
 			return err
 		}
@@ -397,7 +430,7 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) testDiscordSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
@@ -414,7 +447,7 @@ func (a *App) testDiscordSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback()
 	var s discordSettings
-	if err = notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err == nil {
+	if err = sessionPermission(r.Context(), tx, p.UUID, bearer(r), "integrations_destinations"); err == nil {
 		s, err = readDiscordSettings(r.Context(), tx)
 	}
 	if err == nil {

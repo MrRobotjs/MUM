@@ -24,7 +24,8 @@ import { appLinks } from '../router/appLinks';
 
 /** Everyone's own page after signing in, administrators included: only what is theirs, and only the parts that apply. */
 export const HomePage = () => {
-  const { user, isAdministrator, hasAnyPermission } = useAuth();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
+  const canEditMessage = hasPermission('general_settings');
   const { discover } = useDiscoverFeature();
   const { data: subscription, mutate } = useOwnSubscription(useSubscriptionsFeature());
   const { home, error, loading, retry, streams, colors } = useHome();
@@ -32,8 +33,8 @@ export const HomePage = () => {
   const member = subscription?.member ?? null;
   return (
     <div className="space-y-8">
-      <PageHeader title={name ? `Welcome ${name}` : 'Welcome'} actions={isAdministrator && home && !home.message ? <EditMessage message={null} onSaved={retry} /> : undefined} />
-      {home?.message ? <HomeMessageCard message={home.message} edit={isAdministrator ? <EditMessage message={home.message} onSaved={retry} /> : undefined} /> : null}
+      <PageHeader title={name ? `Welcome ${name}` : 'Welcome'} actions={canEditMessage && home && !home.message ? <EditMessage message={null} onSaved={retry} /> : undefined} />
+      {home?.message ? <HomeMessageCard message={home.message} edit={canEditMessage ? <EditMessage message={home.message} onSaved={retry} /> : undefined} /> : null}
       {home ? <HomeNotices home={home} member={member} refresh={mutate} /> : null}
       {error && !home ? (
         <Alert variant="destructive">
@@ -50,7 +51,7 @@ export const HomePage = () => {
         {hasAnyPermission('view_issues', 'report_issues') ? <YourIssues /> : null}
       </div>
       {home ? <RecentlyAdded titles={home.recently_added} /> : null}
-      {home ? <RecentlyWatched plays={home.recent_plays} more={isAdministrator && user ? <Link {...appLinks.userHistory(user.uuid)} className={seeAllClass}>See all</Link> : undefined} /> : null}
+      {home ? <RecentlyWatched plays={home.recent_plays} more={hasPermission('view_users') && hasPermission('view_history') && user ? <Link {...appLinks.userHistory(user.uuid)} className={seeAllClass}>See all</Link> : undefined} /> : null}
     </div>
   );
 };

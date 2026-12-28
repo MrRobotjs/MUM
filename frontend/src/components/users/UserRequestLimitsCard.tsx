@@ -46,7 +46,7 @@ function LimitsEditor({ target, saved, done }: { target: string; saved: UserLimi
 }
 
 /** A person's request limits on their user page: the default, their plan's or their own. */
-export function UserRequestLimitsCard({ target }: { target: string }) {
+export function UserRequestLimitsCard({ target, editable }: { target: string; editable: boolean }) {
   const { data, error, isLoading, mutate } = useSWR(userLimitsPath(target), () => fetchUserLimits(target))
   const [open, setOpen] = useState(false)
   const summary = data
@@ -60,7 +60,7 @@ export function UserRequestLimitsCard({ target }: { target: string }) {
     <Card>
       <SettingHeader title="Request limits" summary={summary}
         info={<><p>How many movies, seasons and albums this person may request. Declined requests don’t count, and administrators have no limits.</p>{data ? <p>Requested in the limit periods: {used(data.used)}.</p> : null}</>}
-        action={data && !data.exempt ? <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Cancel' : 'Change'}</Button> : null} />
+        action={data && !data.exempt && editable ? <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Cancel' : 'Change'}</Button> : null} />
       {(open && data && !data.exempt) || error ? (
         <CardContent>
           {open && data && !data.exempt ? <LimitsEditor key={data.revision} target={target} saved={data} done={done} /> : null}

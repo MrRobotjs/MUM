@@ -8,7 +8,7 @@ async function load(){
   if(p==='react')return{contents:'export const useState=v=>[typeof v==="function"?v():v,()=>{}];export const useSyncExternalStore=(s,r)=>r();export const useEffect=f=>f();'};
   if(p==='swr')return{contents:'export default (key,fetcher,options)=>{globalThis.streamTransport.options=options;return globalThis.streamTransport.swr;};'};
   if(p.endsWith('AlertContext'))return{contents:'export const useAlerts=()=>({success(){},error(){}});'};
-  if(p.endsWith('AuthContext'))return{contents:'export const useAuth=()=>({user:{uuid:"actor"},isAdministrator:true});'};
+  if(p.endsWith('AuthContext'))return{contents:'export const useAuth=()=>({user:{uuid:"actor"},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});'};
   if(p.endsWith('authStore'))return{contents:'export const getAccessToken=()=>globalThis.streamTransport.token;export const getAuthSnapshot=()=>({accessToken:globalThis.streamTransport.token});export const subscribeToAuthStore=()=>()=>{};'};
   if(p.endsWith('realtimeSocket'))return{contents:'export const getRealtimeState=()=>({connected:globalThis.streamTransport.connected});export const onConnectionChange=()=>()=>{};'};
   if(p.endsWith('activityRealtime'))return{contents:'export const watchActivity=(actor,scope,refresh)=>{globalThis.streamTransport.invalidate=refresh;return()=>{};};'};

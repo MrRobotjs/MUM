@@ -81,8 +81,9 @@ func (a *App) accountServiceAvatar(ctx context.Context, tx *sql.Tx, person, sess
 	return "", rows.Err()
 }
 
-// imageActor is the live session's user and whether they are an administrator.
-func imageActor(ctx context.Context, tx *sql.Tx, session string) (string, bool, error) {
+// imageActor is the live session's user and whether they see everyone's
+// pictures, as people who see the user list do.
+func imageActor(ctx context.Context, tx *sql.Tx, session string, others ...string) (string, bool, error) {
 	var actor string
 	if err := tx.QueryRowContext(ctx, `SELECT user_uuid FROM app_sessions WHERE id=? AND refresh_expires_at>?`, session, utcTimestamp(time.Now())).Scan(&actor); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -93,7 +94,7 @@ func imageActor(ctx context.Context, tx *sql.Tx, session string) (string, bool, 
 	if _, err := loadPrincipal(ctx, tx, actor); err != nil {
 		return "", false, ErrForbidden
 	}
-	err := requirePermission(ctx, tx, actor, "administrator")
+	err := requireAnyPermission(ctx, tx, actor, others...)
 	if errors.Is(err, ErrForbidden) {
 		return actor, false, nil
 	}
@@ -107,7 +108,7 @@ func (a *App) readServiceAvatarSource(ctx context.Context, session string, item 
 		return source, err
 	}
 	defer tx.Rollback()
-	actor, admin, err := imageActor(ctx, tx, session)
+	actor, admin, err := imageActor(ctx, tx, session, "view_users", "view_streams", "view_history", "view_media_servers")
 	if err != nil {
 		return source, err
 	}
@@ -137,7 +138,7 @@ func (a *App) readDiscordAvatarSource(ctx context.Context, session string, item 
 		return source, err
 	}
 	defer tx.Rollback()
-	actor, admin, err := imageActor(ctx, tx, session)
+	actor, admin, err := imageActor(ctx, tx, session, "view_users")
 	if err != nil {
 		return source, err
 	}

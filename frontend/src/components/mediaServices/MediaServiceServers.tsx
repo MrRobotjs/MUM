@@ -8,6 +8,7 @@ import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { type MediaService } from '../../hooks/useMediaServices'
 import { useMediaServiceToggle } from '../../hooks/useMediaServiceToggle'
 import { useServers, type Server } from '../../hooks/useServers'
+import { useAuth } from '../../contexts/AuthContext'
 import { useAlerts } from '../../contexts'
 import { ApiError, requestJson } from '../../util/apiClient'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -20,6 +21,7 @@ import { ConfirmAction, ServiceSettingIcon, TabHeading } from '../users/AccountS
 import { Row } from '../library/LibraryOverview'
 import { MediaServiceFeatures } from './MediaServiceFeatures'
 import { ServerVersionNote } from './TestedVersion'
+import { SignInWaitingNote } from '../common/SignInWaitingNote'
 import { AutoLanguagesDialog } from './AutoLanguagesDialog'
 import { ServerIcon } from '../users/ServerIcon'
 import { serverColorStyle } from '@/lib/serverColor'
@@ -46,6 +48,8 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
   const routes = useServerRoutes()
   const { formatTimestamp, formatRelative } = useAccountDisplay()
   const navigate = useNavigate()
+  const { hasPermission } = useAuth()
+  const canEdit = hasPermission('edit_media_servers')
   const { success, error: showError } = useAlerts()
   const { busy: serviceBusy, toggle: toggleService } = useMediaServiceToggle()
   const { servers, loading, error, refresh } = useServers({ serviceType: service.id })
@@ -77,6 +81,12 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
     } finally {
       setPending(null)
     }
+  }
+
+  const allowSignIn = async (server: Server) => {
+    await requestJson(`/api/servers/${server.id}`, { method: 'PATCH', body: JSON.stringify({ allow_sign_in: true, revision: server.revision }) })
+    success(`People can sign in with ${server.server_nickname} again.`)
+    await refresh()
   }
 
   const removeServer = async () => {
@@ -112,9 +122,9 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Label htmlFor={switchId} className="text-sm text-muted-foreground">{service.enabled ? 'On' : 'Off'}</Label>
-              <Switch id={switchId} checked={service.enabled} disabled={serviceBusy !== null || (!service.enabled && serviceServers.length === 0)}
-                onCheckedChange={on => void toggleService(service, on)} aria-label={`Turn ${service.name} ${service.enabled ? 'off' : 'on'}`} />
+              {canEdit ? <Label htmlFor={switchId} className="text-sm text-muted-foreground">{service.enabled ? 'On' : 'Off'}</Label> : <span className="text-sm text-muted-foreground">{service.enabled ? 'On' : 'Off'}</span>}
+              {canEdit && <Switch id={switchId} checked={service.enabled} disabled={serviceBusy !== null || (!service.enabled && serviceServers.length === 0)}
+                onCheckedChange={on => void toggleService(service, on)} aria-label={`Turn ${service.name} ${service.enabled ? 'off' : 'on'}`} />}
             </div>
           </div>
         </CardHeader>
@@ -123,7 +133,7 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
           <MediaServiceFeatures features={service.features} columns />
           {!service.enabled ? (
             <p className="text-xs text-muted-foreground">
-              {serviceServers.length ? `${service.name} is off: MUM doesn’t sync, monitor or invite to its servers until it’s turned on.` : `Add a server to turn ${service.name} on.`}
+              {serviceServers.length ? `${service.name} is off: MUM doesn’t sync, monitor or invite to its servers until it’s turned on.` : !canEdit ? `${service.name} has no servers yet.` : `Add a server to turn ${service.name} on.`}
             </p>
           ) : null}
         </CardContent>
@@ -135,7 +145,7 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
             <TabHeading icon={faServer} title="Servers"
               description={loading && !serviceServers.length ? `${service.name} servers MUM manages`
                 : serviceServers.length ? `${serviceServers.length} server${serviceServers.length === 1 ? '' : 's'} · ${onCount} on` : `No ${service.name} servers yet`} />
-            <Button size="sm" onClick={addServer}><FontAwesomeIcon icon={faPlus} />Add server</Button>
+            {canEdit && <Button size="sm" onClick={addServer}><FontAwesomeIcon icon={faPlus} />Add server</Button>}
           </div>
         </CardHeader>
         <CardContent>
@@ -149,7 +159,7 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
             <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading servers…</div>
           ) : serviceServers.length === 0 ? (
             <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-              Add a {service.name} server to start managing its users, libraries and activity.
+              {canEdit ? `Add a ${service.name} server to start managing its users, libraries and activity.` : 'Servers added here show up on this page.'}
             </div>
           ) : (
             <div className="grid gap-4 lg:grid-cols-2">
@@ -169,9 +179,9 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
-                        <Label htmlFor={serverSwitch} className="text-sm text-muted-foreground">{server.is_active ? 'On' : 'Off'}</Label>
-                        <Switch id={serverSwitch} checked={server.is_active} disabled={!service.enabled || pending !== null}
-                          onCheckedChange={() => void toggleServer(server)} aria-label={`Turn ${server.server_nickname} ${server.is_active ? 'off' : 'on'}`} />
+                        {canEdit ? <Label htmlFor={serverSwitch} className="text-sm text-muted-foreground">{server.is_active ? 'On' : 'Off'}</Label> : <span className="text-sm text-muted-foreground">{server.is_active ? 'On' : 'Off'}</span>}
+                        {canEdit && <Switch id={serverSwitch} checked={server.is_active} disabled={!service.enabled || pending !== null}
+                          onCheckedChange={() => void toggleServer(server)} aria-label={`Turn ${server.server_nickname} ${server.is_active ? 'off' : 'on'}`} />}
                       </div>
                     </div>
                     <div className="space-y-2 text-sm">
@@ -183,7 +193,11 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
                       </Row>
                     </div>
                     <ServerVersionNote service={service} server={server} />
-                    {!service.enabled ? <p className="text-xs text-muted-foreground">Turn {service.name} on to change this server’s switch.</p> : null}
+                    {server.sign_in_waiting && (
+                      <SignInWaitingNote title="Nobody can sign in with this server yet" allow={() => allowSignIn(server)}
+                        reason="Someone who isn’t an administrator added it or changed its address or key. MUM trusts a server to say who is signing in, so allow this only if the address above is really yours. If you’re not sure, choose Edit and enter the address and key yourself." />
+                    )}
+                    {canEdit && !service.enabled ? <p className="text-xs text-muted-foreground">Turn {service.name} on to change this server’s switch.</p> : null}
                     <div className="flex flex-wrap gap-2">
                       {!setup ? (
                         <>
@@ -192,24 +206,24 @@ export const MediaServiceServers = ({ service, setup = false }: MediaServiceServ
                               <a href={web} target="_blank" rel="noopener noreferrer"><FontAwesomeIcon icon={faArrowUpRightFromSquare} />Open server</a>
                             </Button>
                           ) : null}
-                          <Button size="sm" variant="outline" onClick={() => navigate(appLinks.serverEdit(service.id, routes.settingsSlug({...server, service_type: service.id})))}>
+                          {canEdit && <Button size="sm" variant="outline" onClick={() => navigate(appLinks.serverEdit(service.id, routes.settingsSlug({...server, service_type: service.id})))}>
                             <FontAwesomeIcon icon={faPen} />Edit
-                          </Button>
-                          {importsHistory(service.id) ? (
+                          </Button>}
+                          {hasPermission('import_history') && importsHistory(service.id) ? (
                             <Button size="sm" variant="outline" disabled={!service.enabled || !server.is_active} onClick={() => setImporting(server)}>
                               <FontAwesomeIcon icon={faFileImport} />Import History
                             </Button>
                           ) : null}
-                          {service.id === 'plex' ? (
+                          {hasPermission('auto_languages') && service.id === 'plex' ? (
                             <Button size="sm" variant="outline" onClick={() => setLanguages(server)}>
                               <FontAwesomeIcon icon={faLanguage} />Auto Languages
                             </Button>
                           ) : null}
                         </>
                       ) : null}
-                      <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(server)} disabled={pending !== null}>
+                      {hasPermission('remove_media_servers') && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(server)} disabled={pending !== null}>
                         <FontAwesomeIcon icon={faTrash} />Remove
-                      </Button>
+                      </Button>}
                     </div>
                   </div>
                 )

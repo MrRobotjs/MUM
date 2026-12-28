@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useServerTimeline } from '../../hooks/useServerTimeline';
 import { HistoryTable, initialHistoryView, type HistoryView } from './HistoryTable';
@@ -17,8 +17,8 @@ const rememberedServer = () => {
   }
 };
 
-export function ServerHistory({ serverId, description }: { serverId?: string; description: string }) {
-  const { isAdministrator } = useAuth();
+export function ServerHistory({ serverId, description, actions }: { serverId?: string; description: string; actions?: ReactNode }) {
+  const { hasPermission } = useAuth();
   const pinned = serverId !== undefined;
   const [view, setView] = useState<HistoryView>(() => ({ ...initialHistoryView, server: serverId ?? rememberedServer() ?? 'all' }));
   useEffect(() => { if (pinned) setView({ ...initialHistoryView, server: serverId }); }, [pinned, serverId]);
@@ -36,5 +36,5 @@ export function ServerHistory({ serverId, description }: { serverId?: string; de
       try { window.localStorage.setItem(lastServerKey, server); } catch { /* the choice just isn't remembered */ }
     }
   };
-  return <HistoryTable history={history} mode={{ kind: 'server', pickServer: !pinned }} view={view} onViewChange={onViewChange} admin={isAdministrator} description={description} />;
+  return <HistoryTable history={history} mode={{ kind: 'server', pickServer: !pinned }} view={view} onViewChange={onViewChange} canDelete={hasPermission('delete_history')} actions={actions} description={description} />;
 }

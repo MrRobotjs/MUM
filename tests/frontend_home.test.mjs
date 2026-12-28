@@ -94,7 +94,7 @@ export const render=()=>renderToString(React.createElement(HomePage)).replaceAll
     module: s => s === '@tanstack/react-router' ? `import React from 'react'; export const Link=({children,to,params,search,...p})=>React.createElement('a',{...p,href:to},children); export const useNavigate=()=>()=>{}; export const useParams=()=>({}); export const useSearch=()=>({}); export const useLocation=()=>({pathname:'/home'}); export const Navigate=()=>null;`
       : s === '../components' ? "import React from 'react'; export const PageHeader=({title,actions})=>React.createElement('div',null,React.createElement('h1',null,title),actions);"
       : s === '../../contexts' ? 'export const useAlerts=()=>({success(){},error(){}});'
-      : /AuthContext$/.test(s) ? "const f=()=>globalThis.homeFixture; export const useAuth=()=>({user:{uuid:'u',username:'kim'},isAdministrator:f().admin,hasAnyPermission:()=>f().issues,hasPermission:()=>false});"
+      : /AuthContext$/.test(s) ? "const f=()=>globalThis.homeFixture; export const useAuth=()=>({user:{uuid:'u',username:'kim'},isAdministrator:f().admin,hasAnyPermission:()=>f().issues,hasPermission:p=>f().admin||(f().held??[]).includes(p)});"
       : /useHome$/.test(s) ? 'export const useHome=()=>globalThis.homeFixture.home;'
       : /useOwnSubscription$/.test(s) ? 'export const useOwnSubscription=on=>({data:on?{member:globalThis.homeFixture.member}:undefined,mutate:async()=>{}});'
       : /usePlans$/.test(s) ? 'export const useSubscriptionsFeature=()=>globalThis.homeFixture.subscriptions; export const usePlans=()=>({}); export const usePlanServers=()=>({});'
@@ -137,6 +137,8 @@ export const render=()=>renderToString(React.createElement(HomePage)).replaceAll
   // Requests and issues aren't read while they are off.
   assert.deepEqual(headings(show({...full, requests: [request], member: member()})), ['Watching now', 'Your servers', 'Recently added', 'Recently watched']);
   assert.match(show({...full, admin: true}), /See all/);
+  assert.match(show({...full, held: ['view_users', 'view_history']}), /See all/);
+  assert.doesNotMatch(show({...full, held: ['view_history']}), /See all/);
   assert.match(show({home: home({home: undefined, error: Error('Offline')})}), /Failed to load your page.*Offline.*Retry/s);
 });
 

@@ -79,7 +79,7 @@ type collectionRow struct {
 }
 
 func (a *App) libraryCollections(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -93,7 +93,7 @@ func (a *App) libraryCollections(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r))
+	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r), "view_libraries")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -160,7 +160,7 @@ func (a *App) readCollectionImageSource(ctx context.Context, session string, col
 		}
 		return source, err
 	}
-	if err := requirePermission(ctx, tx, source.Actor, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, source.Actor, "view_libraries"); err != nil {
 		return source, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT s.service_type,s.url,coalesce(s.api_key,''),c.external_id,coalesce(c.thumb_path,''),l.id,s.id,s.config_revision,coalesce(l.library_type,''),l.external_id

@@ -12,9 +12,10 @@ import React from 'react';import {renderToString} from 'react-dom/server';import
 export const render=()=>renderToString(React.createElement(ActivityCard));
 export const renderFixed=()=>renderToString(React.createElement(ActivityStatistics,{fixedServer:{id:2,name:'Plex++'}}));
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /lib\/dashboard$|lib\/serverRoutes$|hooks\/useAccountDisplay$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /lib\/dashboard$|lib\/serverRoutes$|hooks\/useAccountDisplay$|contexts\/AuthContext$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{href:p.to.replace(/[$](\\w+)/g,(_,k)=>p.params?.[k]??''),className:p.className},p.children);"
       : /lib\/serverRoutes$/.test(s) ? 'export const useServerRoutes=()=>({slugFor:id=>id===2?"plex/plex++":undefined,servers:[]});'
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({user:{uuid:"me"},isOwner:true,isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});'
       : /lib\/dashboard$/.test(s) ? 'export const fetchActivityStats=async()=>null;export const useDashboardData=()=>globalThis.activityCard;'
       : "export const useAccountDisplay=()=>({formatRelative:v=>'AGO:'+v,formatTimestamp:(v,style)=>(style==='date'?'DATE:':'AT:')+v});",
   }});

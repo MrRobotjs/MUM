@@ -89,14 +89,17 @@ func validAdminMemberCursor(value string) bool {
 // Authorization and all DTO reads use one coherent query-only snapshot. Role
 // names, display settings and service ownership are never authorization inputs.
 func (a *App) beginAdminRoleRead(ctx context.Context, actor, access string) (*sql.Tx, error) {
+	return a.beginPermittedRead(ctx, actor, access, "administrator")
+}
+
+// beginPermittedRead opens a read for a current session that holds at least one
+// of the permissions.
+func (a *App) beginPermittedRead(ctx context.Context, actor, access string, names ...string) (*sql.Tx, error) {
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	if err = accountPreferenceAuthority(ctx, tx, actor, access); err == nil {
-		err = requirePermission(ctx, tx, actor, "administrator")
-	}
-	if err != nil {
+	if err = sessionPermission(ctx, tx, actor, access, names...); err != nil {
 		tx.Rollback()
 		return nil, err
 	}
@@ -173,11 +176,35 @@ func readAdminRoles(ctx context.Context, tx *sql.Tx, id string) ([]adminRoleReco
 	return result, nil
 }
 
-func projectAdminRoleCapabilities(ctx context.Context, tx *sql.Tx, roles []adminRoleRecord, hierarchy adminRoleHierarchyActor) error {
+// adminRoleReaches is what an account may do with roles: each part has the
+// reach of its own permission.
+type adminRoleReaches struct {
+	Create, Edit, Delete, Assign adminRoleHierarchyActor
+}
+
+func readAdminRoleReaches(ctx context.Context, tx *sql.Tx, actor string) (adminRoleReaches, error) {
+	var out adminRoleReaches
+	for _, part := range []struct {
+		name string
+		to   *adminRoleHierarchyActor
+	}{{"create_roles", &out.Create}, {"edit_roles", &out.Edit}, {"delete_roles", &out.Delete}, {"assign_roles", &out.Assign}} {
+		reach, err := readAdminRoleReach(ctx, tx, actor, part.name)
+		if err != nil {
+			return out, err
+		}
+		*part.to = reach
+	}
+	return out, nil
+}
+
+func projectAdminRoleCapabilities(ctx context.Context, tx *sql.Tx, roles []adminRoleRecord, reach adminRoleReaches) error {
 	blocked := map[string]bool{}
-	if !hierarchy.Owner {
+	if !reach.Edit.Owner {
+		// A role can't be edited while someone who has it is out of reach.
 		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT g.role_id FROM admin_privileges g JOIN user_accounts u ON u.uuid=g.user_uuid
-		 WHERE u.uuid=? OR u.kind<>'local' OR coalesce((SELECT max(r.position) FROM admin_privileges other JOIN admin_roles r ON r.id=other.role_id WHERE other.user_uuid=u.uuid),-1)>=?`, hierarchy.UUID, hierarchy.Ceiling)
+		 WHERE u.uuid=?1 OR u.kind<>'local' OR coalesce((SELECT max(r.position) FROM admin_privileges other JOIN admin_roles r ON r.id=other.role_id WHERE other.user_uuid=u.uuid),-1)>=?2
+		 OR (NOT ?3 AND EXISTS(SELECT 1 FROM admin_privileges other JOIN admin_role_permissions p ON p.role_id=other.role_id WHERE other.user_uuid=u.uuid AND p.permission_id='admin'))`,
+			reach.Edit.UUID, reach.Edit.Ceiling, reach.Edit.holds("admin"))
 		if err != nil {
 			return err
 		}
@@ -198,41 +225,30 @@ func projectAdminRoleCapabilities(ctx context.Context, tx *sql.Tx, roles []admin
 	}
 	for i := range roles {
 		role := &roles[i]
-		role.MemberChanges = !role.Protected && (hierarchy.Owner || role.Position < hierarchy.Ceiling)
-		role.MemberAssignment = role.MemberChanges
+		supported, givable := true, true
 		for _, permission := range role.Permissions {
-			if !permission.Implemented {
-				role.MemberAssignment = false
-			}
+			supported = supported && permission.Implemented
+			givable = givable && reach.Assign.checkGiving(permission.ID) == nil
 		}
-		role.CanUpdate = role.MemberAssignment && (hierarchy.Owner || !blocked[role.ID] && role.UserCount <= 10000)
-		role.CanDelete = role.MemberChanges && (hierarchy.Owner || role.UserCount == 0 && role.MemberAssignment)
-		role.CanReorder = !role.Protected && (hierarchy.Owner || role.CanUpdate)
-		// Only the owner gives out the Administrator permission: a
-		// delegated administrator may edit such a role within rank, not assign it.
-		if !hierarchy.Owner && roleGrantsAdministrator(*role) {
-			role.MemberAssignment = false
+		below := func(a adminRoleHierarchyActor) bool {
+			return !role.Protected && (a.Owner || role.Position < a.Ceiling)
 		}
+		role.MemberChanges = below(reach.Assign)
+		// Only what the caller has can be given to someone, and Administrator
+		// only by the owner. Taking a role away needs only the rank.
+		role.MemberAssignment = role.MemberChanges && supported && givable
+		role.CanUpdate = supported && below(reach.Edit) && (reach.Edit.Owner || !blocked[role.ID] && role.UserCount <= 10000)
+		role.CanDelete = below(reach.Delete) && (reach.Delete.Owner || role.UserCount == 0 && supported)
+		role.CanReorder = !role.Protected && (reach.Edit.Owner || role.CanUpdate)
 		if role.CanReorder {
 			maximum := 1000000
-			if !hierarchy.Owner && hierarchy.Ceiling-1 < maximum {
-				maximum = hierarchy.Ceiling - 1
+			if !reach.Edit.Owner && reach.Edit.Ceiling-1 < maximum {
+				maximum = reach.Edit.Ceiling - 1
 			}
 			role.ReorderMaximum = &maximum
 		}
 	}
 	return nil
-}
-
-// roleGrantsAdministrator reports whether a role carries the full-access
-// Administrator permission.
-func roleGrantsAdministrator(role adminRoleRecord) bool {
-	for _, permission := range role.Permissions {
-		if permission.ID == "admin" {
-			return true
-		}
-	}
-	return false
 }
 
 func roleReorderAvailable(roles []adminRoleRecord) bool {
@@ -267,7 +283,7 @@ func roleCreationCapability(hierarchy adminRoleHierarchyActor, count int) adminR
 }
 
 func (a *App) adminRolesRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_roles")
 	if !ok {
 		return
 	}
@@ -276,18 +292,18 @@ func (a *App) adminRolesRead(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ROLE_QUERY", "Use the current role ID without query options")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_roles")
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
 	roles, err := readAdminRoles(r.Context(), tx, id)
-	var hierarchy adminRoleHierarchyActor
+	var reach adminRoleReaches
 	if err == nil {
-		hierarchy, err = readAdminRoleHierarchyActor(r.Context(), tx, actor.UUID)
+		reach, err = readAdminRoleReaches(r.Context(), tx, actor.UUID)
 		if err == nil {
-			err = projectAdminRoleCapabilities(r.Context(), tx, roles, hierarchy)
+			err = projectAdminRoleCapabilities(r.Context(), tx, roles, reach)
 		}
 	}
 	var revision int64
@@ -309,11 +325,11 @@ func (a *App) adminRolesRead(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{"role": roles[0], "actor_uuid": meta.Actor, "snapshot_revision": meta.Revision, "mutations_available": actor.Kind == "owner"})
 		return
 	}
-	respond(w, 200, map[string]any{"roles": roles, "actor_uuid": meta.Actor, "snapshot_revision": meta.Revision, "mutations_available": hierarchy.Owner, "creation": roleCreationCapability(hierarchy, len(roles)), "reorder_available": roleReorderAvailable(roles)})
+	respond(w, 200, map[string]any{"roles": roles, "actor_uuid": meta.Actor, "snapshot_revision": meta.Revision, "mutations_available": actor.Kind == "owner", "creation": roleCreationCapability(reach.Create, len(roles)), "reorder_available": roleReorderAvailable(roles)})
 }
 
 func (a *App) adminPermissionsRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_roles")
 	if !ok {
 		return
 	}
@@ -321,7 +337,7 @@ func (a *App) adminPermissionsRead(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ROLE_QUERY", "Permission reads take no query options")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_roles")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -347,7 +363,7 @@ func (a *App) adminPermissionsRead(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_roles")
 	if !ok {
 		return
 	}
@@ -362,13 +378,13 @@ func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ROLE_QUERY", "Use a current role ID and optional UUID after cursor")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_roles")
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
-	hierarchy, err := readAdminRoleHierarchyActor(r.Context(), tx, actor.UUID)
+	reach, err := readAdminRoleReaches(r.Context(), tx, actor.UUID)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -382,7 +398,7 @@ func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
 		domainError(w, ErrNotFound)
 		return
 	}
-	if err := projectAdminRoleCapabilities(r.Context(), tx, roles, hierarchy); err != nil {
+	if err := projectAdminRoleCapabilities(r.Context(), tx, roles, reach); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -398,7 +414,7 @@ func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT `+rolePersonColumns+`,(? AND (? OR (i.kind<>'owner' AND i.uuid<>? AND `+rolePersonRankSQL+`<?)))`+held+` AND i.uuid>? ORDER BY i.uuid LIMIT 101`, memberChanges, hierarchy.Owner, actor.UUID, hierarchy.Ceiling, id, id, after)
+	rows, err := tx.QueryContext(r.Context(), `SELECT `+rolePersonColumns+`,(? AND (? OR (i.kind<>'owner' AND i.uuid<>? AND `+rolePersonRankSQL+`<? AND (? OR NOT `+rolePersonAdministratorSQL+`))))`+held+` AND i.uuid>? ORDER BY i.uuid LIMIT 101`, memberChanges, reach.Assign.Owner, actor.UUID, reach.Assign.Ceiling, reach.Assign.holds("admin"), id, id, after)
 	if err != nil {
 		domainError(w, err)
 		return

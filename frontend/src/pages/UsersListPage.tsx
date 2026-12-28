@@ -9,7 +9,7 @@ import { AddUserDialog } from '../components/users/AddUserDialog';
 import { UsersReviewButton, UsersReviewDialog } from '../components/users/UsersReview';
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../lib/editOperations';
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
-import { useServerOptions } from '../hooks/useServerOptions';
+import { useUserServers } from '../hooks/useUserServers';
 import { serverColorStyle } from '../lib/serverColor';
 import { useRoles } from '../hooks/useRoles';
 import { useBadgeCatalog, serviceLabel } from '../hooks/useBadgeCatalog';
@@ -112,9 +112,15 @@ export const UsersListPage = () => {
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
   const [syncingServerId, setSyncingServerId] = useState<number | null>(null);
   const [selectionAnchorUserId, setSelectionAnchorUserId] = useState<string | null>(null);
-  const { syncStatus } = useSyncStatus();
   const { hasPermission } = useAuth();
+  const canSyncUsers = hasPermission('edit_media_servers');
+  const { syncStatus } = useSyncStatus({ enabled: canSyncUsers });
+  const canLink = hasPermission('link_accounts');
+  const canDelete = hasPermission('delete_users');
+  const canManageMembers = hasPermission('manage_members');
+  const canChange = hasPermission('edit_users') || canLink || canDelete;
   const subscriptions = useSubscriptionsFeature();
+  const canSelect = canChange || (subscriptions && canManageMembers);
   const { success, error } = useAlerts();
 
   // Selection state
@@ -180,7 +186,8 @@ export const UsersListPage = () => {
   const { users, loading, error: fetchError, pagination, mutate } = useUsersPaginated(filters);
   // Bulk edits act on each account a ticked person stands for: their MUM account and every server account.
   const editSelection = useMemo(() => expandPersonSelection(users, editUserIds), [users, editUserIds]);
-  const { servers } = useServerOptions();
+  const { servers: allServers } = useUserServers();
+  const servers = useMemo(() => allServers.filter((server) => server.effective_active), [allServers]);
   const { roles } = useRoles();
   const { data: badgeCatalog } = useBadgeCatalog();
   const [columns, setColumns] = useState<UserColumns>({
@@ -320,8 +327,8 @@ export const UsersListPage = () => {
 
   const headerActions = (
     <>
-    {hasPermission('administrator') && <UsersReviewButton onOpen={() => setShowReview(true)} />}
-    {hasPermission('administrator') && (
+    {(canLink || canDelete) && <UsersReviewButton onOpen={() => setShowReview(true)} />}
+    {hasPermission('create_users') && (
       <Button size="sm" onClick={() => setShowAddUser(true)}>
         <FontAwesomeIcon icon={faUserPlus} />Add User
       </Button>
@@ -345,9 +352,8 @@ export const UsersListPage = () => {
             Display Settings
           </DropdownMenuItem>
 
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>Maintenance</DropdownMenuLabel>
-          {hasPermission('administrator') && (
+          {(canSyncUsers || canLink || canDelete) && <><DropdownMenuSeparator /><DropdownMenuLabel>Maintenance</DropdownMenuLabel></>}
+          {canSyncUsers && (
             hasMultipleEnabledServers ? (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={isAnySyncing}>
@@ -425,13 +431,13 @@ export const UsersListPage = () => {
               </DropdownMenuItem>
             )
           )}
-          {hasPermission('administrator') && (
+          {(canLink || canDelete) && (
             <DropdownMenuItem onSelect={() => setShowReview(true)}>
               <FontAwesomeIcon icon={faListCheck} fixedWidth className="mr-2" />
               Review…
             </DropdownMenuItem>
           )}
-          {hasPermission('administrator') && (
+          {canDelete && (
             <DropdownMenuItem
               onSelect={() => {
                 setShowPurgeModal(true);
@@ -723,7 +729,7 @@ export const UsersListPage = () => {
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.server}</div>
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.userType}</div>
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.filterType}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.role}</div>
+                {hasPermission('view_roles') && <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.role}</div>}
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.badge}</div>
               </div>
             </FilterDrawer>
@@ -735,18 +741,18 @@ export const UsersListPage = () => {
       {selectedUserIds.size > 0 && (
         <Card className="mb-4 sticky top-0 z-1">
           <CardContent className="flex items-center gap-2">
-            <Button variant="default" onClick={() => { setSingleEditUserId(null); setShowEditModal(true); }}>
+            {canChange && <Button variant="default" onClick={() => { setSingleEditUserId(null); setShowEditModal(true); }}>
               <FontAwesomeIcon icon={faPenToSquare} className="mr-0 sm:mr-2" />
               <span className="hidden sm:inline">Edit ({selectedUserIds.size} selected)</span>
               <span className="inline sm:hidden">({selectedUserIds.size})</span>
-            </Button>
-            <Button variant="destructive" onClick={() => {
+            </Button>}
+            {canDelete && <Button variant="destructive" onClick={() => {
               handleDeleteSelected();
             }}>
               <FontAwesomeIcon icon={faTrash} className="mr-0 sm:mr-2" />
               <span className="hidden sm:inline">Delete Selected</span>
-            </Button>
-            {subscriptions && hasPermission('administrator') && (
+            </Button>}
+            {subscriptions && canManageMembers && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="secondary" aria-label="Subscriptions for the selected people">
@@ -796,7 +802,7 @@ export const UsersListPage = () => {
           totalPages={pagination?.total_pages || 1}
           onPageChange={setPage}
           selectedUserIds={selectedUserIds}
-          onToggleSelection={toggleUserSelection}
+          onToggleSelection={canSelect ? toggleUserSelection : undefined}
           onToggleSelectAll={toggleSelectAll}
           selectAllState={selectAllState}
         />
@@ -805,8 +811,8 @@ export const UsersListPage = () => {
           users={users}
           loading={loading}
           selectedUserIds={selectedUserIds}
-          onToggleSelection={toggleUserSelection}
-          onEdit={(userId) => { setSingleEditUserId(userId); setShowEditModal(true); }}
+          onToggleSelection={canSelect ? toggleUserSelection : undefined}
+          onEdit={canChange ? (userId) => { setSingleEditUserId(userId); setShowEditModal(true); } : undefined}
           currentPage={pagination?.page || 1}
           totalPages={pagination?.total_pages || 1}
           onPageChange={setPage}

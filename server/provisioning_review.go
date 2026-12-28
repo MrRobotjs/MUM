@@ -79,10 +79,7 @@ func (a *App) claimReview(ctx context.Context, actor, access, jobID string, revi
 		} else if busy {
 			return ErrConflict
 		}
-		if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
-			return err
-		}
-		if err := requirePermission(ctx, tx, actor, "administrator"); err != nil {
+		if err := sessionPermission(ctx, tx, actor, access, "settle_sign_ups"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(ctx, `UPDATE provisioning_jobs SET review_token=?,review_actor_uuid=?,review_access_hash=?,review_role_revision=(SELECT revision FROM admin_role_state WHERE singleton=1),review_error_code=NULL,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND status='failed' AND resolution IS NULL AND reservation_held=1 AND review_token IS NULL AND NOT EXISTS(SELECT 1 FROM plex_share_checkpoints c WHERE c.job_id=provisioning_jobs.id AND c.state!='cancelled') AND EXISTS(SELECT 1 FROM user_accounts WHERE uuid=provisioning_jobs.user_uuid AND is_active=0 AND NOT EXISTS(SELECT 1 FROM admin_privileges WHERE user_uuid=provisioning_jobs.user_uuid))`, token, actor, tokenHash(access), utcTimestamp(time.Now()), jobID, revision)
@@ -112,7 +109,7 @@ func reviewPermission(ctx context.Context, tx *sql.Tx, actor, jobID, token strin
 	if err := reviewSessionAuthority(ctx, tx, actor, jobID, token); err != nil {
 		return err
 	}
-	if err := requirePermission(ctx, tx, actor, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, actor, "settle_sign_ups"); err != nil {
 		return err
 	}
 	var held bool
@@ -253,7 +250,7 @@ func (a *App) finishReview(jobID, token, code string) error {
 }
 
 func (a *App) reviewProvisioningJob(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "settle_sign_ups")
 	if !ok {
 		return
 	}

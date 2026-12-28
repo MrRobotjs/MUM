@@ -138,7 +138,7 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     filter: s => s === '@tanstack/react-router' || /hooks\/(useDiscover|useIssues|useRequestReview|useRequests)$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$|components\/ui\/sheet$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=()=>({pathname:'/'});"
       : /sheet$/.test(s) ? "import React from 'react';const Box=(p)=>React.createElement('div',null,p.children);export const Sheet=Box,SheetContent=Box,SheetHeader=Box,SheetTitle=Box,SheetDescription=Box,SheetClose=Box,SheetFooter=Box,SheetTrigger=Box;"
-      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!!globalThis.music.admin,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>(globalThis.music.may??[]).includes(p),hasAnyPermission:(...p)=>p.some(x=>(globalThis.music.may??[]).includes(x))});'
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!!globalThis.music.admin,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>!!globalThis.music.admin||(globalThis.music.may??[]).includes(p),hasAnyPermission:(...p)=>p.some(x=>(globalThis.music.may??[]).includes(x))});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useRequestAllowance$/.test(s) ? 'export const useRequestAllowance=on=>on?globalThis.music.allowance:undefined;'
       : /useIssues$/.test(s) ? 'export const useIssueList=filter=>({issues:filter?.album_id?globalThis.music.issues:undefined});export const useRefreshIssues=()=>()=>{};'
@@ -249,8 +249,9 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     assert.match(html, /disabled=""[^>]*>.*Request<\/button>/);
   });
 
-  await t.test('administrators can block an album, and see why one is blocked', () => {
+  await t.test('people with Block Titles can block an album, and see why one is blocked', () => {
     assert.doesNotMatch(page({}), /Block requests/);
+    assert.match(page({}, {may: ['block_titles']}), /aria-label="Block requests"/);
     assert.match(page({}, {admin: true}), /aria-label="Block requests"/);
     const blocked = page({blocked: true, blocked_reason: 'Not here'}, {admin: true});
     assert.match(blocked, />Blocked</);

@@ -9,7 +9,8 @@ async function loadAdapters() {
   return loadFrontend("export * from './src/lib/invitations';");
 }
 const server = { id: 9, server_nickname: 'Media', service_type: 'jellyfin', is_active: true, provider_enabled: true, effective_active: true };
-const library = { id: 70, server_id: 9, external_id: 'movies', name: 'Movies', library_type: 'movie' };
+const library = { server_id: 9, external_id: 'movies', name: 'Movies', library_type: 'movie' };
+const shareable = { ...server, color: '#3b82f6', takes_invites: true, member_capacity: null, libraries: [{ external_id: 'movies', name: 'Movies', library_type: 'movie' }] };
 const record = (overrides = {}) => ({ id: 20, revision: 3, created_at: '2026-01-01T00:00:00Z', expires_at: '2099-01-01T00:00:00Z', is_active: true, max_uses: 2, current_uses: 0, reserved_uses: 0, grants: [{ server_id: 9, all_libraries: false, library_ids: ['movies'], allow_downloads: false }], ...overrides });
 const values = () => ({ expires_at: '2099-01-01', max_uses: 2, is_active: true, server_ids: [9], grant_library_ids: ['9::movies'], server_features: [{ server_id: 9, allow_downloads: true }] });
 
@@ -24,8 +25,7 @@ test('current admin invitation adapters', async t => {
     const requested = [];
     globalThis.fetch = async request => {
       const url = new URL(request.url); requested.push(url.pathname + url.search);
-      if (url.pathname === '/api/servers') return Response.json({ data: [server] });
-      if (url.pathname === '/api/libraries') return Response.json({ data: [library] });
+      if (url.pathname === '/api/shareable-servers') return Response.json({ data: [shareable] });
       assert.equal(url.pathname, '/api/invitations');
       return Response.json(url.searchParams.has('before') ? { data: [record({ id: 19 })], meta: { next_before: null } } : { data: [record({ token_prefix: 'N8t_Wk' })], meta: { next_before: 20 } });
     };
@@ -35,6 +35,9 @@ test('current admin invitation adapters', async t => {
     assert.equal(row.token, 'N8t_Wk');
     assert.deepEqual(row.grant_library_ids, ['9::movies']);
     assert.equal(row.servers[0].server_nickname, 'Media');
+    assert.equal(row.servers[0].color, '#3b82f6');
+    // People who may not copy the link get no code; the invite is named by its number.
+    assert.equal(api.invitationRow(record({ custom_path: null }), catalog).token, 'Invite #20');
     assert.equal(row.revision, 3);
     assert.ok(requested.includes('/api/invitations?include_archived=1&before=20'));
     assert.ok(!requested.some(path => path.includes('share-link') || path.includes('/api/invites')));
@@ -144,8 +147,7 @@ test('current admin invitation adapters', async t => {
     globalThis.fetch = async request => {
       const url = new URL(request.url);
       if (url.pathname === '/api/invitations/20') return Response.json({ data: record({ reserved_uses: 1 }) });
-      if (url.pathname === '/api/servers') return Response.json({ data: [server] });
-      if (url.pathname === '/api/libraries') return Response.json({ data: [library] });
+      if (url.pathname === '/api/shareable-servers') return Response.json({ data: [shareable] });
       if (url.pathname === '/api/provisioning-jobs') {
         assert.equal(url.searchParams.get('invite_id'), '20');
         return Response.json({ data: [{ id: 'job-ref', invite_id: 20, status: 'failed', user_uuid: 'local-profile', username: 'chosen-name', error_code: 'REVIEW_REQUIRED', updated_at: '2026-01-01T00:00:00Z' }, {id:'plex-running',invite_id:20,status:'running',plex_progress:{phase:'verification_required'}}], meta: { next_before: null } });

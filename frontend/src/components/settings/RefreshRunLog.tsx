@@ -6,7 +6,7 @@ import { Spinner } from '../ui/spinner';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
-import { Link } from '@tanstack/react-router';
+import { PageLink } from '../common/PageLink';
 import { Poster } from '../library/LibraryOverview';
 import { appLinks } from '../../router/appLinks';
 import { useServerRoutes } from '@/lib/serverRoutes';
@@ -53,7 +53,7 @@ function EntryItems({ entry, serverSlug }: { entry: RefreshLogEntry; serverSlug:
             {item.note && <div className="text-xs text-muted-foreground truncate" title={item.note}>{item.note}</div>}
           </>;
           return item.item_id !== null && item.library_id !== null && serverSlug
-            ? <Link key={n} {...appLinks.media(serverSlug, item.library_id, item.item_id)} className="account-recent-item" title={item.title}>{body}</Link>
+            ? <PageLink key={n} {...appLinks.media(serverSlug, item.library_id, item.item_id)} className="account-recent-item" title={item.title}>{body}</PageLink>
             : <div key={n} className="account-recent-item" title={item.title}>{body}</div>;
         })}
       </div> : <ul className="mt-2 space-y-1">
@@ -75,12 +75,12 @@ export function runDuration(run: RefreshRun): string {
 }
 
 export function RefreshRunLog({ server, scope, runningSince, progress }: { server: number; scope: 'users' | 'libraries'; runningSince: string | null; progress?: Progressing | null }) {
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { formatTimestamp } = useAccountDisplay();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const serverSlug = useServerRoutes().slugFor(server);
   // Cached per signed-in session, so one person's log never shows after another signs in.
-  const key = isAdministrator && user?.uuid && session.accessToken ? ['refresh-runs', user.uuid, session.accessToken, server, scope] as const : null;
+  const key = hasPermission('edit_media_servers') && user?.uuid && session.accessToken ? ['refresh-runs', user.uuid, session.accessToken, server, scope] as const : null;
   // Runs are saved when they finish, so the log is read on open and again when the running refresh finishes.
   const { data, error, isLoading, mutate } = useSWR(key, ([, , , id, s]) => fetchRefreshRuns(id, s));
   const wasRunning = useRef(runningSince);

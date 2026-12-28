@@ -116,7 +116,7 @@ func TestActivityTargetsServiceFilterAndLiveDelivery(t *testing.T) {
 			if mode == "deleted" {
 				q.Target = seedService(t, f.store, f.server)
 			}
-			tx, err := f.store.beginActivityView(t.Context(), f.user, f.token, q.All)
+			tx, err := f.store.beginActivityView(t.Context(), f.user, f.token, q.readers()...)
 			if err != nil {
 				t.Fatal(err)
 			}

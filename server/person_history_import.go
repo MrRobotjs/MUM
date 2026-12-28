@@ -59,7 +59,7 @@ func personServerAccounts(ctx context.Context, tx *sql.Tx, person string, server
 // personImportTarget checks the actor and the person, and returns the
 // person's accounts on the server (ErrNotFound when there are none).
 func personImportTarget(ctx context.Context, tx *sql.Tx, actor, person string, server int64) ([]string, error) {
-	if err := requirePermission(ctx, tx, actor, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, actor, "import_history"); err != nil {
 		return nil, err
 	}
 	if err := checkActivityTarget(ctx, tx, actor, activityReadQuery{History: true, All: true, Target: person}); errors.Is(err, sql.ErrNoRows) {
@@ -75,7 +75,7 @@ func personImportTarget(ctx context.Context, tx *sql.Tx, actor, person string, s
 }
 
 func (a *App) personHistoryImportStatus(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "import_history")
 	if !ok {
 		return
 	}
@@ -138,7 +138,7 @@ func (a *App) personHistoryImportStatus(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) startPersonHistoryImport(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "import_history")
 	if !ok {
 		return
 	}

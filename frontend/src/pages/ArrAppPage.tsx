@@ -9,6 +9,7 @@ import { ActivityRow, Budgets, Facts, Figures, Nothing, RowList, RunButton, Sect
 import { ArrAppStatusLine } from '../components/arrApps/ArrAppStatusLine'
 import { ArrMark } from '../components/arrApps/ArrMark'
 import { AttentionRow } from '../components/arrApps/StuckDownloadRows'
+import { useAuth } from '../contexts/AuthContext'
 import { useSearchHistory, useStuckRemovals } from '../hooks/useArrAppHistory'
 import { useArrAppsOverview } from '../hooks/useArrAppsOverview'
 import { useArrAppSummaries } from '../hooks/useArrAppSummaries'
@@ -17,6 +18,7 @@ import { useNow } from '../hooks/useNow'
 import { useStuckDownloads } from '../hooks/useStuckDownloads'
 import { groupAttention, latestActivity, splitEpisode } from '../lib/arrAppHistory'
 import type { ArrApp } from '../lib/arrApps'
+import { arrAppSettingsTabs } from '../lib/arrAppSettings'
 import { ELIGIBLE_TEXT, overviewCount, overviewFooter, sinceText } from '../lib/arrAppsOverview'
 import { KEEP_SEARCHING_STATES, PASS_ICONS, PASS_NAMES, PASS_TINTS, keepSearchingBudgets, nextRunText, type SearchedFrom } from '../lib/keepSearching'
 import { STUCK_STATES, removalReason, stuckFacts, stuckFigures, stuckShownTitle, type StuckState } from '../lib/stuckDownloads'
@@ -75,9 +77,11 @@ const JobCard = ({ title, link, state, stateLabel, figures, children, next, last
 
 const Idle = ({ children }: { children: ReactNode }) => <p className="text-center text-sm text-muted-foreground italic">{children}</p>
 
-const SetUp = ({ slug, tab }: { slug: string; tab: ArrAppSettingsTab }) => (
-  <Button variant="outline" size="sm" asChild><Link {...appLinks.arrAppSettings(slug, tab)}><FontAwesomeIcon icon={faGear} />Set up</Link></Button>
-)
+const SetUp = ({ slug, tab }: { slug: string; tab: ArrAppSettingsTab }) => {
+  const { hasPermission } = useAuth()
+  if (!arrAppSettingsTabs(hasPermission).includes(tab)) return null
+  return <Button variant="outline" size="sm" asChild><Link {...appLinks.arrAppSettings(slug, tab)}><FontAwesomeIcon icon={faGear} />Set up</Link></Button>
+}
 
 const KeepSearchingCard = ({ app, slug }: { app: ArrApp; slug: string }) => {
   const { overview, error, refresh } = useArrAppsOverview()

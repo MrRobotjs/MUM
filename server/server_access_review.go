@@ -43,7 +43,7 @@ type accessReviewPerson struct {
 }
 
 func (a *App) listAccessReviews(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "delete_users")
 	if !ok {
 		return
 	}
@@ -53,7 +53,7 @@ func (a *App) listAccessReviews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), "delete_users"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -93,7 +93,7 @@ func (a *App) listAccessReviews(w http.ResponseWriter, r *http.Request) {
 // needs a decision (deleted, kept already, or back on a server) is left as it
 // is and not counted.
 func (a *App) keepAccessReviews(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "delete_users")
 	if !ok {
 		return
 	}
@@ -109,7 +109,7 @@ func (a *App) keepAccessReviews(w http.ResponseWriter, r *http.Request) {
 	}
 	kept := 0
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), "delete_users"); err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
@@ -141,7 +141,7 @@ func (a *App) keepAccessReviews(w http.ResponseWriter, r *http.Request) {
 // restoreAccessReviews puts kept people back to waiting for a decision and
 // returns how many were kept.
 func (a *App) restoreAccessReviews(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "delete_users")
 	if !ok {
 		return
 	}
@@ -157,7 +157,7 @@ func (a *App) restoreAccessReviews(w http.ResponseWriter, r *http.Request) {
 	}
 	restored := 0
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), "delete_users"); err != nil {
 			return err
 		}
 		for _, person := range input.People {

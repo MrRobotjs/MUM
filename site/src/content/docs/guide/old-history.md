@@ -11,6 +11,8 @@ Plex, Jellyfin, Emby and Audiobookshelf keep their own history. MUM can read it,
 2. On the server's card, choose **Import History**.
 3. Start the import. A large server can take a while, and you can keep using MUM meanwhile.
 
+A helper with the **Import History** permission who can't open **Media Servers** finds the button on the server's own **History** page instead.
+
 The import only reads from the server. Running it again adds only plays MUM doesn't have yet.
 
 ## Import from Tautulli

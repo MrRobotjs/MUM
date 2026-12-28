@@ -6,9 +6,9 @@ import {fetchActivityCurrent,fetchActivityHistory,fetchIdentityCurrent,fetchIden
 import {watchActivity} from '../lib/activityRealtime';
 
 function useActivityObservations(kind:'history'|'current',scope: ActivityScope, server?: string,target?:string,enabled=true) {
-  const {user,isAdministrator} = useAuth();
+  const {user,hasPermission} = useAuth();
   const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const actor=enabled && session.accessToken && (scope==='own'||isAdministrator) ? user?.uuid : undefined;
+  const actor=enabled && session.accessToken && (scope==='own'||hasPermission(kind==='history'?'view_history':'view_streams')) ? user?.uuid : undefined;
   const [navigation,setNavigation]=useState<{actor?:string;token:string|null;scope:ActivityScope;server?:string;target?:string;cursors:(string|undefined)[]}>({token:null,scope:'own',cursors:[undefined]});
   useEffect(()=>{setNavigation({actor,token:session.accessToken,scope,server,target,cursors:[undefined]});},[actor,session.accessToken,scope,server,kind,target]);
   const cursors=navigation.actor===actor&&navigation.token===session.accessToken&&navigation.scope===scope&&navigation.server===server&&navigation.target===target?navigation.cursors:[undefined];

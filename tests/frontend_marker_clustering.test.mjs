@@ -34,7 +34,7 @@ test('streaming map groups and ungroups nearby sessions', { skip: !existsSync(ch
     } catch(e) {const el=document.createElement('pre');el.id='result';el.textContent=String(e);document.body.append(el)}})();`;
   const bundled = await bundleFrontend(source, { format: 'iife', mock: {
     filter: /contexts\/(AuthContext|ThemeContext)$|store\/authStore$|util\/apiClient$|hooks\/useServers$/,
-    module: name => name.endsWith('AuthContext') ? 'export const useAuth=()=>({user:{uuid:"fixture"},isAdministrator:true});'
+    module: name => name.endsWith('AuthContext') ? 'export const useAuth=()=>({user:{uuid:"fixture"},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});'
       : name.endsWith('ThemeContext') ? 'export const useTheme=()=>({theme:"dark"});'
       : name.endsWith('authStore') ? 'const state={accessToken:"fixture"};export const getAccessToken=()=>state.accessToken;export const getAuthSnapshot=()=>state;export const subscribeToAuthStore=()=>()=>{};'
       : name.endsWith('useServers') ? 'export const useServers=()=>({servers:[]});'

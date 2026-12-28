@@ -112,7 +112,7 @@ func TestLastSearchUpgrade(t *testing.T) {
 	}
 }
 
-func TestKeepSearchingDashboardRequiresAdministrator(t *testing.T) {
+func TestKeepSearchingDashboardNeedsItsPermission(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	owner, _ := s.Authenticate(t.Context(), token)

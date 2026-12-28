@@ -21,8 +21,8 @@ export const StreamingPage=()=> {
  const [defaults,setDefaults]=useState(()=>readStreamDisplayDefaults(streams.actor));
  const [viewMode,setViewMode]=useState<ViewMode>(defaults.default_grouping),[style,setStyle]=useState<StreamCardStyle>(defaults.default_card_style);
  const updated=streams.data?new Date(streams.data.read_at):null;
- // Only the owner and full administrators stop streams (the server checks too).
- const {isAdministrator}=useAuth();
+ // The server also checks that the person ranks below whoever stops their stream.
+ const {hasPermission}=useAuth();
  const {success,error}=useAlerts();
  const [terminating,setTerminating]=useState<ActiveSession|null>(null),[terminateMessage,setTerminateMessage]=useState(''),[stopping,setStopping]=useState(false);
  const confirmTerminate=async()=>{
@@ -33,13 +33,13 @@ export const StreamingPage=()=> {
   finally{setStopping(false);}
  };
  return <div className="space-y-6">
-  <PageHeader title="Streams" description="Monitor real-time playback across all connected media servers." actions={<Button variant="outline" onClick={()=>setSettingsOpen(true)}>Streaming Settings</Button>}/>
+  <PageHeader title="Streams" description="Monitor real-time playback across all connected media servers." actions={hasPermission('integrations_destinations')?<Button variant="outline" onClick={()=>setSettingsOpen(true)}>Streaming Settings</Button>:undefined}/>
   <div className="space-y-4">
-   <ActiveStreamsCard key={streams.scopeKey} sessionsData={liveData??null} viewMode={viewMode} onViewModeChange={setViewMode} streamCardStyle={style} onStreamCardStyleChange={setStyle} defaultViewMode={defaults.default_grouping} defaultStreamCardStyle={defaults.default_card_style} onSaveDisplayDefaults={value=>{setDefaults(value);setViewMode(value.default_grouping);setStyle(value.default_card_style);if(streams.actor)try{window.localStorage.setItem(`streamDisplaySettings:${streams.actor}`,JSON.stringify(value));}catch{/* device storage is optional */}}} onManualRefresh={()=>{void streams.refresh().catch(()=>{});}} manualRefreshLoading={streams.loading} loading={streams.loading} bootstrapping={streams.loading} wsTruthActive={Boolean(streams.isConnected&&streams.data?.sessions.some(s=>s.source==='ws'))} isConnected={streams.isConnected} lastUpdateAt={updated} lastWsUpdateAt={null} lastHttpUpdateAt={streams.isConnected?null:updated} sessionMonitoringInterval={streams.isConnected?null:5} onTerminateSession={isAdministrator?session=>{setTerminateMessage('');setTerminating(session);}:undefined}/>
+   <ActiveStreamsCard key={streams.scopeKey} sessionsData={liveData??null} viewMode={viewMode} onViewModeChange={setViewMode} streamCardStyle={style} onStreamCardStyleChange={setStyle} defaultViewMode={defaults.default_grouping} defaultStreamCardStyle={defaults.default_card_style} onSaveDisplayDefaults={value=>{setDefaults(value);setViewMode(value.default_grouping);setStyle(value.default_card_style);if(streams.actor)try{window.localStorage.setItem(`streamDisplaySettings:${streams.actor}`,JSON.stringify(value));}catch{/* device storage is optional */}}} onManualRefresh={()=>{void streams.refresh().catch(()=>{});}} manualRefreshLoading={streams.loading} loading={streams.loading} bootstrapping={streams.loading} wsTruthActive={Boolean(streams.isConnected&&streams.data?.sessions.some(s=>s.source==='ws'))} isConnected={streams.isConnected} lastUpdateAt={updated} lastWsUpdateAt={null} lastHttpUpdateAt={streams.isConnected?null:updated} sessionMonitoringInterval={streams.isConnected?null:5} onTerminateSession={hasPermission('stop_streams')?session=>{setTerminateMessage('');setTerminating(session);}:undefined}/>
    {streams.error&&<p className="text-sm text-destructive">Streams could not be refreshed. Use refresh to retry.</p>}
-   {Boolean(streams.data?.unavailable_sources.length)&&<p className="text-sm text-muted-foreground">Sources without fresh observations: {streams.data?.unavailable_sources.join(', ')}. Check activity monitoring in Advanced settings.</p>}
+   {Boolean(streams.data?.unavailable_sources.length)&&<p className="text-sm text-muted-foreground">Sources without fresh observations: {streams.data?.unavailable_sources.join(', ')}.{hasPermission('edit_media_servers')&&' Check activity monitoring in Advanced settings.'}</p>}
   </div>
-  <div className="space-y-4"><StreamingSessionsMap key={streams.scopeKey} sessions={streams.data?.sessions??[]}/></div>
+  {hasPermission('see_ip_addresses')&&<div className="space-y-4"><StreamingSessionsMap key={streams.scopeKey} sessions={streams.data?.sessions??[]}/></div>}
   <StreamingSettingsModal open={settingsOpen} onClose={()=>setSettingsOpen(false)}/>
   <TerminateSessionModal open={terminating!==null} session={terminating} message={terminateMessage} onMessageChange={setTerminateMessage} onClose={()=>{if(!stopping)setTerminating(null);}} onConfirm={()=>{void confirmTerminate();}}/>
 </div>;

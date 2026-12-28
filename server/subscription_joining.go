@@ -585,7 +585,7 @@ func setMemberPrice(ctx context.Context, tx *sql.Tx, member int64, price *planPr
 }
 
 // claimPlanGiving makes one run the only one that may give a member their
-// access. The member asked for it, so it acts with the owner's authority
+// access. The member, or someone with Manage Members, asked for it, so it acts with the owner's authority
 // through a key that is good only while this run gives a current member what
 // their plan has (see planRunAuthority).
 func (a *App) claimPlanGiving(ctx context.Context, tx *sql.Tx, member int64) (planAccessRun, error) {

@@ -18,7 +18,7 @@ type activityRealtimeCursor struct {
 // records or ticking age values. Snapshot writers already advance these fences.
 func (h *realtimeHub) activitySignal(ctx context.Context, view liveView, all bool) ([32]byte, error) {
 	var empty [32]byte
-	if all && !view.p.Admin {
+	if all && !view.p.can("view_streams") {
 		return empty, ErrForbidden
 	}
 	statuses, fences, err := readActivityStatuses(ctx, view.tx, view.p.UUID, activityReadQuery{All: all}, time.Now().UTC(), h.store.activitySocketConnected)

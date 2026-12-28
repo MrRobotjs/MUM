@@ -5,6 +5,7 @@ import { AdminRole, useRoleMembers, useRoleCandidates } from '../../hooks/useRol
 import type { AdminRoleMember } from '../../lib/adminRoleReads'
 import { serviceLabel } from '../../hooks/useBadgeCatalog'
 import { useAlerts } from '../../contexts'
+import { useAuth } from '../../contexts/AuthContext'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -37,6 +38,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
   const isAutoManaged = role.is_auto_managed
+  const canAssign = useAuth().hasPermission('assign_roles') && !isAutoManaged
 
   const {actor,snapshot: memberSnapshot,members, loading: membersLoading, error: membersError, refresh: refreshMembers} = useRoleMembers(role.id)
   const candidateRead=useRoleCandidates(role.id,addModalOpen && role.member_assignment_available)
@@ -124,7 +126,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
               </p>
             </div>
           </div>
-          {!isAutoManaged && (
+          {canAssign && (
             <Button disabled={!role.member_assignment_available || submitting} onClick={handleOpenAddModal}>
               <FontAwesomeIcon icon={faUserPlus} className="mr-2 size-4" />
               Add Member
@@ -176,7 +178,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
                   ? 'No members match your search.'
                   : "This role doesn't have any members assigned yet."}
               </p>
-              {!searchQuery && !isAutoManaged && (
+              {!searchQuery && canAssign && (
                 <Button disabled={!role.member_assignment_available || submitting} size="sm" onClick={handleOpenAddModal}>
                   <FontAwesomeIcon icon={faUserPlus} className="mr-2 size-4" />
                   Add First Member
@@ -202,7 +204,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
                         {personNote(member) && <p className="mt-1 text-xs text-muted-foreground">{personNote(member)}</p>}
                       </div>
                     </div>
-                    {!isAutoManaged && (
+                    {canAssign && (
                       <div className="flex items-center gap-2">
                         <Button
                           size="sm"

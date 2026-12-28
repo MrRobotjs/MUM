@@ -49,9 +49,9 @@ export const useLibraries = (options: UseLibrariesOptions = {}) => {
 
   const url = `/api/libraries${params.toString() ? `?${params.toString()}` : ''}`;
 
-  const {user,isAdministrator}=useAuth();
+  const {user,hasPermission}=useAuth();
   const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot),token=session.accessToken;
-  const actor=isAdministrator&&token?user?.uuid:undefined;
+  const actor=hasPermission('view_libraries')&&token?user?.uuid:undefined;
   const state=useSWR(actor?[url,actor,token]:null,async()=>{
     if(token!==getAccessToken())throw Error('Session changed. Refresh libraries.');
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);

@@ -110,7 +110,7 @@ func TestActivityMonitorDurableConsentAndObservationOutcomes(t *testing.T) {
 	}
 }
 func TestActivityMonitorConfigurationGuards(t *testing.T) {
-	for _, mode := range []string{"delegate", "actor", "revision", "server-revision", "visibility", "interval", "unknown", "inactive", "session"} {
+	for _, mode := range []string{"permission", "actor", "revision", "server-revision", "visibility", "interval", "unknown", "inactive", "session"} {
 		t.Run(mode, func(t *testing.T) {
 			a, s, owner, delegate, user := roleReadFixture(t)
 			id := seedServer(t, s)
@@ -120,7 +120,8 @@ func TestActivityMonitorConfigurationGuards(t *testing.T) {
 			token := owner
 			want := 409
 			switch mode {
-			case "delegate":
+			case "permission":
+				activityExec(t, s, "UPDATE admin_role_permissions SET permission_id='view_media_servers' WHERE permission_id='admin'")
 				token = delegate
 				body["expected_actor_uuid"] = user
 				want = 403

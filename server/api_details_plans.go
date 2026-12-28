@@ -15,12 +15,12 @@ const apiExamplePlanBody = `"name": "VIP", "description": "Everything on both se
  "request_limits": {"movie_limit": null, "movie_days": 7, "season_limit": 5, "season_days": 7, "album_limit": null, "album_days": 7}, "accept_plex_terms": true`
 
 const apiExamplePlanMember = `{"id": 7, "revision": 1, "user_uuid": "` + apiExamplePerson + `", "name": "Alex", "plan_id": 3, "plan_name": "VIP", "status": "active",
- "started_at": "2026-12-25T18:30:00Z", "ends_at": "2027-01-25T18:30:00Z", "access_ends_at": "2027-01-25T18:30:00Z", "price": {"amount": 500, "currency": "USD", "every": "month"}, "next_plan_name": null, "ends_all_access": false, "held": false, "by_stripe": true, "cancels_at": null, "stripe_url": "https://dashboard.stripe.com/subscriptions/sub_1Q2w3E4r5T6y", "stripe_missing": false, "working": false,
+ "started_at": "2026-12-25T18:30:00Z", "ends_at": "2027-01-25T18:30:00Z", "access_ends_at": "2027-01-25T18:30:00Z", "price": {"amount": 500, "currency": "USD", "every": "month"}, "next_plan_name": null, "ends_all_access": false, "held": false, "by_stripe": true, "cancels_at": null, "stripe_url": "https://dashboard.stripe.com/subscriptions/sub_1Q2w3E4r5T6y", "stripe_missing": false, "can_change": true, "working": false,
  "servers": [{"server_id": 1, "server_name": "Living room", "service_type": "jellyfin", "state": "attention", "code": "no_account",
   "given": {"all_libraries": false, "library_ids": ["2"], "allow_downloads": true, "allow_4k_transcode": false, "allow_live_tv": false}, "turned_off": false, "removed": false, "updated_at": "2026-12-25T18:30:05Z"}]}`
 
 const apiExampleEndedMember = `{"id": 7, "revision": 5, "user_uuid": "` + apiExamplePerson + `", "name": "Alex", "plan_id": 3, "plan_name": "VIP", "status": "ended",
- "started_at": "2026-12-25T18:30:00Z", "ends_at": "2027-01-10T09:00:00Z", "access_ends_at": "2027-01-10T09:00:00Z", "price": {"amount": 500, "currency": "USD", "every": "month"}, "next_plan_name": null, "ends_all_access": false, "held": false, "by_stripe": false, "cancels_at": null, "stripe_url": null, "stripe_missing": false, "working": true,
+ "started_at": "2026-12-25T18:30:00Z", "ends_at": "2027-01-10T09:00:00Z", "access_ends_at": "2027-01-10T09:00:00Z", "price": {"amount": 500, "currency": "USD", "every": "month"}, "next_plan_name": null, "ends_all_access": false, "held": false, "by_stripe": false, "cancels_at": null, "stripe_url": null, "stripe_missing": false, "can_change": true, "working": true,
  "servers": [{"server_id": 1, "server_name": "Living room", "service_type": "jellyfin", "state": "pending", "code": null,
   "given": {"all_libraries": false, "library_ids": ["2"], "allow_downloads": true, "allow_4k_transcode": false, "allow_live_tv": false}, "turned_off": false, "removed": false, "updated_at": "2027-01-10T09:00:00Z"}]}`
 
@@ -83,7 +83,8 @@ var (
 
 	apiMemberPath   = []apiField{{Name: "member", Type: "integer", Required: true, About: "The member's `id`."}}
 	apiMemberRev    = apiField{Name: "revision", Type: "integer", Required: true, About: "The member's `revision` you read."}
-	apiMemberErrors = []apiError{apiBadBody, {400, "INVALID_ID", "The member's ID isn't valid."}, {400, "INVALID_PLAN_MEMBER", "The revision is missing."}, {404, "NOT_FOUND", "There is no such member, or they were removed."},
+	apiMemberAbove  = apiError{403, "FORBIDDEN", "The caller isn't allowed to do this, or the person doesn't rank below them."}
+	apiMemberErrors = []apiError{apiMemberAbove, apiBadBody, {400, "INVALID_ID", "The member's ID isn't valid."}, {400, "INVALID_PLAN_MEMBER", "The revision is missing."}, {404, "NOT_FOUND", "There is no such member, or they were removed."},
 		{409, "MEMBER_CHANGED", "The member changed since they were read. Read them again."}, {409, "MEMBER_BUSY", "MUM is still changing the member's access. Wait until `working` is `false`."}, apiNotJSON}
 
 	apiPayEvery = apiField{Name: "every", Type: "string", About: "How often they pay. Leave it out for the plan's own period. `year` also works for a monthly plan with a `year_amount`.", Values: []string{"month", "year"}}
@@ -95,7 +96,7 @@ var (
 	apiBadPlanID  = apiError{400, "INVALID_ID", "The plan's ID isn't valid."}
 	apiPlanStale  = apiError{409, "PLAN_CHANGED", "The plan changed since it was read. Read it again."}
 	apiPlanName   = apiError{409, "PLAN_NAME_TAKEN", "Another plan that isn't archived has this name."}
-	apiPlanErrors = []apiError{apiBadBody, {400, "INVALID_PLAN", "A value is missing or out of range. The message says which."}, apiPlanName,
+	apiPlanErrors = []apiError{apiForbidden, {403, "PERMISSION_NOT_HELD", "The change adds or takes away a request the caller may not make themselves."}, apiBadBody, {400, "INVALID_PLAN", "A value is missing or out of range. The message says which."}, apiPlanName,
 		{409, "PLAN_SERVER_UNAVAILABLE", "A server is turned off or listed twice, a library doesn't exist, or the server can't give what is asked. Servers of the plan that you don't change aren't checked again."},
 		{409, "PLEX_TERMS_NOT_ACCEPTED", "The plan has a price and a Plex server, and `accept_plex_terms` isn't `true`."}, apiNotJSON}
 )
@@ -120,7 +121,10 @@ var apiPlanDetails = map[string]apiDetail{
 	},
 	"GET /api/plan-members": {
 		Query:  []apiField{{Name: "user", Type: "string", About: "Only this person, by the `uuid` of their MUM account. The list is empty when they aren't on a plan."}},
-		Answer: `{"members": [` + apiExamplePlanMember + `], "shown": null}`, Errors: []apiError{{400, "INVALID_PLAN_MEMBER", "The person's ID isn't valid, or the address has something else in it."}},
+		Answer: `{"members": [` + apiExamplePlanMember + `], "shown": null, "can_manage": null}`, Errors: []apiError{{400, "INVALID_PLAN_MEMBER", "The person's ID isn't valid, or the address has something else in it."}},
+	},
+	"GET /api/plan-members/people": {
+		Answer: `[{"user_uuid": "` + apiExamplePerson + `", "name": "Sam", "email": "sam@example.com"}]`, Errors: []apiError{apiForbidden},
 	},
 	"POST /api/plan-members": {
 		Body: []apiField{
@@ -132,7 +136,7 @@ var apiPlanDetails = map[string]apiDetail{
 			{Name: "trial", Type: "boolean", About: "`true` starts them in the plan's free trial, which has no grace period. Each person gets one free trial. Not together with `for_life`."},
 			{Name: "ends_all_access", Type: "boolean", About: "`true` ends everything the person has on the plan's servers when the plan ends. Otherwise only what the plan gave is taken. Use it for people who had their access before they joined."}},
 		Example: `{"user_uuid": "` + apiExamplePerson + `", "plan_id": 3, "plan_revision": 2, "for_life": false}`, Status: 201, Answer: apiExamplePlanMember,
-		Errors: []apiError{apiBadBody, {400, "INVALID_PLAN_MEMBER", "The person, the plan or its revision is missing or isn't valid, or both `trial` and `for_life` are `true`."}, {404, "NOT_FOUND", "There is no such person or plan."}, apiPlanStale,
+		Errors: []apiError{apiMemberAbove, apiBadBody, {400, "INVALID_PLAN_MEMBER", "The person, the plan or its revision is missing or isn't valid, or both `trial` and `for_life` are `true`."}, {404, "NOT_FOUND", "There is no such person or plan."}, apiPlanStale,
 			{409, "PLAN_ARCHIVED", "The plan is archived. Restore it first."}, apiSubscriptionsOff, {409, "PLAN_FULL", "Every place on the plan is taken by a member or by someone accepting an invite."},
 			{409, "TRIAL_USED", "The person already had a free trial."}, {409, "NO_TRIAL", "The plan has no free trial."}, apiNoPrice,
 			{409, "ALREADY_MEMBER", "The person is on a plan already. Change their plan instead."}, {409, "MEMBER_NOT_ALLOWED", "The person is the owner or an administrator."},
@@ -169,7 +173,7 @@ var apiPlanDetails = map[string]apiDetail{
 		Body: []apiField{{Name: "members", Type: "objects", Required: true, About: "1 to 1,000 members whose `held` is `true`.", Fields: []apiField{
 			{Name: "id", Type: "integer", Required: true, About: "The member's `id`."}, {Name: "revision", Type: "integer", Required: true, About: "The member's `revision` you read."}}}},
 		Example: `{"members": [{"id": 7, "revision": 3}]}`, Answer: `{"approved": 1}`,
-		Errors: []apiError{apiBadBody, {400, "INVALID_PLAN_MEMBER", "No members, or more than 1,000."}, {409, "MEMBER_CHANGED", "One of them changed, or isn't held any more. Nothing was approved."}, apiSubscriptionsOff, apiNotJSON},
+		Errors: []apiError{{403, "FORBIDDEN", "The caller isn't allowed to do this, or one of the people doesn't rank below them. Nothing was approved."}, apiBadBody, {400, "INVALID_PLAN_MEMBER", "No members, or more than 1,000."}, {409, "MEMBER_CHANGED", "One of them changed, or isn't held any more. Nothing was approved."}, apiSubscriptionsOff, apiNotJSON},
 	},
 	"POST /api/plan-members/{member}/remove": {
 		Path: apiMemberPath, Body: []apiField{apiMemberRev}, Example: `{"revision": 1}`, Answer: `{"removed": true}`, Errors: slices.Concat(apiMemberErrors, apiStripeErrors),

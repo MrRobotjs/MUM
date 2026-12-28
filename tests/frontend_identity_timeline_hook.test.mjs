@@ -11,7 +11,7 @@ const mocks = {
     : p === 'swr' ? 'export default (key,fetcher,options)=>{globalThis.timelineHarness={key,fetcher,options};return globalThis.timelineState;};'
     : /realtimeSocket$/.test(p) ? 'export const getRealtimeState=()=>({connected:!!globalThis.historyConnected});export const onConnectionChange=()=>()=>{};'
     : /historyRealtime$/.test(p) ? 'export const watchHistory=()=>()=>{};'
-    : /AuthContext$/.test(p) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true});"
+    : /AuthContext$/.test(p) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});"
     : 'export const fetchIdentityTimeline=async(...args)=>({args});',
 };
 const load = () => loadFrontend("export {useIdentityTimeline} from './src/hooks/useIdentityTimeline';export {setAccessToken} from './src/store/authStore';", {mock: mocks});

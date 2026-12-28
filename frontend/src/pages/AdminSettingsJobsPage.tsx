@@ -16,6 +16,7 @@ import { ResponsiveDialog } from '@/components/ui/responsive-dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { narrowPinnedCell, narrowPinnedHead, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAlerts } from '../contexts';
+import { useAuth } from '../contexts/AuthContext';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { isTaskRunning, useScheduledTasks, type ScheduledTask } from '../hooks/useScheduledTasks';
 import { scheduledTaskState } from '../lib/providerSocketDetails';
@@ -27,6 +28,7 @@ import { syncServerUsers, userSyncChanges } from '../lib/userSync';
 import { autoLanguageJobState, fetchAutoLanguagesList, runAutoLanguagesNow, type AutoLanguages } from '../lib/autoLanguages';
 import { AutoLanguagesDialog } from '../components/mediaServices/AutoLanguagesDialog';
 
+const noTasks: ScheduledTask[] = [];
 const OUTCOMES: Record<ScheduledTask['last_code'], string> = { NEVER_RUN: 'Never run', SUCCEEDED: 'Succeeded', WARNINGS: 'Succeeded with warnings', FAILED: 'Failed', CANCELLED: 'Cancelled', INTERRUPTED: 'Interrupted' };
 
 const AUTO_LANGUAGE_STATES = { off: 'Off', running: 'Running', recovering: 'Recovering', scheduled: 'Scheduled', paused: 'Paused' } as const;
@@ -38,13 +40,22 @@ const AUTO_LANGUAGE_STATES = { off: 'Off', running: 'Running', recovering: 'Reco
 export const AdminSettingsJobsPage = () => {
   const { success, error: showError } = useAlerts();
   const { current: displaySettings, formatTimestamp } = useAccountDisplay();
-  const { actor, tasks, loading, error, runtimeAvailable, checkpointError, refresh } = useScheduledTasks();
+  const { user, hasPermission } = useAuth();
+  const canEditServers = hasPermission('edit_media_servers');
+  const canSchedule = canEditServers || hasPermission('system_settings');
+  const canSyncLibraries = hasPermission('sync_libraries');
+  const canSetLanguages = hasPermission('auto_languages');
+  const actor = user?.uuid;
+  const refreshes = useScheduledTasks();
+  // The refreshes belong to Edit Media Servers and System Settings, the Auto Languages checks to Auto Languages.
+  const { tasks, loading, error, runtimeAvailable, checkpointError, refresh } = canSchedule ? refreshes
+    : { ...refreshes, tasks: noTasks, loading: false, error: undefined, runtimeAvailable: true, checkpointError: false };
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ task: ScheduledTask; settings: RefreshSettings; draft: JobSettings } | null>(null);
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState<string | null>(null);
   const details = tasks.find(task => task.id === detailsId) ?? null;
-  const languages = useSWR(actor ? ['/api/settings/auto-languages', actor] : null, () => fetchAutoLanguagesList(), { refreshInterval: 60000 });
+  const languages = useSWR(actor && canSetLanguages ? ['/api/settings/auto-languages', actor] : null, () => fetchAutoLanguagesList(), { refreshInterval: 60000 });
   const [languagesOf, setLanguagesOf] = useState<AutoLanguages | null>(null);
   // Job changes announced for the refresh jobs also cover the Auto Languages checks.
   useEffect(() => { void languages.mutate().catch(() => undefined); }, [tasks]);
@@ -116,7 +127,7 @@ export const AdminSettingsJobsPage = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Jobs" description="Refreshing each server's users and libraries, and each Plex server's Auto Languages check. Edit how a job runs, or run it now." />
+      <PageHeader title="Jobs" description={`${canSchedule && canSetLanguages ? "Refreshing each server's users and libraries, and each Plex server's Auto Languages check." : canSchedule ? "Refreshing each server's users and libraries." : "Each Plex server's Auto Languages check."} Edit how a job runs${canEditServers || canSyncLibraries || canSetLanguages ? ', or run it now' : ''}.`} />
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -145,7 +156,7 @@ export const AdminSettingsJobsPage = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {!loading && !error && tasks.length === 0 && (languages.data ?? []).length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">No jobs yet. Add a media server to refresh its users and libraries.</TableCell></TableRow>}
+                {!loading && !error && tasks.length === 0 && (languages.data ?? []).length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">No jobs yet.{canEditServers && ' Add a media server to refresh its users and libraries.'}</TableCell></TableRow>}
                 {tasks.map(task => {
                   const running = isTaskRunning(task);
                   const busy = running || starting === task.id;
@@ -162,9 +173,9 @@ export const AdminSettingsJobsPage = () => {
                           <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${task.name.toLowerCase()} for ${task.server_name}`} title="Edit" onClick={() => void edit(task)}>
                             <FontAwesomeIcon icon={faPen} />
                           </Button>
-                          <Button type="button" variant="ghost" size="icon" aria-label={`Run ${task.name.toLowerCase()} for ${task.server_name} now`} title={running ? 'Running' : 'Run now'} disabled={busy || starting !== null} onClick={() => void run(task)}>
+                          {(task.scope === 'users' ? canEditServers : canSyncLibraries) && <Button type="button" variant="ghost" size="icon" aria-label={`Run ${task.name.toLowerCase()} for ${task.server_name} now`} title={running ? 'Running' : 'Run now'} disabled={busy || starting !== null} onClick={() => void run(task)}>
                             {busy ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faPlay} />}
-                          </Button>
+                          </Button>}
                         </div>
                       </TableCell>
                     </TableRow>

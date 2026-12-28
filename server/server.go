@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,6 +248,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/plans/{plan}/archive", a.archivePlan)
 	handle("POST /api/plans/{plan}/restore", a.restorePlan)
 	handle("GET /api/plan-members", a.planMembersView)
+	handle("GET /api/plan-members/people", a.planPeople)
 	handle("POST /api/plan-members", a.addPlanMember)
 	handle("POST /api/plan-members/{member}/access", a.giveMemberAccess)
 	handle("POST /api/plan-members/{member}/remove", a.removePlanMember)
@@ -535,6 +535,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/users", a.listUsers)
 	handle("POST /api/users", a.createUser)
 	handle("GET /api/users/{user}", a.listUsers)
+	handle("GET /api/users/servers", a.listUserServers)
+	handle("GET /api/users/servers/{server}/libraries", a.listUserServerLibraries)
 	handle("GET /api/users/{user}/notes", a.profileNotes)
 	handle("PUT /api/users/{user}/notes", a.profileNotes)
 	handle("GET /api/users/{user}/activation", a.humanActivation)
@@ -579,6 +581,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/account-links/{user}/{service}/move", a.moveAccountLink)
 	handle("GET /api/invitations", a.listInvitations)
 	handle("POST /api/invitations", a.createInvitation)
+	handle("GET /api/shareable-servers", a.listShareableServers)
+	handle("GET /api/invitations/options", a.invitationChoices)
 	handle("GET /api/invitations/{invitation}", a.getInvitation)
 	handle("PATCH /api/invitations/{invitation}", a.updateInvitation)
 	handle("GET /api/invitations/{invitation}/share-link", a.invitationShareLink)
@@ -902,7 +906,7 @@ func (a *App) session(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	flags["subscriptions"] = subscriptions.Enabled && (!hidden || slices.Contains(p.Permissions, "administrator"))
+	flags["subscriptions"] = subscriptions.Enabled && (!hidden || p.can("view_subscriptions"))
 	if flags["profiles"], err = profilesEnabled(r.Context(), a.store.reader); err != nil {
 		domainError(w, err)
 		return

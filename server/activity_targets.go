@@ -25,7 +25,7 @@ func checkActivityTarget(ctx context.Context, tx *sql.Tx, actor string, q activi
 	}
 	if q.All {
 		return nil
-	} // beginActivityView already checks live administrator authority.
+	} // beginActivityView already checked the permission.
 	if kind == "owner" || kind == "local" {
 		if q.Target == actor {
 			return nil

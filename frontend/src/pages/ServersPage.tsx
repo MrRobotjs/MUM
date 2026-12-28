@@ -11,6 +11,7 @@ import { getServiceMeta } from '@/config/mediaServiceMetadata';
 import { PageHeader } from '../components/common/PageHeader';
 import { ServiceSettingIcon } from '../components/users/AccountSettings';
 import { serverPagesFor } from '../components/layout/NavServers';
+import { useAuth } from '../contexts/AuthContext';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { useLibraries } from '../hooks/useLibraries';
 import { useServers } from '../hooks/useServers';
@@ -31,7 +32,9 @@ const chipOrder: ServerHealthStatus[] = ['online', 'offline', 'disabled', 'unche
 
 function ServerCard({ health, lastSync, libraries, items, color }: { health: ServerHealth; lastSync: string | null; libraries: number; items: number; color?: string }) {
   const { formatRelative } = useAccountDisplay();
-  const users = useUserTotal({ serverId: health.id });
+  const { hasPermission } = useAuth();
+  const canViewUsers = hasPermission('view_users');
+  const users = useUserTotal({ serverId: health.id, enabled: canViewUsers });
   const meta = getServiceMeta(health.service_type);
   const checked = health.checked_at ? `checked ${formatRelative(health.checked_at).replace(/^Just now$/, 'just now')}` : 'not checked yet';
   return <div className="dashboard-health-tile dashboard-overview-tile" style={serverColorStyle(health.service_type, color)}>
@@ -43,11 +46,14 @@ function ServerCard({ health, lastSync, libraries, items, color }: { health: Ser
       </div>
       <span className="text-sm text-muted-foreground">{meta.label}{health.version ? ` ${health.version}` : ''} · {checked}</span>
       <span className="dashboard-health-note">
-        {users === null ? '—' : users.toLocaleString()} user{users === 1 ? '' : 's'} · {libraries.toLocaleString()} librar{libraries === 1 ? 'y' : 'ies'} · {items.toLocaleString()} items
-        · {lastSync ? `synced ${formatRelative(lastSync).replace(/^Just now$/, 'just now')}` : 'never synced'}
+        {[
+          ...(canViewUsers ? [`${users === null ? '—' : users.toLocaleString()} user${users === 1 ? '' : 's'}`] : []),
+          ...(hasPermission('view_libraries') ? [`${libraries.toLocaleString()} librar${libraries === 1 ? 'y' : 'ies'}`, `${items.toLocaleString()} items`] : []),
+          lastSync ? `synced ${formatRelative(lastSync).replace(/^Just now$/, 'just now')}` : 'never synced',
+        ].join(' · ')}
       </span>
       <div className="flex flex-wrap gap-1 pt-2">
-        {serverPagesFor(health.service_type).map(page => <Button key={page.title} variant="ghost" size="sm" asChild>
+        {serverPagesFor(health.service_type, hasPermission).map(page => <Button key={page.title} variant="ghost" size="sm" asChild>
           <Link to={page.to} params={{ serverType: health.service_type, serverId: serverNicknameSlug(health.name) }}><FontAwesomeIcon icon={page.icon} />{page.title}</Link>
         </Button>)}
       </div>
@@ -58,7 +64,9 @@ function ServerCard({ health, lastSync, libraries, items, color }: { health: Ser
 export const ServersPage = () => {
   // The dashboard's health read: MUM checks servers in the background and
   // announces changes, so the statuses stay live.
-  const { data, loading, error, mutate } = useDashboardData<HealthResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000);
+  const { data, loading, error, mutate } = useDashboardData<HealthResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000, 'view_media_servers');
+  const { hasPermission } = useAuth();
+  const canEditServers = hasPermission('edit_media_servers');
   const { servers } = useServers();
   const { libraries } = useLibraries({ includeServer: false });
   useEffect(() => subscribeToChannel('system.server_health', envelope => {
@@ -79,7 +87,7 @@ export const ServersPage = () => {
   return (
     <div className="space-y-6">
       <PageHeader title="Media Servers" description="Every server MUM manages, with its status and pages."
-        actions={<Button size="sm" asChild><Link to="/admin/settings/media-servers"><FontAwesomeIcon icon={faPlus} />Add server</Link></Button>} />
+        actions={canEditServers ? <Button size="sm" asChild><Link to="/admin/settings/media-servers"><FontAwesomeIcon icon={faPlus} />Add server</Link></Button> : undefined} />
       {summary && summary.total_servers > 0 && <div className="dashboard-health-chips" aria-label="Server status summary">
         {chipOrder.filter(status => summary[status] > 0).map(status => (
           <span key={status} className="dashboard-health-status" data-status={status}>{`${summary[status]} ${statusLabels[status].toLowerCase()}`}</span>
@@ -87,7 +95,7 @@ export const ServersPage = () => {
       </div>}
       {error ? <Card><CardContent className="p-6 text-sm text-destructive">Couldn’t load the servers. Try again shortly.</CardContent></Card>
         : loading && !data ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-4 w-4" />Loading servers…</div>
-        : rows.length === 0 ? <Card><CardContent className="p-6 text-sm text-muted-foreground">No media servers yet. Add one to start managing its users and libraries.</CardContent></Card>
+        : rows.length === 0 ? <Card><CardContent className="p-6 text-sm text-muted-foreground">No media servers yet.{canEditServers && ' Add one to start managing its users and libraries.'}</CardContent></Card>
         : <div className="dashboard-servers-grid">
           {rows.map(health => <ServerCard key={health.id} health={health} color={servers.find(server => server.id === health.id)?.color} lastSync={lastSync.get(health.id) ?? null}
             libraries={totals.get(health.id)?.libraries ?? 0} items={totals.get(health.id)?.items ?? 0} />)}

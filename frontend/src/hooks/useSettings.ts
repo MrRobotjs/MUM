@@ -25,6 +25,9 @@ export type DiscordSettings = {
   redirect_problem?: 'missing' | 'not_https' | null;
   sign_in_enabled?: boolean;
   sign_in_admins?: boolean;
+  // Someone who isn't an administrator changed the application: Discord isn't
+  // used until an administrator allows it.
+  sign_in_waiting?: boolean;
   // Whether invitations may require Discord sign-in and server membership.
   invite_ready?: boolean;
   membership_ready?: boolean;
@@ -75,9 +78,10 @@ export const useNetworkSettings = () => {
   return { settings: data?.data ?? null, loading: isLoading, error, refresh: mutate };
 };
 
-export const useDiscordSettings = () => {
+/** How Discord is set up. Off (enabled false) reads nothing. */
+export const useDiscordSettings = (enabled = true) => {
   const { data, error, isLoading, mutate } = useSWR<SettingsResponse<DiscordSettings>>(
-    '/api/settings/discord',
+    enabled ? '/api/settings/discord' : null,
     (url: string) => requestJson<SettingsResponse<DiscordSettings>>(url)
   );
 

@@ -387,7 +387,7 @@ func (a *App) accountWatching(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	q := activityReadQuery{Before: 1<<63 - 1}
-	tx, err := a.store.beginActivityView(ctx, p.UUID, bearer(r), false)
+	tx, err := a.store.beginActivityView(ctx, p.UUID, bearer(r))
 	if err != nil {
 		domainError(w, err)
 		return
@@ -464,11 +464,15 @@ func (a *App) readHomeStreams(ctx context.Context, tx *sql.Tx, user, access stri
 // posterReader checks whether an account may see one picture right now.
 type posterReader func(ctx context.Context, tx *sql.Tx, actor string) error
 
-// checkPosterReader lets administrators see every play's poster, and anyone
+// posterReaders are the permissions that show plays or titles of everyone, and
+// so their posters.
+var posterReaders = []string{"view_streams", "view_history", "view_libraries", "view_media_servers"}
+
+// checkPosterReader lets their holders see every play's poster, and anyone
 // else only those of plays on their own accounts. owned is the ownership
 // check, true for the person given as its arguments.
 func checkPosterReader(ctx context.Context, tx *sql.Tx, actor, owned string, args ...any) error {
-	if err := requirePermission(ctx, tx, actor, "administrator"); !errors.Is(err, ErrForbidden) {
+	if err := requireAnyPermission(ctx, tx, actor, posterReaders...); !errors.Is(err, ErrForbidden) {
 		return err
 	}
 	if _, err := loadPrincipal(ctx, tx, actor); err != nil {

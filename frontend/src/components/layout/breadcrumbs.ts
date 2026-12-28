@@ -1,4 +1,4 @@
-import { isAdminRoute } from '@/router/routePaths';
+import { canOpenPage, isAdminRoute } from '@/router/routePaths';
 import { discoverListTitle } from '@/lib/discover';
 import type { BreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 
@@ -108,3 +108,6 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
   return breadcrumbs;
 };
 
+/** The breadcrumbs without the Admin pages above this one that the account can't open. */
+export const openBreadcrumbs = <T extends { href: string }>(crumbs: readonly T[], hasPermission: (permission: string) => boolean): T[] =>
+  crumbs.filter((crumb, index) => index === crumbs.length - 1 || canOpenPage(crumb.href, hasPermission));

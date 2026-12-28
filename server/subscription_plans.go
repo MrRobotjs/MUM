@@ -280,7 +280,7 @@ func planError(w http.ResponseWriter, err error) {
 
 // plansView serves GET /api/plans.
 func (a *App) plansView(w http.ResponseWriter, r *http.Request) {
-	tx, ok := a.administratorRead(w, r)
+	tx, ok := a.permittedRead(w, r, "view_subscriptions")
 	if !ok {
 		return
 	}
@@ -295,23 +295,32 @@ func (a *App) plansView(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	payFirst := []int64{}
-	for _, p := range plans {
-		first, err := paysWithInvitation(r.Context(), tx, p)
-		if err != nil {
-			domainError(w, err)
-			return
-		}
-		if first {
-			payFirst = append(payFirst, p.ID)
-		}
+	payFirst, err := plansPaidFirst(r.Context(), tx, plans)
+	if err != nil {
+		domainError(w, err)
+		return
 	}
 	respond(w, 200, map[string]any{"plans": plans, "currencies": planCurrencies, "payments": payments, "pay_first": payFirst})
 }
 
+// plansPaidFirst lists the plans someone invited pays for before joining.
+func plansPaidFirst(ctx context.Context, tx *sql.Tx, plans []plan) ([]int64, error) {
+	ids := []int64{}
+	for _, p := range plans {
+		first, err := paysWithInvitation(ctx, tx, p)
+		if err != nil {
+			return nil, err
+		}
+		if first {
+			ids = append(ids, p.ID)
+		}
+	}
+	return ids, nil
+}
+
 // planView serves GET /api/plans/{plan}.
 func (a *App) planView(w http.ResponseWriter, r *http.Request) {
-	tx, ok := a.administratorRead(w, r)
+	tx, ok := a.permittedRead(w, r, "view_subscriptions")
 	if !ok {
 		return
 	}
@@ -335,7 +344,7 @@ func (a *App) createPlan(w http.ResponseWriter, r *http.Request) { a.savePlan(w,
 func (a *App) updatePlan(w http.ResponseWriter, r *http.Request) { a.savePlan(w, r, false) }
 
 func (a *App) savePlan(w http.ResponseWriter, r *http.Request, create bool) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_plans")
 	if !ok {
 		return
 	}
@@ -362,12 +371,15 @@ func (a *App) savePlan(w http.ResponseWriter, r *http.Request, create bool) {
 	var out plan
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+		if err := accountPreferenceAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+			return err
+		}
+		reach, err := readAdminRoleHierarchyActor(ctx, tx, actor.UUID, "edit_plans")
+		if err != nil {
 			return err
 		}
 		var saved plan
 		if !create {
-			var err error
 			if saved, err = readPlan(ctx, tx, id); err != nil {
 				return err
 			}
@@ -377,6 +389,10 @@ func (a *App) savePlan(w http.ResponseWriter, r *http.Request, create bool) {
 			if saved.ArchivedAt != nil {
 				return errPlanArchived
 			}
+		}
+		// The names of permissions to request are their IDs too.
+		if err := checkPermissionChange(reach, saved.RequestPermissions, in.RequestPermissions); err != nil {
+			return err
 		}
 		if err := planNameTaken(ctx, tx, in.Name, id); err != nil {
 			return err
@@ -492,7 +508,7 @@ func (a *App) archivePlan(w http.ResponseWriter, r *http.Request) { a.setPlanArc
 func (a *App) restorePlan(w http.ResponseWriter, r *http.Request) { a.setPlanArchived(w, r, false) }
 
 func (a *App) setPlanArchived(w http.ResponseWriter, r *http.Request, archive bool) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_plans")
 	if !ok {
 		return
 	}
@@ -513,7 +529,7 @@ func (a *App) setPlanArchived(w http.ResponseWriter, r *http.Request, archive bo
 	var out plan
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(ctx, tx, actor.UUID, bearer(r), "edit_plans"); err != nil {
 			return err
 		}
 		saved, err := readPlan(ctx, tx, id)

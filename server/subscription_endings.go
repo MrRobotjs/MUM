@@ -711,7 +711,7 @@ func (n subscriptionNotice) text() (title, message string) {
 // year or length of the plan, or for life. Someone whose access already ended
 // gets it back.
 func (a *App) renewPlanMember(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -733,10 +733,11 @@ func (a *App) renewPlanMember(w http.ResponseWriter, r *http.Request) {
 	}
 	// Set when the access has to be given back.
 	token := ""
+	var run planAccessRun
 	var out planMember
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		m, p, err := a.subscriptionChange(ctx, tx, actor.UUID, bearer(r), id, in.Revision)
+		m, p, reach, err := subscriptionChange(ctx, tx, actor.UUID, bearer(r), id, in.Revision)
 		if err != nil {
 			return err
 		}
@@ -786,8 +787,11 @@ func (a *App) renewPlanMember(w http.ResponseWriter, r *http.Request) {
 			if err := queuePlanAccess(ctx, tx, id, p); err != nil {
 				return err
 			}
+			if run, err = a.planGivingRun(ctx, tx, reach, bearer(r), id, token); err != nil {
+				return err
+			}
 		}
-		if out, err = readPlanMember(ctx, tx, id); err != nil {
+		if out, err = changedPlanMember(ctx, tx, id); err != nil {
 			return err
 		}
 		return auditDetails(ctx, tx, actor.UUID, "plan_member.renew", map[string]any{"user_uuid": m.UserUUID, "plan": p.ID, "plan_name": p.Name, "ends_at": out.EndsAt})
@@ -797,7 +801,7 @@ func (a *App) renewPlanMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if token != "" {
-		a.startPlanAccess(id, actor.UUID, bearer(r), token)
+		a.startPlanRun(run)
 	}
 	respond(w, 200, out)
 }
@@ -805,7 +809,7 @@ func (a *App) renewPlanMember(w http.ResponseWriter, r *http.Request) {
 // endPlanMember serves POST /api/plan-members/{member}/end: the plan ends now,
 // without a grace period. Payments through Stripe are cancelled first.
 func (a *App) endPlanMember(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -822,7 +826,7 @@ func (a *App) endPlanMember(w http.ResponseWriter, r *http.Request) {
 	var run planAccessRun
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		m, p, err := a.subscriptionChange(ctx, tx, actor.UUID, bearer(r), id, revision)
+		m, p, _, err := subscriptionChange(ctx, tx, actor.UUID, bearer(r), id, revision)
 		if err != nil {
 			return err
 		}
@@ -841,7 +845,7 @@ func (a *App) endPlanMember(w http.ResponseWriter, r *http.Request) {
 		if err := resolveHeldNotice(ctx, tx); err != nil {
 			return err
 		}
-		if out, err = readPlanMember(ctx, tx, id); err != nil {
+		if out, err = changedPlanMember(ctx, tx, id); err != nil {
 			return err
 		}
 		return auditDetails(ctx, tx, actor.UUID, "plan_member.end", map[string]any{"user_uuid": m.UserUUID, "plan": p.ID, "plan_name": p.Name})
@@ -857,7 +861,7 @@ func (a *App) endPlanMember(w http.ResponseWriter, r *http.Request) {
 // endHeldMembers serves POST /api/plan-members/end-held: lets the endings go
 // on that MUM held because there were many at once.
 func (a *App) endHeldMembers(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -876,7 +880,8 @@ func (a *App) endHeldMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+		reach, err := memberAuthority(ctx, tx, actor.UUID, bearer(r))
+		if err != nil {
 			return err
 		}
 		if err := requireSubscriptions(ctx, tx); err != nil {
@@ -884,6 +889,15 @@ func (a *App) endHeldMembers(w http.ResponseWriter, r *http.Request) {
 		}
 		ids := []int64{}
 		for _, m := range in.Members {
+			var user string
+			if err := tx.QueryRowContext(ctx, "SELECT user_uuid FROM plan_members WHERE id=?", m.ID).Scan(&user); errors.Is(err, sql.ErrNoRows) {
+				return errMemberChanged
+			} else if err != nil {
+				return err
+			}
+			if err := checkMemberReach(ctx, tx, reach, user); err != nil {
+				return err
+			}
 			result, err := tx.ExecContext(ctx, "UPDATE plan_members SET end_approved=1,held_at=NULL,revision=revision+1,updated_at=? WHERE id=? AND revision=? AND held_at IS NOT NULL AND ended_at IS NULL", utcTimestamp(time.Now()), m.ID, m.Revision)
 			if err != nil {
 				return err
@@ -930,19 +944,16 @@ func requireShownSubscriptions(ctx context.Context, tx *sql.Tx, user string) err
 
 // subscriptionChange checks a change to a member's time and reads what it is
 // about.
-func (a *App) subscriptionChange(ctx context.Context, tx *sql.Tx, actor, access string, id, revision int64) (planMember, plan, error) {
-	if err := notificationAuthority(ctx, tx, actor, access); err != nil {
-		return planMember{}, plan{}, err
+func subscriptionChange(ctx context.Context, tx *sql.Tx, actor, access string, id, revision int64) (planMember, plan, adminRoleHierarchyActor, error) {
+	m, reach, err := permittedMemberChange(ctx, tx, actor, access, id, revision)
+	if err != nil {
+		return m, plan{}, reach, err
 	}
 	if err := requireSubscriptions(ctx, tx); err != nil {
-		return planMember{}, plan{}, err
-	}
-	m, err := memberChange(ctx, tx, id, revision)
-	if err != nil {
-		return m, plan{}, err
+		return m, plan{}, reach, err
 	}
 	p, err := readPlan(ctx, tx, m.PlanID)
-	return m, p, err
+	return m, p, reach, err
 }
 
 // planStep is one change on a server: what it gives or takes.

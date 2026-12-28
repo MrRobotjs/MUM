@@ -18,11 +18,15 @@ import { getServiceBadgeClass, getServiceIcon } from '../../config/mediaServiceM
 import { cn } from '@/lib/utils';
 import { RefreshProgress } from '../settings/RefreshProgress';
 import { useServers } from '@/hooks/useServers';
+import { useAuth } from '@/contexts/AuthContext';
+import { canOpenPage } from '@/router/routePaths';
 import { serverColorStyle } from '@/lib/serverColor';
 
 /** The top bar's Activity menu: the user and library refreshes running now. */
 export const ActivityDropdown = () => {
   const { servers } = useServers();
+  const { hasPermission } = useAuth();
+  const opensJobs = canOpenPage('/admin/settings/jobs', hasPermission);
   const navigate = useNavigate();
   const { formatRelative } = useAccountDisplay();
   const { actor, tasks, loading, error } = useScheduledTasks();
@@ -53,7 +57,7 @@ export const ActivityDropdown = () => {
         ) : (
           <div className="max-h-100 overflow-y-auto">
             {running.map(task => (
-              <DropdownMenuItem key={task.id} className="flex cursor-pointer items-start gap-2 p-3" onClick={() => openTask(task.id)}>
+              <DropdownMenuItem key={task.id} className="flex cursor-pointer items-start gap-2 p-3" onClick={opensJobs ? () => openTask(task.id) : undefined}>
                 <Spinner className="mt-0.5 size-4 text-emerald-600" />
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-sm font-medium leading-none">
@@ -73,11 +77,13 @@ export const ActivityDropdown = () => {
             ))}
           </div>
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => openTask()}>
-          <FontAwesomeIcon icon={faClockRotateLeft} className="mr-2" />
-          Open Jobs
-        </DropdownMenuItem>
+        {opensJobs && <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => openTask()}>
+            <FontAwesomeIcon icon={faClockRotateLeft} className="mr-2" />
+            Open Jobs
+          </DropdownMenuItem>
+        </>}
       </DropdownMenuContent>
     </DropdownMenu>
   );

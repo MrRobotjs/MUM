@@ -8,13 +8,15 @@ import { useAuth } from '../contexts/AuthContext'
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar'
 
 // Settings that apply to every user: how users and administrators sign in to
-// MUM, how long they stay signed in, and whether people have profiles. The
-// page is one form, saved from the save bar.
+// MUM, how long they stay signed in, and whether people have profiles. Each
+// card shows for whoever can change it. The page is one form, saved from the
+// save bar.
 const AdminSettingsUserGeneralPage = () => {
-  const signIn = useSignInSettingsForm()
-  const sessions = useSessionSettingsForm()
-  const profiles = useProfilesSettingForm()
-  const { refresh } = useAuth()
+  const { refresh, hasPermission } = useAuth()
+  const canSignIn = hasPermission('sign_in_settings'), canSessions = hasPermission('system_settings'), canProfiles = hasPermission('general_settings')
+  const signIn = useSignInSettingsForm(canSignIn)
+  const sessions = useSessionSettingsForm(canSessions)
+  const profiles = useProfilesSettingForm(canProfiles)
   const changed = signIn.changed || sessions.changed || profiles.changed
   const { success, error: showError } = useAlerts()
   const [saving, setSaving] = useState(false)
@@ -52,9 +54,9 @@ const AdminSettingsUserGeneralPage = () => {
         description="Configure general user management settings and preferences"
       />
       <form id="user-general-settings-form" onSubmit={handleSubmit} className="space-y-6">
-        <SignInSettingsCard form={signIn} disabled={saving} />
-        <SessionSettingsCard form={sessions} disabled={saving} />
-        <ProfilesSettingCard form={profiles} disabled={saving} />
+        {canSignIn && <SignInSettingsCard form={signIn} disabled={saving} />}
+        {canSessions && <SessionSettingsCard form={sessions} disabled={saving} />}
+        {canProfiles && <ProfilesSettingCard form={profiles} disabled={saving} />}
         <UnsavedChangesBar dirty={changed} saving={saving} onReset={() => { signIn.reset(); sessions.reset(); profiles.reset() }} formId="user-general-settings-form" />
       </form>
     </div>

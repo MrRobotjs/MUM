@@ -41,13 +41,6 @@ func TestManagersReviewRequests(t *testing.T) {
 	}
 }
 
-func TestManagersCantUseTheBlocklist(t *testing.T) {
-	a, _, _, _, manager, _ := manageSetup(t)
-	if w := apiRequest(a, "GET", "/api/admin-requests/blocklist", manager, nil, nil); w.Code != 403 {
-		t.Fatal("a manager read the blocklist", w.Code)
-	}
-}
-
 func TestManagersNeedAMUMPassword(t *testing.T) {
 	a, s, _, _, manager, managerID := manageSetup(t)
 	activityExec(t, s, "UPDATE user_accounts SET password_hash=NULL WHERE uuid=?", managerID)
@@ -64,7 +57,7 @@ func TestManageRequestsIncludesItsChildren(t *testing.T) {
 	manager, _ := requestMember(t, a, s, owner, "requesting", "manage_requests", "request_series")
 	perms := sessionPermissions(t, a, manager)
 	// 4K isn't offered without a 4K server, so its auto-approve isn't listed.
-	for _, name := range []string{"manage_requests", "review_requests", "delete_requests", "remove_requested_media", "advanced_requests", "auto_approve_movies", "auto_approve_series"} {
+	for _, name := range []string{"manage_requests", "review_requests", "delete_requests", "remove_requested_media", "block_titles", "advanced_requests", "auto_approve_movies", "auto_approve_series"} {
 		if !slices.Contains(perms, any(name)) {
 			t.Fatal("the session doesn't list", name, perms)
 		}

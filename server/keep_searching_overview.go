@@ -317,11 +317,11 @@ func readOverview(ctx context.Context, tx *sql.Tx, now time.Time) (overviewView,
 
 // arrAppsOverview answers GET /api/arr-apps/overview.
 func (a *App) arrAppsOverview(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_arr_apps")
 	if err != nil {
 		domainError(w, err)
 		return

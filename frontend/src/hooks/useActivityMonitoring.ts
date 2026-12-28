@@ -5,9 +5,9 @@ import {getAccessToken, getAuthSnapshot, subscribeToAuthStore} from '../store/au
 import {fetchActivityMonitoring, MONITORING_EVENT} from '../lib/activityMonitoring';
 
 export function useActivityMonitoring() {
-  const {user, isAdministrator} = useAuth();
+  const {user, hasPermission} = useAuth();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot);
-  const actor = isAdministrator && session.accessToken ? user?.uuid : undefined;
+  const actor = hasPermission('edit_media_servers') && session.accessToken ? user?.uuid : undefined;
   const state = useSWR(actor ? ['/api/settings/activity-monitoring', actor] : null, async ([, identity]: [string, string]) => {
     const token = getAccessToken();
     const snapshot = await fetchActivityMonitoring(identity);

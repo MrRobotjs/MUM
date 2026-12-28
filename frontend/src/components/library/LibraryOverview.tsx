@@ -101,10 +101,10 @@ export function PosterCarousel({ icon, title, description, label, children, empt
 }
 
 export function LibraryOverview({ serverId, serverSlug, serviceType, serviceLabel, library }: { serverId: number; serverSlug: string; serviceType: string; serviceLabel: string; library: LibraryOverviewLibrary }) {
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const { formatTimestamp, formatRelative } = useAccountDisplay();
-  const actor = isAdministrator && user?.uuid && session.accessToken ? [user.uuid, session.accessToken] as const : null;
+  const actor = hasPermission('view_libraries') && user?.uuid && session.accessToken ? [user.uuid, session.accessToken] as const : null;
   const figures = useSWR(actor ? ['library-overview-figures', ...actor, serverId] as const : null, ([, , , id]) => fetchServerLibraries(id, 'all'));
   // The tiles follow what this kind of server has; most played needs MUM's own recordings.
   const layout = serverLayout(serviceType);

@@ -73,13 +73,6 @@ func requestReviewAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 	return requirePermission(ctx, tx, actor, "review_requests")
 }
 
-func requestAdminAuthority(ctx context.Context, tx *sql.Tx, actor, access string) error {
-	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
-		return err
-	}
-	return requirePermission(ctx, tx, actor, "administrator")
-}
-
 // reviewRequests serves GET /api/admin-requests?status= (optionally with
 // media_type= and tmdb_id= or album_id= for one title) to administrators and
 // View Requests holders, 25 a page, searched by title, artist and requester,

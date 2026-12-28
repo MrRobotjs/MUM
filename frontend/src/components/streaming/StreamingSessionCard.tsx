@@ -20,6 +20,7 @@ import { serverColorStyle } from '@/lib/serverColor';
 import { Badge } from '@/components/ui/badge';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { appLinks, buildUserProfilePath } from '@/router/appLinks';
+import { useAuth } from '../../contexts/AuthContext';
 import { useServerRoutes } from '@/lib/serverRoutes';
 import type { ActiveSession, MediaServiceFeaturesResponse, StreamCardStyle } from '@/types/streaming';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
@@ -354,6 +355,8 @@ export const StreamingSessionCard = ({
   serviceFeatures
 }: StreamingSessionCardProps) => {
   const routes = useServerRoutes();
+  const { hasPermission } = useAuth();
+  const seesPlaces = hasPermission('see_ip_addresses');
   const [showStreamInfo, setShowStreamInfo] = useState(false);
   const [showBandwidthInfo, setShowBandwidthInfo] = useState(false);
   const [showSendMessage, setShowSendMessage] = useState(false);
@@ -393,7 +396,7 @@ export const StreamingSessionCard = ({
       ? session.audio_detail
       : jellyfinAudioTranscodeLabel ?? session.audio_detail;
   const { success, error: showError } = useAlerts();
-  const canNavigateToUserProfile = Boolean(session.service_user_uuid?.trim() || session.mum_user_uuid?.trim());
+  const canNavigateToUserProfile = hasPermission('view_users') && Boolean(session.service_user_uuid?.trim() || session.mum_user_uuid?.trim());
   const avatarBgClass = serviceMeta.palette?.avatar ?? 'bg-muted-foreground/20';
   const avatarTextClass = serviceMeta.palette?.avatar ? 'text-white' : 'text-muted-foreground';
   const sessionSource = session.source === 'ws' ? 'ws' : 'http';
@@ -418,7 +421,7 @@ export const StreamingSessionCard = ({
   // The title opens MUM's page for the item when the server matched one.
   const mediaLink = session.media_link;
   const mediaSlug = mediaLink ? routes.slugFor(mediaLink.server_id) : undefined;
-  const mediaDestination = mediaLink && mediaSlug
+  const mediaDestination = mediaLink && mediaSlug && hasPermission('view_libraries')
     ? (mediaLink.episode_id === null
       ? appLinks.media(mediaSlug, mediaLink.library_id, mediaLink.media_id)
       : appLinks.episode(mediaSlug, mediaLink.library_id, mediaLink.media_id, mediaLink.episode_id))
@@ -671,10 +674,10 @@ export const StreamingSessionCard = ({
                   <FontAwesomeIcon icon={faCircleInfo} className="mr-2" />
                   Details
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setShowPayload(true)}>
+                {seesPlaces && <DropdownMenuItem onClick={() => setShowPayload(true)}>
                   <FontAwesomeIcon icon={faCode} className="mr-2" />
                   Payload
-                </DropdownMenuItem>
+                </DropdownMenuItem>}
                 {onTerminate && (
                   <DropdownMenuItem
                     onClick={() => onTerminate(session)}
@@ -905,12 +908,12 @@ export const StreamingSessionCard = ({
                   <FontAwesomeIcon icon={faCircleInfo} className="mr-2" />
                   Details
                 </DropdownMenuItem>
-                <DropdownMenuItem
+                {seesPlaces && <DropdownMenuItem
                   onClick={() => setShowPayload(true)}
                 >
                   <FontAwesomeIcon icon={faCode} className="mr-2" />
                   Payload
-                </DropdownMenuItem>
+                </DropdownMenuItem>}
                 {onTerminate && (
                   <DropdownMenuItem
                     onClick={() => onTerminate(session)}
@@ -1214,9 +1217,9 @@ export const StreamingSessionCard = ({
                   <FontAwesomeIcon icon={faArrowRight} className="text-[10px] opacity-50" />
                   <span className="text-muted-foreground/80" title="Product">{playerPlatformLabel}</span>
                 </div>
-                <div className="truncate text-[11px] opacity-70">
+                {seesPlaces && <div className="truncate text-[11px] opacity-70">
                   {session.location_detail}
-                </div>
+                </div>}
               </div>
             </div>
           </div>

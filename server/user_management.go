@@ -77,8 +77,7 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  LEFT JOIN user_accounts parent ON parent.uuid=owner.user_uuid`
 
 func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
-	if !ok {
+	if _, ok := a.require(w, r, "view_users"); !ok {
 		return
 	}
 	page, size := 1, 50
@@ -375,7 +374,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		avatarRows = append(avatarRows, pictures...)
 	}
 	if len(avatarRows) > 0 {
-		session, err := readCatalogueAuthority(r.Context(), tx, actor.UUID, bearer(r))
+		session, err := a.requestSession(r.Context(), r)
 		if err != nil {
 			domainError(w, err)
 			return
@@ -406,7 +405,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) syncAllUsers(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_media_servers")
 	if !ok {
 		return
 	}
@@ -444,7 +443,7 @@ func (a *App) syncAllUsers(w http.ResponseWriter, r *http.Request) {
 	for index, s := range servers {
 		a.setSyncProgress(true, p, index+1, len(servers), s.Name)
 		_, libraries := moduleRules(s.Type).(libraryReader)
-		counts, err := a.syncServer(ctx, p.UUID, bearer(r), s, libraries, true)
+		counts, err := a.syncServer(ctx, p.UUID, bearer(r), s, libraries && p.can("sync_libraries"), true)
 		result := map[string]any{"server_id": s.ID, "server_name": s.Name, "service_type": s.Type, "success": err == nil}
 		if err != nil {
 			summary["failed"]++

@@ -14,8 +14,8 @@ const unavailable={protected_owner:'The owner account is protected.',protected_s
   pending_work:'Finish or reconcile pending provisioning and authorization work first.',credentials_unavailable:'Expiry changes require a supported local sign-in account.',available:''};
 
 export function ServiceExpiryCard({target,refreshUser}:{target:string;refreshUser:()=>Promise<unknown>}){
-  const {user,isOwner}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const actor=isOwner&&session.accessToken?user?.uuid:undefined,visible=useRef<ServiceExpiryController|null>(null);
+  const {user,hasPermission}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
+  const actor=hasPermission('edit_users')&&session.accessToken?user?.uuid:undefined,visible=useRef<ServiceExpiryController|null>(null);
   const controller=useMemo(()=>{const value:ServiceExpiryController=new ServiceExpiryController(actor??'',target,()=>visible.current===value);return value;},[actor,target,session.accessToken]);
   visible.current=controller;
   const {formatTimestamp}=useAccountDisplay();
@@ -38,7 +38,7 @@ export function ServiceExpiryCard({target,refreshUser}:{target:string;refreshUse
   const name=page?.username||'this account';
   const shownNotice=notice?.controller===controller&&notice.value?notice.value:controller.needsRead?{text:'Read the saved expiry before another change.',error:true}:null;
   const close=()=>{setOpen(false);saved();};
-  if(!isOwner)return null;
+  if(!hasPermission('edit_users'))return null;
   return <Card>
     <SettingHeader title="Service expiry" summary={page?(page.access_expires_at?formatTimestamp(page.access_expires_at):'Never'):controller.busy?'Loading…':'Unavailable'}
       info={<><p>Controls when this service account stops showing as active in MUM. It changes MUM only: sign-in, ownership, activation and access on the media server don't change.</p>{page&&unavailable[page.availability]&&<p>{unavailable[page.availability]}</p>}</>}

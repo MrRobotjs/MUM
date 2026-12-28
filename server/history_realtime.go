@@ -11,7 +11,7 @@ import (
 // view's account may read. No history details leave this process.
 func (h *realtimeHub) historySignal(ctx context.Context, view liveView, all bool) ([32]byte, error) {
 	var empty [32]byte
-	if all && !view.p.Admin {
+	if all && !view.p.can("view_history") {
 		return empty, ErrForbidden
 	}
 	hash := sha256.New()

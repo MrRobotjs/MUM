@@ -8,7 +8,7 @@ type Availability='available'|'running'|'unsupported'|'server_inactive'|'identit
 export type ServiceRemoteAccess=Readonly<{actor_uuid:string;service_uuid:string;server_id:string;service_type:string;username:string;owner_uuid:string|null;is_active:boolean;access_expires_at:string|null;
  operation_revision:string;link_revision:string;server_revision:string;state:RemoteAccessState;error_code:string|null;checked_at:string|null;cleanup_scope:'account'|'media'|'';
  availability:Availability;can_disable:boolean;enable_availability:Availability|'service_expired'|'owner_inactive';can_enable:boolean;
- delete_availability:Availability|'disable_first';can_delete:boolean}>;
+ delete_availability:Availability|'disable_first'|'not_allowed';can_delete:boolean}>;
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const integer=(v:unknown):v is string=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
 const text=(v:unknown,max:number):v is string=>typeof v==='string'&&v.length<=max&&!/[\u0000-\u001f\u007f]/.test(v);
@@ -18,7 +18,7 @@ function project(p:ServiceRemoteAccess,actor:string,target:string):ServiceRemote
   ||!integer(p.operation_revision)||!integer(p.link_revision)||!integer(p.server_revision)||!states.includes(p.state)||p.error_code!==null&&!/^[A-Z_]{1,64}$/.test(String(p.error_code))||p.checked_at!==null&&!(typeof p.checked_at==='string'&&Number.isFinite(Date.parse(p.checked_at)))
   ||!['account','media',''].includes(p.cleanup_scope)||!availability.includes(p.availability)||p.can_disable!==(p.availability==='available')||![...availability,'service_expired','owner_inactive'].includes(p.enable_availability)||p.can_enable!==(p.enable_availability==='available')
   ||p.availability!=='available'&&p.enable_availability!==p.availability||p.can_enable&&p.cleanup_scope!=='account'
-  ||![...availability,'disable_first'].includes(p.delete_availability)||p.can_delete!==(p.delete_availability==='available')||p.availability!=='available'&&p.delete_availability!==p.availability||p.can_delete&&p.state!=='disabled'
+  ||![...availability,'disable_first','not_allowed'].includes(p.delete_availability)||p.can_delete!==(p.delete_availability==='available')||p.availability!=='available'&&p.delete_availability!==p.availability||p.can_delete&&p.state!=='disabled'
   ||p.availability==='running'&&p.state!=='running'||p.state==='running'&&!['running','owner_only','protected_owner','protected_self'].includes(p.availability))throw Error('Remote access is unavailable. Read again.');
  return Object.freeze({actor_uuid:actor,service_uuid:target,server_id:p.server_id,service_type:p.service_type,username:p.username,owner_uuid:p.owner_uuid,is_active:p.is_active,access_expires_at:p.access_expires_at,operation_revision:p.operation_revision,link_revision:p.link_revision,
   server_revision:p.server_revision,state:p.state,error_code:p.error_code,checked_at:p.checked_at,cleanup_scope:p.cleanup_scope,availability:p.availability,can_disable:p.can_disable,enable_availability:p.enable_availability,can_enable:p.can_enable,delete_availability:p.delete_availability,can_delete:p.can_delete});

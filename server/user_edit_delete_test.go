@@ -183,7 +183,7 @@ func TestEditDeleteRetiresLocalAndDeletesServiceAccounts(t *testing.T) {
 	}
 }
 
-func TestPreparingAnEditRequiresAdministratorAndKnownAction(t *testing.T) {
+func TestPreparingAnEditRequiresPermissionAndKnownAction(t *testing.T) {
 	a, s := testApp(t)
 	token, _ := bootstrapOwner(t, a)
 	owner, _ := s.Authenticate(t.Context(), token)
@@ -202,10 +202,10 @@ func TestPreparingAnEditRequiresAdministratorAndKnownAction(t *testing.T) {
 		operation map[string]any
 		want      int
 	}{
-		"not an administrator": {session.Access, []string{local}, extend, 403},
-		"an unknown action":    {token, []string{local}, map[string]any{"action": "set_expiry"}, 400},
-		"a known action":       {token, []string{local}, extend, 201},
-		"nobody chosen":        {token, []string{}, extend, 400},
+		"no permission":     {session.Access, []string{local}, extend, 403},
+		"an unknown action": {token, []string{local}, map[string]any{"action": "set_expiry"}, 400},
+		"a known action":    {token, []string{local}, extend, 201},
+		"nobody chosen":     {token, []string{}, extend, 400},
 	} {
 		body := map[string]any{"request_id": newUUID(), "user_uuids": call.users, "operation": call.operation}
 		if w := apiRequest(a, "POST", "/api/users/edit/prepare", call.token, body, nil); w.Code != call.want {

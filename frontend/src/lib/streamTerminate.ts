@@ -1,7 +1,7 @@
 import { requestJson } from '../util/apiClient';
 
 // Stops a current stream on its server, with an optional message to the
-// viewer. Only the owner and full administrators may; the server checks. The
+// viewer. Needs Stop Streams, for someone ranked below; the server checks. The
 // request is sent once: a failed or uncertain stop is never repeated.
 export async function terminateStream(sessionKey: string, message: string): Promise<void> {
   // Streams page session keys are "<server id>:<observation id>".

@@ -14,11 +14,14 @@ import {
   faPlug,
   faBell,
   faCompass,
+  faCloudArrowDown,
   faCreditCard,
 } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { useAuth } from '../contexts/AuthContext';
 import { appPaths } from '../router/appLinks';
+import { canOpenPage } from '../router/routePaths';
 
 interface SettingsCategoryProps {
   title: string;
@@ -30,6 +33,8 @@ interface SettingsCategoryProps {
 }
 
 const SettingsCategory = ({ title, description, icon, href, newTab }: SettingsCategoryProps) => {
+  const { hasPermission } = useAuth();
+  if (!canOpenPage(href, hasPermission)) return null;
   return (
     <Link to={href} className="block" {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
       <Card className="group cursor-pointer transition-all hover:border-primary hover:shadow-md">
@@ -106,6 +111,14 @@ export const AdminSettingsPage = () => {
           href="/admin/settings/media-servers"
         />
 
+        {/* Arr Apps */}
+        <SettingsCategory
+          title="Arr Apps"
+          description="Connect your Arr apps, and set up Keep searching and Stuck downloads"
+          icon={<FontAwesomeIcon icon={faCloudArrowDown} className="size-6" />}
+          href={appPaths.arrAppsSettings}
+        />
+
         {/* Integrations */}
         <SettingsCategory
           title="Integrations"
@@ -117,7 +130,7 @@ export const AdminSettingsPage = () => {
         {/* Discover */}
         <SettingsCategory
           title="Discover"
-          description="Let people browse movies, shows and music, and connect the Arr apps requests go to"
+          description="Let people browse movies, shows and music, and choose the Arr apps requests go to"
           icon={<FontAwesomeIcon icon={faCompass} className="size-6" />}
           href="/admin/settings/discover"
         />
@@ -172,7 +185,7 @@ export const AdminSettingsPage = () => {
         />
         <SettingsCategory
           title="API Debug"
-          description="Test and debug API endpoints with live requests"
+          description="Record what media servers send MUM, for troubleshooting"
           icon={<FontAwesomeIcon icon={faCode} className="size-6" />}
           href="/admin/settings/api-debug"
         />

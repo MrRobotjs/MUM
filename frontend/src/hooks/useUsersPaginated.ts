@@ -118,9 +118,9 @@ export const useUsersPaginated = (filters: UsersFilters = {}) => {
   if (filters.linkedTo && /^[A-Za-z0-9-]{1,64}$/.test(filters.linkedTo)) params.set('linked_to', filters.linkedTo);
 
   const url=`/api/users?${params.toString()}`;
-  const {user,isAdministrator}=useAuth();
+  const {user,hasPermission}=useAuth();
   const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot),token=session.accessToken;
-  const actor=isAdministrator&&token?user?.uuid:undefined;
+  const actor=hasPermission('view_users')&&token?user?.uuid:undefined;
   const state=useSWR(actor?[url,actor,token]:null,async()=>{
     if(token!==getAccessToken())throw Error('Session changed. Refresh users.');
     const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);

@@ -3,15 +3,18 @@ import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { useDiscordSettings } from '../hooks/useSettings'
 import { PageHeader } from '../components'
 import { DiscordIntegrationCard } from '../components/integrations/DiscordIntegrationCard'
+import { useAuth } from '../contexts/AuthContext'
 import { useTMDBSettings } from '../hooks/useTMDBSettings'
 import { TMDBIntegrationCard } from '../components/integrations/TMDBIntegrationCard'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 
-/** Settings → Integrations: the outside services MUM connects to, one card each. */
+/** Settings → Integrations: the outside services MUM connects to, one card each, for whoever can set it up. */
 export const AdminSettingsIntegrationsPage = () => {
-  const { settings, loading, error } = useDiscordSettings()
-  const tmdb = useTMDBSettings()
+  const { hasPermission } = useAuth()
+  const canDiscord = hasPermission('integrations_destinations'), canTMDB = hasPermission('discover_settings')
+  const { settings, error } = useDiscordSettings(canDiscord)
+  const tmdb = useTMDBSettings(canTMDB)
   return (
     <div className="space-y-6">
       <PageHeader title="Integrations" description="Services MUM connects to besides your media servers." />
@@ -23,7 +26,7 @@ export const AdminSettingsIntegrationsPage = () => {
         </Alert>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {loading || !settings || !tmdb.settings ? (
+          {(canDiscord && !settings) || (canTMDB && !tmdb.settings) ? (
             <div className="h-full space-y-4 rounded-xl border bg-surface p-6 shadow-sm">
               <div className="flex items-center gap-3">
                 <Skeleton className="size-10 rounded-full" />
@@ -37,8 +40,8 @@ export const AdminSettingsIntegrationsPage = () => {
             </div>
           ) : (
             <>
-              <DiscordIntegrationCard settings={settings} />
-              <TMDBIntegrationCard settings={tmdb.settings} onChanged={() => void tmdb.refresh()} />
+              {settings && <DiscordIntegrationCard settings={settings} />}
+              {tmdb.settings && <TMDBIntegrationCard settings={tmdb.settings} onChanged={() => void tmdb.refresh()} />}
             </>
           )}
         </div>

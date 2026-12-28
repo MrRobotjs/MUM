@@ -227,11 +227,11 @@ func (a *App) integrationHealthViews(targets []integrationHealthTarget, hours ma
 }
 
 func (a *App) readIntegrationHealth(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_arr_apps")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -251,7 +251,7 @@ func (a *App) readIntegrationHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) refreshIntegrationHealth(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return
 	}
@@ -264,7 +264,7 @@ func (a *App) refreshIntegrationHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	if err := a.arrAuthority(ctx, actor, bearer(r)); err != nil {
+	if err := a.arrAuthority(ctx, actor, bearer(r), "view_arr_apps"); err != nil {
 		domainError(w, err)
 		return
 	}

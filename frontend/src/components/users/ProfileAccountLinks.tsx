@@ -6,6 +6,7 @@ import type {UserDetail} from '../../lib/profileMetadata';
 import {useProfileAccountSnapshot} from '../../hooks/useProfileAccountSnapshot';
 import {ProfileLinkController} from '../../lib/profileLinkController';
 import {prepareAccountLink,AccountLinkWriteError} from '../../lib/accountLinks';
+import {useAuth} from '../../contexts/AuthContext';
 import {fetchAccountLeftover,fetchProfileAccountLinks,type AccountLeftover} from '../../lib/serviceAccounts';
 import {leftoverOffer,movingAccount,pickMoving,reverseMove,startMove,type MoveDraft,type MoveSide} from '../../lib/accountMove';
 import {EditOperationsClient,editOutcomeMessage,runEditOperation} from '../../lib/editOperations';
@@ -28,9 +29,10 @@ import {Link} from '@tanstack/react-router';
 type MoveCheck = {draft: MoveDraft; canMove: boolean; blocked: string | null};
 
 export function ProfileAccountLinks({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise<unknown>}) {
+  const {hasPermission}=useAuth();
   const service=user.user_type==='service';
   const target=service?user.linked_local_user?.uuid:user.uuid;
-  const {actor,session,state,page}=useProfileAccountSnapshot(target);
+  const {actor,session,state,page,outOfReach}=useProfileAccountSnapshot(target);
   const navigate=useNavigate();
   const visible=useRef<unknown>(null);
   const context=useMemo(()=>{
@@ -122,7 +124,7 @@ export function ProfileAccountLinks({user,refreshUser}:{user:UserDetail;refreshU
       setNotice({context:page,text:`${account.external_username||'The server account'} now belongs to ${draft.to.name}.`});
       try{
         const leftover=await fetchAccountLeftover(draft.from.uuid);
-        if(leftoverOffer(leftover))setOffer({page,uuid:draft.from.uuid,leftover});
+        if(hasPermission('delete_users')&&leftoverOffer(leftover))setOffer({page,uuid:draft.from.uuid,leftover});
       }catch{/* No offer when the account can't be read. */}
       try{await Promise.all([state.mutate(),refreshUser()]);}catch{/* The notice already says the move happened. */}
     }catch(error){
@@ -178,7 +180,7 @@ export function ProfileAccountLinks({user,refreshUser}:{user:UserDetail;refreshU
       <SettingHeader title="MUM profile" icon={<SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faUser} /></SettingIcon>} summary={state.error?'Unavailable':!page?'Loading…':linked&&user.linked_local_user?<Link {...appLinks.user(user.linked_local_user.uuid)} className="account-profile-link"><AvatarName key={user.linked_local_user.uuid} url={null} name={user.linked_local_user.display_name||user.linked_local_user.username||'Local account'}/></Link>:linked?'Local account':'Not linked'}
         info={<><p>The MUM profile that owns this service account. Unlinking changes ownership in MUM only; access on the server doesn't change.</p>{linked&&user.linked_local_user?.email&&<p>Email: {user.linked_local_user.email}</p>}</>}
 />
-      {(message||context.controller.uncertain||state.error)&&<CardContent className="space-y-3">{state.error&&<p className="text-sm text-destructive">Current ownership is unavailable.</p>}{status}</CardContent>}
+      {(message||context.controller.uncertain||state.error)&&<CardContent className="space-y-3">{state.error&&<p className="text-sm text-destructive">{outOfReach?'You can only change the linked accounts of people whose highest role is below yours, and not your own.':'Current ownership is unavailable.'}</p>}{status}</CardContent>}
     </Card>
     {linked&&<ServiceAccountsCard accounts={page?.linked_accounts??[]} currentUuid={user.uuid} title="Linked service accounts" description="Every media server account owned by the same MUM profile, including this one. Linking, unlinking or moving changes which MUM profile owns the account; it doesn't change access on the server." onLink={linkable?()=>setModal(context):undefined} onMove={onMove} onUnlink={page?.can_unlink&&!blocked?uuid=>setUnlinking({context,uuid}):undefined}/>}
     </>:<ServiceAccountsCard accounts={page?.linked_accounts??[]} loading={!state.error&&!page} error={state.error} onLink={linkable?()=>setModal(context):undefined} onMove={onMove} onUnlink={page?.can_unlink&&!blocked?uuid=>setUnlinking({context,uuid}):undefined}>{(message||context.controller.uncertain)&&status}</ServiceAccountsCard>}

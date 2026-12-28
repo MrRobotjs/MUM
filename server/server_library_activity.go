@@ -36,7 +36,7 @@ type serverLibraryActivity struct {
 }
 
 func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -70,7 +70,7 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if err := requirePermission(ctx, tx, actor.UUID, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, actor.UUID, "view_libraries"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -204,7 +204,7 @@ func (a *App) serverLibraryActivity(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if newest != nil {
-			if err := a.finishServerPlay(ctx, tx, server, newest, session, sessionErr == nil, now); err != nil {
+			if err := a.finishServerPlay(ctx, tx, server, newest, session, sessionErr == nil, true, now); err != nil {
 				domainError(w, err)
 				return
 			}

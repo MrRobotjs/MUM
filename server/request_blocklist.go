@@ -12,8 +12,8 @@ import (
 	"unicode/utf8"
 )
 
-// The request blocklist: administrators block titles that must not be
-// requested. Nobody can request a blocked title, members don't see it in
+// The request blocklist: titles that must not be requested, kept by people
+// with Block Titles. Nobody can request a blocked title, members don't see it in
 // Discover, and blocking it declines its pending requests.
 
 const blockReasonMax = 200
@@ -50,9 +50,9 @@ func (a *App) fillBlocked(ctx context.Context, titles []*discoverTitle) error {
 	return rows.Err()
 }
 
-// visibleTitles leaves blocked titles out for anyone but administrators.
+// visibleTitles leaves blocked titles out for anyone who can't unblock them.
 func visibleTitles(actor Principal, titles []*discoverTitle) []*discoverTitle {
-	if actor.Admin {
+	if actor.can("block_titles") {
 		return titles
 	}
 	return slices.DeleteFunc(titles, func(t *discoverTitle) bool { return t.Blocked })
@@ -60,7 +60,7 @@ func visibleTitles(actor Principal, titles []*discoverTitle) []*discoverTitle {
 
 // visibleAlbums does the same for albums.
 func visibleAlbums(actor Principal, albums []discoverAlbum) []discoverAlbum {
-	if actor.Admin {
+	if actor.can("block_titles") {
 		return albums
 	}
 	return slices.DeleteFunc(albums, func(v discoverAlbum) bool { return v.Blocked })
@@ -85,7 +85,7 @@ type blockedTitle struct {
 
 // listBlocklist serves GET /api/admin-requests/blocklist, newest first.
 func (a *App) listBlocklist(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "block_titles")
 	if !ok {
 		return
 	}
@@ -96,7 +96,7 @@ func (a *App) listBlocklist(w http.ResponseWriter, r *http.Request) {
 	}
 	titles := []blockedTitle{}
 	err = a.readOnly(r.Context(), func(tx *sql.Tx) error {
-		if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "block_titles"); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(r.Context(), `SELECT t.media_type,t.tmdb_id,t.album_id,t.tvdb_id,t.title,t.artist,t.year,coalesce(t.poster,''),b.reason,`+humanNameSQL("u")+`,b.created_at,b.updated_at
@@ -157,7 +157,7 @@ func (a *App) titleToBlock(w http.ResponseWriter, r *http.Request, title titleRe
 // Pending requests for the title are declined and their requesters told;
 // approved and finished ones are left alone.
 func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "block_titles")
 	if !ok {
 		return
 	}
@@ -186,7 +186,7 @@ func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
 	}
 	declined := []int64{}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "block_titles"); err != nil {
 			return err
 		}
 		now := utcTimestamp(time.Now())
@@ -242,7 +242,7 @@ func (a *App) blockTitle(w http.ResponseWriter, r *http.Request) {
 // title is the TMDB ID of a movie or show, or the MusicBrainz ID of an album.
 // Requests it declined stay declined.
 func (a *App) unblockTitle(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "block_titles")
 	if !ok {
 		return
 	}
@@ -258,7 +258,7 @@ func (a *App) unblockTitle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "block_titles"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), "DELETE FROM request_blocklist WHERE title_id=(SELECT t.id FROM request_titles t WHERE "+titleRefSQL+")", title.args()...)

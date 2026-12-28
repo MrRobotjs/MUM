@@ -150,13 +150,11 @@ func loadCatalogueLibrary(ctx context.Context, tx *sql.Tx, library int64) (catal
 	return l, err
 }
 
-// readCatalogueAuthority checks the caller's live session and administrator
-// permission and returns the session ID used to sign image URLs.
-func readCatalogueAuthority(ctx context.Context, tx *sql.Tx, actor, access string) (string, error) {
-	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
-		return "", err
-	}
-	if err := requirePermission(ctx, tx, actor, "administrator"); err != nil {
+// readCatalogueAuthority checks that the caller's session is live and holds at
+// least one of the permissions, and returns the session ID used to sign image
+// URLs.
+func readCatalogueAuthority(ctx context.Context, tx *sql.Tx, actor, access string, permissions ...string) (string, error) {
+	if err := sessionPermission(ctx, tx, actor, access, permissions...); err != nil {
 		return "", err
 	}
 	var session string
@@ -165,7 +163,7 @@ func readCatalogueAuthority(ctx context.Context, tx *sql.Tx, actor, access strin
 }
 
 func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sync_libraries")
 	if !ok {
 		return
 	}
@@ -203,7 +201,7 @@ func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		defer tx.Rollback()
-		if _, err = readCatalogueAuthority(r.Context(), tx, p.UUID, access); err != nil {
+		if _, err = readCatalogueAuthority(r.Context(), tx, p.UUID, access, "sync_libraries"); err != nil {
 			return err
 		}
 		if library, err = loadCatalogueLibrary(r.Context(), tx, id); err != nil {
@@ -285,7 +283,7 @@ func (a *App) syncLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 	added, updated, removed := 0, 0, 0
 	now := utcTimestamp(time.Now())
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
-		if _, err := readCatalogueAuthority(ctx, tx, p.UUID, access); err != nil {
+		if _, err := readCatalogueAuthority(ctx, tx, p.UUID, access, "sync_libraries"); err != nil {
 			return err
 		}
 		current, err := loadCatalogueLibrary(ctx, tx, id)
@@ -504,7 +502,7 @@ func (a *App) StopCatalogue() {
 func (a *App) CloseCatalogue() { a.StopCatalogue(); a.catalogueWG.Wait() }
 
 func (a *App) purgeLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sync_libraries")
 	if !ok {
 		return
 	}
@@ -535,7 +533,7 @@ func (a *App) purgeLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 	var revision int64
 	access := bearer(r)
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if _, err := readCatalogueAuthority(r.Context(), tx, p.UUID, access); err != nil {
+		if _, err := readCatalogueAuthority(r.Context(), tx, p.UUID, access, "sync_libraries"); err != nil {
 			return err
 		}
 		library, err := loadCatalogueLibrary(r.Context(), tx, id)
@@ -571,7 +569,7 @@ func (a *App) purgeLibraryCatalogue(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) librarySyncStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "view_libraries"); !ok {
 		return
 	}
 	id, ok := pathID(w, r, "library")
@@ -662,7 +660,7 @@ func scanCatalogueItem(row rowScanner, summary bool) (catalogueItemRow, bool, er
 const catalogueItemColumns = "i.id,i.external_id,i.title,coalesce(i.sort_title,i.title),i.item_type,i.year,i.rating,i.duration,i.summary,i.thumb_path,coalesce(i.added_at,''),coalesce(i.last_synced,'')," + itemStreamCount + " AS stream_count"
 
 func (a *App) libraryCatalogueItems(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -706,7 +704,7 @@ func (a *App) libraryCatalogueItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r))
+	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r), "view_libraries")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -760,7 +758,7 @@ func (a *App) libraryCatalogueItems(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) libraryCatalogueItem(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -778,7 +776,7 @@ func (a *App) libraryCatalogueItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r))
+	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r), "view_libraries")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -816,6 +814,9 @@ func (a *App) libraryCatalogueItem(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		domainError(w, err)
 		return
+	}
+	if !p.can("view_history") {
+		plays.LastViewer = nil
 	}
 	media, err := readItemMediaInfo(r.Context(), tx, item.ID)
 	if err != nil {

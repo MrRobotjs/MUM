@@ -10,7 +10,7 @@ async function load(){
  if(p==='react/jsx-runtime')return{contents:'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;'};
  if(p==='react')return{contents:`export const useState=initial=>{const i=globalThis.mapTest.cursor++;if(!(i in globalThis.mapTest.states))globalThis.mapTest.states[i]=initial;return [globalThis.mapTest.states[i],v=>globalThis.mapTest.states[i]=v]};export const useRef=initial=>{const i=globalThis.mapTest.cursor++;return globalThis.mapTest.states[i]??=( {current:initial})};export const useEffect=()=>{};export const useSyncExternalStore=(s,r)=>r();`};
  if(p==='swr')return{contents:'export default ()=>globalThis.mapTest.swr;'};
- if(p.endsWith('AuthContext'))return{contents:'export const useAuth=()=>({user:{uuid:"actor"},isAdministrator:true});'};
+ if(p.endsWith('AuthContext'))return{contents:'export const useAuth=()=>({user:{uuid:"actor"},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});'};
  if(p.endsWith('authStore'))return{contents:'export const getAccessToken=()=>globalThis.mapTest.token;export const getAuthSnapshot=()=>({accessToken:globalThis.mapTest.token});export const subscribeToAuthStore=()=>()=>{};'};
  if(p.endsWith('apiClient'))return{contents:'export const requestJson=(...args)=>globalThis.mapTest.request(...args);'};
  const names=p.endsWith('/card')?['Card','CardContent','CardHeader','CardTitle']:p.endsWith('/responsive-dialog')?['ResponsiveDialog']:[p.split('/').at(-1).replace(/^./,v=>v.toUpperCase())];

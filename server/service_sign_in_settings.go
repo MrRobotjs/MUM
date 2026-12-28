@@ -123,11 +123,13 @@ func (a *App) signInSettingsBody(ctx context.Context) (map[string]any, error) {
 }
 
 func (a *App) signInSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sign_in_settings")
 	if !ok {
 		return
 	}
-	if err := a.store.write(r.Context(), func(tx *sql.Tx) error { return notificationAuthority(r.Context(), tx, p.UUID, bearer(r)) }); err != nil {
+	if err := a.store.write(r.Context(), func(tx *sql.Tx) error {
+		return sessionPermission(r.Context(), tx, p.UUID, bearer(r), "sign_in_settings")
+	}); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -140,7 +142,7 @@ func (a *App) signInSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) saveSignInSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sign_in_settings")
 	if !ok {
 		return
 	}
@@ -162,7 +164,7 @@ func (a *App) saveSignInSettings(w http.ResponseWriter, r *http.Request) {
 		return "false"
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "sign_in_settings"); err != nil {
 			return err
 		}
 		if err := putSetting(r.Context(), tx, "SERVICE_SIGN_IN", value(*input.Enabled)); err != nil {
@@ -189,13 +191,16 @@ func (a *App) saveSignInSettings(w http.ResponseWriter, r *http.Request) {
 
 // passwordlessAccounts lists the accounts the sign-in warnings count: each
 // with whether it is an administrator, the media servers it signs in with and
-// the first of those accounts' pictures.
+// the first of those accounts' pictures. Email addresses are for people who
+// may see users.
 func (a *App) passwordlessAccounts(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sign_in_settings")
 	if !ok {
 		return
 	}
-	if err := a.store.write(r.Context(), func(tx *sql.Tx) error { return notificationAuthority(r.Context(), tx, p.UUID, bearer(r)) }); err != nil {
+	if err := a.store.write(r.Context(), func(tx *sql.Tx) error {
+		return sessionPermission(r.Context(), tx, p.UUID, bearer(r), "sign_in_settings")
+	}); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -245,7 +250,7 @@ func (a *App) passwordlessAccounts(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(accounts) == 0 || accounts[len(accounts)-1].UUID != uuid {
 			item := &account{UUID: uuid, Username: name, Admin: admin, Servers: []server{}}
-			if email != "" {
+			if email != "" && p.can("view_users") {
 				item.Email = &email
 			}
 			accounts = append(accounts, item)

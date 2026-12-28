@@ -243,7 +243,7 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 			out.Reason = "service_account_required"
 			break
 		}
-		if err = requirePermission(ctx, tx, actor, "administrator"); err != nil {
+		if err = requirePermission(ctx, tx, actor, editPermission(op.Action)); err != nil {
 			return out, err
 		}
 		var kind string
@@ -251,7 +251,7 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 		if err = tx.QueryRowContext(ctx, "SELECT s.service_type,a.allow_4k_transcode FROM service_accounts a JOIN media_servers s ON s.id=a.server_id WHERE a.uuid=?", target).Scan(&kind, &allowed); err != nil {
 			return out, err
 		}
-		if err = tx.QueryRowContext(ctx, protectedServiceSQL, target, actor, actor).Scan(&protected); err != nil {
+		if protected, err = protectedService(ctx, tx, actor, target, editPermission(op.Action)); err != nil {
 			return out, err
 		}
 		snapshot = []any{kind, allowed, protected}
@@ -271,14 +271,14 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 			out.Reason = "service_account_required"
 			break
 		}
-		if err = requirePermission(ctx, tx, actor, "administrator"); err != nil {
+		if err = requirePermission(ctx, tx, actor, editPermission(op.Action)); err != nil {
 			return out, err
 		}
 		var current, protected bool
 		if err = tx.QueryRowContext(ctx, "SELECT is_purge_whitelisted FROM service_accounts WHERE uuid=?", target).Scan(&current); err != nil {
 			return out, err
 		}
-		if err = tx.QueryRowContext(ctx, protectedServiceSQL, target, actor, actor).Scan(&protected); err != nil {
+		if protected, err = protectedService(ctx, tx, actor, target, editPermission(op.Action)); err != nil {
 			return out, err
 		}
 		snapshot = []any{current, protected}
@@ -294,7 +294,7 @@ func prepareEditLocal(ctx context.Context, tx *sql.Tx, actor, access, target str
 			out.Reason = "provider_operation_required"
 			break
 		}
-		if err = requirePermission(ctx, tx, actor, "administrator"); err != nil {
+		if err = requirePermission(ctx, tx, actor, editPermission(op.Action)); err != nil {
 			return out, err
 		}
 		var reason string
@@ -434,6 +434,17 @@ func localDeleteBlock(ctx context.Context, tx *sql.Tx, actor, target string) (st
 		return "administrator", state, nil
 	case running:
 		return "invite_in_progress", state, nil
+	}
+	if !ownerActor {
+		reach, err := readAdminRoleReach(ctx, tx, actor, "delete_users")
+		if err != nil {
+			return "", nil, err
+		}
+		if err := checkAdminRoleHierarchyTarget(ctx, tx, reach, target); errors.Is(err, ErrForbidden) {
+			return "ranks_above", state, nil
+		} else if err != nil {
+			return "", nil, err
+		}
 	}
 	return "", state, nil
 }

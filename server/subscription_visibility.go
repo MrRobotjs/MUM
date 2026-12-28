@@ -9,8 +9,8 @@ import (
 )
 
 // Showing and hiding subscriptions. Someone they are hidden from sees no plans
-// or prices and can't start a plan, so an administrator manages their access by
-// hand. Whoever is on a plan always sees it.
+// or prices and can't start a plan, so their access is managed by hand. Whoever
+// is on a plan or may see everyone's always sees it.
 
 // Why someone's subscriptions stay shown.
 const (
@@ -18,6 +18,8 @@ const (
 	shownStaff  = "administrator"
 	// Nothing to show or hide without a MUM account.
 	shownNoAccount = "no_mum_account"
+	// The person doesn't rank below the caller.
+	shownRanksAbove = "ranks_above"
 )
 
 type keptShown struct {
@@ -27,7 +29,7 @@ type keptShown struct {
 
 // showSubscriptions serves PUT /api/users/subscriptions/shown.
 func (a *App) showSubscriptions(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -53,7 +55,8 @@ func (a *App) showSubscriptions(w http.ResponseWriter, r *http.Request) {
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
 		changed, kept = []string{}, []keptShown{}
-		if err := notificationAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+		reach, err := memberAuthority(ctx, tx, actor.UUID, bearer(r))
+		if err != nil {
 			return err
 		}
 		if err := requireSubscriptions(ctx, tx); err != nil {
@@ -64,7 +67,14 @@ func (a *App) showSubscriptions(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return err
 			}
-			if reason == shownNoAccount || reason != "" && !*in.Shown {
+			if reason != shownNoAccount {
+				if err := checkMemberReach(ctx, tx, reach, user); errors.Is(err, ErrForbidden) {
+					reason = shownRanksAbove
+				} else if err != nil {
+					return err
+				}
+			}
+			if reason == shownNoAccount || reason == shownRanksAbove || reason != "" && !*in.Shown {
 				kept = append(kept, keptShown{user, reason})
 				continue
 			}
@@ -93,7 +103,7 @@ func (a *App) showSubscriptions(w http.ResponseWriter, r *http.Request) {
 // keepsShown says why subscriptions can't be hidden from someone, or nothing.
 func keepsShown(ctx context.Context, tx *sql.Tx, user string) (string, error) {
 	var staff, onPlan bool
-	err := tx.QueryRowContext(ctx, "SELECT u.kind='owner' OR "+holdsAdministratorSQL("u.uuid")+",EXISTS(SELECT 1 FROM plan_members m WHERE m.user_uuid=u.uuid AND m.ended_at IS NULL AND m.access_ended_at IS NULL) FROM user_accounts u WHERE u.uuid=? AND u.deleted_at IS NULL", user).Scan(&staff, &onPlan)
+	err := tx.QueryRowContext(ctx, "SELECT u.kind='owner' OR "+holdsPermissionSQL("u.uuid", "view_subscriptions")+",EXISTS(SELECT 1 FROM plan_members m WHERE m.user_uuid=u.uuid AND m.ended_at IS NULL AND m.access_ended_at IS NULL) FROM user_accounts u WHERE u.uuid=? AND u.deleted_at IS NULL", user).Scan(&staff, &onPlan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return shownNoAccount, nil
 	}

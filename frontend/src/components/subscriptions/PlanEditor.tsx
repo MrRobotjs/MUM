@@ -13,10 +13,11 @@ import { SwitchRow } from '../common/SwitchRow'
 import { UnsavedChangesBar } from '../common/UnsavedChangesBar'
 import { RequestLimitsFields } from '../discover/RequestLimitsFields'
 import { useAlerts } from '../../contexts'
+import { useAuth } from '../../contexts/AuthContext'
 import type { usePlanServers } from '../../hooks/usePlans'
 import {
   chargesForPlex, PLAN_DESCRIPTION_MAX, PLAN_NAME_MAX, PLAN_REQUEST_TYPES, planChanged, planForm, planProblem, planValues, savePlan, toggleRequestType,
-  type Plan, type PlanForm,
+  type Plan, type PlanForm, type PlanRequestType,
 } from '../../lib/plans'
 import { Choice } from './Choice'
 import { PlanCard } from './PlanCard'
@@ -63,6 +64,12 @@ export function PlanEditor({ plan, currencies, catalogue, onSaved }: { plan?: Pl
   const [form, setForm] = useState(saved)
   const [saving, setSaving] = useState(false)
   const { servers, libraries } = catalogue
+  const { hasPermission } = useAuth()
+  // A plan gives and takes only what the person editing it may do themselves.
+  const mayToggle = (type: PlanRequestType, what: 'request' | 'auto') => {
+    const next = toggleRequestType(form.permissions, type, what, !form.permissions.includes(`${what === 'request' ? 'request' : 'auto_approve'}_${type}`))
+    return [...next.filter((p) => !form.permissions.includes(p)), ...form.permissions.filter((p) => !next.includes(p))].every(hasPermission)
+  }
   const accepted = Boolean(plan?.plex_terms_accepted_at)
   const dirty = planChanged(form, saved)
   const change = (values: Partial<PlanForm>) => setForm((prev) => ({ ...prev, ...values }))
@@ -157,7 +164,7 @@ export function PlanEditor({ plan, currencies, catalogue, onSaved }: { plan?: Pl
                     <th scope="row" className="py-3 text-left font-medium">{label}</th>
                     {(['request', 'auto'] as const).map((what) => (
                       <td key={what} className="py-3 text-center">
-                        <Checkbox aria-label={`${label}: ${what === 'request' ? 'can request' : 'approved automatically'}`} checked={form.permissions.includes(`${what === 'request' ? 'request' : 'auto_approve'}_${type}`)}
+                        <Checkbox aria-label={`${label}: ${what === 'request' ? 'can request' : 'approved automatically'}`} checked={form.permissions.includes(`${what === 'request' ? 'request' : 'auto_approve'}_${type}`)} disabled={!mayToggle(type, what)}
                           onCheckedChange={(on) => change({ permissions: toggleRequestType(form.permissions, type, what, on === true) })} />
                       </td>
                     ))}
@@ -165,6 +172,7 @@ export function PlanEditor({ plan, currencies, catalogue, onSaved }: { plan?: Pl
                 ))}
               </tbody>
             </table>
+            {PLAN_REQUEST_TYPES.some(({ type }) => !mayToggle(type, 'request') || !mayToggle(type, 'auto')) ? <p className="text-xs text-muted-foreground">You can only change what your own roles let you do.</p> : null}
             <SwitchRow id="plan-unlimited" label="Unlimited requests" hint="Off, the limits you set here apply." checked={form.unlimited} onChange={(unlimited) => change({ unlimited })} />
             {form.unlimited ? null : <RequestLimitsFields id="plan-limits" values={form.limits} onChange={(limits) => change({ limits })} />}
           </Section>

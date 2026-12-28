@@ -459,8 +459,8 @@ func cancelUnpaid(ctx context.Context, tx *sql.Tx, now time.Time) (bool, error) 
 	return true, err
 }
 
-// cancelMemberPayments stops the payments of a member an administrator is
-// ending or removing, before anything is taken from them. It returns the
+// cancelMemberPayments stops the payments of a member someone is ending or
+// removing, before anything is taken from them. It returns the
 // subscription that was cancelled, or nothing.
 func (a *App) cancelMemberPayments(ctx context.Context, actor, access string, member, revision int64) (string, error) {
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -468,10 +468,7 @@ func (a *App) cancelMemberPayments(ctx context.Context, actor, access string, me
 		return "", err
 	}
 	defer tx.Rollback()
-	if err := notificationAuthority(ctx, tx, actor, access); err != nil {
-		return "", err
-	}
-	if _, err := memberChange(ctx, tx, member, revision); err != nil {
+	if _, _, err := permittedMemberChange(ctx, tx, actor, access, member, revision); err != nil {
 		return "", err
 	}
 	var id string
@@ -503,7 +500,7 @@ func (a *App) cancelMemberPayments(ctx context.Context, actor, access string, me
 	return id, err
 }
 
-// stopMember notes that an administrator took someone off their plan, and
+// stopMember notes that someone was taken off their plan, and
 // closes the subscription that was cancelled for it. One that came up in the
 // meantime has to be cancelled first.
 func stopMember(ctx context.Context, tx *sql.Tx, member int64, cancelled, at string) error {

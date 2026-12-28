@@ -15,7 +15,7 @@ function skippedSentence(reason: string, where: string): string {
     case 'protected_owner': return "This is the owner's account, which MUM never changes.";
     case 'protected_self': return 'This is your own account, which you cannot change here.';
     case 'administrator': return "This is an administrator's account, which cannot be changed here.";
-    case 'protected_account': return "This is the owner's or an administrator's account, which cannot be changed here.";
+    case 'protected_account': case 'ranks_above': return 'This belongs to the owner or to someone who ranks above you, so you cannot change it.';
     case 'service_only': case 'service_account_required': return 'MUM accounts do not have this setting; it is changed on their server accounts.';
     case 'setting_unsupported': return `${where} cannot change this setting.`;
     case 'setting_unknown': return `${where} did not report the current setting, so MUM left it alone.`;

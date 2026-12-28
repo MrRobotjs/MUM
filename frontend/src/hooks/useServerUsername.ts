@@ -5,8 +5,8 @@ import {getAuthSnapshot,subscribeToAuthStore} from '../store/authStore';
 import {useSyncExternalStore} from 'react';
 type Match={uuid:string;username:string;email:string|null;external_id:string};
 export function useServerUsername(serverId?:number,username?:string,id?:string) {
- const {user,isAdministrator}=useAuth();const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
- const key=isAdministrator&&user?.uuid&&session.accessToken&&serverId&&username?['/api/servers',serverId,username,id??'',user.uuid,session.accessToken] as const:null;
+ const {user,hasAnyPermission}=useAuth();const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
+ const key=hasAnyPermission('view_media_servers','view_users')&&user?.uuid&&session.accessToken&&serverId&&username?['/api/servers',serverId,username,id??'',user.uuid,session.accessToken] as const:null;
  const state=useSWR(key,async ([,server,name,selected])=>{
   const q=new URLSearchParams({username:name});if(selected)q.set('id',selected);
   const result=await requestJson<{data:Match|{matches:Match[]}}>(`/api/servers/${server}/accounts/lookup?${q}`);

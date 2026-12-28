@@ -72,12 +72,14 @@ func serviceRemoteIdentity(kind, id, name string) bool {
 	return validProvisionedID(id) && name != ""
 }
 
-func readServiceRemote(ctx context.Context, tx *sql.Tx, actor, access, target string) (serviceRemoteRecord, error) {
+// name is the permission the caller uses: Edit Users to see an account or turn
+// it on or off, Delete Users to delete it.
+func readServiceRemote(ctx context.Context, tx *sql.Tx, actor, access, target, name string) (serviceRemoteRecord, error) {
 	out := serviceRemoteRecord{Actor: actor, Target: target}
-	if err := notificationAuthority(ctx, tx, actor, access); err != nil {
+	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return out, err
 	}
-	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, name)
 	if err != nil {
 		return out, err
 	}
@@ -94,15 +96,18 @@ func readServiceRemote(ctx context.Context, tx *sql.Tx, actor, access, target st
 	if err != nil {
 		return out, err
 	}
-	// Delegated administrators act on unlinked accounts and on accounts
-	// primarily owned by a lower-ranked local human, never the owner's or their
-	// own.
+	// Others than the owner act on accounts nobody owns and on those of people
+	// ranked below them, never the owner's or their own.
 	protection := ""
 	targetAdmin := false
 	if !authority.Owner {
 		var ownerKind string
 		switch {
 		case out.Owner == nil:
+			// Roles waiting on the account rank it.
+			if err = checkAdminRoleHierarchyTarget(ctx, tx, authority, target); err != nil {
+				return out, err
+			}
 		case *out.Owner == actor:
 			protection = "protected_self"
 		default:
@@ -178,6 +183,21 @@ func readServiceRemote(ctx context.Context, tx *sql.Tx, actor, access, target st
 	// has verified the account disabled. Only the owner deletes an
 	// administrator's account, whatever the ranks.
 	out.Delete = out.Reason
+	if out.Delete == "available" && !authority.Owner && name != "delete_users" {
+		person := target
+		if out.Owner != nil {
+			person = *out.Owner
+		}
+		deleter, err := readAdminRoleReach(ctx, tx, actor, "delete_users")
+		if err != nil {
+			return out, err
+		}
+		if err := checkAdminRoleHierarchyTarget(ctx, tx, deleter, person); errors.Is(err, ErrForbidden) {
+			out.Delete = "not_allowed"
+		} else if err != nil {
+			return out, err
+		}
+	}
 	if out.Delete == "available" {
 		switch {
 		case targetAdmin:
@@ -259,7 +279,7 @@ type serviceRemoteInput struct {
 }
 
 func (a *App) serviceRemoteAccess(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_users")
 	if !ok {
 		return
 	}
@@ -273,7 +293,7 @@ func (a *App) serviceRemoteAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	out, err := readServiceRemote(r.Context(), tx, p.UUID, bearer(r), r.PathValue("service"))
+	out, err := readServiceRemote(r.Context(), tx, p.UUID, bearer(r), r.PathValue("service"), "edit_users")
 	if err == nil {
 		err = tx.Commit()
 	}
@@ -297,7 +317,11 @@ func (a *App) deleteServiceRemoteAccess(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) serviceRemoteOperation(w http.ResponseWriter, r *http.Request, kind string) {
-	p, ok := a.require(w, r, "administrator")
+	name := "edit_users"
+	if kind == "delete" {
+		name = "delete_users"
+	}
+	p, ok := a.require(w, r, name)
 	if !ok {
 		return
 	}
@@ -328,7 +352,7 @@ func (a *App) serviceRemoteOperation(w http.ResponseWriter, r *http.Request, kin
 	token := newUUID()
 	var claimed serviceRemoteRecord
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		current, err := readServiceRemote(ctx, tx, p.UUID, access, target)
+		current, err := readServiceRemote(ctx, tx, p.UUID, access, target, name)
 		if err != nil {
 			return err
 		}
@@ -399,7 +423,7 @@ func (a *App) serviceRemoteOperation(w http.ResponseWriter, r *http.Request, kin
 		if err := auditServiceRemote(ctx, tx, p.UUID, "service.remote_access."+kind, map[string]any{"target_uuid": target, "outcome": state, "error_code": code, "reason": reason, "remote_write_dispatched": wrote, "provider": claimed.Provider, "cleanup_scope": claimed.Scope}); err != nil {
 			return err
 		}
-		out, err = readServiceRemote(ctx, tx, p.UUID, access, target)
+		out, err = readServiceRemote(ctx, tx, p.UUID, access, target, name)
 		return err
 	})
 	finished = true
@@ -531,7 +555,7 @@ type serviceRemotePlan struct {
 const serviceRemotePlanLimit = 200
 
 func (a *App) profileRemoteAccess(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_users")
 	if !ok {
 		return
 	}
@@ -559,10 +583,10 @@ func (a *App) profileRemoteAccess(w http.ResponseWriter, r *http.Request) {
 
 func readServiceRemotePlan(ctx context.Context, tx *sql.Tx, actor, access, target string) (serviceRemotePlan, error) {
 	out := serviceRemotePlan{Actor: actor, Target: target, Accounts: []serviceRemoteRecord{}}
-	if err := notificationAuthority(ctx, tx, actor, access); err != nil {
+	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return out, err
 	}
-	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, "edit_users")
 	if err != nil {
 		return out, err
 	}
@@ -610,7 +634,7 @@ func readServiceRemotePlan(ctx context.Context, tx *sql.Tx, actor, access, targe
 		return out, ErrConflict
 	}
 	for _, service := range services {
-		record, err := readServiceRemote(ctx, tx, actor, access, service)
+		record, err := readServiceRemote(ctx, tx, actor, access, service, "edit_users")
 		if err != nil {
 			return out, err
 		}

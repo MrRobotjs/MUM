@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 
 /** An Arr app's type, its last health check and its version: "Sonarr · ● Connected · v4.0.20". */
 export const ArrAppStatusLine = ({ app, className }: { app: ArrApp; className?: string }) => {
-  const { data: healthRows } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000)
+  const { data: healthRows } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000, 'view_arr_apps')
   const { formatTimestamp } = useAccountDisplay()
   const health = healthRows?.find((row) => row.id === app.id)
   const status = ARR_HEALTH[health?.status ?? 'unchecked']

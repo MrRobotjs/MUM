@@ -55,7 +55,7 @@ export async function runEditOperation(client:EditOperationsClient,ids:string[],
 }
 
 export const reasonLabels:Record<string,string>={
- protected_owner:'the owner account',protected_self:'your own account',administrator:'administrators',protected_account:'the owner or an administrator',
+ protected_owner:'the owner account',protected_self:'your own account',administrator:'administrators',protected_account:'the owner or someone who ranks above you',ranks_above:'they rank above you',
  owner_only:'only the owner can change service accounts',pending_work:'another change is still running on that server',invite_in_progress:'an invitation is being processed',pays_with_stripe:'they still pay for a plan through Stripe; end or remove it first',keeps_server_accounts:'they still have server accounts; delete those too',
  plex_connection:'a connected personal Plex account',already_deleted:'already deleted',not_found:'no longer exists',unsupported:'not supported by that server',
  unavailable:'not available',server_unavailable:'the server is unavailable',service_only:'service accounts only',service_account_required:'service accounts only',

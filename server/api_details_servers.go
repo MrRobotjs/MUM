@@ -6,7 +6,7 @@ import (
 
 const (
 	apiExampleServer = `"id": 1, "server_nickname": "Home", "server_name": "HOMESERVER", "service_type": "plex", "url": "http://192.168.1.20:32400", "public_url": "", "is_active": true,
- "cache_images": true, "color": "#e5a00d", "provider_enabled": true, "effective_active": true, "has_api_key": true, "last_version": "1.43.0", "version_check": "tested",
+ "cache_images": true, "color": "#e5a00d", "provider_enabled": true, "effective_active": true, "has_api_key": true, "sign_in_waiting": false, "last_version": "1.43.0", "version_check": "tested",
  "last_sync_at": "2026-12-23T04:00:00Z", "last_status": true, "last_status_check": "2026-12-23T18:29:00Z", "created_at": "2026-11-01T10:00:00Z", "updated_at": "2026-12-23T04:00:00Z",
  "revision": 14`
 	apiExampleCapacity = `"member_capacity": {"members": 42, "limit": 100, "home_members": 3, "home_limit": 15, "state": "open", "home_state": "open"}`
@@ -91,9 +91,11 @@ var apiServerDetails = map[string]apiDetail{
 	},
 	"GET /api/servers/{server}": {Path: apiServerPath, Answer: `{` + apiExampleServer + `, ` + apiExampleCapacity + `}`, Errors: []apiError{apiNoServer}},
 	"PATCH /api/servers/{server}": {
-		Path: apiServerPath, Body: append(slices.Clone(apiServerFields), apiField{Name: "revision", Type: "integer", About: "The `revision` you read. The change is refused if the server changed since."}),
+		Path: apiServerPath, Body: append(slices.Clone(apiServerFields), apiField{Name: "revision", Type: "integer", About: "The `revision` you read. The change is refused if the server changed since."},
+			apiField{Name: "allow_sign_in", Type: "boolean", About: "`true` lets people sign in through a server that waits (`sign_in_waiting`). Only for administrators, and it needs `revision`."}),
 		Example: `{"server_nickname": "Living room", "revision": 14}`, Answer: `{` + apiExampleServer + `}`,
-		Errors: append(slices.Clone(apiSaveServerErrors), apiError{400, "IMMUTABLE_PROVIDER", "A server's kind can't be changed. Add another server."}, apiNoServer, apiServerChanged),
+		Errors: append(slices.Clone(apiSaveServerErrors), apiError{400, "IMMUTABLE_PROVIDER", "A server's kind can't be changed. Add another server."}, apiError{400, "API_KEY_REQUIRED", "The address changes without a new `api_key`, and the caller isn't an administrator."},
+			apiError{400, "SERVER_REVISION_REQUIRED", "`allow_sign_in` was sent without `revision`."}, apiError{403, "FORBIDDEN", "Edit Media Servers is missing, or `allow_sign_in` was sent by someone who isn't an administrator."}, apiNoServer, apiServerChanged),
 	},
 	"DELETE /api/servers/{server}": {Path: apiServerPath, Answer: `{"success": true}`, Errors: []apiError{apiNoServer, {409, "CONFLICT", "MUM still has accounts, libraries, history, logs or invites for the server, or a plan includes it. Turn it off instead."}}},
 	"POST /api/servers/{server}/test-connection": {
@@ -117,7 +119,7 @@ var apiServerDetails = map[string]apiDetail{
  "last_ip": "203.0.113.7", "last_platform": "Chrome", "last_player": "Living room", "linked_profile": {"uuid": "` + apiExamplePerson + `", "name": "alex", "display_name": "Alex"},
  "libraries": ["Movies", "TV Shows"], "has_all_libraries": false, "library_policy_known": true, "created_at": "2026-12-01T18:30:00Z", "service_join_date": null,
  "mum_last_login_at": "2026-12-23T08:00:00Z", "notes": null, "badges": [], "avatar_url": "/api/service-avatars/…"}], "page": 1, "page_size": 100, "total_items": 42, "total_pages": 1}`,
-		Errors: []apiError{{400, "INVALID_SERVER_ACCOUNTS_QUERY", "One of the choices isn't valid, or isn't one of these."}, apiNoServer},
+		Errors: []apiError{{400, "INVALID_SERVER_ACCOUNTS_QUERY", "One of the choices isn't valid, or isn't one of these."}, {403, "FORBIDDEN", "The list can't be sorted by something the caller can't see: the last IP address needs See IP Addresses and the last play View History."}, apiNoServer},
 	},
 	"GET /api/servers/{server}/accounts/lookup": {
 		Sometimes: []apiField{{Name: "matches", About: "A list of the accounts, when several share the username. The other fields are then missing."}},

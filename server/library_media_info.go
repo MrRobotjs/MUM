@@ -67,7 +67,7 @@ type mediaInfoRow struct {
 }
 
 func (a *App) libraryMediaInfo(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -120,7 +120,7 @@ func (a *App) libraryMediaInfo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if _, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+	if _, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r), "view_libraries"); err != nil {
 		domainError(w, err)
 		return
 	}

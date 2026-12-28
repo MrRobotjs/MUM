@@ -38,8 +38,8 @@ type invitationRecord struct {
 	Plans []invitationPlan `json:"plans"`
 	// ShowSubscriptions says whether the people who accept it see plans.
 	ShowSubscriptions bool `json:"show_subscriptions"`
-	// Administrators see the generated short code or the first 12 characters
-	// of a longer code on the invite card.
+	// The generated short code or the first 12 characters of a longer code, for
+	// people who may copy the invite's link.
 	TokenPrefix string `json:"token_prefix,omitempty"`
 	digest      string
 	sealed      []byte
@@ -95,6 +95,16 @@ func (item *invitationRecord) withTokenPrefix(aead cipher.AEAD) {
 	if token, err := openInvitationTokenWith(aead, item.digest, item.sealed); err == nil && (len(token) == generatedInvitationCodeLength || len(token) >= 12) {
 		item.TokenPrefix = token[:min(len(token), 12)]
 	}
+}
+
+// showLink fills or takes out what opens the invite: only someone who may copy
+// its link sees its code and its address.
+func (item *invitationRecord) showLink(aead cipher.AEAD, allowed bool) {
+	if !allowed {
+		item.CustomPath = nil
+		return
+	}
+	item.withTokenPrefix(aead)
 }
 
 func invitationLimit(n int) any {
@@ -238,7 +248,7 @@ func validateInvitationGrant(ctx context.Context, tx *sql.Tx, g InvitationGrant)
 }
 
 func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "create_invites")
 	if !ok {
 		return
 	}
@@ -282,7 +292,7 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 	var id int64
 	var token string
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "create_invites"); err != nil {
 			return err
 		}
 		if err := validateInvitationDiscord(r.Context(), tx, input.Discord, input.Guild); err != nil {
@@ -345,7 +355,8 @@ func (a *App) createInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listInvitations(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	p, ok := a.require(w, r, "view_invites")
+	if !ok {
 		return
 	}
 	before, ok := invitationCursor(w, r)
@@ -373,7 +384,7 @@ func (a *App) listInvitations(w http.ResponseWriter, r *http.Request) {
 		if item, err = scanInvitationRecord(rows); err != nil {
 			break
 		}
-		item.withTokenPrefix(aead)
+		item.showLink(aead, p.can("create_invites"))
 		items = append(items, item)
 	}
 	err = errors.Join(err, rows.Err(), rows.Close())
@@ -449,7 +460,7 @@ func loadInvitationGrants(ctx context.Context, q grantQuerier, id int64) ([]Invi
 }
 
 func (a *App) revokeInvitation(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "revoke_invites")
 	if !ok {
 		return
 	}
@@ -458,7 +469,7 @@ func (a *App) revokeInvitation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "revoke_invites"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), "UPDATE invites SET is_active=0,revision=revision+1,updated_at=? WHERE id=? AND archived_at IS NULL", utcTimestamp(time.Now()), id)
@@ -1300,7 +1311,7 @@ func (a *App) recoverProvisioning(ctx context.Context) error {
 }
 
 func (a *App) getProvisioningJob(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "view_invites"); !ok {
 		return
 	}
 	job, err := a.loadRedemption(r.Context(), r.PathValue("job"))
@@ -1316,7 +1327,7 @@ func (a *App) getProvisioningJob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listProvisioningJobs(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "view_invites"); !ok {
 		return
 	}
 	before, ok := invitationCursor(w, r)

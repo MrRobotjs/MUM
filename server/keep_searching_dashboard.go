@@ -63,11 +63,11 @@ func scheduleState(appOn, on, running bool, next **string) string {
 }
 
 func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_arr_apps")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -128,7 +128,7 @@ func (a *App) keepSearchingDashboard(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) resetKeepSearchingTotals(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "keep_searching")
 	if !ok {
 		return
 	}
@@ -147,7 +147,7 @@ func (a *App) resetKeepSearchingTotals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "keep_searching"); err != nil {
 			return err
 		}
 		var running bool

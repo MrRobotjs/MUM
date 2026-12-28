@@ -38,7 +38,7 @@ type accountLinkAccountsRecord struct {
 // Both lists and their authority/revisions come from one query-only snapshot.
 // Oversized selectors fail rather than presenting a silently truncated list.
 func (a *App) accountLinkAccounts(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "link_accounts")
 	if !ok {
 		return
 	}
@@ -157,7 +157,7 @@ type accountLeftover struct {
 }
 
 func (a *App) accountLinkLeftover(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "link_accounts")
 	if !ok {
 		return
 	}
@@ -184,7 +184,7 @@ func (a *App) accountLinkLeftover(w http.ResponseWriter, r *http.Request) {
 		 FROM user_accounts u WHERE uuid=?`, target).Scan(&out.Name, &out.Owned, &out.Requests, &out.Issues)
 	}
 	var reason string
-	if err == nil && requirePermission(r.Context(), tx, actor.UUID, "administrator") == nil {
+	if err == nil && actor.can("delete_users") {
 		reason, _, err = localDeleteBlock(r.Context(), tx, actor.UUID, target)
 		out.CanDelete = err == nil && reason == ""
 	}

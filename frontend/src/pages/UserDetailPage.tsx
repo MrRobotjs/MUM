@@ -1,7 +1,7 @@
 import { useBreadcrumbNames } from '@/hooks/useBreadcrumbNames';
 import { ServerAccountChoices } from '../components/users/ServerAccountChoices';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { appLinks } from '@/router/appLinks';
@@ -13,6 +13,7 @@ import {historyServiceName,offeredSource,type HistoryService,type TimelineSource
 import {useAuth} from '../contexts/AuthContext';
 import {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '@/components/ui/select';
 import { useServers } from '../hooks/useServers';
+import { useUserServers } from '../hooks/useUserServers';
 import { useServerRoutes } from '../lib/serverRoutes';
 import { serverColorStyle } from '../lib/serverColor';
 import { serverProfileMatches } from '../lib/serverNickname';
@@ -128,9 +129,11 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
   const recentRow=useRef<HTMLDivElement>(null);
   const scrollRecent=(direction:number)=>{const row=recentRow.current;if(row)row.scrollBy({left:direction*row.clientWidth*0.8});};
   const theme = getServiceMeta(user.service_type ?? user.service_types?.[0]);
-  const current=useIdentityCurrent(target);
+  const {hasPermission}=useAuth();
+  const streams=hasPermission('view_streams'),plays=hasPermission('view_history');
+  const current=useIdentityCurrent(target,streams);
   const [source,setSource]=useState<TimelineSource>('all');
-  const {totals,error:totalsError}=useIdentityPlayTotals(target,source);
+  const {totals,error:totalsError}=useIdentityPlayTotals(target,source,plays);
   // Back to Combined when the person has no account on the chosen service.
   useEffect(()=>{if(totals&&offeredSource(source,totals.sources)!==source)setSource('all');},[totals,source]);
   const {servers}=useServers();
@@ -143,9 +146,9 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
 
   if(user.uuid!==target)return <p className="text-sm text-muted-foreground">This profile changed while loading. Refresh the page.</p>;
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-      <div className="space-y-6">
-        <Card>
+    <div className={cn('grid grid-cols-1 gap-6',plays?'lg:grid-cols-3':'lg:grid-cols-2')}>
+      <div className={plays?'space-y-6':'contents'}>
+        {streams&&<Card>
           <CardHeading icon={faPlay} title="Now playing" description="What they’re playing right now." />
           <CardContent>
             {playing ? (
@@ -179,7 +182,7 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
               <p className="text-sm text-muted-foreground">{current.error?'Couldn’t check what’s playing right now.':current.loading?'Checking…':'Nothing playing right now.'}</p>
             )}
           </CardContent>
-        </Card>
+        </Card>}
 
         <Card>
           <CardHeading icon={faUser} title="Account" description="Sign-in details and servers.">
@@ -328,7 +331,7 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
         </Card>
       </div>
 
-      <div className="space-y-6 lg:col-span-2">
+      {plays&&<div className="space-y-6 lg:col-span-2">
         <Card>
           <CardHeading icon={faChartSimple} title="Activity" description={activityDescription(source,totals?.imported_plays)}>
             {totals && <HistorySourcePicker source={source} services={totals.sources} onChange={setSource} label="Activity source"/>}
@@ -430,7 +433,7 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
             )}
           </CardContent>
         </Card>
-      </div>
+      </div>}
     </div>
   );
 };
@@ -450,19 +453,26 @@ const HistorySourcePicker=({source,services,onChange,label='History source'}:{so
 
 // Laid out like Account Settings: one panel of sections.
 const SettingsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>Promise<unknown>}) => {
-  const {isAdministrator}=useAuth();
+  const {isAdministrator,hasPermission}=useAuth();
+  const canEdit=hasPermission('edit_users'),service=user.user_type==='service';
+  // Whether this person ranks below the viewer, as the notes read says; null until it has.
+  const [reach,setReach]=useState<{uuid:string;within:boolean}|null>(null);
+  const onEditable=useCallback((within:boolean)=>setReach({uuid:user.uuid,within}),[user.uuid]);
+  const within=reach?.uuid===user.uuid?reach.within:null,edits=canEdit&&within===true;
+  const description=canEdit?(service?'Notes, expiry and access for this service account':'Notes, activation, expiry and access for this person'):service?'Notes about this service account':'Notes and request limits for this person';
   return (
   <div className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-  <TabHeading icon={faSliders} title="Settings" description={user.user_type==='service'?'Notes, expiry and access for this service account':'Notes, activation, expiry and access for this person'} />
+  <TabHeading icon={faSliders} title="Settings" description={description} />
+  {canEdit&&within===false&&<p className="text-sm text-muted-foreground">You can only change people whose highest role is below yours, and not your own account.</p>}
   <div className="account-settings-panels">
-    <ProfileNotesCard target={user.uuid} refreshUser={refreshUser}/>
-    {user.user_type!=='service'&&<HumanActivationCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type==='service'&&<ServiceExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type==='service'&&<ServiceRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type!=='service'&&<HumanExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type!=='service'&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
-    {user.user_type==='local'&&isAdministrator&&<UserSubscriptionCard target={user.uuid} name={user.display_name || user.username || 'this person'} administrator={user.roles.some(role=>role.administrator)}/>}
-    {user.user_type!=='service'&&isAdministrator&&<UserRequestLimitsCard target={user.uuid}/>}
+    <ProfileNotesCard target={user.uuid} refreshUser={refreshUser} onEditable={onEditable}/>
+    {!service&&edits&&<HumanActivationCard target={user.uuid} refreshUser={refreshUser}/>}
+    {service&&edits&&<ServiceExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
+    {service&&edits&&<ServiceRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
+    {!service&&edits&&<HumanExpiryCard target={user.uuid} refreshUser={refreshUser}/>}
+    {!service&&edits&&<ProfileRemoteAccessCard target={user.uuid} refreshUser={refreshUser}/>}
+    {user.user_type==='local'&&hasPermission('view_subscriptions')&&<UserSubscriptionCard target={user.uuid} name={user.display_name || user.username || 'this person'} administrator={user.roles.some(role=>role.administrator)}/>}
+    {!service&&<UserRequestLimitsCard target={user.uuid} editable={edits}/>}
   </div>
   </div>
   );
@@ -482,6 +492,8 @@ const LinkedAccountsTab = ({user,refreshUser}:{user:UserDetail;refreshUser:()=>P
 // sessions panel laid out like Settings.
 const SecurityTab = ({ user, refreshUser }: { user: UserDetail; refreshUser: () => Promise<unknown> }) => {
   const { formatTimestamp } = useAccountDisplay();
+  const { user: me, isOwner, hasPermission } = useAuth();
+  const changes = isOwner || (hasPermission('edit_users') && user.user_type !== 'owner' && user.uuid !== me?.uuid);
   const tiles = [
     { label: 'Last sign-in', icon: faRightToBracket, value: user.last_login_at ? formatTimestamp(user.last_login_at) : 'Never' },
     { label: 'Account created', icon: faCalendarPlus, value: formatTimestamp(user.created_at) },
@@ -500,13 +512,13 @@ const SecurityTab = ({ user, refreshUser }: { user: UserDetail; refreshUser: () 
           </div>
         ))}
       </div>
-      <div className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
+      {changes&&<div className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
         <TabHeading icon={faShieldHalved} title="Security" description="Password and signed-in devices for this person" />
         <div className="account-settings-panels">
           <HumanCredentialsCard target={user.uuid} refreshUser={refreshUser}/>
           <AdminSessionsCard target={user.uuid} name={user.username || 'this person'} owner={user.user_type==='owner'}/>
         </div>
-      </div>
+      </div>}
     </div>
   );
 };
@@ -531,12 +543,14 @@ export const UserDetailPage = () => {
   const lookup = useServerUsername(selectedServer?.id, username, search.id);
   const effectiveUuid = username ? lookup.uuid : uuidParam ?? stateUuid ?? undefined;
 
-  const activeTab: TabKey = search.tab ?? 'profile';
+  const { servers: userServers } = useUserServers();
+  const {isAdministrator,hasPermission}=useAuth();
 
   const { user, loading, error, refresh: refreshUser } = useUserDetail(effectiveUuid);
   useBreadcrumbNames({ user: user ? user.display_name || user.username || undefined : undefined });
   const links=useProfileAccountSnapshot(user?.user_type!=='service'?user?.uuid:undefined,Boolean(user)&&user?.user_type!=='service');
-  const {isAdministrator}=useAuth();
+  const hiddenTab = (tab: TabKey) => tab === 'history' && !hasPermission('view_history') || tab === 'linked-accounts' && (!hasPermission('link_accounts') || links.outOfReach);
+  const activeTab: TabKey = search.tab && !hiddenTab(search.tab) ? search.tab : 'profile';
   // The History tab's server, records and filters; another person starts afresh.
   const [historyView,setHistoryView]=useState<HistoryView>(initialHistoryView);
   useEffect(()=>{setHistoryView(initialHistoryView);},[effectiveUuid]);
@@ -589,14 +603,14 @@ export const UserDetailPage = () => {
 
   const tabs: Array<{ key: TabKey; label: string; hidden?: boolean }> = [
     { key: 'profile', label: 'Profile' },
-    { key: 'history', label: 'History' },
-    { key: 'linked-accounts', label: 'Linked accounts' },
+    { key: 'history', label: 'History', hidden: hiddenTab('history') },
+    { key: 'linked-accounts', label: 'Linked accounts', hidden: hiddenTab('linked-accounts') },
     { key: 'settings', label: 'Settings' },
     { key: 'security', label: 'Security', hidden: !showSecurityTab }
   ];
 
   return (
-    <div className="space-y-6" style={serverColorStyle(user.service_type, routes.servers.find(server => server.id === user.server_id)?.color)}>
+    <div className="space-y-6" style={serverColorStyle(user.service_type, userServers.find(server => server.id === user.server_id)?.color)}>
       <section className="overflow-hidden rounded-xl border border-border bg-background shadow-lg">
         <div className={cn('bg-linear-to-r p-8 text-center border-b border-border', heroTheme.gradient)}>
           <div className="flex flex-col items-center space-y-4">
@@ -672,7 +686,7 @@ export const UserDetailPage = () => {
           </TabsContent>
 
           <TabsContent value="history" className="pt-5">
-            <HistoryTable key={effectiveUuid} history={history} mode={{kind:'person',target:effectiveUuid}} view={historyView} onViewChange={setHistoryView} admin={isAdministrator} description="What they’ve played, newest first."/>
+            <HistoryTable key={effectiveUuid} history={history} mode={{kind:'person',target:effectiveUuid}} view={historyView} onViewChange={setHistoryView} canDelete={hasPermission('delete_history')} description="What they’ve played, newest first."/>
           </TabsContent>
 
           <TabsContent value="linked-accounts" className="pt-5">

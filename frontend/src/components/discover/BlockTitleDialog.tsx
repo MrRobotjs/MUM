@@ -70,19 +70,19 @@ export const BlockTitleDialog = ({ title, open, onOpenChange }: { title: Describ
       <div className="space-y-2">
         <Label htmlFor="block-reason">Reason <span className="font-normal text-muted-foreground">(optional)</span></Label>
         <Textarea id="block-reason" rows={3} maxLength={BLOCK_REASON_MAX} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)}
-          placeholder="Requesters see it on the declined request; administrators see it here and on the blocklist." />
+          placeholder="Requesters see it on the declined request; people who can block titles see it here and on the blocklist." />
         {problem ? <p className="text-xs text-destructive">{problem}</p> : null}
       </div>
     </ResponsiveDialog>
   )
 }
 
-/** The administrator's button on a title's page: block it from requests, or unblock it. */
+/** The button on a title's page for people with Block Titles: block it from requests, or unblock it. */
 export const BlockTitleButton = ({ title }: { title: DescribedTitleRef & { title: string; blocked: boolean } }) => {
-  const { isAdministrator } = useAuth()
+  const { hasPermission } = useAuth()
   const { unblock, unblocking } = useUnblockTitle()
   const [blocking, setBlocking] = useState(false)
-  if (!isAdministrator) return null
+  if (!hasPermission('block_titles')) return null
   if (title.blocked) return <Button variant="outline" onClick={() => void unblock(title)} disabled={unblocking}>{unblocking ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faBan} />}Unblock</Button>
   return (
     <>

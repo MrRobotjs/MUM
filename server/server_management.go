@@ -37,6 +37,10 @@ type ManagedServer struct {
 	Updated         string `json:"updated_at"`
 	Revision        int64  `json:"revision"`
 	ConfigRevision  int64  `json:"-"`
+	// SignInWaiting is set when someone without Administrator added the server
+	// or changed its address or key: its answers say who signs in, so nobody
+	// does through it until an administrator allows it.
+	SignInWaiting bool `json:"sign_in_waiting"`
 	// Capacity is the member count against the service's limit, for services
 	// that have one; set by the server list and detail reads.
 	Capacity *serverCapacity `json:"member_capacity,omitempty"`
@@ -45,14 +49,14 @@ type ManagedServer struct {
 
 const serverSelect = `SELECT s.id,s.server_nickname,coalesce(s.server_name,''),s.service_type,s.url,
  coalesce(s.public_url,''),s.is_active,coalesce(p.enabled,0),coalesce(s.api_key,''),
- coalesce(s.last_version,''),coalesce(s.last_sync_at,''),coalesce(s.created_at,''),coalesce(s.updated_at,''),s.revision,s.last_status,coalesce(s.last_status_check,''),s.config_revision,s.cache_images,s.color
+ coalesce(s.last_version,''),coalesce(s.last_sync_at,''),coalesce(s.created_at,''),coalesce(s.updated_at,''),s.revision,s.last_status,coalesce(s.last_status_check,''),s.config_revision,s.cache_images,s.color,s.sign_in_waiting
  FROM media_servers s LEFT JOIN provider_settings p ON p.provider_id=s.service_type`
 
 type rowScanner interface{ Scan(...any) error }
 
 func scanServer(row rowScanner) (ManagedServer, error) {
 	var s ManagedServer
-	err := row.Scan(&s.ID, &s.Name, &s.ServerName, &s.Type, &s.URL, &s.PublicURL, &s.Active, &s.ProviderEnabled, &s.apiKey, &s.Version, &s.LastSync, &s.Created, &s.Updated, &s.Revision, &s.LastStatus, &s.LastStatusCheck, &s.ConfigRevision, &s.CacheImages, &s.Color)
+	err := row.Scan(&s.ID, &s.Name, &s.ServerName, &s.Type, &s.URL, &s.PublicURL, &s.Active, &s.ProviderEnabled, &s.apiKey, &s.Version, &s.LastSync, &s.Created, &s.Updated, &s.Revision, &s.LastStatus, &s.LastStatusCheck, &s.ConfigRevision, &s.CacheImages, &s.Color, &s.SignInWaiting)
 	s.HasAPIKey = s.apiKey != ""
 	s.EffectiveActive = s.Active && s.ProviderEnabled
 	if definition, ok := providerDefinition(s.Type); ok {
@@ -75,6 +79,8 @@ func domainError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows), errors.Is(err, ErrNotFound):
 		fail(w, 404, "NOT_FOUND", "Resource not found")
+	case errors.Is(err, errPermissionNotHeld):
+		fail(w, 403, "PERMISSION_NOT_HELD", "You can only give or take away permissions you have yourself")
 	case errors.Is(err, ErrForbidden):
 		fail(w, 403, "FORBIDDEN", "Permission denied")
 	case errors.Is(err, ErrConflict):
@@ -85,7 +91,7 @@ func domainError(w http.ResponseWriter, err error) {
 }
 
 func (a *App) providers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "view_media_servers"); !ok {
 		return
 	}
 	items := []map[string]any{}
@@ -116,7 +122,7 @@ func (a *App) providers(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, items)
 }
 func (a *App) setProviderEnabled(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_media_servers")
 	if !ok {
 		return
 	}
@@ -127,7 +133,7 @@ func (a *App) setProviderEnabled(w http.ResponseWriter, r *http.Request) {
 	}
 	enabled := strings.HasSuffix(r.URL.Path, "/enable")
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "edit_media_servers"); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(r.Context(), "UPDATE provider_settings SET enabled=? WHERE provider_id=?", enabled, id); err != nil {
@@ -149,8 +155,22 @@ func (a *App) setProviderEnabled(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"id": id, "enabled": enabled})
 }
 
+// serverReaders see which servers there are. Only View Media Servers shows more
+// than their name and kind (visibleTo).
+var serverReaders = []string{"view_media_servers", "view_streams", "view_history", "view_libraries"}
+
+// visibleTo is the server as the account may see it: where it is, how it is
+// doing and its settings are for View Media Servers.
+func (s ManagedServer) visibleTo(p Principal) ManagedServer {
+	if p.can("view_media_servers") {
+		return s
+	}
+	return ManagedServer{ID: s.ID, Name: s.Name, Type: s.Type, Active: s.Active, Color: s.Color, ProviderEnabled: s.ProviderEnabled, EffectiveActive: s.EffectiveActive}
+}
+
 func (a *App) listServers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	p, ok := a.requireAny(w, r, serverReaders...)
+	if !ok {
 		return
 	}
 	where := " WHERE 1=1"
@@ -169,37 +189,47 @@ func (a *App) listServers(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("active_only") == "true" {
 		where += " AND s.is_active=1 AND p.enabled=1"
 	}
-	rows, err := a.store.reader.QueryContext(r.Context(), serverSelect+where+" ORDER BY s.id", args...)
+	items, err := a.readServers(r.Context(), where, args...)
 	if err != nil {
 		domainError(w, err)
 		return
+	}
+	for i := range items {
+		items[i] = items[i].visibleTo(p)
+	}
+	respond(w, 200, items)
+}
+
+// readServers reads the media servers with their member counts; where narrows
+// them down.
+func (a *App) readServers(ctx context.Context, where string, args ...any) ([]ManagedServer, error) {
+	rows, err := a.store.reader.QueryContext(ctx, serverSelect+where+" ORDER BY s.id", args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	items := []ManagedServer{}
 	for rows.Next() {
 		s, err := scanServer(rows)
 		if err != nil {
-			domainError(w, err)
-			return
+			return nil, err
 		}
 		items = append(items, s)
 	}
-	if rows.Err() != nil {
-		domainError(w, rows.Err())
-		return
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
 	}
-	rows.Close()
-	a.refreshPlexCounts(r.Context(), items)
+	a.refreshPlexCounts(ctx, items)
 	for i := range items {
-		if items[i].Capacity, err = a.serverCapacity(r.Context(), a.store.reader, items[i]); err != nil {
-			domainError(w, err)
-			return
+		if items[i].Capacity, err = a.serverCapacity(ctx, a.store.reader, items[i]); err != nil {
+			return nil, err
 		}
 	}
-	respond(w, 200, items)
+	return items, nil
 }
 func (a *App) getServer(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	p, ok := a.requireAny(w, r, serverReaders...)
+	if !ok {
 		return
 	}
 	id, ok := pathID(w, r, "server")
@@ -216,7 +246,7 @@ func (a *App) getServer(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	respond(w, 200, s)
+	respond(w, 200, s.visibleTo(p))
 }
 
 type serverInput struct {
@@ -228,6 +258,8 @@ type serverInput struct {
 	Active    *bool   `json:"is_active"`
 	Color     *string `json:"color"`
 	Revision  *int64  `json:"revision"`
+	// AllowSignIn lets people sign in through a waiting server.
+	AllowSignIn bool `json:"allow_sign_in"`
 }
 
 type nicknameConflict struct{ name, kind string }
@@ -272,7 +304,7 @@ func validPublicURL(raw string) bool {
 	return err == nil && u.Host != "" && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil && u.Fragment == ""
 }
 func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_media_servers")
 	if !ok {
 		return
 	}
@@ -294,7 +326,18 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	previousName := s.Name
+	previousName, previousURL, previousKey := s.Name, s.URL, s.apiKey
+	if input.AllowSignIn {
+		if !p.Admin {
+			fail(w, 403, "FORBIDDEN", "Only an administrator can allow sign-in with a server")
+			return
+		}
+		// What is allowed is the address the administrator saw.
+		if input.Revision == nil {
+			fail(w, 400, "SERVER_REVISION_REQUIRED", "Give the server's revision to allow sign-in with it")
+			return
+		}
+	}
 	if input.Name != nil {
 		s.Name = strings.TrimSpace(*input.Name)
 	}
@@ -317,6 +360,10 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.APIKey != nil {
 		s.apiKey = *input.APIKey
+	} else if !create && !p.Admin && s.URL != previousURL && s.apiKey != "" {
+		// The saved key would be sent to the new address.
+		fail(w, 400, "API_KEY_REQUIRED", "Enter the server's key again to change its address")
+		return
 	}
 	if input.PublicURL != nil {
 		s.PublicURL = *input.PublicURL
@@ -351,8 +398,19 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	now := utcTimestamp(time.Now())
 	monitoringDefault := false
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "edit_media_servers"); err != nil {
 			return err
+		}
+		administrator, err := hasPermission(r.Context(), tx, p.UUID, "administrator")
+		if err != nil {
+			return err
+		}
+		if input.AllowSignIn && !administrator {
+			return ErrForbidden
+		}
+		wasWaiting := s.SignInWaiting
+		if create || input.AllowSignIn || s.URL != previousURL || s.apiKey != previousKey {
+			s.SignInWaiting = !administrator
 		}
 		rows, err := tx.QueryContext(r.Context(), "SELECT server_nickname,service_type FROM media_servers WHERE id!=?", s.ID)
 		if err != nil {
@@ -377,7 +435,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 			return conflict
 		}
 		if create {
-			result, err := tx.ExecContext(r.Context(), `INSERT INTO media_servers(server_nickname,service_type,url,api_key,public_url,is_active,created_at,updated_at,cache_images,color) VALUES(?,?,?,?,?,?,?,?,?,?)`, s.Name, s.Type, s.URL, s.apiKey, s.PublicURL, s.Active, now, now, s.CacheImages, s.Color)
+			result, err := tx.ExecContext(r.Context(), `INSERT INTO media_servers(server_nickname,service_type,url,api_key,public_url,is_active,created_at,updated_at,cache_images,color,sign_in_waiting) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, s.Name, s.Type, s.URL, s.apiKey, s.PublicURL, s.Active, now, now, s.CacheImages, s.Color, s.SignInWaiting)
 			if err != nil {
 				return err
 			}
@@ -392,7 +450,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 			// Persist the current owner's authority and exact configuration in the
 			// creation transaction; delegated additions still require owner review.
 			if s.Active && activitySupported(s.Type) {
-				if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+				if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "edit_media_servers"); err != nil {
 					return err
 				}
 				current, err := loadPrincipal(r.Context(), tx, p.UUID)
@@ -410,7 +468,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		} else {
-			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,color=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Color, now, s.ID, s.Revision)
+			result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_nickname=?,url=?,api_key=?,public_url=?,is_active=?,color=?,sign_in_waiting=?,updated_at=?,revision=revision+1,last_status=NULL,last_status_check=NULL,last_status_error=NULL WHERE id=? AND revision=?`, s.Name, s.URL, s.apiKey, s.PublicURL, s.Active, s.Color, s.SignInWaiting, now, s.ID, s.Revision)
 			if err != nil {
 				return err
 			}
@@ -421,9 +479,21 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 			if n != 1 {
 				return ErrConflict
 			}
+			// Whose Plex account owns the server is read again: until now a
+			// server nobody vouched for said it.
+			if wasWaiting && !s.SignInWaiting && s.Type == "plex" {
+				if _, err := tx.ExecContext(r.Context(), "UPDATE service_accounts SET external_account_id=NULL WHERE server_id=? AND external_user_id=?", s.ID, plexOwnerAccountID); err != nil {
+					return err
+				}
+			}
 		}
 		if err := reconcileAutomaticActivity(r.Context(), tx); err != nil {
 			return err
+		}
+		if input.AllowSignIn {
+			if err := auditDetails(r.Context(), tx, p.UUID, "server.sign_in.allow", map[string]any{"server_id": s.ID}); err != nil {
+				return err
+			}
 		}
 		return auditAction(r.Context(), tx, p.UUID, "server.save")
 	})
@@ -464,7 +534,7 @@ func (a *App) saveServer(w http.ResponseWriter, r *http.Request) {
 	respond(w, status, saved)
 }
 func (a *App) deleteServer(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "remove_media_servers")
 	if !ok {
 		return
 	}
@@ -473,7 +543,7 @@ func (a *App) deleteServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "remove_media_servers"); err != nil {
 			return err
 		}
 		for _, table := range []string{"service_accounts", "media_libraries", "media_stream_history", "log_entries", "notifications", "invite_servers", "invite_server_features", "invitation_grants", "provisioning_steps"} {
@@ -520,7 +590,7 @@ func (a *App) deleteServer(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]bool{"success": true})
 }
 func (a *App) testProviderConnection(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "edit_media_servers"); !ok {
 		return
 	}
 	var input struct {
@@ -543,7 +613,7 @@ func (a *App) testProviderConnection(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"success": true, "message": "Connected to " + info.Name, "server": info})
 }
 func (a *App) testSavedServer(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_media_servers")
 	if !ok {
 		return
 	}
@@ -580,7 +650,7 @@ func (a *App) testSavedServer(w http.ResponseWriter, r *http.Request) {
 	info, probeErr := provider.Test(r.Context())
 	checkedAt := utcTimestamp(time.Now())
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "edit_media_servers"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), `UPDATE media_servers SET server_name=CASE WHEN ? THEN ? ELSE server_name END,last_version=CASE WHEN ? THEN ? ELSE last_version END,last_status=?,last_status_check=? WHERE id=? AND revision=?`, probeErr == nil, info.Name, probeErr == nil, info.Version, probeErr == nil, checkedAt, s.ID, s.Revision)
@@ -608,7 +678,22 @@ func (a *App) testSavedServer(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"success": true, "server": info, "server_id": s.ID, "revision": s.Revision, "checked_at": checkedAt})
 }
 
-func checkServerSyncAuthority(ctx context.Context, tx *sql.Tx, actor, access string, claim *serverRefreshClaim) error {
+// syncPermissions are what reading a server's libraries, its users or both
+// needs.
+func syncPermissions(libraries, users bool) []string {
+	needed := []string{}
+	if libraries {
+		needed = append(needed, "sync_libraries")
+	}
+	if users {
+		needed = append(needed, "edit_media_servers")
+	}
+	return needed
+}
+
+// checkServerSyncAuthority admits a scheduled run, a plan's own run, or a
+// session with every one of the permissions.
+func checkServerSyncAuthority(ctx context.Context, tx *sql.Tx, actor, access string, permissions []string, claim *serverRefreshClaim) error {
 	if busy, err := editSourceBusy(ctx, tx, 0, ""); err != nil {
 		return err
 	} else if busy {
@@ -624,9 +709,14 @@ func checkServerSyncAuthority(ctx context.Context, tx *sql.Tx, actor, access str
 	} else if err := sessionOrPlanAuthority(ctx, tx, actor, access); err != nil {
 		return err
 	}
-	return requirePermission(ctx, tx, actor, "administrator")
+	for _, name := range permissions {
+		if err := requirePermission(ctx, tx, actor, name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
-func (a *App) readServerSyncAuthority(ctx context.Context, actor, access string, s ManagedServer, claim *serverRefreshClaim) error {
+func (a *App) readServerSyncAuthority(ctx context.Context, actor, access string, permissions []string, s ManagedServer, claim *serverRefreshClaim) error {
 	if claim != nil && claim.Server != s.ID {
 		return ErrForbidden
 	}
@@ -635,7 +725,7 @@ func (a *App) readServerSyncAuthority(ctx context.Context, actor, access string,
 		return err
 	}
 	defer tx.Rollback()
-	if err = checkServerSyncAuthority(ctx, tx, actor, access, claim); err != nil {
+	if err = checkServerSyncAuthority(ctx, tx, actor, access, permissions, claim); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -644,7 +734,7 @@ func (a *App) syncServer(ctx context.Context, actor, access string, s ManagedSer
 	return a.syncServerClaimed(ctx, actor, access, s, libraries, users, nil)
 }
 func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s ManagedServer, libraries, users bool, claim *serverRefreshClaim) (receipt map[string]int, outcome error) {
-	started := time.Now()
+	permissions, started := syncPermissions(libraries, users), time.Now()
 	a.logger.Debug("Provider sync started", "server_id", s.ID, "provider", s.Type, "libraries", libraries, "users", users)
 	defer func() {
 		if outcome != nil {
@@ -656,7 +746,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 	if !s.EffectiveActive {
 		return nil, ErrConflict
 	}
-	if err := a.readServerSyncAuthority(ctx, actor, access, s, claim); err != nil {
+	if err := a.readServerSyncAuthority(ctx, actor, access, permissions, s, claim); err != nil {
 		return nil, err
 	}
 	provider, err := newServerConnection(ProviderConfig{s.Type, s.URL, s.apiKey}, a.ProviderHTTP)
@@ -707,7 +797,7 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 	var changes []syncAccountChange
 	err = a.store.write(ctx, func(tx *sql.Tx) error {
 		added, updated, removed, changes = 0, 0, 0, nil
-		if err := checkServerSyncAuthority(ctx, tx, actor, access, claim); err != nil {
+		if err := checkServerSyncAuthority(ctx, tx, actor, access, permissions, claim); err != nil {
 			return err
 		}
 		var active bool
@@ -949,7 +1039,11 @@ func (a *App) syncServerClaimed(ctx context.Context, actor, access string, s Man
 }
 
 func (a *App) syncServerEndpoint(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	needed := "edit_media_servers"
+	if strings.HasSuffix(r.URL.Path, "/sync-libraries") {
+		needed = "sync_libraries"
+	}
+	p, ok := a.require(w, r, needed)
 	if !ok {
 		return
 	}
@@ -994,7 +1088,7 @@ func (a *App) syncServerEndpoint(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/sync-libraries") {
 		users = false
 	}
-	if strings.HasSuffix(r.URL.Path, "/sync-users") {
+	if strings.HasSuffix(r.URL.Path, "/sync-users") || !p.can("sync_libraries") {
 		libraries = false
 	}
 	counts, err := a.syncServer(ctx, p.UUID, bearer(r), s, libraries, users)
@@ -1034,7 +1128,7 @@ func (a *App) setSyncProgress(active bool, p Principal, current, total int, name
 	a.hub.publish("system.sync_status", "TaskProgress", state)
 }
 func (a *App) getSyncStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.requireAny(w, r, "edit_media_servers", "sync_libraries"); !ok {
 		return
 	}
 	a.syncMu.Lock()
@@ -1047,7 +1141,7 @@ func (a *App) getSyncStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) listLibraries(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "view_libraries"); !ok {
 		return
 	}
 	where := " WHERE l.is_available=1"

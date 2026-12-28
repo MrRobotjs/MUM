@@ -6,6 +6,7 @@ import type { ColumnVisibilityState, RowSelectionState } from '@tanstack/react-t
 import { createAppColumnHelper, useAppTable } from '../table/DataTable';
 import { Pagination } from '../common/Pagination';
 import { useNavigate } from '@tanstack/react-router';
+import { useAuth } from '../../contexts/AuthContext';
 import { buildUserProfilePath } from '../../router/appLinks';
 import { Checkbox } from '../ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
@@ -151,6 +152,7 @@ export const UsersTable = ({
 }: UsersTableProps) => {
   const { formatTimestamp } = useAccountDisplay();
   const navigate = useNavigate();
+  const { isAdministrator } = useAuth();
   const [serverDataUuid, setServerDataUuid] = useState<string | null>(null);
   // People whose rows are open to one line per server, and whose servers panel is open.
   const [expandedPeople, setExpandedPeople] = useState<Set<string>>(new Set());
@@ -313,7 +315,7 @@ export const UsersTable = ({
         <Skeleton className="h-8 w-8" />
       </div>,
       cell: (user) => <div className="flex items-center justify-end gap-1">
-        <Button
+        {isAdministrator && <Button
           variant="ghost"
           size="icon-sm"
           title="Show Server Data"
@@ -323,7 +325,7 @@ export const UsersTable = ({
           }}
         >
           <FontAwesomeIcon icon={faCircleInfo} />
-        </Button>
+        </Button>}
         <Button
           variant="ghost"
           size="icon-sm"

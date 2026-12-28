@@ -181,7 +181,8 @@ func TestOpenAPIDocumentFollowsTheGroups(t *testing.T) {
 	for path, want := range map[string]string{
 		"/api/admin-requests/{request}/approve": "People with the Review Requests permission.",
 		"/api/setup/complete":                   "The owner.",
-		"/api/arr-apps":                         "Administrators.",
+		"/api/arr-apps":                         "People with the Edit Arr Apps permission.",
+		"/api/events":                           "Administrators.",
 		"/api/chat":                             "Anyone signed in.",
 		"/api/auth/login":                       "Anyone, without an access token. Password sign-in.",
 		"/api/auth/refresh":                     "A signed-in browser.",

@@ -84,7 +84,7 @@ type serverAccountLink struct {
 }
 
 func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_media_servers")
 	if !ok {
 		return
 	}
@@ -125,6 +125,13 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_SERVER_ACCOUNTS_QUERY", "Use records all/mum/server, a known sort, a search of up to 200 characters, a page and a page size of 1 to 200")
 		return
 	}
+	// The order would tell what the reader can't see.
+	places, plays, people := actor.can("see_ip_addresses"), actor.can("view_history"), actor.can("view_users")
+	column := strings.TrimSuffix(strings.TrimSuffix(sort, "_asc"), "_desc")
+	if column == "last_ip" && !places || column == "last_played" && !plays {
+		domainError(w, ErrForbidden)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -137,7 +144,7 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if err := requirePermission(ctx, tx, actor.UUID, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, actor.UUID, "view_media_servers"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -223,7 +230,10 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 		if watch.Valid {
 			item["watch_seconds"] = watch.Int64
 		}
-		if parentUUID != "" {
+		// Who someone is in MUM and the notes about them belong to View Users.
+		if !people {
+			item["notes"], item["mum_last_login_at"] = nil, nil
+		} else if parentUUID != "" {
 			item["linked_profile"] = map[string]any{"uuid": parentUUID, "name": parentName, "display_name": parentDisplay}
 		}
 		r.item = item
@@ -254,6 +264,9 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 				play.Source, newest = "mum", play
 			}
 			for column, key := range map[string]string{"ip_address": "last_ip", "platform": "last_platform", "device_name": "last_player"} {
+				if key == "last_ip" && !places {
+					continue
+				}
 				var value string
 				err := tx.QueryRowContext(ctx, `SELECT `+column+` FROM media_activity_history WHERE server_id=? AND service_uuid=? AND `+column+` IS NOT NULL ORDER BY first_seen_at DESC,id DESC LIMIT 1`, server, r.uuid).Scan(&value)
 				if err == nil {
@@ -274,8 +287,8 @@ func (a *App) serverAccounts(w http.ResponseWriter, r *http.Request) {
 				play.Source, newest = kind, play
 			}
 		}
-		if newest != nil {
-			if err := a.finishServerPlay(ctx, tx, server, newest, session, sessionErr == nil, now); err != nil {
+		if newest != nil && plays {
+			if err := a.finishServerPlay(ctx, tx, server, newest, session, sessionErr == nil, actor.can("view_libraries"), now); err != nil {
 				domainError(w, err)
 				return
 			}
@@ -354,14 +367,16 @@ func readServerPlayLink(ctx context.Context, tx *sql.Tx, server int64, play *ser
 	return nil, nil
 }
 
-// finishServerPlay adds a shown play's catalogue page and, with a session, its
-// poster link (playPosterURL).
-func (a *App) finishServerPlay(ctx context.Context, tx *sql.Tx, server int64, play *serverAccountPlay, session string, signed bool, now time.Time) error {
+// finishServerPlay adds a shown play's catalogue page, for who can see
+// libraries, and, with a session, its poster link (playPosterURL).
+func (a *App) finishServerPlay(ctx context.Context, tx *sql.Tx, server int64, play *serverAccountPlay, session string, signed, linked bool, now time.Time) error {
 	link, err := readServerPlayLink(ctx, tx, server, play)
 	if err != nil {
 		return err
 	}
-	play.Link = link
+	if linked {
+		play.Link = link
+	}
 	if signed {
 		play.PosterURL, err = a.playPosterURL(ctx, tx, session, playPoster{server: server, item: play.item, parent: play.parent, art: play.poster,
 			row: play.rowID, imported: play.Source != "mum", stored: play.hasPoster}, now)
@@ -369,8 +384,12 @@ func (a *App) finishServerPlay(ctx context.Context, tx *sql.Tx, server int64, pl
 	return err
 }
 
+// accountFinders can look up a server's account by its name: the people who see
+// servers and their accounts, and those who see people.
+var accountFinders = []string{"view_media_servers", "view_users"}
+
 func (a *App) lookupServerAccount(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.requireAny(w, r, accountFinders...)
 	if !ok {
 		return
 	}
@@ -396,7 +415,7 @@ func (a *App) lookupServerAccount(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if err = requirePermission(ctx, tx, actor.UUID, "administrator"); err != nil {
+	if err = requireAnyPermission(ctx, tx, actor.UUID, accountFinders...); err != nil {
 		domainError(w, err)
 		return
 	}

@@ -128,6 +128,16 @@ var apiInviteDetails = map[string]apiDetail{
 			apiError{409, "CUSTOM_PATH_TAKEN", "Another invite uses that address."}, apiNoDiscordYet, apiNotJSON,
 			apiError{503, "SHARE_KEY_UNAVAILABLE", "The key that protects invite links can't be read or made in MUM's data folder."}),
 	},
+	"GET /api/shareable-servers": {
+		Answer: `[{"id": 1, "server_nickname": "Living room", "service_type": "jellyfin", "color": "#3b82f6", "is_active": true, "provider_enabled": true, "effective_active": true, "takes_invites": true, "member_capacity": null,
+ "libraries": [{"external_id": "1", "name": "Movies", "library_type": "movie"}]}]`,
+		Errors: []apiError{apiForbidden},
+	},
+	"GET /api/invitations/options": {
+		Answer: `{"discord": {"invite_ready": true, "membership_ready": false, "default_require_discord_auth": false, "default_require_discord_guild_membership": false},
+ "plans": [` + apiExamplePlan + `], "pay_first": []}`,
+		Errors: []apiError{apiForbidden},
+	},
 	"GET /api/invitations/{invitation}": {
 		Path: apiInvitePath, Query: []apiField{apiArchived}, Answer: apiExampleInvite, Errors: []apiError{apiBadInviteID, apiForbidden, apiNoInvite},
 	},

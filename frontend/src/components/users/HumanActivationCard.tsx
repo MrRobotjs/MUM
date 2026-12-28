@@ -11,8 +11,8 @@ const unavailable={protected_owner:'The owner account is protected.',protected_s
   credentials_unavailable:'Activation changes require a supported local sign-in account.',expired:'The account is expired. Extend or clear its local expiry before activating it.',available:''};
 
 export function HumanActivationCard({target,refreshUser}:{target:string;refreshUser:()=>Promise<unknown>}){
-  const {user,isAdministrator}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const actor=isAdministrator&&session.accessToken?user?.uuid:undefined,visible=useRef<HumanActivationController|null>(null);
+  const {user,hasPermission}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
+  const actor=hasPermission('edit_users')&&session.accessToken?user?.uuid:undefined,visible=useRef<HumanActivationController|null>(null);
   const controller=useMemo(()=>{const value:HumanActivationController=new HumanActivationController(actor??'',target,()=>visible.current===value);return value;},[actor,target,session.accessToken]);
   visible.current=controller;
   const [,redraw]=useState(0),[notice,setNotice]=useState<{controller:HumanActivationController;value:Notice}|null>(null),[confirming,setConfirming]=useState(false);

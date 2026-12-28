@@ -19,14 +19,41 @@ type activityReadQuery struct {
 	All, History   bool
 	Server, Before int64
 	Target         string
+	Summary        bool // counts of both the history and what plays now
+	Places         bool // the reader may see IP addresses and where they are
 }
+
+// readers lists the permissions that show everyone's plays; any one of them is
+// enough. The caller's own plays need none.
+func (q activityReadQuery) readers() []string {
+	switch {
+	case !q.All:
+		return nil
+	case q.Summary:
+		return []string{"view_streams", "view_history"}
+	case q.History:
+		return []string{"view_history"}
+	}
+	return []string{"view_streams"}
+}
+
+// readPlaces notes whether the reader may see addresses and places.
+func (q *activityReadQuery) readPlaces(ctx context.Context, tx *sql.Tx, actor string) error {
+	if !q.All {
+		return nil
+	}
+	var err error
+	q.Places, err = hasPermission(ctx, tx, actor, "see_ip_addresses")
+	return err
+}
+
 type activityReadItem struct {
 	Display *activityDisplay `json:"display,omitempty"`
 	ID      string           `json:"id"`
 	Server  string           `json:"server_id"`
 	Service string           `json:"service_uuid"`
 	Owner   *string          `json:"owner_uuid,omitempty"`
-	// Display names are included only in the administrator all scope.
+	// Display names are included only in the all scope.
 	OwnerName   *string `json:"owner_name,omitempty"`
 	ServiceName *string `json:"service_username,omitempty"`
 	Item        string  `json:"item_id"`
@@ -40,14 +67,14 @@ type activityReadItem struct {
 	Position    *string `json:"position_ticks"`
 	Duration    *string `json:"duration_ticks"`
 	// History presentation kept with the play. The poster is only a signed
-	// link, added in the administrator scope where the image proxy applies.
+	// link, added in the all scope where the image proxy applies.
 	ParentTitle *string `json:"parent_title,omitempty"`
 	LibraryName *string `json:"library_name,omitempty"`
 	Client      *string `json:"client,omitempty"`
 	PlayMethod  *string `json:"play_method,omitempty"`
 	PosterURL   string  `json:"poster_url,omitempty"`
 	// Link is the MUM content page for the played item when the item's ID
-	// matches exactly one synced item; administrator scope only.
+	// matches exactly one synced item; only for who can see libraries.
 	Link      *serverAccountLink `json:"link,omitempty"`
 	hasPoster bool
 	// For its poster (playPosterURL): the server, its show or album, and the
@@ -116,14 +143,17 @@ func parseActivityReadQuery(r *http.Request) (activityReadQuery, error) {
 	}
 	return q, nil
 }
-func (s *Store) beginActivityView(ctx context.Context, actor, access string, all bool) (*sql.Tx, error) {
+
+// beginActivityView opens a read of plays for a current session: its own, or
+// everyone's with one of the permissions.
+func (s *Store) beginActivityView(ctx context.Context, actor, access string, permissions ...string) (*sql.Tx, error) {
 	tx, err := s.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	err = accountPreferenceAuthority(ctx, tx, actor, access)
-	if err == nil && all {
-		err = requirePermission(ctx, tx, actor, "administrator")
+	if err == nil && len(permissions) > 0 {
+		err = requireAnyPermission(ctx, tx, actor, permissions...)
 	}
 	if err != nil {
 		tx.Rollback()
@@ -256,6 +286,9 @@ func readActivityItems(ctx context.Context, tx *sql.Tx, actor string, q activity
 			if err := json.Unmarshal([]byte(display), &item.Display); err != nil {
 				return nil, nil, ErrConflict
 			}
+			if !q.Places {
+				item.Display.HidePlaces()
+			}
 		}
 		item.ID = strconv.FormatInt(id, 10)
 		item.Server, item.serverID = strconv.FormatInt(server, 10), server
@@ -295,7 +328,7 @@ func readActivityItems(ctx context.Context, tx *sql.Tx, actor string, q activity
 // after DTO construction, immediately before HTTP delivery. No writer or I/O
 // is held while encoding the response. Every page repeats live authorization.
 func (s *Store) checkActivityDelivery(ctx context.Context, actor, access string, q activityReadQuery, expected map[int64]activityReadFence) error {
-	tx, err := s.beginActivityView(ctx, actor, access, q.All)
+	tx, err := s.beginActivityView(ctx, actor, access, q.readers()...)
 	if err != nil {
 		return err
 	}
@@ -326,7 +359,7 @@ func (a *App) activityRead(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.All)
+	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -340,9 +373,12 @@ func (a *App) activityRead(w http.ResponseWriter, r *http.Request) {
 	var fences map[int64]activityReadFence
 	result.Servers, fences, err = readActivityStatuses(ctx, tx, actor.UUID, q, now, a.store.activitySocketConnected)
 	if err == nil {
+		err = q.readPlaces(ctx, tx, actor.UUID)
+	}
+	if err == nil {
 		result.Items, result.Next, err = readActivityItems(ctx, tx, actor.UUID, q)
 	}
-	if err == nil && q.All && !q.History {
+	if err == nil && q.All && !q.History && actor.can("view_libraries") {
 		for i := range result.Items {
 			it := &result.Items[i]
 			if it.Link, err = readTimelineItemLink(ctx, tx, it.serverID, it.Item); err != nil {
@@ -354,7 +390,7 @@ func (a *App) activityRead(w http.ResponseWriter, r *http.Request) {
 		for i := range result.Items {
 			if d := result.Items[i].Display; d != nil {
 				if d.PosterPath != "" || d.AvatarPath != "" {
-					session, sessionErr := readCatalogueAuthority(ctx, tx, actor.UUID, bearer(r))
+					session, sessionErr := readCatalogueAuthority(ctx, tx, actor.UUID, bearer(r), q.readers()...)
 					if sessionErr != nil {
 						domainError(w, sessionErr)
 						return
@@ -371,14 +407,14 @@ func (a *App) activityRead(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// Retained history posters (playPosterURL): signed, administrator-only
-	// links, rechecked by their image route on every fetch.
+	// Retained history posters (playPosterURL): signed links, for who sees
+	// everyone's history, rechecked by their image route on every fetch.
 	if err == nil && q.History && q.All {
 		var session string
 		for i := range result.Items {
 			it := &result.Items[i]
 			if session == "" {
-				if session, err = readCatalogueAuthority(ctx, tx, actor.UUID, bearer(r)); err != nil {
+				if session, err = readCatalogueAuthority(ctx, tx, actor.UUID, bearer(r), q.readers()...); err != nil {
 					domainError(w, err)
 					return
 				}

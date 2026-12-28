@@ -250,11 +250,11 @@ func (a *App) endAccountSessions(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"ended": ended, "signed_out_here": endedCurrent})
 }
 
-// endUserSessions lets an administrator sign a user out everywhere, under the
+// endUserSessions signs a user out everywhere, under the
 // same rules as deactivating them: never the owner or themselves, another
 // administrator only by the owner, and only below the actor's rank.
 func (a *App) endUserSessions(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_users")
 	if !ok {
 		return
 	}

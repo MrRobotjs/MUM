@@ -122,12 +122,13 @@ export type SignInSettingsForm = ReturnType<typeof useSignInSettingsForm>;
  * chosen, whether they differ, and saving or resetting the choice. The page
  * that holds it saves it with the rest of its settings.
  */
-export const useSignInSettingsForm = () => {
+export const useSignInSettingsForm = (enabled = true) => {
   const [saved, setSaved] = useState<SignInSettings | null>(null);
   const [value, setValue] = useState<SignInChoice>({ serviceSignIn: false, admins: false });
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
     getSignInSettings().then((settings) => {
       if (!current) return;
@@ -135,7 +136,7 @@ export const useSignInSettingsForm = () => {
       setValue({ serviceSignIn: settings.serviceSignIn, admins: settings.serviceSignInAdmins });
     }, (err) => { if (current) setLoadError((err as Error).message); });
     return () => { current = false; };
-  }, []);
+  }, [enabled]);
 
   const changed = saved !== null && (value.serviceSignIn !== saved.serviceSignIn || value.admins !== saved.serviceSignInAdmins);
 

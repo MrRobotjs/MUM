@@ -6,7 +6,6 @@ import { getAccessToken } from '../store/authStore'
 import { changeAdminRole, type RoleValues } from '../lib/adminRoleChanges'
 import { useRolePermissions, useRoles } from '../hooks/useRoles'
 import { useAlerts } from '../contexts'
-import { useAuth } from '../contexts/AuthContext'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
@@ -15,7 +14,6 @@ import { UnsavedChangesBar } from '@/components/common/UnsavedChangesBar'
 import { RoleLookFields, type LookValues } from '@/components/roles/RoleLookForm'
 import { RolePermissionFields } from '@/components/roles/RolePermissionFields'
 import { roleLookText, useRoleDefaultColor } from '@/components/roles/roleLook'
-import { MEMBER_PERMISSION_IDS } from '@/lib/rolePermissions'
 
 const formId = 'role-create-form'
 
@@ -25,7 +23,6 @@ export const RoleCreatePage = () => {
   const navigate = useNavigate()
   const { roles, loading, error, refresh, creationAvailable, creationMaximum, actor, catalog } = useRoles()
   const { permissions } = useRolePermissions()
-  const { isOwner } = useAuth()
   const { success, error: showError } = useAlerts()
   const defaultColor = useRoleDefaultColor()
 
@@ -40,7 +37,6 @@ export const RoleCreatePage = () => {
   const currentActor = useRef(actor)
   currentActor.current = actor
   const adminPermission = permissions.find((p) => p.implemented && p.name === 'administrator')
-  const memberAvailable = MEMBER_PERMISSION_IDS.every((id) => permissions.some((p) => p.implemented && p.id === id))
 
   // The save bar shows once anything differs from a blank role, and goes away
   // once the role is created so leaving for its page isn't held.
@@ -79,7 +75,7 @@ export const RoleCreatePage = () => {
         color: look.color || null,
         icon: look.icon || null,
         badge_style: look.badge_style as RoleValues['badge_style'],
-        permission_ids: [...(administrator && adminPermission ? [adminPermission.id] : []), ...(memberAvailable ? memberPermissions : [])],
+        permission_ids: [...(administrator && adminPermission ? [adminPermission.id] : []), ...memberPermissions],
       }
       const result = await changeAdminRole(catalog, 'create', undefined, values)
       if (currentActor.current !== runActor || token !== getAccessToken()) return
@@ -147,7 +143,7 @@ export const RoleCreatePage = () => {
                 <RoleLookFields text={roleLookText} values={look} onChange={setLook} defaultColor={defaultColor} />
               </TabsContent>
               <TabsContent value="permissions" className="mt-0">
-                <RolePermissionFields administrator={administrator} onAdministratorChange={setAdministrator} available={!!adminPermission} canGrant={isOwner} memberPermissions={memberPermissions} onMemberPermissionsChange={setMemberPermissions} memberAvailable={memberAvailable} />
+                <RolePermissionFields administrator={administrator} onAdministratorChange={adminPermission ? setAdministrator : undefined} memberPermissions={memberPermissions} onMemberPermissionsChange={setMemberPermissions} />
               </TabsContent>
             </div>
           </Tabs>

@@ -48,7 +48,7 @@ func (a *App) deleteServerTimelinePlays(w http.ResponseWriter, r *http.Request) 
 // zero, on the server named in the path. The caller's session is checked
 // before anything in the request.
 func (a *App) deletePlays(w http.ResponseWriter, r *http.Request, target string, server int64) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "delete_history")
 	if !ok {
 		return
 	}
@@ -91,7 +91,7 @@ func (a *App) deletePlays(w http.ResponseWriter, r *http.Request, target string,
 	q := activityReadQuery{History: true, All: true, Target: target}
 	deleted := 0
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := requirePermission(ctx, tx, actor.UUID, "administrator"); err != nil {
+		if err := requirePermission(ctx, tx, actor.UUID, "delete_history"); err != nil {
 			return err
 		}
 		if err := checkActivityTarget(ctx, tx, actor.UUID, q); err != nil {

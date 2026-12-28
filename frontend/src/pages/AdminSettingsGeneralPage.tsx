@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faGear } from '@fortawesome/free-solid-svg-icons';
 
 import { useGeneralSettings, type GeneralSettings } from '../hooks/useSettings';
 import { PageHeader } from '../components';
+import { PageLink } from '../components/common/PageLink';
 import { requestJson } from '../util/apiClient';
 import { useAlerts } from '../contexts';
 import { Input } from '../components/ui/input';
@@ -89,7 +89,7 @@ const GeneralSettingsForm = ({ initialValues, refresh }: GeneralSettingsFormProp
           </div>
 
           <p className="text-sm text-muted-foreground">
-            The Public Address is under <Link to="/admin/settings/network" className="font-medium text-primary hover:underline">System → Network</Link>, and how long people stay signed in is under <Link to="/admin/settings/users/general" className="font-medium text-primary hover:underline">Users → General</Link>.
+            The Public Address is under <PageLink to="/admin/settings/network" className="font-medium text-primary hover:underline">System → Network</PageLink>, and how long people stay signed in is under <PageLink to="/admin/settings/users/general" className="font-medium text-primary hover:underline">Users → General</PageLink>.
           </p>
         </CardContent>
       </Card>

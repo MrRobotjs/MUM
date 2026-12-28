@@ -10,7 +10,7 @@ import (
 // auditEventMessages maps recorded actions to fixed text. Audit details can
 // carry reasons, usernames and other private values, so they are never exposed.
 var auditEventMessages = map[string]string{
-	"server.save": "A media server was saved", "server.delete": "A media server was deleted", "server.play_history_import": "Importing a server's play history was started", "server.tautulli_import": "Importing play history from Tautulli was started", "request.seerr_import": "An import from Seerr was started", "server.sync": "A media server was synchronized",
+	"server.save": "A media server was saved", "server.delete": "A media server was deleted", "server.sign_in.allow": "Sign-in with a media server was allowed", "server.play_history_import": "Importing a server's play history was started", "server.tautulli_import": "Importing play history from Tautulli was started", "request.seerr_import": "An import from Seerr was started", "server.sync": "A media server was synchronized",
 	"invitation.create": "An invitation was created", "invitation.update": "An invitation was updated", "invitation.reserve": "An invitation was redeemed",
 	"settings.discord.save": "Discord settings were updated", "settings.general.save": "General settings were updated", "settings.sessions.save": "How long sign-ins last was changed", "settings.network.save": "Network settings were updated", "settings.log_level.save": "The log level was changed", "settings.home_message.save": "The Home page message was saved", "settings.profiles.save": "The profiles setting was changed", "account.profile.save": "Someone changed their profile settings", "settings.home_message.remove": "The Home page message was removed", "service.expiry.change": "A service account expiry changed",
 	"service.remote_access.disable": "Remote access was disabled", "service.remote_access.enable": "Remote access was re-enabled",
@@ -34,7 +34,7 @@ func auditEventMessage(action string) string {
 // recentAuditEvents lists the newest audit events as action, time and a fixed
 // message only, for the dashboard's recent-activity card.
 func (a *App) recentAuditEvents(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_logs")
 	if !ok {
 		return
 	}
@@ -53,7 +53,7 @@ func (a *App) recentAuditEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err = notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+	if err = sessionPermission(r.Context(), tx, p.UUID, bearer(r), "view_logs"); err != nil {
 		domainError(w, err)
 		return
 	}

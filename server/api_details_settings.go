@@ -9,9 +9,9 @@ const (
 	apiExampleSignIn   = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false}`
 	apiExampleDiscord  = `"enable_oauth": true, "client_id": "123456789012345678", "guild_id": "223456789012345678", "server_invite_url": "https://discord.gg/example", "redirect_uri_invite": "https://mum.example.com/api/discord/callback", "default_require_discord_auth": false,
  "default_require_discord_guild_membership": false, "sign_in_enabled": true, "sign_in_admins": false`
-	apiExampleDiscordNow = `{` + apiExampleDiscord + `, "revision": 2, "client_secret_set": true, "guild_name": "My server", "verified_at": "2026-12-20T10:00:00Z", "invite_ready": true, "membership_ready": true, "redirect_problem": null, "enable_bot": false, "bot_token_set": false,
+	apiExampleDiscordNow = `{` + apiExampleDiscord + `, "revision": 2, "sign_in_waiting": false, "client_secret_set": true, "guild_name": "My server", "verified_at": "2026-12-20T10:00:00Z", "invite_ready": true, "membership_ready": true, "redirect_problem": null, "enable_bot": false, "bot_token_set": false,
  "bot_log_channel_id": null, "thread_channel_id": null, "monitored_role_id": null, "enable_membership_requirement": false, "whitelist_sharers": false, "oauth_auth_url": null, "redirect_uri_admin": null, "admin_linked": false, "admin_user": null}`
-	apiExampleTMDB          = `{"built_in": true, "can_edit": true, "revision": 2, "source": "own", "updated_at": "2026-12-20T10:00:00Z"}`
+	apiExampleTMDB          = `{"built_in": true, "revision": 2, "source": "own", "updated_at": "2026-12-20T10:00:00Z"}`
 	apiExampleRequestLimits = `"revision": 1, "movie_limit": 5, "movie_days": 7, "season_limit": 5, "season_days": 7, "album_limit": null, "album_days": 7`
 	apiExampleDebug         = `{"available": true, "window_hours": 24, "dropped_records": 0, "streams": [{"provider": "jellyfin", "provider_name": "Jellyfin", "transport": "http", "enabled": true, "enabled_until": "2026-12-24T18:30:00Z"}],
  "files": [{"name": "jellyfin-http.log", "provider": "jellyfin", "transport": "http", "part": 0, "size_bytes": 695, "modified_at": "2026-12-23T18:30:00Z"}]}`
@@ -183,10 +183,11 @@ var apiSettingDetails = map[string]apiDetail{
 			{Name: "client_secret", Type: "string", About: "Its client secret. Leave it out to keep the saved one."}, {Name: "guild_id", Type: "string", About: "Your Discord server's ID. An invite link sets it."},
 			{Name: "server_invite_url", Type: "string", About: "An invite link to your Discord server that never expires."}, {Name: "redirect_uri_invite", Type: "string or null", About: "Where Discord sends people back to: this MUM's address with `/api/discord/callback`."},
 			{Name: "default_require_discord_auth", Type: "boolean", About: "New invites ask for a Discord account."}, {Name: "default_require_discord_guild_membership", Type: "boolean", About: "New invites also ask people to be on your Discord server."},
-			{Name: "sign_in_enabled", Type: "boolean", About: "People can sign in with Discord."}, {Name: "sign_in_admins", Type: "boolean", About: "Administrators can too."}},
+			{Name: "sign_in_enabled", Type: "boolean", About: "People can sign in with Discord."}, {Name: "sign_in_admins", Type: "boolean", About: "Administrators can too."},
+			{Name: "allow_sign_in", Type: "boolean", About: "`true` lets MUM use an application that waits (`sign_in_waiting`). Only for administrators."}},
 		Example: `{"revision": 1, ` + apiExampleDiscord + `, "client_secret": "the client secret"}`, Answer: apiExampleDiscordNow,
 		Errors: []apiError{apiBadBody, {400, "DISCORD_REVISION_REQUIRED", "The revision is missing."}, {400, "INVALID_DISCORD_SETTINGS", "An ID, a link or the secret isn't valid."}, {400, "DISCORD_CREDENTIALS_REQUIRED", "Discord needs a client ID and secret to be turned on."},
-			{400, "DISCORD_OAUTH_REQUIRED", "The other choices need Discord to be on."}, {400, "DISCORD_GUILD_REQUIRED", "Asking for membership needs an invite link."}, apiSettingsStale, apiNotJSON,
+			{400, "DISCORD_OAUTH_REQUIRED", "The other choices need Discord to be on."}, {403, "FORBIDDEN", "A permission is missing. Changing who can sign in with Discord also needs Sign-in Settings, and `allow_sign_in` needs Administrator."}, {400, "DISCORD_GUILD_REQUIRED", "Asking for membership needs an invite link."}, apiSettingsStale, apiNotJSON,
 			{422, "DISCORD_FEATURE_UNAVAILABLE", "Something was sent that MUM doesn't have yet, such as the bot."}, {422, "DISCORD_INVITE_EXPIRES", "The invite link expires."}, {422, "DISCORD_INVITE_INVALID", "Discord doesn't know the invite link."},
 			{502, "DISCORD_VERIFICATION_FAILED", "Discord refused the client ID and secret, or couldn't check them."}, {502, "DISCORD_UNREACHABLE", "Discord couldn't be reached to check the invite link."}},
 	},
@@ -197,12 +198,12 @@ var apiSettingDetails = map[string]apiDetail{
 	"GET /api/settings/tmdb": {Answer: apiExampleTMDB},
 	"PUT /api/settings/tmdb": {
 		Body: []apiField{apiSavedRev, {Name: "api_key", Type: "string", Required: true, About: "TMDB's API Read Access Token or API Key."}}, Example: `{"revision": 1, "api_key": "the TMDB key"}`, Answer: apiExampleTMDB,
-		Errors: []apiError{apiBadBody, {400, "INVALID_TMDB_KEY", "It doesn't look like a TMDB key."}, {400, "TMDB_KEY_REJECTED", "TMDB doesn't accept the key."}, {403, "FORBIDDEN", "Only the owner can change the key."}, apiSettingsStale, apiNotJSON,
+		Errors: []apiError{apiBadBody, {400, "INVALID_TMDB_KEY", "It doesn't look like a TMDB key."}, {400, "TMDB_KEY_REJECTED", "TMDB doesn't accept the key."}, apiSettingsStale, apiNotJSON,
 			{503, "TMDB_UNAVAILABLE", "TMDB couldn't be reached to check the key."}},
 	},
 	"DELETE /api/settings/tmdb": {
-		Body: []apiField{apiSavedRev}, Example: `{"revision": 2}`, Answer: `{"built_in": true, "can_edit": true, "revision": 3, "source": "built_in", "updated_at": "2026-12-23T18:30:00Z"}`,
-		Errors: []apiError{apiBadBody, {400, "REVISION_REQUIRED", "The revision is missing."}, {403, "FORBIDDEN", "Only the owner can change the key."}, apiSettingsStale, apiNotJSON},
+		Body: []apiField{apiSavedRev}, Example: `{"revision": 2}`, Answer: `{"built_in": true, "revision": 3, "source": "built_in", "updated_at": "2026-12-23T18:30:00Z"}`,
+		Errors: []apiError{apiBadBody, {400, "REVISION_REQUIRED", "The revision is missing."}, apiSettingsStale, apiNotJSON},
 	},
 	"GET /api/settings/discover": {Answer: `{"enabled": true, "requests_enabled": true, "revision": 1, "tmdb": true, "radarr_ready": true, "sonarr_ready": true, "lidarr_ready": false}`},
 	"PUT /api/settings/discover": {
@@ -264,10 +265,10 @@ var apiSettingDetails = map[string]apiDetail{
 		Query: []apiField{{Name: "provider", Type: "string", Required: true, About: "The media service, such as `plex`."}, apiTransport, {Name: "limit", Type: "integer", About: "How many, 1 to 200. 50 is the default."}},
 		Answer: `{"provider": "jellyfin", "transport": "http", "entries": [{"time": "2026-12-23T18:30:00Z", "server_id": 1, "server": "Home", "provider": "jellyfin", "transport": "http", "direction": "response", "method": "GET", "url": "http://jellyfin:8096/Users", "status": 200,
  "duration_ms": 12, "bytes": 116, "body": "[…]"}]}`,
-		Errors: []apiError{{400, "INVALID_DEBUG_LOG_QUERY", "The service, `transport` or `limit` isn't valid."}},
+		Errors: []apiError{{400, "INVALID_DEBUG_LOG_QUERY", "The service, `transport` or `limit` isn't valid."}, {403, "FORBIDDEN", "A permission is missing. It needs both View Logs and See IP Addresses."}},
 	},
 	"GET /api/settings/debug-logging/files/{name}": {
-		Path: []apiField{{Name: "name", Type: "string", Required: true, About: "The file's `name` from **Get the debug logs**."}}, File: "application/x-ndjson", Errors: []apiError{{404, "NOT_FOUND", "There is no such file."}},
+		Path: []apiField{{Name: "name", Type: "string", Required: true, About: "The file's `name` from **Get the debug logs**."}}, File: "application/x-ndjson", Errors: []apiError{{403, "FORBIDDEN", "A permission is missing. It needs both View Logs and See IP Addresses."}, {404, "NOT_FOUND", "There is no such file."}},
 	},
 	"DELETE /api/settings/debug-logging/files": {Answer: apiExampleDebug},
 

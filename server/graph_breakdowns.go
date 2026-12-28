@@ -133,8 +133,8 @@ func (a *App) graphBreakdowns(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	scope := activityReadQuery{All: true, Server: query.Server}
-	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), true)
+	scope := activityReadQuery{All: true, History: true, Server: query.Server}
+	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), scope.readers()...)
 	if err != nil {
 		domainError(w, err)
 		return

@@ -79,29 +79,22 @@ func readArrApps(ctx context.Context, tx *sql.Tx) ([]arrApp, error) {
 	return apps, rows.Err()
 }
 
-// arrAuthority checks the caller is a signed-in administrator before any
+// arrAuthority checks that the caller still holds one of the permissions before any
 // outbound request is made; writes check again in their own transaction.
-func (a *App) arrAuthority(ctx context.Context, actor Principal, access string) error {
-	tx, err := a.beginAdminRoleRead(ctx, actor.UUID, access)
+func (a *App) arrAuthority(ctx context.Context, actor Principal, access string, permissions ...string) error {
+	tx, err := a.beginPermittedRead(ctx, actor.UUID, access, permissions...)
 	if err != nil {
 		return err
 	}
 	return tx.Rollback()
 }
 
-func arrWriteAuthority(ctx context.Context, tx *sql.Tx, actor Principal, access string) error {
-	if err := accountPreferenceAuthority(ctx, tx, actor.UUID, access); err != nil {
-		return err
-	}
-	return requirePermission(ctx, tx, actor.UUID, "administrator")
-}
-
 func (a *App) listArrApps(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_arr_apps")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -162,8 +155,11 @@ func arrFailure(w http.ResponseWriter, kind string, err error) {
 	}
 }
 
+// testArrApp tries a connection and lists what the app offers. With only Keep
+// Searching it reads a saved app as it is saved, for the tags its settings
+// offer; it can't try another address or key.
 func (a *App) testArrApp(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.requireAny(w, r, "edit_arr_apps", "keep_searching")
 	if !ok {
 		return
 	}
@@ -180,7 +176,12 @@ func (a *App) testArrApp(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ARR_APP", "Choose the type of app")
 		return
 	}
-	if err := a.arrAuthority(r.Context(), actor, bearer(r)); err != nil {
+	needed := []string{"edit_arr_apps"}
+	if input.AppID > 0 && input.APIKey == "" {
+		// Without a key, arrConnection takes only the saved address.
+		needed = append(needed, "keep_searching")
+	}
+	if err := a.arrAuthority(r.Context(), actor, bearer(r), needed...); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -297,7 +298,7 @@ func (a *App) createArrApp(w http.ResponseWriter, r *http.Request) {
 func (a *App) updateArrApp(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("app"), 10, 64)
 	if err != nil || id < 1 {
-		if _, ok := a.require(w, r, "administrator"); ok {
+		if _, ok := a.require(w, r, "edit_arr_apps"); ok {
 			fail(w, 404, "NOT_FOUND", "Resource not found")
 		}
 		return
@@ -309,7 +310,7 @@ func (a *App) updateArrApp(w http.ResponseWriter, r *http.Request) {
 // real app, then stores them in one short transaction guarded by the
 // revision the form was loaded with.
 func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_arr_apps")
 	if !ok {
 		return
 	}
@@ -321,7 +322,7 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 		fail(w, 400, "INVALID_ARR_APP", "Complete every field with valid values")
 		return
 	}
-	if err := a.arrAuthority(r.Context(), actor, bearer(r)); err != nil {
+	if err := a.arrAuthority(r.Context(), actor, bearer(r), "edit_arr_apps"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -360,7 +361,7 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 	var saved arrApp
 	now := utcTimestamp(time.Now())
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "edit_arr_apps"); err != nil {
 			return err
 		}
 		var taken bool
@@ -424,7 +425,7 @@ func (a *App) saveArrApp(w http.ResponseWriter, r *http.Request, id int64) {
 var errArrNameTaken = errors.New("name taken")
 
 func (a *App) deleteArrApp(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "remove_arr_apps")
 	if !ok {
 		return
 	}
@@ -444,7 +445,7 @@ func (a *App) deleteArrApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "remove_arr_apps"); err != nil {
 			return err
 		}
 		var kind, name, address string

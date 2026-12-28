@@ -322,7 +322,7 @@ func (a *App) saveProfileSettings(w http.ResponseWriter, r *http.Request) {
 
 // profilesSettingView serves GET /api/settings/profiles.
 func (a *App) profilesSettingView(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "general_settings"); !ok {
 		return
 	}
 	enabled, err := profilesEnabled(r.Context(), a.store.reader)
@@ -336,7 +336,7 @@ func (a *App) profilesSettingView(w http.ResponseWriter, r *http.Request) {
 // saveProfilesSetting serves PUT /api/settings/profiles. What people chose for
 // their profiles is kept while they are off.
 func (a *App) saveProfilesSetting(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "general_settings")
 	if !ok {
 		return
 	}
@@ -351,7 +351,7 @@ func (a *App) saveProfilesSetting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "general_settings"); err != nil {
 			return err
 		}
 		value := "false"

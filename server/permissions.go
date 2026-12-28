@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"slices"
 	"strings"
@@ -10,11 +11,15 @@ import (
 // permission is one permission a role or @everyone can hold. ID is what roles
 // store and Name what checks ask for. Includes lists the permissions holders
 // get with it. NeedsPassword marks permissions that manage MUM: they count only
-// for an account with a MUM password.
+// for an account with a MUM password. RolesOnly marks permissions over people,
+// roles, invites, subscriptions, servers, settings and what people watch, which
+// @everyone can't hold: it has no rank, and those over people reach only who
+// ranks below the role that gives them.
 type permission struct {
 	ID, Name, Label string
 	Includes        []string
 	NeedsPassword   bool
+	RolesOnly       bool
 }
 
 // permissionCatalogue is every permission MUM supports, in canonical (ID)
@@ -23,16 +28,52 @@ type permission struct {
 var permissionCatalogue = []permission{
 	{ID: "admin", Name: "administrator", Label: "Administrator", NeedsPassword: true},
 	{ID: "advanced_requests", Name: "advanced_requests", Label: "Advanced Requests"},
+	{ID: "assign_roles", Name: "assign_roles", Label: "Assign Roles", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_roles"}},
 	{ID: "auto_approve_4k_movies", Name: "auto_approve_4k_movies", Label: "Auto-Approve 4K Movies"},
 	{ID: "auto_approve_4k_series", Name: "auto_approve_4k_series", Label: "Auto-Approve 4K Series"},
 	{ID: "auto_approve_movies", Name: "auto_approve_movies", Label: "Auto-Approve Movies"},
 	{ID: "auto_approve_music", Name: "auto_approve_music", Label: "Auto-Approve Music"},
 	{ID: "auto_approve_series", Name: "auto_approve_series", Label: "Auto-Approve Series"},
+	{ID: "auto_languages", Name: "auto_languages", Label: "Auto Languages", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_media_servers"}},
+	{ID: "block_titles", Name: "block_titles", Label: "Block Titles", NeedsPassword: true},
+	{ID: "create_invites", Name: "create_invites", Label: "Create Invites", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_invites"}},
+	{ID: "create_roles", Name: "create_roles", Label: "Create Roles", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_roles"}},
+	{ID: "create_users", Name: "create_users", Label: "Create Users", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_users"}},
+	{ID: "delete_history", Name: "delete_history", Label: "Delete History", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_history"}},
 	{ID: "delete_issues", Name: "delete_issues", Label: "Delete Issues", NeedsPassword: true, Includes: []string{"view_issues"}},
 	{ID: "delete_requests", Name: "delete_requests", Label: "Delete Requests", NeedsPassword: true, Includes: []string{"view_requests"}},
+	{ID: "delete_roles", Name: "delete_roles", Label: "Delete Roles", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_roles"}},
+	{ID: "delete_users", Name: "delete_users", Label: "Delete Users", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_users"}},
+	{ID: "discover_settings", Name: "discover_settings", Label: "Discover Settings", NeedsPassword: true, RolesOnly: true},
+	{ID: "edit_arr_apps", Name: "edit_arr_apps", Label: "Edit Arr Apps", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_arr_apps"}},
+	{ID: "edit_everyone", Name: "edit_everyone", Label: "Edit @everyone", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_roles"}},
+	{ID: "edit_invites", Name: "edit_invites", Label: "Edit Invites", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_invites"}},
+	{ID: "edit_media_servers", Name: "edit_media_servers", Label: "Edit Media Servers", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_media_servers"}},
+	{ID: "edit_plans", Name: "edit_plans", Label: "Edit Plans", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_subscriptions"}},
+	{ID: "edit_roles", Name: "edit_roles", Label: "Edit Roles", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_roles"}},
+	{ID: "edit_users", Name: "edit_users", Label: "Edit Users", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_users"}},
+	{ID: "general_settings", Name: "general_settings", Label: "General Settings", NeedsPassword: true, RolesOnly: true},
+	{ID: "import_history", Name: "import_history", Label: "Import History", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_history"}},
+	{ID: "integrations_destinations", Name: "integrations_destinations", Label: "Integrations and Destinations", NeedsPassword: true, RolesOnly: true},
+	{ID: "keep_searching", Name: "keep_searching", Label: "Keep Searching", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_arr_apps"}},
+	{ID: "link_accounts", Name: "link_accounts", Label: "Link Accounts", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_users"}},
+	{ID: "manage_arr_apps", Name: "manage_arr_apps", Label: "Manage Arr Apps", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_arr_apps", "edit_arr_apps", "remove_arr_apps", "keep_searching", "stuck_downloads"}},
+	{ID: "manage_history", Name: "manage_history", Label: "Manage History", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_history", "delete_history", "import_history"}},
+	{ID: "manage_invites", Name: "manage_invites", Label: "Manage Invites", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_invites", "create_invites", "edit_invites", "revoke_invites", "settle_sign_ups"}},
 	{ID: "manage_issues", Name: "manage_issues", Label: "Manage Issues", NeedsPassword: true, Includes: []string{"view_issues", "report_issues", "review_issues", "delete_issues", "reveal_anonymous_reporters"}},
+	{ID: "manage_libraries", Name: "manage_libraries", Label: "Manage Libraries", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_libraries", "sync_libraries"}},
+	{ID: "manage_media_servers", Name: "manage_media_servers", Label: "Manage Media Servers", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_media_servers", "edit_media_servers", "remove_media_servers", "auto_languages"}},
+	{ID: "manage_members", Name: "manage_members", Label: "Manage Members", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_subscriptions"}},
 	{ID: "manage_requests", Name: "manage_requests", Label: "Manage Requests", NeedsPassword: true,
-		Includes: []string{"view_requests", "review_requests", "delete_requests", "remove_requested_media", "advanced_requests", "auto_approve_movies", "auto_approve_series", "auto_approve_music", "auto_approve_4k_movies", "auto_approve_4k_series"}},
+		Includes: []string{"view_requests", "review_requests", "delete_requests", "remove_requested_media", "block_titles", "advanced_requests", "auto_approve_movies", "auto_approve_series", "auto_approve_music", "auto_approve_4k_movies", "auto_approve_4k_series"}},
+	{ID: "manage_roles", Name: "manage_roles", Label: "Manage Roles", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_roles", "create_roles", "edit_roles", "delete_roles", "assign_roles", "edit_everyone"}},
+	{ID: "manage_settings", Name: "manage_settings", Label: "Manage Settings", NeedsPassword: true, RolesOnly: true, Includes: []string{"general_settings", "sign_in_settings", "discover_settings", "integrations_destinations", "system_settings", "view_logs"}},
+	{ID: "manage_streams", Name: "manage_streams", Label: "Manage Streams", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_streams", "stop_streams"}},
+	{ID: "manage_subscriptions", Name: "manage_subscriptions", Label: "Manage Subscriptions", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_subscriptions", "edit_plans", "manage_members", "payment_settings"}},
+	{ID: "manage_users", Name: "manage_users", Label: "Manage Users", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_users", "create_users", "edit_users", "link_accounts", "delete_users"}},
+	{ID: "payment_settings", Name: "payment_settings", Label: "Payment Settings", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_subscriptions"}},
+	{ID: "remove_arr_apps", Name: "remove_arr_apps", Label: "Remove Arr Apps", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_arr_apps"}},
+	{ID: "remove_media_servers", Name: "remove_media_servers", Label: "Remove Media Servers", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_media_servers"}},
 	{ID: "remove_requested_media", Name: "remove_requested_media", Label: "Remove Requested Media", NeedsPassword: true},
 	{ID: "report_issues", Name: "report_issues", Label: "Report Issues"},
 	{ID: "request_4k_movies", Name: "request_4k_movies", Label: "Request Movies in 4K"},
@@ -44,8 +85,26 @@ var permissionCatalogue = []permission{
 	{ID: "reveal_anonymous_reporters", Name: "reveal_anonymous_reporters", Label: "Reveal Anonymous Reporters", NeedsPassword: true, Includes: []string{"view_issues"}},
 	{ID: "review_issues", Name: "review_issues", Label: "Review Issues", NeedsPassword: true, Includes: []string{"view_issues"}},
 	{ID: "review_requests", Name: "review_requests", Label: "Review Requests", NeedsPassword: true, Includes: []string{"view_requests"}},
+	{ID: "revoke_invites", Name: "revoke_invites", Label: "Revoke Invites", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_invites"}},
+	{ID: "see_ip_addresses", Name: "see_ip_addresses", Label: "See IP Addresses", NeedsPassword: true, RolesOnly: true},
+	{ID: "settle_sign_ups", Name: "settle_sign_ups", Label: "Settle Sign-ups", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_invites"}},
+	{ID: "sign_in_settings", Name: "sign_in_settings", Label: "Sign-in Settings", NeedsPassword: true, RolesOnly: true},
+	{ID: "stop_streams", Name: "stop_streams", Label: "Stop Streams", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_streams"}},
+	{ID: "stuck_downloads", Name: "stuck_downloads", Label: "Stuck Downloads", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_arr_apps"}},
+	{ID: "sync_libraries", Name: "sync_libraries", Label: "Sync Libraries", NeedsPassword: true, RolesOnly: true, Includes: []string{"view_libraries"}},
+	{ID: "system_settings", Name: "system_settings", Label: "System Settings", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_arr_apps", Name: "view_arr_apps", Label: "View Arr Apps", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_history", Name: "view_history", Label: "View History", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_invites", Name: "view_invites", Label: "View Invites", NeedsPassword: true, RolesOnly: true},
 	{ID: "view_issues", Name: "view_issues", Label: "View Issues"},
+	{ID: "view_libraries", Name: "view_libraries", Label: "View Libraries", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_logs", Name: "view_logs", Label: "View Logs", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_media_servers", Name: "view_media_servers", Label: "View Media Servers", NeedsPassword: true, RolesOnly: true},
 	{ID: "view_requests", Name: "view_requests", Label: "View Requests"},
+	{ID: "view_roles", Name: "view_roles", Label: "View Roles", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_streams", Name: "view_streams", Label: "View Streams", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_subscriptions", Name: "view_subscriptions", Label: "View Subscriptions", NeedsPassword: true, RolesOnly: true},
+	{ID: "view_users", Name: "view_users", Label: "View Users", NeedsPassword: true, RolesOnly: true},
 }
 
 // permissionByName finds a catalogue entry; unknown names are a programming
@@ -129,6 +188,17 @@ func requirePermission(ctx context.Context, db queryRower, user, name string) er
 	return err
 }
 
+// requireAnyPermission is requirePermission for an account that needs only one
+// of the permissions.
+func requireAnyPermission(ctx context.Context, db queryRower, user string, names ...string) error {
+	for _, name := range names {
+		if held, err := hasPermission(ctx, db, user, name); err != nil || held {
+			return err
+		}
+	}
+	return ErrForbidden
+}
+
 // givenPermissionsSQL lists every stored permission, then those given to an
 // account itself: everything for the owner, otherwise what its roles, its
 // plan and @everyone give it.
@@ -181,6 +251,30 @@ func (a *App) require(w http.ResponseWriter, r *http.Request, name string) (Prin
 		return p, false
 	}
 	return p, ok
+}
+
+// requireAny admits a signed-in account that holds at least one of the
+// permissions.
+func (a *App) requireAny(w http.ResponseWriter, r *http.Request, names ...string) (Principal, bool) {
+	p, ok := a.principal(w, r)
+	if ok && !slices.ContainsFunc(names, p.can) {
+		labels := []string{}
+		for _, name := range names {
+			labels = append(labels, permissionByName(name).Label)
+		}
+		fail(w, 403, "FORBIDDEN", strings.Join(labels, " or ")+" permission required")
+		return p, false
+	}
+	return p, ok
+}
+
+// sessionPermission admits, inside a transaction, an account whose session is
+// still current and that holds at least one of the permissions now.
+func sessionPermission(ctx context.Context, tx *sql.Tx, actor, access string, names ...string) error {
+	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
+		return err
+	}
+	return requireAnyPermission(ctx, tx, actor, names...)
 }
 
 // signsInAsStaff reports whether the administrators' sign-in switches apply

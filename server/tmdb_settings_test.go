@@ -12,22 +12,22 @@ func TestOwnerSuppliesTheirOwnTMDBKey(t *testing.T) {
 	a.tmdb.builtIn = ""
 
 	view := responseData(t, apiRequest(a, "GET", "/api/settings/tmdb", owner, nil, nil))
-	if view["source"] != "none" || view["built_in"] != false || view["can_edit"] != true || view["revision"] != float64(1) {
+	if view["source"] != "none" || view["built_in"] != false || view["revision"] != float64(1) {
 		t.Fatal(view)
 	}
-	if v := responseData(t, apiRequest(a, "GET", "/api/settings/tmdb", admin, nil, nil)); v["can_edit"] != false {
-		t.Fatal("administrators only see the setting", v)
+	if w := apiRequest(a, "GET", "/api/settings/tmdb", admin, nil, nil); w.Code != 200 {
+		t.Fatal("administrator", w.Code)
 	}
 	member := discoverMember(t, s, owner)
 	if w := apiRequest(a, "GET", "/api/settings/tmdb", member, nil, nil); w.Code != 403 {
 		t.Fatal("member", w.Code)
 	}
-	for _, token := range []string{admin, member} {
+	for _, token := range []string{member} {
 		if w := apiRequest(a, "PUT", "/api/settings/tmdb", token, map[string]any{"revision": 1, "api_key": ownTMDBKey}, nil); w.Code != 403 {
-			t.Fatal("only the owner saves a key", w.Code)
+			t.Fatal("a member saved a key", w.Code)
 		}
 		if w := apiRequest(a, "DELETE", "/api/settings/tmdb", token, map[string]any{"revision": 1}, nil); w.Code != 403 {
-			t.Fatal("only the owner removes a key", w.Code)
+			t.Fatal("a member removed a key", w.Code)
 		}
 	}
 	if n := tmdb.hits("/authentication"); n != 0 {

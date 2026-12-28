@@ -4,13 +4,13 @@ import {loadFrontend} from './frontendLoader.mjs';
 test('both guards use ordered current-session decisions and canonical redirects',async()=>{
  const m=await loadFrontend(`export {default as Admin} from './src/router/AdminGuard'; export {default as Signed} from './src/router/SignedInGuard'; export function render(e){if(e==null)return '';if(typeof e!=='object')return String(e);if(typeof e.type==='function')return render(e.type(e.props));return Object.entries(e.props??{}).map(([k,v])=>k==='children'?[v].flat(Infinity).map(render).join(''):k+'="'+v+'"').join(' ');}`,{mock:{filter:/contexts\/AuthContext|@tanstack\/react-router/,module:s=>s.includes('AuthContext')?`export const useAuth=()=>globalThis.__guardAuth;`:`import React from 'react'; export const useLocation=()=>{const p=globalThis.__guardPath??'/admin/users';return {pathname:p,href:p+'?x=1#z'}};export const Navigate=p=>React.createElement('i',{'data-to':p.to,'data-from':p.state?.from});export const Outlet=()=>null;`}});
  for(const Guard of [m.Admin,m.Signed]){
- globalThis.__guardAuth={loading:false,session:{user:{}},hasAdminAccess:false};
+ globalThis.__guardAuth={loading:false,session:{user:{}},hasPermission:()=>false};
  assert.match(m.render(Guard({children:'yes'})),Guard===m.Admin?/data-to="\/home"/:/yes/);
  // Once navigation home has begun the guard renders again with its route still
  // matched; redirecting again would navigate on every render (a hung tab).
  if(Guard===m.Admin){globalThis.__guardPath='/home';assert.equal(m.render(Guard({children:'yes'})),'');delete globalThis.__guardPath;}
- globalThis.__guardAuth={loading:false,session:null,error:{status:503,message:'offline'}};assert.match(m.render(Guard({})),/Unable to load your session/);
- globalThis.__guardAuth={loading:false,session:null,error:{status:401}};assert.match(m.render(Guard({})),/data-to="\/login"/);
+ globalThis.__guardAuth={loading:false,session:null,hasPermission:()=>false,error:{status:503,message:'offline'}};assert.match(m.render(Guard({})),/Unable to load your session/);
+ globalThis.__guardAuth={loading:false,session:null,hasPermission:()=>false,error:{status:401}};assert.match(m.render(Guard({})),/data-to="\/login"/);
  }
  delete globalThis.__guardAuth;delete globalThis.__guardPath;
 });
@@ -46,7 +46,7 @@ test('password and Plex sign-in wait for fresh authority and fails closed on sta
  if(s.includes('mediaServiceMetadata'))return `export const getServiceIcon=()=>null;export const getServiceMeta=t=>({label:t});`;
  if(s.includes('useSignInMethods'))return `export const useSignInMethods=()=>({serviceSignIn:true,plex:true,servers:[]});`;
  if(s.includes('plexSignIn'))return `export const startPlexSignIn=async()=>({id:'fixture',authorizationUrl:'https://fixture.invalid',expiresAt:new Date(Date.now()+60000).toISOString()});export const checkPlexSignIn=async()=>({status:'signed_in',accessToken:'fixture'});`;
- if(s.includes('useSession'))return `import {getAuthSnapshot} from '@/store/authStore';export async function readFreshSession(checkpoint){globalThis.__login.events.push('fresh');if(globalThis.__login.reject)throw new Error('account changed');checkpoint?.(getAuthSnapshot());return {user:{has_admin_access:globalThis.__login.admin}}};export const useSession=()=>({session:null});`;
+ if(s.includes('useSession'))return `import {getAuthSnapshot} from '@/store/authStore';export async function readFreshSession(checkpoint){globalThis.__login.events.push('fresh');if(globalThis.__login.reject)throw new Error('account changed');checkpoint?.(getAuthSnapshot());return {user:{},permissions:globalThis.__login.admin?['administrator','view_users']:[]}};export const useSession=()=>({session:null});`;
  if(s.includes('tokenStore'))return `export const setAccessToken=()=>globalThis.__login.events.push('token');`;
  if(s.includes('apiClient'))return `export class ApiError extends Error{};export const requestJson=async()=>{globalThis.__login.events.push('login');return {data:{access_token:'fixture'}}};`;
  return `export const useNavigate=()=>p=>globalThis.__login.events.push(p);export const useLocation=()=>({state:{}});export const useSearch=()=>({next:globalThis.__login.next??'/admin/users?x=1#z'});`;
@@ -85,8 +85,8 @@ test('obsolete password and Plex responses never replace newer credentials',asyn
   const plex=()=>find(page,e=>e.props?.onClick?.name==='handlePlexSSO').props.onClick();
   const pending=method==='password'?submit():plex();await Promise.resolve();await Promise.resolve();
   if(interruption==='during-session'){if(method==='password')f.password.resolve({data:{access_token:'obsolete'}});else f.poll.resolve({status:'signed_in',accessToken:'obsolete'});await Promise.resolve();await Promise.resolve();}
-  if(interruption==='unmount')cleanups.forEach(c=>c());else if(interruption==='logout')m.clearAccessToken();else if(interruption==='compete'){const newer=method==='password'?plex():submit();if(method==='password')f.poll.resolve({status:'signed_in',accessToken:'newer'});else f.password.resolve({data:{access_token:'newer'}});f.fresh.resolve({user:{has_admin_access:true}});await newer;f.nav=[];}else m.setAccessToken('newer');
-  const before=m.getAccessToken();if(method==='password')f.password.resolve({data:{access_token:'obsolete'}});else f.poll.resolve({status:'signed_in',accessToken:'obsolete'});f.fresh.resolve({user:{has_admin_access:true}});await pending;
+  if(interruption==='unmount')cleanups.forEach(c=>c());else if(interruption==='logout')m.clearAccessToken();else if(interruption==='compete'){const newer=method==='password'?plex():submit();if(method==='password')f.poll.resolve({status:'signed_in',accessToken:'newer'});else f.password.resolve({data:{access_token:'newer'}});f.fresh.resolve({user:{},permissions:['administrator','view_users']});await newer;f.nav=[];}else m.setAccessToken('newer');
+  const before=m.getAccessToken();if(method==='password')f.password.resolve({data:{access_token:'obsolete'}});else f.poll.resolve({status:'signed_in',accessToken:'obsolete'});f.fresh.resolve({user:{},permissions:['administrator','view_users']});await pending;
   assert.equal(m.getAccessToken(),before,method+' '+interruption);assert.equal(f.nav.length,0,method+' '+interruption);
   cleanups.forEach(c=>c());
  }
@@ -102,7 +102,7 @@ test('both login methods accept own session rotation and always release latest l
  if(s.includes('mediaServiceMetadata'))return `export const getServiceIcon=()=>null;export const getServiceMeta=t=>({label:t});`;
  if(s.includes('useSignInMethods'))return `export const useSignInMethods=()=>({serviceSignIn:true,plex:true,servers:[]});`;
  if(s.includes('plexSignIn'))return `export const startPlexSignIn=async()=>({id:'x',authorizationUrl:'https://fixture.invalid',expiresAt:new Date(Date.now()+60000).toISOString()});export const checkPlexSignIn=async()=>({status:'signed_in',accessToken:'initial'});`;
- if(s.includes('apiClient'))return `export class ApiError extends Error{constructor(m,s){super(m);this.status=s}};export async function requestJson(path){if(path==='/api/auth/login')return {data:{access_token:'initial'}};const f=globalThis.__rotation;f.reads++;if(f.reads===1||f.mode==='repeated401')throw new ApiError('session rejected',401);if(f.mode==='externalLogout'||f.mode==='externalSwitch'){f.invalidate();return {data:{user:{has_admin_access:true}}}}if(f.mode==='concurrent'){const data={user:{has_admin_access:true}};await f.rotate();return {data}}return {data:{user:{has_admin_access:false}}};}`;
+ if(s.includes('apiClient'))return `export class ApiError extends Error{constructor(m,s){super(m);this.status=s}};export async function requestJson(path){if(path==='/api/auth/login')return {data:{access_token:'initial'}};const f=globalThis.__rotation;f.reads++;if(f.reads===1||f.mode==='repeated401')throw new ApiError('session rejected',401);if(f.mode==='externalLogout'||f.mode==='externalSwitch'){f.invalidate();return {data:{user:{},permissions:['administrator','view_users']}}}if(f.mode==='concurrent'){const data={user:{},permissions:['administrator','view_users']};await f.rotate();return {data}}return {data:{user:{},permissions:[]}};}`;
  return `export const useNavigate=()=>p=>globalThis.__rotation.nav.push(p);export const useLocation=()=>({state:{}});export const useSearch=()=>({next:'/admin/users'});`;
  }}});
  const find=(e,p)=>{if(!e||typeof e!=='object')return null;if(p(e))return e;for(const c of [e.props?.children].flat(Infinity)){const f=find(c,p);if(f)return f}return null};
@@ -123,7 +123,7 @@ test('both login methods accept own session rotation and always release latest l
 test('the login page sends an already signed-in account on',async()=>{
  const m=await loadFrontend(`export {default as Login} from './src/pages/LoginPage';`,{mock:{filter:s=>s==='react'||/components\/ui|@fortawesome\/react-fontawesome|lib\/plexSignIn|hooks\/useSignInMethods|config\/mediaServiceMetadata|hooks\/useSession|util\/tokenStore|util\/apiClient|@tanstack\/react-router/.test(s),module:s=>{
  if(/components\/ui|@fortawesome\/react-fontawesome/.test(s))return `export const Card='div',CardContent='div',CardHeader='div',CardTitle='div',CardDescription='div',Input='input',Label='label',Button='button',Checkbox='input',Separator='hr',Alert='div',AlertDescription='div',ResponsiveDialog='div',FontAwesomeIcon='i',Spinner='i',Select='div',SelectContent='div',SelectItem='div',SelectTrigger='div',SelectValue='span';`;
- if(s==='react')return `export const useState=v=>{const f=globalThis.__signed;const i=f.index++;return [i in f.states?f.states[i]:v,()=>{}]};export const useRef=v=>({current:v});export const useEffect=e=>{if(e.length===0&&String(e).includes('postLoginPath'))e()};export default {};`;
+ if(s==='react')return `export const useState=v=>{const f=globalThis.__signed;const i=f.index++;return [i in f.states?f.states[i]:v,()=>{}]};export const useRef=v=>({current:v});export const useEffect=e=>{if(e.length===0&&String(e).includes('signedInPath'))e()};export default {};`;
  if(s.includes('mediaServiceMetadata'))return `export const getServiceIcon=()=>null;export const getServiceMeta=t=>({label:t});`;
  if(s.includes('useSignInMethods'))return `export const useSignInMethods=()=>({serviceSignIn:true,plex:true,servers:[]});`;
  if(s.includes('plexSignIn'))return `export const startPlexSignIn=async()=>({});export const checkPlexSignIn=async()=>({});`;
@@ -133,13 +133,13 @@ test('the login page sends an already signed-in account on',async()=>{
  return `export const useNavigate=()=>p=>globalThis.__signed.nav.push(p);export const useLocation=()=>({state:{}});export const useSearch=()=>({next:globalThis.__signed.next});`;
  }}});
  const cases=[
-  [{user:{has_admin_access:true}},'/admin/users?x=1#z',{},{href:'/admin/users?x=1#z',replace:true}],
-  [{user:{has_admin_access:false}},'/admin/users',{},{href:'/home',replace:true}],
-  [{user:{has_admin_access:true}},'//evil.example',{},{href:'/home',replace:true}],
-  [{user:{has_admin_access:false}},undefined,{},{href:'/home',replace:true}],
+  [{user:{},permissions:['administrator','view_users']},'/admin/users?x=1#z',{},{href:'/admin/users?x=1#z',replace:true}],
+  [{user:{},permissions:[]},'/admin/users',{},{href:'/home',replace:true}],
+  [{user:{},permissions:['administrator','view_users']},'//evil.example',{},{href:'/home',replace:true}],
+  [{user:{},permissions:[]},undefined,{},{href:'/home',replace:true}],
   [null,'/account',{},undefined],
-  [{user:{has_admin_access:true}},'/account',{3:true},undefined],
-  [{user:{has_admin_access:true}},'/account',{4:true},undefined],
+  [{user:{},permissions:['administrator','view_users']},'/account',{3:true},undefined],
+  [{user:{},permissions:['administrator','view_users']},'/account',{4:true},undefined],
  ];
  try{for(const [session,next,states,want] of cases){
   globalThis.__signed={session,next,states,index:0,nav:[]};m.Login();
@@ -150,7 +150,7 @@ test('the login page sends an already signed-in account on',async()=>{
 test('leaving Admin through a link renders nothing instead of sending the person home', async () => {
  const m=await loadFrontend(`export {default as Admin} from './src/router/AdminGuard'; export function render(e){if(e==null)return '';if(typeof e!=='object')return String(e);if(typeof e.type==='function')return render(e.type(e.props));return Object.entries(e.props??{}).map(([k,v])=>k==='children'?[v].flat(Infinity).map(render).join(''):k+'="'+v+'"').join(' ');}`,{mock:{filter:/contexts\/AuthContext|@tanstack\/react-router/,module:s=>s.includes('AuthContext')?`export const useAuth=()=>globalThis.__guardAuth;`:`import React from 'react'; export const useLocation=()=>{const p=globalThis.__guardPath??'/admin/users';return {pathname:p,href:p}};export const Navigate=p=>React.createElement('i',{'data-to':p.to});export const Outlet=()=>null;`}});
  // Someone with request access follows a link out of Admin.
- globalThis.__guardAuth={loading:false,session:{user:{}},hasAdminAccess:false,permissions:['view_requests']};
+ globalThis.__guardAuth={loading:false,session:{user:{}},hasPermission:p=>p==='view_requests'};
  globalThis.__guardPath='/requests';
  assert.equal(m.render(m.Admin({children:'yes'})),'');
  globalThis.__guardPath='/discover/movie/603';

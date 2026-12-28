@@ -21,7 +21,8 @@ type Section = 'import' | 'tautulli' | 'history'
 const number = (n: number) => n.toLocaleString('en-US')
 
 /**
- * A server's play history import, opened from its card on Media Servers: a
+ * A server's play history import, opened from its card on Media Servers, or
+ * from its History page by those who can't open Media Servers: a
  * sidebar with the import itself, Tautulli for Plex, and every past run with
  * what it imported.
  */

@@ -64,7 +64,8 @@ export function libraryTypeIcon(type: string | null): IconDefinition {
 export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDisabled }: {
   serverId: number; serverSlug: string; serviceType: string; syncDisabled: boolean;
 }) {
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const canSync = hasPermission('sync_libraries');
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const { formatTimestamp, formatRelative } = useAccountDisplay();
   const [records, setRecords] = useState<TimelineRecords>('all');
@@ -72,7 +73,7 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
   const [sorting, setSorting] = useState<SortingState>([{ id: 'library', desc: false }]);
   const [columnVisibility, onColumnVisibilityChange] = useRememberedColumns('mum.server-libraries.columns', undefined, ['library']);
 
-  const key = isAdministrator && user?.uuid && session.accessToken ? ['server-libraries', user.uuid, session.accessToken, serverId, records] as const : null;
+  const key = hasPermission('view_libraries') && user?.uuid && session.accessToken ? ['server-libraries', user.uuid, session.accessToken, serverId, records] as const : null;
   const { data, error, isLoading, mutate } = useSWR(key, ([, , , id, r]) => fetchServerLibraries(id, r), { keepPreviousData: true });
 
   // A finished sync changes the list: read it again.
@@ -105,7 +106,7 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
   const mumColumns = live && records !== 'server';
   const layout = serverLayout(data?.service_type ?? serviceType);
   // The sync column only where a library can be synced on its own.
-  const anySync = data?.items.some(library => library.sync_supported) ?? false;
+  const anySync = canSync && (data?.items.some(library => library.sync_supported) ?? false);
   const columns = useMemo(() => {
     const watch = (seconds: number | null) => seconds === null ? '—' : watchTime(String(seconds)).map(([value, unit]) => `${value} ${unit}`).join(' ');
     const cell = (column: Column, library: ServerLibrary) => {
@@ -181,9 +182,9 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
               <SelectTrigger className="w-56" aria-label="Records"><SelectValue /></SelectTrigger>
               <SelectContent>{(Object.keys(recordsLabels) as TimelineRecords[]).map(r => <SelectItem key={r} value={r}>{recordsLabels[r]}</SelectItem>)}</SelectContent>
             </Select>}
-            <Button variant="outline" size="sm" onClick={() => setChooseSync(true)} disabled={syncDisabled || syncing || !data}>
+            {canSync && <Button variant="outline" size="sm" onClick={() => setChooseSync(true)} disabled={syncDisabled || syncing || !data}>
               {syncing ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faRotate} />}{syncing ? 'Syncing…' : 'Sync libraries'}
-            </Button>
+            </Button>}
             <table.AppTable><table.ColumnsMenu /></table.AppTable>
           </div>
         </div>
@@ -214,7 +215,7 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
               </TableBody>
             </Table>
           </div>
-          : <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{search.trim() ? 'No libraries match this search.' : 'No libraries yet. Sync libraries to fetch them from this server.'}</div>}
+          : <div className="rounded-lg border bg-muted/20 p-6 text-center text-sm text-muted-foreground">{search.trim() ? 'No libraries match this search.' : canSync ? 'No libraries yet. Sync libraries to fetch them from this server.' : 'No libraries yet.'}</div>}
       </CardContent>
       <SyncLibrariesDialog open={chooseSync} onOpenChange={setChooseSync} serverName={data?.server_name ?? 'this server'}
         episodesAndTracksSupported={data?.episodes_and_tracks_supported ?? false} childrenLabel={layout.children} onStart={include => void start(include)} />

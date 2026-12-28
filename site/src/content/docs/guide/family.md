@@ -24,7 +24,7 @@ For children, choose only the libraries they should see. On Plex you can also us
 ## Let them ask for things
 
 1. [Turn on Discover](../discover/) and connect Radarr or Sonarr.
-2. Under **Settings → Users → Roles**, let **Everyone** request movies and series.
+2. Under **Settings → Users → Roles**, let **@everyone** request movies and series.
 3. If you trust them to choose well, turn on automatic approval too.
 
 They need a way to sign in: turn on **Allow users to sign in with their media server login** under **Settings → Users → General**.

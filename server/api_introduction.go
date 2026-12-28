@@ -98,7 +98,7 @@ When a script is done, ~POST /api/auth/logout~ ends its session. Send the token 
 
 ### Who may use what
 
-Each endpoint says who may use it. **Anyone signed in** means every account, but people still only see and change what they are allowed to. Administrators have every permission. A few things are for the **owner** only, the account made during setup.
+Each endpoint says who may use it. **Anyone signed in** means every account, but people still only see and change what they are allowed to. Administrators have every permission, also ones added later. A permission that starts with **Manage** is the sum of the smaller ones it holds. Whoever acts on people or roles must rank above them. A few things are for the **owner** only, the account made during setup.
 
 ### Sending data
 
@@ -198,7 +198,7 @@ Most events only say that something changed, so call the endpoint again to see w
 
 type apiLiveEvent struct {
 	Channel  string // with YOUR-UUID for the subscriber's own account
-	Audience string // forMembers or forAdministrators
+	Audience string // forMembers, forAdministrators or a permission
 	Type     string
 	About    string
 	Payload  string // an example
@@ -207,23 +207,27 @@ type apiLiveEvent struct {
 var apiLiveEvents = []apiLiveEvent{
 	{"notifications.YOUR-UUID", forMembers, "NotificationInvalidated", "Your messages changed. Read them with `GET /api/notifications`.", `{"actor_uuid": "YOUR-UUID"}`},
 	{"activity.YOUR-UUID.own", forMembers, "ActivityInvalidated", "Your own streams changed. Read them with `GET /api/account/watching` or `GET /api/activity/current`.", `{"actor_uuid": "YOUR-UUID", "scope": "own"}`},
-	{"activity.YOUR-UUID.all", forAdministrators, "ActivityInvalidated", "Someone's streams changed. Read them with `GET /api/activity/current` and `scope=all`.", `{"actor_uuid": "YOUR-UUID", "scope": "all"}`},
+	{"activity.YOUR-UUID.all", "view_streams", "ActivityInvalidated", "Someone's streams changed. Read them with `GET /api/activity/current` and `scope=all`.", `{"actor_uuid": "YOUR-UUID", "scope": "all"}`},
 	{"history.YOUR-UUID.own", forMembers, "HistoryInvalidated", "Your play history changed. Read it with `GET /api/activity/history`.", `{"actor_uuid": "YOUR-UUID", "scope": "own"}`},
-	{"history.YOUR-UUID.all", forAdministrators, "HistoryInvalidated", "Someone's play history changed. Read it with `GET /api/activity/history` and `scope=all`.", `{"actor_uuid": "YOUR-UUID", "scope": "all"}`},
+	{"history.YOUR-UUID.all", "view_history", "HistoryInvalidated", "Someone's play history changed. Read it with `GET /api/activity/history` and `scope=all`.", `{"actor_uuid": "YOUR-UUID", "scope": "all"}`},
 	{"chat.global", forMembers, "ChatMessage", "Someone sent a chat message. This is the whole message.", `{"id": 5, "user_uuid": "…", "username": "alex", "message": "Hello", "created_at": "2026-12-23T18:30:00Z"}`},
-	{"system.server_health", forAdministrators, "ServerHealth", "The media servers were checked. `changed` says whether one went up or down. See `GET /api/servers`.", `{"changed": true}`},
-	{"system.sync_status", forAdministrators, "TaskProgress", "A sync moved on. The same as `GET /api/sync/status`.", `{"is_syncing": true, "started_at": "2026-12-23T18:30:00Z", "started_by": 1, "started_by_username": "owner", "progress": {"current_server": 1, "total_servers": 2, "current_server_name": "Home"}}`},
-	{"system.scheduled_tasks", forAdministrators, "ScheduledTasksChanged", "A refresh started, ended or was changed. Read them with `GET /api/settings/scheduled-tasks`.", `{}`},
-	{"system.scheduled_tasks", forAdministrators, "ScheduledTaskProgress", "How far a running refresh is. `total` is `0` when the server doesn't say.", `{"server_id": 1, "scope": "libraries", "progress": {"library": "Movies", "phase": "items", "done": 40, "total": 812}}`},
-	{"system.keep_searching", forAdministrators, "KeepSearching", "A Keep searching run started or ended. Read it with `GET /api/arr-apps/overview`.", `{}`},
+	{"system.server_health", "view_media_servers", "ServerHealth", "The media servers were checked. `changed` says whether one went up or down. See `GET /api/servers`.", `{"changed": true}`},
+	{"system.sync_status", "edit_media_servers", "TaskProgress", "A sync moved on. Also for people with Sync Libraries. The same as `GET /api/sync/status`.", `{"is_syncing": true, "started_at": "2026-12-23T18:30:00Z", "started_by": 1, "started_by_username": "owner", "progress": {"current_server": 1, "total_servers": 2, "current_server_name": "Home"}}`},
+	{"system.scheduled_tasks", "edit_media_servers", "ScheduledTasksChanged", "A refresh started, ended or was changed. Also for people with Sync Libraries or System Settings. Read them with `GET /api/settings/scheduled-tasks`.", `{}`},
+	{"system.scheduled_tasks", "edit_media_servers", "ScheduledTaskProgress", "How far a running refresh is. Also for people with Sync Libraries or System Settings. `total` is `0` when the server doesn't say.", `{"server_id": 1, "scope": "libraries", "progress": {"library": "Movies", "phase": "items", "done": 40, "total": 812}}`},
+	{"system.keep_searching", "view_arr_apps", "KeepSearching", "A Keep searching run started or ended. Read it with `GET /api/arr-apps/overview`.", `{}`},
 }
 
 func apiLiveChannelTable() string {
 	var b strings.Builder
 	for _, e := range apiLiveEvents {
 		who := "Anyone signed in."
-		if e.Audience == forAdministrators {
+		switch e.Audience {
+		case forMembers:
+		case forAdministrators:
 			who = "Administrators."
+		default:
+			who = "People with the " + permissionByName(e.Audience).Label + " permission."
 		}
 		fmt.Fprintf(&b, "\n- **`%s`**, event `%s`. %s %s\n\n  `%s`\n", e.Channel, e.Type, who, e.About, e.Payload)
 	}

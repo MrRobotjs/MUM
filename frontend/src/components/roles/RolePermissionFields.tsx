@@ -1,133 +1,36 @@
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import {
   faBook,
-  faCircleInfo,
+  faChevronDown,
+  faClockRotateLeft,
+  faCreditCard,
+  faDownload,
+  faEye,
   faFilm,
-  faTriangleExclamation,
+  faGear,
   faLock,
+  faMagnifyingGlass,
   faPlay,
   faServer,
   faShieldHalved,
-  faTicketSimple,
+  faTicket,
+  faTriangleExclamation,
   faUserShield,
-  faUsersGear
+  faUsersGear,
 } from '@fortawesome/free-solid-svg-icons'
-import { InfoButton } from '../common/InfoButton'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { useAuth } from '@/contexts/AuthContext'
 import { useRolePermissions } from '@/hooks/useRoles'
-import { MEMBER_PERMISSION_GROUPS, PASSWORD_PERMISSION_IDS, changeRolePermission, includedBy, removalStatus } from '@/lib/rolePermissions'
+import { cn } from '@/lib/utils'
+import { MEMBER_PERMISSION_GROUPS, PASSWORD_PERMISSION_IDS, changeRolePermission, findPermissions, groupCount, includedBy, removalStatus, type EditorPermission, type PermissionGroup } from '@/lib/rolePermissions'
 
-// Define the permission structure matching the backend
-const PERMISSIONS_STRUCTURE: Record<
-  string,
-  {
-    label: string
-    icon: string
-    children: Record<string, { label: string; description: string }>
-  }
-> = {
-  Users: {
-    label: 'Users',
-    icon: 'user-shield',
-    children: {
-      view_user: { label: 'View User', description: 'Can view user profile.' },
-      create_users: {
-        label: 'Create Users',
-        description: "Can add MUM accounts for people who aren't on any of your servers.",
-      },
-      edit_user: {
-        label: 'Edit User',
-        description: 'Can edit user details, notes, whitelists, and library access.',
-      },
-      delete_user: {
-        label: 'Delete User',
-        description: 'Can permanently remove users from MUM and the Plex server.',
-      },
-      purge_users: { label: 'Purge Users', description: 'Can use the inactivity purge feature.' },
-      edit_users: {
-        label: 'Edit Users',
-        description: 'Can edit selected users at once, such as library access and expiry.',
-      },
-    },
-  },
-  Invites: {
-    label: 'Invites',
-    icon: 'ticket',
-    children: {
-      create_invites: { label: 'Create Invites', description: 'Can create new invite links.' },
-      delete_invites: { label: 'Delete Invites', description: 'Can delete existing invite links.' },
-      edit_invites: {
-        label: 'Edit Invites',
-        description: 'Can modify settings for existing invites.',
-      },
-    },
-  },
-  Roles: {
-    label: 'Roles',
-    icon: 'users-gear',
-    children: {
-      create_role: { label: 'Create Role', description: 'Can create new roles.' },
-      edit_role: {
-        label: 'Edit Role Permissions',
-        description: "Can edit a role's name, color, and permissions.",
-      },
-      delete_role: { label: 'Delete Roles', description: 'Can delete roles that are not in use.' },
-    },
-  },
-  Streams: {
-    label: 'Streams',
-    icon: 'play',
-    children: {
-      view_streaming: {
-        label: 'View Streams',
-        description: 'Can access the "Active Streams" page.',
-      },
-      kill_stream: { label: 'Terminate Stream', description: "Can stop a user's active stream." },
-    },
-  },
-  Libraries: {
-    label: 'Libraries',
-    icon: 'library',
-    children: {
-      view_libraries: {
-        label: 'View Libraries',
-        description: 'Can access the libraries page and view library information.',
-      },
-      sync_libraries: {
-        label: 'Sync Libraries',
-        description: 'Can synchronize libraries from media servers.',
-      },
-    },
-  },
-  MediaServers: {
-    label: 'Media Servers',
-    icon: 'server',
-    children: {
-      view_servers: {
-        label: 'View Servers',
-        description: 'Can access the "Media Servers" page to view configured servers.',
-      },
-      edit_servers: {
-        label: 'Edit Servers',
-        description: 'Can add, edit, or remove media server configurations.',
-      },
-    },
-  },
-}
-
-const PERMISSION_ICON_MAP: Record<string, IconDefinition> = {
-  'user-shield': faUserShield,
-  ticket: faTicketSimple,
-  'users-gear': faUsersGear,
-  play: faPlay,
-  library: faBook,
-  server: faServer,
-}
-
-const GROUP_ICONS: Record<(typeof MEMBER_PERMISSION_GROUPS)[number]['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation }
+const GROUP_ICONS: Record<PermissionGroup['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation, users: faUserShield, roles: faUsersGear, invites: faTicket, subscriptions: faCreditCard, streams: faPlay, history: faClockRotateLeft, privacy: faEye, libraries: faBook, mediaServers: faServer, arrApps: faDownload, settings: faGear }
 
 // Marks a permission that counts only with a MUM password.
 const PasswordLock = () => (
@@ -138,198 +41,131 @@ const PasswordLock = () => (
 
 interface RolePermissionFieldsProps {
   /** Whether the role grants Administrator in this form. */
-  administrator: boolean
-  onAdministratorChange: (administrator: boolean) => void
-  /** Whether the server offers the Administrator permission. */
-  available: boolean
-  /** Only the owner gives Administrator; others may only turn it off. */
-  canGrant: boolean
-  /** @everyone never holds Administrator, so it leaves that card out. */
-  showAdministrator?: boolean
+  administrator?: boolean
+  onAdministratorChange?: (administrator: boolean) => void
+  /** @everyone never holds Administrator or the categories only a role can give, so it leaves those out. */
+  everyone?: boolean
   /** The permission IDs below Administrator this role holds in the form. */
   memberPermissions: readonly string[]
   /** Left out where they can't be changed. */
   onMemberPermissionsChange?: (ids: string[]) => void
-  /** Whether the server offers the permissions below Administrator. */
-  memberAvailable: boolean
 }
 
-// What a role can do, shared by the Create Role page and the Permissions tab.
-export const RolePermissionFields = ({ administrator, onAdministratorChange, available, canGrant, showAdministrator = true, memberPermissions, onMemberPermissionsChange, memberAvailable }: RolePermissionFieldsProps) => {
+// What a role can do, shared by the Create Role page, the Permissions tab and
+// the @everyone page. Administrator turns every permission on and locks it.
+export const RolePermissionFields = ({ administrator = false, onAdministratorChange, everyone = false, memberPermissions, onMemberPermissionsChange }: RolePermissionFieldsProps) => {
+  const { isOwner, isAdministrator, hasPermission } = useAuth()
   const { requestMediaRemovalAvailable } = useRolePermissions()
-  const memberEditable = memberAvailable && onMemberPermissionsChange !== undefined
-  // Keep the editor's order whatever order the role was saved in.
-  const setPermission = (id: string, on: boolean) => onMemberPermissionsChange?.(changeRolePermission(memberPermissions, id, on))
-  const row = (permission: { id: string; label: string; description: string }) => {
-    // While a managing permission is on, what it includes shows on and can't be switched.
-    const included = includedBy(memberPermissions, permission.id)
-    const removal = permission.id === 'remove_requested_media'
-    const status = removal ? removalStatus(memberPermissions, requestMediaRemovalAvailable) : undefined
-    const inactiveRemoval = status !== undefined
-    const disabled = !memberEditable || included !== undefined
+  const [search, setSearch] = useState('')
+  const [open, setOpen] = useState<readonly PermissionGroup['key'][]>([])
+  const groups = MEMBER_PERMISSION_GROUPS.filter((group) => !everyone || !group.rolesOnly)
+  const found = findPermissions(groups, search)
+  const searching = search.trim() !== ''
+
+  const row = (permission: EditorPermission) => {
+    // While Administrator or a managing permission is on, what it includes shows on and can't be switched.
+    const included = administrator ? 'Administrator' : includedBy(memberPermissions, permission.id)
+    const held = hasPermission(permission.id)
+    const status = permission.id === 'remove_requested_media' && !administrator ? removalStatus(memberPermissions, requestMediaRemovalAvailable) : undefined
+    const disabled = !onMemberPermissionsChange || included !== undefined || !held
     return (
       <Label
         key={permission.id}
-        className={!disabled ? 'flex cursor-pointer items-start gap-3 rounded-lg p-3' : memberEditable ? 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3' : 'flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50'}
+        className={cn('flex min-h-14 items-center gap-4 py-3', disabled ? 'cursor-not-allowed' : 'cursor-pointer', permission.parent && 'ml-4 md:ml-6', permission.id === 'remove_requested_media' && 'ml-8 md:ml-12')}
       >
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            {permission.label}
+            {PASSWORD_PERMISSION_IDS.includes(permission.id) && <PasswordLock />}
+          </span>
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">{included ? `Included with ${included}.` : permission.description}</span>
+          {status && <span className="mt-1 block text-xs font-normal text-muted-foreground">{status}</span>}
+          {onMemberPermissionsChange && !included && !held && <span className="mt-1 block text-xs font-normal text-muted-foreground">You don’t have this permission, so you can’t change it here.</span>}
+        </span>
         <Switch
           checked={included !== undefined || memberPermissions.includes(permission.id)}
-          onCheckedChange={(checked) => setPermission(permission.id, checked === true)}
-          className={inactiveRemoval ? 'mt-1 cursor-pointer opacity-65 grayscale' : 'mt-1'}
+          // Keep the editor's order whatever order the role was saved in.
+          onCheckedChange={(checked) => onMemberPermissionsChange?.(changeRolePermission(memberPermissions, permission.id, checked === true))}
+          className={status ? 'opacity-65 grayscale' : undefined}
           disabled={disabled}
         />
-        <div className="flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={inactiveRemoval ? 'text-sm font-medium text-muted-foreground' : 'text-sm font-medium'}>{permission.label}</span>
-            {PASSWORD_PERMISSION_IDS.includes(permission.id) && <PasswordLock />}
-          </div>
-          <p className={inactiveRemoval ? 'mt-1 text-xs text-muted-foreground dark:opacity-90' : 'mt-1 text-xs text-muted-foreground'}>{included ? `Included with ${included}.` : permission.description}</p>
-          {status && <p className="mt-1 text-xs text-muted-foreground">{status}</p>}
-        </div>
       </Label>
     )
   }
-  return (
-    <div className="space-y-6">
-      {/* Permissions Overview Section */}
-      <div className="rounded-lg border border-border bg-surface p-6">
-        <div className="flex items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-green-100/20">
-            <FontAwesomeIcon icon={faShieldHalved} className="size-5 text-green-600 dark:text-green-400" />
-          </div>
-          <div>
-            <div className="mb-1 flex items-center gap-1">
-              <h2 className="text-xl font-semibold">Role Permissions</h2>
-              <InfoButton title="Permission guidelines">
-                <p>Administrator grants full access across the admin dashboard. Other legacy permissions are deprecated and shown for reference only.</p>
-              </InfoButton>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Configure what actions members of this role can perform
-            </p>
-          </div>
-        </div>
-        {/* Said once here; the badge marks each permission it is about. */}
-        {showAdministrator ? (
-          <p className="mt-4 text-xs text-muted-foreground">Permissions with a lock work only for members who have a MUM password. Others keep the role, and these start when they set one.</p>
-        ) : (
-          <Alert variant="warning" className="mt-4">
-            <FontAwesomeIcon icon={faTriangleExclamation} />
-            <AlertDescription>Permissions with a lock need a MUM password. Turning one on here gives it to every account that has one.</AlertDescription>
-          </Alert>
-        )}
-      </div>
 
-      {/* Administrator Permission */}
-      {showAdministrator && <div className="rounded-lg border border-border bg-surface p-6">
-        <div className="mb-2 flex items-center gap-3">
-          <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
-            <FontAwesomeIcon icon={faLock} className="text-primary" />
-          </div>
-          <div className="flex-1">
-            <h3 className="text-lg font-semibold">Administrator</h3>
-            <p className="text-sm text-muted-foreground">Full administrative access to all features</p>
-            {/* Permissions that manage MUM work only once the person has a MUM password. */}
-            <p className="mt-1 text-xs text-muted-foreground">Needs a MUM password: someone without one keeps the role, and their admin access starts when they set one.</p>
-          </div>
-          {/* Only the owner gives this permission; others may only turn it off. */}
+  return (
+    <div className="space-y-4">
+      {!everyone && (
+        <Label className={cn('flex items-center gap-4 rounded-lg border border-border bg-surface p-4 md:px-6', onAdministratorChange && (isOwner || administrator && isAdministrator) ? 'cursor-pointer' : 'cursor-not-allowed')}>
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
+            <FontAwesomeIcon icon={faShieldHalved} className="size-5 text-primary" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2 text-lg font-semibold">Administrator<PasswordLock /></span>
+            <span className="mt-1 block text-sm font-normal text-muted-foreground">
+              {administrator ? 'Every permission is on, also ones MUM gets later.' : 'Turns every permission on, also ones MUM gets later.'} Only the owner can give this.
+            </span>
+          </span>
           <Switch
             checked={administrator}
-            onCheckedChange={(checked) => onAdministratorChange(checked === true)}
-            disabled={!available || (!canGrant && !administrator)}
+            onCheckedChange={(checked) => onAdministratorChange?.(checked === true)}
+            disabled={!onAdministratorChange || !isOwner && !(administrator && isAdministrator)}
           />
-        </div>
-        {!available && (
-          <p className="text-xs text-muted-foreground">No Administrator permission available. Contact your server admin.</p>
-        )}
-        <Alert variant="warning" className="mt-3">
-          <FontAwesomeIcon icon={faTriangleExclamation} />
-          <AlertTitle>Full access</AlertTitle>
-          <AlertDescription>
-            Administrators can do everything the owner can — manage users, servers, invites, roles and removals — except act against the owner or administrators ranked at or above them. Only the owner can delete, deactivate or remove the server accounts of an administrator, and only the owner can give this permission. Give it only to people you fully trust.
-          </AlertDescription>
-        </Alert>
-      </div>}
+        </Label>
+      )}
 
-      {/* Request and Issues: what members can do */}
-      {MEMBER_PERMISSION_GROUPS.map((group) => {
-        const permissions = group.permissions
-        const branch = (permission: (typeof permissions)[number]): React.ReactNode => {
-          const children = permissions.filter((child) => 'parent' in child && child.parent === permission.id)
-          return (
-            <div key={permission.id} className="space-y-3">
-              {row(permission)}
-              {children.length ? <div className="ml-6 space-y-3 border-l-2 border-border pl-4">{children.map(branch)}</div> : null}
-            </div>
-          )
-        }
-        return (
-          <div key={group.key} className="rounded-lg border border-border bg-surface p-6">
-            <div className="mb-4 flex items-center gap-3">
-              <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
-                <FontAwesomeIcon icon={GROUP_ICONS[group.key]} className="text-sm text-primary" />
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold">{group.title}</h3>
-                <p className="text-xs text-muted-foreground">{group.hint}</p>
-              </div>
-            </div>
-            <div className="ml-11 space-y-3">
-              {permissions.filter((permission) => !('parent' in permission)).map(branch)}
-            </div>
-            {!memberAvailable && (
-              <p className="text-xs text-muted-foreground">{group.title} permissions are not available on this server.</p>
-            )}
-          </div>
-        )
-      })}
-
-      {/* Permission Categories */}
-      <div className="space-y-4">
-        {Object.entries(PERMISSIONS_STRUCTURE).map(([category, data]) => {
-          const categoryIcon = PERMISSION_ICON_MAP[data.icon] ?? faCircleInfo
-
-          return (
-            <div key={category} className="rounded-lg border border-border bg-surface p-6">
-              {/* Category Header */}
-              <div className="mb-4 flex items-center gap-3">
-                <div className="flex size-8 items-center justify-center rounded-full bg-primary/20">
-                  <FontAwesomeIcon icon={categoryIcon} className="text-sm text-primary" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-semibold">{data.label}</h3>
-                  <p className="text-xs text-muted-foreground">Not implemented as a separate permission</p>
-                </div>
-              </div>
-
-              {/* Individual Permissions */}
-              <div className="ml-11 space-y-3">
-                {Object.entries(data.children).map(([permKey, permData]) => {
-                  return (
-                    <Label
-                      key={permKey}
-                      className="flex cursor-not-allowed items-start gap-3 rounded-lg p-3 opacity-50"
-                      title={permData.description}
-                    >
-                      <Switch
-                        checked={false}
-                        onCheckedChange={() => {}}
-                        className="mt-1"
-                        disabled
-                      />
-                      <div className="flex-1">
-                        <span className="block text-sm font-medium">{permData.label}</span>
-                        <p className="mt-1 text-xs text-muted-foreground">{permData.description}</p>
-                      </div>
-                    </Label>
-                  )
-                })}
-              </div>
-            </div>
-          )
-        })}
+      <div className="relative">
+        <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          aria-label="Find a permission"
+          placeholder="Find a permission"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          // Enter would save the role this search sits in.
+          onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }}
+          className="h-11 pl-10"
+        />
       </div>
 
+      {everyone ? (
+        <Alert variant="warning">
+          <FontAwesomeIcon icon={faTriangleExclamation} />
+          <AlertDescription>Permissions with a lock need a MUM password. Turning one on here gives it to every account that has one.</AlertDescription>
+        </Alert>
+      ) : (
+        <p className="text-sm text-muted-foreground"><FontAwesomeIcon icon={faLock} className="mr-2 size-3" />Works only for members with a MUM password.</p>
+      )}
+
+      {found.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No permission matches that.</p>}
+      {found.map((group) => {
+        // The count is about the whole category, also while searching.
+        const count = groupCount(groups.find((g) => g.key === group.key) ?? group, memberPermissions, administrator)
+        const shown = searching || open.includes(group.key)
+        return (
+          <Collapsible
+            key={group.key}
+            open={shown}
+            onOpenChange={(next) => setOpen(next ? [...open, group.key] : open.filter((key) => key !== group.key))}
+            className="overflow-hidden rounded-lg border border-border bg-surface"
+          >
+            <CollapsibleTrigger type="button" disabled={searching} className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors not-disabled:hover:bg-accent/50 md:px-6">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/20">
+                <FontAwesomeIcon icon={GROUP_ICONS[group.key]} className="text-sm text-primary" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{group.title}</span>
+                <span className="block text-xs text-muted-foreground">{group.hint}</span>
+              </span>
+              <span className={cn('shrink-0 text-sm', count.startsWith('0 ') ? 'text-muted-foreground' : 'font-medium text-primary')}>{count}</span>
+              {!searching && <FontAwesomeIcon icon={faChevronDown} className={cn('size-3.5 text-muted-foreground transition-transform', shown && 'rotate-180')} />}
+            </CollapsibleTrigger>
+            <CollapsibleContent className="divide-y divide-border border-t border-border px-4 md:px-6">
+              {group.permissions.map(row)}
+            </CollapsibleContent>
+          </Collapsible>
+        )
+      })}
     </div>
   )
 }

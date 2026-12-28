@@ -194,7 +194,7 @@ func configFileInvalid(w http.ResponseWriter) {
 }
 
 func (a *App) networkSettings(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "system_settings"); !ok {
 		return
 	}
 	_, saved, err := a.startup.saved()
@@ -206,7 +206,7 @@ func (a *App) networkSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) saveNetworkSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -263,7 +263,7 @@ func (a *App) saveNetworkSettings(w http.ResponseWriter, r *http.Request) {
 	texts := proxyTexts(proxies)
 	encodedSites, _ := json.Marshal(sites)
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
 		if err := putSetting(r.Context(), tx, "APP_BASE_URL", public); err != nil {
@@ -308,7 +308,7 @@ func (a *App) saveNetworkSettings(w http.ResponseWriter, r *http.Request) {
 // saveLogLevel changes how much MUM writes to its window or the Docker log,
 // at once and for the next start.
 func (a *App) saveLogLevel(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -335,7 +335,7 @@ func (a *App) saveLogLevel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
 		details, _ := json.Marshal(map[string]any{"log_level": input.Level})

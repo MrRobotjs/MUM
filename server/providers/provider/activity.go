@@ -43,7 +43,7 @@ type ActivitySession struct {
 	// services report none, so it stays empty for them.
 	Platform string
 	// Address is the player's IP address as the server reported it, for the
-	// History tab's IP column (administrators only). Empty means unknown.
+	// History tab's IP column. Empty means unknown.
 	Address string
 	// Transcode4K is true only when the server reports that it is transcoding
 	// the video of a 4K source. Unknown counts as false, so a stream is never
@@ -143,6 +143,13 @@ type ActivityDisplay struct {
 	PosterItem string `json:"poster_item,omitempty"`
 	PosterPath string `json:"poster_path,omitempty"`
 	AvatarPath string `json:"avatar_path,omitempty"`
+}
+
+// HidePlaces removes where the viewer is: the address, the place and the
+// server's raw answer, which repeats them.
+func (d *ActivityDisplay) HidePlaces() {
+	d.IP, d.Location, d.LocationType, d.RawDataJSON = "", "", "", ""
+	d.Latitude, d.Longitude, d.PublicIP = nil, nil, nil
 }
 
 // ValidActivitySession checks the identity, text and progress fields every

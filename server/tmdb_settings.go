@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// TMDB settings: every administrator sees which TMDB key Discover uses; only
-// the owner can save their own key or remove it. The key is tested with TMDB
+// TMDB settings: which TMDB key Discover uses, for people with Discover
+// Settings, who can save their own key or remove it. The key is tested with TMDB
 // before it is stored and is never returned.
 
 func (a *App) loadTMDBKey(ctx context.Context) error {
@@ -22,7 +22,7 @@ func (a *App) loadTMDBKey(ctx context.Context) error {
 	return nil
 }
 
-func (a *App) tmdbSettingsView(ctx context.Context, actor Principal) (map[string]any, error) {
+func (a *App) tmdbSettingsView(ctx context.Context) (map[string]any, error) {
 	var revision int64
 	var updated sql.NullString
 	if err := a.store.reader.QueryRowContext(ctx, "SELECT revision,updated_at FROM tmdb_settings WHERE id=1").Scan(&revision, &updated); err != nil {
@@ -31,7 +31,7 @@ func (a *App) tmdbSettingsView(ctx context.Context, actor Principal) (map[string
 	a.tmdb.mu.Lock()
 	builtIn := a.tmdb.builtIn != ""
 	a.tmdb.mu.Unlock()
-	view := map[string]any{"revision": revision, "source": a.tmdb.source(), "built_in": builtIn, "can_edit": actor.Kind == "owner", "updated_at": nil}
+	view := map[string]any{"revision": revision, "source": a.tmdb.source(), "built_in": builtIn, "updated_at": nil}
 	if updated.Valid {
 		view["updated_at"] = updated.String
 	}
@@ -39,47 +39,15 @@ func (a *App) tmdbSettingsView(ctx context.Context, actor Principal) (map[string
 }
 
 func (a *App) getTMDBSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
-	if !ok {
+	if _, ok := a.require(w, r, "discover_settings"); !ok {
 		return
 	}
-	view, err := a.tmdbSettingsView(r.Context(), actor)
+	view, err := a.tmdbSettingsView(r.Context())
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	respond(w, 200, view)
-}
-
-// tmdbOwnerAuthority checks, inside the write, that the caller is still the
-// signed-in owner.
-func tmdbOwnerAuthority(ctx context.Context, tx *sql.Tx, actor Principal, access string) error {
-	if err := accountPreferenceAuthority(ctx, tx, actor.UUID, access); err != nil {
-		return err
-	}
-	var kind string
-	if err := tx.QueryRowContext(ctx, "SELECT kind FROM user_accounts WHERE uuid=? AND is_active=1", actor.UUID).Scan(&kind); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrForbidden
-		}
-		return err
-	}
-	if kind != "owner" {
-		return ErrForbidden
-	}
-	return nil
-}
-
-func (a *App) tmdbOwner(w http.ResponseWriter, r *http.Request) (Principal, bool) {
-	actor, ok := a.require(w, r, "administrator")
-	if !ok {
-		return actor, false
-	}
-	if actor.Kind != "owner" {
-		fail(w, 403, "FORBIDDEN", "Only the owner can change the TMDB key")
-		return actor, false
-	}
-	return actor, true
 }
 
 // writeTMDBKey stores key (empty removes it) when revision is current, then
@@ -90,7 +58,7 @@ func (a *App) writeTMDBKey(w http.ResponseWriter, r *http.Request, actor Princip
 		action = "tmdb.key.remove"
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := tmdbOwnerAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "discover_settings"); err != nil {
 			return err
 		}
 		var stored any
@@ -114,7 +82,7 @@ func (a *App) writeTMDBKey(w http.ResponseWriter, r *http.Request, actor Princip
 		domainError(w, err)
 		return
 	}
-	view, err := a.tmdbSettingsView(r.Context(), actor)
+	view, err := a.tmdbSettingsView(r.Context())
 	if err != nil {
 		domainError(w, err)
 		return
@@ -124,7 +92,7 @@ func (a *App) writeTMDBKey(w http.ResponseWriter, r *http.Request, actor Princip
 
 // saveTMDBKey serves PUT /api/settings/tmdb {revision, api_key}.
 func (a *App) saveTMDBKey(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.tmdbOwner(w, r)
+	actor, ok := a.require(w, r, "discover_settings")
 	if !ok {
 		return
 	}
@@ -158,7 +126,7 @@ func (a *App) saveTMDBKey(w http.ResponseWriter, r *http.Request) {
 // removeTMDBKey serves DELETE /api/settings/tmdb {revision}; Discover goes back
 // to the built-in key, if the build has one.
 func (a *App) removeTMDBKey(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.tmdbOwner(w, r)
+	actor, ok := a.require(w, r, "discover_settings")
 	if !ok {
 		return
 	}

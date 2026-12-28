@@ -7,7 +7,7 @@ import { Button } from '../ui/button';
 import { ConfirmAction, SettingHeader } from './AccountSettings';
 
 export function AdminSessionsCard({ target, name, owner }: { target: string; name: string; owner: boolean }) {
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -16,7 +16,7 @@ export function AdminSessionsCard({ target, name, owner }: { target: string; nam
   const pending = useRef(false);
   const confirmedFor = useRef<{ target: string; generation: number } | null>(null);
   useEffect(() => { generation.current++; pending.current = false; setBusy(false); setMessage(''); setConfirming(false); confirmedFor.current = null; return () => { generation.current++; }; }, [target, auth.generation]);
-  if (!isAdministrator || !auth.accessToken || owner || target === user?.uuid) return null;
+  if (!hasPermission('edit_users') || !auth.accessToken || owner || target === user?.uuid) return null;
   const signOut = async () => {
     if (pending.current || confirmedFor.current?.target !== target || confirmedFor.current?.generation !== getAuthSnapshot().generation) return;
     const run = generation.current, started = getAuthSnapshot();

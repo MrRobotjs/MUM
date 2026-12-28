@@ -12,7 +12,7 @@ import (
 // is reached and how its cookies are marked is on the Network page.
 
 func (a *App) sessionSettings(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "system_settings"); !ok {
 		return
 	}
 	idle, max := sessionLimits(r.Context(), a.store.reader)
@@ -20,7 +20,7 @@ func (a *App) sessionSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) saveSessionSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -41,7 +41,7 @@ func (a *App) saveSessionSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
 		for key, value := range map[string]string{"SESSION_IDLE_DAYS": strconv.Itoa(idleDays), "SESSION_MAX_DAYS": strconv.Itoa(maxDays)} {

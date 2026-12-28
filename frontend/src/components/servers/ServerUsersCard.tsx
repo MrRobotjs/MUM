@@ -1,7 +1,7 @@
 import { appLinks } from '../../router/appLinks';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
-import { Link, useNavigate } from '@tanstack/react-router';
+import { useNavigate } from '@tanstack/react-router';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faUsers, faRotate, faMagnifyingGlass, faChevronLeft, faChevronRight, faTableCellsLarge, faTableList, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
@@ -18,6 +18,7 @@ import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { fetchServerAccounts, serverAccountPageSizes, serverAccountSort, type ServerAccount, type ServerAccountColumn, type ServerAccountPageSize } from '../../lib/serverAccounts';
 import { watchTime } from '../../lib/identityPlayTotals';
 import type { TimelineRecords } from '../../lib/identityTimeline';
+import { PageLink } from '../common/PageLink';
 import { TabHeading } from '../users/AccountSettings';
 import { AvatarName } from '../users/AccountAvatar';
 import { UserCard } from '../users/UserCard';
@@ -62,7 +63,10 @@ const noAccounts: ServerAccount[] = [];
 export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syncing, syncDisabled }: {
   serverId: number; serverSlug: string; serviceType: string; onSync: () => void; syncing: boolean; syncDisabled: boolean;
 }) {
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
+  const canChange = hasAnyPermission('edit_users', 'link_accounts', 'delete_users');
+  const seesPlaces = hasPermission('see_ip_addresses');
+  const seesPlays = hasPermission('view_history');
   const navigate = useNavigate();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
   const { formatTimestamp, formatRelative } = useAccountDisplay();
@@ -81,7 +85,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   const [anchor, setAnchor] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
   const editUserIds = useMemo(() => editUser ? new Set([editUser]) : selected, [editUser, selected]);
-  const activity = useActivityCurrent('all', undefined, undefined, view === 'cards' && isAdministrator);
+  const activity = useActivityCurrent('all', undefined, undefined, view === 'cards' && hasPermission('view_streams'));
   const [search, setSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'user', desc: false }]);
   const [pagination, setPagination] = useState<PaginationState>(() => ({ pageIndex: 0, pageSize: readPageSize() }));
@@ -96,7 +100,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
 
   const sort = serverAccountSort(sorting[0]);
   const pageSize = serverAccountPageSizes.find(size => size === pagination.pageSize) ?? 25;
-  const key = isAdministrator && user?.uuid && session.accessToken ? ['server-accounts', user.uuid, session.accessToken, serverId, records, search, sort, pagination.pageIndex + 1, pageSize] as const : null;
+  const key = hasPermission('view_media_servers') && user?.uuid && session.accessToken ? ['server-accounts', user.uuid, session.accessToken, serverId, records, search, sort, pagination.pageIndex + 1, pageSize] as const : null;
   const { data, error, isLoading, mutate } = useSWR(key, ([, , , id, r, s, o, p, n]) => fetchServerAccounts(id, { records: r, search: s, sort: o, page: p, pageSize: n }), { keepPreviousData: true });
 
   // A finished user sync changes the list: read it again.
@@ -133,15 +137,17 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   const live = data?.live ?? ['plex', 'jellyfin', 'emby', 'tofa'].includes(serviceType);
   // Columns the chosen records can't fill are left out of the table.
   const mumColumns = live && records !== 'server';
+  // The columns this person may see, for the table and the sort choices.
+  const shownColumns = useMemo(() => allColumns.filter(id => (mumColumns || !mumOnly.includes(id)) && (seesPlaces || id !== 'lastIp') && (seesPlays || id !== 'lastPlayed')), [mumColumns, seesPlaces, seesPlays]);
 
   const columns = useMemo(() => {
     const watch = (seconds: number | null) => seconds === null ? '—' : watchTime(String(seconds)).map(([value, unit]) => `${value} ${unit}`).join(' ');
     const cell = (column: Column, account: ServerAccount) => {
       switch (column) {
-        case 'user': return <Link {...(account.username && account.username !== '.' && account.username !== '..' ? {...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? {id: account.uuid} : {}} : appLinks.user(account.uuid))} className="account-profile-link font-medium">
+        case 'user': return <PageLink {...(account.username && account.username !== '.' && account.username !== '..' ? {...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? {id: account.uuid} : {}} : appLinks.user(account.uuid))} className="account-profile-link font-medium">
           <AvatarName key={account.uuid} url={account.avatar_url} name={account.username || 'Unnamed account'} />
           {account.duplicate_username && <span className="ml-2 text-xs text-muted-foreground">ID: {account.uuid}</span>}
-        </Link>;
+        </PageLink>;
         case 'username': return account.username || '—';
         case 'email': return account.email ?? '—';
         case 'lastStreamed': return account.last_streamed_at ? <span title={formatTimestamp(account.last_streamed_at)}>{formatRelative(account.last_streamed_at)}</span> : '—';
@@ -156,11 +162,11 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
       }
     };
     // The accessor value is only sorting's bookkeeping: the server sorts.
-    return allColumns.filter(id => mumColumns || !mumOnly.includes(id)).map(id => columnHelper.accessor(account => account.uuid, {
+    return shownColumns.map(id => columnHelper.accessor(account => account.uuid, {
       id, header: columnLabels[id], cell: info => cell(id, info.row.original), sortDescFirst: descFirst.includes(id), enableHiding: id !== 'user',
       meta: { label: columnLabels[id], cellClassName: id === 'user' || id === 'lastPlayed' ? 'account-history-title' : 'whitespace-nowrap' },
     }));
-  }, [serverId, serverSlug, formatTimestamp, formatRelative, mumColumns]);
+  }, [serverId, serverSlug, formatTimestamp, formatRelative, shownColumns]);
 
   const table = useAppTable({
     columns, data: (data?.items as ServerAccount[] | undefined) ?? noAccounts, getRowId: account => account.uuid,
@@ -188,10 +194,10 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
               <SelectTrigger className="w-56" aria-label="Records"><SelectValue /></SelectTrigger>
               <SelectContent>{(Object.keys(recordsLabels) as TimelineRecords[]).map(r => <SelectItem key={r} value={r}>{recordsLabels[r]}</SelectItem>)}</SelectContent>
             </Select>}
-            <Button variant="outline" size="sm" onClick={onSync} disabled={syncDisabled || syncing}>
+            {hasPermission('edit_media_servers') && <Button variant="outline" size="sm" onClick={onSync} disabled={syncDisabled || syncing}>
               {syncing ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faRotate} />}{syncing ? 'Syncing…' : 'Sync users'}
-            </Button>
-            {serviceType === 'plex' && <Button variant="outline" size="sm" className="text-amber-600 dark:text-amber-400" onClick={() => setPurging(true)} disabled={!data}>
+            </Button>}
+            {serviceType === 'plex' && hasPermission('delete_users') && <Button variant="outline" size="sm" className="text-amber-600 dark:text-amber-400" onClick={() => setPurging(true)} disabled={!data}>
               <FontAwesomeIcon icon={faUserClock} />Purge
             </Button>}
             {view === 'table' && <table.AppTable><table.ColumnsMenu /></table.AppTable>}
@@ -218,7 +224,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
           firstPage();
         }}>
           <SelectTrigger className="w-56" aria-label="Sort users"><SelectValue /></SelectTrigger>
-          <SelectContent>{allColumns.filter(id => mumColumns || !mumOnly.includes(id)).flatMap(id => [
+          <SelectContent>{shownColumns.flatMap(id => [
             <SelectItem key={`${id}:asc`} value={`${id}:asc`}>{columnLabels[id]} ascending</SelectItem>,
             <SelectItem key={`${id}:desc`} value={`${id}:desc`}>{columnLabels[id]} descending</SelectItem>,
           ])}</SelectContent>
@@ -248,7 +254,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
                 last_streamed_at: account.last_streamed_at, created_at: account.created_at, service_join_date: account.service_join_date,
                 mum_last_login_at: account.mum_last_login_at, notes: account.notes,
                 linked_local_user: account.linked_profile ? { uuid: account.linked_profile.uuid, username: account.linked_profile.name, display_name: account.linked_profile.display_name } : null,
-              }} showMumSignIn={false} isSelected={selected.has(account.uuid)} onToggleSelection={toggle} nowPlaying={nowPlaying.get(account.uuid) ?? null} onEdit={id => { setEditUser(id); setEditing(true); }} onLibraryChanged={() => void mutate()} onOpenProfile={() => {
+              }} showMumSignIn={false} isSelected={selected.has(account.uuid)} onToggleSelection={canChange ? toggle : undefined} nowPlaying={nowPlaying.get(account.uuid) ?? null} onEdit={canChange ? id => { setEditUser(id); setEditing(true); } : undefined} onLibraryChanged={() => void mutate()} onOpenProfile={() => {
                 if (account.username && account.username !== '.' && account.username !== '..') {
                   void navigate({ ...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? { id: account.uuid } : {} });
                 } else void navigate(appLinks.user(account.uuid));
@@ -257,7 +263,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
               <Table>
                 <TableHeader>
                   {table.getHeaderGroups().map(group => <TableRow key={group.id}>
-                    <TableHead className="w-12"><Checkbox checked={pageState} onCheckedChange={togglePage} aria-label={pageState === true ? 'Deselect this page' : 'Select this page'} /></TableHead>
+                    {canChange && <TableHead className="w-12"><Checkbox checked={pageState} onCheckedChange={togglePage} aria-label={pageState === true ? 'Deselect this page' : 'Select this page'} /></TableHead>}
                     {group.headers.map(h => <table.AppHeader key={h.id} header={h}>{header => {
                       const sorted = header.column.getIsSorted();
                       return <TableHead className="whitespace-nowrap" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}><header.SortButton /></TableHead>;
@@ -266,8 +272,8 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
                 </TableHeader>
                 <TableBody>
                   {table.getRowModel().rows.map(row => <TableRow key={row.id} data-state={selected.has(row.id) ? 'selected' : undefined}>
-                    <TableCell className="w-12"><Checkbox checked={selected.has(row.id)} aria-label={`Select ${row.original.username || 'this user'}`}
-                      onClick={e => { e.preventDefault(); toggle(row.id, { shiftKey: e.shiftKey, source: 'checkbox' }); }} /></TableCell>
+                    {canChange && <TableCell className="w-12"><Checkbox checked={selected.has(row.id)} aria-label={`Select ${row.original.username || 'this user'}`}
+                      onClick={e => { e.preventDefault(); toggle(row.id, { shiftKey: e.shiftKey, source: 'checkbox' }); }} /></TableCell>}
                     {row.getVisibleCells().map(cell => <TableCell key={cell.id} className={cell.column.columnDef.meta?.cellClassName}>
                       <table.FlexRender cell={cell} />
                     </TableCell>)}

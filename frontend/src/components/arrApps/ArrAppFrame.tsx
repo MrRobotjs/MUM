@@ -7,12 +7,13 @@ import { HOME_PATH } from '../../router/routePaths'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 
-/** Finds the Arr app a page's address names, for administrators only. */
+/** Finds the Arr app a page's address names, for people who can see the Arr apps. */
 export const ArrAppFrame = ({ children }: { children: (app: ArrApp, slug: string) => ReactNode }) => {
-  const { isAdministrator } = useAuth()
+  const { hasPermission } = useAuth()
+  const canView = hasPermission('view_arr_apps')
   const { appId } = useParams({ strict: false }) as { appId?: string }
-  const { apps, loading, error } = useArrApps(isAdministrator)
-  if (!isAdministrator) return <Navigate to={HOME_PATH} replace />
+  const { apps, loading, error } = useArrApps(canView)
+  if (!canView) return <Navigate to={HOME_PATH} replace />
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
   if (loading) return <Skeleton className="h-28 w-full rounded-xl" />
   const app = appId ? findArrApp(apps, appId) : undefined

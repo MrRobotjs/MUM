@@ -9,13 +9,14 @@ async function load() {
 import React from 'react';import {renderToString} from 'react-dom/server';import {ServersPage} from './src/pages/ServersPage';
 export const render=()=>renderToString(React.createElement(ServersPage));
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /lib\/dashboard$|lib\/realtimeSocket$|hooks\/(useServers|useLibraries|useUserTotal|useAccountDisplay)$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /contexts\/AuthContext$|lib\/dashboard$|lib\/realtimeSocket$|hooks\/(useServers|useLibraries|useUserTotal|useAccountDisplay)$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{href:p.to.replace('$serverType',p.params?.serverType??'').replace('$serverId',p.params?.serverId??''),className:p.className},p.children);export const useLocation=()=>({pathname:'/'});export const useNavigate=()=>()=>{};"
+      : /AuthContext$/.test(s) ? 'const has=p=>!globalThis.serversPage.held||globalThis.serversPage.held.includes(p);export const useAuth=()=>({hasPermission:has,hasAnyPermission:(...p)=>p.some(has)});'
       : /lib\/dashboard$/.test(s) ? 'export const fetchServerHealth=async()=>null;export const fetchArrAppSummaries=async()=>[];export const useDashboardData=()=>globalThis.serversPage.health;'
       : /realtimeSocket$/.test(s) ? 'export const subscribeToChannel=()=>()=>{};'
       : /useServers$/.test(s) ? 'export const useServers=()=>({servers:globalThis.serversPage.servers});'
       : /useLibraries$/.test(s) ? 'export const useLibraries=()=>({libraries:globalThis.serversPage.libraries});'
-      : /useUserTotal$/.test(s) ? "export const USER_TOTAL_KEY_PREFIX='/api/users?page=1&page_size=1';export const useUserTotal=({serverId})=>globalThis.serversPage.users[serverId]??null;"
+      : /useUserTotal$/.test(s) ? "export const USER_TOTAL_KEY_PREFIX='/api/users?page=1&page_size=1';export const useUserTotal=({serverId,enabled=true})=>!enabled?null:globalThis.serversPage.users[serverId]??null;"
       : "export const useAccountDisplay=()=>({formatRelative:v=>'AGO:'+v,formatTimestamp:v=>'AT:'+v});",
   }});
 }
@@ -51,6 +52,17 @@ test('media servers page', async t => {
     assert.match(html, /href="\/admin\/servers\/plex\/plex\+\+\/graphs"/);
     assert.doesNotMatch(html, /href="\/admin\/servers\/audiobookshelf\/audiobooks\/graphs"/);
     assert.match(html, /href="\/admin\/settings\/media-servers"[^>]*>.*Add server/s);
+  });
+
+  await t.test('someone who only views servers gets no other pages or figures', () => {
+    globalThis.serversPage = {held: ['view_media_servers'], health: {loading: false, error: null, mutate: async () => {}, data: {meta: {generated_at: 'now'}, data: {
+      summary: {total_servers: 1, online: 1, offline: 0, disabled: 0, unchecked: 0}, servers: [{id: 2, name: 'Home', service_type: 'plex', status: 'online', version: '1.42.2', checked_at: null}]}}},
+      servers: [{id: 2, last_sync_at: null}], libraries: [], users: {2: 56}};
+    const html = m.render().replace(/<!-- -->/g, '');
+    assert.match(html, /never synced/);
+    assert.doesNotMatch(html, /56 users|0 libraries|\d items|Add server|\/libraries"|\/history"|\/graphs"/);
+    assert.match(html, /home\/users"/);
+    assert.match(html, /home\/uptime"/);
   });
 
   await t.test('no servers yet', () => {

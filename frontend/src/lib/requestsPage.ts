@@ -34,11 +34,11 @@ export const requestsSearch = (search: Record<string, unknown>): RequestsQuery =
   }
 }
 
-type RequestsAccess = { view: boolean; review: boolean; administrator: boolean }
+type RequestsAccess = { view: boolean; review: boolean; block: boolean }
 
 /** The tabs someone sees. Failed shows while something has failed, or when a link asks for it. */
-export const requestsTabs = ({ view, administrator }: RequestsAccess, failed: number, asked?: RequestsTab): RequestsTab[] =>
-  REQUESTS_TABS.filter((tab) => tab === 'mine' || (tab === 'blocklist' ? administrator : view && (tab !== 'failed' || failed > 0 || asked === 'failed')))
+export const requestsTabs = ({ view, block }: RequestsAccess, failed: number, asked?: RequestsTab): RequestsTab[] =>
+  REQUESTS_TABS.filter((tab) => tab === 'mine' || (tab === 'blocklist' ? block : view && (tab !== 'failed' || failed > 0 || asked === 'failed')))
 
 /** The tab to show: the one asked for if it's there, otherwise Pending for people who decide and My requests for the rest. */
 export const openRequestsTab = (asked: RequestsTab | undefined, tabs: RequestsTab[], { review }: RequestsAccess): RequestsTab =>

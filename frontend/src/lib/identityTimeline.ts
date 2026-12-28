@@ -41,7 +41,7 @@ export type TimelineItem = Readonly<{
   // An imported play with Tautulli's details.
   from_tautulli: boolean;
   // MUM's plays and those from Tautulli (null on other imported ones). The
-  // player (a device name) and IP address come to administrators only.
+  // IP address is null without See IP Addresses.
   platform: string | null;
   player: string | null;
   ip_address: string | null;

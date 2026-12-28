@@ -5,11 +5,13 @@ import {Spinner} from '../ui/spinner';
 import {AvatarName} from './AccountAvatar';
 import {fetchMUMAccounts, type MUMAccountOption} from '../../lib/mumAccounts';
 
+const everyone = () => true;
+
 // Choosing one MUM account, by searching or from the list. Accounts that
 // offered refuses are left out. Mount it when it is needed: it reads the
-// accounts once.
-export function MUMAccountPicker({id, offered, selected, onSelect}: {
-  id: string; offered: (account: MUMAccountOption) => boolean;
+// accounts once, with load where the people offered aren't every MUM account.
+export function MUMAccountPicker({id, offered = everyone, load = fetchMUMAccounts, selected, onSelect}: {
+  id: string; offered?: (account: MUMAccountOption) => boolean; load?: () => Promise<MUMAccountOption[]>;
   selected: MUMAccountOption | null; onSelect: (account: MUMAccountOption | null) => void;
 }) {
   const [accounts, setAccounts] = useState<MUMAccountOption[] | null>(null);
@@ -17,9 +19,9 @@ export function MUMAccountPicker({id, offered, selected, onSelect}: {
   const [query, setQuery] = useState('');
   useEffect(() => {
     let cancelled = false;
-    fetchMUMAccounts().then(list => { if (!cancelled) setAccounts(list); }, e => { if (!cancelled) setError(e instanceof Error ? e.message : 'MUM accounts are unavailable.'); });
+    load().then(list => { if (!cancelled) setAccounts(list); }, e => { if (!cancelled) setError(e instanceof Error ? e.message : 'MUM accounts are unavailable.'); });
     return () => { cancelled = true; };
-  }, []);
+  }, [load]);
   const match = (words: string) => (accounts ?? []).filter(a => offered(a) && (!words || [a.displayName, a.username, a.email].some(v => v?.toLowerCase().includes(words))));
   const shown = useMemo(() => match(query.trim().toLowerCase()), [accounts, offered, query]);
   // A choice the search hides is no longer the choice.

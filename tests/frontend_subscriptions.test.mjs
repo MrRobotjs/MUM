@@ -126,7 +126,7 @@ test('plans', async t => {
 const memberServer = (extra = {}) => ({server_id: 1, server_name: 'Home', service_type: 'jellyfin', state: 'given', code: null, turned_off: false, removed: false, updated_at: '2026-12-25T10:00:00Z',
   given: {all_libraries: false, library_ids: ['1', '2'], allow_downloads: true, allow_4k_transcode: false, allow_live_tv: false}, ...extra});
 const nothing = {all_libraries: false, library_ids: [], allow_downloads: false, allow_4k_transcode: false, allow_live_tv: false};
-const member = (extra = {}) => ({id: 7, revision: 3, user_uuid: 'u-1', name: 'Kim', plan_id: 3, plan_name: 'VIP', status: 'active', started_at: '2026-12-25T10:00:00Z', ends_at: '2027-01-25T10:00:00Z', access_ends_at: '2027-01-25T10:00:00Z', price: {amount: 500, currency: 'USD', every: 'month'}, next_plan_name: null, ends_all_access: false, held: false, by_stripe: false, cancels_at: null, stripe_url: null, stripe_missing: false, working: false, servers: [memberServer()], ...extra});
+const member = (extra = {}) => ({id: 7, revision: 3, user_uuid: 'u-1', name: 'Kim', plan_id: 3, plan_name: 'VIP', status: 'active', started_at: '2026-12-25T10:00:00Z', ends_at: '2027-01-25T10:00:00Z', access_ends_at: '2027-01-25T10:00:00Z', price: {amount: 500, currency: 'USD', every: 'month'}, next_plan_name: null, ends_all_access: false, held: false, by_stripe: false, cancels_at: null, stripe_url: null, stripe_missing: false, working: false, can_change: true, servers: [memberServer()], ...extra});
 
 test('plan members', async t => {
   const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
@@ -138,7 +138,7 @@ test('plan members', async t => {
   await t.test('answers are checked', () => {
     assert.deepEqual(a.parsePlanMember({...member(), extra: 1}), member());
     assert.equal(a.parsePlanMember(member({status: 'lifetime', ends_at: null})).ends_at, null);
-    for (const bad of [{status: 'gone'}, {price: {amount: 0, currency: 'USD', every: 'month'}}, {next_plan_name: 5}, {revision: 0}, {user_uuid: ''}, {working: 1}, {held: null}, {by_stripe: null}, {cancels_at: 5}, {stripe_url: 'https://evil.example'}, {ends_all_access: 'no'}, {access_ends_at: 5}, {servers: null}, {servers: [memberServer({turned_off: null})]}, {servers: [memberServer({state: 'attention'})]}, {servers: [memberServer({state: 'attention', code: 'other'})]}, {servers: [memberServer({code: 'busy'})]}, {servers: [memberServer({given: null})]}])
+    for (const bad of [{status: 'gone'}, {price: {amount: 0, currency: 'USD', every: 'month'}}, {next_plan_name: 5}, {revision: 0}, {user_uuid: ''}, {working: 1}, {can_change: null}, {held: null}, {by_stripe: null}, {cancels_at: 5}, {stripe_url: 'https://evil.example'}, {ends_all_access: 'no'}, {access_ends_at: 5}, {servers: null}, {servers: [memberServer({turned_off: null})]}, {servers: [memberServer({state: 'attention'})]}, {servers: [memberServer({state: 'attention', code: 'other'})]}, {servers: [memberServer({code: 'busy'})]}, {servers: [memberServer({given: null})]}])
       assert.throws(() => a.parsePlanMember(member(bad)), undefined, JSON.stringify(bad));
   });
 
@@ -324,10 +324,10 @@ test('subscriptions can be shown to and hidden from people', async t => {
   globalThis.window = {location: {origin: 'http://mum.test'}};
   const a = await load();
   a.setAccessToken('session');
-  let answer = {members: [], shown: false}, sent;
+  let answer = {members: [], shown: false, can_manage: true}, sent;
   globalThis.fetch = async r => { if (r.method !== 'GET') sent = [r.method, new URL(r.url).pathname, await r.json()]; return Response.json({data: answer}); };
-  assert.deepEqual(await a.fetchUserSubscription('u-1'), {member: null, shown: false});
-  answer = {members: [], shown: null};
+  assert.deepEqual(await a.fetchUserSubscription('u-1'), {member: null, shown: false, can_manage: true});
+  answer = {members: [], shown: null, can_manage: null};
   await assert.rejects(a.fetchUserSubscription('u-1'));
   answer = {changed: ['u-1'], kept: [{user_uuid: 'u-2', reason: 'on_plan'}]};
   assert.deepEqual(await a.showSubscriptions(['u-1', 'u-2'], false), answer);
@@ -339,13 +339,31 @@ test('subscriptions can be shown to and hidden from people', async t => {
   assert.equal(a.shownMessage({changed: ['a'], kept: kept('on_plan', 'administrator', 'no_mum_account')}, false),
     'Subscriptions are hidden from 1 person. 1 person on a plan still sees them. End the plan first to hide them. 1 administrator always sees them. 1 person without a MUM account was left out.');
   assert.match(a.shownMessage({changed: [], kept: kept('on_plan', 'on_plan')}, false), /^Nothing was changed\. 2 people on a plan still see them\./);
+  assert.equal(a.shownMessage({changed: ['a'], kept: kept('ranks_above')}, false), 'Subscriptions are hidden from 1 person. 1 person whose highest role isn’t below yours was left out.');
   assert.equal(a.shownMessage({changed: [], kept: []}, true), 'Subscriptions were already shown.');
+});
+
+test('the people to put on a plan come from their own list', async t => {
+  const oldFetch = globalThis.fetch, oldWindow = globalThis.window;
+  t.after(() => { globalThis.fetch = oldFetch; globalThis.window = oldWindow; });
+  globalThis.window = {location: {origin: 'http://mum.test'}};
+  const a = await load();
+  a.setAccessToken('session');
+  let data = [{user_uuid: 'u-1', name: 'Kim', email: null}, {user_uuid: 'u-2', name: '', email: 'sam@example.com'}], path;
+  globalThis.fetch = async r => { path = new URL(r.url).pathname; return Response.json({data}); };
+  assert.deepEqual((await a.fetchAddablePeople()).map(p => [p.uuid, p.displayName, p.email]), [['u-1', 'Kim', null], ['u-2', 'Unnamed account', 'sam@example.com']]);
+  assert.equal(path, '/api/plan-members/people');
+  data = [{name: 'Kim'}];
+  await assert.rejects(a.fetchAddablePeople());
 });
 
 test('Subscriptions has its pages and is hidden while it is off', async () => {
   const [router, sidebar, nav, settings] = await Promise.all(['router/AppRouter.tsx', 'components/layout/AppSidebar.tsx', 'components/layout/NavSettings.tsx', 'pages/AdminSettingsPage.tsx'].map(source));
   for (const path of ['subscriptions', 'subscriptions/plans/new', 'subscriptions/plans/$planId', 'settings/subscriptions']) assert.ok(router.includes(`path: '${path}'`), path);
-  assert.match(sidebar, /subscriptions \? \[\{\s+title: 'Subscriptions'/);
+  assert.match(sidebar, /\(subscriptions \? \[subscriptionsItem\] : \[\]\)/);
+  // Without Administrator it also needs the permission.
+  assert.match(sidebar, /subscriptions && hasPermission\('view_subscriptions'\) \? \[subscriptionsItem\]/);
+  assert.match(sidebar, /hasPermission\('view_invites'\) \? \[invitesItem\]/);
   assert.match(nav, /title: 'Subscriptions',\s+url: appPaths\.subscriptionSettings/);
   assert.match(settings, /href=\{appPaths\.subscriptionSettings\}/);
   const {generateBreadcrumbs: b} = await loadFrontend("export * from './src/components/layout/breadcrumbs';");

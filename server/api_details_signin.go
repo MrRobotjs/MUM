@@ -34,10 +34,10 @@ var (
 	apiBadPassword   = apiError{400, "INVALID_PASSWORD", "The password is too short or too long."}
 	apiAccountGone   = apiError{401, "INVALID_CREDENTIALS", "The MUM account is deactivated or expired."}
 	apiDiscordFull   = apiError{429, "DISCORD_RATE_LIMITED", "Too many people are signing in with Discord right now. Try again later."}
-	apiNoDiscord     = apiError{409, "DISCORD_UNAVAILABLE", "Discord isn't set up in Settings."}
+	apiNoDiscord     = apiError{409, "DISCORD_UNAVAILABLE", "Discord isn't set up in Settings, or waits for an administrator to allow it."}
 
 	// What checking a login with a media server can answer.
-	apiServerLoginErrors = []apiError{{401, "SERVICE_SIGN_IN_FAILED", "The server doesn't accept the username and password."}, {404, "SERVICE_SIGN_IN_SERVER", "The server is off, doesn't exist or can't be used for this."},
+	apiServerLoginErrors = []apiError{{401, "SERVICE_SIGN_IN_FAILED", "The server doesn't accept the username and password."}, {404, "SERVICE_SIGN_IN_SERVER", "The server is off, doesn't exist, waits for an administrator to allow it or can't be used for this."},
 		{429, "SERVICE_SIGN_IN_LIMIT", "Too many attempts. Wait a minute."}, {429, "SERVICE_SIGN_IN_BUSY", "Too many sign-ins are being checked. Try again shortly."},
 		{502, "SERVICE_SIGN_IN_UNAVAILABLE", "The media server or service couldn't check it."}, apiShuttingDown}
 	// What finding the MUM account of a checked login can answer.

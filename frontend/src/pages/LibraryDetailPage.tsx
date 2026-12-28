@@ -340,13 +340,16 @@ const CollectionCard = ({ collection }: { collection: LibraryCollection }) => {
 
 export const LibraryDetailPage = () => {
   const { libraryId } = useParams({ from: appPaths.library });
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot, getAuthSnapshot);
-  if (!user || !isAdministrator || !auth.accessToken) return null;
+  if (!user || !hasPermission('view_libraries') || !auth.accessToken) return null;
   return <LibraryDetailPageView key={JSON.stringify([user.uuid, auth.accessToken, libraryId])} />;
 };
 
 const LibraryDetailPageView = () => {
+  const { hasPermission } = useAuth();
+  const canSync = hasPermission('sync_libraries');
+  const canViewPlays = hasPermission('view_history');
   const { formatTimestamp, timeZone } = useAccountDisplay();
   // Use TanStack Router APIs for params and search
   const { serverType: routeServerType, serverId: routeServerId, libraryId } = useParams({ from: appPaths.library });
@@ -848,12 +851,12 @@ const LibraryDetailPageView = () => {
             <span className="text-destructive">{error || 'Library not found'}</span>
           </CardContent>
         </Card>
-        <Link to="/admin/servers">
+        {hasPermission('view_media_servers') && <Link to="/admin/servers">
           <Button>
             <FontAwesomeIcon icon={faArrowLeft} className="mr-2 h-4 w-4" />
             Back to Servers
           </Button>
-        </Link>
+        </Link>}
       </div>
     );
   }
@@ -861,7 +864,8 @@ const LibraryDetailPageView = () => {
   const serviceType = library.server?.service_type;
   // Stats and recent activity exist only where MUM records the server's plays.
   const recorded = serverLayout(serviceType).recorded === true;
-  const shownTab: TabType = !recorded && (activeTab === 'stats' || activeTab === 'activity') ? 'overview' : activeTab;
+  const showsActivity = recorded && canViewPlays;
+  const shownTab: TabType = !recorded && activeTab === 'stats' || !showsActivity && activeTab === 'activity' ? 'overview' : activeTab;
   // Video and music services report file details; book, comic and game services don't.
   const hasMediaInfo = serviceType === 'plex' || serviceType === 'jellyfin' || serviceType === 'emby' || serviceType === 'tofa';
 
@@ -973,7 +977,7 @@ const LibraryDetailPageView = () => {
               Stats
             </TabsTrigger>
           )}
-          {recorded && (
+          {showsActivity && (
             <TabsTrigger value="activity">
               <FontAwesomeIcon icon={faClockRotateLeft} className="mr-2 h-4 w-4" />
               Recent Activity
@@ -991,7 +995,7 @@ const LibraryDetailPageView = () => {
             {/* Heading and actions: the same layout as the server's Libraries and Users tabs. */}
             <div className="flex flex-wrap items-start justify-between gap-4">
               <TabHeading icon={libraryTypeIcon(library.library_type ?? null)} title="Media" description={mediaSummary} />
-              <div className="flex items-center gap-2">
+              {canSync && <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={handleSyncClick} disabled={syncing || purging || needsInspection || !library?.catalogue?.supported}>
                   <FontAwesomeIcon icon={faRotate} className={syncing ? 'animate-spin' : undefined} />
                   {syncing ? 'Syncing…' : 'Sync library'}
@@ -1007,7 +1011,7 @@ const LibraryDetailPageView = () => {
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
+              </div>}
             </div>
 
             {/* Shown only when the last sync or purge couldn't be confirmed and the page's own

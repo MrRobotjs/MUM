@@ -10,9 +10,10 @@ async function load(touch = false) {
 import React from 'react';import {renderToString} from 'react-dom/server';import {UserCard} from './src/components/users/UserCard';
 export const render=(user,onEdit)=>renderToString(React.createElement(UserCard,{user,onEdit}));
 `, {mock: {
-    filter: s => /hooks\/useAccountDisplay$/.test(s) || s === '@tanstack/react-router' || /contexts(\/AlertContext)?$/.test(s) || touch && /mediaQueryStore$/.test(s),
+    filter: s => /hooks\/useAccountDisplay$/.test(s) || s === '@tanstack/react-router' || /contexts(\/(AlertContext|AuthContext))?$/.test(s) || touch && /mediaQueryStore$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const useNavigate=()=>()=>{};export const Link=({to,params,children,...rest})=>React.createElement('a',{...rest,href:to.replace('$uuid',params.uuid)},children);"
       : /mediaQueryStore$/.test(s) ? "export const useMediaQuery=query=>query==='(hover: none)';"
+      : /AuthContext$/.test(s) ? 'export const useAuth=()=>({user:{uuid:"me"},isOwner:true,isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});'
       : /contexts/.test(s) ?'export const useAlerts=()=>({success(){},error(){}});'
       : "export const useAccountDisplay=()=>({current:null,formatTimestamp:(v,style)=>style==='date'?'DATE:'+v.slice(0,10):'FULL:'+v});",
   }});

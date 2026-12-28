@@ -131,9 +131,9 @@ func (b *tautulliBoard) drop() {
 	b.check = nil
 }
 
-// tautulliServer admits an administrator and loads an active Plex server.
+// tautulliServer admits who may import history and loads an active Plex server.
 func (a *App) tautulliServer(w http.ResponseWriter, r *http.Request) (Principal, ManagedServer, bool) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "import_history")
 	if !ok {
 		return actor, ManagedServer{}, false
 	}
@@ -154,7 +154,7 @@ func (a *App) tautulliServer(w http.ResponseWriter, r *http.Request) (Principal,
 }
 
 func (a *App) tautulliStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "import_history"); !ok {
 		return
 	}
 	id, ok := pathID(w, r, "server")
@@ -468,7 +468,7 @@ func (a *App) summarizeTautulli(ctx context.Context, server ManagedServer, check
 }
 
 func (a *App) discardTautulli(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "import_history"); !ok {
 		return
 	}
 	id, ok := pathID(w, r, "server")

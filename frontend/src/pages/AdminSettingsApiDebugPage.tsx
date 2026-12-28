@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { requestJson } from '../util/apiClient';
 import { useAlerts } from '../contexts/AlertContext';
+import { useAuth } from '../contexts/AuthContext';
 import { PageHeader } from '../components';
 import { DebugLoggingCard } from '../components/settings/DebugLoggingCard';
 import { Button } from '../components/ui/button';
@@ -15,7 +16,6 @@ import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { serverColorStyle } from '@/lib/serverColor';
 import { Spinner } from '@/components/ui/spinner'
 import {
-  faCircleInfo,
   faTerminal,
   faTrash,
   faPlus,
@@ -68,7 +68,8 @@ type ExampleEndpoint = {
   params?: QueryParameter[];
 };
 
-const AdminSettingsApiDebugPage = () => {
+/** Puts a request to a media server together. */
+const ApiRequestBuilder = () => {
   const [httpMethod, setHttpMethod] = useState<string>('GET');
   const [apiEndpoint, setApiEndpoint] = useState<string>('');
   const [responseFormat, setResponseFormat] = useState<'json' | 'xml'>('json');
@@ -354,12 +355,7 @@ const AdminSettingsApiDebugPage = () => {
   };
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="API Debug"
-        description="Test API endpoints for your configured media servers"
-      />
-
+    <>
       {/* API Testing Form */}
       <Card>
         <CardHeader>
@@ -816,7 +812,17 @@ const AdminSettingsApiDebugPage = () => {
           </div>
         </CardContent>
       </Card>
+    </>
+  );
+};
 
+/** Settings → API Debug: the recording of API calls, and the request builder for administrators. */
+const AdminSettingsApiDebugPage = () => {
+  const { isAdministrator } = useAuth();
+  return (
+    <div className="space-y-6">
+      <PageHeader title="API Debug" description="Record what media servers send MUM, for troubleshooting" />
+      {isAdministrator && <ApiRequestBuilder />}
       <DebugLoggingCard />
     </div>
   );

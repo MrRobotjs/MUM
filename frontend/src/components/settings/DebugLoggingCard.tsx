@@ -66,10 +66,13 @@ function RecordsDialog({ stream, onClose }: { stream: DebugStream | null; onClos
 }
 
 export function DebugLoggingCard() {
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission, hasAnyPermission } = useAuth();
+  const canRecord = hasPermission('system_settings');
+  // Records hold addresses, so reading them needs See IP Addresses too.
+  const canRead = hasPermission('view_logs') && hasPermission('see_ip_addresses');
   const { formatTimestamp } = useAccountDisplay();
   const { success, error: showError } = useAlerts();
-  const { data, error, isLoading, mutate } = useSWR(isAdministrator && user?.uuid ? ['debug-logging', user.uuid] as const : null, () => fetchDebugLogging(), { refreshInterval: 15000 });
+  const { data, error, isLoading, mutate } = useSWR(hasAnyPermission('view_logs', 'system_settings') && user?.uuid ? ['debug-logging', user.uuid] as const : null, () => fetchDebugLogging(), { refreshInterval: 15000 });
   const [busy, setBusy] = useState<string | null>(null);
   const [viewing, setViewing] = useState<DebugStream | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -125,7 +128,7 @@ export function DebugLoggingCard() {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <p className="text-sm text-muted-foreground">Logs include user names, email addresses and IP addresses, so share them with care.</p>
+        <p className="text-sm text-muted-foreground">Logs include user names, email addresses and IP addresses, so share them with care.{!canRead && " Reading them needs the View Logs and See IP Addresses permissions."}</p>
 
         {error ? <p className="text-sm text-muted-foreground">Debug logging settings couldn’t be loaded. Refresh the page.</p>
           : isLoading && !data ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4 text-muted-foreground" />Loading debug logging…</div>
@@ -147,9 +150,9 @@ export function DebugLoggingCard() {
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {hasFile(stream) && <Button type="button" variant="ghost" size="sm" onClick={() => setViewing(stream)}><FontAwesomeIcon icon={faEye} className="mr-1" />View</Button>}
+                    {canRead && hasFile(stream) && <Button type="button" variant="ghost" size="sm" onClick={() => setViewing(stream)}><FontAwesomeIcon icon={faEye} className="mr-1" />View</Button>}
                     {busy === key && <Spinner className="size-4 text-muted-foreground" />}
-                    <Switch checked={stream.enabled} disabled={busy !== null} aria-label={`${stream.provider_name} ${transportLabel[stream.transport]} logging`}
+                    <Switch checked={stream.enabled} disabled={busy !== null || !canRecord} aria-label={`${stream.provider_name} ${transportLabel[stream.transport]} logging`}
                       onCheckedChange={checked => void toggle(stream, checked)} />
                   </div>
                 </div>
@@ -161,7 +164,7 @@ export function DebugLoggingCard() {
             {data.files.length > 0 && <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">Log files</p>
-                <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => setConfirmClear(true)}><FontAwesomeIcon icon={faTrash} className="mr-1" />Clear logs</Button>
+                {canRecord && <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => setConfirmClear(true)}><FontAwesomeIcon icon={faTrash} className="mr-1" />Clear logs</Button>}
               </div>
               <div className="overflow-x-auto rounded-md border">
                 <Table>
@@ -170,7 +173,7 @@ export function DebugLoggingCard() {
                     <TableCell className="font-mono text-xs">{file.name}</TableCell>
                     <TableCell className="whitespace-nowrap text-sm">{formatBytes(file.size_bytes)}</TableCell>
                     <TableCell className="whitespace-nowrap text-sm">{formatTimestamp(file.modified_at)}</TableCell>
-                    <TableCell className="text-right"><Button type="button" variant="ghost" size="sm" onClick={() => void download(file.name)}><FontAwesomeIcon icon={faDownload} className="mr-1" />Download</Button></TableCell>
+                    <TableCell className="text-right">{canRead && <Button type="button" variant="ghost" size="sm" onClick={() => void download(file.name)}><FontAwesomeIcon icon={faDownload} className="mr-1" />Download</Button>}</TableCell>
                   </TableRow>)}</TableBody>
                 </Table>
               </div>

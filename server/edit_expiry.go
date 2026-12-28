@@ -10,7 +10,7 @@ import (
 // Edit dialog can say whether extending or clearing applies to them before
 // anything is prepared. It reads only; Apply rechecks everything.
 func (a *App) editExpiry(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_users")
 	if !ok {
 		return
 	}
@@ -38,7 +38,7 @@ func (a *App) editExpiry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := requirePermission(r.Context(), tx, actor.UUID, "administrator"); err != nil {
+	if err := requirePermission(r.Context(), tx, actor.UUID, "edit_users"); err != nil {
 		domainError(w, err)
 		return
 	}

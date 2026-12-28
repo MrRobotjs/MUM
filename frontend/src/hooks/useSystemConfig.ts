@@ -5,9 +5,9 @@ import { getAccessToken, getAuthSnapshot, subscribeToAuthStore } from '../store/
 import { fetchRuntimeInfo } from '../lib/runtimeInfo';
 
 export const useSystemConfig = () => {
-  const { user, isAdministrator } = useAuth();
+  const { user, hasPermission } = useAuth();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot);
-  const token = session.accessToken, actor = isAdministrator && token ? user?.uuid : undefined;
+  const token = session.accessToken, actor = hasPermission('system_settings') && token ? user?.uuid : undefined;
   const state = useSWR(actor ? ['/api/settings/runtime-info', actor, token] : null, async () => {
     if (token !== getAccessToken()) throw Error('Session changed. Refresh.');
     return fetchRuntimeInfo(actor!);

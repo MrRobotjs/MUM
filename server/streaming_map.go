@@ -36,12 +36,12 @@ func mapSettingsDTO(c streamingMapConfig) map[string]any {
 	return map[string]any{"revision": c.Revision, "configured": c.Key != ""}
 }
 func (a *App) streamingMapSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "integrations_destinations")
 	if !ok {
 		return
 	}
 	if r.Method == http.MethodGet {
-		tx, err := a.beginAdminRoleRead(r.Context(), p.UUID, bearer(r))
+		tx, err := a.beginPermittedRead(r.Context(), p.UUID, bearer(r), "integrations_destinations")
 		if err != nil {
 			domainError(w, err)
 			return
@@ -70,7 +70,7 @@ func (a *App) streamingMapSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	var result streamingMapConfig
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "integrations_destinations"); err != nil {
 			return err
 		}
 		c, err := readStreamingMap(r.Context(), tx)
@@ -96,7 +96,7 @@ func (a *App) streamingMapSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) streamingMapTile(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "see_ip_addresses")
 	if !ok {
 		return
 	}
@@ -118,7 +118,7 @@ func (a *App) streamingMapTile(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_TILE", "Invalid map tile")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), p.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), p.UUID, bearer(r), "see_ip_addresses")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -156,8 +156,8 @@ func (a *App) streamingMapTile(w http.ResponseWriter, r *http.Request) {
 		fail(w, 502, "MAP_UNAVAILABLE", "Map tiles unavailable; check the CARTO key and quota")
 		return
 	}
-	// Recheck session/administrator authority and configuration after network I/O.
-	tx, err = a.beginAdminRoleRead(r.Context(), p.UUID, bearer(r))
+	// Recheck the session, the permission and configuration after network I/O.
+	tx, err = a.beginPermittedRead(r.Context(), p.UUID, bearer(r), "see_ip_addresses")
 	if err != nil {
 		domainError(w, err)
 		return

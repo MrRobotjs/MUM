@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Discover is off until an administrator turns it on in Settings → Discover.
+// Discover is off until someone turns it on in Settings → Discover.
 // Off, Discover, requests and request notices are unavailable and the
 // requests worker waits. With Discover on, the requests switch decides
 // whether new requests can be made; off, people browse only and requests
@@ -124,7 +124,7 @@ func (a *App) discoverAvailable(w http.ResponseWriter, r *http.Request) bool {
 
 // discoverSettingsView serves GET /api/settings/discover.
 func (a *App) discoverSettingsView(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "discover_settings")
 	if !ok {
 		return
 	}
@@ -134,7 +134,7 @@ func (a *App) discoverSettingsView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "discover_settings"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -149,7 +149,7 @@ func (a *App) discoverSettingsView(w http.ResponseWriter, r *http.Request) {
 
 // saveDiscoverSettings serves PUT /api/settings/discover.
 func (a *App) saveDiscoverSettings(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "discover_settings")
 	if !ok {
 		return
 	}
@@ -166,7 +166,7 @@ func (a *App) saveDiscoverSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "discover_settings"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), "UPDATE discover_settings SET enabled=?,requests_enabled=?,revision=revision+1,updated_at=? WHERE singleton=1 AND revision=?",

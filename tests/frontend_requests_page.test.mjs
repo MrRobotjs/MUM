@@ -22,11 +22,11 @@ test('the Requests address keeps the tab and its filters', async () => {
 
 test('the tabs follow the permissions, and Failed shows only when something failed', async () => {
   const a = await loadFrontend("export * from './src/lib/requestsPage'");
-  const reviewer = {view: true, review: true, administrator: false};
+  const reviewer = {view: true, review: true, block: false};
   assert.deepEqual(a.requestsTabs(reviewer, 0), ['pending', 'all', 'mine']);
   assert.deepEqual(a.requestsTabs(reviewer, 2), ['pending', 'failed', 'all', 'mine']);
-  assert.deepEqual(a.requestsTabs({...reviewer, administrator: true}, 0), ['pending', 'all', 'mine', 'blocklist']);
-  assert.deepEqual(a.requestsTabs({view: false, review: false, administrator: false}, 2), ['mine']);
+  assert.deepEqual(a.requestsTabs({...reviewer, block: true}, 0), ['pending', 'all', 'mine', 'blocklist']);
+  assert.deepEqual(a.requestsTabs({view: false, review: false, block: false}, 2), ['mine']);
   // A link to Failed keeps working once nothing has failed.
   assert.deepEqual(a.requestsTabs(reviewer, 0, 'failed'), ['pending', 'failed', 'all', 'mine']);
   assert.equal(a.openRequestsTab(undefined, ['pending', 'all', 'mine'], reviewer), 'pending');

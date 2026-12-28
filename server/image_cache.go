@@ -201,7 +201,7 @@ func (a *App) imageCacheEnabled(ctx context.Context, server int64) (bool, error)
 }
 
 func (a *App) clearServerImageCache(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -210,10 +210,10 @@ func (a *App) clearServerImageCache(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
-		if err := requirePermission(r.Context(), tx, actor.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, actor.UUID, "system_settings"); err != nil {
 			return err
 		}
 		var exists bool

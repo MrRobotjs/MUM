@@ -19,6 +19,7 @@ description: Fixes for the things that most often go wrong.
 
 ## People can't sign in
 
+- If a helper added the server or changed its address or key, an administrator has to allow it first. Open **Settings → Media Servers**, choose the service and choose **Allow sign-in** on the server.
 - Invited people use their media server login. Turn on **Allow users to sign in with their media server login** under **Settings → Users → General**.
 - Administrators need a MUM password, unless you allow otherwise there.
 - If signing in works with `https://` but not with `http://`, **Secure Cookies** is on. That's how it should be over the internet.

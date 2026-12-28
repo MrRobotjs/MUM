@@ -3,7 +3,7 @@ import {getAccessToken} from '../store/authStore';
 
 export type ProfileNotes = Readonly<{actor_uuid:string;user_uuid:string;user_type:'owner'|'local'|'service';notes:string;
   note_revision:string;role_revision:string;link_revision:string;
-  capabilities:Readonly<{edit_notes:true;activation:false;expiry:false;provider_policy:false;whitelist:false}>}>;
+  capabilities:Readonly<{edit_notes:boolean;activation:false;expiry:false;provider_policy:false;whitelist:false}>}>;
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const revision=(v:unknown):v is string=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v)&&BigInt(v)<=9223372036854775807n;
 export function validNotes(v:unknown):v is string {
@@ -15,9 +15,9 @@ const tokens=new WeakMap<ProfileNotes,string>(),attempted=new WeakSet<ProfileNot
 function project(p:ProfileNotes,actor:string,target:string):ProfileNotes {
   const c=p?.capabilities;
   if(!p||p.actor_uuid!==actor||p.user_uuid!==target||typeof p.user_type!=='string'||!['owner','local','service'].includes(p.user_type)||!validNotes(p.notes)||
-    !revision(p.note_revision)||!revision(p.role_revision)||!revision(p.link_revision)||!c||c.edit_notes!==true||c.activation!==false||c.expiry!==false||c.provider_policy!==false||c.whitelist!==false)throw Error('Profile notes are unavailable. Read again.');
+    !revision(p.note_revision)||!revision(p.role_revision)||!revision(p.link_revision)||!c||typeof c.edit_notes!=='boolean'||c.activation!==false||c.expiry!==false||c.provider_policy!==false||c.whitelist!==false)throw Error('Profile notes are unavailable. Read again.');
   return Object.freeze({actor_uuid:actor,user_uuid:target,user_type:p.user_type,notes:p.notes,note_revision:p.note_revision,role_revision:p.role_revision,link_revision:p.link_revision,
-    capabilities:Object.freeze({edit_notes:true,activation:false,expiry:false,provider_policy:false,whitelist:false})});
+    capabilities:Object.freeze({edit_notes:c.edit_notes,activation:false,expiry:false,provider_policy:false,whitelist:false})});
 }
 export class ProfileNotesWriteError extends Error {
   constructor(public uncertain:boolean){super(uncertain?'The notes outcome is unknown. Read saved notes before another save.':'The notes save was rejected. Read saved notes before another save.');}
@@ -32,7 +32,7 @@ export async function readProfileNotes(actor:string,target:string):Promise<Profi
 }
 export async function saveProfileNotes(base:ProfileNotes,notes:string):Promise<ProfileNotes>{
   const token=tokens.get(base);
-  if(!token||token!==getAccessToken()||attempted.has(base)||!validNotes(notes)||notes===base.notes)throw Error('Read a current note selection and enter changed valid notes.');
+  if(!token||token!==getAccessToken()||attempted.has(base)||!base.capabilities.edit_notes||!validNotes(notes)||notes===base.notes)throw Error('Read a current note selection and enter changed valid notes.');
   attempted.add(base);
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),15000);
   try{

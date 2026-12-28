@@ -5,9 +5,9 @@ import {getAccessToken,getAuthSnapshot,subscribeToAuthStore} from '../store/auth
 import {fetchProviderFeatures} from '../lib/providerFeatures';
 
 export function useProviderFeatures(){
- const {user,isAdministrator}=useAuth();
+ const {user,hasPermission}=useAuth();
  const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot),token=session.accessToken;
- const actor=isAdministrator&&token?user?.uuid:undefined;
+ const actor=hasPermission('view_media_servers')&&token?user?.uuid:undefined;
  const state=useSWR(actor?['/api/providers',actor,token]:null,async()=>{
   if(token!==getAccessToken())throw Error('Session changed. Refresh.');
   return fetchProviderFeatures();

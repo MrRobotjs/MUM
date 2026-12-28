@@ -48,7 +48,10 @@ func readProfileNotes(ctx context.Context, tx *sql.Tx, actor, access, target str
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return out, err
 	}
-	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+	if err := requirePermission(ctx, tx, actor, "view_users"); err != nil {
+		return out, err
+	}
+	authority, err := readAdminRoleReach(ctx, tx, actor, "edit_users")
 	if err != nil {
 		return out, err
 	}
@@ -62,21 +65,23 @@ func readProfileNotes(ctx context.Context, tx *sql.Tx, actor, access, target str
 	if err != nil {
 		return out, err
 	}
-	if out.Kind == "service" {
-		if !authority.Owner {
-			var owner string
-			if err = tx.QueryRowContext(ctx, "SELECT user_uuid FROM service_links WHERE service_uuid=? AND link_kind='owner'", target).Scan(&owner); errors.Is(err, sql.ErrNoRows) {
+	// Anyone who sees users reads the notes; changing them needs the reach of
+	// Edit Users. A server account's notes follow the person it belongs to.
+	out.Capabilities.EditNotes = authority.Owner
+	if !authority.Owner {
+		person := target
+		if out.Kind == "service" {
+			if err = tx.QueryRowContext(ctx, "SELECT user_uuid FROM service_links WHERE service_uuid=? AND link_kind='owner'", target).Scan(&person); errors.Is(err, sql.ErrNoRows) {
 				err = ErrForbidden
 			}
-			if err == nil {
-				err = accountLinkTargetAuthority(ctx, tx, actor, owner)
-			}
 		}
-	} else {
-		err = accountLinkTargetAuthority(ctx, tx, actor, target)
-	}
-	if err != nil {
-		return out, err
+		if err == nil {
+			err = checkAdminRoleHierarchyTarget(ctx, tx, authority, person)
+		}
+		if err != nil && !errors.Is(err, ErrForbidden) {
+			return out, err
+		}
+		out.Capabilities.EditNotes = err == nil
 	}
 	if !validProfileNotes(out.Notes) {
 		return out, ErrConflict
@@ -90,12 +95,15 @@ func readProfileNotes(ctx context.Context, tx *sql.Tx, actor, access, target str
 	out.NoteRevision = strconv.FormatInt(note, 10)
 	out.RoleRevision = strconv.FormatInt(role, 10)
 	out.LinkRevision = strconv.FormatInt(link, 10)
-	out.Capabilities.EditNotes = true
 	return out, nil
 }
 
 func (a *App) profileNotes(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	name := "view_users"
+	if r.Method != http.MethodGet {
+		name = "edit_users"
+	}
+	actor, ok := a.require(w, r, name)
 	if !ok {
 		return
 	}
@@ -142,7 +150,7 @@ func (a *App) profileNotes(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if input.Actor != actor.UUID {
+		if input.Actor != actor.UUID || !current.Capabilities.EditNotes {
 			return ErrForbidden
 		}
 		if input.Target != current.Target || input.NoteRevision != current.NoteRevision || input.RoleRevision != current.RoleRevision || input.LinkRevision != current.LinkRevision || *input.Notes == current.Notes {

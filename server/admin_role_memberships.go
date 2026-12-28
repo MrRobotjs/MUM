@@ -48,7 +48,7 @@ func validAdminRoleTargets(targets []adminRoleTarget) bool {
 
 func commitAdminRoleMembership(ctx context.Context, tx *sql.Tx, p adminRoleMembershipChange) (adminRoleMembershipResult, error) {
 	result := adminRoleMembershipResult{Actor: p.Actor, Role: p.Role, Operation: p.Operation, Targets: p.Targets}
-	hierarchy, err := readAdminRoleHierarchySession(ctx, tx, p.Actor, p.Access, p.Revision)
+	hierarchy, err := readAdminRoleHierarchySession(ctx, tx, p.Actor, p.Access, "assign_roles", p.Revision)
 	if err != nil {
 		return result, err
 	}
@@ -72,10 +72,12 @@ func commitAdminRoleMembership(ctx context.Context, tx *sql.Tx, p adminRoleMembe
 		if p.Operation == "assign" && !permission.Implemented {
 			return result, ErrConflict
 		}
-		// Only the owner gives out the full-access Administrator permission;
-		// removing it stays within rank.
-		if p.Operation == "assign" && permission.ID == "admin" && !hierarchy.Owner {
-			return result, ErrForbidden
+		// A role gives only what the caller has too; taking one away stays
+		// within rank.
+		if p.Operation == "assign" {
+			if err := hierarchy.checkGiving(permission.ID); err != nil {
+				return result, err
+			}
 		}
 	}
 	if p.Operation == "assign" && role.UserCount+len(p.Targets) > 10000 {
@@ -123,7 +125,7 @@ func commitAdminRoleMembership(ctx context.Context, tx *sql.Tx, p adminRoleMembe
 }
 
 func (a *App) changeAdminRoleMembership(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "assign_roles")
 	if !ok {
 		return
 	}
@@ -161,7 +163,7 @@ func (a *App) changeAdminRoleMembership(w http.ResponseWriter, r *http.Request) 
 }
 
 func (a *App) adminRoleCandidatesRead(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "assign_roles")
 	if !ok {
 		return
 	}
@@ -176,13 +178,13 @@ func (a *App) adminRoleCandidatesRead(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_ROLE_QUERY", "Use the current role ID and optional UUID after cursor")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "assign_roles")
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
-	hierarchy, err := readAdminRoleHierarchyActor(r.Context(), tx, actor.UUID)
+	hierarchy, err := readAdminRoleHierarchyActor(r.Context(), tx, actor.UUID, "assign_roles")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -200,11 +202,13 @@ func (a *App) adminRoleCandidatesRead(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	givable := true
 	for _, permission := range roles[0].Permissions {
 		if !permission.Implemented {
 			domainError(w, ErrConflict)
 			return
 		}
+		givable = givable && hierarchy.checkGiving(permission.ID) == nil
 	}
 	var revision int64
 	var total int
@@ -219,8 +223,8 @@ func (a *App) adminRoleCandidatesRead(w http.ResponseWriter, r *http.Request) {
 	  AND (u.kind='local' OR (? AND u.kind='owner' AND NOT EXISTS(SELECT 1 FROM admin_role_permissions WHERE role_id=?))))
 	 OR (a.uuid IS NOT NULL AND a.removed_at IS NULL AND NOT EXISTS(SELECT 1 FROM service_links l WHERE l.service_uuid=a.uuid AND l.link_kind='owner')))
 	 AND i.uuid NOT IN (SELECT user_uuid FROM admin_privileges WHERE role_id=? UNION SELECT service_uuid FROM service_account_roles WHERE role_id=?)
-	 AND (? OR (i.uuid<>? AND ` + rolePersonRankSQL + `<?))`
-	args := []any{hierarchy.Owner, id, id, id, hierarchy.Owner, actor.UUID, hierarchy.Ceiling}
+	 AND (? OR (i.uuid<>? AND ` + rolePersonRankSQL + `<? AND (? OR NOT ` + rolePersonAdministratorSQL + `)))`
+	args := []any{hierarchy.Owner, id, id, id, hierarchy.Owner, actor.UUID, hierarchy.Ceiling, hierarchy.holds("admin")}
 	if err := tx.QueryRowContext(r.Context(), "SELECT count(*)"+filter, args...).Scan(&total); err != nil {
 		domainError(w, err)
 		return
@@ -236,7 +240,7 @@ func (a *App) adminRoleCandidatesRead(w http.ResponseWriter, r *http.Request) {
 		if err = rows.Scan(&candidate.UUID, &candidate.Username, &candidate.Kind, &candidate.Email, &candidate.Active, &candidate.Revision, &candidate.ServiceType, &candidate.Server, &candidate.HasPassword); err != nil {
 			break
 		}
-		candidate.CanAssign = hierarchy.Owner || !roleGrantsAdministrator(roles[0])
+		candidate.CanAssign = givable
 		candidates = append(candidates, candidate)
 	}
 	if err == nil {

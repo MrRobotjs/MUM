@@ -21,10 +21,10 @@ type requestArrPage struct {
 }
 
 // requestArrPageLink serves GET /api/admin-requests/{request}/arr-page: the
-// address of a sent request's title in its Arr app. Only administrators
-// manage Arr apps, so nobody else learns their addresses.
+// address of a sent request's title in its Arr app. Only people who
+// can see the Arr apps learn their addresses.
 func (a *App) requestArrPageLink(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok || !a.discoverAvailable(w, r) {
+	if _, ok := a.require(w, r, "view_arr_apps"); !ok || !a.discoverAvailable(w, r) {
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("request"), 10, 64)

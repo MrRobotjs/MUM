@@ -1,6 +1,6 @@
 ---
 title: Streams
-description: See what's playing on your servers, message someone or stop a stream.
+description: See what's playing on your servers, or stop a stream.
 ---
 
 **Streaming** in the menu opens Streams: everything playing right now on Plex, Jellyfin, Emby and Tofa.
@@ -16,18 +16,15 @@ Change how it looks with the buttons above the streams:
 - **Detailed** or **Compact** cards.
 - All streams together, by server, or by service.
 
-## Message or stop a stream
+## Stop a stream
 
-Open the menu on a stream's card:
+Open the menu on a stream's card and choose **Terminate Stream**. For most services you can add a message that says why.
 
-- **Send Message** shows a text on the person's screen, if their app supports it.
-- **Terminate Session** stops the stream. You can add a message that says why.
-
-Both need permission. See [Roles and helpers](../roles/).
+Helpers need the **Stop Streams** permission, and can stop only people ranked below them. See [Roles and helpers](../roles/).
 
 ## See streams on a map
 
-**Streaming Settings** has a **Live User Map**, which shows roughly where streams come from. It needs a free map key from CARTO; the steps are shown there.
+**Streaming Settings** has a **Live User Map**, which shows roughly where streams come from. It needs a free map key from CARTO; the steps are shown there. Setting it up needs the **Integrations and Destinations** permission. Helpers see the map with the **See IP Addresses** permission.
 
 ## Keep the chosen language on Plex
 

@@ -23,7 +23,6 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { InviteRow, InviteServerFeature } from './InvitesTable';
 import { serverIsFullForInvite } from '../../lib/memberCapacity';
-import { useServers } from '@/hooks/useServers';
 import { useSubscriptionsFeature } from '@/hooks/usePlans';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ServerStack } from '@/components/users/PersonServers';
@@ -46,11 +45,12 @@ export type FeatureMeta = {
 type InviteCardProps = {
   invite: InviteRow;
   selected: boolean;
-  onToggleSelect: (inviteId: number) => void;
-  onEdit: (invite: InviteRow) => void;
+  /** Each of these is left out for people who can't do it. */
+  onToggleSelect?: (inviteId: number) => void;
+  onEdit?: (invite: InviteRow) => void;
+  onCopyLink?: (invite: InviteRow) => void;
+  onOpen?: (invite: InviteRow) => void;
   onViewDetail: (invite: InviteRow) => void;
-  onCopyLink: (invite: InviteRow) => void;
-  onOpen: (invite: InviteRow) => void;
   featureMeta: FeatureMeta[];
   getServiceBadgeClass: (serviceType: string) => string;
   getServiceIcon: (serviceType: string, className?: string) => ReactNode;
@@ -119,7 +119,6 @@ export const InviteCard = ({
   getServiceBadgeClass,
   getServiceIcon
 }: InviteCardProps) => {
-  const { servers } = useServers();
   const { formatTimestamp } = useAccountDisplay();
   const subscriptions = useSubscriptionsFeature();
   const plans = invite.plans?.map((plan) => plan.name).join(', ');
@@ -178,7 +177,7 @@ export const InviteCard = ({
     return (
       <div
         key={server.id}
-        style={serverColorStyle(server.service_type, servers.find(item => item.id === server.id)?.color)}
+        style={serverColorStyle(server.service_type, server.color)}
         className={`relative rounded-lg border border-border/60 bg-muted/40 px-3 py-2 space-y-2 ${serverUnavailable ? 'opacity-70' : ''}`}
       >
         {showOverlay ? (
@@ -228,25 +227,25 @@ export const InviteCard = ({
 
   return (
     <Card
-      className={`relative gap-2 py-3 overflow-hidden border transition-all duration-200 ease-in-out group cursor-pointer ${
+      className={`relative gap-2 py-3 overflow-hidden border transition-all duration-200 ease-in-out group ${onToggleSelect ? 'cursor-pointer' : ''} ${
         selected ? 'ring-2 ring-primary shadow-xl -translate-y-0.5' : 'hover:shadow-lg'
       }`}
-      onClick={() => onToggleSelect(invite.id)}
+      onClick={() => onToggleSelect?.(invite.id)}
     >
 
       {/* Selection Checkbox */}
-      <div className={`absolute top-2 right-2 z-10 transition-opacity duration-200 ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+      {onToggleSelect ? <div className={`absolute top-2 right-2 z-10 transition-opacity duration-200 ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
         <Checkbox
           checked={selected}
           onCheckedChange={() => onToggleSelect(invite.id)}
           onClick={(e) => e.stopPropagation()}
         />
-      </div>
+      </div> : null}
 
       <CardHeader className="relative z-10 gap-0">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
-            <button
+            {onCopyLink ? <button
               className="font-semibold text-primary text-left hover:underline underline-offset-4 p-0"
               title="Click to copy invite link"
               onClick={(e) => {
@@ -255,8 +254,8 @@ export const InviteCard = ({
               }}
             >
               {invite.custom_path || invite.token}
-            </button>
-            <a
+            </button> : <span className="font-semibold">{invite.custom_path || invite.token}</span>}
+            {onOpen ? <a
               href="#"
               target="_blank"
               rel="noopener noreferrer"
@@ -265,7 +264,7 @@ export const InviteCard = ({
               onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpen(invite); }}
             >
               <FontAwesomeIcon icon={faArrowUpRightFromSquare} className="h-2 w-2" />
-            </a>
+            </a> : null}
           </div>
           <span
             className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-xs font-medium ${statusMeta.className}`}
@@ -374,7 +373,7 @@ export const InviteCard = ({
           >
             <FontAwesomeIcon icon={faChartLine} className="h-4 w-4" />
           </Button>
-          <Button
+          {onEdit ? <Button
             variant="ghost"
             size="sm"
             title={invite.is_archived ? 'Archived invites cannot be edited' : 'Edit Invite'}
@@ -385,7 +384,7 @@ export const InviteCard = ({
             }}
           >
             <FontAwesomeIcon icon={faPenToSquare} className="h-4 w-4" />
-          </Button>
+          </Button> : null}
         </div>
       </CardContent>
     </Card>

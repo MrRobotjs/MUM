@@ -14,8 +14,8 @@ const result:Record<ProfileRemoteOutcome['result'],string>={disabled:'verified d
 const scope=(a:ServiceRemoteAccess)=>a.cleanup_scope==='media'?' (media access only; login stays enabled)':'';
 
 export function ProfileRemoteAccessCard({target,refreshUser}:{target:string;refreshUser:()=>Promise<unknown>}){
-  const {user,isAdministrator}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const actor=isAdministrator&&session.accessToken?user?.uuid:undefined;
+  const {user,hasPermission}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
+  const actor=hasPermission('edit_users')&&session.accessToken?user?.uuid:undefined;
   // A plan is bound to the profile and session it was read for.
   const key=useMemo(()=>({actor,target,token:session.accessToken}),[actor,target,session.accessToken]),visible=useRef(key);visible.current=key;
   const current=()=>visible.current===key&&!!key.token&&key.token===getAccessToken();
@@ -36,7 +36,7 @@ export function ProfileRemoteAccessCard({target,refreshUser}:{target:string;refr
       try{await refreshUser();}catch{}}
     catch(error){if(current())setNotice({key,value:{text:String(error instanceof Error?error.message:error),error:true}});}
     finally{hold(-1);setAsking(null);if(current())void load();}};
-  if(!isAdministrator)return null;
+  if(!hasPermission('edit_users'))return null;
   const shown=outcomes?.key===key?outcomes.value:null,message=notice?.key===key?notice.value:null;
   return <Card>
     <SettingHeader title="Remote access" summary={page?(page.accounts.length===0?'No linked accounts':`${page.accounts.length} linked ${page.accounts.length===1?'account':'accounts'}`):busy?'Loading…':'Unavailable'}

@@ -1,4 +1,4 @@
-import { HOME_PATH } from '@/router/routePaths'
+import { HOME_PATH, canOpenPage } from '@/router/routePaths'
 import { appPaths } from '@/router/appLinks'
 "use client"
 
@@ -15,6 +15,8 @@ import {
   faClockRotateLeft,
   faCreditCard,
   faDesktop,
+  faGear,
+  faUserTag,
   faRotate,
   faCheck,
   faTriangleExclamation,
@@ -53,20 +55,22 @@ import { useDiscoverFeature } from "@/hooks/useDiscoverFeature"
 import { NavDiscover } from "@/components/layout/NavDiscover"
 
 export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  const { isAdministrator, hasAdminAccess, hasPermission, hasAnyPermission } = useAuth()
+  const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
   const appName = useAppName()
   const { discover } = useDiscoverFeature()
+  const canSyncUsers = hasPermission('edit_media_servers')
+  const canViewStreams = hasPermission('view_streams')
   const subscriptions = useSubscriptionsFeature()
-  const { apps: arrApps } = useArrApps(isAdministrator)
+  const { apps: arrApps } = useArrApps(hasPermission('view_arr_apps'))
   const { isMobile, setOpenMobile } = useSidebar()
   const { success, error } = useAlerts()
-  const { syncStatus } = useSyncStatus({ enabled: hasAdminAccess })
+  const { syncStatus } = useSyncStatus({ enabled: canSyncUsers })
   // Count only fresh observations for the sidebar stream badge.
-  const { summary: observationSummary } = useStreamingSummary('all', isAdministrator)
+  const { summary: observationSummary } = useStreamingSummary('all', canViewStreams)
   const observedCount = observationSummary?.servers.some(s => s.freshness === 'fresh') ? observationSummary.fresh_current_observations : null
   const [isStartingSync, setIsStartingSync] = React.useState(false)
   const [showSyncComplete, setShowSyncComplete] = React.useState(false)
-  const userTotal = useUserTotal({ enabled: isAdministrator })
+  const userTotal = useUserTotal({ enabled: hasPermission('view_users') })
   const waitingRequests = useRequestCounts(hasPermission('view_requests') && discover)?.pending
   // Issues shows for anyone who may report or read them; Review Issues holders see the open count.
   const issues = hasAnyPermission('view_issues', 'report_issues')
@@ -148,8 +152,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
 
   const syncInProgress = syncStatus.is_syncing || isStartingSync
 
-  // Only show sync indicator if user has admin access (can edit users)
-  const syncStatusIndicator = isAdministrator
+  // How a user sync goes, for whoever may start one.
+  const syncStatusIndicator = canSyncUsers
     ? (
         syncInProgress ? (
           <FontAwesomeIcon icon={faRotate} className="size-4 text-primary animate-spin" />
@@ -159,7 +163,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       )
     : null
 
-  const streamBadgeIndicator = isAdministrator && observedCount !== null && BigInt(observedCount) > 0n
+  const streamBadgeIndicator = canViewStreams && observedCount !== null && BigInt(observedCount) > 0n
     ? (
         <Badge variant="default" className="h-5 min-w-5 px-1.5 text-[10px] font-semibold" title="Fresh activity observations across monitored servers">
           {observedCount}
@@ -219,45 +223,43 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     icon: faChartLine,
     isActive: isNavItemActive('/admin/dashboard'),
   }
-  // Every Admin page in the sidebar, in order.
-  const adminItems = [
-    dashboardItem,
-    {
-      title: 'Users',
-      url: '/admin/users',
-      icon: faUsers,
-      isActive: isNavItemActive('/admin/users'),
-      actions: [
-        {
-          label: 'Sync Users',
-          icon: faRotate,
-          iconClassName: syncInProgress ? 'animate-spin text-primary' : undefined,
-          onClick: handleSyncUsers,
-          disabled: syncInProgress,
-        }
-      ],
-      count: userTotal !== null ? <SidebarCount value={userTotal} singular="user" plural="users" /> : null,
-      statusIndicator: syncStatusIndicator,
-    },
-    {
-      title: 'Invites',
-      url: '/admin/invites',
-      icon: faTicket,
-      isActive: isNavItemActive('/admin/invites'),
-    },
-    ...(subscriptions ? [{
-      title: 'Subscriptions',
-      url: appPaths.subscriptions,
-      icon: faCreditCard,
-      isActive: isNavItemActive(appPaths.subscriptions),
-    }] : []),
-    {
-      title: 'Streaming',
-      url: '/admin/streaming',
-      icon: faTowerBroadcast,
-      isActive: isNavItemActive('/admin/streaming'),
-      statusIndicator: streamBadgeIndicator,
-    },
+  const usersItem = {
+    title: 'Users',
+    url: '/admin/users',
+    icon: faUsers,
+    isActive: isNavItemActive('/admin/users'),
+    actions: canSyncUsers ? [
+      {
+        label: 'Sync Users',
+        icon: faRotate,
+        iconClassName: syncInProgress ? 'animate-spin text-primary' : undefined,
+        onClick: handleSyncUsers,
+        disabled: syncInProgress,
+      }
+    ] : undefined,
+    count: userTotal !== null ? <SidebarCount value={userTotal} singular="user" plural="users" /> : null,
+    statusIndicator: syncStatusIndicator,
+  }
+  const invitesItem = {
+    title: 'Invites',
+    url: '/admin/invites',
+    icon: faTicket,
+    isActive: isNavItemActive('/admin/invites'),
+  }
+  const subscriptionsItem = {
+    title: 'Subscriptions',
+    url: appPaths.subscriptions,
+    icon: faCreditCard,
+    isActive: isNavItemActive(appPaths.subscriptions),
+  }
+  const streamingItem = {
+    title: 'Streaming',
+    url: '/admin/streaming',
+    icon: faTowerBroadcast,
+    isActive: isNavItemActive('/admin/streaming'),
+    statusIndicator: streamBadgeIndicator,
+  }
+  const historyItems = [
     {
       title: 'History',
       url: '/admin/history',
@@ -271,7 +273,28 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       isActive: isNavItemActive('/admin/graphs'),
     },
   ]
-  const navMainItems = isAdministrator ? (isFocusedRoute ? [dashboardItem] : adminItems) : []
+  // Every Admin page in the sidebar, in order.
+  const adminItems = [
+    dashboardItem,
+    usersItem,
+    invitesItem,
+    ...(subscriptions ? [subscriptionsItem] : []),
+    streamingItem,
+    ...historyItems,
+  ]
+  // Others see the pages their roles open.
+  const canSeeDashboard = canOpenPage('/admin/dashboard', hasPermission)
+  const heldItems = [
+    ...(canSeeDashboard ? [dashboardItem] : []),
+    ...(hasPermission('view_users') ? [usersItem] : []),
+    ...(hasPermission('view_invites') ? [invitesItem] : []),
+    ...(subscriptions && hasPermission('view_subscriptions') ? [subscriptionsItem] : []),
+    ...(canViewStreams ? [streamingItem] : []),
+    ...(hasPermission('view_history') ? historyItems : []),
+    ...(hasPermission('view_roles') ? [{ title: 'Roles', url: '/admin/settings/roles', icon: faUserTag, isActive: false }] : []),
+    ...(canOpenPage('/admin/settings', hasPermission) ? [{ title: 'Settings', url: '/admin/settings', icon: faGear, isActive: false }] : []),
+  ]
+  const navMainItems = isFocusedRoute ? (canSeeDashboard ? [dashboardItem] : []) : isAdministrator ? adminItems : heldItems
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -291,10 +314,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
       </SidebarHeader>
       <SidebarContent>
         {homeItems.length > 0 && <NavMain items={homeItems}>{isFocusedRoute || !discover ? null : <NavDiscover />}</NavMain>}
-        {(hasAdminAccess || navMainItems.length > 0) && !isAccountRoute && <NavMain items={navMainItems} label={navMainItems.length > 0 ? 'Admin' : undefined} />}
-        {hasAdminAccess && !isFocusedRoute ? <NavServers /> : null}
-        {isAdministrator && !isFocusedRoute && arrApps.length > 0 ? <NavArrApps apps={arrApps} /> : null}
-        {hasAdminAccess && isSettingsRoute ? <NavSettings /> : null}
+        {navMainItems.length > 0 && !isAccountRoute && <NavMain items={navMainItems} label="Admin" />}
+        {hasAnyPermission('view_media_servers', 'view_libraries', 'view_history') && !isFocusedRoute ? <NavServers /> : null}
+        {!isFocusedRoute && arrApps.length > 0 ? <NavArrApps apps={arrApps} /> : null}
+        {isSettingsRoute ? <NavSettings /> : null}
         {isAccountRoute ? <NavAccount /> : null}
       </SidebarContent>
     </Sidebar>

@@ -102,11 +102,11 @@ func (a *App) reconcileImageCacheFolders(ctx context.Context) error {
 	return nil
 }
 func (a *App) getImageCacheSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), p.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), p.UUID, bearer(r), "system_settings")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -128,7 +128,7 @@ func (a *App) getImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 			settings.Catalogues[i].UsageBytes = usage[catalogue.server]
 		}
 	}
-	check, err := a.beginAdminRoleRead(r.Context(), p.UUID, bearer(r))
+	check, err := a.beginPermittedRead(r.Context(), p.UUID, bearer(r), "system_settings")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -141,7 +141,7 @@ func (a *App) getImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 // and limit of each listed server and catalogue. Those left out keep their
 // settings. Turning one off clears its cached images.
 func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -186,10 +186,10 @@ func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 	var turnedOff []int64
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
 		turnedOff = nil
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "system_settings"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), `UPDATE image_cache_settings SET shared_limit_mb=?,revision=revision+1 WHERE singleton=1 AND revision=?`, input.LimitMB, input.Revision)
@@ -269,7 +269,7 @@ func (a *App) saveImageCacheSettings(w http.ResponseWriter, r *http.Request) {
 
 // clearCatalogueImageCache removes one catalogue's pictures from disk.
 func (a *App) clearCatalogueImageCache(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -280,10 +280,10 @@ func (a *App) clearCatalogueImageCache(w http.ResponseWriter, r *http.Request) {
 	}
 	catalogue := imageCatalogues[at]
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "system_settings"); err != nil {
 			return err
 		}
 		return auditAction(r.Context(), tx, p.UUID, "image_cache.clear_"+catalogue.id)
@@ -316,15 +316,15 @@ func (a *App) applyImageCachePolicy() error {
 	return a.diskImages.applyPolicy(policy)
 }
 func (a *App) clearAllImageCache(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "system_settings"); err != nil {
 			return err
 		}
 		return auditAction(r.Context(), tx, p.UUID, "image_cache.clear_all")

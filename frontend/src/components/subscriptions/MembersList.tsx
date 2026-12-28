@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import { MemberStatusBadge } from '../discover/StatusBadges'
 import { AvatarName } from '../users/AccountAvatar'
+import { useAuth } from '../../contexts/AuthContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { usePlanMembers } from '../../hooks/usePlanMembers'
 import { memberNeeds, thenPlan, untilLabel, type PlanMember } from '../../lib/planMembers'
@@ -21,6 +22,8 @@ import { MemberMenu } from './MemberActions'
 function MemberRow({ member, refresh }: { member: PlanMember; refresh: () => Promise<unknown> }) {
   const { formatTimestamp } = useAccountDisplay()
   const [open, setOpen] = useState(false)
+  const { hasPermission } = useAuth()
+  const name = <AvatarName url={null} name={member.name} />
   const needs = memberNeeds(member).length
   const shown = open || needs > 0 || member.working || member.held
   const until = member.access_ends_at === null ? 'Never ends' : `${untilLabel(member)} ${formatTimestamp(member.access_ends_at, 'date')}`
@@ -29,7 +32,7 @@ function MemberRow({ member, refresh }: { member: PlanMember; refresh: () => Pro
     <li className="px-4 py-3">
       <div className="flex items-center gap-3">
         <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_6rem_minmax(0,1fr)]">
-          <Link {...appLinks.user(member.user_uuid)} className="max-w-full justify-self-start font-medium hover:underline"><AvatarName url={null} name={member.name} /></Link>
+          {hasPermission('view_users') ? <Link {...appLinks.user(member.user_uuid)} className="max-w-full justify-self-start font-medium hover:underline">{name}</Link> : <span className="max-w-full justify-self-start font-medium">{name}</span>}
           <span className="hidden truncate text-sm md:block">{member.plan_name}</span>
           <span className="justify-self-end md:justify-self-start"><MemberStatusBadge status={member.status} /></span>
           <span className="col-span-2 text-sm wrap-break-word text-muted-foreground md:col-span-1"><span className="md:hidden">{member.plan_name} · </span>{until}{then ? `, then ${then}` : ''}</span>
@@ -40,7 +43,7 @@ function MemberRow({ member, refresh }: { member: PlanMember; refresh: () => Pro
               <FontAwesomeIcon icon={faChevronDown} className={cn('transition-transform', open && 'rotate-180')} />
             </Button>
           )}
-          <MemberMenu member={member} refresh={refresh} />
+          {member.can_change ? <MemberMenu member={member} refresh={refresh} /> : hasPermission('manage_members') ? <span className="size-9" /> : null}
         </div>
       </div>
       {shown ? <div className="mt-3 border-t pt-3"><MemberAccess member={member} /></div> : null}

@@ -43,3 +43,11 @@ test('breadcrumbs name people, libraries, titles, roles and servers instead of s
  assert.deepEqual(b('/admin/settings/media-servers/plex/servers/3/edit',{server:'Plex++'}).slice(2),[{label:'Plex',href:'/admin/settings/media-servers/plex'},{label:'Plex++',href:'/admin/settings/media-servers/plex/servers/3/edit'}]);
  assert.deepEqual(labels('/admin/settings/media-servers/plex/servers/add').slice(2),['Plex','Add Server']);
 });
+
+test('breadcrumbs leave out Admin pages the account cannot open',async()=>{
+ const {generateBreadcrumbs:b,openBreadcrumbs}=await loadFrontend("export * from './src/components/layout/breadcrumbs';");
+ const shown=(path,...held)=>openBreadcrumbs(b(path,{role:'Mods'}),p=>held.includes(p)).map(c=>c.label);
+ assert.deepEqual(shown('/admin/settings/roles/mods/edit','view_roles'),['Roles','Mods']);
+ assert.deepEqual(shown('/admin/settings/roles/mods/edit','view_roles','general_settings'),['Settings','Roles','Mods']);
+ assert.deepEqual(shown('/issues/new'),b('/issues/new').map(c=>c.label));
+});

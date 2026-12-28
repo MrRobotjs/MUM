@@ -23,16 +23,22 @@ function children(node){return [node,...(Array.isArray(node?.props?.children)?no
 
 test('streaming settings entry and independent current operations',async t=>{
  const old={window:globalThis.window,fetch:globalThis.fetch,streamingView:globalThis.streamingView};t.after(()=>Object.assign(globalThis,old));
- const setup=async()=>{globalThis.streamingView={open:false,auth:{user:{uuid:actor},isAdministrator:true}};const values=new Map();globalThis.window={location:{origin:'http://mum.test'},localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}};const m=await load();m.setAccessToken('session');return m;};
+ const setup=async()=>{globalThis.streamingView={open:false,auth:{user:{uuid:actor},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true}};const values=new Map();globalThis.window={location:{origin:'http://mum.test'},localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}};const m=await load();m.setAccessToken('session');return m;};
  await t.test('closed and signed-out dialogs expose no preference or monitoring controls',async()=>{
   const m=await setup();assert.equal(m.StreamingSettingsModal({open:false,onClose(){}}),null);m.setAccessToken(null);assert.equal(m.StreamingSettingsModal({open:true,onClose(){}}),null);
  });
  await t.test('session and authority changes replace drafts; regular users have no monitoring controls',async()=>{
   const m=await setup();const render=()=>m.StreamingSettingsModal({open:true,onClose(){}});const first=render();assert.equal(children(first).some(n=>n.type==='ActivityMonitoringSettings'),false);assert.equal(children(first).some(n=>n.type==='UserPreferencesCard'),false);assert.ok(children(first).some(n=>n.type==='StreamingMapSettings'));
-  m.setAccessToken('replacement');assert.notEqual(render().key,first.key);globalThis.streamingView.auth.isAdministrator=false;const regular=render();assert.equal(children(regular).some(n=>n.type==='UserPreferencesCard'),false);assert.equal(children(regular).some(n=>n.type==='ActivityMonitoringSettings'),false);assert.equal(children(regular).some(n=>n.type==='StreamingMapSettings'),false);
+  m.setAccessToken('replacement');assert.notEqual(render().key,first.key);globalThis.streamingView.auth.hasPermission=p=>p!=='integrations_destinations';const regular=render();assert.equal(children(regular).some(n=>n.type==='UserPreferencesCard'),false);assert.equal(children(regular).some(n=>n.type==='ActivityMonitoringSettings'),false);assert.equal(children(regular).some(n=>n.type==='StreamingMapSettings'),false);
  });
- // Only the owner and full administrators are offered Terminate Stream (the server checks too).
- await t.test('Terminate Stream is offered to administrators only',async()=>{const m=await setup();let card=children(m.StreamingPage()).find(n=>n.type==='ActiveStreamsCard');assert.equal(typeof card.props.onTerminateSession,'function');assert.ok(children(m.StreamingPage()).some(n=>n.type==='TerminateSessionModal'));globalThis.streamingView.auth={user:{uuid:actor},isAdministrator:false};card=children(m.StreamingPage()).find(n=>n.type==='ActiveStreamsCard');assert.equal(card.props.onTerminateSession,undefined);});
+ // Terminate Stream comes with Stop Streams, the map with See IP Addresses, and the settings with Integrations and Destinations.
+ await t.test('each part of Streams follows its own permission',async()=>{const m=await setup();let card=children(m.StreamingPage()).find(n=>n.type==='ActiveStreamsCard');assert.equal(typeof card.props.onTerminateSession,'function');assert.ok(children(m.StreamingPage()).some(n=>n.type==='TerminateSessionModal'));
+  const as=(...held)=>{globalThis.streamingView.auth={user:{uuid:actor},isAdministrator:false,hasPermission:p=>held.includes(p),hasAnyPermission:(...p)=>p.some(x=>held.includes(x))};return m.StreamingPage();};
+  let page=as('view_streams');card=children(page).find(n=>n.type==='ActiveStreamsCard');assert.equal(card.props.onTerminateSession,undefined);assert.equal(children(page).some(n=>n.type==='StreamingSessionsMap'),false);
+  assert.equal(children(page).find(n=>n.type==='PageHeader').props.actions,undefined);
+  assert.ok(children(as('view_streams','integrations_destinations')).find(n=>n.type==='PageHeader').props.actions);
+  page=as('view_streams','stop_streams');assert.equal(typeof children(page).find(n=>n.type==='ActiveStreamsCard').props.onTerminateSession,'function');
+  page=as('view_streams','see_ip_addresses');assert.ok(children(page).some(n=>n.type==='StreamingSessionsMap'));});
  await t.test('Streams mounts the original active cards and map rather than replacement panels',async()=>{const m=await setup();const page=m.StreamingPage();assert.ok(children(page).some(n=>n.type==='ActiveStreamsCard'));assert.ok(children(page).some(n=>n.type==='StreamingSessionsMap'));assert.equal(children(page).some(n=>n.type==='CurrentActivityObservations'),false);
   // The overview, per-server and per-type placeholders and the raw history table are gone: History has its own page.
   for(const removed of ['StreamingSummaryCard','StreamingHistoryFilters','StreamingHistoricalData'])assert.equal(children(page).some(n=>n.type===removed),false,removed);

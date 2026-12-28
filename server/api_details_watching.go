@@ -13,10 +13,8 @@ const (
  "display": {"state": "playing", "raw_data_json": "{…}", "media_duration": 2700000, "media_bitrate": 6900, "media_height": 1080, "media_audio_channels": 6, "media_audio_codec": "eac3", "media_video_codec": "hevc", "media_video_resolution": "1080p",
  "media_container": "mkv", "library_name": "TV Shows", "year": "2026", "edition": "", "player_title": "Living room", "player_platform": "Chrome", "product": "Plex Web", "quality_detail": "Original (6.9 Mbps)", "stream_detail": "Transcode",
  "container_detail": "Converting (MKV → MPEGTS)", "video_detail": "Direct Stream (HEVC 1080p)", "audio_detail": "Transcode (English (EAC3 5.1) → MP3 Stereo)", "subtitle_detail": "None", "location_detail": "LAN: 192.168.1.30", "location_ip": "192.168.1.30",
- "location_type_calc": "LAN", "bandwidth_detail": "12.4 Mbps", "bitrate_calc": 12400000, "is_transcode_calc": true, "transcode_speed": 2.5, "transcode_throttled": true, "thumb_url": "/api/activity/images/9051?…", "is_public_ip": false,
+ "location_type_calc": "LAN", "bandwidth_detail": "12.4 Mbps", "bitrate_calc": 12400000, "is_transcode_calc": true, "transcode_speed": 2.5, "transcode_throttled": true, "thumb_url": "/api/activity/images/9051?…", "is_public_ip": false, "latitude": 38.7, "longitude": -9.1,
  "parent_title": "Season 1", "grandparent_title": "A Show", "profile_name": "", "user_avatar_url": "/api/activity/avatars/9051?…", "media_path": "/media/tv/a-show-s01e01.mkv"}}`
-	apiExampleNowOwn = `{"id": "9051", "server_id": "1", "service_uuid": "` + apiExampleService + `", "item_id": "4412", "media_type": "Episode", "title": "The Pilot", "first_observed_at": "2026-12-23T18:00:00Z", "last_observed_at": "2026-12-23T18:29:58Z",
- "ended_observation_at": null, "end_reason": null, "paused": false, "position_ticks": "18000000000", "duration_ticks": "27000000000"}`
 	apiExampleRecorded = `{` + apiExampleStream + `, "ended_observation_at": "2026-12-23T18:30:00Z", "end_reason": "not_observed", "library_name": "TV Shows", "client": "Plex Web", "poster_url": "/api/activity/history-images/9051?…"}`
 	apiExampleCounts   = `"recorded_observations": "120", "ended_observations": "119", "retained_current_observations": "1", "fresh_current_observations": "1"`
 	apiExampleTimeline = `{"source": "mum", "from_tautulli": false, "id": "mum-9051", "server_id": "1", "service_uuid": "` + apiExampleService + `", "media_type": "episode", "title": "The Pilot", "parent_title": "A Show", "library_name": "TV Shows", "played_at": "2026-12-22T21:10:00Z",
@@ -33,10 +31,10 @@ const (
 // Fields and errors that several endpoints about watching share.
 var (
 	apiPersonPath   = []apiField{{Name: "identity", Type: "string", Required: true, About: "The UUID of a MUM account or of an account on a media server."}}
-	apiScope        = apiField{Name: "scope", Type: "string", About: "`own`, the default, shows what the caller watched. `all` shows everyone and needs an administrator.", Values: []string{"own", "all"}}
+	apiScope        = apiField{Name: "scope", Type: "string", About: "`own`, the default, shows what the caller watched. `all` shows everyone and needs a permission: View Streams for streams, View History for plays.", Values: []string{"own", "all"}}
 	apiWhichServer  = apiField{Name: "server", Type: "integer", About: "Only this server."}
 	apiNoPerson     = apiError{404, "NOT_FOUND", "There is no such person."}
-	apiHidden       = apiError{403, "FORBIDDEN", "Only administrators can see other people's plays."}
+	apiHidden       = apiError{403, "FORBIDDEN", "The caller doesn't have the permission to see other people's streams or plays."}
 	apiBadActivity  = apiError{400, "INVALID_ACTIVITY_QUERY", "One of the choices isn't valid, or isn't one of these."}
 	apiBadSummary   = apiError{400, "INVALID_ACTIVITY_SUMMARY_QUERY", "One of the choices isn't valid, or isn't one of these."}
 	apiBadTimeline  = apiError{400, "INVALID_TIMELINE_QUERY", "One of the choices isn't valid, or isn't one of these."}
@@ -89,16 +87,15 @@ var apiWatchingDetails = map[string]apiDetail{
 	"GET /api/activity/current":                       apiActivityDetail(nil, apiExampleNow, "", false),
 	"GET /api/activity/history":                       apiActivityDetail(nil, apiExampleRecorded, "", true),
 	"GET /api/activity/summary":                       apiSummaryDetail(nil, ""),
-	"GET /api/activity/identities/{identity}/current": apiActivityDetail(apiPersonPath, apiExampleNowOwn, `, "target_uuid": "`+apiExamplePerson+`"`, false),
-	"GET /api/activity/identities/{identity}/history": apiActivityDetail(apiPersonPath, `{"id": "9051", "server_id": "1", "service_uuid": "`+apiExampleService+`", "item_id": "4412", "media_type": "Episode", "title": "The Pilot",
- "first_observed_at": "2026-12-22T21:10:00Z", "last_observed_at": "2026-12-22T21:55:00Z", "ended_observation_at": "2026-12-22T21:55:00Z", "end_reason": "not_observed", "paused": false, "position_ticks": "27000000000", "duration_ticks": "27000000000"}`,
+	"GET /api/activity/identities/{identity}/current": apiActivityDetail(apiPersonPath, apiExampleNow, `, "target_uuid": "`+apiExamplePerson+`"`, false),
+	"GET /api/activity/identities/{identity}/history": apiActivityDetail(apiPersonPath, apiExampleRecorded,
 		`, "target_uuid": "`+apiExamplePerson+`"`, true),
 	"GET /api/activity/identities/{identity}/summary": apiSummaryDetail(apiPersonPath, `, "target_uuid": "`+apiExamplePerson+`"`),
 	"POST /api/activity/current/{observation}/terminate": {
 		Path: []apiField{{Name: "observation", Type: "integer", Required: true, About: "The stream's `id` from **List current streams**."}},
 		Body: []apiField{{Name: "message", Type: "string", About: "What the viewer is told, up to 500 characters. Only some kinds of server show one."}}, Example: `{"message": "The server restarts in a minute."}`,
 		Answer: `{"id": "9051", "status": "terminated"}`,
-		Errors: []apiError{apiBadBody, {400, "INVALID_MESSAGE", "The message is too long or has other characters than plain text."}, {400, "INVALID_ID", "The stream's ID isn't valid."}, {400, "MESSAGE_UNSUPPORTED", "This kind of server can't show a message."},
+		Errors: []apiError{apiBadBody, {400, "INVALID_MESSAGE", "The message is too long or has other characters than plain text."}, {400, "INVALID_ID", "The stream's ID isn't valid."}, {403, "FORBIDDEN", "The viewer doesn't rank below the caller."}, {400, "MESSAGE_UNSUPPORTED", "This kind of server can't show a message."},
 			{404, "STREAM_NOT_FOUND", "The stream has ended, or its server is turned off."}, {409, "SERVER_UNAVAILABLE", "The server or its media service is turned off."}, {409, "TERMINATE_UNSUPPORTED", "This kind of server can't stop streams for MUM."},
 			{409, "STREAM_ENDED", "The stream had already ended."}, {409, "TERMINATE_REFUSED", "The server refused. The message says why, when MUM knows."}, apiNotJSON, {502, "TERMINATE_FAILED", "The server couldn't be reached. The stream may still be playing."}},
 	},
@@ -114,7 +111,7 @@ var apiWatchingDetails = map[string]apiDetail{
 			{Name: "acknowledge_complete_session_visibility", Type: "boolean", About: "Must be `true` when `enabled` is sent as `true`: MUM then sees every stream on the server."}},
 		Example: `{"expected_actor_uuid": "` + apiExampleActor + `", "revision": 2, "server_revision": 5, "interval_seconds": 30, "enabled": true, "socket_enabled": true, "acknowledge_complete_session_visibility": true}`,
 		Answer:  `{"actor_uuid": "` + apiExampleActor + `", "server_id": "1", "revision": 3}`,
-		Errors: []apiError{apiBadBody, {400, "INVALID_ACTIVITY_MONITOR", "A value is missing or out of range, or the acknowledgement is missing."}, {403, "FORBIDDEN", "The caller isn't the owner, or `expected_actor_uuid` isn't their account."}, apiNoServer,
+		Errors: []apiError{apiBadBody, {400, "INVALID_ACTIVITY_MONITOR", "A value is missing or out of range, or the acknowledgement is missing."}, {403, "FORBIDDEN", "`expected_actor_uuid` isn't the caller's account."}, apiNoServer,
 			{409, "CONFLICT", "The settings or the server changed since they were read, or the server is turned off."}, apiNotJSON},
 	},
 	"GET /api/settings/streaming-map": {Answer: `{"revision": 1, "configured": false}`},

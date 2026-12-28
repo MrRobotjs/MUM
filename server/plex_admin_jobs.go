@@ -26,7 +26,7 @@ func requirePlexJobAdministrator(ctx context.Context, tx *sql.Tx, admin *plexJob
 	if err := plexSessionOwner(ctx, tx, admin.access, admin.actor); err != nil {
 		return err
 	}
-	if err := requirePermission(ctx, tx, admin.actor, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, admin.actor, "settle_sign_ups"); err != nil {
 		return err
 	}
 	var revision int64
@@ -48,7 +48,7 @@ func auditPlexJobAdministrator(ctx context.Context, tx *sql.Tx, admin *plexJobAd
 	return auditReview(ctx, tx, admin.actor, job, action, map[string]any{"reason": admin.reason, "verification_scope": plexLibraryVerificationScope})
 }
 func (a *App) plexAdministratorJobAction(w http.ResponseWriter, r *http.Request) {
-	principal, ok := a.require(w, r, "administrator")
+	principal, ok := a.require(w, r, "settle_sign_ups")
 	if !ok {
 		return
 	}
@@ -105,7 +105,7 @@ func (a *App) plexAdministratorJobAction(w http.ResponseWriter, r *http.Request)
 		}
 		return
 	}
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "settle_sign_ups"); !ok {
 		return
 	}
 	receipt, err := a.loadRedemption(r.Context(), job)

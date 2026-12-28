@@ -89,7 +89,7 @@ var apiUserDetails = map[string]apiDetail{
 		Status:  201,
 		Answer:  `{"uuid": "` + apiExamplePerson + `", "username": "alex", "role_ids": []}`,
 		Errors: []apiError{apiBadBody, {400, "INVALID_USERNAME", "The username is empty or too long."}, {400, "INVALID_PASSWORD", "The password is too short or too long."},
-			{400, "INVALID_ROLES", "A role is listed twice, or the revision is missing."}, apiForbidden, {409, "USERNAME_TAKEN", "Someone already has that username."},
+			{400, "INVALID_ROLES", "A role is listed twice, or the revision is missing."}, apiForbidden, apiNotHeld, {409, "USERNAME_TAKEN", "Someone already has that username."},
 			apiConflict, apiNotJSON, apiTooManyPass, apiPassBusy},
 	},
 	"POST /api/users/sync-all": {
@@ -182,6 +182,15 @@ var apiUserDetails = map[string]apiDetail{
  {"server_id": 1, "server_name": "Home", "service_type": "plex", "service_settings": {}, "raw_data": {"service_uuid": "` + apiExampleRole + `", "external_user_id": "1234",
  "external_username": "alex", "external_email": "alex@example.com", "is_active": true, "allowed_library_ids": ["1"], "allow_downloads": false, "access_expires_at": null}}]}`,
 		Errors: []apiError{apiForbidden, apiNotFound, {409, "CONFLICT", "The person has too many accounts to show."}},
+	},
+	"GET /api/users/servers": {
+		Answer: `[{"id": 1, "server_nickname": "Home", "service_type": "plex", "color": "#e5a00d", "effective_active": true,
+ "capabilities": ["users.libraries.update", "users.downloads.update", "users.live_tv.update", "users.plex_home.update"]}]`,
+	},
+	"GET /api/users/servers/{server}/libraries": {
+		Path:   apiServerPath,
+		Answer: `[{"id": 7, "external_id": "1", "name": "Movies", "library_type": "movie"}]`,
+		Errors: []apiError{apiNoServer},
 	},
 	"GET /api/badges": {
 		Answer: `{"servers": [{"server_id": 1, "server_nickname": "Home", "service_type": "plex", "color": null, "badges": [

@@ -7,7 +7,7 @@ import { Button } from '../ui/button';
 import { Badge, badgeTintClasses, badgeTintVariables } from '../common/Badge';
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
-import { useServers } from '@/hooks/useServers';
+import { useUserServers } from '@/hooks/useUserServers';
 import { serverColorStyle } from '@/lib/serverColor';
 import { buildUserProfilePath } from '../../router/appLinks';
 import { cn } from '@/lib/utils';
@@ -25,7 +25,7 @@ type ColoredServer = { service_type: string; server_id?: number | null };
 
 /** The colour a server is shown in: its own colour, else its service's. */
 const useServerColor = () => {
-  const { servers } = useServers();
+  const { servers } = useUserServers();
   return (server: ColoredServer) => serverColorStyle(server.service_type, servers.find((item) => item.id === server.server_id)?.color);
 };
 

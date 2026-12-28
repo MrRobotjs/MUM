@@ -8,7 +8,7 @@ import (
 )
 
 func (a *App) executeEdit(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_users")
 	if !ok {
 		return
 	}
@@ -27,12 +27,12 @@ func (a *App) executeEdit(w http.ResponseWriter, r *http.Request) {
 	var stored editStored
 	already := false
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := editAuthorityTx(r.Context(), tx, actor.UUID, access); err != nil {
-			return err
-		}
 		var err error
 		stored, err = loadEdit(r.Context(), tx, r.PathValue("operation"))
 		if err != nil {
+			return err
+		}
+		if err := editAuthorityTx(r.Context(), tx, actor.UUID, access, editPermission(stored.Action)); err != nil {
 			return err
 		}
 		if stored.Actor != actor.UUID || stored.AccessHash != tokenHash(access) {
@@ -124,7 +124,7 @@ func (a *App) startEdit(ctx context.Context, stored editStored, access string) (
 		if current.State != "prepared" || current.Revision != stored.Revision {
 			return ErrConflict
 		}
-		if err := editAuthorityTx(ctx, tx, stored.Actor, access); err != nil {
+		if err := editAuthorityTx(ctx, tx, stored.Actor, access, editPermission(stored.Action)); err != nil {
 			return err
 		}
 		for i, target := range current.Targets {
@@ -175,7 +175,7 @@ func (a *App) editRunningAuthority(ctx context.Context, stored editStored, acces
 		return err
 	}
 	defer tx.Rollback()
-	if err := editAuthorityTx(ctx, tx, stored.Actor, access); err != nil {
+	if err := editAuthorityTx(ctx, tx, stored.Actor, access, editPermission(stored.Action)); err != nil {
 		return err
 	}
 	var valid bool
@@ -332,7 +332,7 @@ func (a *App) runEdit(stored editStored, access string, reconcile bool) {
 	// before making its own link/revision changes, so a stale group is atomic.
 	var closed []string
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := editAuthorityTx(ctx, tx, stored.Actor, access); err != nil {
+		if err := editAuthorityTx(ctx, tx, stored.Actor, access, editPermission(stored.Action)); err != nil {
 			return err
 		}
 		var role int64
@@ -411,9 +411,8 @@ func (a *App) recordEditResult(b *editStored, index int, outcome, reason string,
 			if err := checkEditTarget(ctx, tx, current.Actor, "", current.Operation, target); err != nil {
 				return err
 			}
-			// Full administrators finish removals like the owner;
-			// the role revision check below still catches any change of rank.
-			if err := editAuthorityTx(ctx, tx, current.Actor, b.liveAccess); err != nil {
+			// The role revision check below still catches any change of rank.
+			if err := editAuthorityTx(ctx, tx, current.Actor, b.liveAccess, editPermission(current.Action)); err != nil {
 				return err
 			}
 			var role int64
@@ -502,12 +501,12 @@ func (a *App) finishEdit(id, token string) {
 func (a *App) lookUpEdit(ctx context.Context, actor, access, id, revision string) error {
 	var stored editStored
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := editAuthorityTx(ctx, tx, actor, access); err != nil {
-			return err
-		}
 		var err error
 		stored, err = loadEdit(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		if err := editAuthorityTx(ctx, tx, actor, access, editPermission(stored.Action)); err != nil {
 			return err
 		}
 		if stored.Actor != actor {
@@ -584,11 +583,11 @@ func (a *App) lookUpEdit(ctx context.Context, actor, access, id, revision string
 }
 
 func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_users")
 	if !ok {
 		return
 	}
-	// The edit's own actor (owner or full administrator) checks its outcome.
+	// Only the edit's own actor checks its outcome.
 	var input struct {
 		Revision string `json:"revision"`
 	}
@@ -612,11 +611,10 @@ func (a *App) reconcileEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
-		domainError(w, err)
-		return
-	}
 	stored, err = loadEdit(r.Context(), tx, r.PathValue("operation"))
+	if err == nil {
+		err = editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), editPermission(stored.Action))
+	}
 	if err != nil {
 		domainError(w, err)
 		return

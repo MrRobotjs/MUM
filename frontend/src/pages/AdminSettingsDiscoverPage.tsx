@@ -6,6 +6,7 @@ import { faCircleCheck, faCircleExclamation, faCompass, faInbox } from '@fortawe
 import { PageHeader } from '../components'
 import { useAlerts } from '../contexts'
 import { useAuth } from '../contexts/AuthContext'
+import { canOpenPage } from '../router/routePaths'
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
@@ -42,10 +43,11 @@ const CardIcon = ({ icon }: { icon: typeof faCompass }) => (
 
 function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; refresh: () => Promise<unknown> }) {
   const { success, error: showError } = useAlerts()
-  const { refresh: refreshSession } = useAuth()
+  const { refresh: refreshSession, hasPermission } = useAuth()
+  const canChooseApps = hasPermission('edit_arr_apps')
   const [form, setForm] = useState<DiscoverSettingsForm>(() => discoverSettingsForm(saved))
   const [saving, setSaving] = useState(false)
-  const arr = useArrApps()
+  const arr = useArrApps(canChooseApps)
   const dirty = discoverSettingsChanged(form, saved)
 
   const submit = async (e: React.FormEvent) => {
@@ -92,7 +94,7 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
               <CardTitle className="mb-1 text-xl font-semibold">Requests</CardTitle>
               <CardDescription>Let people ask for what’s missing; approved requests go to your Arr apps</CardDescription>
             </div>
-            <Button type="button" variant="outline" size="sm" className="basis-full sm:basis-auto" asChild><Link {...appLinks.arrAppsSettings()}>Manage Arr Apps</Link></Button>
+            {canOpenPage(appPaths.arrAppsSettings, hasPermission) && <Button type="button" variant="outline" size="sm" className="basis-full sm:basis-auto" asChild><Link {...appLinks.arrAppsSettings()}>Manage Arr Apps</Link></Button>}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -112,12 +114,32 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
               <Readiness ready={saved.lidarrReady}>{saved.lidarrReady ? 'Albums can be requested: they go to the Lidarr app that takes requests.' : 'Albums can’t be requested until a Lidarr app that’s on takes requests.'}</Readiness>
             </div>
           ) : null}
-          <RequestApps apps={arr.apps} loading={arr.loading} error={arr.error} onChanged={() => Promise.all([arr.refresh(), refresh(), refreshSession()])} />
+          {canChooseApps && <RequestApps apps={arr.apps} loading={arr.loading} error={arr.error} onChanged={() => Promise.all([arr.refresh(), refresh(), refreshSession()])} />}
           <p className="text-xs text-muted-foreground">One app of each type takes standard requests and one takes 4K requests (albums have no 4K); turning one on turns the other off. With none taking requests, people can browse without requesting. Roles decide who may request. Without a media server library for a type, MUM marks requests ready when the Arr app has the files; albums a media server doesn’t recognise are marked ready a day after Lidarr has them.</p>
         </CardContent>
       </Card>
       <UnsavedChangesBar dirty={dirty} saving={saving} onReset={() => setForm(discoverSettingsForm(saved))} formId="discover-settings-form" />
     </form>
+  )
+}
+
+/** Which Arr apps take requests, for people who can change those apps but not the rest of Discover. */
+function RequestAppsCard() {
+  const { refresh: refreshSession } = useAuth()
+  const arr = useArrApps()
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center gap-3">
+          <CardIcon icon={faInbox} />
+          <div>
+            <CardTitle className="mb-1 text-xl font-semibold">Requests</CardTitle>
+            <CardDescription>Choose the Arr apps approved requests go to</CardDescription>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent><RequestApps apps={arr.apps} loading={arr.loading} error={arr.error} onChanged={() => Promise.all([arr.refresh(), refreshSession()])} /></CardContent>
+    </Card>
   )
 }
 
@@ -127,11 +149,13 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
  * importing from Seerr.
  */
 export const AdminSettingsDiscoverPage = () => {
-  const { data, error, mutate } = useSWR(DISCOVER_SETTINGS_PATH, fetchDiscoverSettings)
+  const { hasPermission, isAdministrator } = useAuth()
+  const canSetUp = hasPermission('discover_settings')
+  const { data, error, mutate } = useSWR(canSetUp ? DISCOVER_SETTINGS_PATH : null, fetchDiscoverSettings)
   return (
     <div className="space-y-6">
       <PageHeader title="Discover" description="Whether people can browse movies, shows and music, which they can request, and where requests go." />
-      {error ? (
+      {!canSetUp ? <RequestAppsCard /> : error ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
           <AlertTitle>Failed to load Discover settings</AlertTitle>
@@ -142,8 +166,8 @@ export const AdminSettingsDiscoverPage = () => {
       ) : (
         <DiscoverSettingsFields key={data.revision} saved={data} refresh={() => mutate()} />
       )}
-      <RequestLimitsCard />
-      <SeerrImportCard />
+      {canSetUp && <RequestLimitsCard />}
+      {isAdministrator && <SeerrImportCard />}
     </div>
   )
 }

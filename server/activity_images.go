@@ -18,7 +18,7 @@ func (a *App) readActivityPosterSourceFor(ctx context.Context, session string, i
 }
 func (a *App) readActivityAvatarSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
 	return a.readActivityPictureSource(ctx, session, item, true, func(ctx context.Context, tx *sql.Tx, actor string) error {
-		return requirePermission(ctx, tx, actor, "administrator")
+		return requirePermission(ctx, tx, actor, "view_streams")
 	})
 }
 func (a *App) readActivityPictureSource(ctx context.Context, session string, item int64, avatar bool, mayRead posterReader) (catalogueImageSource, error) {

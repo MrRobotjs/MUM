@@ -3,7 +3,7 @@ import test from 'node:test';
 import {loadFrontend} from './frontendLoader.mjs';
 
 const load = () => loadFrontend("export * from './src/lib/tmdbSettings';");
-const view = (extra = {}) => ({revision: 2, source: 'own', built_in: true, can_edit: true, updated_at: '2026-12-06T10:00:00.000000000Z', ...extra});
+const view = (extra = {}) => ({revision: 2, source: 'own', built_in: true, updated_at: '2026-12-06T10:00:00.000000000Z', ...extra});
 const token = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaXh0dXJlIn0.c2lnbmF0dXJlLWZpeHR1cmU';
 
 test('TMDB settings adapters', async t => {
@@ -11,7 +11,7 @@ test('TMDB settings adapters', async t => {
 
   await t.test('settings are strict and never carry a key', () => {
     assert.deepEqual(a.parseTMDBSettings({...view(), api_key: token}), view());
-    for (const bad of [view({source: 'theirs'}), view({revision: 0}), view({source: 'built_in', built_in: false}), view({can_edit: 'yes'})])
+    for (const bad of [view({source: 'theirs'}), view({revision: 0}), view({source: 'built_in', built_in: false})])
       assert.throws(() => a.parseTMDBSettings(bad));
   });
 

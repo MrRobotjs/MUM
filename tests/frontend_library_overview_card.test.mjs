@@ -14,7 +14,7 @@ export {setAccessToken} from './src/store/authStore';
     filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|hooks\/useAccountDisplay$/.test(s),
     module: s => s === 'swr' ? 'export default (key)=>({data:key?globalThis.overview[key[0]]:undefined,error:undefined,isLoading:false});'
       : s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{href:'#'+p.params.mediaId,className:p.className},p.children);"
-      : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true});"
+      : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});"
       : "export const useAccountDisplay=()=>({formatTimestamp:v=>'AT:'+v,formatRelative:v=>'AGO:'+v});",
   }});
 }

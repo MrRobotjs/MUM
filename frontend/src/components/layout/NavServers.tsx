@@ -1,4 +1,5 @@
 import { SidebarIconRail, iconRailGroup, iconRailButton } from "@/components/layout/SidebarIconRail"
+import { canOpenPage } from '../../router/routePaths';
 import { appPaths, appLinks, serverRoutePath } from '../../router/appLinks';
 import { serverNicknameSlug } from '../../lib/serverNickname';
 import { useServerRoutes } from '../../lib/serverRoutes';
@@ -33,6 +34,7 @@ import { serverColorStyle } from "@/lib/serverColor"
 import { ACTIVITY_GRAPH_SERVICES } from "@/pages/GraphsPage"
 import { libraryTypeIcon } from "@/components/servers/ServerLibrariesCard"
 import { useAlerts } from "@/contexts/AlertContext"
+import { useAuth } from "@/contexts/AuthContext"
 import {
   Collapsible,
   CollapsibleContent,
@@ -80,17 +82,21 @@ const serverPages = [
   { title: "Uptime", suffix: "/uptime", to: appPaths.serverUptime, icon: faHeartPulse, types: null },
 ] as const
 
-/** The pages a server of this type has, in sidebar order. */
-export function serverPagesFor(serviceType: string) {
-  return serverPages.filter((page) => page.types === null || page.types.has(serviceType))
+/** The pages a server of this type has, in sidebar order; with hasPermission, only those the person can open. */
+export function serverPagesFor(serviceType: string, hasPermission?: (permission: string) => boolean) {
+  return serverPages.filter((page) => (page.types === null || page.types.has(serviceType)) && (!hasPermission || canOpenPage(page.to, hasPermission)))
 }
 
 const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemProps) => {
   const routes = useServerRoutes()
   const { success, error } = useAlerts()
+  const { hasPermission } = useAuth()
+  const canViewServer = hasPermission("view_media_servers")
+  const canViewLibraries = hasPermission("view_libraries")
+  const pages = serverPagesFor(server.service_type, hasPermission)
   const [librariesRequested, setLibrariesRequested] = React.useState(false)
   const { libraries, loading, error: librariesError, refresh, hasLoaded } =
-    useServerLibraries(server.id, { enabled: librariesRequested })
+    useServerLibraries(server.id, { enabled: librariesRequested && canViewLibraries })
   const { sync, isSyncing } = useSyncServerLibraries(server.id, {
     onSuccess: () => success("Library sync started"),
     onError: (message) => error(message),
@@ -159,7 +165,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
   ) : null
   // This server's service accounts, as its Users page lists them; read once
   // the server's entry is open, like its libraries.
-  const userTotal = useUserTotal({ serverId: server.id, enabled: open })
+  const userTotal = useUserTotal({ serverId: server.id, enabled: open && hasPermission("view_users") })
 
   return (
     <Collapsible
@@ -181,7 +187,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
             <span>{server.server_nickname}</span>
           </SidebarMenuButton>
         </CollapsibleTrigger>
-        <SidebarMenuAction
+        {hasPermission("edit_media_servers") && <SidebarMenuAction
           asChild
           showOnHover
           className="right-8 group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-100"
@@ -194,7 +200,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
           >
             <FontAwesomeIcon icon={faGear} className="text-[11px]" />
           </Link>
-        </SidebarMenuAction>
+        </SidebarMenuAction>}
         <SidebarMenuAction asChild className="right-2 pointer-events-none">
           <span aria-hidden="true">
             <FontAwesomeIcon
@@ -206,15 +212,15 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
         <CollapsibleContent>
           <SidebarMenuSub>
             {/* The server's own pages; Libraries below expands its library list. */}
-            <SidebarMenuSubItem>
+            {canViewServer && <SidebarMenuSubItem>
               <SidebarMenuSubButton asChild isActive={pathname === serverRoutePath(appPaths.server, serverSlug)}>
                 <Link {...appLinks.server(serverSlug)} activeOptions={{ exact: true }} onClick={onNavigate}>
                   <FontAwesomeIcon icon={faCircleInfo} className="h-4 w-4" />
                   <span>Overview</span>
                 </Link>
               </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-            <Collapsible asChild open={usersOpen} onOpenChange={setUsersOpen}>
+            </SidebarMenuSubItem>}
+            {canViewServer && <Collapsible asChild open={usersOpen} onOpenChange={setUsersOpen}>
               <SidebarMenuSubItem className="relative">
                 <SidebarMenuSubButton asChild isActive={serverUserNav(usersPath, pathname, usersOpen).usersActive} className="pr-8">
                   <Link {...appLinks.serverUsers(serverSlug)} onClick={onNavigate}>
@@ -225,8 +231,8 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
                 {selectedUsername && <CollapsibleTrigger asChild><button type="button" aria-label={`Show ${server.server_nickname} current user`} className="absolute right-1 top-3.5 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"><FontAwesomeIcon icon={faChevronRight} className="text-[10px] transition-transform duration-200 group-data-[state=open]/menu-sub-item:rotate-90" /></button></CollapsibleTrigger>}
                 {selectedUsername && <CollapsibleContent><SidebarMenuSub><SidebarMenuSubItem><SidebarMenuSubButton asChild isActive><Link {...appLinks.serverUser(serverSlug, selectedUsername)} search={userId ? {id:userId} : {}} onClick={onNavigate}><FontAwesomeIcon icon={faUsers} className="h-3.5 w-3.5" /><span>{currentUser.username ?? selectedUsername}</span></Link></SidebarMenuSubButton></SidebarMenuSubItem></SidebarMenuSub></CollapsibleContent>}
               </SidebarMenuSubItem>
-            </Collapsible>
-            {LIBRARY_SERVICES.has(server.service_type) && <Collapsible
+            </Collapsible>}
+            {canViewLibraries && LIBRARY_SERVICES.has(server.service_type) && <Collapsible
               asChild
               open={librariesOpen}
               onOpenChange={(next) => {
@@ -282,7 +288,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
                   ) : libraries.length === 0 ? (
                     <div className="space-y-2 px-2 py-2 text-xs text-muted-foreground">
                       <p>No libraries synced yet.</p>
-                      <SidebarMenuSubButton asChild size="sm">
+                      {hasPermission("sync_libraries") && <SidebarMenuSubButton asChild size="sm">
                         <button
                           type="button"
                           onClick={handleSyncLibraries}
@@ -294,7 +300,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
                           />
                           <span>Sync libraries</span>
                         </button>
-                      </SidebarMenuSubButton>
+                      </SidebarMenuSubButton>}
                     </div>
                   ) : (
                     <SidebarMenuSub>
@@ -324,7 +330,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
               </SidebarMenuSubItem>
             </Collapsible>}
             {/* The pages after Libraries (History, Graphs, Resources, Uptime); the ones above are listed with their counts. */}
-            {serverPagesFor(server.service_type).filter((page) => !["Overview", "Users", "Libraries"].includes(page.title)).map((page) => (
+            {pages.filter((page) => !["Overview", "Users", "Libraries"].includes(page.title)).map((page) => (
               <SidebarMenuSubItem key={page.title}>
                 <SidebarMenuSubButton asChild isActive={pathname === serverRoutePath(page.to, serverSlug)}>
                   <Link to={page.to} params={{ serverType: server.service_type, serverId: serverNicknameSlug(server.server_nickname) }} onClick={onNavigate}>
@@ -343,7 +349,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
             shows these pages. */}
         {open && (
           <SidebarIconRail>
-            {serverPagesFor(server.service_type).map((page) => (
+            {pages.map((page) => (
               <SidebarMenuButton
                 key={page.title}
                 asChild
@@ -373,6 +379,7 @@ const ServerNavItem = ({ server, pathname, onNavigate, userId }: ServerNavItemPr
 export function NavServers() {
   const { servers } = useServerOptions()
   const { isMobile, setOpenMobile } = useSidebar()
+  const { hasPermission } = useAuth()
   const location = useLocation()
 
   const handleNavLinkClick = () => {
@@ -392,11 +399,11 @@ export function NavServers() {
   return (
     <SidebarGroup>
       {/* The heading opens the Media Servers page (/admin/servers). */}
-      <SidebarGroupLabel asChild>
+      {hasPermission("view_media_servers") ? <SidebarGroupLabel asChild>
         <Link to="/admin/servers" className="account-sidebar-heading-link" aria-current={location.pathname === "/admin/servers" ? "page" : undefined} onClick={handleNavLinkClick}>
           Media Servers
         </Link>
-      </SidebarGroupLabel>
+      </SidebarGroupLabel> : <SidebarGroupLabel>Media Servers</SidebarGroupLabel>}
       <SidebarMenu>
         {sortedServers.map((server) => (
           <ServerNavItem

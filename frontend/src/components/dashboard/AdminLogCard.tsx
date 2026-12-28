@@ -27,7 +27,7 @@ export function adminEventIcon(action: string | null): IconDefinition {
 
 export const AdminLogCard = () => {
   const { formatTimestamp, formatRelative } = useAccountDisplay();
-  const { data, loading, error, mutate } = useDashboardData<{ data: AdminEvent[] }>('dashboard:recent-events', () => fetchRecentEvents(8));
+  const { data, loading, error, mutate } = useDashboardData<{ data: AdminEvent[] }>('dashboard:recent-events', () => fetchRecentEvents(8), 0, 'view_logs');
   const events = data?.data ?? [];
 
   return (

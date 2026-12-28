@@ -15,6 +15,7 @@ import { MembersList } from '../components/subscriptions/MembersList'
 import { PlanCard } from '../components/subscriptions/PlanCard'
 import { SubscriptionsGate } from '../components/subscriptions/SubscriptionsGate'
 import { useAlerts } from '../contexts'
+import { useAuth } from '../contexts/AuthContext'
 import { usePlanMembers } from '../hooks/usePlanMembers'
 import { usePlans, usePlanServers } from '../hooks/usePlans'
 import { memberTotals, type PlanMember } from '../lib/planMembers'
@@ -32,6 +33,8 @@ function Plans() {
   const catalogue = usePlanServers()
   const members = usePlanMembers()
   const { success, error: showError } = useAlerts()
+  const { hasPermission } = useAuth()
+  const canEdit = hasPermission('edit_plans'), canInvite = hasPermission('create_invites')
   const [busy, setBusy] = useState<number | null>(null)
 
   const archive = async (plan: Plan, archived: boolean) => {
@@ -70,9 +73,9 @@ function Plans() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                   <span className="text-sm text-muted-foreground">{members.data ? placesText(plan, members.data.filter((m) => m.plan_id === plan.id && m.status !== 'ended').length) : null}</span>
                   <div className="flex flex-wrap gap-2">
-                    <Button variant="ghost" size="sm" disabled={busy !== null} aria-label={`Archive ${plan.name}`} onClick={() => void archive(plan, true)}><FontAwesomeIcon icon={faBoxArchive} />Archive</Button>
-                    <Button variant="secondary" size="sm" asChild><Link {...appLinks.plan(plan.id)} aria-label={`Edit ${plan.name}`}><FontAwesomeIcon icon={faPenToSquare} />Edit</Link></Button>
-                    <Button variant="secondary" size="sm" asChild><Link {...appLinks.inviteToPlan(plan.id)} aria-label={`Invite someone to ${plan.name}`}><FontAwesomeIcon icon={faTicket} />Invite someone</Link></Button>
+                    {canEdit ? <Button variant="ghost" size="sm" disabled={busy !== null} aria-label={`Archive ${plan.name}`} onClick={() => void archive(plan, true)}><FontAwesomeIcon icon={faBoxArchive} />Archive</Button> : null}
+                    {canEdit ? <Button variant="secondary" size="sm" asChild><Link {...appLinks.plan(plan.id)} aria-label={`Edit ${plan.name}`}><FontAwesomeIcon icon={faPenToSquare} />Edit</Link></Button> : null}
+                    {canInvite ? <Button variant="secondary" size="sm" asChild><Link {...appLinks.inviteToPlan(plan.id)} aria-label={`Invite someone to ${plan.name}`}><FontAwesomeIcon icon={faTicket} />Invite someone</Link></Button> : null}
                   </div>
                 </div>
               </PlanCard>
@@ -98,7 +101,7 @@ function Plans() {
             {archived.map((plan) => (
               <li key={plan.id} className="flex items-center justify-between gap-3 px-4 py-3">
                 <span className="min-w-0 truncate font-medium">{plan.name}</span>
-                <Button variant="outline" size="sm" disabled={busy !== null} aria-label={`Restore ${plan.name}`} onClick={() => void archive(plan, false)}><FontAwesomeIcon icon={faRotateLeft} />Restore</Button>
+                {canEdit ? <Button variant="outline" size="sm" disabled={busy !== null} aria-label={`Restore ${plan.name}`} onClick={() => void archive(plan, false)}><FontAwesomeIcon icon={faRotateLeft} />Restore</Button> : null}
               </li>
             ))}
           </ul>
@@ -127,12 +130,13 @@ function Totals({ members }: { members: readonly PlanMember[] }) {
 function Members() {
   const { data, mutate } = usePlanMembers()
   const [adding, setAdding] = useState(false)
+  const canAdd = useAuth().hasPermission('manage_members')
   return (
     <div className="space-y-4">
       {data?.length ? <Totals members={data} /> : null}
-      <div className="flex justify-end"><Button disabled={!data} onClick={() => setAdding(true)}><FontAwesomeIcon icon={faUserPlus} />Add member</Button></div>
+      {canAdd ? <div className="flex justify-end"><Button onClick={() => setAdding(true)}><FontAwesomeIcon icon={faUserPlus} />Add member</Button></div> : null}
       <MembersList />
-      {adding && data ? <AddMemberDialog members={data.map((m) => m.user_uuid)} close={() => setAdding(false)} onAdded={() => mutate()} /> : null}
+      {adding ? <AddMemberDialog close={() => setAdding(false)} onAdded={() => mutate()} /> : null}
     </div>
   )
 }
@@ -141,6 +145,7 @@ function Members() {
 export const SubscriptionsPage = () => {
   const { tab = 'members' } = useSearch({ from: '/admin/subscriptions' })
   const navigate = useNavigate()
+  const canEdit = useAuth().hasPermission('edit_plans')
   return (
     <div className="space-y-6">
       <PageHeader title="Subscriptions" description="Who is on a plan, what they get and what it costs." />
@@ -152,7 +157,7 @@ export const SubscriptionsPage = () => {
           </TabsList>
           <TabsContent value="members" className="mt-4"><Members /></TabsContent>
           <TabsContent value="plans" className="mt-4 space-y-4">
-            <div className="flex justify-end"><Button asChild><Link to={appPaths.newPlan}><FontAwesomeIcon icon={faPlus} />Create plan</Link></Button></div>
+            {canEdit ? <div className="flex justify-end"><Button asChild><Link to={appPaths.newPlan}><FontAwesomeIcon icon={faPlus} />Create plan</Link></Button></div> : null}
             <Plans />
           </TabsContent>
         </Tabs>

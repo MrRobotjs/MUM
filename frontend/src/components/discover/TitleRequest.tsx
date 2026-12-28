@@ -20,11 +20,11 @@ import { Switch } from '@/components/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 /** Where a title already is: each server's badge with its libraries' badges,
- * in the server's colour. Administrators can open the item's media page. */
+ * in the server's colour. People who may see libraries can open the item's media page. */
 export const AvailabilityList = ({ availability }: { availability: DiscoverAvailability[] }) => {
-  const { isAdministrator } = useAuth()
+  const canOpen = useAuth().hasPermission('view_libraries')
   if (availability.length === 0) return <p className="text-sm text-muted-foreground">Not on any media server yet.</p>
-  return isAdministrator ? <LinkedAvailability availability={availability} /> : <AvailabilityBadges availability={availability} />
+  return canOpen ? <LinkedAvailability availability={availability} /> : <AvailabilityBadges availability={availability} />
 }
 
 const LinkedAvailability = ({ availability }: { availability: DiscoverAvailability[] }) => {

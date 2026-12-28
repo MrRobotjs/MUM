@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faUserPlus } from '@fortawesome/free-solid-svg-icons'
 import { requestJson } from '../../util/apiClient'
 import { useAlerts } from '../../contexts'
+import { useAuth } from '../../contexts/AuthContext'
 import { useRoles } from '../../hooks/useRoles'
 import { RoleBadge } from '../common/Badge'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ const passwordProblem = (password: string, confirm: string) => {
 export const AddUserDialog = ({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (open: boolean) => void; onAdded: () => void }) => {
   const { success, error: showError } = useAlerts()
   const { roles, catalog } = useRoles()
+  const canAssign = useAuth().hasPermission('assign_roles')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -107,10 +109,10 @@ export const AddUserDialog = ({ open, onOpenChange, onAdded }: { open: boolean; 
             {problem ?? 'At least 12 characters. They can change it from their profile.'}
           </p>
         </div>
-        {assignable.length === 0 && (
+        {canAssign && assignable.length === 0 && (
           <p className="text-xs text-muted-foreground">No roles you can give yet. Create one on the Roles page to give them admin access.</p>
         )}
-        {assignable.length > 0 && (
+        {canAssign && assignable.length > 0 && (
           <div className="space-y-2">
             <Label>Roles (optional)</Label>
             <div className="space-y-1 rounded-lg border border-border p-2">

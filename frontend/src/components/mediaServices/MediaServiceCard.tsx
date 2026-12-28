@@ -17,6 +17,8 @@ export interface MediaServiceCardProps {
   onToggle: (service: MediaService, on: boolean) => void
   onManage: (serviceId: string) => void
   onAddServer: (serviceId: string) => void
+  /** Whether servers can be added and changed; without it the card only shows them. */
+  canEdit?: boolean
 }
 
 /**
@@ -24,7 +26,7 @@ export interface MediaServiceCardProps {
  * servers, what MUM can do with it, an on/off switch for the whole service,
  * and the way into its servers.
  */
-export const MediaServiceCard = ({ service, serverNames, busy, onToggle, onManage, onAddServer }: MediaServiceCardProps) => {
+export const MediaServiceCard = ({ service, serverNames, busy, onToggle, onManage, onAddServer, canEdit = true }: MediaServiceCardProps) => {
   const count = Math.max(service.serverCount, serverNames.length)
   const hasServers = count > 0
   const switchId = `media-service-${service.id}`
@@ -43,9 +45,9 @@ export const MediaServiceCard = ({ service, serverNames, busy, onToggle, onManag
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Label htmlFor={switchId} className="text-sm text-muted-foreground">{service.enabled ? 'On' : 'Off'}</Label>
-            <Switch id={switchId} checked={service.enabled} disabled={busy || (!service.enabled && !hasServers)}
-              onCheckedChange={on => onToggle(service, on)} aria-label={`Turn ${service.name} ${service.enabled ? 'off' : 'on'}`} />
+            {canEdit ? <Label htmlFor={switchId} className="text-sm text-muted-foreground">{service.enabled ? 'On' : 'Off'}</Label> : <span className="text-sm text-muted-foreground">{service.enabled ? 'On' : 'Off'}</span>}
+            {canEdit && <Switch id={switchId} checked={service.enabled} disabled={busy || (!service.enabled && !hasServers)}
+              onCheckedChange={on => onToggle(service, on)} aria-label={`Turn ${service.name} ${service.enabled ? 'off' : 'on'}`} />}
           </div>
         </div>
       </CardHeader>
@@ -53,14 +55,14 @@ export const MediaServiceCard = ({ service, serverNames, busy, onToggle, onManag
         {service.description ? <p className="text-sm text-muted-foreground">{service.description}</p> : null}
         <TestedVersionLine service={service} />
         <MediaServiceFeatures features={service.features} />
-        {!service.enabled && !hasServers ? <p className="text-xs text-muted-foreground">Add a server to turn {service.name} on.</p> : null}
+        {canEdit && !service.enabled && !hasServers ? <p className="text-xs text-muted-foreground">Add a server to turn {service.name} on.</p> : null}
         <div className="mt-auto flex flex-wrap gap-2">
           {hasServers ? (
             <>
-              <Button size="sm" onClick={() => onManage(service.id)}><FontAwesomeIcon icon={faServer} />Manage servers</Button>
-              <Button size="sm" variant="outline" onClick={() => onAddServer(service.id)}><FontAwesomeIcon icon={faPlus} />Add server</Button>
+              <Button size="sm" onClick={() => onManage(service.id)}><FontAwesomeIcon icon={faServer} />{canEdit ? 'Manage servers' : 'View servers'}</Button>
+              {canEdit && <Button size="sm" variant="outline" onClick={() => onAddServer(service.id)}><FontAwesomeIcon icon={faPlus} />Add server</Button>}
             </>
-          ) : (
+          ) : canEdit && (
             <Button size="sm" onClick={() => onAddServer(service.id)}><FontAwesomeIcon icon={faPlus} />Add server</Button>
           )}
         </div>

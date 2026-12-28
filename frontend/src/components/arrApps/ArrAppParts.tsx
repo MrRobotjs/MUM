@@ -4,8 +4,10 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { faGear, faPlay, faRotate } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../../contexts'
+import { useAuth } from '../../contexts/AuthContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import type { ArrApp } from '../../lib/arrApps'
+import { arrAppSettingsTabs } from '../../lib/arrAppSettings'
 import { sinceText } from '../../lib/arrAppsOverview'
 import { searchNow, type KeepSearchingBudget } from '../../lib/keepSearching'
 import { checkStuckNow } from '../../lib/stuckDownloads'
@@ -66,22 +68,31 @@ export const Budgets = ({ budgets, suffix = '' }: { budgets: KeepSearchingBudget
   </div>
 )
 
-/** The link from a page to the settings it shows. */
-export const ChangeSettings = ({ slug, tab, label = 'Change' }: { slug: string; tab: ArrAppSettingsTab; label?: string }) => (
-  <Link {...appLinks.arrAppSettings(slug, tab)} className="text-sm font-medium text-primary hover:underline">{label}</Link>
-)
+/** The link from a page to the settings it shows, for whoever can change them. */
+export const ChangeSettings = ({ slug, tab, label = 'Change' }: { slug: string; tab: ArrAppSettingsTab; label?: string }) => {
+  const { hasPermission } = useAuth()
+  if (!arrAppSettingsTabs(hasPermission).includes(tab)) return null
+  return <Link {...appLinks.arrAppSettings(slug, tab)} className="text-sm font-medium text-primary hover:underline">{label}</Link>
+}
 
-/** The gear at the top of a page. */
-export const SettingsButton = ({ app, slug, tab }: { app: ArrApp; slug: string; tab?: ArrAppSettingsTab }) => (
-  <Button variant="outline" size="icon" asChild>
-    <Link {...appLinks.arrAppSettings(slug, tab)} aria-label={`${app.name} settings`}><FontAwesomeIcon icon={faGear} /></Link>
-  </Button>
-)
+/** The gear at the top of a page, for whoever can change the settings it opens. */
+export const SettingsButton = ({ app, slug, tab }: { app: ArrApp; slug: string; tab?: ArrAppSettingsTab }) => {
+  const { hasPermission } = useAuth()
+  const tabs = arrAppSettingsTabs(hasPermission)
+  if (tab ? !tabs.includes(tab) : tabs.length === 0 && !hasPermission('remove_arr_apps')) return null
+  return (
+    <Button variant="outline" size="icon" asChild>
+      <Link {...appLinks.arrAppSettings(slug, tab)} aria-label={`${app.name} settings`}><FontAwesomeIcon icon={faGear} /></Link>
+    </Button>
+  )
+}
 
-/** Starts a search run or a check for stuck downloads now. */
+/** Starts a search run or a check for stuck downloads now, for whoever may. */
 export const RunButton = ({ app, job, disabled, onStarted, size }: { app: ArrApp; job: 'search' | 'check'; disabled: boolean; onStarted: () => unknown; size?: 'sm' }) => {
   const { success, error } = useAlerts()
+  const { hasPermission } = useAuth()
   const [starting, setStarting] = useState(false)
+  if (!hasPermission(job === 'search' ? 'keep_searching' : 'stuck_downloads')) return null
   const start = async () => {
     setStarting(true)
     try {

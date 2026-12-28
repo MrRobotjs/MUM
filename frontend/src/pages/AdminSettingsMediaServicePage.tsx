@@ -2,6 +2,7 @@ import { appPaths } from '../router/appLinks';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { useMediaServices } from '../hooks/useMediaServices';
 import { MediaServiceServers } from '../components/mediaServices';
+import { useAuth } from '../contexts/AuthContext';
 import { PageHeader } from '../components';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,7 @@ import { Spinner } from '@/components/ui/spinner'
 export const AdminSettingsMediaServicePage = () => {
   const { serviceId } = useParams({ from: appPaths.mediaService });
   const navigate = useNavigate();
+  const canEdit = useAuth().hasPermission('edit_media_servers');
   const { services, loading, error } = useMediaServices();
   const service = services.find((item) => item.id === serviceId);
 
@@ -52,7 +54,7 @@ export const AdminSettingsMediaServicePage = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={service.name} description={`Turn ${service.name} on or off, see what MUM can do with it, and manage its servers.`} />
+      <PageHeader title={service.name} description={canEdit ? `Turn ${service.name} on or off, see what MUM can do with it, and manage its servers.` : `What MUM can do with ${service.name}, and its servers.`} />
       <MediaServiceServers service={service} />
     </div>
   );

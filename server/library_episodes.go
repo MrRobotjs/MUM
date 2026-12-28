@@ -153,7 +153,7 @@ func decodeEpisodeRevision(w http.ResponseWriter, r *http.Request) (*int64, bool
 }
 
 func (a *App) syncChildCatalogue(w http.ResponseWriter, r *http.Request, c childCatalogue) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sync_libraries")
 	if !ok {
 		return
 	}
@@ -179,7 +179,7 @@ func (a *App) syncChildCatalogue(w http.ResponseWriter, r *http.Request, c child
 			return err
 		}
 		defer tx.Rollback()
-		if _, err = readCatalogueAuthority(r.Context(), tx, p.UUID, access); err != nil {
+		if _, err = readCatalogueAuthority(r.Context(), tx, p.UUID, access, "sync_libraries"); err != nil {
 			return err
 		}
 		if library, err = loadCatalogueLibrary(r.Context(), tx, libraryID); err != nil {
@@ -286,7 +286,7 @@ func (a *App) syncChildrenForRefresh(ctx context.Context, c childCatalogue, acto
 			if err := checkServerRefreshClaim(ctx, tx, claim); err != nil {
 				return err
 			}
-		} else if _, err := readCatalogueAuthority(ctx, tx, actor, access); err != nil {
+		} else if _, err := readCatalogueAuthority(ctx, tx, actor, access, "sync_libraries"); err != nil {
 			return err
 		}
 		current, err := loadCatalogueLibrary(ctx, tx, library.ID)
@@ -346,7 +346,7 @@ func (a *App) syncChildrenForRefresh(ctx context.Context, c childCatalogue, acto
 }
 
 func (a *App) purgeChildCatalogue(w http.ResponseWriter, r *http.Request, c childCatalogue) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sync_libraries")
 	if !ok {
 		return
 	}
@@ -372,7 +372,7 @@ func (a *App) purgeChildCatalogue(w http.ResponseWriter, r *http.Request, c chil
 	var deleted, revision int64
 	access := bearer(r)
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if _, err := readCatalogueAuthority(r.Context(), tx, p.UUID, access); err != nil {
+		if _, err := readCatalogueAuthority(r.Context(), tx, p.UUID, access, "sync_libraries"); err != nil {
 			return err
 		}
 		library, err := loadCatalogueLibrary(r.Context(), tx, libraryID)
@@ -415,7 +415,7 @@ func (a *App) purgeChildCatalogue(w http.ResponseWriter, r *http.Request, c chil
 // catalogueEpisodeItem returns one saved episode of a show for its page,
 // with the show it belongs to.
 func (a *App) catalogueEpisodeItem(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -437,7 +437,7 @@ func (a *App) catalogueEpisodeItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r))
+	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r), "view_libraries")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -520,7 +520,7 @@ var episodeSorts = map[string]string{
 const episodeStreamCount = "(SELECT count(*) FROM media_activity_history h WHERE h.server_id=i.server_id AND h.item_id=i.external_id)"
 
 func (a *App) listChildCatalogue(w http.ResponseWriter, r *http.Request, c childCatalogue) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_libraries")
 	if !ok {
 		return
 	}
@@ -562,7 +562,7 @@ func (a *App) listChildCatalogue(w http.ResponseWriter, r *http.Request, c child
 		return
 	}
 	defer tx.Rollback()
-	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r))
+	session, err := readCatalogueAuthority(r.Context(), tx, p.UUID, bearer(r), "view_libraries")
 	if err != nil {
 		domainError(w, err)
 		return

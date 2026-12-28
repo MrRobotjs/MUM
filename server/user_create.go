@@ -15,10 +15,10 @@ import (
 // for someone who has no account on any media server. Roles are optional and
 // are assigned in the same transaction, so a refused role never leaves a
 // half-made account behind. The same hierarchy rules as role memberships
-// apply: only roles below the actor's rank, only implemented permissions, and
-// only the owner hands out Administrator.
+// apply: Assign Roles is needed, and only roles below the actor's rank that
+// give nothing the actor doesn't have.
 func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "create_users")
 	if !ok {
 		return
 	}
@@ -58,7 +58,7 @@ func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
 		if err := accountPreferenceAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
 			return err
 		}
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "create_users"); err != nil {
 			return err
 		}
 		var duplicate bool
@@ -69,7 +69,7 @@ func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
 			return errUsernameTaken
 		}
 		if len(roles) > 0 {
-			hierarchy, err := readAdminRoleHierarchyActor(r.Context(), tx, p.UUID)
+			hierarchy, err := readAdminRoleHierarchyActor(r.Context(), tx, p.UUID, "assign_roles")
 			if err != nil {
 				return err
 			}
@@ -112,8 +112,8 @@ func (a *App) createUser(w http.ResponseWriter, r *http.Request) {
 var errUsernameTaken = errors.New("username already in use")
 
 // checkAssignableRoles applies the membership rules to each requested role:
-// hierarchy (not protected/auto-managed, below a delegate's ceiling) and only
-// implemented permissions.
+// hierarchy (not protected/auto-managed, below the actor's rank) and only
+// supported permissions that the actor has too.
 func checkAssignableRoles(ctx context.Context, tx *sql.Tx, hierarchy adminRoleHierarchyActor, roles []string) error {
 	for _, role := range roles {
 		if err := checkAdminRoleHierarchyRole(ctx, tx, hierarchy, role, -1); err != nil {
@@ -127,14 +127,9 @@ func checkAssignableRoles(ctx context.Context, tx *sql.Tx, hierarchy adminRoleHi
 			if !permission.Implemented {
 				return ErrConflict
 			}
-		}
-		// Only the owner gives out the Administrator permission.
-		var administrator bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM admin_role_permissions WHERE role_id=? AND permission_id='admin')", role).Scan(&administrator); err != nil {
-			return err
-		}
-		if administrator && !hierarchy.Owner {
-			return ErrForbidden
+			if err := hierarchy.checkGiving(permission.ID); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

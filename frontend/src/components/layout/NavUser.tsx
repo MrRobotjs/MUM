@@ -2,7 +2,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useProfilesFeature } from '../../hooks/useProfile';
 import { appPaths } from '../../router/appLinks';
-import { LOGIN_PATH, ACCOUNT_PATH } from '../../router/routePaths';
+import { LOGIN_PATH, ACCOUNT_PATH, canOpenPage } from '../../router/routePaths';
 "use client"
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome"
@@ -40,7 +40,7 @@ export function NavUser({
   }
 }) {
   const navigate = useNavigate()
-  const { hasAdminAccess } = useAuth()
+  const { hasPermission } = useAuth()
   const profiles = useProfilesFeature()
   const { theme, setTheme } = useTheme()
   const themeLabel = theme === 'dark' ? 'Dark' : theme === 'light' ? 'Light' : 'System'
@@ -97,8 +97,8 @@ export function NavUser({
                 <FontAwesomeIcon icon={faSliders} className="h-4 w-4" />
                 Account Settings
               </DropdownMenuItem>
-              {hasAdminAccess && (
-              <DropdownMenuItem onSelect={() => navigate({ to: "/admin/settings/general" })}>
+              {canOpenPage('/admin/settings', hasPermission) && (
+              <DropdownMenuItem onSelect={() => navigate({ to: canOpenPage('/admin/settings/general', hasPermission) ? '/admin/settings/general' : '/admin/settings' })}>
                 <FontAwesomeIcon icon={faGear} className="h-4 w-4" />
                 App Settings
               </DropdownMenuItem>

@@ -26,6 +26,9 @@ export type Server = {
   version_check?: 'tested' | 'newer' | 'older' | '';
   last_sync_at?: string | null;
   websocket_refresh_interval?: number;
+  revision?: number;
+  /** Someone who isn't an administrator added it or changed its address or key: nobody signs in with it until one allows it. */
+  sign_in_waiting?: boolean;
 };
 
 type ServersResponse = {
@@ -42,16 +45,20 @@ type UseServersOptions = {
   serviceType?: string;
 };
 
+/** Who sees which servers there are. Without View Media Servers only their names, kinds and colours are filled in. */
+export const SERVER_READERS = ['view_media_servers', 'view_streams', 'view_history', 'view_libraries'] as const;
+
 export const useServers = (options: UseServersOptions = {}) => {
   const params = new URLSearchParams();
   if (options.includeStatus) params.append('include_status', 'true');
   if (options.activeOnly) params.append('active_only', 'true');
   if (options.serviceType) params.append('service_type', options.serviceType);
 
+  const { hasAnyPermission } = useAuth();
   const url = `/api/servers${params.toString() ? `?${params.toString()}` : ''}`;
 
   const { data, error, isLoading, mutate } = useSWR<ServersResponse>(
-    url,
+    hasAnyPermission(...SERVER_READERS) ? url : null,
     (url: string) => requestJson<ServersResponse>(url)
   );
 
@@ -64,9 +71,9 @@ export const useServers = (options: UseServersOptions = {}) => {
 };
 
 export const useServerDetail = (serverId?: number) => {
-  const {user,isAdministrator}=useAuth();
+  const {user,hasAnyPermission}=useAuth();
   const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot),token=session.accessToken;
-  const actor=isAdministrator&&token?user?.uuid:undefined;
+  const actor=hasAnyPermission(...SERVER_READERS)&&token?user?.uuid:undefined;
   const url=Number.isSafeInteger(serverId)&&Number(serverId)>0?`/api/servers/${serverId}`:null;
   const read=async()=>{
     if(token!==getAccessToken())throw Error('Session changed. Refresh the server.');

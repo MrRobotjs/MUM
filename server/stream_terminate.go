@@ -74,8 +74,23 @@ func validTerminateMessage(message string) bool {
 	return true
 }
 
+// checkStreamReach lets administrators stop any stream, and other holders of
+// Stop Streams only their own and those of people who rank below them.
+func (a *App) checkStreamReach(ctx context.Context, actor Principal, access, viewer string) error {
+	tx, err := a.beginPermittedRead(ctx, actor.UUID, access, "stop_streams")
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	reach, err := readAdminRoleHierarchyActor(ctx, tx, actor.UUID, "stop_streams")
+	if err != nil || viewer == actor.UUID || reach.Owner || reach.holds("admin") {
+		return err
+	}
+	return checkAdminRoleHierarchyTarget(ctx, tx, reach, viewer)
+}
+
 func (a *App) terminateStream(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "stop_streams")
 	if !ok {
 		return
 	}
@@ -96,14 +111,24 @@ func (a *App) terminateStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var serverID int64
-	var session, kind string
-	err = a.store.reader.QueryRowContext(r.Context(), `SELECT c.server_id,c.external_session_id,s.service_type FROM media_activity_current c
-	 JOIN media_servers s ON s.id=c.server_id WHERE c.history_id=? AND s.is_active=1`, history).Scan(&serverID, &session, &kind)
+	var session, kind, viewer string
+	err = a.store.reader.QueryRowContext(r.Context(), `SELECT c.server_id,c.external_session_id,s.service_type,
+	 coalesce((SELECT l.user_uuid FROM service_links l WHERE l.service_uuid=h.service_uuid AND l.link_kind='owner'),h.service_uuid)
+	 FROM media_activity_current c JOIN media_activity_history h ON h.id=c.history_id
+	 JOIN media_servers s ON s.id=c.server_id WHERE c.history_id=? AND s.is_active=1`, history).Scan(&serverID, &session, &kind, &viewer)
 	if errors.Is(err, sql.ErrNoRows) {
 		fail(w, 404, "STREAM_NOT_FOUND", "This stream has ended or is no longer shown.")
 		return
 	}
 	if err != nil {
+		domainError(w, err)
+		return
+	}
+	if err := a.checkStreamReach(r.Context(), actor, bearer(r), viewer); err != nil {
+		if errors.Is(err, ErrForbidden) {
+			fail(w, 403, "FORBIDDEN", "You can only stop the streams of people below your highest role that lets you stop streams.")
+			return
+		}
 		domainError(w, err)
 		return
 	}

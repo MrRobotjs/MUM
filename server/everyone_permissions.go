@@ -9,11 +9,12 @@ import (
 )
 
 // everyonePermissionIDs are the permissions @everyone can hold: every role
-// permission except Administrator, which only the owner gives to a role.
+// permission except Administrator, which only the owner gives to a role, and
+// those over people and roles, which need a role's rank.
 var everyonePermissionIDs = func() []string {
 	ids := make([]string, 0, len(permissionCatalogue))
 	for _, p := range permissionCatalogue {
-		if p.ID != "admin" {
+		if p.ID != "admin" && !p.RolesOnly {
 			ids = append(ids, p.ID)
 		}
 	}
@@ -48,9 +49,9 @@ func readEveryonePermissions(ctx context.Context, q interface {
 	return v, q.QueryRowContext(ctx, "SELECT revision FROM admin_role_state WHERE singleton=1").Scan(&v.Revision)
 }
 
-// everyonePermissionsRead serves GET /api/admin-roles/everyone to administrators.
+// everyonePermissionsRead serves GET /api/admin-roles/everyone.
 func (a *App) everyonePermissionsRead(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "view_roles"); !ok {
 		return
 	}
 	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
@@ -67,11 +68,11 @@ func (a *App) everyonePermissionsRead(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, v)
 }
 
-// changeEveryonePermissions serves PUT /api/admin-roles/everyone. Any
-// administrator may change it, since @everyone ranks below every role; the
-// role revision guards against saving over someone else's change.
+// changeEveryonePermissions serves PUT /api/admin-roles/everyone.
+// Whoever may edit @everyone changes only permissions they have; the role
+// revision guards against saving over someone else's change.
 func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_everyone")
 	if !ok {
 		return
 	}
@@ -99,7 +100,7 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if !valid {
-		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and only permissions a role can hold, not Administrator")
+		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and only permissions everyone can have: not Administrator, and none about users or roles")
 		return
 	}
 	slices.Sort(wanted)
@@ -107,7 +108,8 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	var result everyonePermissionsView
 	err := a.store.write(ctx, func(tx *sql.Tx) error {
-		if _, err := readAdminRoleHierarchySession(ctx, tx, actor.UUID, bearer(r), input.Revision); err != nil {
+		hierarchy, err := readAdminRoleHierarchySession(ctx, tx, actor.UUID, bearer(r), "edit_everyone", input.Revision)
+		if err != nil {
 			return err
 		}
 		current, err := readEveryonePermissions(ctx, tx)
@@ -116,6 +118,9 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 		}
 		if slices.Equal(current.Permissions, wanted) {
 			return ErrConflict
+		}
+		if err := checkPermissionChange(hierarchy, current.Permissions, wanted); err != nil {
+			return err
 		}
 		// Keep unchanged grants and their password requirements intact.
 		for _, id := range current.Permissions {

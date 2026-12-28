@@ -1,13 +1,12 @@
 import { requestJson } from '../util/apiClient'
 
-/** Which TMDB key Discover uses: the owner's own, the one built into MUM, or none. */
+/** Which TMDB key Discover uses: your own, the one built into MUM, or none. */
 export type TMDBKeySource = 'own' | 'built_in' | 'none'
 
 export type TMDBSettings = {
   revision: number
   source: TMDBKeySource
   built_in: boolean
-  can_edit: boolean
   updated_at: string | null
 }
 
@@ -19,10 +18,10 @@ export const TMDB_SOURCES: Record<TMDBKeySource, string> = {
 
 export function parseTMDBSettings(value: unknown): TMDBSettings {
   const v = value as TMDBSettings
-  if (!v || !Number.isSafeInteger(v.revision) || v.revision < 1 || !(v.source in TMDB_SOURCES) || typeof v.built_in !== 'boolean' || typeof v.can_edit !== 'boolean' ||
+  if (!v || !Number.isSafeInteger(v.revision) || v.revision < 1 || !(v.source in TMDB_SOURCES) || typeof v.built_in !== 'boolean' ||
     (v.updated_at !== null && (typeof v.updated_at !== 'string' || v.updated_at.length > 64)) || (v.source === 'built_in' && !v.built_in))
     throw Error('Invalid TMDB settings')
-  return { revision: v.revision, source: v.source, built_in: v.built_in, can_edit: v.can_edit, updated_at: v.updated_at }
+  return { revision: v.revision, source: v.source, built_in: v.built_in, updated_at: v.updated_at }
 }
 
 /** TMDB's API Key (32 hex characters) or API Read Access Token (starts with "eyJ"). */

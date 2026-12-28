@@ -10,12 +10,13 @@ import { parseUptimeSummaryHours, type UptimeSummaryHour } from './serverUptime'
 
 // Dashboard cards keep their existing view models; these adapters build them
 // from current Go endpoints. Each hook mirrors useAdminApi's return shape.
-// refreshInterval re-reads quietly in the background (milliseconds; off by default).
-export function useDashboardData<T>(key: string | null, fetcher: () => Promise<T>, refreshInterval = 0) {
-  const { user, isAdministrator } = useAuth();
+// refreshInterval re-reads quietly in the background (milliseconds; 0 is off).
+// permission is what the endpoint asks for.
+export function useDashboardData<T>(key: string | null, fetcher: () => Promise<T>, refreshInterval: number, permission: string) {
+  const { user, hasPermission } = useAuth();
   const session = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot);
   const token = session.accessToken;
-  const enabled = Boolean(key && user?.uuid && isAdministrator && token);
+  const enabled = Boolean(key && user?.uuid && hasPermission(permission) && token);
   const { data, error, isLoading, mutate } = useSWR(enabled ? [key, user!.uuid, token] : null, async () => {
     if (!token || token !== getAccessToken()) throw Error('Dashboard session changed. Refresh.');
     const value = await fetcher();

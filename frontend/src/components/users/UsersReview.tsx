@@ -18,11 +18,11 @@ import { answerYourAccount, readYourAccounts, type YourAccount } from '../../lib
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../../lib/editOperations';
 import { cn } from '@/lib/utils';
 
-// Everything on the Users page waiting for an administrator's decision, behind
-// one Review button: server accounts that share an email with someone
-// (Possible matches), accounts that are probably the owner's own (Your
+// Everything on the Users page waiting for a decision, behind one Review
+// button: server accounts that share an email with someone (Possible matches,
+// for Link Accounts), accounts that are probably the owner's own (Your
 // accounts, owner only) and people removed from every server (No server
-// access). Answers never hide an item for good: dismissed and kept items stay
+// access, for Delete Users). Answers never hide an item for good: dismissed and kept items stay
 // in a folded list where they can be restored or acted on later, and only
 // waiting items count towards the button's badge.
 
@@ -36,17 +36,18 @@ const standingLabels: Record<YourAccount['standing'], string> = {
 
 /** The three review lists, shared by the button and the dialog. */
 export function useUsersReview() {
-  const { isOwner } = useAuth();
-  const matches = useSWR('users/link-suggestions', readLinkSuggestions);
+  const { isOwner, hasPermission } = useAuth();
+  const canLink = hasPermission('link_accounts'), canDelete = hasPermission('delete_users');
+  const matches = useSWR(canLink ? 'users/link-suggestions' : null, readLinkSuggestions);
   const yours = useSWR(isOwner ? 'users/your-accounts' : null, readYourAccounts);
-  const access = useSWR('users/without-server-access', readAccessReviews);
+  const access = useSWR(canDelete ? 'users/without-server-access' : null, readAccessReviews);
   const waiting = {
     matches: (matches.data ?? []).filter(s => !s.dismissed).length,
     yours: isOwner ? (yours.data ?? []).filter(a => !a.dismissed).length : 0,
     access: (access.data ?? []).filter(p => !p.kept).length,
   };
-  const refresh = () => Promise.all([matches.mutate(), isOwner ? yours.mutate() : undefined, access.mutate()]);
-  return { isOwner, matches: matches.data ?? [], yours: yours.data ?? [], access: access.data ?? [], waiting, total: waiting.matches + waiting.yours + waiting.access, refresh };
+  const refresh = () => Promise.all([canLink ? matches.mutate() : undefined, isOwner ? yours.mutate() : undefined, canDelete ? access.mutate() : undefined]);
+  return { isOwner, canLink, canDelete, matches: matches.data ?? [], yours: yours.data ?? [], access: access.data ?? [], waiting, total: waiting.matches + waiting.yours + waiting.access, refresh };
 }
 
 /** The header button; its badge counts what is waiting. */
@@ -99,7 +100,7 @@ export function UsersReviewDialog({ onOpenChange, onChanged }: { onOpenChange: (
   const { success, error } = useAlerts();
   const [busy, setBusy] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>(() =>
-    review.waiting.matches ? 'matches' : review.waiting.yours ? 'yours' : review.waiting.access ? 'access' : 'matches');
+    review.waiting.matches ? 'matches' : review.waiting.yours ? 'yours' : review.waiting.access || !review.canLink ? 'access' : 'matches');
 
   const run = async (key: string, action: () => Promise<unknown>, done: string, failed: string) => {
     setBusy(key);
@@ -192,9 +193,9 @@ export function UsersReviewDialog({ onOpenChange, onChanged }: { onOpenChange: (
       footer={<Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>}>
       <Tabs value={tab} onValueChange={next => setTab(next as Tab)} className="space-y-3">
         <TabsList className="max-w-full justify-start overflow-x-auto">
-          <TabsTrigger value="matches">Possible matches {count(review.waiting.matches)}</TabsTrigger>
+          {review.canLink && <TabsTrigger value="matches">Possible matches {count(review.waiting.matches)}</TabsTrigger>}
           {review.isOwner && <TabsTrigger value="yours">Your accounts {count(review.waiting.yours)}</TabsTrigger>}
-          <TabsTrigger value="access">No server access {count(review.waiting.access)}</TabsTrigger>
+          {review.canDelete && <TabsTrigger value="access">No server access {count(review.waiting.access)}</TabsTrigger>}
         </TabsList>
         <TabsContent value="matches">
           <p className="text-sm text-muted-foreground">Server accounts on an unused MUM account that share an email with someone. Linking moves the account, with its play history, to that person; signing in with it then signs in as them.</p>

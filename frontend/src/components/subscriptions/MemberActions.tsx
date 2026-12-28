@@ -8,12 +8,13 @@ import { AddMemberDialog } from './AddMemberDialog'
 import { Choice } from './Choice'
 import { ConfirmAction } from '../users/AccountSettings'
 import { useAlerts } from '../../contexts'
+import { useAuth } from '../../contexts/AuthContext'
 import { usePlans } from '../../hooks/usePlans'
 import { endPlanMember, giveMemberAccess, memberNeeds, removePlanMember, renewPlanMember, type PlanMember } from '../../lib/planMembers'
 import { formatRate, priceEvery, type PlanPrice } from '../../lib/plans'
 import { appLinks } from '../../router/appLinks'
 
-/** What an administrator can do with a member, for the members list and the user page. */
+/** What can be done with a member by those who may change them, for the members list and the user page. */
 export function useMemberActions(refresh: () => Promise<unknown>) {
   const { success, error: showError } = useAlerts()
   const [busy, setBusy] = useState(false)
@@ -84,6 +85,7 @@ const EndMember = ({ member, busy, onEnd, close }: { member: PlanMember; busy: b
 /** What can be done with a member, behind the "⋯" button. */
 export function MemberMenu({ member, refresh, onUserPage = false }: { member: PlanMember; refresh: () => Promise<unknown>; onUserPage?: boolean }) {
   const { busy, give, retake, renew, end, remove } = useMemberActions(refresh)
+  const { hasPermission } = useAuth()
   const [asking, setAsking] = useState<'renew' | 'change' | 'end' | 'remove' | null>(null)
   const ended = member.status === 'ended', close = () => setAsking(null)
   return (
@@ -93,7 +95,7 @@ export function MemberMenu({ member, refresh, onUserPage = false }: { member: Pl
           <Button variant="ghost" size="icon" aria-label={`More for ${member.name}`} disabled={busy}><FontAwesomeIcon icon={faEllipsis} /></Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {onUserPage ? null : <DropdownMenuItem asChild><Link {...appLinks.user(member.user_uuid)}><FontAwesomeIcon icon={faUser} />Open user page</Link></DropdownMenuItem>}
+          {onUserPage || !hasPermission('view_users') ? null : <DropdownMenuItem asChild><Link {...appLinks.user(member.user_uuid)}><FontAwesomeIcon icon={faUser} />Open user page</Link></DropdownMenuItem>}
           {member.status === 'lifetime' || member.by_stripe ? null : <DropdownMenuItem disabled={member.working} onSelect={() => setAsking('renew')}><FontAwesomeIcon icon={member.status === 'payment_due' || member.status === 'trial' ? faCheck : faRotateRight} />{renewLabel(member)}…</DropdownMenuItem>}
           <DropdownMenuItem disabled={member.working} onSelect={() => setAsking('change')}><FontAwesomeIcon icon={faRightLeft} />Change plan…</DropdownMenuItem>
           {ended ? null : <DropdownMenuItem disabled={member.working} onSelect={() => void give(member)}><FontAwesomeIcon icon={faKey} />Give access again</DropdownMenuItem>}

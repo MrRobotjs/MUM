@@ -15,10 +15,10 @@ import (
 // (bandwidth, CPU and memory), read on demand from the server and never
 // stored. Only modules that implement statisticsReader offer them.
 
-// statisticsSource checks the administrator and the server, then returns the
+// statisticsSource checks the permission and the server, then returns the
 // server's module when supports accepts it; done releases its request slot.
 func (a *App) statisticsSource(w http.ResponseWriter, r *http.Request, supports func(any) bool) (any, int64, func(), bool) {
-	if _, ok := a.require(w, r, "administrator"); !ok {
+	if _, ok := a.require(w, r, "view_media_servers"); !ok {
 		return nil, 0, nil, false
 	}
 	id, ok := pathID(w, r, "server")

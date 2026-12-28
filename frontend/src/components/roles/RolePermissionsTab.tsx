@@ -19,7 +19,7 @@ const savedMembers = (role: AdminRole) => MEMBER_PERMISSION_IDS.filter((id) => r
 
 export const RolePermissionsTab = ({ role, permissions, onUpdate }: RolePermissionsTabProps) => {
   const { success, error: showError } = useAlerts()
-  const {user,isOwner} = useAuth()
+  const {user} = useAuth()
   const active = useRef(true)
   useEffect(() => {active.current=true;return()=>{active.current=false}}, [])
   const [baseRole,setBaseRole] = useState(role)
@@ -34,7 +34,6 @@ export const RolePermissionsTab = ({ role, permissions, onUpdate }: RolePermissi
   const savedAdministrator = (role.permissions || []).some((p) => (p.name || '').toLowerCase() === 'administrator')
   const [isAdministrator, setIsAdministrator] = useState<boolean>(savedAdministrator)
   const [memberPermissions, setMemberPermissions] = useState<string[]>(savedMembers(role))
-  const memberAvailable = MEMBER_PERMISSION_IDS.every((id) => permissions.some((p) => p.implemented && p.id === id))
 
   useEffect(() => {
     setBaseRole(role)
@@ -55,7 +54,7 @@ export const RolePermissionsTab = ({ role, permissions, onUpdate }: RolePermissi
       // Administrator when switched on, then the chosen permissions below it.
       const permissionIds = [...(isAdministrator && adminPermission ? [adminPermission.id] : []), ...memberPermissions]
 
-      if (!user) throw new Error('Sign in as the owner before saving.')
+      if (!user) throw new Error('Sign in again before saving.')
       await changeAdminRole({actor_uuid:user.uuid,snapshot_revision:baseRole.snapshot_revision,mutations_available:baseRole.mutations_available}, 'update', baseRole, {...valuesFromRole(baseRole),permission_ids:permissionIds})
       if (!active.current || token !== getAccessToken()) return
       success('Permissions saved successfully')
@@ -70,7 +69,7 @@ export const RolePermissionsTab = ({ role, permissions, onUpdate }: RolePermissi
 
   return (
     <form id="admin-role-permissions-form" onSubmit={handleSubmit} className="space-y-6">
-      <RolePermissionFields administrator={isAdministrator} onAdministratorChange={setIsAdministrator} available={!!adminPermission} canGrant={isOwner} memberPermissions={memberPermissions} onMemberPermissionsChange={role.mutations_available ? setMemberPermissions : undefined} memberAvailable={memberAvailable} />
+      <RolePermissionFields administrator={isAdministrator} onAdministratorChange={role.mutations_available && adminPermission ? setIsAdministrator : undefined} memberPermissions={memberPermissions} onMemberPermissionsChange={role.mutations_available ? setMemberPermissions : undefined} />
       <UnsavedChangesBar dirty={dirty} saving={submitting} onReset={() => { setIsAdministrator(savedAdministrator); setMemberPermissions(savedMembers(role)) }} formId="admin-role-permissions-form" saveLabel="Save permissions" />
     </form>
   )

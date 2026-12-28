@@ -1,7 +1,7 @@
-import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faTags, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
+import { PageLink } from '../components/common/PageLink';
 import { ServiceBadge, badgeTintClasses, badgeTintVariables } from '@/components/common/Badge';
 import { cn } from '@/lib/utils';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -44,7 +44,7 @@ const ServerBadgesCard = ({ server }: { server: ServerBadges }) => (
                 <p className="text-sm text-muted-foreground">{badge.description}</p>
               </div>
               {badge.count > 0 ? (
-                <Link
+                <PageLink
                   to="/admin/users"
                   search={{ badge: badgeFilterValue(server.serviceType, badge.badge), server: String(server.serverId) }}
                   className="inline-flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-sm font-medium hover:bg-accent"
@@ -52,7 +52,7 @@ const ServerBadgesCard = ({ server }: { server: ServerBadges }) => (
                 >
                   {badge.count}
                   <FontAwesomeIcon icon={faChevronRight} className="size-3 text-muted-foreground" />
-                </Link>
+                </PageLink>
               ) : (
                 <span className="shrink-0 px-2 text-sm text-muted-foreground" title="No accounts have this badge">0</span>
               )}

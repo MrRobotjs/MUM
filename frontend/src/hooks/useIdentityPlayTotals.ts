@@ -8,9 +8,9 @@ import type {TimelineSource} from '../lib/identityTimeline';
 // One person's play totals for the Profile tab, for one source of the
 // History tab's picker, read again every half minute.
 export function useIdentityPlayTotals(target:string|undefined,source:TimelineSource,enabled=true){
-  const {user,isAdministrator}=useAuth();
+  const {user,hasPermission}=useAuth();
   const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const scope=isAdministrator?'all':'own';
+  const scope=hasPermission('view_history')?'all':'own';
   const actor=enabled&&target&&session.accessToken?user?.uuid:undefined;
   const state=useSWR(actor&&target?['identity-plays',actor,scope,target,source,session.accessToken]:null,
     ([,identity,selectedScope,selectedTarget,selectedSource]:[string,string,'own'|'all',string,TimelineSource,string])=>fetchIdentityPlayTotals(identity,selectedTarget,selectedScope,selectedSource),

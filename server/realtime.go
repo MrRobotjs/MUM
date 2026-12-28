@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -312,13 +313,13 @@ func (h *realtimeHub) canSubscribe(ctx context.Context, p Principal, channel str
 		return true
 	}
 	if channel == "history."+p.UUID+".all" {
-		return p.Admin
+		return p.can("view_history")
 	}
 	if channel == "activity."+p.UUID+".own" {
 		return true
 	}
 	if channel == "activity."+p.UUID+".all" {
-		return p.Admin
+		return p.can("view_streams")
 	}
 	if channel == "notifications."+p.UUID {
 		return true // everyone has their own inbox; it holds only what they may see
@@ -326,8 +327,17 @@ func (h *realtimeHub) canSubscribe(ctx context.Context, p Principal, channel str
 	if channel == "chat.global" {
 		return true
 	}
-	if channel == "system.logs" || channel == "system.sync_status" || channel == serverHealthChannel || channel == scheduledTasksChannel || channel == keepSearchingChannel {
-		return p.Admin
+	switch channel {
+	case "system.logs":
+		return p.can("view_logs")
+	case keepSearchingChannel:
+		return p.can("view_arr_apps")
+	case "system.sync_status":
+		return p.can("edit_media_servers") || p.can("sync_libraries")
+	case scheduledTasksChannel:
+		return slices.ContainsFunc(scheduledTaskReaders, p.can)
+	case serverHealthChannel:
+		return p.can("view_media_servers")
 	}
 	parts := strings.Split(channel, ".")
 	if len(parts) != 3 || parts[2] != "sessions" {

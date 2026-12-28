@@ -26,6 +26,7 @@ import {
   faXmarkCircle,
   faLink,
   faDatabase,
+  faFileImport,
 } from '@fortawesome/free-solid-svg-icons';
 
 import { useAlerts } from '../contexts';
@@ -53,6 +54,9 @@ import { TofaResources } from '../components/servers/TofaResources';
 import { SettingHeader, SettingIcon, TabHeading } from '../components/users/AccountSettings';
 import '../components/dashboard/ServerHealth.css';
 import { ActivityStatistics } from '../components/dashboard/ActivityCard';
+import { HistoryImportDialog } from '../components/mediaServices/HistoryImportDialog';
+import { importsHistory, type HistoryService } from '../lib/playHistory';
+import { fetchServerAccounts } from '../lib/serverAccounts';
 
 type ServerTab = 'overview' | 'users' | 'libraries' | 'history' | 'graphs' | 'resources' | 'uptime';
 
@@ -156,16 +160,20 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
     mutate: () => Promise<unknown>;
   };
 
-  const {user:actor,isAdministrator}=useAuth();
+  const {user:actor,hasPermission}=useAuth();
+  const canViewServer=hasPermission('view_media_servers'),canEditServer=hasPermission('edit_media_servers');
+  const canViewLibraries=hasPermission('view_libraries'),canSyncLibraries=hasPermission('sync_libraries');
+  const canViewUsers=hasPermission('view_users');
+  const canAct=canEditServer||canSyncLibraries;
   const auth=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const testKey=isAdministrator&&actor&&auth.accessToken&&server?`${actor.uuid}:${auth.accessToken}:${numericServerId}:${server.revision}`:'';
+  const testKey=canAct&&actor&&auth.accessToken&&server?`${actor.uuid}:${auth.accessToken}:${numericServerId}:${server.revision}`:'';
   const liveTestKey=useRef(testKey);liveTestKey.current=testKey;
   const testRun=useRef<{key:string;abort:AbortController}|null>(null);
   const [testBusyKey,setTestBusyKey]=useState<string|null>(null);
   const [testNeedsReadKey,setTestNeedsReadKey]=useState<string|null>(null);
   const testingConnection=Boolean(testKey&&testBusyKey===testKey);
   useEffect(()=>{liveTestKey.current=testKey;testRun.current?.abort.abort();testRun.current=null;setTestBusyKey(null);return()=>{liveTestKey.current='';testRun.current?.abort.abort();};},[testKey]);
-  const syncPageKey=isAdministrator&&actor&&auth.accessToken&&numericServerId?`${actor.uuid}:${auth.accessToken}:${numericServerId}`:'';
+  const syncPageKey=canAct&&actor&&auth.accessToken&&numericServerId?`${actor.uuid}:${auth.accessToken}:${numericServerId}`:'';
   const liveSyncKey=useRef(syncPageKey);liveSyncKey.current=syncPageKey;
   const syncRun=useRef<{key:string;abort:AbortController}|null>(null);
   const [syncBusy,setSyncBusy]=useState<{key:string;scope:ServerSyncScope}|null>(null);
@@ -175,10 +183,14 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
   // Sync libraries offers the Libraries page's choice and starts the same
   // background run; that page's list (shared with it) says whether the server
   // has episodes or tracks to offer. A finished run changes the counts here.
-  const librariesKey=section==='overview'&&isAdministrator&&actor?.uuid&&auth.accessToken&&numericServerId?['server-libraries',actor.uuid,auth.accessToken,numericServerId,'all'] as const:null;
+  const librariesKey=section==='overview'&&canSyncLibraries&&actor?.uuid&&auth.accessToken&&numericServerId?['server-libraries',actor.uuid,auth.accessToken,numericServerId,'all'] as const:null;
   const {data:librariesPage}=useSWR(librariesKey,([, , , id,records])=>fetchServerLibraries(id,records),{keepPreviousData:true});
   const librariesSync=useLibrariesSync(numericServerId??0,()=>{void refresh().catch(()=>undefined);void refreshLibraries();});
   const [chooseLibrariesSync,setChooseLibrariesSync]=useState(false);
+  const [importingHistory,setImportingHistory]=useState(false);
+  // Without View Users the count comes from the server's own accounts.
+  const accountsKey=section==='overview'&&canViewServer&&!canViewUsers&&actor?.uuid&&auth.accessToken&&numericServerId?['server-accounts-total',actor.uuid,auth.accessToken,numericServerId] as const:null;
+  const {data:accounts}=useSWR(accountsKey,([, , ,id])=>fetchServerAccounts(id,{records:'all',search:'',sort:'username_asc',page:1,pageSize:25}));
 
   const serviceType = server?.service_type || 'unknown';
 
@@ -198,7 +210,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
     () => libraries.reduce((sum, lib) => sum + (lib.item_count ?? (lib.catalogue?.synced_at ? lib.catalogue.item_count ?? 0 : 0)), 0),
     [libraries]
   );
-  const userCount = usersPagination?.total_items ?? users.length;
+  const userCount = canViewUsers ? usersPagination?.total_items ?? users.length : accounts?.total_items ?? 0;
 
   const refreshAll = async () => {
     const key=testKey,page=syncPageKey;
@@ -251,12 +263,12 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
             <span className="text-destructive">Server not found or its URL conflicts with another server. Check the server nicknames in settings.</span>
           </CardContent>
         </Card>
-        <Link to="/admin/servers">
+        {canViewServer && <Link to="/admin/servers">
           <Button>
             <FontAwesomeIcon icon={faArrowLeft} className="mr-2 h-4 w-4" />
             Back to Servers
           </Button>
-        </Link>
+        </Link>}
       </div>
     );
   }
@@ -285,12 +297,12 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
             <span className="text-destructive">{message}</span>
           </CardContent>
         </Card>
-        <Link to="/admin/servers">
+        {canViewServer && <Link to="/admin/servers">
           <Button>
             <FontAwesomeIcon icon={faArrowLeft} className="mr-2 h-4 w-4" />
             Back to Servers
           </Button>
-        </Link>
+        </Link>}
       </div>
     );
   }
@@ -311,12 +323,12 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
                 <FontAwesomeIcon icon={faServer} className="w-3 h-3" />
                 {serviceMeta.label}
               </span>
-              <Badge
+              {canViewServer && <Badge
                 variant={statusOnline ? 'default' : 'secondary'}
                 className={!statusOnline ? 'bg-destructive/10 text-destructive border-destructive/30' : ''}
               >
                 {statusOnline === null ? 'Unknown' : statusOnline ? 'Online' : 'Offline'}
-              </Badge>
+              </Badge>}
               {serverHost ? (
                 <span className="inline-flex items-center rounded-md bg-blue-50 dark:bg-blue-400/10 px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-400 ring-1 ring-inset ring-blue-600/20 dark:ring-blue-500/20 gap-1">
                   <FontAwesomeIcon icon={faLink} className="w-3 h-3" />
@@ -360,14 +372,14 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
                 ) : <span className="dashboard-health-note">Accounts on this server</span>}
               </div>
             </div>
-            <div className="dashboard-health-tile dashboard-overview-tile">
+            {canViewLibraries && <div className="dashboard-health-tile dashboard-overview-tile">
               <SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faDatabase} className="w-4 h-4" /></SettingIcon>
               <div className="dashboard-health-body">
                 <p className="text-xs uppercase tracking-wide text-muted-foreground">Libraries</p>
                 <p className="text-lg font-semibold">{libraries.length.toLocaleString()}</p>
                 <span className="dashboard-health-note">{totalItems.toLocaleString()} items</span>
               </div>
-            </div>
+            </div>}
             <div className="dashboard-health-tile dashboard-overview-tile">
               <SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faRotate} className="w-4 h-4" /></SettingIcon>
               <div className="dashboard-health-body">
@@ -442,14 +454,14 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
             </CardContent>
           </Card>
 
-          {numericServerId !== undefined && ['plex', 'jellyfin', 'emby', 'audiobookshelf', 'tofa'].includes(serviceType.toLowerCase()) && (
+          {hasPermission('view_history') && numericServerId !== undefined && ['plex', 'jellyfin', 'emby', 'audiobookshelf', 'tofa'].includes(serviceType.toLowerCase()) && (
             <ActivityStatistics fixedServer={{ id: numericServerId, name: server.server_nickname || 'this server' }} />
           )}
 
-          <Card>
+          {canAct && <Card>
             <CardHeader>
               <div className="flex flex-wrap items-start justify-between gap-4">
-                <TabHeading icon={faPlug} title="Actions" description="Test the connection and sync users and libraries." />
+                <TabHeading icon={faPlug} title="Actions" description={!canEditServer ? 'Sync this server’s libraries.' : !canSyncLibraries ? 'Test the connection and sync users.' : 'Test the connection and sync users and libraries.'} />
                 <Button variant="outline" size="sm" disabled={testingConnection||syncingUsers} onClick={()=>void refreshAll().catch(()=>showError('Saved state could not be refreshed. Reload the page before another action.'))}>
                   <FontAwesomeIcon icon={faRotate} />
                   Refresh saved state
@@ -458,7 +470,7 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
             </CardHeader>
             <CardContent className="space-y-4">
               {/* One row per job, like the settings pages: what it does, then its buttons. */}
-              <SettingHeader title="Connection" icon={<SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faPlug} className="w-4 h-4" /></SettingIcon>}
+              {canEditServer && <><SettingHeader title="Connection" icon={<SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faPlug} className="w-4 h-4" /></SettingIcon>}
                 summary="Check that MUM can reach this server and read its version."
                 action={<Button
                   variant="outline"
@@ -468,28 +480,30 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
                 >
                   {testingConnection ? <><Spinner className="h-4 w-4" />Testing</> : <><FontAwesomeIcon icon={faPlug} />Test connection</>}
                 </Button>} />
-              <Separator />
+              <Separator /></>}
               <SettingHeader title="Sync" icon={<SettingIcon className="bg-primary/20 text-primary"><FontAwesomeIcon icon={faRotate} className="w-4 h-4" /></SettingIcon>}
-                summary="Fetch this server's users and libraries."
+                summary={`Fetch this server's ${[...(canEditServer ? ['users'] : []), ...(canSyncLibraries ? ['libraries'] : [])].join(' and ')}.`}
                 action={<>
-                  <Button variant="outline" size="sm" onClick={()=>void handleSync('users')} disabled={syncUnavailable}>
+                  {canEditServer && <Button variant="outline" size="sm" onClick={()=>void handleSync('users')} disabled={syncUnavailable}>
                     {syncingUsers ? <><Spinner className="h-4 w-4" />Syncing</> : <><FontAwesomeIcon icon={faUsers} />Sync users</>}
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={()=>setChooseLibrariesSync(true)} disabled={syncUnavailable||librariesSync.syncing||!librariesPage}>
+                  </Button>}
+                  {canSyncLibraries && <Button variant="outline" size="sm" onClick={()=>setChooseLibrariesSync(true)} disabled={syncUnavailable||librariesSync.syncing||!librariesPage}>
                     {librariesSync.syncing ? <><Spinner className="h-4 w-4" />Syncing</> : <><FontAwesomeIcon icon={faDatabase} />Sync libraries</>}
-                  </Button>
+                  </Button>}
                 </>} />
               {librariesSync.running&&librariesSync.task?.progress&&<div className="max-w-md"><RefreshProgress scope="libraries" progress={librariesSync.task.progress} /></div>}
               {librariesSync.waiting&&!librariesSync.running&&<p className="text-xs text-muted-foreground">Library sync waiting for another server&apos;s library sync to finish.</p>}
               {(testNeedsReadKey===testKey||syncNeedsReadKey===syncPageKey)&&<p className="text-sm text-muted-foreground">Inspect saved state before another action.</p>}
             </CardContent>
-          </Card>
+          </Card>}
         </div>) : null}
 
         {/* Everyone's plays on this server, as on the History page */}
         {section === 'history' ? (
           numericServerId !== undefined && HISTORY_SERVICES.has(serviceType.toLowerCase()) ? (
-            <ServerHistory key={numericServerId} serverId={String(numericServerId)} description={`Everyone’s plays on ${server.server_nickname || 'this server'}, newest first.`} />
+            <ServerHistory key={numericServerId} serverId={String(numericServerId)}
+              actions={hasPermission('import_history') && !canViewServer && importsHistory(serviceType.toLowerCase()) ? <Button variant="outline" size="sm" onClick={() => setImportingHistory(true)}><FontAwesomeIcon icon={faFileImport} />Import History</Button> : undefined}
+              description={`Everyone’s plays on ${server.server_nickname || 'this server'}, newest first.`} />
           ) : (
             <Card>
               <CardContent className="p-6 text-sm text-muted-foreground">Play history is available for Plex, Jellyfin, Emby and Audiobookshelf servers.</CardContent>
@@ -528,6 +542,9 @@ export const ServerDetailPage = ({ section = 'overview' }: { section?: ServerTab
             </Card>
           )
         ) : null}
+
+        {numericServerId !== undefined && importsHistory(serviceType.toLowerCase()) && importingHistory && <HistoryImportDialog open onOpenChange={setImportingHistory}
+          server={{ id: numericServerId, server_nickname: server.server_nickname ?? 'this server' }} service={serviceType.toLowerCase() as HistoryService} />}
 
         <SyncLibrariesDialog open={chooseLibrariesSync} onOpenChange={setChooseLibrariesSync} serverName={librariesPage?.server_name ?? server.server_nickname ?? 'this server'}
           episodesAndTracksSupported={librariesPage?.episodes_and_tracks_supported ?? false} childrenLabel={serverLayout(serviceType).children} onStart={include=>void librariesSync.start(include)} />

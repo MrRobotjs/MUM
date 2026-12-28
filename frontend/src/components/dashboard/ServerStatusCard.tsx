@@ -1,4 +1,4 @@
-import { appPaths, appLinks, arrAppPageLink } from '../../router/appLinks';
+import { appLinks, arrAppPageLink } from '../../router/appLinks';
 import { serverNicknameSlug } from '../../lib/serverNickname';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useEffect, useState } from 'react'
@@ -14,6 +14,7 @@ import { faRotate, faHeartPulse } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner'
 import { useAlerts } from '@/contexts';
+import { useAuth } from '@/contexts/AuthContext';
 import { useServers } from '@/hooks/useServers';
 import { useArrApps } from '@/hooks/useArrApps';
 import { arrAppSlugById } from '@/lib/arrApps';
@@ -56,13 +57,14 @@ const MiniUptime = ({ hours, now, settings }: { hours: UptimeSummaryHour[]; now:
 // The dashboard's Server Health card: a summary, then one tile per server
 // with its logo, status and a bar of its last 24 hours. A tile opens the server.
 export const ServerStatusCard = () => {
+  const { hasPermission } = useAuth();
+  const canSeeArrApps = hasPermission('view_arr_apps');
   const { servers: colorServers } = useServers();
   // MUM checks servers in the background and announces changes; the card
   // also re-reads every 30 seconds, and the uptime bars every minute.
-  const { data, loading, error, mutate } = useDashboardData<ServerStatusResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000);
-  const { data: integrations, loading: integrationsLoading, error: integrationsError, mutate: mutateIntegrations } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000);
+  const { data, loading, error, mutate } = useDashboardData<ServerStatusResponse>('dashboard:server-health', () => fetchServerHealth(), 30_000, 'view_media_servers');
+  const { data: integrations, loading: integrationsLoading, error: integrationsError, mutate: mutateIntegrations } = useDashboardData('dashboard:integration-health', () => fetchIntegrationHealth(), 30_000, 'view_arr_apps');
   const { data: uptime, mutate: mutateUptime } = useSWR('dashboard:server-uptime', () => readUptimeSummary(), { refreshInterval: 60_000 });
-  // Only administrators get Arr app health, so the app list is asked for once it's here.
   const { apps: arrApps } = useArrApps((integrations?.length ?? 0) > 0);
   const { success, error: showError } = useAlerts();
   const { formatTimestamp, current: display } = useAccountDisplay();
@@ -87,7 +89,7 @@ export const ServerStatusCard = () => {
     setIsRefreshing(true);
     try {
       // An explicit refresh probes each active server before re-reading stored status.
-      const [refreshed] = await Promise.all([mutate(fetchServerHealth(true), { revalidate: false }), mutateIntegrations(fetchIntegrationHealth(true), { revalidate: false })]);
+      const [refreshed] = await Promise.all([mutate(fetchServerHealth(true), { revalidate: false }), canSeeArrApps ? mutateIntegrations(fetchIntegrationHealth(true), { revalidate: false }) : undefined]);
       void mutateUptime();
       const refreshedAt = (refreshed as ServerStatusResponse | undefined)?.meta?.generated_at ?? generatedAt;
       if (refreshedAt) setLastUpdatedAt(refreshedAt);

@@ -72,10 +72,10 @@ const ReviewList = ({ tab, query }: { tab: 'pending' | 'failed' | 'all'; query: 
  * address, so each can be linked to.
  */
 export const RequestsPage = () => {
-  const { isAdministrator, hasPermission } = useAuth()
+  const { hasPermission } = useAuth()
   const canReviewRequests = hasPermission('review_requests')
   const canViewRequests = hasPermission('view_requests')
-  const access = { view: canViewRequests, review: canReviewRequests, administrator: isAdministrator }
+  const access = { view: canViewRequests, review: canReviewRequests, block: hasPermission('block_titles') }
   const query = requestsSearch(useSearch({ strict: false }) as Record<string, unknown>)
   const navigate = useNavigate()
   const counts = useRequestCounts(canViewRequests)

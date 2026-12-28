@@ -11,8 +11,8 @@ import {
   SelectValue,
 } from '../ui/select';
 import { type Library } from '../../hooks/useLibraries';
-import { useProviderFeatures } from '../../hooks/useProviderFeatures';
-import { useServerOptions } from '../../hooks/useServerOptions';
+import { useUserServers } from '../../hooks/useUserServers';
+import { accountCapabilities, fetchUserServerLibraries } from '../../lib/userServers';
 import { requestJson } from '../../util/apiClient';
 import { localDayStart, tomorrow } from '../../util/calendarDates';
 import { EditOperationsClient, readEditExpiry, editExpiryNote, type EditExpiryOverview, type EditIntent, type EditReceipt } from '../../lib/editOperations';
@@ -134,7 +134,10 @@ interface LibraryServerSelection {
 export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, initialAction = '', userNames = {} }: EditUsersModalProps) => {
   const [action, setAction] = useState<string>(initialAction);
   const desktop = useMediaQuery('(min-width: 1024px)');
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const canEdit = hasPermission('edit_users');
+  const canLink = hasPermission('link_accounts');
+  const canDelete = hasPermission('delete_users');
   const actor = user?.uuid ?? '';
   const auth = useSyncExternalStore(subscribeToAuthStore, getAuthSnapshot);
   const { error } = useAlerts();
@@ -277,9 +280,9 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     if (noneDated && expirationMode !== 'set') setExpirationMode('set');
   }, [noneDated, expirationMode]);
 
-  const { servers } = useServerOptions();
+  const { servers } = useUserServers();
   const reviewServerStyle = (server: { id: number; serviceType: string }) => serverColorStyle(server.serviceType, servers.find(item => item.id === server.id)?.color);
-  const { data: providerFeatures } = useProviderFeatures();
+  const capabilities = useMemo(() => accountCapabilities(servers), [servers]);
 
   useEffect(() => {
     if (isOpen) {
@@ -317,20 +320,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     }
   }, [isOpen, selectionKey, draftEpoch, auth.generation]);
 
-  const libraryScopedSupportByService = useMemo(() => {
-    const metadata = providerFeatures ?? {};
-    return Object.entries(metadata).reduce<Record<string, boolean>>((acc, [serviceType, value]) => {
-      acc[String(serviceType).toLowerCase()] = value.supports_library_scoped_grants === true;
-      return acc;
-    }, {});
-  }, [providerFeatures]);
+  const libraryScopedSupportByService = useMemo<Record<string, boolean>>(() =>
+    Object.fromEntries(Object.entries(capabilities).map(([serviceType, held]) => [serviceType, held.includes('users.libraries.update')])), [capabilities]);
 
   // The cards follow the accounts read for Features and what each media service can change.
   const featureCards = useMemo(() => {
     if (!featureAccounts) return null;
-    const capabilities = Object.fromEntries(Object.entries(providerFeatures ?? {}).map(([type, value]) => [type.toLowerCase(), value.capabilities ?? []]));
     return featureServers(featureAccounts, capabilities);
-  }, [featureAccounts, providerFeatures]);
+  }, [featureAccounts, capabilities]);
 
   const getDisplayName = (data: {
     display_name?: string | null;
@@ -383,7 +380,6 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             email?: string | null;
           };
         };
-        type LibrariesResponse = { data: Library[] };
 
         const selectedUuids = Array.from(selectedUserIds);
         if (selectedUuids.length === 0) {
@@ -469,10 +465,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
             let serverError: string | null = null;
 
             try {
-              const response = await requestJson<LibrariesResponse>(
-                `/api/libraries?server_id=${serverId}&include_server=true`
-              );
-              librariesForServer = response?.data ?? [];
+              librariesForServer = await fetchUserServerLibraries(serverId);
             } catch (err) {
               serverError =
                 err instanceof Error ? err.message : 'Failed to load libraries for this server.';
@@ -1070,18 +1063,18 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="unchanged">No change</SelectItem>
-                  <SelectItem value="disable">
+                  {canEdit && <SelectItem value="disable">
                     <FontAwesomeIcon icon={faBan} className="mr-2" />
                     Disable access
-                  </SelectItem>
-                  <SelectItem value="enable">
+                  </SelectItem>}
+                  {canEdit && <SelectItem value="enable">
                     <FontAwesomeIcon icon={faRotateLeft} className="mr-2" />
                     Re-enable access
-                  </SelectItem>
-                  <SelectItem value="delete" disabled={otherChanges} className="text-destructive">
+                  </SelectItem>}
+                  {canDelete && <SelectItem value="delete" disabled={otherChanges} className="text-destructive">
                     <FontAwesomeIcon icon={faTrash} className="mr-2" />
                     Delete users
-                  </SelectItem>
+                  </SelectItem>}
                 </SelectContent>
               </Select>
             </div>
@@ -1362,12 +1355,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   // The dropdown and the desktop sidebar list the same actions; Server access,
   // which also deletes users, is kept apart at the end.
   const actions = [
-    { value: 'modify_libraries', label: 'Library access', icon: faFolder, hint: 'Choose which libraries they can see' },
-    { value: 'manage_expiration', label: 'Expiration', icon: faCalendar, hint: 'Set, extend or clear access dates' },
-    { value: 'manage_features', label: 'Features', icon: faSliders, hint: 'Downloads, Live TV, Plex Home and 4K transcoding' },
-    { value: 'manage_purge_protection', label: 'Purge protection', icon: faShieldHalved, hint: 'Keep them out of inactivity purges' },
-    { value: 'manage_local_link', label: 'Linked accounts', icon: faLink, hint: 'Which MUM account each server account belongs to' },
-    { value: 'manage_server_access', label: 'Server access', icon: faBan, hint: 'Disable, re-enable or delete users' },
+    ...(canEdit ? [
+      { value: 'modify_libraries', label: 'Library access', icon: faFolder, hint: 'Choose which libraries they can see' },
+      { value: 'manage_expiration', label: 'Expiration', icon: faCalendar, hint: 'Set, extend or clear access dates' },
+      { value: 'manage_features', label: 'Features', icon: faSliders, hint: 'Downloads, Live TV, Plex Home and 4K transcoding' },
+      { value: 'manage_purge_protection', label: 'Purge protection', icon: faShieldHalved, hint: 'Keep them out of inactivity purges' },
+    ] : []),
+    ...(canLink ? [{ value: 'manage_local_link', label: 'Linked accounts', icon: faLink, hint: 'Which MUM account each server account belongs to' }] : []),
+    ...(canEdit || canDelete ? [{ value: 'manage_server_access', label: 'Server access', icon: faBan, hint: canEdit && canDelete ? 'Disable, re-enable or delete users' : canEdit ? 'Disable or re-enable users' : 'Delete users' }] : []),
   ];
   const selectedAction = actions.find(item => item.value === action);
   const deleting = action === 'manage_server_access' && serverAccess === 'delete';

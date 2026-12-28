@@ -437,7 +437,7 @@ func claimPlexShares(ctx context.Context, tx *sql.Tx, user, account string, conf
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT sa.uuid,sa.server_id,coalesce((SELECT l.user_uuid FROM service_links l WHERE l.service_uuid=sa.uuid AND l.link_kind='owner'),'')
 	 FROM service_accounts sa JOIN media_servers m ON m.id=sa.server_id
-	 WHERE m.service_type='plex' AND m.is_active=1 AND sa.is_active=1 AND sa.removed_at IS NULL
+	 WHERE m.service_type='plex' AND m.is_active=1 AND m.sign_in_waiting=0 AND sa.is_active=1 AND sa.removed_at IS NULL
 	 AND ((sa.external_user_id<>? AND sa.external_user_id=?) OR (sa.external_user_id=? AND sa.external_account_id=?)) ORDER BY sa.server_id,sa.uuid`, plexOwnerAccountID, account, plexOwnerAccountID, account)
 	if err != nil {
 		return 0, err

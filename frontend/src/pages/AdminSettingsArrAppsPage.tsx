@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components'
+import { PageLink } from '../components/common/PageLink'
 import { AddArrAppDialog } from '../components/arrApps/AddArrAppDialog'
 import { ArrAppSettingsCard } from '../components/arrApps/ArrAppSettingsCard'
+import { useAuth } from '../contexts/AuthContext'
 import { useArrApps } from '../hooks/useArrApps'
 import { useKeepSearching } from '../hooks/useKeepSearching'
 import { useStuckDownloads } from '../hooks/useStuckDownloads'
@@ -19,13 +20,14 @@ export const AdminSettingsArrAppsPage = () => {
   const { apps, loading, error } = useArrApps()
   const { searches } = useKeepSearching()
   const { stuck } = useStuckDownloads()
+  const canEdit = useAuth().hasPermission('edit_arr_apps')
   const [adding, setAdding] = useState(false)
   const sorted = [...apps].sort((a, b) => a.name.localeCompare(b.name))
 
   return (
     <div className="space-y-6">
       <PageHeader title="Arr Apps" description="The Arr apps MUM connects to. Requests, Keep searching and Stuck downloads all use them."
-        actions={<Button onClick={() => setAdding(true)}><FontAwesomeIcon icon={faPlus} />Add app</Button>} />
+        actions={canEdit ? <Button onClick={() => setAdding(true)}><FontAwesomeIcon icon={faPlus} />Add app</Button> : undefined} />
       {error ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
@@ -47,11 +49,11 @@ export const AdminSettingsArrAppsPage = () => {
             ))}
           </div>
           <p className="text-sm text-muted-foreground">
-            Whether an app takes requests is set in <Link to={appPaths.discoverSettings} className="font-medium underline underline-offset-4">Discover</Link>; these cards only show it.
+            Whether an app takes requests is set in <PageLink to={appPaths.discoverSettings} className="font-medium underline underline-offset-4">Discover</PageLink>; these cards only show it.
           </p>
         </>
       )}
-      <AddArrAppDialog open={adding} onOpenChange={setAdding} />
+      {canEdit && <AddArrAppDialog open={adding} onOpenChange={setAdding} />}
     </div>
   )
 }

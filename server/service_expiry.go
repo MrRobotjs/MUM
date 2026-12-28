@@ -27,10 +27,10 @@ type serviceExpiryRecord struct {
 
 func readServiceExpiry(ctx context.Context, tx *sql.Tx, actor, access, target string) (serviceExpiryRecord, error) {
 	out := serviceExpiryRecord{Actor: actor, Target: target, Reason: "available", LocalOnly: true}
-	if err := notificationAuthority(ctx, tx, actor, access); err != nil {
+	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return out, err
 	}
-	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, "edit_users")
 	if err != nil {
 		return out, err
 	}
@@ -42,12 +42,15 @@ func readServiceExpiry(ctx context.Context, tx *sql.Tx, actor, access, target st
 	if err != nil {
 		return out, err
 	}
-	// Full administrators edit server account expiry like the owner, within the
-	// role ranking: never on the owner's, their own or higher-ranked accounts
-	// Unlinked server accounts are open to them.
-	// The ranking check refuses the owner's and the actor's own accounts too.
-	if !authority.Owner && out.Owner != nil {
-		if err = checkAdminRoleHierarchyTarget(ctx, tx, authority, *out.Owner); err != nil {
+	// Within the role ranking: never the owner's, one's own or a higher-ranked
+	// person's account. A server account nobody owns ranks by the roles waiting
+	// on it.
+	if !authority.Owner {
+		person := target
+		if out.Owner != nil {
+			person = *out.Owner
+		}
+		if err = checkAdminRoleHierarchyTarget(ctx, tx, authority, person); err != nil {
 			return out, err
 		}
 	}
@@ -84,7 +87,7 @@ func servicePendingWork(ctx context.Context, tx *sql.Tx, server int64) (bool, er
 }
 
 func (a *App) serviceExpiry(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "edit_users")
 	if !ok {
 		return
 	}

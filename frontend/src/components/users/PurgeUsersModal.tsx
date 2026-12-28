@@ -9,6 +9,7 @@ import { readPlayHistory, playHistoryNotice, type PlayHistoryStatus } from '../.
 import { Link } from '@tanstack/react-router';
 import { appLinks } from '../../router/appLinks';
 import { useServers } from '../../hooks/useServers';
+import { useUserServers } from '../../hooks/useUserServers';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useAlerts } from '../../contexts/AlertContext';
 import { Input } from '../ui/input';
@@ -92,7 +93,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
   const [lastAccountChoice, setLastAccountChoice] = useState<LastServerAccountDecision | null>(null);
   const { current: display } = useAccountDisplay();
   const { success, error } = useAlerts();
-  const { servers: plexServers } = useServers({ serviceType: 'plex' });
+  const { servers } = useUserServers();
 
   // Criteria state
   const [inactiveDays, setInactiveDays] = useState(180);
@@ -193,7 +194,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
     }
   };
 
-  const serverColor = (id: number) => plexServers.find(server => server.id === id)?.color;
+  const serverColor = (id: number) => servers.find(server => server.id === id)?.color;
   const selectedUsers = eligibleUsers.filter(user => selectedUserUuids.has(user.uuid));
   const losingAccess = peopleLosingLastServerAccount(
     selectedUsers.map(user => ({ uuid: user.uuid, owner: user.owner_uuid, ownerName: user.owner_name, others: user.owner_other_accounts, othersComplete: user.owner_others_complete })),

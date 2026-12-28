@@ -32,7 +32,7 @@ type discoverAvailability struct {
 	// Color is the server's own badge colour; empty uses its service's.
 	Color   string `json:"color"`
 	Library string `json:"library"`
-	// Link opens the item's media page; only administrators get it.
+	// Link opens the item's media page; only people who may see libraries get it.
 	Link *discoverLink `json:"link"`
 	// Is4K is true when a copy there is 4K.
 	Is4K bool `json:"is_4k"`
@@ -63,7 +63,7 @@ type discoverTitle struct {
 	// Available4K is true when a media server has the movie in 4K.
 	Available4K bool `json:"available_4k"`
 	// Blocked is true when the title is on the request blocklist; only
-	// administrators see blocked titles.
+	// people with Block Titles see blocked titles.
 	Blocked       bool `json:"blocked"`
 	blockedReason *string
 	poster        string
@@ -195,7 +195,7 @@ type discoverDetails struct {
 	Budget          *int64           `json:"budget"`
 	Revenue         *int64           `json:"revenue"`
 	Recommendations []*discoverTitle `json:"recommendations"`
-	// BlockedReason is why an administrator blocked the title, if they said.
+	// BlockedReason is why the title was blocked, if they said.
 	BlockedReason *string `json:"blocked_reason"`
 	// Keywords are TMDB's tags for the title.
 	Keywords []discoverKeyword `json:"keywords"`
@@ -396,7 +396,7 @@ func (a *App) fillAvailability(ctx context.Context, actor Principal, session str
 				continue
 			}
 			entry := discoverAvailability{Server: server, ServiceType: service, Color: color, Library: library, Is4K: fourK}
-			if actor.Admin {
+			if actor.can("view_libraries") {
 				entry.Link = &discoverLink{ServerID: serverID, LibraryID: libraryID, MediaID: item}
 			}
 			t.Availability = append(t.Availability, entry)
@@ -1035,7 +1035,7 @@ func (a *App) discoverDetailsHandler(kind string) http.HandlerFunc {
 			domainError(w, err)
 			return
 		}
-		if v.Blocked && !actor.Admin {
+		if v.Blocked && !actor.can("block_titles") {
 			fail(w, 404, "TITLE_NOT_FOUND", "No such title")
 			return
 		}
@@ -1594,7 +1594,7 @@ func (a *App) discoverPersonHandler(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	if !actor.Admin {
+	if !actor.can("block_titles") {
 		blocked := func(c discoverCredit) bool { return c.Blocked }
 		person.Cast, person.Crew = slices.DeleteFunc(person.Cast, blocked), slices.DeleteFunc(person.Crew, blocked)
 	}

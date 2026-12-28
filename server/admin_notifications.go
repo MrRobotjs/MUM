@@ -84,10 +84,7 @@ func notificationRevisions(ctx context.Context, tx *sql.Tx, actor string) (notif
 
 // notificationAuthority rechecks the session and administrator access.
 func notificationAuthority(ctx context.Context, tx *sql.Tx, actor, access string) error {
-	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
-		return err
-	}
-	return requirePermission(ctx, tx, actor, "administrator")
+	return sessionPermission(ctx, tx, actor, access, "administrator")
 }
 
 // readNotices reads and words the viewer's notices, newest first and at most

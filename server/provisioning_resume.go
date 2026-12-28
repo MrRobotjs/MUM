@@ -230,7 +230,7 @@ func (a *App) completeResumedJob(ctx context.Context, actor string, job redempti
 }
 
 func (a *App) resumeProvisioningJob(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "settle_sign_ups")
 	if !ok {
 		return
 	}

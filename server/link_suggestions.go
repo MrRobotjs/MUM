@@ -177,7 +177,7 @@ func mayLinkSuggestion(ctx context.Context, tx *sql.Tx, actor string, s linkSugg
 }
 
 func (a *App) listLinkSuggestions(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "link_accounts")
 	if !ok {
 		return
 	}
@@ -187,7 +187,7 @@ func (a *App) listLinkSuggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), "link_accounts"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -214,7 +214,7 @@ func (a *App) listLinkSuggestions(w http.ResponseWriter, r *http.Request) {
 // account to the person), dismisses it, or restores a dismissed one.
 func (a *App) answerLinkSuggestion(action string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		actor, ok := a.require(w, r, "administrator")
+		actor, ok := a.require(w, r, "link_accounts")
 		if !ok {
 			return
 		}
@@ -226,7 +226,7 @@ func (a *App) answerLinkSuggestion(action string) http.HandlerFunc {
 			return
 		}
 		err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-			if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+			if err := editAuthorityTx(r.Context(), tx, actor.UUID, bearer(r), "link_accounts"); err != nil {
 				return err
 			}
 			s, err := findLinkSuggestion(r.Context(), tx, actor.UUID, input.Service, input.Target)

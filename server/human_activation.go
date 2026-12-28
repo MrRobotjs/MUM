@@ -35,7 +35,7 @@ func readHumanActivation(ctx context.Context, tx *sql.Tx, actor, access, target 
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return out, err
 	}
-	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor)
+	authority, err := readAdminRoleHierarchyActor(ctx, tx, actor, "edit_users")
 	if err != nil {
 		return out, err
 	}
@@ -111,7 +111,7 @@ func readHumanActivation(ctx context.Context, tx *sql.Tx, actor, access, target 
 }
 
 func (a *App) humanActivation(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_users")
 	if !ok {
 		return
 	}

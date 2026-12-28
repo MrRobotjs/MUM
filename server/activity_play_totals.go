@@ -98,7 +98,7 @@ func (a *App) identityPlayTotals(w http.ResponseWriter, r *http.Request) {
 	q.All = scope[0] == "all"
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.All)
+	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err != nil {
 		domainError(w, err)
 		return
@@ -112,10 +112,11 @@ func (a *App) identityPlayTotals(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		out.Sources, err = readTimelineSources(ctx, tx, q.Target)
 	}
-	// Posters of the recent plays (playPosterURL), signed for administrators.
+	// Posters of the recent plays (playPosterURL), signed for who sees
+	// everyone's history.
 	if err == nil && q.All && len(out.Recent) > 0 {
 		var session string
-		if session, err = readCatalogueAuthority(ctx, tx, actor.UUID, bearer(r)); err == nil {
+		if session, err = readCatalogueAuthority(ctx, tx, actor.UUID, bearer(r), q.readers()...); err == nil {
 			now := time.Now().UTC()
 			for i := range out.Recent {
 				p := &out.Recent[i]
@@ -134,7 +135,7 @@ func (a *App) identityPlayTotals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Authority is checked again right before delivery, as for the timeline.
-	check, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.All)
+	check, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err == nil {
 		err = checkActivityTarget(ctx, check, actor.UUID, q)
 		check.Rollback()

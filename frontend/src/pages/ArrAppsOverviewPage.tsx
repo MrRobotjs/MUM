@@ -25,10 +25,12 @@ import { cn } from '@/lib/utils'
  * MUM's own records, so opening it asks nothing of the apps.
  */
 export const ArrAppsOverviewPage = () => {
-  const { isAdministrator } = useAuth()
+  const { hasPermission } = useAuth()
+  const canView = hasPermission('view_arr_apps')
+  const canEdit = hasPermission('edit_arr_apps')
   const { overview, error, refresh } = useArrAppsOverview()
-  const { apps } = useArrApps(isAdministrator)
-  if (!isAdministrator) return <Navigate to={HOME_PATH} replace />
+  const { apps } = useArrApps(canView)
+  if (!canView) return <Navigate to={HOME_PATH} replace />
   if (error) return <Alert variant="destructive"><AlertDescription>{(error as Error).message}</AlertDescription></Alert>
   if (!overview) return <Skeleton className="h-64 w-full rounded-xl" />
   // Times are counted from when the overview was read, so they move with each refresh.
@@ -64,7 +66,7 @@ export const ArrAppsOverviewPage = () => {
         <div className="flex items-center gap-4">
           <h2 className="text-lg font-semibold">Apps</h2>
           <div className="h-px flex-1 bg-border" />
-          <Button variant="outline" size="sm" asChild><Link {...appLinks.arrAppsSettings()}><FontAwesomeIcon icon={faPlus} />Add app</Link></Button>
+          {canEdit && <Button variant="outline" size="sm" asChild><Link {...appLinks.arrAppsSettings()}><FontAwesomeIcon icon={faPlus} />Add app</Link></Button>}
         </div>
         {overview.apps.length ? (
           <div className="grid gap-6 md:grid-cols-2">
@@ -72,7 +74,7 @@ export const ArrAppsOverviewPage = () => {
               <ArrAppOverviewCard key={app.app_id} app={app} slug={arrAppSlugById(apps, app.app_id) ?? String(app.app_id)} now={now} onRan={() => refresh()} />
             ))}
           </div>
-        ) : <p className="text-sm text-muted-foreground">No Arr apps yet. Add one to start.</p>}
+        ) : <p className="text-sm text-muted-foreground">No Arr apps yet.{canEdit && ' Add one to start.'}</p>}
       </section>
     </div>
   )

@@ -1,5 +1,5 @@
 import { appPaths, appLinks } from '../../router/appLinks';
-import { Link } from '@tanstack/react-router';
+import { PageLink } from '../common/PageLink';
 import { faClockRotateLeft } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
@@ -56,7 +56,7 @@ export const ActivityTable = ({ days, onDaysChange, page, totalPages, onPageChan
       </> }),
     columnHelper.display({ id: 'user', header: 'User', meta: { headClassName: headClass, cellClassName: cellClass },
       cell: ({ row: { original: play } }) => play.user_uuid
-        ? <Link {...appLinks.user(play.user_uuid)} className="account-profile-link"><span className="truncate">{play.user_display_name || 'Unknown'}</span></Link>
+        ? <PageLink {...appLinks.user(play.user_uuid)} className="account-profile-link"><span className="truncate">{play.user_display_name || 'Unknown'}</span></PageLink>
         : play.user_display_name || none }),
     columnHelper.display({ id: 'date', header: 'Date', meta: { headClassName: headClass, cellClassName: cellClass },
       cell: ({ row: { original: play } }) => play.started_at ? formatTimestamp(play.started_at, 'date') : none }),

@@ -99,8 +99,19 @@ func validAdminRoleValues(v adminRoleValues) bool {
 	return true
 }
 
+// adminRoleChangePermission is the permission each change to roles needs.
+func adminRoleChangePermission(operation string) string {
+	switch operation {
+	case "create":
+		return "create_roles"
+	case "delete":
+		return "delete_roles"
+	}
+	return "edit_roles"
+}
+
 func adminRoleChangeAuthority(ctx context.Context, tx *sql.Tx, p adminRoleChange) (adminRoleHierarchyActor, error) {
-	hierarchy, err := readAdminRoleHierarchySession(ctx, tx, p.Actor, p.Access, p.Revision)
+	hierarchy, err := readAdminRoleHierarchySession(ctx, tx, p.Actor, p.Access, adminRoleChangePermission(p.Operation), p.Revision)
 	if err != nil {
 		return hierarchy, err
 	}
@@ -251,11 +262,8 @@ func commitAdminRoleChange(ctx context.Context, tx *sql.Tx, p adminRoleChange) (
 			oldJSON, _ := json.Marshal(oldIDs)
 			newJSON, _ := json.Marshal(p.Values.Permissions)
 			permissionChange := string(oldJSON) != string(newJSON)
-			// Only the owner gives out the full-access Administrator permission,
-			// whether by creating a role with it or adding it to one. Delegated
-			// administrators may still remove it within rank.
-			if !hierarchy.Owner && slices.Contains(p.Values.Permissions, "admin") && !slices.Contains(oldIDs, "admin") {
-				return result, ErrForbidden
+			if err := checkPermissionChange(hierarchy, oldIDs, p.Values.Permissions); err != nil {
+				return result, err
 			}
 			if p.Operation == "update" {
 				before := adminRoleValues{previous.Name, previous.Description, previous.Position, previous.Color, previous.Icon, previous.BadgeStyle, oldIDs}
@@ -347,7 +355,16 @@ func commitAdminRoleChange(ctx context.Context, tx *sql.Tx, p adminRoleChange) (
 }
 
 func (a *App) changeAdminRole(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	operation := "update"
+	switch {
+	case r.URL.Path == "/api/admin-roles/reorder":
+		operation = "reorder"
+	case r.Method == "DELETE":
+		operation = "delete"
+	case r.Method == "POST":
+		operation = "create"
+	}
+	actor, ok := a.require(w, r, adminRoleChangePermission(operation))
 	if !ok {
 		return
 	}
@@ -376,11 +393,10 @@ func (a *App) changeAdminRole(w http.ResponseWriter, r *http.Request) {
 		domainError(w, ErrForbidden)
 		return
 	}
-	p := adminRoleChange{Actor: actor.UUID, Access: bearer(r), Revision: input.Revision, ID: r.PathValue("role")}
+	p := adminRoleChange{Operation: operation, Actor: actor.UUID, Access: bearer(r), Revision: input.Revision, ID: r.PathValue("role")}
 	valid := input.Revision > 0 && len(r.URL.Query()) == 0
-	switch {
-	case r.URL.Path == "/api/admin-roles/reorder":
-		p.Operation = "reorder"
+	switch operation {
+	case "reorder":
 		valid = valid && input.Order != nil && input.Role == nil && !input.Delete
 		if input.Order != nil {
 			for _, entry := range *input.Order {
@@ -392,13 +408,10 @@ func (a *App) changeAdminRole(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		valid = valid && len(p.Order) <= 1000
-	case r.Method == "DELETE":
-		p.Operation = "delete"
+	case "delete":
 		valid = valid && input.Delete && input.Role == nil && input.Order == nil
 	default:
-		p.Operation = "update"
-		if r.Method == "POST" {
-			p.Operation = "create"
+		if operation == "create" {
 			p.ID = newUUID()
 		}
 		v := input.Role

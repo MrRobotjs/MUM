@@ -20,7 +20,7 @@ You can use Discover without requests, just to show people what's there.
 
 ## Who may request
 
-Requesting is a permission, with separate ones for movies, series, 4K and music. To let everybody request movies and series, turn those on for the **Everyone** role under **Settings → Users → Roles**.
+Requesting is a permission, with separate ones for movies, series, 4K and music. To let everybody request movies and series, turn those on for **@everyone** under **Settings → Users → Roles**.
 
 For each kind there is also an automatic approval permission. Requests from people who have it go straight to the Arr app. Everyone else's wait until [someone approves them](../approve-requests/).
 

@@ -14,8 +14,8 @@ const unavailable={protected_owner:'The owner account is protected.',protected_s
   pending_work:'Finish or reconcile pending provisioning and authorization work first.',credentials_unavailable:'Expiry changes require a supported local sign-in account.',available:''};
 
 export function HumanExpiryCard({target,refreshUser}:{target:string;refreshUser:()=>Promise<unknown>}){
-  const {user,isAdministrator}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const actor=isAdministrator&&session.accessToken?user?.uuid:undefined,visible=useRef<HumanExpiryController|null>(null);
+  const {user,hasPermission}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
+  const actor=hasPermission('edit_users')&&session.accessToken?user?.uuid:undefined,visible=useRef<HumanExpiryController|null>(null);
   const controller=useMemo(()=>{const value:HumanExpiryController=new HumanExpiryController(actor??'',target,()=>visible.current===value);return value;},[actor,target,session.accessToken]);
   visible.current=controller;
   const {formatTimestamp}=useAccountDisplay();

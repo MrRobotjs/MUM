@@ -25,7 +25,9 @@ import {
   faScrewdriverWrench,
 } from "@fortawesome/free-solid-svg-icons"
 import { Link, useLocation } from "@tanstack/react-router"
+import { useAuth } from '../../contexts/AuthContext'
 import { appPaths } from '../../router/appLinks'
+import { canOpenPage } from '../../router/routePaths'
 
 import {
   Collapsible,
@@ -43,14 +45,12 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
-import { useAuth } from "@/contexts/AuthContext"
 import { SidebarIconRail, iconRailButton, iconRailGroup } from "./SidebarIconRail"
 
 type NavItem = {
   title: string
   url: string
   icon: IconDefinition
-  permission?: string
   /** Opens in a new tab: the page has no sidebar to come back with. */
   newTab?: boolean
 }
@@ -58,7 +58,6 @@ type NavItem = {
 type NavSection = {
   title: string
   icon: IconDefinition
-  permission?: string
   items: NavItem[]
 }
 
@@ -83,10 +82,11 @@ function SettingsPageLink({ page, onNavigate, ...props }: { page: NavItem; onNav
     : <Link {...props} to={page.url} onClick={onNavigate}>{content}</Link>
 }
 
+/** The Settings sidebar, with the pages this account can open. */
 export function NavSettings() {
-  const { hasPermission, hasAnyPermission, isOwner } = useAuth()
   const { isMobile, setOpenMobile } = useSidebar()
   const location = useLocation()
+  const { hasPermission } = useAuth()
 
   const handleNavLinkClick = () => {
     if (isMobile) {
@@ -112,7 +112,6 @@ export function NavSettings() {
       title: 'General',
       url: '/admin/settings/general',
       icon: faSliders,
-      permission: 'manage_general_settings',
     },
     {
       title: 'Users',
@@ -122,19 +121,16 @@ export function NavSettings() {
           title: 'General',
           url: '/admin/settings/users/general',
           icon: faGear,
-          permission: 'manage_users_general',
         },
         {
           title: 'Badges',
           url: '/admin/settings/badges',
           icon: faTags,
-          permission: 'manage_roles',
         },
         {
           title: 'Roles',
           url: '/admin/settings/roles',
           icon: faUserCircle,
-          permission: 'manage_roles',
         },
       ],
     },
@@ -147,31 +143,26 @@ export function NavSettings() {
       title: 'Arr Apps',
       url: appPaths.arrAppsSettings,
       icon: faCloudArrowDown,
-      permission: 'administrator',
     },
     {
       title: 'Integrations',
       url: '/admin/settings/integrations',
       icon: faPlug,
-      permission: 'manage_discord_settings',
     },
     {
       title: 'Discover',
       url: '/admin/settings/discover',
       icon: faCompass,
-      permission: 'manage_discord_settings',
     },
     {
       title: 'Subscriptions',
       url: appPaths.subscriptionSettings,
       icon: faCreditCard,
-      permission: 'administrator',
     },
     {
       title: 'Destinations',
       url: appPaths.destinations,
       icon: faBell,
-      permission: 'manage_discord_settings',
     },
     {
       title: 'System',
@@ -181,85 +172,56 @@ export function NavSettings() {
           title: 'Info',
           url: '/admin/settings/info',
           icon: faCircleInfo,
-          permission: 'manage_advanced_settings',
         },
         {
           title: 'Network',
           url: '/admin/settings/network',
           icon: faNetworkWired,
-          permission: 'manage_advanced_settings',
         },
         {
           title: 'Jobs',
           url: '/admin/settings/jobs',
           icon: faClockRotateLeft,
-          permission: 'manage_advanced_settings',
         },
         {
           title: 'Cache',
           url: '/admin/settings/cache',
           icon: faHardDrive,
-          permission: 'manage_advanced_settings',
         },
         {
           title: 'API Docs',
           url: '/admin/api-docs',
           icon: faBook,
-          permission: 'manage_advanced_settings',
           newTab: true,
         },
         {
           title: 'API Debug',
           url: '/admin/settings/api-debug',
           icon: faCode,
-          permission: 'manage_advanced_settings',
         },
       ],
     },
   ]
 
-  const canAccessSettings =
-    isOwner ||
-    hasAnyPermission(
-      'manage_general_settings',
-      'manage_discord_settings',
-      'manage_advanced_settings'
-    )
-
-  const filterByPermission = (item: NavItem) => {
-    if (!item.permission) return true
-    return isOwner || hasPermission(item.permission)
-  }
-
-  const filterSectionByPermission = (section: NavSection) => {
-    if (!section.permission && section.items.every((item) => !item.permission)) return true
-    if (isOwner) return true
-    if (section.permission && !hasPermission(section.permission)) return false
-    return section.items.some(filterByPermission)
-  }
-
   const isNavSection = (item: SettingsItem): item is NavSection => {
     return 'items' in item
   }
 
-  if (!canAccessSettings) {
-    return null
-  }
+  const opens = (item: NavItem) => canOpenPage(item.url, hasPermission)
+  const shownItems = settingsItems
+    .map((item) => isNavSection(item) ? { ...item, items: item.items.filter(opens) } : item)
+    .filter((item) => isNavSection(item) ? item.items.length > 0 : opens(item))
 
   return (
     <SidebarGroup>
       <SidebarGroupLabel>Settings</SidebarGroupLabel>
       <SidebarMenu>
-        {settingsItems.map((item) => {
+        {shownItems.map((item) => {
           // Check if it's a section (has items) or a simple nav item
           if (isNavSection(item)) {
             // Collapsible section
-            if (!filterSectionByPermission(item)) return null
-            const visibleItems = item.items.filter(filterByPermission)
-            if (visibleItems.length === 0) return null
-
             // Check if any sub-item is active to keep the section open
-            const isAnySubItemActive = visibleItems.some((subItem) => isNavItemActive(subItem.url))
+            const isAnySubItemActive = item.items.some((subItem) => isNavItemActive(subItem.url))
 
             return (
               <SettingsSection key={item.title} active={isAnySubItemActive}>
@@ -277,7 +239,7 @@ export function NavSettings() {
                     </CollapsibleTrigger>
                     <CollapsibleContent>
                       <SidebarMenuSub>
-                        {visibleItems.map((subItem) => (
+                        {item.items.map((subItem) => (
                           <SidebarMenuSubItem key={subItem.title}>
                             <SidebarMenuSubButton asChild isActive={isNavItemActive(subItem.url)}>
                               <SettingsPageLink page={subItem} onNavigate={handleNavLinkClick} />
@@ -288,7 +250,7 @@ export function NavSettings() {
                     </CollapsibleContent>
                     {open && (
                       <SidebarIconRail>
-                        {visibleItems.map((subItem) => (
+                        {item.items.map((subItem) => (
                           <SidebarMenuButton key={subItem.title} asChild tooltip={`${item.title} · ${subItem.title}`} isActive={isNavItemActive(subItem.url)} className={iconRailButton}>
                             <SettingsPageLink page={subItem} onNavigate={handleNavLinkClick} aria-label={`${item.title} ${subItem.title}`} />
                           </SidebarMenuButton>
@@ -301,8 +263,6 @@ export function NavSettings() {
             )
           } else {
             // Simple nav item
-            if (!filterByPermission(item)) return null
-
             return (
               <SidebarMenuItem key={item.title}>
               <SidebarMenuButton asChild tooltip={item.title} isActive={isNavItemActive(item.url)}>

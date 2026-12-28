@@ -18,7 +18,7 @@ var errRefreshRunning = errors.New("library refresh already running")
 // within a second, after any libraries refresh already under way, and the next
 // scheduled run moves to one interval after it.
 func (a *App) startLibrariesRefresh(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "sync_libraries")
 	if !ok {
 		return
 	}
@@ -57,7 +57,7 @@ func (a *App) startLibrariesRefresh(w http.ResponseWriter, r *http.Request) {
 		if err := accountPreferenceAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
 			return err
 		}
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := requirePermission(r.Context(), tx, p.UUID, "sync_libraries"); err != nil {
 			return err
 		}
 		var state string

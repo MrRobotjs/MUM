@@ -431,18 +431,32 @@ func TestRequestsFallBackToRadarrAndSonarr(t *testing.T) {
 	}
 }
 
-func TestEveryoneCanHoldEveryRolePermission(t *testing.T) {
+// @everyone can hold what a role can, apart from Administrator and the
+// permissions over people and roles.
+func TestEveryoneCanHoldEveryPermissionNotOverPeople(t *testing.T) {
 	a, s := testApp(t)
 	ownerToken, _ := bootstrapOwner(t, a)
 	user, _ := s.Authenticate(t.Context(), ownerToken)
-	var all []string
+	save := func(ids ...string) *httptest.ResponseRecorder {
+		return apiRequest(a, "PUT", "/api/admin-roles/everyone", ownerToken, map[string]any{"expected_actor_uuid": user.UUID, "snapshot_revision": roleRevision(t, s), "permission_ids": ids}, nil)
+	}
+	var all, refused []string
 	for _, p := range permissionCatalogue {
-		if p.ID != "admin" {
+		if p.ID == "admin" || p.RolesOnly {
+			refused = append(refused, p.ID)
+		} else {
 			all = append(all, p.ID)
 		}
 	}
-	w := apiRequest(a, "PUT", "/api/admin-roles/everyone", ownerToken, map[string]any{"expected_actor_uuid": user.UUID, "snapshot_revision": roleRevision(t, s), "permission_ids": all}, nil)
-	if w.Code != 200 || len(responseData(t, w)["permission_ids"].([]any)) != len(all) {
+	if len(refused) < 14 {
+		t.Fatal("permissions over people and roles", refused)
+	}
+	for _, id := range refused {
+		if w := save(id); w.Code != 400 {
+			t.Fatal("given to @everyone", id, w.Code, w.Body.String())
+		}
+	}
+	if w := save(all...); w.Code != 200 || len(responseData(t, w)["permission_ids"].([]any)) != len(all) {
 		t.Fatal("@everyone can't hold what a role can", w.Code, w.Body.String())
 	}
 }

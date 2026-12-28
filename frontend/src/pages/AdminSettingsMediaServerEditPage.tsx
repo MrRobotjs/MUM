@@ -13,6 +13,7 @@ import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar';
 import { FormField } from '../components';
 import { useServers, useServerDetail } from '../hooks/useServers';
 import { useMediaServiceCapabilities, useMediaServices } from '../hooks/useMediaServices';
+import { useAuth } from '../contexts/AuthContext';
 import { useAlerts } from '../contexts';
 import { requestJson } from '../util/apiClient';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -89,6 +90,7 @@ export const AdminSettingsMediaServerEditPage = () => {
   const { serviceId, serverId } = useParams({ from: appPaths.serverEdit });
   const navigate = useNavigate();
   const { success, error: showError } = useAlerts();
+  const { isAdministrator, hasPermission } = useAuth();
   const { mutate } = useSWRConfig();
   const { hasCapability } = useMediaServiceCapabilities();
   const { services } = useMediaServices();
@@ -154,6 +156,9 @@ export const AdminSettingsMediaServerEditPage = () => {
   // The test sends only what the form holds, not the saved key, so it can run
   // once the address or key has changed and a key is entered.
   const connectionChanged = baseline !== null && connectionFieldsKey(values) !== connectionFieldsKey(baseline);
+  // Only administrators change the address without the key: the saved one would go to the new address.
+  const address = (url: string) => url.trim().replace(/\/+$/, '');
+  const needsKey = !isAdministrator && baseline !== null && address(values.url) !== address(baseline.url);
   const canTestConnection = connectionChanged && Boolean(values.api_key);
   const connectionTestHint = !connectionChanged
     ? 'Change the address or key to test them before saving.'
@@ -409,7 +414,7 @@ export const AdminSettingsMediaServerEditPage = () => {
               </div>
 
               <p className="text-sm text-muted-foreground">
-                Image caching for this server is set on <Link to="/admin/settings/cache" className="text-primary hover:underline">Cache</Link>, and how often its users and libraries refresh on <Link to="/admin/settings/jobs" className="text-primary hover:underline">Jobs</Link>.
+                {hasPermission('system_settings') && <>Image caching for this server is set on <Link to="/admin/settings/cache" className="text-primary hover:underline">Cache</Link>. </>}How often its users and libraries refresh is set on <Link to="/admin/settings/jobs" className="text-primary hover:underline">Jobs</Link>.
               </p>
 
               <FormField id="url" label="Server URL" required>
@@ -457,9 +462,10 @@ export const AdminSettingsMediaServerEditPage = () => {
                     value={values.api_key}
                     onChange={(e) => handleFieldChange('api_key', e.target.value)}
                     placeholder="••••••••"
+                    required={needsKey}
                   />
                   <p className="text-xs text-muted-foreground mt-1">
-                    Leave blank to keep existing key
+                    {needsKey ? 'Enter the key again to change the address' : 'Leave blank to keep existing key'}
                   </p>
                   {values.service_type === 'tofa' && <TofaKeyNote />}
                 </FormField>

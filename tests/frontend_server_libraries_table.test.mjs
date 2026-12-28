@@ -14,7 +14,7 @@ export {setAccessToken} from './src/store/authStore';
     filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|contexts\/AlertContext$|hooks\/useAccountDisplay$|hooks\/useScheduledTasks$/.test(s),
     module: s => s === 'swr' ? 'export default (key)=>{globalThis.librariesTable.key=key;return {data:globalThis.librariesTable.data,isLoading:false,mutate:async()=>{}};};'
       : s === '@tanstack/react-router' ? 'export const Link=p=>p.children;'
-      : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true});"
+      : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});"
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /useScheduledTasks$/.test(s) ? 'export const useScheduledTasks=()=>({tasks:globalThis.librariesTable.tasks??[],refresh:async()=>{}});'
       : "export const useAccountDisplay=()=>({formatTimestamp:v=>'AT:'+v,formatRelative:v=>'AGO:'+v});",

@@ -11,7 +11,7 @@ type Props = {
 
 const SignedInGuard = ({ children }: Props) => {
   const location = useLocation();
-  const { session, loading, error, hasAdminAccess } = useAuth();
+  const { session, loading, error } = useAuth();
   // The guard can render again after navigation has begun, while its route is
   // still matched: redirecting to the login page then would replace the
   // remembered page, and redirecting home again would navigate again on every
@@ -21,7 +21,7 @@ const SignedInGuard = ({ children }: Props) => {
     : <Navigate to={LOGIN_PATH} replace state={{ from: location.href }} />;
   const toHome = location.pathname === HOME_PATH ? null : <Navigate to={HOME_PATH} replace />;
 
-  const decision = guardDecision({ loading, unauthorized: (error as ApiError)?.status === 401, failed: Boolean(error), signedIn: Boolean(session?.user), hasAdminAccess }, 'signed-in');
+  const decision = guardDecision({ loading, unauthorized: (error as ApiError)?.status === 401, failed: Boolean(error), signedIn: Boolean(session?.user), allowed: true }, 'signed-in');
 
   // Show loading while session is being fetched
   if (decision === 'loading') {

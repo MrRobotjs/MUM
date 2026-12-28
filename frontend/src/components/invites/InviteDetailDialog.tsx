@@ -12,11 +12,11 @@ import { Badge } from '../ui/badge';
 import { Spinner } from '../ui/spinner';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { ServiceIcon } from '../services/ServiceIcon';
-import { useServers } from '@/hooks/useServers';
 import { useSubscriptionsFeature } from '@/hooks/usePlans';
 import { serverColorStyle } from '@/lib/serverColor';
 import { ProvisioningReviewDialog } from './ProvisioningReviewDialog';
 import { useAlerts } from '../../contexts/AlertContext';
+import { useAuth } from '../../contexts/AuthContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useMediaQuery } from '../../store/mediaQueryStore';
 import { appLinks } from '../../router/appLinks';
@@ -34,7 +34,7 @@ type InviteUsage = {
 };
 type InviteLibrary = { id: string; name: string; selected: boolean };
 type InviteServer = {
-  id: number; server_nickname?: string | null; name?: string | null; service_type: string; is_active: boolean; service_enabled?: boolean;
+  id: number; server_nickname?: string | null; name?: string | null; service_type: string; color?: string; is_active: boolean; service_enabled?: boolean;
   effective_active?: boolean; member_capacity?: MemberCapacity | null; invite_to_plex_home?: boolean; all_libraries?: boolean;
   allow_downloads?: boolean; allow_4k_transcode?: boolean; libraries: InviteLibrary[];
 };
@@ -78,7 +78,10 @@ function SummaryTile({ icon, label, value, note }: { icon: IconDefinition; label
 }
 
 export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: number | null; onClose: () => void; onEdit: (inviteId: number) => void }) {
-  const {servers: colorServers} = useServers();
+  // The link is for people who may make invites; each action has its own permission.
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('create_invites'), canEdit = hasPermission('edit_invites'), canRevoke = hasPermission('revoke_invites');
+  const canSettle = hasPermission('settle_sign_ups'), canOpenUsers = hasPermission('view_users');
   const { formatTimestamp } = useAccountDisplay();
   const subscriptions = useSubscriptionsFeature();
   const { success, warning, error: showError } = useAlerts();
@@ -97,7 +100,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
   const load = async (id: number, keep?: InviteDetail | null) => {
     const next = await invitationDetail(id) as InviteDetail;
     let shared = { ...next, share_url: keep?.share_url ?? null, token: keep?.token ?? next.token };
-    try {
+    if (canCreate) try {
       const share_url = await invitationShareURL(id);
       shared = { ...next, share_url, token: new URL(share_url).pathname.split('/').pop() ?? next.token };
     } catch { /* The details stay readable without the separate share key. */ }
@@ -157,7 +160,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
   const grantedLibraries = detail ? detail.servers.reduce((n, s) => n + s.libraries.filter(l => l.selected).length, 0) : 0;
   const linkWarnings = detail?.share_url ? [inviteLinkWarning(detail.share_url), fullServersWarning(detail.servers)].filter(Boolean) as string[] : [];
   const sections: { id: Section; label: string; hint: string; icon: IconDefinition }[] = [
-    { id: 'overview', label: 'Overview', hint: 'Link, limits and requirements', icon: faCircleInfo },
+    { id: 'overview', label: 'Overview', hint: canCreate ? 'Link, limits and requirements' : 'Limits and requirements', icon: faCircleInfo },
     { id: 'servers', label: 'Servers & access', hint: 'What each server grants', icon: faServer },
     { id: 'usage', label: `Usage${detail ? ` (${detail.usage.length})` : ''}`, hint: 'Who used this invite', icon: faUsers },
   ];
@@ -172,14 +175,14 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         <SummaryTile icon={faHashtag} label="Uses" value={`${detail.current_uses} / ${detail.max_uses ?? '∞'}`}
           note={detail.remaining_uses !== null && detail.remaining_uses !== undefined ? `${detail.remaining_uses} left` : undefined} />
       </div>
-      <div className="rounded-lg border bg-surface p-3 space-y-2">
+      {canCreate && <div className="rounded-lg border bg-surface p-3 space-y-2">
         <div className="text-xs text-muted-foreground">Invite link</div>
         {detail.share_url
           ? <div className="flex flex-wrap items-center gap-2"><a href={detail.share_url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 break-all text-sm text-primary hover:underline">{detail.share_url}</a>
             <Button variant="outline" size="sm" onClick={() => void copyLink()}><FontAwesomeIcon icon={faCopy} className="mr-1" />Copy</Button></div>
           : <p className="text-sm text-muted-foreground">The link can’t be shown: the invitation key is unavailable.</p>}
         {linkWarnings.map(text => <p key={text} className="flex items-start gap-2 text-xs text-amber-500"><FontAwesomeIcon icon={faTriangleExclamation} className="mt-0.5" />{text}</p>)}
-      </div>
+      </div>}
       <div className="rounded-lg border bg-surface p-3 space-y-1 text-sm">
         <div className="text-xs text-muted-foreground">Requirements</div>
         <p className="flex items-center gap-2"><FontAwesomeIcon icon={faDiscord} className="w-4 text-muted-foreground" />
@@ -188,8 +191,8 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
           {detail.plans?.length === 1 ? `Puts them on the ${detail.plans[0].name} plan` : detail.plans?.length ? `They pick a plan: ${detail.plans.map(plan => plan.name).join(', ')}` : detail.membership_duration_days ? `Access lasts ${detail.membership_duration_days} day${detail.membership_duration_days === 1 ? '' : 's'}` : 'Access doesn’t expire'}</p>
         {subscriptions && <p className="flex items-center gap-2"><FontAwesomeIcon icon={faCreditCard} className="w-4 text-muted-foreground" />
           {detail.show_subscriptions ? 'They see subscriptions' : 'Subscriptions are hidden from them'}</p>}
-        <p className="flex items-center gap-2"><FontAwesomeIcon icon={faTicketSimple} className="w-4 text-muted-foreground" />
-          {detail.custom_path ? `Custom path: ${detail.custom_path}` : `Code: ${detail.token}`}</p>
+        {canCreate && <p className="flex items-center gap-2"><FontAwesomeIcon icon={faTicketSimple} className="w-4 text-muted-foreground" />
+          {detail.custom_path ? `Custom path: ${detail.custom_path}` : `Code: ${detail.token}`}</p>}
       </div>
     </div>
   );
@@ -208,7 +211,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
           ...(server.invite_to_plex_home ? ['Joins Plex Home'] : []),
         ];
         return (
-          <div key={server.id} style={serverColorStyle(server.service_type, colorServers.find(item => item.id === server.id)?.color)} className="rounded-lg border bg-surface p-3 space-y-3">
+          <div key={server.id} style={serverColorStyle(server.service_type, server.color)} className="rounded-lg border bg-surface p-3 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ServiceIcon serviceType={server.service_type} className="h-4 w-4 shrink-0" />
@@ -243,12 +246,12 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         return (
           <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-surface p-3">
             <div className="min-w-0">
-              {u.user_uuid
+              {u.user_uuid && canOpenUsers
                 ? <Link {...appLinks.user(u.user_uuid)} className="font-medium hover:underline">{u.username || 'Unnamed account'}</Link>
-                : <span className="font-medium">{u.username || 'No account yet'}</span>}
+                : <span className="font-medium">{u.username || (u.user_uuid ? 'Unnamed account' : 'No account yet')}</span>}
               <div className="text-xs text-muted-foreground">{u.used_at ? formatTimestamp(u.used_at) : 'Date not recorded'}{u.error_code ? ` · ${u.error_code}` : ''}</div>
             </div>
-            {s.review
+            {s.review && canSettle
               ? <Button variant="outline" size="sm" className={s.tone} onClick={() => setReviewJobId(u.id)}>{s.label}</Button>
               : <span className={`text-sm ${s.tone}`}>{s.label}</span>}
           </div>
@@ -261,13 +264,13 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
   // The footer holds the invite's actions; the main one, Edit, comes last. A
   // phone shows Edit across the top and the rest in pairs, Archive at the end.
   const actions = detail ? [
-    !detail.is_archived && <Button key="archive" variant="outline" disabled={busy} className="mr-auto text-destructive max-md:order-last max-md:mr-0" onClick={() => setConfirmArchive(true)}><FontAwesomeIcon icon={faBoxArchive} className="mr-2" />Archive</Button>,
+    canRevoke && !detail.is_archived && <Button key="archive" variant="outline" disabled={busy} className="mr-auto text-destructive max-md:order-last max-md:mr-0" onClick={() => setConfirmArchive(true)}><FontAwesomeIcon icon={faBoxArchive} className="mr-2" />Archive</Button>,
     detail.share_url && <Button key="copy" variant="outline" onClick={() => void copyLink()}><FontAwesomeIcon icon={faCopy} className="mr-2" />Copy link</Button>,
-    <Button key="open" variant="outline" onClick={() => void openWizard()}><FontAwesomeIcon icon={faArrowUpRightFromSquare} className="mr-2" />Open<span className="max-md:hidden"> invite</span> page</Button>,
-    !detail.is_archived && <Button key="toggle" variant="outline" disabled={busy} onClick={() => void act(detail.is_active ? 'disable' : 'enable')}>
+    canCreate && <Button key="open" variant="outline" onClick={() => void openWizard()}><FontAwesomeIcon icon={faArrowUpRightFromSquare} className="mr-2" />Open<span className="max-md:hidden"> invite</span> page</Button>,
+    (detail.is_active ? canRevoke : canEdit) && !detail.is_archived && <Button key="toggle" variant="outline" disabled={busy} onClick={() => void act(detail.is_active ? 'disable' : 'enable')}>
       <FontAwesomeIcon icon={detail.is_active ? faBan : faPlay} className="mr-2" />{detail.is_active ? 'Disable' : 'Enable'}
     </Button>,
-    !detail.is_archived && <Button key="edit" disabled={busy} className="max-md:order-first max-md:col-span-2" onClick={() => onEdit(detail.id)}><FontAwesomeIcon icon={faPen} className="mr-2" />Edit</Button>,
+    canEdit && !detail.is_archived && <Button key="edit" disabled={busy} className="max-md:order-first max-md:col-span-2" onClick={() => onEdit(detail.id)}><FontAwesomeIcon icon={faPen} className="mr-2" />Edit</Button>,
   ] : [];
   const activeSection = sections.find(item => item.id === section) ?? sections[0];
 
@@ -317,7 +320,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
       <ResponsiveDialog open={inviteId !== null} onOpenChange={open => { if (!open) onClose(); }} size="lg"
         title={<div className="flex flex-wrap items-center gap-3">
           <div className="flex size-9 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faTicketSimple} className="text-primary" /></div>
-          <span>Invite {detail ? <span className="font-mono">{detail.custom_path || detail.token}</span> : null}</span>
+          <span>Invite {detail ? <span className="font-mono">{canCreate ? detail.custom_path || detail.token : `#${detail.id}`}</span> : null}</span>
           {status && <Badge variant="outline" className={status.tone}>{status.label}</Badge>}
         </div>}
         description={detail ? `${detail.servers.length} ${detail.servers.length === 1 ? 'server' : 'servers'} · ${detail.current_uses} ${detail.current_uses === 1 ? 'use' : 'uses'}` : 'Invite details'}
@@ -325,7 +328,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
         hideDescription
         bodyClassName={desktop && detail ? 'min-h-0 max-h-none flex-1 overflow-hidden' : 'min-h-0 max-h-none flex-1 overflow-y-auto pt-2'}
         footerClassName="max-md:grid max-md:grid-cols-2"
-        footer={actions}>
+        footer={actions.some(Boolean) ? actions : undefined}>
         {loading && !detail ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="size-4" />Loading invite…</div>
           : error ? <p className="text-sm text-destructive">{error}</p>
           : !detail ? null

@@ -409,42 +409,42 @@ func (a *App) stopOwnPayments(ctx context.Context, user string, now bool) error 
 	return a.store.write(ctx, func(tx *sql.Tx) error { return applyStripeStatus(ctx, tx, row, s, time.Now()) })
 }
 
-// checkMemberChange checks an administrator's change to another plan. It runs
+// checkMemberChange checks moving a member to another plan. It runs
 // before the payments are cancelled and again when the change is saved.
-func (a *App) checkMemberChange(ctx context.Context, tx *sql.Tx, actor, access string, id int64, in memberPlanChange) (planMember, plan, error) {
-	m, _, err := a.subscriptionChange(ctx, tx, actor, access, id, in.Revision)
+func checkMemberChange(ctx context.Context, tx *sql.Tx, actor, access string, id int64, in memberPlanChange) (planMember, plan, adminRoleHierarchyActor, error) {
+	m, _, reach, err := subscriptionChange(ctx, tx, actor, access, id, in.Revision)
 	if err != nil {
-		return m, plan{}, err
+		return m, plan{}, reach, err
 	}
 	p, err := readPlan(ctx, tx, in.Plan)
 	switch {
 	case err != nil:
-		return m, p, err
+		return m, p, reach, err
 	case p.ID == m.PlanID:
-		return m, p, errSamePlan
+		return m, p, reach, errSamePlan
 	case p.Revision != in.PlanRevision:
-		return m, p, ErrConflict
+		return m, p, reach, ErrConflict
 	case p.ArchivedAt != nil:
-		return m, p, errPlanArchived
+		return m, p, reach, errPlanArchived
 	case p.priceFor(in.Every) == nil && in.Every != "":
-		return m, p, errNoYearlyPrice
+		return m, p, reach, errNoYearlyPrice
 	}
 	if open, err := openCheckoutPage(ctx, tx, m.UserUUID); err != nil {
-		return m, p, err
+		return m, p, reach, err
 	} else if open {
-		return m, p, errPersonPaying
+		return m, p, reach, errPersonPaying
 	}
 	if in.Trial {
 		if p.TrialDays == nil {
-			return m, p, errNoTrial
+			return m, p, reach, errNoTrial
 		}
 		if had, err := hadTrial(ctx, tx, m.UserUUID); err != nil {
-			return m, p, err
+			return m, p, reach, err
 		} else if had {
-			return m, p, errTrialUsed
+			return m, p, reach, errTrialUsed
 		}
 	}
-	return m, p, checkMayJoin(ctx, tx, m.UserUUID, p)
+	return m, p, reach, checkMayJoin(ctx, tx, m.UserUUID, p)
 }
 
 type memberPlanChange struct {
@@ -461,7 +461,7 @@ func validEvery(every string) bool { return every == "" || every == "month" || e
 // changeMemberPlan serves POST /api/plan-members/{member}/change: moves
 // someone to another plan now. Payments through Stripe are cancelled first.
 func (a *App) changeMemberPlan(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "manage_members")
 	if !ok {
 		return
 	}
@@ -478,7 +478,7 @@ func (a *App) changeMemberPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.readTx(r.Context(), func(tx *sql.Tx) error {
-		_, _, err := a.checkMemberChange(r.Context(), tx, actor.UUID, bearer(r), id, in)
+		_, _, _, err := checkMemberChange(r.Context(), tx, actor.UUID, bearer(r), id, in)
 		return err
 	}); err != nil {
 		stripeError(w, err)
@@ -490,10 +490,11 @@ func (a *App) changeMemberPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := newUUID()
+	var run planAccessRun
 	var out planMember
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		ctx := r.Context()
-		m, p, err := a.checkMemberChange(ctx, tx, actor.UUID, bearer(r), id, in)
+		m, p, reach, err := checkMemberChange(ctx, tx, actor.UUID, bearer(r), id, in)
 		if err != nil {
 			return err
 		}
@@ -506,7 +507,10 @@ func (a *App) changeMemberPlan(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		if out, err = readPlanMember(ctx, tx, member); err != nil {
+		if run, err = a.planGivingRun(ctx, tx, reach, bearer(r), member, token); err != nil {
+			return err
+		}
+		if out, err = changedPlanMember(ctx, tx, member); err != nil {
 			return err
 		}
 		return auditDetails(ctx, tx, actor.UUID, "plan_member.change", map[string]any{"user_uuid": m.UserUUID, "plan": p.ID, "plan_name": p.Name, "from_plan": m.PlanID, "from_plan_name": m.PlanName, "trial": in.Trial, "ends_at": out.EndsAt})
@@ -515,7 +519,7 @@ func (a *App) changeMemberPlan(w http.ResponseWriter, r *http.Request) {
 		stripeError(w, err)
 		return
 	}
-	a.startPlanAccess(out.ID, actor.UUID, bearer(r), token)
+	a.startPlanRun(run)
 	respond(w, 202, out)
 }
 

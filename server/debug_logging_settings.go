@@ -16,8 +16,10 @@ import (
 
 // The API Debug page's Debug Logging card: switch each service's HTTP or
 // WebSocket stream on for a limited time, read the newest records, download
-// the files or clear them. Administrators only; changes, downloads and
-// clearing are audited.
+// the files or clear them. View Logs shows them; System Settings switches
+// streams and clears the files. Records hold what media servers answered,
+// addresses included, so reading them needs See IP Addresses too. Changes,
+// downloads and clearing are audited.
 
 type debugLogStream struct {
 	Provider     string  `json:"provider"`
@@ -27,24 +29,14 @@ type debugLogStream struct {
 	EnabledUntil *string `json:"enabled_until"`
 }
 
-// requireAdministratorRead checks the signed-in administrator in a read-only
-// transaction.
-func (a *App) requireAdministratorRead(w http.ResponseWriter, r *http.Request) (Principal, bool) {
-	p, ok := a.require(w, r, "administrator")
-	if !ok {
-		return p, false
+// mayReadDebugRecords answers the request when the caller can't see the
+// addresses the records hold.
+func mayReadDebugRecords(w http.ResponseWriter, p Principal) bool {
+	if !p.can("see_ip_addresses") {
+		fail(w, 403, "FORBIDDEN", "See IP Addresses permission required to read what was logged")
+		return false
 	}
-	tx, err := a.store.reader.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		domainError(w, err)
-		return p, false
-	}
-	defer tx.Rollback()
-	if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
-		domainError(w, err)
-		return p, false
-	}
-	return p, true
+	return true
 }
 
 // debugLogStreams lists the streams of the services that have a server: HTTP
@@ -101,7 +93,7 @@ func (a *App) debugLoggingState(ctx context.Context) (map[string]any, error) {
 }
 
 func (a *App) getDebugLogging(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireAdministratorRead(w, r); !ok {
+	if _, ok := a.requireAny(w, r, "view_logs", "system_settings"); !ok {
 		return
 	}
 	state, err := a.debugLoggingState(r.Context())
@@ -114,7 +106,7 @@ func (a *App) getDebugLogging(w http.ResponseWriter, r *http.Request) {
 
 // saveDebugLogging switches one stream on for the logging window, or off.
 func (a *App) saveDebugLogging(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
@@ -146,7 +138,7 @@ func (a *App) saveDebugLogging(w http.ResponseWriter, r *http.Request) {
 	key := debugLogSettingKey + debugStreamKey(input.Provider, input.Transport)
 	until := time.Now().UTC().Add(debugLogWindow)
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := requirePermission(r.Context(), tx, p.UUID, "administrator"); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "system_settings"); err != nil {
 			return err
 		}
 		action := "debug_logging.disable"
@@ -180,7 +172,8 @@ func (a *App) saveDebugLogging(w http.ResponseWriter, r *http.Request) {
 
 // debugLogEntries returns the newest records of one stream, newest first.
 func (a *App) debugLogEntries(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.requireAdministratorRead(w, r); !ok {
+	p, ok := a.require(w, r, "view_logs")
+	if !ok {
 		return
 	}
 	query := r.URL.Query()
@@ -198,6 +191,9 @@ func (a *App) debugLogEntries(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	if !mayReadDebugRecords(w, p) {
+		return
+	}
 	entries, err := a.debugLogs.tail(providerID, transport, limit)
 	if err != nil {
 		domainError(w, err)
@@ -206,10 +202,12 @@ func (a *App) debugLogEntries(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]any{"provider": providerID, "transport": transport, "entries": entries})
 }
 
-func (a *App) auditDebugLogs(ctx context.Context, actor, action string, details map[string]string) error {
+// auditDebugLogs records what is about to be done, for someone whose session
+// still has the permission.
+func (a *App) auditDebugLogs(ctx context.Context, actor, access, permission, action string, details map[string]string) error {
 	encoded, _ := json.Marshal(details)
 	return a.store.write(ctx, func(tx *sql.Tx) error {
-		if err := requirePermission(ctx, tx, actor, "administrator"); err != nil {
+		if err := sessionPermission(ctx, tx, actor, access, permission); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,?,?,?)`, actor, action, string(encoded), utcTimestamp(time.Now()))
@@ -220,13 +218,16 @@ func (a *App) auditDebugLogs(ctx context.Context, actor, action string, details 
 // downloadDebugLog sends one log file. Only names the log itself writes are
 // accepted, so no other file can be reached.
 func (a *App) downloadDebugLog(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.requireAdministratorRead(w, r)
+	p, ok := a.require(w, r, "view_logs")
 	if !ok {
 		return
 	}
 	name := r.PathValue("name")
 	if !debugLogFileName.MatchString(name) || a.debugLogs.dir == "" {
 		fail(w, 404, "NOT_FOUND", "No such debug log")
+		return
+	}
+	if !mayReadDebugRecords(w, p) {
 		return
 	}
 	f, err := os.Open(filepath.Join(a.debugLogs.dir, name))
@@ -239,7 +240,7 @@ func (a *App) downloadDebugLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	if err := a.auditDebugLogs(r.Context(), p.UUID, "debug_logging.download", map[string]string{"file": name}); err != nil {
+	if err := a.auditDebugLogs(r.Context(), p.UUID, bearer(r), "view_logs", "debug_logging.download", map[string]string{"file": name}); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -250,11 +251,11 @@ func (a *App) downloadDebugLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) clearDebugLogs(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.requireAdministratorRead(w, r)
+	p, ok := a.require(w, r, "system_settings")
 	if !ok {
 		return
 	}
-	if err := a.auditDebugLogs(r.Context(), p.UUID, "debug_logging.clear", map[string]string{}); err != nil {
+	if err := a.auditDebugLogs(r.Context(), p.UUID, bearer(r), "system_settings", "debug_logging.clear", map[string]string{}); err != nil {
 		domainError(w, err)
 		return
 	}

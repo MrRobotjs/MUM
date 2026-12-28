@@ -113,16 +113,16 @@ const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, ti
   )
 }
 
-/** The right corner: the title's status, which gives way to an
- * administrator's block button on hover. */
+/** The right corner: the title's status, which gives way on hover to the
+ * block button of people with Block Titles. */
 const StatusCorner = ({ title, active }: { title: RequestableTitle; active: boolean }) => {
-  const { isAdministrator } = useAuth()
+  const canBlock = useAuth().hasPermission('block_titles')
   const status = posterStatus(title)
   const label = (status === 'available' ? availabilityLabel(title.availability) : null) ?? (status === 'blocked' ? 'Blocked from requests' : status ? statusAbout(status) ?? 'Available' : '')
   return (
     <>
-      {status ? <StatusIcon status={status} label={label} className={cn('absolute right-2 top-2', isAdministrator && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
-      {isAdministrator && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
+      {status ? <StatusIcon status={status} label={label} className={cn('absolute right-2 top-2', canBlock && 'transition-opacity duration-200 group-hover:opacity-0 group-focus-within:opacity-0')} /> : null}
+      {canBlock && active ? <PosterBlockButton title={title} className={cn('absolute right-1.5 top-1.5', ON_HOVER)} /> : null}
     </>
   )
 }

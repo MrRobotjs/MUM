@@ -14,6 +14,7 @@ import { useDiscordSettings, type DiscordSettings } from '../hooks/useSettings'
 import { PageHeader } from '../components'
 import { requestJson } from '../util/apiClient'
 import { useAlerts } from '../contexts'
+import { useAuth } from '../contexts/AuthContext'
 import { discordRedirectHint, discordSettingsPayload, type DiscordSettingsValues } from '../lib/discordSignIn'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ import { Switch } from '@/components/ui/switch'
 import { Spinner } from '@/components/ui/spinner'
 import { Badge } from '../components/ui/badge';
 import { InfoButton } from '../components/common/InfoButton';
+import { SignInWaitingNote } from '../components/common/SignInWaitingNote';
 // Discord settings: the client ID and secret,
 // the one redirect address to add in Discord, the optional Discord server
 // (found from its invite link), defaults for new invites and Sign in with
@@ -38,6 +40,7 @@ type DiscordFormMeta = {
   guild_id: string
   guild_name: string
   verified: boolean
+  sign_in_waiting: boolean
 }
 
 type DiscordFormState = {
@@ -65,6 +68,7 @@ const buildDiscordFormState = (settings: DiscordSettings | null): DiscordFormSta
     guild_id: settings?.guild_id ?? '',
     guild_name: settings?.guild_name ?? '',
     verified: Boolean(settings?.verified_at),
+    sign_in_waiting: settings?.sign_in_waiting ?? false,
   },
 })
 
@@ -75,6 +79,8 @@ type DiscordSettingsFormProps = {
 
 const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps) => {
   const { success, error: showError } = useAlerts()
+  // Who can sign in belongs to Sign-in Settings.
+  const canSignIn = useAuth().hasPermission('sign_in_settings')
   const [formValues, setFormValues] = useState<DiscordSettingsValues>(() => initialState.values)
   const formMeta = initialState.meta
   const [submitting, setSubmitting] = useState(false)
@@ -112,6 +118,16 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
     } finally {
       setSubmitting(false)
     }
+  }
+
+  // Allows the application as it is saved, not what the form holds.
+  const allowSignIn = async () => {
+    await requestJson('/api/settings/discord', {
+      method: 'PATCH',
+      body: JSON.stringify({ ...discordSettingsPayload(initialState.values, formMeta.revision), redirect_uri_invite: formMeta.redirect_uri, allow_sign_in: true }),
+    })
+    success('MUM uses Discord again')
+    await refresh()
   }
 
   const handleTest = async () => {
@@ -192,6 +208,11 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
           <AlertTitle>Discord Integration Setup</AlertTitle>
           <AlertDescription>{setupSteps}</AlertDescription>
         </Alert>
+      )}
+
+      {formMeta.sign_in_waiting && (
+        <SignInWaitingNote title="Discord isn’t used yet" allow={allowSignIn} disabled={hasChanges}
+          reason="Someone who isn’t an administrator changed the client ID, client secret or redirect URL. Whoever controls those can say who is signing in, so allow this only if the application at Discord is yours. If you’re not sure, enter the client ID and a new secret yourself." />
       )}
 
       <form id="discord-settings-form" onSubmit={handleSubmit} className="space-y-6">
@@ -394,12 +415,13 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-medium">Allow Sign in with Discord</p>
+                  {!canSignIn && <p className="text-xs text-status-warning">Needs the Sign-in Settings permission.</p>}
                   <p className="text-xs text-muted-foreground">People who linked Discord in Account Settings can sign in with it. A Discord account never creates a MUM account, and the owner always uses the MUM password.</p>
                 </div>
                 <Switch
                   checked={formValues.sign_in_enabled}
                   onCheckedChange={(checked) => handleToggle('sign_in_enabled', checked)}
-                  disabled={oauthDisabled}
+                  disabled={oauthDisabled || !canSignIn}
                 />
               </div>
               <div className="flex items-center justify-between gap-3">
@@ -410,7 +432,7 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
                 <Switch
                   checked={formValues.sign_in_admins}
                   onCheckedChange={(checked) => handleToggle('sign_in_admins', checked)}
-                  disabled={oauthDisabled || !formValues.sign_in_enabled}
+                  disabled={oauthDisabled || !formValues.sign_in_enabled || !canSignIn}
                 />
               </div>
             </div>

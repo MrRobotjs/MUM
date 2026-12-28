@@ -71,13 +71,17 @@ func (a *App) serverTimeline(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), true)
+	tx, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
 	defer tx.Rollback()
 	if err := checkActivityTarget(ctx, tx, actor.UUID, q); err != nil {
+		domainError(w, err)
+		return
+	}
+	if err := q.readPlaces(ctx, tx, actor.UUID); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -129,7 +133,7 @@ func (a *App) serverTimeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Authority is checked again right before delivery, as for a person's history.
-	check, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), true)
+	check, err := a.store.beginActivityView(ctx, actor.UUID, bearer(r), q.readers()...)
 	if err == nil {
 		err = checkActivityTarget(ctx, check, actor.UUID, q)
 		check.Rollback()

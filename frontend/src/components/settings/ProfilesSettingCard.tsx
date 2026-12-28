@@ -7,9 +7,9 @@ import { Spinner } from '@/components/ui/spinner'
 import { fetchProfilesSetting, PROFILES_SETTING_PATH, saveProfilesSetting } from '../../lib/profiles'
 import { SwitchRow } from '../common/SwitchRow'
 
-/** The profiles switch as part of a page's form, saved by the page. */
-export function useProfilesSettingForm() {
-  const { data: saved, error, mutate } = useSWR(PROFILES_SETTING_PATH, fetchProfilesSetting)
+/** The profiles switch as part of a page's form, saved by the page. Off (enabled false) reads nothing. */
+export function useProfilesSettingForm(enabled = true) {
+  const { data: saved, error, mutate } = useSWR(enabled ? PROFILES_SETTING_PATH : null, fetchProfilesSetting)
   const [chosen, setChosen] = useState<boolean | null>(null)
   return {
     saved, value: chosen ?? saved, setValue: setChosen,

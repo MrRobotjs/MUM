@@ -87,7 +87,7 @@ type activitySection struct {
 }
 
 func (a *App) activityStatistics(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "view_history")
 	if !ok {
 		return
 	}
@@ -116,12 +116,12 @@ func (a *App) activityStatistics(w http.ResponseWriter, r *http.Request) {
 			valid = false
 		}
 		if !valid {
-			fail(w, 400, "INVALID_STATISTICS_QUERY", "Use days=0 (all time) or 1â€“3650, optionally server=<a server that reports activity>, order=plays or duration and imported=0 or 1")
+			fail(w, 400, "INVALID_STATISTICS_QUERY", "Use days=0 (all time) or 1–3650, optionally server=<a server that reports activity>, order=plays or duration and imported=0 or 1")
 			return
 		}
 	}
 	ctx := r.Context()
-	tx, err := a.store.beginActivityView(ctx, p.UUID, bearer(r), true)
+	tx, err := a.store.beginActivityView(ctx, p.UUID, bearer(r), "view_history")
 	if err != nil {
 		domainError(w, err)
 		return

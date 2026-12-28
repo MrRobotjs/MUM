@@ -85,11 +85,11 @@ const LoginPage = () => {
   // An account that is already signed in is sent on, as after signing in. Not
   // while a sign-in here is pending: that attempt navigates once validated.
   const { session } = useSession();
-  const signedInAs = session?.user ? Boolean(session.user.has_admin_access) : null;
+  const signedInPath = session?.user ? postLoginPath(fromPath, session.permissions ?? []) : null;
   useEffect(() => {
-    if (signedInAs === null || submitting || plexLoading || quickConnect || tofaLoading) return;
-    navigate({ href: postLoginPath(fromPath, signedInAs), replace: true });
-  }, [signedInAs, submitting, plexLoading, quickConnect, tofaLoading, fromPath, navigate]);
+    if (signedInPath === null || submitting || plexLoading || quickConnect || tofaLoading) return;
+    navigate({ href: signedInPath, replace: true });
+  }, [signedInPath, submitting, plexLoading, quickConnect, tofaLoading, navigate]);
 
   // Check for error query parameter (e.g., from Plex SSO callback)
   useEffect(() => {
@@ -187,7 +187,7 @@ const LoginPage = () => {
       let validated: AuthSnapshot | undefined;
       const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
       if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-      navigate({ href: postLoginPath(fromPath, Boolean(session.user.has_admin_access)), replace: true });
+      navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
     } catch (err) {
       const apiError = err as ApiError;
       if (attempt === loginAttempt.current) setError(apiError.message || 'Login failed');
@@ -236,7 +236,7 @@ const LoginPage = () => {
           let validated: AuthSnapshot | undefined;
           const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
           if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-          navigate({ href: postLoginPath(fromPath, Boolean(session.user.has_admin_access)), replace: true });
+          navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
           return;
         }
         if (popup && popup.closed) {
@@ -289,7 +289,7 @@ const LoginPage = () => {
           let validated: AuthSnapshot | undefined;
           const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
           if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-          navigate({ href: postLoginPath(fromPath, Boolean(session.user.has_admin_access)), replace: true });
+          navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
           return;
         }
       }
@@ -343,7 +343,7 @@ const LoginPage = () => {
           let validated: AuthSnapshot | undefined;
           const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
           if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-          navigate({ href: postLoginPath(fromPath, Boolean(session.user.has_admin_access)), replace: true });
+          navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
           return;
         }
       }

@@ -109,7 +109,7 @@ func (a *App) prepareEditPlexImpacts(ctx context.Context, b *editStored, access 
 			impact, err := editServiceTarget(ctx, tx, id)
 			protected := false
 			if err == nil {
-				err = tx.QueryRowContext(ctx, protectedServiceSQL, id, b.Actor, b.Actor).Scan(&protected)
+				protected, err = protectedService(ctx, tx, b.Actor, id, editPermission(b.Action))
 			}
 			tx.Rollback()
 			if err != nil {
@@ -126,7 +126,9 @@ func (a *App) prepareEditPlexImpacts(ctx context.Context, b *editStored, access 
 				provider, err := newServerConnection(ProviderConfig{source.Type, source.URL, source.apiKey}, a.ProviderHTTP)
 				if err == nil {
 					p := provider
-					p.editAuthority = func(ctx context.Context) error { return a.editPreparedAuthority(ctx, b.Actor, access, b.Role, impact) }
+					p.editAuthority = func(ctx context.Context) error {
+						return a.editPreparedAuthority(ctx, b.Actor, access, b.Action, b.Role, impact)
+					}
 					var snapshot editProviderSnapshot
 					snapshot, err = p.prepareEditUser(ctx, editProviderRequest{Action: "delete_users", ID: impact.RemoteID, Name: impact.Name})
 					group = snapshot.Group
@@ -197,8 +199,8 @@ func checkEditImpacts(ctx context.Context, tx *sql.Tx, b editStored, target edit
 		if err := checkEditTarget(ctx, tx, b.Actor, "", b.Operation, impact); err != nil {
 			return err
 		}
-		var protected bool
-		if err := tx.QueryRowContext(ctx, protectedServiceSQL, impact.UUID, b.Actor, b.Actor).Scan(&protected); err != nil {
+		protected, err := protectedService(ctx, tx, b.Actor, impact.UUID, editPermission(b.Action))
+		if err != nil {
 			return err
 		}
 		if protected {

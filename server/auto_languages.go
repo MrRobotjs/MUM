@@ -120,7 +120,7 @@ func (a *App) readAutoLanguages(ctx context.Context, tx *sql.Tx, server int64) (
 const autoLanguageHistory = 50
 
 func (a *App) getAutoLanguages(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "auto_languages")
 	if !ok {
 		return
 	}
@@ -128,7 +128,7 @@ func (a *App) getAutoLanguages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "auto_languages")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -147,7 +147,7 @@ func (a *App) getAutoLanguages(w http.ResponseWriter, r *http.Request) {
 
 // listAutoLanguages lists every Plex server's nightly check for the Jobs page.
 func (a *App) listAutoLanguages(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "auto_languages")
 	if !ok {
 		return
 	}
@@ -155,7 +155,7 @@ func (a *App) listAutoLanguages(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_AUTO_LANGUAGES", "Unexpected query")
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "auto_languages")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -192,7 +192,7 @@ func (a *App) listAutoLanguages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) saveAutoLanguages(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "auto_languages")
 	if !ok {
 		return
 	}
@@ -218,7 +218,7 @@ func (a *App) saveAutoLanguages(w http.ResponseWriter, r *http.Request) {
 		next = utcTimestamp(nextNightly(now, s.NightlyTime))
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "auto_languages"); err != nil {
 			return err
 		}
 		var kind string
@@ -259,7 +259,7 @@ func (a *App) saveAutoLanguages(w http.ResponseWriter, r *http.Request) {
 
 // runAutoLanguagesNow moves the nightly check of an enabled, idle server to now.
 func (a *App) runAutoLanguagesNow(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "auto_languages")
 	if !ok {
 		return
 	}
@@ -272,7 +272,7 @@ func (a *App) runAutoLanguagesNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "auto_languages"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), `UPDATE plex_auto_languages SET next_run_at=? WHERE server_id=? AND enabled=1 AND run_state='idle' AND server_id IN (SELECT id FROM media_servers WHERE service_type='plex' AND is_active=1)`, utcTimestamp(time.Now()), id)

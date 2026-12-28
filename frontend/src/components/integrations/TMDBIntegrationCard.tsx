@@ -12,7 +12,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { ConfirmAction, SettingIcon } from '../users/AccountSettings'
 import { cn } from '@/lib/utils'
 
-/** The owner pastes their own key; saving checks it with TMDB first. */
+/** Pasting an own key; saving checks it with TMDB first. */
 const TMDBKeyDialog = ({ settings, open, onOpenChange, onSaved }: { settings: TMDBSettings; open: boolean; onOpenChange: (open: boolean) => void; onSaved: (next: TMDBSettings) => void }) => {
   const { success, error: showError } = useAlerts()
   const [key, setKey] = useState('')
@@ -68,8 +68,7 @@ const TMDBKeyDialog = ({ settings, open, onOpenChange, onSaved }: { settings: TM
 
 /**
  * TMDB on the Integrations page: which key Discover uses for titles and
- * posters. Every administrator sees it; only the owner can add or remove
- * their own key.
+ * posters, and adding or removing an own key.
  */
 export const TMDBIntegrationCard = ({ settings, onChanged }: { settings: TMDBSettings; onChanged: () => void }) => {
   const { success, error: showError } = useAlerts()
@@ -110,18 +109,14 @@ export const TMDBIntegrationCard = ({ settings, onChanged }: { settings: TMDBSet
         <p className="text-sm text-muted-foreground">
           Titles, posters and details for Discover. {on ? '' : 'Without a key, Discover searches through your Arr apps.'}
         </p>
-        {settings.can_edit ? (
-          <div className="mt-auto flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => setEditing(true)}><FontAwesomeIcon icon={faKey} />{settings.source === 'own' ? 'Replace key' : 'Use your own key'}</Button>
-            {settings.source === 'own' ? (
-              <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(true)} disabled={busy}><FontAwesomeIcon icon={faTrash} />Remove key</Button>
-            ) : null}
-          </div>
-        ) : (
-          <p className="mt-auto text-xs text-muted-foreground">Only the owner can change the TMDB key.</p>
-        )}
+        <div className="mt-auto flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => setEditing(true)}><FontAwesomeIcon icon={faKey} />{settings.source === 'own' ? 'Replace key' : 'Use your own key'}</Button>
+          {settings.source === 'own' ? (
+            <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setRemoving(true)} disabled={busy}><FontAwesomeIcon icon={faTrash} />Remove key</Button>
+          ) : null}
+        </div>
       </CardContent>
-      {settings.can_edit ? <TMDBKeyDialog settings={settings} open={editing} onOpenChange={setEditing} onSaved={() => onChanged()} /> : null}
+      <TMDBKeyDialog settings={settings} open={editing} onOpenChange={setEditing} onSaved={() => onChanged()} />
       <ConfirmAction open={removing} onOpenChange={(open) => { if (!open) setRemoving(false) }} title="Remove your TMDB key?" confirmLabel="Remove key" destructive busy={busy} onConfirm={() => void remove()}>
         <p>{settings.built_in ? 'Discover goes back to MUM’s key.' : 'Discover searches through your Arr apps until another key is added.'}</p>
       </ConfirmAction>

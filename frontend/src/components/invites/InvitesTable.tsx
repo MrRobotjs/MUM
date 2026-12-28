@@ -13,6 +13,7 @@ export type InviteServer = {
   server_nickname?: string | null;
   name?: string | null;
   service_type: string;
+  color?: string;
   is_active?: boolean;
   service_enabled?: boolean;
   effective_active?: boolean;
@@ -88,7 +89,8 @@ const columnHelper = createAppColumnHelper<InviteRow>();
 type InvitesTableProps = {
   invites: InviteRow[];
   selectedIds: Set<number>;
-  onToggleSelect: (inviteId: number) => void;
+  /** Left out for people who can't change invites. */
+  onToggleSelect?: (inviteId: number) => void;
   onSelectAll: (select: boolean) => void;
   loading?: boolean;
   onEdit?: (invite: InviteRow) => void;
@@ -125,7 +127,7 @@ export const InvitesTable = ({
   // The page keeps the selection; the table shows it.
   const rowSelection = useMemo<RowSelectionState>(() => Object.fromEntries([...selectedIds].map(id => [String(id), true])), [selectedIds]);
   const columns = [
-    columnHelper.display({ id: 'select', meta: { headClassName: 'w-12' },
+    ...(onToggleSelect ? [columnHelper.display({ id: 'select', meta: { headClassName: 'w-12' },
       header: () => <Checkbox
         checked={selectedIds.size > 0 && selectedIds.size === invites.length}
         onCheckedChange={(checked) => onSelectAll(!!checked)}
@@ -133,10 +135,10 @@ export const InvitesTable = ({
       cell: ({ row }) => <Checkbox
         checked={row.getIsSelected()}
         onCheckedChange={() => onToggleSelect(row.original.id)}
-      /> }),
+      /> })] : []),
     columnHelper.display({ id: 'token', header: 'Token / Path', cell: ({ row }) => <>
       <div className="font-medium wrap-break-word">{row.original.custom_path || row.original.token}</div>
-      <div className="text-xs text-muted-foreground break-all">{row.original.token}</div>
+      {row.original.custom_path ? <div className="text-xs text-muted-foreground break-all">{row.original.token}</div> : null}
     </> }),
     columnHelper.display({ id: 'expires', header: 'Expires', meta: { cellClassName: 'text-muted-foreground' },
       cell: ({ row }) => row.original.expires_at ? formatTimestamp(row.original.expires_at) : 'Never' }),
@@ -149,13 +151,11 @@ export const InvitesTable = ({
     columnHelper.display({ id: 'actions', header: () => null, meta: { headClassName: 'text-right', cellClassName: 'text-right' }, cell: ({ row }) => {
       const invite = row.original;
       return <div className="flex justify-end gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => onOpen?.(invite)}
-        >
-          Open
-        </Button>
+        {onOpen ? (
+          <Button variant="ghost" size="sm" onClick={() => onOpen(invite)}>
+            Open
+          </Button>
+        ) : null}
         {onViewDetail ? (
           <Button variant="ghost" size="sm" onClick={() => onViewDetail(invite)}>
             Detail
@@ -187,7 +187,7 @@ export const InvitesTable = ({
         ))}
         {!loading && invites.length === 0 ? (
           <TableRow>
-            <TableCell colSpan={6} className="py-6 text-center text-sm text-muted-foreground">
+            <TableCell colSpan={columns.length} className="py-6 text-center text-sm text-muted-foreground">
               No invites found.
             </TableCell>
           </TableRow>

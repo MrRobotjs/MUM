@@ -69,7 +69,7 @@ func TestServiceExpiryDeadlineFencesCurrentButRetainsHistory(t *testing.T) {
 	if _, err = s.applyActivitySnapshot(t.Context(), claim, activityForUser(t, f.service)); err != nil {
 		t.Fatal(err)
 	}
-	tx, err := s.beginActivityView(t.Context(), f.user, f.token, false)
+	tx, err := s.beginActivityView(t.Context(), f.user, f.token)
 	if err != nil {
 		t.Fatal(err)
 	}

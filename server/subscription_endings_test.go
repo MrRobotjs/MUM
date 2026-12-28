@@ -376,7 +376,7 @@ func TestRunKeyWorksOnlyForItsRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer tx.Rollback()
-		return editAuthorityTx(t.Context(), tx, actor, key) == nil
+		return editAuthorityTx(t.Context(), tx, actor, key, "edit_users") == nil
 	}
 	activityExec(t, s, "UPDATE plan_members SET run_token='run',run_key=?,ending_at='2026-01-01T00:00:00Z'", tokenHash(key))
 	if allowed(actor.UUID) {

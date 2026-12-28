@@ -521,7 +521,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if in.IgnoreLimit {
-			if err := requestAdminAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+			if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 				return err
 			}
 		}

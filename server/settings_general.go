@@ -49,7 +49,7 @@ func (a *App) publicAddress(ctx context.Context) string {
 
 // saveGeneralSettings edits the application name.
 func (a *App) saveGeneralSettings(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "general_settings")
 	if !ok {
 		return
 	}
@@ -69,7 +69,7 @@ func (a *App) saveGeneralSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "general_settings"); err != nil {
 			return err
 		}
 		if err := putSetting(r.Context(), tx, "APP_NAME", name); err != nil {

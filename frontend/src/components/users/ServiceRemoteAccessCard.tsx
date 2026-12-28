@@ -20,8 +20,8 @@ const short:Record<ServiceRemoteAccess['state'],string>={none:'Not changed from 
 const scope=(p:ServiceRemoteAccess)=>p.cleanup_scope==='media'?'This removes the account’s media access. The remote login itself stays enabled.':'This disables the account on the remote service.';
 
 export function ServiceRemoteAccessCard({target,refreshUser}:{target:string;refreshUser:()=>Promise<unknown>}){
-  const {user,isAdministrator}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
-  const actor=isAdministrator&&session.accessToken?user?.uuid:undefined,visible=useRef<ServiceRemoteAccessController|null>(null);
+  const {user,hasPermission}=useAuth(),session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
+  const actor=hasPermission('edit_users')&&session.accessToken?user?.uuid:undefined,visible=useRef<ServiceRemoteAccessController|null>(null);
   const controller=useMemo(()=>{const value:ServiceRemoteAccessController=new ServiceRemoteAccessController(actor??'',target,()=>visible.current===value);return value;},[actor,target,session.accessToken]);
   visible.current=controller;
   const [,redraw]=useState(0),[draft,setDraft]=useState({controller,value:''}),[typed,setTyped]=useState({controller,value:''}),[notice,setNotice]=useState<{controller:ServiceRemoteAccessController;value:Notice}|null>(null);
@@ -44,7 +44,7 @@ export function ServiceRemoteAccessCard({target,refreshUser}:{target:string;refr
     try{const result=await pending;if(!controller.current())return;if(!result){say({text:changedWhileConfirming,error:true});return;}setDraft({controller,value:''});setTyped({controller,value:''});say({text:outcome[result.state]});
       try{await refreshUser();}catch{say({text:`${outcome[result.state]} Reload the profile to refresh its display.`});}
     }catch(error){say({text:String(error instanceof Error?error.message:error),error:true});}finally{setAsking(null);update();}};
-  if(!isAdministrator)return null;
+  if(!hasPermission('edit_users'))return null;
   const name=page?.username||'this account',server=page?`this ${page.service_type} server`:'this server';
   const shownNotice=notice?.controller===controller&&notice.value?notice.value:controller.needsRead?{text:'Read the current remote access before another change.',error:true}:null;
   const busy=controller.busy||controller.needsRead;

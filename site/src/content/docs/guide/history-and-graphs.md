@@ -14,6 +14,8 @@ MUM saves what people play from the day you add a server. To see older plays, [b
 
 A person's own page has a **History** tab with only their plays.
 
+Helpers see IP addresses here only with the **See IP Addresses** permission, and **Delete mode** only with **Delete History**. See [Roles and helpers](../roles/).
+
 :::caution
 **Delete mode** removes records for good. The media server's own history stays as it is.
 :::

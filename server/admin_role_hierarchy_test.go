@@ -28,7 +28,7 @@ func TestAdminRoleHierarchyCosmeticActorRoleCannotAmplifyAuthority(t *testing.T)
 		t.Fatal("actual administrator grant must permit a strictly lower role", err)
 	}
 	if err := s.write(t.Context(), func(tx *sql.Tx) error {
-		a, err := readAdminRoleHierarchyActor(t.Context(), tx, actor)
+		a, err := readAdminRoleHierarchyActor(t.Context(), tx, actor, "administrator")
 		if err == nil && (a.Ceiling != 50 || a.Owner || a.UUID != actor) {
 			t.Fatal(a)
 		}
@@ -89,7 +89,7 @@ func TestAdminRoleHierarchyRoleAndTargetBoundaries(t *testing.T) {
 				s.writer.Exec("UPDATE user_accounts SET is_active=0 WHERE uuid=?", target)
 			}
 			err = s.write(t.Context(), func(tx *sql.Tx) error {
-				a, err := readAdminRoleHierarchyActor(t.Context(), tx, actor)
+				a, err := readAdminRoleHierarchyActor(t.Context(), tx, actor, "administrator")
 				if err != nil {
 					return err
 				}
@@ -147,7 +147,7 @@ func TestAdminRoleHierarchySessionRechecksLiveState(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = readAdminRoleHierarchySession(t.Context(), tx, actor, token, revision)
+				_, err = readAdminRoleHierarchySession(t.Context(), tx, actor, token, "administrator", revision)
 				return err
 			})
 			if mode == "valid" && err != nil || mode != "valid" && err == nil {
@@ -157,7 +157,7 @@ func TestAdminRoleHierarchySessionRechecksLiveState(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := s.write(t.Context(), func(tx *sql.Tx) error {
-				a, err := readAdminRoleHierarchySession(t.Context(), tx, owner.UUID, ownerToken, roleRevision(t, s))
+				a, err := readAdminRoleHierarchySession(t.Context(), tx, owner.UUID, ownerToken, "administrator", roleRevision(t, s))
 				if err == nil && !a.Owner {
 					t.Fatal("owner lost implicit authority")
 				}
@@ -190,7 +190,7 @@ func TestAdminRoleHierarchySharedRoleProtectsEveryAffectedAccount(t *testing.T) 
 				t.Fatal(err)
 			}
 			err = s.write(t.Context(), func(tx *sql.Tx) error {
-				a, err := readAdminRoleHierarchyActor(t.Context(), tx, actor)
+				a, err := readAdminRoleHierarchyActor(t.Context(), tx, actor, "administrator")
 				if err != nil {
 					return err
 				}
@@ -226,7 +226,7 @@ func TestAdminRoleHierarchyMemberInspectionBound(t *testing.T) {
 	}
 	for _, id := range []string{actor, owner.UUID} {
 		err := s.write(t.Context(), func(tx *sql.Tx) error {
-			a, err := readAdminRoleHierarchyActor(t.Context(), tx, id)
+			a, err := readAdminRoleHierarchyActor(t.Context(), tx, id, "administrator")
 			if err != nil {
 				return err
 			}

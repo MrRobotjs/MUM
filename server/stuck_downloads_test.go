@@ -302,7 +302,7 @@ func TestStuckRemovalNeedsItsAdministrator(t *testing.T) {
 		t.Fatal(got)
 	}
 	run := stuckServer(t, a, owner, id)["runs"].([]any)[0].(map[string]any)
-	if !strings.Contains(run["message"].(string), "administrator") {
+	if !strings.Contains(run["message"].(string), "Stuck Downloads") {
 		t.Fatal(run)
 	}
 	// Saving again as an administrator puts removal back on.

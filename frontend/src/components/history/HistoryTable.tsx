@@ -1,6 +1,7 @@
 import { appLinks } from '../../router/appLinks';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from '@tanstack/react-router';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useAuth } from '../../contexts/AuthContext';
+import { PageLink } from '../common/PageLink';
 import type { RowSelectionState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
@@ -129,13 +130,15 @@ const methodButtons: Record<TimelineMethod, { label: string; icon: IconDefinitio
 };
 const serviceLabel = (type: string) => getServiceMeta(type).label;
 
-export const HistoryTable = ({ history, mode, view, onViewChange, admin, description }: {
-  history: HistorySource; mode: HistoryMode; view: HistoryView; onViewChange: (view: HistoryView) => void; admin: boolean; description: string;
+export const HistoryTable = ({ history, mode, view, onViewChange, canDelete, actions, description }: {
+  history: HistorySource; mode: HistoryMode; view: HistoryView; onViewChange: (view: HistoryView) => void; canDelete: boolean; actions?: ReactNode; description: string;
 }) => {
   const target = mode.kind === 'person' ? mode.target : '';
   const everyone = mode.kind === 'server';
   const { formatTimestamp } = useAccountDisplay();
   const routes = useServerRoutes();
+  const { hasPermission } = useAuth();
+  const seesPlaces = hasPermission('see_ip_addresses');
   const isMobile = useIsMobile();
   const { success, error: showError } = useAlerts();
   const { page, pending, loading, error, refresh, hasPrevious, previous, next } = history;
@@ -166,13 +169,13 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
             ? appLinks.media(slug, row.link.library_id, row.link.media_id)
             : appLinks.episode(slug, row.link.library_id, row.link.media_id, row.link.episode_id)) : undefined;
           return <>
-          <div className="font-medium">{destination ? <Link {...destination} className="account-library-link">{title}</Link> : title}</div>
+          <div className="font-medium">{destination ? <PageLink {...destination} className="account-library-link">{title}</PageLink> : title}</div>
           {allServers && (() => { const source = serverNames.find(s => s[0] === row.server_id); return source ? <div style={serverColorStyle(source[1], routes.servers.find(server => String(server.id) === row.server_id)?.color)} className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground"><ServiceIcon serviceType={source[1]} className="h-3 w-3" />{source[2]}</div> : null; })()}
           {row.parent_title && shownType !== 'audiobookshelf' && <div className="text-xs text-muted-foreground">{row.parent_title}</div>}
         </>; }
         case 'library': return row.library_name ? <span><FontAwesomeIcon icon={faFolder} className="mr-1 h-3 w-3" />{row.library_name}</span> : none;
         case 'source': return service ? <span className="inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-semibold bg-muted text-muted-foreground" title={row.from_tautulli ? 'Imported from Tautulli' : `Imported from the ${service} server's own play history`}>{row.from_tautulli ? service : `${service} history`}</span> : <span>Recorded by MUM</span>;
-        case 'user': return <Link {...appLinks.user(row.person_uuid)} className="account-library-link">{row.person_name}</Link>;
+        case 'user': return <PageLink {...appLinks.user(row.person_uuid)} className="account-library-link">{row.person_name}</PageLink>;
         case 'platform': return row.platform ?? none;
         case 'product': return row.client ?? none;
         case 'player': return row.player ?? none;
@@ -200,7 +203,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
         }
       }
     };
-    const data = historyColumns(shownType, everyone).map(column => historyColumnHelper.display({
+    const data = historyColumns(shownType, everyone).filter(column => seesPlaces || column !== 'ip').map(column => historyColumnHelper.display({
       id: column, header: column === 'title' && shownType === 'audiobookshelf' ? 'Title' : historyColumnLabels[column], cell: info => cell(column, info.row.original),
       enableHiding: column !== 'title',
       meta: { label: column === 'title' && shownType === 'audiobookshelf' ? 'Title' : historyColumnLabels[column], headClassName: historyHeadClass(column), cellClassName: historyCellClass(column) },
@@ -214,7 +217,7 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
         aria-label={`${row.getIsSelected() ? 'Keep' : 'Delete'} ${row.original.title || 'this play'}`} title={row.original.in_progress ? 'Still playing: it can be deleted once it ends' : undefined}
         onClick={() => row.toggleSelected()}><FontAwesomeIcon icon={faTrashCan} /></Button>,
     }), ...data];
-  }, [shownType, everyone, deleteMode, formatTimestamp, allServers, serverNames, routes.servers]);
+  }, [shownType, everyone, deleteMode, formatTimestamp, allServers, serverNames, routes.servers, seesPlaces]);
   const rowSelection = useMemo<RowSelectionState>(() => Object.fromEntries([...marked].map(id => [id, true])), [marked]);
   const table = useAppTable({
     columns, data: (page?.items as TimelineItem[] | undefined) ?? noTimelineItems, getRowId: row => row.id,
@@ -303,12 +306,13 @@ export const HistoryTable = ({ history, mode, view, onViewChange, admin, descrip
         {heading}
         <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label="History tools">
-            {admin && <Button variant={deleteMode ? 'destructive' : 'outline'} size="sm" aria-pressed={deleteMode} onClick={toggleDeleteMode}><FontAwesomeIcon icon={faTrashCan} />Delete mode</Button>}
+            {canDelete && <Button variant={deleteMode ? 'destructive' : 'outline'} size="sm" aria-pressed={deleteMode} onClick={toggleDeleteMode}><FontAwesomeIcon icon={faTrashCan} />Delete mode</Button>}
             {page.categories.map(category => <Button key={category} variant={view.types.includes(category) ? 'default' : 'outline'} size="sm" aria-pressed={view.types.includes(category)}
               onClick={() => onViewChange({ ...view, types: toggleFilter(view.types, category) })}><FontAwesomeIcon icon={categoryButtons[category].icon} />{categoryButtons[category].label}</Button>)}
             {streams && timelineMethods.map(method => <Button key={method} variant={view.methods.includes(method) ? 'default' : 'outline'} size="sm" aria-pressed={view.methods.includes(method)}
               onClick={() => onViewChange({ ...view, methods: toggleFilter(view.methods, method) })}><FontAwesomeIcon icon={methodButtons[method].icon} />{methodButtons[method].label}</Button>)}
             <table.AppTable><table.ColumnsMenu /></table.AppTable>
+            {actions}
             {pending && <Spinner className="size-4 text-muted-foreground" role="status" aria-label="Loading history" />}
           </div>
           {deleteMode && <p className="text-sm text-muted-foreground" role="status">Select rows to delete. They’re deleted when you leave delete mode{marked.size > 0 ? ` (${marked.size} selected)` : ''}.</p>}

@@ -5,6 +5,8 @@ description: Change libraries and features, set an end date, or turn someone's a
 
 You can change one person or many at once. MUM makes the change on the media servers for you.
 
+A helper needs the [permission](../roles/) for it: **Edit Users** for most changes, **Link Accounts** for linked accounts and **Delete Users** for deleting. They only see the sections they may use.
+
 ## Change it
 
 1. Open **Users** and select one or more people.

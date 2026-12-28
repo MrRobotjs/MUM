@@ -12,9 +12,9 @@ import { faMapLocationDot } from '@fortawesome/free-solid-svg-icons';
 
 export type MapSettings = {revision: number; configured: boolean};
 export function useStreamingMapSettings() {
- const {user,isAdministrator}=useAuth();
+ const {user,hasPermission}=useAuth();
  const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
- const identity=isAdministrator && session.accessToken ? user?.uuid : undefined;
+ const identity=hasPermission('integrations_destinations') && session.accessToken ? user?.uuid : undefined;
  const state=useSWR(identity?['/api/settings/streaming-map',identity,session.accessToken]:null,async()=>{
   const {data}=await requestJson<{data:MapSettings}>('/api/settings/streaming-map',{retryAuthentication:false});
   if(!data || !Number.isSafeInteger(data.revision)||data.revision<1||typeof data.configured!=='boolean')throw Error('Invalid map settings');

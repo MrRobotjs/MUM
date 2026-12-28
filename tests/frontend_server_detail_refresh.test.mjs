@@ -9,7 +9,7 @@ const mocks = {
   filter: /^(react|swr)$|contexts\/AuthContext$/,
   module: p => p === 'react' ? 'export const useSyncExternalStore=(s,r)=>r();'
     : p === 'swr' ? 'export default (key,fetcher,options)=>{globalThis.detailHarness={key,fetcher,options};return globalThis.detailState;};'
-    : "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true});",
+    : "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});",
 };
 const load = () => loadFrontend("export {useServerDetail} from './src/hooks/useServers';export {setAccessToken} from './src/store/authStore';", {mock: mocks});
 

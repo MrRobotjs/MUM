@@ -23,11 +23,11 @@ test('arr app addresses use the name, or the id when names clash', async () => {
   assert.equal(m.findArrApp(apps, 'lidarr'), undefined);
 });
 
-test('the sidebar opens each Arr app into its pages, for administrators', () => {
+test('the sidebar opens each Arr app into its pages, for people who can see the Arr apps', () => {
   const sidebar = source('components/layout/AppSidebar.tsx');
   assert.doesNotMatch(sidebar, /title: 'Downloads'|\/admin\/downloads/);
-  assert.match(sidebar, /const \{ apps: arrApps \} = useArrApps\(isAdministrator\)/);
-  assert.match(sidebar, /isAdministrator && !isFocusedRoute && arrApps\.length > 0 \? <NavArrApps apps=\{arrApps\} \/>/);
+  assert.match(sidebar, /const \{ apps: arrApps \} = useArrApps\(hasPermission\('view_arr_apps'\)\)/);
+  assert.match(sidebar, /\{!isFocusedRoute && arrApps\.length > 0 \? <NavArrApps apps=\{arrApps\} \/>/);
   assert.doesNotMatch(sidebar, /useStuckDownloads/, 'the sidebar reads counts, not every download');
   const nav = source('components/layout/NavArrApps.tsx');
   assert.match(nav, /title: "Overview"[\s\S]*title: "Keep searching"[\s\S]*title: "Stuck downloads"/);
@@ -43,9 +43,20 @@ test('each arr app has an overview, a Keep searching page and a Stuck downloads 
   assert.match(router, /path: 'arr-apps\/\$appId\/keep-searching', component: ArrAppKeepSearchingPage/);
   assert.match(router, /path: 'arr-apps\/\$appId\/stuck-downloads', component: ArrAppStuckDownloadsPage/);
   assert.doesNotMatch(router, /path: 'downloads'|path: 'admin\/requests'/, 'old addresses are not forwarded');
-  assert.match(source('components/arrApps/ArrAppFrame.tsx'), /if \(!isAdministrator\) return <Navigate to=\{HOME_PATH\} replace \/>/);
+  assert.match(source('components/arrApps/ArrAppFrame.tsx'), /if \(!canView\) return <Navigate to=\{HOME_PATH\} replace \/>/);
   for (const page of ['ArrAppPage', 'ArrAppKeepSearchingPage', 'ArrAppStuckDownloadsPage'])
     assert.match(source(`pages/${page}.tsx`), /<ArrAppFrame>/, page);
+});
+
+test('each tab of an Arr app settings page asks for its own permission', async () => {
+  const m = await loadFrontend("export * from './src/lib/arrAppSettings'");
+  const tabs = (...held) => m.arrAppSettingsTabs((p) => held.includes(p));
+  assert.deepEqual(tabs('edit_arr_apps'), ['connection']);
+  assert.deepEqual(tabs('keep_searching', 'stuck_downloads'), ['keep-searching', 'stuck-downloads']);
+  assert.deepEqual(tabs('view_arr_apps', 'remove_arr_apps'), []);
+  const page = source('pages/AdminSettingsArrAppPage.tsx');
+  assert.match(page, /hasPermission\('remove_arr_apps'\) && <Button/);
+  assert.match(source('components/arrApps/ArrAppParts.tsx'), /job === 'search' \? 'keep_searching' : 'stuck_downloads'/);
 });
 
 test('the page header shows the app, its health and version, with Help and settings', () => {

@@ -182,11 +182,11 @@ func (s keepSearchingSettings) encodedTags() []any {
 }
 
 func (a *App) listKeepSearching(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_arr_apps")
 	if !ok {
 		return
 	}
-	tx, err := a.beginAdminRoleRead(r.Context(), actor.UUID, bearer(r))
+	tx, err := a.beginPermittedRead(r.Context(), actor.UUID, bearer(r), "view_arr_apps")
 	if err != nil {
 		domainError(w, err)
 		return
@@ -292,7 +292,7 @@ func (s keepSearchingSettings) encodedSettings() []any {
 }
 
 func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "keep_searching")
 	if !ok {
 		return
 	}
@@ -326,7 +326,7 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 	s := input.clamped()
 	now := utcTimestamp(time.Now())
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "keep_searching"); err != nil {
 			return err
 		}
 		var exists bool
@@ -373,7 +373,7 @@ func (a *App) saveKeepSearching(w http.ResponseWriter, r *http.Request) {
 
 // runKeepSearchingNow moves the next run of an enabled, idle app to now.
 func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "keep_searching")
 	if !ok {
 		return
 	}
@@ -386,7 +386,7 @@ func (a *App) runKeepSearchingNow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := arrWriteAuthority(r.Context(), tx, actor, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "keep_searching"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), "UPDATE keep_searching_settings SET next_run_at=?,run_now=1 WHERE app_id=? AND enabled=1 AND run_state='idle' AND app_id IN (SELECT id FROM arr_apps WHERE enabled=1)", utcTimestamp(time.Now()), id)

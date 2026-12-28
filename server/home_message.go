@@ -12,9 +12,9 @@ import (
 	"unicode/utf8"
 )
 
-// The message administrators show on everyone's Home page. It is only given to
-// people who are signed in, so it isn't part of the general settings, which
-// the sign-in page reads too.
+// The message shown on everyone's Home page. It is only given to people who are
+// signed in, so it isn't part of the general settings, which the sign-in page
+// reads too.
 
 const (
 	homeMessageSetting  = "HOME_MESSAGE"
@@ -54,7 +54,7 @@ func readHomeMessage(ctx context.Context, tx *sql.Tx) (*homeMessage, error) {
 // saveHomeMessage serves PUT /api/settings/home-message. An empty text removes
 // the message.
 func (a *App) saveHomeMessage(w http.ResponseWriter, r *http.Request) {
-	p, ok := a.require(w, r, "administrator")
+	p, ok := a.require(w, r, "general_settings")
 	if !ok {
 		return
 	}
@@ -74,7 +74,7 @@ func (a *App) saveHomeMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, p.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, p.UUID, bearer(r), "general_settings"); err != nil {
 			return err
 		}
 		action := "settings.home_message.save"

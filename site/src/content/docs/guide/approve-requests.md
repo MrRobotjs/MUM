@@ -10,7 +10,7 @@ Open **Requests**. **Pending** lists what waits for a decision.
 - **Approve** sends the request to the Arr app with its usual settings.
 - **Approve with options** lets you choose a different quality profile, folder or tags first.
 - **Decline** turns it down.
-- **Block title** also keeps anyone from requesting it again. Blocked titles are on the **Blocklist** tab, where you can take them off again.
+- **Block title** also keeps anyone from requesting it again. Blocked titles are on the **Blocklist** tab, where you can take them off again. A helper needs **Block Titles** for this.
 
 ## What the statuses mean
 

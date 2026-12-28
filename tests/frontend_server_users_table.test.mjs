@@ -14,7 +14,7 @@ export {serverAccountSort} from './src/lib/serverAccounts';export {setAccessToke
     filter: s => s === 'swr' || s === '@tanstack/react-router' || /contexts\/AuthContext$|hooks\/useAccountDisplay$|hooks\/useActivityHistory$|users\/AccountAvatar$|users\/UserCard$|users\/EditUsersModal$/.test(s),
     module: s => s === 'swr' ? 'export default (key)=>{globalThis.usersTable.key=key;return {data:globalThis.usersTable.data,isLoading:false,mutate:async()=>{}};};'
       : s === '@tanstack/react-router' ? `import React from 'react';export const useNavigate=()=>p=>{globalThis.usersTable.navigation=p};export const Link=p=>React.createElement('a',{href:p.to.replace('$serverType',p.params?.serverType??'').replace('$serverId',p.params?.serverId??'').replace('$username',p.params?.username??'')+(p.search?.id?'?id='+p.search.id:'')},p.children);`
-      : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},isAdministrator:true});"
+      : /AuthContext$/.test(s) ? "export const useAuth=()=>({user:{uuid:'admin'},hasPermission:p=>!globalThis.usersTable.held||globalThis.usersTable.held.includes(p),hasAnyPermission:(...p)=>!globalThis.usersTable.held||p.some(x=>globalThis.usersTable.held.includes(x))});"
       : /useActivityHistory$/.test(s) ? "export const useActivityCurrent=(scope,server,target,enabled)=>{globalThis.usersTable.activityEnabled=enabled;return {page:globalThis.usersTable.activity}};"
       : /AccountAvatar$/.test(s) ? "import React from 'react';export const AvatarName=p=>React.createElement('span',null,p.name);"
       : /UserCard$/.test(s) ? "import React from 'react';export const UserCard=p=>{globalThis.usersTable.cards.push(p);return React.createElement('div',null,p.user.username)};"
@@ -126,6 +126,22 @@ test('server users table', async t => {
     const shown = headers(m.render());
     assert.ok(!shown.includes('Email') && !shown.includes('Plays'));
     assert.deepEqual(shown.slice(0, 2), ['', 'User']);
+  });
+
+  await t.test('someone who only views servers reads the accounts and changes nothing', () => {
+    storage([]);
+    globalThis.usersTable = {data: page(), cards: [], held: ['view_media_servers']};
+    const html = m.render();
+    assert.doesNotMatch(html, /Last Known IP|10\.0\.0\.1|Last Played|type="button" role="checkbox"|Sync users|Purge|href="/);
+    assert.match(html, /alpha/);
+    assert.equal(globalThis.usersTable.activityEnabled, false);
+    globalThis.localStorage = {getItem: () => null, setItem() {}};
+    m.render();
+    assert.equal(globalThis.usersTable.cards[0].onEdit, undefined);
+    assert.equal(globalThis.usersTable.cards[0].onToggleSelection, undefined);
+    globalThis.usersTable = {data: page(), cards: [], held: ['view_users']};
+    m.render();
+    assert.equal(globalThis.usersTable.key, null, 'the list belongs to View Media Servers');
   });
 
   await t.test('pages from the server’s total', () => {

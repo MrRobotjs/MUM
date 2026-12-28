@@ -49,7 +49,7 @@ func recoverHistoryImports(ctx context.Context, store *Store) error {
 }
 
 func (a *App) playHistoryStatus(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "import_history")
 	if !ok {
 		return
 	}
@@ -63,7 +63,7 @@ func (a *App) playHistoryStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := requirePermission(r.Context(), tx, actor.UUID, "administrator"); err != nil {
+	if err := requirePermission(r.Context(), tx, actor.UUID, "import_history"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -111,7 +111,7 @@ func (a *App) playHistoryStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) startPlayHistoryImport(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "import_history")
 	if !ok {
 		return
 	}
@@ -173,7 +173,7 @@ var errHistoryRunning = errors.New("history import running")
 // startHistoryRun takes the server's one import slot for a whole-server run
 // from its own history or Tautulli's, and starts the run's line in the log.
 func startHistoryRun(ctx context.Context, tx *sql.Tx, actor string, server int64, source, now string) error {
-	if err := requirePermission(ctx, tx, actor, "administrator"); err != nil {
+	if err := requirePermission(ctx, tx, actor, "import_history"); err != nil {
 		return err
 	}
 	var running bool

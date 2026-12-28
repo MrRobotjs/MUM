@@ -14,10 +14,10 @@ const readConnection=()=>getRealtimeState().connected;
 // Without a server the reply picks the one with the newest play.
 // While a change loads, the previous page stays with `pending` set.
 export function useIdentityTimeline(target:string|undefined,server:string|undefined,records:TimelineRecords,filters:TimelineFilters,enabled=true){
-  const {user,isAdministrator}=useAuth();
+  const {user,hasPermission}=useAuth();
   const session=useSyncExternalStore(subscribeToAuthStore,getAuthSnapshot);
   const connected=useSyncExternalStore(subscribeConnection,readConnection,()=>false);
-  const scope=isAdministrator?'all':'own';
+  const scope=hasPermission('view_history')?'all':'own';
   const actor=enabled&&target&&session.accessToken?user?.uuid:undefined;
   const types=filters.types.join(','),methods=filters.methods.join(',');
   const key=`${actor}|${session.accessToken}|${target}|${server??''}|${records}|${types}|${methods}`;

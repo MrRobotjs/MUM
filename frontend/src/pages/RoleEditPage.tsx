@@ -77,12 +77,12 @@ export const RoleEditPage = () => {
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold">Edit Role</h1>
+              <h1 className="text-2xl font-bold">{role.can_update ? 'Edit Role' : 'Role'}</h1>
               {isAutoManaged && <span className="flex items-center gap-1"><Badge variant="outline">Auto-managed</Badge>
                 <InfoButton title="Automatically managed role"><p>This role is managed by the system. Effective access comes from its saved permissions, and the role and its members can’t be changed here.</p></InfoButton></span>}
             </div>
             <p className="text-sm text-muted-foreground">
-              Manage display settings, permissions and members for <strong>{role.name}</strong>
+              {role.can_update ? 'Manage display settings, permissions and members for' : 'What it looks like, what it can do and who has it:'} <strong>{role.name}</strong>
             </p>
           </div>
         </div>

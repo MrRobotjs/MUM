@@ -163,7 +163,7 @@ func badLimits(w http.ResponseWriter) {
 
 // defaultLimitsView serves GET /api/settings/request-limits.
 func (a *App) defaultLimitsView(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "discover_settings")
 	if !ok {
 		return
 	}
@@ -173,7 +173,7 @@ func (a *App) defaultLimitsView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "discover_settings"); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -190,7 +190,7 @@ func (a *App) defaultLimitsView(w http.ResponseWriter, r *http.Request) {
 
 // saveDefaultLimits serves PUT /api/settings/request-limits.
 func (a *App) saveDefaultLimits(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "discover_settings")
 	if !ok {
 		return
 	}
@@ -203,7 +203,7 @@ func (a *App) saveDefaultLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := sessionPermission(r.Context(), tx, actor.UUID, bearer(r), "discover_settings"); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(r.Context(), "UPDATE request_limit_defaults SET movie_limit=?,movie_days=?,season_limit=?,season_days=?,album_limit=?,album_days=?,revision=revision+1,updated_at=? WHERE singleton=1 AND revision=?",
@@ -235,7 +235,7 @@ func limitsSaved(w http.ResponseWriter, err error) {
 // userLimitsView serves GET /api/users/{user}/request-limits: the person's
 // own limits, the default, and what they've used.
 func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "view_users")
 	if !ok {
 		return
 	}
@@ -250,7 +250,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+	if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
 		domainError(w, err)
 		return
 	}
@@ -304,7 +304,7 @@ func (a *App) userLimitsView(w http.ResponseWriter, r *http.Request) {
 // removes the person's own limits so the default applies. Revision is 0
 // while they have none.
 func (a *App) saveUserLimits(w http.ResponseWriter, r *http.Request) {
-	actor, ok := a.require(w, r, "administrator")
+	actor, ok := a.require(w, r, "edit_users")
 	if !ok {
 		return
 	}
@@ -318,7 +318,11 @@ func (a *App) saveUserLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+			return err
+		}
+		authority, err := readAdminRoleHierarchyActor(r.Context(), tx, actor.UUID, "edit_users")
+		if err != nil {
 			return err
 		}
 		var exists bool
@@ -327,6 +331,11 @@ func (a *App) saveUserLimits(w http.ResponseWriter, r *http.Request) {
 		}
 		if !exists {
 			return errNoRequestAccount
+		}
+		if !authority.Owner {
+			if err := checkAdminRoleHierarchyTarget(r.Context(), tx, authority, user); err != nil {
+				return err
+			}
 		}
 		_, revision, _, err := readUserLimits(r.Context(), tx, user)
 		if err != nil {

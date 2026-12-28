@@ -58,7 +58,7 @@ func serviceLoginError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errServiceAccountClaimed):
 		fail(w, 409, "SERVICE_ACCOUNT_CLAIMED", "This server account belongs to another MUM account. Ask your administrator.")
 	case errors.Is(err, errServiceAdminPassword):
-		fail(w, 403, "ADMIN_PASSWORD_REQUIRED", "Administrators sign in with their MUM password.")
+		fail(w, 403, "ADMIN_PASSWORD_REQUIRED", "People with admin roles can't use a media server login here. Sign in with your MUM password.")
 	case errors.Is(err, errAccountChangeUnderway):
 		fail(w, 409, "ACCOUNT_CHANGE_IN_PROGRESS", "An administrator is changing this server. Try again shortly.")
 	case errors.Is(err, ErrForbidden):
@@ -347,8 +347,7 @@ func (a *App) serviceLogin(w http.ResponseWriter, r *http.Request) {
 		serviceLoginError(w, err)
 		return
 	}
-	a.setRefreshCookie(w, r, tokens)
-	respond(w, 200, map[string]any{"access_token": tokens.Access, "user": principal})
+	a.answerSignIn(w, r, tokens, principal, "")
 }
 
 // issueServiceSession signs in the MUM account that owns the verified server
@@ -371,10 +370,10 @@ func (a *App) issueServiceSession(ctx context.Context, serverID int64, login pro
 		if err := serviceSignInPermitted(ctx, tx, principal); err != nil {
 			return err
 		}
-		if tokens, err = insertSession(ctx, tx, user, sessionOrigin{Kind: "service", Service: service}, remember); err != nil {
+		if tokens, err = insertSession(ctx, tx, user, sessionOrigin{Kind: "service", Service: service, Action: action}, remember); err != nil {
 			return err
 		}
-		return auditAction(ctx, tx, user, action)
+		return nil
 	})
 	return tokens, principal, err
 }

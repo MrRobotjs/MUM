@@ -169,7 +169,7 @@ export const RolesPage = () => {
     <div className="space-y-6">
       <PageHeader
         title="Roles"
-        description="One ranked list of roles for everyone. A role's permissions decide what it does; a role without any is a label."
+        description="One ranked list of roles for everyone. A role's permissions decide what people can do. Their highest role decides who they can manage, even if it has no permissions."
         actions={<><Button variant="outline" onClick={() => void refresh()} disabled={loading}>Refresh Roles</Button>{hasPermission('create_roles') && <Button onClick={handleCreate} disabled={!creationAvailable}>Create Role</Button>}</>}
       />
 

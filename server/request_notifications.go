@@ -80,7 +80,7 @@ type notificationViewer struct {
 // with viewer.args(). It leaves out notices past the 30 days, except that
 // plan endings are waiting, which lasts until someone checks them.
 const notificationScope = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
- WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL OR ? AND n.issue_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL OR n.member_id IS NOT NULL)
+ WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL OR ? AND n.issue_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL OR n.member_id IS NOT NULL OR n.notification_type IN (` + authenticatorNoticesSQL + `))
  AND n.audience||':'||n.notification_type NOT IN (SELECT value FROM json_each(?))
  AND (n.occurred_at>=` + notificationCutoffSQL + ` OR n.notification_type='SUBSCRIPTION_ENDINGS_HELD' AND n.resolved=0)
  AND (n.issue_id IS NULL OR n.audience='administrators' OR EXISTS (

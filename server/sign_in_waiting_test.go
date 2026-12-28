@@ -126,7 +126,7 @@ func TestAChangedDiscordApplicationWaits(t *testing.T) {
 	helper, _ := requestMember(t, a, s, owner, "helper", "integrations_destinations", "sign_in_settings")
 	save := func(token string, extra map[string]any, want int) map[string]any {
 		t.Helper()
-		body := map[string]any{"enable_oauth": true, "sign_in_enabled": true, "sign_in_admins": true}
+		body := map[string]any{"enable_oauth": true, "sign_in_enabled": true, "sign_in_admins": false}
 		for k, v := range extra {
 			body[k] = v
 		}
@@ -148,9 +148,12 @@ func TestAChangedDiscordApplicationWaits(t *testing.T) {
 			t.Error(when, "linking starts", code)
 		}
 	}
-	if save(helper, map[string]any{"sign_in_admins": false}, 200)["sign_in_waiting"] != false {
+	// How people with admin roles sign in is for administrators.
+	save(helper, map[string]any{"sign_in_admins": false}, 403)
+	if save(owner, map[string]any{"sign_in_admins": false}, 200)["sign_in_waiting"] != false {
 		t.Error("a switch holds Discord back")
 	}
+	save(helper, map[string]any{"sign_in_admins": true}, 403)
 	redirect := map[string]any{"redirect_uri_invite": "https://elsewhere.example/callback"}
 	if saved := save(helper, redirect, 200); saved["sign_in_waiting"] != true || saved["invite_ready"] != false {
 		t.Error("the new address isn't waiting", saved)

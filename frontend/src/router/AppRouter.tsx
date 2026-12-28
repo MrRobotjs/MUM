@@ -85,6 +85,7 @@ import SetupAppConfigPage from '../pages/SetupAppConfigPage';
 import SetupMediaServersPage from '../pages/SetupMediaServersPage';
 import SetupMediaServicePage from '../pages/SetupMediaServicePage';
 import SetupServerAddPage from '../pages/SetupServerAddPage';
+import { ApproveSignInPage, PhoneTestPage } from '../pages/ApproveSignInPage';
 import SetupFinishPage from '../pages/SetupFinishPage';
 
 // Build TanStack Router route tree mirroring the previous React Router setup
@@ -108,6 +109,10 @@ const userLoginRoute = createRoute({
     }
   },
 })
+
+// Opened by QR codes on a phone. The first says itself when nobody is signed in.
+const approveRoute = createRoute({ getParentRoute: () => rootRoute, path: 'approve', component: ApproveSignInPage })
+const phoneTestRoute = createRoute({ getParentRoute: () => rootRoute, path: 'reach', component: PhoneTestPage })
 
 // Admin layout wrapped with guard
 function AdminLayout() {
@@ -397,6 +402,8 @@ const rootWildcardRedirect = createRoute({ getParentRoute: () => rootRoute, path
 
 const routeTree = rootRoute.addChildren([
   userLoginRoute,
+  approveRoute,
+  phoneTestRoute,
   homeRoute.addChildren([homeIndex]),
   discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverMusic, discoverAlbum, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),

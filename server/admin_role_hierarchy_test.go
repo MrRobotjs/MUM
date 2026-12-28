@@ -6,7 +6,9 @@ import (
 	"testing"
 )
 
-func TestAdminRoleHierarchyCosmeticActorRoleCannotAmplifyAuthority(t *testing.T) {
+// The highest role decides the rank, also when another role gives the
+// permission; what they can give stays what they hold.
+func TestHighestRoleDecidesTheRank(t *testing.T) {
 	_, s, token, _, actor := roleReadFixture(t)
 	owner, _ := s.Authenticate(t.Context(), token)
 	target, err := s.CreateAccount(t.Context(), owner.UUID, "hierarchy-target", "fixture-hash", false)
@@ -14,29 +16,34 @@ func TestAdminRoleHierarchyCosmeticActorRoleCannotAmplifyAuthority(t *testing.T)
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`INSERT INTO admin_roles(id,name,position) VALUES('cosmetic','Cosmetic boost',500),('middle','Middle',100)`,
+		`INSERT INTO admin_roles(id,name,position) VALUES('cosmetic','Label',500),('middle','Middle',100),('top','Top',501)`,
 		`INSERT INTO admin_privileges SELECT uuid,'cosmetic' FROM user_accounts WHERE uuid='` + actor + `'`,
 	} {
 		if _, err := s.writer.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.AssignAdminRole(t.Context(), actor, target, "middle"); !errors.Is(err, ErrForbidden) {
-		t.Fatal("cosmetic role raised delegation ceiling", err)
+	for _, role := range []string{"cosmetic", "top"} {
+		if err := s.AssignAdminRole(t.Context(), actor, target, role); !errors.Is(err, ErrForbidden) {
+			t.Fatal("gave a role that isn't below their own highest", role, err)
+		}
+	}
+	if err := s.AssignAdminRole(t.Context(), actor, target, "middle"); err != nil {
+		t.Fatal("a role below their highest", err)
 	}
 	if err := s.AssignAdminRole(t.Context(), actor, target, "low"); err != nil {
 		t.Fatal("actual administrator grant must permit a strictly lower role", err)
 	}
 	if err := s.write(t.Context(), func(tx *sql.Tx) error {
 		a, err := readAdminRoleHierarchyActor(t.Context(), tx, actor, "administrator")
-		if err == nil && (a.Ceiling != 50 || a.Owner || a.UUID != actor) {
+		if err == nil && (a.Ceiling != 500 || a.Owner || a.UUID != actor) {
 			t.Fatal(a)
 		}
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AssignAdminRole(t.Context(), owner.UUID, target, "middle"); err != nil {
+	if err := s.AssignAdminRole(t.Context(), owner.UUID, target, "top"); err != nil {
 		t.Fatal("owner must retain authority above delegated ceiling", err)
 	}
 	before := roleRevision(t, s)

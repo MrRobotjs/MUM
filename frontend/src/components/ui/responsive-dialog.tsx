@@ -57,6 +57,8 @@ type ResponsiveDialogProps = {
   headerClassName?: string
   /** A picture faded in behind the title and description. */
   backdrop?: string | null
+  /** Off for a dialog that only closes with a button in its footer. */
+  closeButton?: boolean
   /** Replaces returning focus to what was focused when the dialog opened. */
   onCloseAutoFocus?: (event: Event) => void
 }
@@ -92,6 +94,7 @@ export function ResponsiveDialog({
   tone = "default",
   hideDescription = false,
   backdrop,
+  closeButton = true,
   onCloseAutoFocus,
 }: ResponsiveDialogProps) {
   const isMobile = useIsMobile()
@@ -121,6 +124,7 @@ export function ResponsiveDialog({
         <SheetContent
           onCloseAutoFocus={handleCloseAutoFocus}
           side={sheetSide}
+          closeButton={closeButton}
           // The same padding as the desktop dialog, so the header and footer
           // bars reach the edges on a phone too. dvh keeps the sheet inside
           // the visible screen while the browser's toolbar is showing.
@@ -156,6 +160,7 @@ export function ResponsiveDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
         className={cn("flex max-h-[85vh] flex-col", dialogSizes[size], contentClassName)}
+        showCloseButton={closeButton}
         onCloseAutoFocus={handleCloseAutoFocus}
       >
         {(title || description) && (

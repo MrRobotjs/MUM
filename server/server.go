@@ -44,6 +44,7 @@ type App struct {
 	// quickConnect holds Jellyfin Quick Connect sign-ins in progress.
 	quickConnect        quickConnectAttempts
 	tofaLogin           tofaLoginAttempts
+	phoneReach          phoneReachTests
 	provisionMu         sync.Mutex
 	provisionClosing    bool
 	provisionWG         sync.WaitGroup
@@ -263,6 +264,15 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PUT /api/settings/destinations/{destination}", a.saveNotificationDestination)
 	handle("PUT /api/settings/destinations/{destination}/enabled", a.changeNotificationDestination)
 	handle("DELETE /api/settings/destinations/{destination}", a.changeNotificationDestination)
+	handle("GET /api/account/authenticator", a.accountAuthenticator)
+	handle("POST /api/account/authenticator/set-up", a.setUpAuthenticator)
+	handle("POST /api/account/authenticator/turn-on", a.turnOnAuthenticator)
+	handle("POST /api/account/authenticator/recovery-codes", a.makeRecoveryCodes)
+	handle("POST /api/account/authenticator/turn-off", a.turnOffAuthenticator)
+	handle("GET /api/account/sign-ins", a.waitingSignIns)
+	handle("POST /api/account/sign-ins/{sign_in}/open", a.openSignInApproval)
+	handle("POST /api/account/sign-ins/{sign_in}/approve", a.approveSignIn)
+	handle("POST /api/account/sign-ins/{sign_in}/stop", a.stopSignIn)
 	handle("GET /api/account/sessions", a.accountSessions)
 	handle("GET /api/account/home", a.accountHomePage)
 	handle("GET /api/account/profile-settings", a.ownProfileSettings)
@@ -350,6 +360,12 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/setup/status", a.setupStatus)
 	handle("POST /api/setup/account", a.setupAccount)
 	handle("POST /api/auth/login", a.login)
+	handle("POST /api/auth/code", a.enterSignInCode)
+	handle("POST /api/auth/code/set-up", a.setUpAtSignIn)
+	handle("POST /api/auth/code/set-up/turn-on", a.turnOnAtSignIn)
+	handle("POST /api/auth/code/approval", a.startSignInApproval)
+	handle("POST /api/auth/code/approval/check", a.checkSignInApproval)
+	handle("POST /api/auth/phone-test/{test}", a.phoneReached)
 	handle("POST /api/auth/refresh", a.refresh)
 	handle("POST /api/auth/logout", a.logout)
 	handle("POST /api/auth/plex", a.startPlexLogin)
@@ -371,6 +387,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PUT /api/settings/sessions", a.saveSessionSettings)
 	handle("GET /api/settings/network", a.networkSettings)
 	handle("PATCH /api/settings/network", a.saveNetworkSettings)
+	handle("POST /api/settings/network/phone-test", a.startPhoneReach)
+	handle("GET /api/settings/network/phone-test/{test}", a.phoneReachResult)
 	handle("PUT /api/settings/log-level", a.saveLogLevel)
 	handle("PUT /api/settings/home-message", a.saveHomeMessage)
 	handle("GET /api/settings/sign-in", a.signInSettings)
@@ -544,6 +562,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/users/{user}/sessions/sign-out", a.endUserSessions)
 	handle("GET /api/users/{user}/local-credentials", a.humanCredentials)
 	handle("PUT /api/users/{user}/local-credentials", a.humanCredentials)
+	handle("GET /api/users/{user}/authenticator", a.userAuthenticator)
+	handle("POST /api/users/{user}/authenticator/turn-off", a.turnOffUserAuthenticator)
 	handle("GET /api/users/{user}/expiry", a.humanExpiry)
 	handle("PUT /api/users/{user}/expiry", a.humanExpiry)
 	handle("GET /api/service-accounts/{service}/expiry", a.serviceExpiry)
@@ -840,8 +860,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "INVALID_CREDENTIALS", "Account is unavailable")
 		return
 	}
-	a.setRefreshCookie(w, r, tokens)
-	respond(w, 200, map[string]any{"access_token": tokens.Access, "user": p})
+	a.answerSignIn(w, r, tokens, p, "")
 }
 func (a *App) refresh(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie("mum_refresh")

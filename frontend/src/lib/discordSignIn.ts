@@ -65,7 +65,7 @@ const accountMessages: Record<string, string> = {
 
 // discordOutcome turns the outcome Discord returned with into a message.
 export function discordOutcome(page: DiscordPage, outcome: string | undefined): DiscordOutcome {
-  if (!outcome || page === 'login' && outcome === 'signed_in') return null;
+  if (!outcome || page === 'login' && (outcome === 'signed_in' || outcome === 'code_required' || outcome === 'set_up_required')) return null;
   if (page === 'account' && outcome === 'linked') return { kind: 'success', message: 'Discord account linked.' };
   const messages = page === 'login' ? loginMessages : accountMessages;
   return { kind: 'error', message: messages[outcome] ?? (page === 'login' ? 'Discord sign-in failed. Try again.' : 'Linking Discord failed. Try again.') };

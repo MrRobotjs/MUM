@@ -113,7 +113,7 @@ func TestDelegatedRoleChangesRejectScopeAndStalePlans(t *testing.T) {
 			case "cosmetic-actor":
 				s.writer.Exec("INSERT INTO admin_roles(id,name,position) VALUES('cosmetic','Cosmetic boost',500)")
 				s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'cosmetic')", actor)
-				values.Position = 100
+				values.Position = 500
 			case "system":
 				s.writer.Exec("UPDATE admin_roles SET is_auto_managed=1 WHERE id='low'")
 			case "owner-role":

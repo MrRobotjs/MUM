@@ -35,18 +35,9 @@ func (s *Store) plexAEAD(ctx context.Context, create bool) (cipher.AEAD, error) 
 		if existing {
 			return nil, errPlexAuthentication
 		}
-		key = make([]byte, 32)
-		if _, err = io.ReadFull(rand.Reader, key); err != nil {
+		if key, err = createKeyFile(path); err != nil {
 			return nil, err
 		}
-		file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if openErr != nil {
-			return nil, openErr
-		}
-		_, writeErr := file.Write(key)
-		syncErr := file.Sync()
-		closeErr := file.Close()
-		err = errors.Join(writeErr, syncErr, closeErr)
 	}
 	if err != nil || len(key) != 32 {
 		return nil, errPlexAuthentication

@@ -10,6 +10,12 @@ import { checkPlexSignIn, startPlexSignIn } from '../lib/plexSignIn';
 import { checkQuickConnect, serviceSignIn, startQuickConnect } from '../lib/serviceSignIn';
 import { discordOutcome, startDiscordSignIn } from '../lib/discordSignIn';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
+import { parseSignIn, type SignInResult } from '../lib/authenticator';
+import { SetUpAtSignIn } from '../components/SetUpAtSignIn';
+import { SignInCode } from '../components/SignInCode';
+import { ApprovalNumber, SignInWithPhone } from '../components/SignInWithPhone';
+import { useSignInApproval } from '../hooks/useSignInApproval';
+import { useMediaQuery } from '../store/mediaQueryStore';
 import { useSignInMethods } from '../hooks/useSignInMethods';
 import { getServiceIcon, getServiceMeta } from '../config/mediaServiceMetadata';
 import { serverColorStyle } from '../lib/serverColor';
@@ -51,6 +57,8 @@ const LoginPage = () => {
   };
   const [logoutNotice, setLogoutNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The sign-in was accepted and waits for a code: from the app, or a recovery code.
+  const [codeStep, setCodeStep] = useState<'app' | 'recovery' | 'set_up' | 'set_up_done' | null>(null);
   const [showInactivityInfo, setShowInactivityInfo] = useState(false);
   // 'mum' signs in with a MUM password, 'plex' through Plex's own sign-in
   // page, and a server ID with that server's login.
@@ -87,9 +95,9 @@ const LoginPage = () => {
   const { session } = useSession();
   const signedInPath = session?.user ? postLoginPath(fromPath, session.permissions ?? []) : null;
   useEffect(() => {
-    if (signedInPath === null || submitting || plexLoading || quickConnect || tofaLoading) return;
+    if (signedInPath === null || submitting || plexLoading || quickConnect || tofaLoading || codeStep) return;
     navigate({ href: signedInPath, replace: true });
-  }, [signedInPath, submitting, plexLoading, quickConnect, tofaLoading, navigate]);
+  }, [signedInPath, submitting, plexLoading, quickConnect, tofaLoading, codeStep, navigate]);
 
   // Check for error query parameter (e.g., from Plex SSO callback)
   useEffect(() => {
@@ -106,8 +114,42 @@ const LoginPage = () => {
     if (!discordParam) return;
     const outcome = discordOutcome('login', discordParam);
     if (outcome) setError(outcome.message);
+    if (discordParam === 'code_required') setCodeStep('app');
+    if (discordParam === 'set_up_required') setCodeStep('set_up');
     navigate({ from: LOGIN_PATH, search: (prev) => ({ ...prev, discord: undefined }), replace: true });
   }, [discordParam, navigate]);
+
+  // finishSignIn asks for the code when the account has an authenticator app,
+  // for setting one up when it needs one, and otherwise signs in and moves on.
+  const finishSignIn = async (result: SignInResult, attempt: number) => {
+    if (result.status === 'code_required') { setPassword(''); setCodeStep('app'); return; }
+    if (result.status === 'set_up_required') { setPassword(''); setCodeStep('set_up'); return; }
+    setAccessToken(result.accessToken);
+    let validated: AuthSnapshot | undefined;
+    const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
+    if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
+    navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
+  };
+
+  // On a computer the sign-in can also be approved on a phone.
+  const onComputer = useMediaQuery('(min-width: 768px) and (pointer: fine)');
+  const [typingCode, setTypingCode] = useState(false);
+  const [codeInstead, setCodeInstead] = useState(false);
+  const { approval, askAgain } = useSignInApproval((codeStep === 'app' || codeStep === 'recovery') && onComputer, (accessToken) => {
+    finishSignIn({ status: 'signed_in', accessToken }, ++loginAttempt.current).catch((err) => {
+      setCodeStep(null);
+      setError(err instanceof Error && err.message ? err.message : 'Sign-in failed. Try again.');
+    });
+  });
+  const showNumber = codeStep === 'app' && approval.phase === 'opened' && !typingCode && !codeInstead;
+  const phoneOffered = codeStep === 'app' && ['waiting', 'opened', 'expired'].includes(approval.phase) && !showNumber;
+  const expired = phoneOffered && approval.phase === 'expired';
+  const opening = codeStep !== null && approval.phase === 'signed_in';
+  const stopped = codeStep !== null && approval.phase === 'stopped';
+  const backToSignIn = () => { setCodeStep(null); setCodeInstead(false); setTypingCode(false); setError(null); };
+  const settingUp = codeStep === 'set_up' || codeStep === 'set_up_done';
+  const cardTitle = codeStep === 'set_up' ? 'Set up an authenticator app' : codeStep === 'set_up_done' ? 'Save your recovery codes' : opening ? 'Signed in' : stopped ? 'This sign-in was stopped' : showNumber ? 'Pick this number on your phone' : expired ? 'This took too long' : phoneOffered ? 'One more step' : codeStep === 'app' ? 'Enter your code' : codeStep ? 'Use a recovery code' : 'Sign In';
+  const cardText = codeStep === 'set_up' ? 'This MUM asks for a code when you sign in. It takes about a minute, and signs out your other devices.' : codeStep === 'set_up_done' ? null : opening ? 'Opening MUM…' : stopped ? 'It was turned down on the phone.' : showNumber ? null : expired ? 'Show a new QR code, or enter the code from your authenticator app.' : phoneOffered ? 'Enter the code from your authenticator app, or approve with your phone.' : codeStep === 'app' ? 'Open your authenticator app and enter the 6-digit code for MUM.' : codeStep ? 'Enter one of the codes you saved when you set this up. Each works once.' : methods.serviceSignIn ? 'Use your MUM account or a media server login' : methods.plex ? 'Use your MUM account or Plex' : 'Use your MUM account';
 
   // Sign in with Discord: the browser goes to Discord and comes back here.
   const handleDiscord = async () => {
@@ -156,16 +198,11 @@ const LoginPage = () => {
     setError(null);
 
     try {
-      let token: string | undefined;
+      let result: SignInResult;
       if (targetServer) {
-        token = await serviceSignIn(targetServer.id, username, password, rememberMe);
+        result = await serviceSignIn(targetServer.id, username, password, rememberMe);
       } else {
-        const response = await requestJson<{
-          data?: {
-            access_token?: string;
-            user?: unknown;
-          };
-        }>(
+        const response = await requestJson<{ data?: unknown }>(
           '/api/auth/login',
           {
             method: 'POST',
@@ -177,17 +214,10 @@ const LoginPage = () => {
           }
         );
 
-        token = (response && typeof response === 'object' && 'data' in response)
-          ? (response.data as { access_token?: string })?.access_token
-          : undefined;
+        result = parseSignIn(response?.data);
       }
       if (!currentAttempt(attempt, auth)) return;
-      if (!token) throw new Error('Sign-in response did not include an access token');
-      setAccessToken(token);
-      let validated: AuthSnapshot | undefined;
-      const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
-      if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-      navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
+      await finishSignIn(result, attempt);
     } catch (err) {
       const apiError = err as ApiError;
       if (attempt === loginAttempt.current) setError(apiError.message || 'Login failed');
@@ -230,13 +260,9 @@ const LoginPage = () => {
           throw err;
         }
         if (!currentAttempt(attempt, auth)) return;
-        if (result.status === 'signed_in') {
+        if (result.status !== 'pending') {
           if (popup && !popup.closed) popup.close();
-          setAccessToken(result.accessToken);
-          let validated: AuthSnapshot | undefined;
-          const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
-          if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-          navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
+          await finishSignIn(result, attempt);
           return;
         }
         if (popup && popup.closed) {
@@ -283,13 +309,9 @@ const LoginPage = () => {
           throw err;
         }
         if (!currentAttempt(attempt, auth)) return;
-        if (result.status === 'signed_in') {
+        if (result.status !== 'pending') {
           tofaAttempt.current = null;
-          setAccessToken(result.accessToken);
-          let validated: AuthSnapshot | undefined;
-          const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
-          if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-          navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
+          await finishSignIn(result, attempt);
           return;
         }
       }
@@ -338,12 +360,8 @@ const LoginPage = () => {
           throw err;
         }
         if (!currentAttempt(attempt, auth)) return;
-        if (result.status === 'signed_in') {
-          setAccessToken(result.accessToken);
-          let validated: AuthSnapshot | undefined;
-          const session = await readFreshSession((checkpoint) => { validated = checkpoint; });
-          if (!validated || !currentAttempt(attempt, validated)) throw new Error('Authentication session changed during sign-in');
-          navigate({ href: postLoginPath(fromPath, session.permissions ?? []), replace: true });
+        if (result.status !== 'pending') {
+          await finishSignIn(result, attempt);
           return;
         }
       }
@@ -373,12 +391,12 @@ const LoginPage = () => {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-4 bg-muted/30">
-      <div className="w-full max-w-md">
-        <Card className="rounded-2xl shadow-2xl p-8 max-w-md mx-auto">
+      <div className={phoneOffered ? 'w-full max-w-2xl' : settingUp ? 'w-full max-w-xl' : 'w-full max-w-md'}>
+        <Card className="rounded-2xl shadow-2xl p-8 mx-auto">
           <CardHeader className="text-center">
             <p className="text-sm font-medium text-primary mb-2">Multimedia User Manager</p>
-            <CardTitle className="text-2xl mb-2">Sign In</CardTitle>
-            <CardDescription>{methods.serviceSignIn ? 'Use your MUM account or a media server login' : methods.plex ? 'Use your MUM account or Plex' : 'Use your MUM account'}</CardDescription>
+            <CardTitle className="text-2xl mb-2">{cardTitle}</CardTitle>
+            {cardText && <CardDescription>{cardText}</CardDescription>}
           </CardHeader>
 
           <CardContent className="space-y-6">
@@ -406,6 +424,35 @@ const LoginPage = () => {
               </Alert>
             )}
 
+            {settingUp ? (
+              <SetUpAtSignIn
+                onTurnedOn={() => setCodeStep('set_up_done')}
+                onSignedIn={(accessToken) => finishSignIn({ status: 'signed_in', accessToken }, ++loginAttempt.current)}
+                onEnded={(message) => { backToSignIn(); setError(message); }}
+                onBack={backToSignIn}
+              />
+            ) : opening ? (
+              <div className="grid place-items-center py-6"><Spinner className="size-6" /></div>
+            ) : stopped ? (
+              <Button type="button" className="h-12 w-full text-lg" onClick={backToSignIn}>Back to sign in</Button>
+            ) : showNumber && approval.phase === 'opened' ? (
+              <div className="space-y-6 text-center">
+                <ApprovalNumber number={approval.number} endsAt={approval.endsAt} />
+                <Button type="button" variant="link" className="h-auto p-0" onClick={() => setCodeInstead(true)}>Enter the code instead</Button>
+              </div>
+            ) : codeStep ? (
+              <div className={phoneOffered ? 'grid gap-6 md:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)]' : undefined}>
+              <SignInCode
+                recovery={codeStep === 'recovery'}
+                onRecovery={(recovery) => setCodeStep(recovery ? 'recovery' : 'app')}
+                onSignedIn={(accessToken) => finishSignIn({ status: 'signed_in', accessToken }, ++loginAttempt.current)}
+                onEnded={(message) => { backToSignIn(); setError(message); }}
+                onBack={backToSignIn}
+                onTyping={setTypingCode}
+              />
+              {phoneOffered && <><div aria-hidden="true" className="bg-border" /><SignInWithPhone approval={approval} onAskAgain={() => { setCodeInstead(false); askAgain(); }} /></>}
+              </div>
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
               {/* Account Choice: a MUM account or a media server login */}
               {showPicker && (
@@ -587,6 +634,7 @@ const LoginPage = () => {
                 </Button>
               )}
             </form>
+            )}
 
             <ResponsiveDialog icon={faCircleQuestion}
               open={showInactivityInfo}

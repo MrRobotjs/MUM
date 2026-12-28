@@ -36,6 +36,19 @@ curl http://localhost:5699/api/auth/session \
 
 To only try something out, press **Copy Access Token** at the top of this page and paste it under **Authentication**.
 
+If the account has an authenticator app, step 1 answers with ~code_required~ instead of an ~access_token~. Keep the cookie it sets, with ~-c cookies.txt~, and send the app's code with it to ~POST /api/auth/code~:
+
+~~~
+curl -X POST http://localhost:5699/api/auth/code \
+  -b cookies.txt -c cookies.txt \
+  -H 'Content-Type: application/json' \
+  -d '{"code": "123456"}'
+~~~
+
+With ~set_up_required~ in that answer, the account needs an authenticator app and has none: sign in to MUM in a browser once and set it up there.
+
+People can also approve it on their phone: ~POST /api/auth/code/approval~ asks the phone, and ~POST /api/auth/code/approval/check~ says when it is done.
+
 ### Show what's playing now
 
 1. ~GET /api/activity/current~ with ~scope=all~ lists everyone's streams. Without it you only get your own.
@@ -206,6 +219,7 @@ type apiLiveEvent struct {
 
 var apiLiveEvents = []apiLiveEvent{
 	{"notifications.YOUR-UUID", forMembers, "NotificationInvalidated", "Your messages changed. Read them with `GET /api/notifications`.", `{"actor_uuid": "YOUR-UUID"}`},
+	{"sign_ins.YOUR-UUID", forMembers, "SignInApprovalsChanged", "A sign-in to your account waits for approval, or was answered. Read them with `GET /api/account/sign-ins`.", `{}`},
 	{"activity.YOUR-UUID.own", forMembers, "ActivityInvalidated", "Your own streams changed. Read them with `GET /api/account/watching` or `GET /api/activity/current`.", `{"actor_uuid": "YOUR-UUID", "scope": "own"}`},
 	{"activity.YOUR-UUID.all", "view_streams", "ActivityInvalidated", "Someone's streams changed. Read them with `GET /api/activity/current` and `scope=all`.", `{"actor_uuid": "YOUR-UUID", "scope": "all"}`},
 	{"history.YOUR-UUID.own", forMembers, "HistoryInvalidated", "Your play history changed. Read it with `GET /api/activity/history`.", `{"actor_uuid": "YOUR-UUID", "scope": "own"}`},

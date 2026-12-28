@@ -42,10 +42,10 @@ func TestDelegatedRoleReorderCompleteScopeLifecycleAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.writer.Exec(`INSERT INTO admin_roles(id,name,position,is_auto_managed) VALUES('middle','Movable',20,0),('guard','Peer shared',15,0),('cosmetic','Cosmetic actor',500,0),('system','System',90,1),('owner-role','Owner assigned',80,0)`); err != nil {
+	if _, err := s.writer.Exec(`INSERT INTO admin_roles(id,name,position,is_auto_managed) VALUES('middle','Movable',20,0),('guard','Peer shared',15,0),('cosmetic','Out of reach',500,0),('system','System',90,1),('owner-role','Owner assigned',80,0)`); err != nil {
 		t.Fatal(err)
 	}
-	for _, g := range []struct{ user, role string }{{child, "low"}, {child, "middle"}, {peer, "high"}, {peer, "guard"}, {actor, "cosmetic"}, {owner.UUID, "owner-role"}} {
+	for _, g := range []struct{ user, role string }{{child, "low"}, {child, "middle"}, {peer, "high"}, {peer, "guard"}, {owner.UUID, "owner-role"}} {
 		if _, err := s.writer.Exec("INSERT INTO admin_privileges VALUES(?,?)", g.user, g.role); err != nil {
 			t.Fatal(err)
 		}
@@ -123,7 +123,7 @@ func TestDelegatedRoleReorderRejectsWholeInvalidPlanBeforeWrites(t *testing.T) {
 			case "cosmetic-actor":
 				s.writer.Exec("INSERT INTO admin_roles(id,name,position) VALUES('cosmetic','Cosmetic boost',500)")
 				s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'cosmetic')", actor)
-				changes["middle"] = 100
+				changes["middle"] = 501
 			case "self":
 				s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'middle')", actor)
 			case "peer", "inactive-peer", "cosmetic-target":

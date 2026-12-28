@@ -27,6 +27,7 @@ import {useProfileAccountSnapshot} from '../hooks/useProfileAccountSnapshot';
 import {ProfileNotesCard} from '../components/users/ProfileNotesCard';
 import { AdminSessionsCard } from '../components/users/AdminSessionsCard';
 import {HumanActivationCard} from '../components/users/HumanActivationCard';
+import { UserAuthenticatorCard } from '../components/users/UserAuthenticatorCard';
 import {HumanCredentialsCard} from '../components/users/HumanCredentialsCard';
 import {ServiceExpiryCard} from '../components/users/ServiceExpiryCard';
 import {ServiceRemoteAccessCard} from '../components/users/ServiceRemoteAccessCard';
@@ -513,9 +514,10 @@ const SecurityTab = ({ user, refreshUser }: { user: UserDetail; refreshUser: () 
         ))}
       </div>
       {changes&&<div className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-        <TabHeading icon={faShieldHalved} title="Security" description="Password and signed-in devices for this person" />
+        <TabHeading icon={faShieldHalved} title="Security" description="Password, authenticator app and signed-in devices for this person" />
         <div className="account-settings-panels">
           <HumanCredentialsCard target={user.uuid} refreshUser={refreshUser}/>
+          <UserAuthenticatorCard target={user.uuid} name={user.username || 'this person'}/>
           <AdminSessionsCard target={user.uuid} name={user.username || 'this person'} owner={user.user_type==='owner'}/>
         </div>
       </div>}

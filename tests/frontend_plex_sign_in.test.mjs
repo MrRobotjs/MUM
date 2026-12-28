@@ -28,7 +28,9 @@ test('Plex sign-in adapter', async t => {
     assert.deepEqual(await m.checkPlexSignIn(ID), { status: 'pending' });
     answer = { data: { id: ID, status: 'signed_in', access_token: 'a'.repeat(43) } };
     assert.deepEqual(await m.checkPlexSignIn(ID), { status: 'signed_in', accessToken: 'a'.repeat(43) });
-    assert.deepEqual(paths, [`/api/auth/plex/${ID}/poll`, `/api/auth/plex/${ID}/poll`]);
+    answer = { data: { id: ID, status: 'code_required', code_required: true, code_expires_at: '2026-12-28T10:00:00Z' } };
+    assert.deepEqual(await m.checkPlexSignIn(ID), { status: 'code_required' });
+    assert.deepEqual(paths, Array(3).fill(`/api/auth/plex/${ID}/poll`));
     answer = { data: { id: 'another', status: 'signed_in', access_token: 'a'.repeat(43) } };
     await assert.rejects(m.checkPlexSignIn(ID), /unexpected answer/);
   });

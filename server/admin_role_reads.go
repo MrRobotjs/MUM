@@ -34,17 +34,17 @@ type adminRoleRecord struct {
 }
 
 type adminRoleMemberRecord struct {
-	CanAssign   bool    `json:"can_assign"`
-	CanRemove   bool    `json:"can_remove"`
-	UUID        string  `json:"uuid"`
-	Username    string  `json:"username"`
-	Kind        string  `json:"user_type"`
-	Email       *string `json:"email"`
-	Active      bool    `json:"is_active"`
-	Revision    int64   `json:"profile_revision"`
-	ServiceType *string `json:"service_type"`
-	Server      *string `json:"server_nickname"`
-	HasPassword bool    `json:"has_password"`
+	CanAssign     bool    `json:"can_assign"`
+	CanRemove     bool    `json:"can_remove"`
+	UUID          string  `json:"uuid"`
+	Username      string  `json:"username"`
+	Kind          string  `json:"user_type"`
+	Email         *string `json:"email"`
+	Active        bool    `json:"is_active"`
+	Revision      int64   `json:"profile_revision"`
+	ServiceType   *string `json:"service_type"`
+	Server        *string `json:"server_nickname"`
+	NeedsPassword bool    `json:"needs_password"`
 }
 
 type adminRoleReadMeta struct {
@@ -422,7 +422,7 @@ func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
 	members := []adminRoleMemberRecord{}
 	for rows.Next() {
 		var p adminRoleMemberRecord
-		if err = rows.Scan(&p.UUID, &p.Username, &p.Kind, &p.Email, &p.Active, &p.Revision, &p.ServiceType, &p.Server, &p.HasPassword, &p.CanRemove); err != nil {
+		if err = rows.Scan(&p.UUID, &p.Username, &p.Kind, &p.Email, &p.Active, &p.Revision, &p.ServiceType, &p.Server, &p.NeedsPassword, &p.CanRemove); err != nil {
 			break
 		}
 		members = append(members, p)

@@ -126,7 +126,7 @@ func (a *App) terminateStream(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.checkStreamReach(r.Context(), actor, bearer(r), viewer); err != nil {
 		if errors.Is(err, ErrForbidden) {
-			fail(w, 403, "FORBIDDEN", "You can only stop the streams of people below your highest role that lets you stop streams.")
+			fail(w, 403, "FORBIDDEN", "You can only stop the streams of people whose highest role is below yours.")
 			return
 		}
 		domainError(w, err)

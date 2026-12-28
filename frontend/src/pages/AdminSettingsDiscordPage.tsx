@@ -80,7 +80,8 @@ type DiscordSettingsFormProps = {
 const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps) => {
   const { success, error: showError } = useAlerts()
   // Who can sign in belongs to Sign-in Settings.
-  const canSignIn = useAuth().hasPermission('sign_in_settings')
+  const { hasPermission, isAdministrator } = useAuth()
+  const canSignIn = hasPermission('sign_in_settings')
   const [formValues, setFormValues] = useState<DiscordSettingsValues>(() => initialState.values)
   const formMeta = initialState.meta
   const [submitting, setSubmitting] = useState(false)
@@ -426,13 +427,15 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
               </div>
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium">Include Accounts with Admin Access</p>
-                  <p className="text-xs text-muted-foreground">Off (recommended): administrators sign in with their MUM password. On: anyone who controls an administrator's Discord account can sign in as that administrator.</p>
+                  <p className="text-sm font-medium">Include People with Admin Roles</p>
+                  <p className="text-xs text-muted-foreground">They keep all their permissions, with or without a MUM password. While this is off, they need their MUM password.</p>
+                  {!isAdministrator && <p className="text-xs text-status-warning">Only the owner and administrators can change this.</p>}
+                  {formValues.sign_in_admins && <p className="text-xs text-status-warning">A stolen Discord account is then enough to manage MUM, unless you require an authenticator app under Settings → Users → General.</p>}
                 </div>
                 <Switch
                   checked={formValues.sign_in_admins}
                   onCheckedChange={(checked) => handleToggle('sign_in_admins', checked)}
-                  disabled={oauthDisabled || !formValues.sign_in_enabled || !canSignIn}
+                  disabled={oauthDisabled || !formValues.sign_in_enabled || !canSignIn || !isAdministrator}
                 />
               </div>
             </div>

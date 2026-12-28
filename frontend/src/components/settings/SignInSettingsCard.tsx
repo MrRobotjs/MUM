@@ -3,7 +3,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faRightToBracket, faUserLock } from '@fortawesome/free-solid-svg-icons';
 import { Link } from '@tanstack/react-router';
 
-import { getPasswordlessAccounts, getSignInSettings, saveSignInSettings, type PasswordlessAccount, type SignInSettings } from '../../lib/serviceSignIn';
+import { getPasswordlessAccounts, getSignInSettings, saveSignInSettings, type AuthenticatorRequirement, type PasswordlessAccount, type SignInSettings } from '../../lib/serviceSignIn';
+import { useAuth } from '../../contexts/AuthContext';
 import { appLinks } from '../../router/appLinks';
 import { Alert, AlertDescription } from '../ui/alert';
 import { Button } from '../ui/button';
@@ -16,12 +17,14 @@ import { Label } from '../ui/label';
 import { Switch } from '../ui/switch';
 import { Spinner } from '@/components/ui/spinner';
 
-export type SignInChoice = { serviceSignIn: boolean; admins: boolean };
+export type SignInChoice = { serviceSignIn: boolean; admins: boolean; authenticatorFor: AuthenticatorRequirement };
+
+const choiceOf = (saved: SignInSettings): SignInChoice => ({ serviceSignIn: saved.serviceSignIn, admins: saved.serviceSignInAdmins, authenticatorFor: saved.authenticatorRequiredFor });
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 // PasswordlessAccountsDialog lists the accounts a warning counts, read when it
-// opens: everyone without a MUM password, or only the administrators.
+// opens: everyone without a MUM password, or only those with an admin role.
 const PasswordlessAccountsDialog = ({ open, adminsOnly, onClose }: { open: boolean; adminsOnly: boolean; onClose: () => void }) => {
   const [accounts, setAccounts] = useState<PasswordlessAccount[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +40,7 @@ const PasswordlessAccountsDialog = ({ open, adminsOnly, onClose }: { open: boole
   return (
     <ResponsiveDialog open={open} onOpenChange={(next) => { if (!next) onClose(); }} size="md"
       icon={faUserLock}
-      title={adminsOnly ? 'Administrators without a MUM password' : 'Accounts without a MUM password'}
+      title={adminsOnly ? 'People with admin roles and no MUM password' : 'Accounts without a MUM password'}
       description="They sign in only with their media server login. Set a MUM password on a user's page to keep them signing in."
       footer={<Button type="button" onClick={onClose}>Done</Button>}>
       {error ? <p className="text-sm text-destructive">Failed to load the accounts: {error}</p>
@@ -50,7 +53,7 @@ const PasswordlessAccountsDialog = ({ open, adminsOnly, onClose }: { open: boole
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <Link {...appLinks.user(account.uuid)} className="truncate font-medium hover:underline">{account.username || account.email || 'Unnamed account'}</Link>
-                  {account.isAdmin && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] text-primary">Administrator</span>}
+                  {account.isAdmin && <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[11px] text-primary">Admin role</span>}
                 </div>
                 {account.email && account.username && <p className="truncate text-xs text-muted-foreground">{account.email}</p>}
               </div>
@@ -68,14 +71,14 @@ const PasswordlessAccountsDialog = ({ open, adminsOnly, onClose }: { open: boole
   );
 };
 
-// A warning about accounts that would lose their only way to sign in, with a
-// button that lists them.
-const PasswordlessWarning = ({ count, one, many, adminsOnly }: { count: number; one: string; many: string; adminsOnly: boolean }) => {
+// A warning about accounts without a MUM password that a switch would affect,
+// with a button that lists them.
+const PasswordlessWarning = ({ count, one, many, effect, adminsOnly }: { count: number; one: string; many: string; effect: string; adminsOnly: boolean }) => {
   const [open, setOpen] = useState(false);
   return (
     <Alert variant="warning">
       <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-        <span>{plural(count, one, many)} no MUM password and will not be able to sign in while this is off.</span>
+        <span>{plural(count, one, many)} no MUM password and {effect} while this is off.</span>
         <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>View {count === 1 ? 'account' : 'accounts'}</Button>
       </AlertDescription>
       <PasswordlessAccountsDialog open={open} adminsOnly={adminsOnly} onClose={() => setOpen(false)} />
@@ -84,9 +87,10 @@ const PasswordlessWarning = ({ count, one, many, adminsOnly }: { count: number; 
 };
 
 // SignInSettingsFields shows both switches with their explanations, and warns
-// about accounts that would lose their only way to sign in. Each switch stands
-// alone: administrators can be allowed while users aren't, and the reverse.
-export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { value: SignInChoice; saved: SignInSettings; disabled: boolean; onChange: (next: SignInChoice) => void }) => (
+// about accounts that would lose something. Each switch stands alone: people
+// with admin roles can be allowed while users aren't, and the reverse. Only the
+// owner and administrators change the one for admin roles.
+export const SignInSettingsFields = ({ value, saved, disabled, isAdministrator, onChange }: { value: SignInChoice; saved: SignInSettings; disabled: boolean; isAdministrator: boolean; onChange: (next: SignInChoice) => void }) => (
   <div className="space-y-6">
     <div className="space-y-2">
       <div className="flex items-center gap-3">
@@ -97,20 +101,27 @@ export const SignInSettingsFields = ({ value, saved, disabled, onChange }: { val
         Users sign in with their Plex, Jellyfin, Emby, Audiobookshelf, Kavita, Komga, RomM or Tofa login. MUM checks it with that server and keeps neither the password nor the server&apos;s token. A synced user&apos;s first sign-in creates their MUM account.
       </p>
       {saved.serviceSignIn && !value.serviceSignIn && saved.passwordlessAccounts > 0 && (
-        <PasswordlessWarning count={saved.passwordlessAccounts} one="account has" many="accounts have" adminsOnly={false} />
+        <PasswordlessWarning count={saved.passwordlessAccounts} one="account has" many="accounts have" effect="will not be able to sign in" adminsOnly={false} />
       )}
     </div>
 
     <div className="space-y-2">
       <div className="flex items-center gap-3">
-        <Switch id="service_sign_in_admins" checked={value.admins} disabled={disabled} onCheckedChange={(checked) => onChange({ ...value, admins: checked })} />
-        <Label htmlFor="service_sign_in_admins" className="font-normal cursor-pointer">Allow administrators to sign in with their media server login</Label>
+        <Switch id="service_sign_in_admins" checked={value.admins} disabled={disabled || !isAdministrator} onCheckedChange={(checked) => onChange({ ...value, admins: checked })} />
+        <Label htmlFor="service_sign_in_admins" className="font-normal cursor-pointer">Allow people with admin roles to sign in with their media server login</Label>
       </div>
-      <ul className="list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-        <li><strong>Off (recommended):</strong> administrators sign in with their MUM password. A leaked or reused media server password cannot open the admin side of MUM, and administrators can still sign in while a media server is down.</li>
-        <li><strong>On:</strong> administrators can use their media server login too, which is simpler. Anyone who obtains that password, or controls that media server, can then sign in to MUM as that administrator.</li>
-      </ul>
-      <p className="text-xs text-muted-foreground">This setting also applies to the owner. Administrator access needs a MUM password: someone holding an administrator role without one signs in as a regular user until they set one.</p>
+      <p className="text-xs text-muted-foreground">
+        They keep all their permissions, with or without a MUM password. While this is off, they need their MUM password, and someone without one signs in as a regular user. This includes the owner.
+      </p>
+      {!isAdministrator && <p className="text-xs text-status-warning">Only the owner and administrators can change this.</p>}
+      {value.admins && value.authenticatorFor !== 'admin_roles' && value.authenticatorFor !== 'everyone' && (
+        <Alert variant="warning">
+          <AlertDescription>A stolen media server login is then enough to manage MUM. Require an authenticator app for anyone with an admin role below to prevent that.</AlertDescription>
+        </Alert>
+      )}
+      {saved.serviceSignInAdmins && !value.admins && saved.passwordlessAdmins > 0 && (
+        <PasswordlessWarning count={saved.passwordlessAdmins} one="person with an admin role has" many="people with admin roles have" effect="will have no admin access" adminsOnly />
+      )}
     </div>
   </div>
 );
@@ -124,7 +135,7 @@ export type SignInSettingsForm = ReturnType<typeof useSignInSettingsForm>;
  */
 export const useSignInSettingsForm = (enabled = true) => {
   const [saved, setSaved] = useState<SignInSettings | null>(null);
-  const [value, setValue] = useState<SignInChoice>({ serviceSignIn: false, admins: false });
+  const [value, setValue] = useState<SignInChoice>({ serviceSignIn: false, admins: false, authenticatorFor: 'nobody' });
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -133,21 +144,21 @@ export const useSignInSettingsForm = (enabled = true) => {
     getSignInSettings().then((settings) => {
       if (!current) return;
       setSaved(settings);
-      setValue({ serviceSignIn: settings.serviceSignIn, admins: settings.serviceSignInAdmins });
+      setValue(choiceOf(settings));
     }, (err) => { if (current) setLoadError((err as Error).message); });
     return () => { current = false; };
   }, [enabled]);
 
-  const changed = saved !== null && (value.serviceSignIn !== saved.serviceSignIn || value.admins !== saved.serviceSignInAdmins);
+  const changed = saved !== null && (value.serviceSignIn !== saved.serviceSignIn || value.admins !== saved.serviceSignInAdmins || value.authenticatorFor !== saved.authenticatorRequiredFor);
 
   // Saves the choice; a failure is thrown to the page, which reports it.
   const save = useCallback(async () => {
-    const settings = await saveSignInSettings(value.serviceSignIn, value.admins);
+    const settings = await saveSignInSettings(value.serviceSignIn, value.admins, value.authenticatorFor);
     setSaved(settings);
-    setValue({ serviceSignIn: settings.serviceSignIn, admins: settings.serviceSignInAdmins });
+    setValue(choiceOf(settings));
   }, [value]);
   const reset = useCallback(() => {
-    if (saved) setValue({ serviceSignIn: saved.serviceSignIn, admins: saved.serviceSignInAdmins });
+    if (saved) setValue(choiceOf(saved));
   }, [saved]);
 
   return { saved, value, setValue, loadError, changed, save, reset };
@@ -155,6 +166,7 @@ export const useSignInSettingsForm = (enabled = true) => {
 
 /** The Sign-in card; its changes are saved by the page's save bar. */
 export const SignInSettingsCard = ({ form, disabled }: { form: SignInSettingsForm; disabled: boolean }) => {
+  const { isAdministrator } = useAuth();
   const { saved, value, setValue, loadError } = form;
   return (
     <Card>
@@ -175,7 +187,7 @@ export const SignInSettingsCard = ({ form, disabled }: { form: SignInSettingsFor
         ) : saved === null ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-4 w-4" />Loading sign-in settings...</div>
         ) : (
-          <SignInSettingsFields value={value} saved={saved} disabled={disabled} onChange={setValue} />
+          <SignInSettingsFields value={value} saved={saved} disabled={disabled} isAdministrator={isAdministrator} onChange={setValue} />
         )}
       </CardContent>
     </Card>

@@ -13,6 +13,7 @@ To do its work, MUM needs keys that can manage your servers. **Anyone who can re
 | --- | --- |
 | MUM passwords | As a hash (Argon2id). The password can't be read back. |
 | Sign-ins | As a hash, with the device, address and time, so you can see and end them. |
+| Authenticator apps | The secret is encrypted, with its key in a separate file in the same folder. Recovery codes are kept as a hash. |
 | Invite links, Plex sign-ins, Stripe key | Encrypted. The keys for that are separate files in the same folder. |
 | Keys for your media servers and Arr apps, and your own TMDB key | Readable in the database. MUM needs them as they are. |
 | Discord app secret and webhooks | Readable in the database. |
@@ -52,11 +53,12 @@ MUM fetches most pictures itself and passes them on. A few, such as Discord prof
 1. Finish the [first-time setup](../first-setup/) before MUM can be reached from the internet.
 2. Use `https://` through a [reverse proxy](../open-to-others/#over-the-internet), and list only your own proxy as trusted.
 3. Use a long password for the owner that you use nowhere else.
-4. Leave **Allow administrators to sign in with their media server login** off.
-5. Give helpers a [role](../roles/) with only the permissions they need.
-6. Make a separate key for MUM on each server, if the server allows it. You can then remove that one key without breaking anything else.
-7. Set **Maximum Uses** or an expiration on invites, and delete the ones you don't need.
-8. [Back up](../backup-and-update/) before every update, and update regularly.
+4. Set up an [authenticator app](../authenticator-app/), at least for the owner and administrators. You can [require it](../authenticator-app/#choose-who-has-to-use-one).
+5. Leave **Allow people with admin roles to sign in with their media server login** off, or require an authenticator app for them.
+6. Give helpers a [role](../roles/) with only the permissions they need.
+7. Make a separate key for MUM on each server, if the server allows it. You can then remove that one key without breaking anything else.
+8. Set **Maximum Uses** or an expiration on invites, and delete the ones you don't need.
+9. [Back up](../backup-and-update/) before every update, and update regularly.
 
 Other websites can't show MUM inside their own pages, where someone could be tricked into clicking something, unless you [allow a dashboard](../open-to-others/#show-mum-in-a-dashboard) to. A link to MUM always works.
 

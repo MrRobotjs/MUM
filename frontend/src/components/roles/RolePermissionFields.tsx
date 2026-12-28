@@ -28,13 +28,13 @@ import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRolePermissions } from '@/hooks/useRoles'
 import { cn } from '@/lib/utils'
-import { MEMBER_PERMISSION_GROUPS, PASSWORD_PERMISSION_IDS, changeRolePermission, findPermissions, groupCount, includedBy, removalStatus, type EditorPermission, type PermissionGroup } from '@/lib/rolePermissions'
+import { MEMBER_PERMISSION_GROUPS, MANAGING_PERMISSION_IDS, changeRolePermission, findPermissions, groupCount, includedBy, removalStatus, type EditorPermission, type PermissionGroup } from '@/lib/rolePermissions'
 
 const GROUP_ICONS: Record<PermissionGroup['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation, users: faUserShield, roles: faUsersGear, invites: faTicket, subscriptions: faCreditCard, streams: faPlay, history: faClockRotateLeft, privacy: faEye, libraries: faBook, mediaServers: faServer, arrApps: faDownload, settings: faGear }
 
-// Marks a permission that counts only with a MUM password.
-const PasswordLock = () => (
-  <span role="img" aria-label="Needs a MUM password" title="Needs a MUM password" className="inline-flex text-muted-foreground">
+// Marks a permission that manages MUM.
+const ManagesLock = () => (
+  <span role="img" aria-label="Manages MUM" title="Manages MUM" className="inline-flex text-muted-foreground">
     <FontAwesomeIcon icon={faLock} className="size-3" />
   </span>
 )
@@ -43,7 +43,7 @@ interface RolePermissionFieldsProps {
   /** Whether the role grants Administrator in this form. */
   administrator?: boolean
   onAdministratorChange?: (administrator: boolean) => void
-  /** @everyone never holds Administrator or the categories only a role can give, so it leaves those out. */
+  /** What every account gets, whatever its roles: shows what that means. */
   everyone?: boolean
   /** The permission IDs below Administrator this role holds in the form. */
   memberPermissions: readonly string[]
@@ -58,7 +58,7 @@ export const RolePermissionFields = ({ administrator = false, onAdministratorCha
   const { requestMediaRemovalAvailable } = useRolePermissions()
   const [search, setSearch] = useState('')
   const [open, setOpen] = useState<readonly PermissionGroup['key'][]>([])
-  const groups = MEMBER_PERMISSION_GROUPS.filter((group) => !everyone || !group.rolesOnly)
+  const groups = MEMBER_PERMISSION_GROUPS
   const found = findPermissions(groups, search)
   const searching = search.trim() !== ''
 
@@ -76,7 +76,7 @@ export const RolePermissionFields = ({ administrator = false, onAdministratorCha
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
             {permission.label}
-            {PASSWORD_PERMISSION_IDS.includes(permission.id) && <PasswordLock />}
+            {MANAGING_PERMISSION_IDS.includes(permission.id) && <ManagesLock />}
           </span>
           <span className="mt-1 block text-xs font-normal text-muted-foreground">{included ? `Included with ${included}.` : permission.description}</span>
           {status && <span className="mt-1 block text-xs font-normal text-muted-foreground">{status}</span>}
@@ -95,24 +95,22 @@ export const RolePermissionFields = ({ administrator = false, onAdministratorCha
 
   return (
     <div className="space-y-4">
-      {!everyone && (
-        <Label className={cn('flex items-center gap-4 rounded-lg border border-border bg-surface p-4 md:px-6', onAdministratorChange && (isOwner || administrator && isAdministrator) ? 'cursor-pointer' : 'cursor-not-allowed')}>
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
-            <FontAwesomeIcon icon={faShieldHalved} className="size-5 text-primary" />
+      <Label className={cn('flex items-center gap-4 rounded-lg border border-border bg-surface p-4 md:px-6', onAdministratorChange && (isOwner || administrator && isAdministrator) ? 'cursor-pointer' : 'cursor-not-allowed')}>
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
+          <FontAwesomeIcon icon={faShieldHalved} className="size-5 text-primary" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2 text-lg font-semibold">Administrator<ManagesLock /></span>
+          <span className="mt-1 block text-sm font-normal text-muted-foreground">
+            {administrator ? 'Every permission is on, also ones MUM gets later.' : 'Turns every permission on, also ones MUM gets later.'} Only the owner can give this.
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-2 text-lg font-semibold">Administrator<PasswordLock /></span>
-            <span className="mt-1 block text-sm font-normal text-muted-foreground">
-              {administrator ? 'Every permission is on, also ones MUM gets later.' : 'Turns every permission on, also ones MUM gets later.'} Only the owner can give this.
-            </span>
-          </span>
-          <Switch
-            checked={administrator}
-            onCheckedChange={(checked) => onAdministratorChange?.(checked === true)}
-            disabled={!onAdministratorChange || !isOwner && !(administrator && isAdministrator)}
-          />
-        </Label>
-      )}
+        </span>
+        <Switch
+          checked={administrator}
+          onCheckedChange={(checked) => onAdministratorChange?.(checked === true)}
+          disabled={!onAdministratorChange || !isOwner && !(administrator && isAdministrator)}
+        />
+      </Label>
 
       <div className="relative">
         <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -131,10 +129,13 @@ export const RolePermissionFields = ({ administrator = false, onAdministratorCha
       {everyone ? (
         <Alert variant="warning">
           <FontAwesomeIcon icon={faTriangleExclamation} />
-          <AlertDescription>Permissions with a lock need a MUM password. Turning one on here gives it to every account that has one.</AlertDescription>
+          <AlertDescription>
+            <p>What you turn on here, every account gets. Permissions with a lock manage MUM, so give those with a role instead unless you want everyone to have them.</p>
+            <p>@everyone is ranked last. With permissions over people and roles, everyone can manage those below their own highest role. People without a role can manage nobody.</p>
+          </AlertDescription>
         </Alert>
       ) : (
-        <p className="text-sm text-muted-foreground"><FontAwesomeIcon icon={faLock} className="mr-2 size-3" />Works only for members with a MUM password.</p>
+        <p className="text-sm text-muted-foreground"><FontAwesomeIcon icon={faLock} className="mr-2 size-3" />Manages MUM. Works for members with a MUM password, or without one if people with admin roles may sign in with their media server login.</p>
       )}
 
       {found.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No permission matches that.</p>}

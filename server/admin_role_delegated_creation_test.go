@@ -9,12 +9,6 @@ import (
 
 func TestDelegatedRoleCreationCapabilityLifecycleAndAudit(t *testing.T) {
 	a, s, _, token, actor := roleReadFixture(t)
-	if _, err := s.writer.Exec("INSERT INTO admin_roles(id,name,position) VALUES('cosmetic','Cosmetic boost',500)"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'cosmetic')", actor); err != nil {
-		t.Fatal(err)
-	}
 	catalog := responseData(t, apiRequest(a, "GET", "/api/admin-roles", token, nil, nil))
 	capability := catalog["creation"].(map[string]any)
 	if catalog["mutations_available"] != false || capability["available"] != true || capability["max_position"] != float64(49) {
@@ -62,7 +56,7 @@ func TestDelegatedRoleCreationRejectsCeilingsAndUnsupportedGrants(t *testing.T) 
 			case "cosmetic":
 				s.writer.Exec("INSERT INTO admin_roles(id,name,position) VALUES('cosmetic','Cosmetic actor',500)")
 				s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'cosmetic')", actor)
-				values.Position = 100
+				values.Position = 500
 			case "zero":
 				s.writer.Exec("UPDATE admin_roles SET position=0 WHERE id='high'")
 				values.Position = 0

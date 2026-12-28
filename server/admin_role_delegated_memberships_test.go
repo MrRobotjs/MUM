@@ -24,7 +24,7 @@ func TestDelegatedRoleMembershipLifecycleAndScopedProjections(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, row := range []struct{ user, role string }{{actor, "cosmetic"}, {peer, "high"}, {peer, "low"}, {target, "retain"}, {actor, "low"}} {
+	for _, row := range []struct{ user, role string }{{peer, "high"}, {peer, "low"}, {target, "retain"}, {actor, "low"}} {
 		if _, err := s.writer.Exec("INSERT INTO admin_privileges VALUES(?,?)", row.user, row.role); err != nil {
 			t.Fatal(err)
 		}
@@ -124,9 +124,9 @@ func TestDelegatedRoleMembershipCurrentHierarchyAndTargetGuards(t *testing.T) {
 			case "role-tie":
 				role = "high"
 			case "cosmetic-actor":
-				s.writer.Exec("INSERT INTO admin_roles(id,name,position) VALUES('middle','Not manageable',100),('cosmetic','Cosmetic boost',500)")
+				s.writer.Exec("INSERT INTO admin_roles(id,name,position) VALUES('cosmetic','Their own highest',500)")
 				s.writer.Exec("INSERT INTO admin_privileges VALUES(?,'cosmetic')", actor)
-				role = "middle"
+				role = "cosmetic"
 			case "inactive":
 				s.writer.Exec("UPDATE user_accounts SET is_active=0 WHERE uuid=?", target)
 			case "stale-target":

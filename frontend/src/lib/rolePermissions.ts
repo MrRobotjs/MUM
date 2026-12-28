@@ -160,8 +160,8 @@ export const PERMISSION_INCLUDES = {
   manage_settings: ['general_settings', 'sign_in_settings', 'discover_settings', 'integrations_destinations', 'system_settings', 'view_logs'],
 } as const satisfies Record<string, readonly string[]>
 
-/** Permissions below Administrator that count only for an account with a MUM password. */
-export const PASSWORD_PERMISSION_IDS: readonly string[] = ['assign_roles', 'auto_languages', 'block_titles', 'create_invites', 'create_roles', 'create_users', 'delete_history', 'delete_issues', 'delete_requests', 'delete_roles', 'delete_users', 'discover_settings', 'edit_arr_apps', 'edit_everyone', 'edit_invites', 'edit_media_servers', 'edit_plans', 'edit_roles', 'edit_users', 'general_settings', 'import_history', 'integrations_destinations', 'keep_searching', 'link_accounts', 'manage_arr_apps', 'manage_history', 'manage_invites', 'manage_issues', 'manage_libraries', 'manage_media_servers', 'manage_members', 'manage_requests', 'manage_roles', 'manage_settings', 'manage_streams', 'manage_subscriptions', 'manage_users', 'payment_settings', 'remove_arr_apps', 'remove_media_servers', 'remove_requested_media', 'reveal_anonymous_reporters', 'review_issues', 'review_requests', 'revoke_invites', 'see_ip_addresses', 'settle_sign_ups', 'sign_in_settings', 'stop_streams', 'stuck_downloads', 'sync_libraries', 'system_settings', 'view_arr_apps', 'view_history', 'view_invites', 'view_libraries', 'view_logs', 'view_media_servers', 'view_roles', 'view_streams', 'view_subscriptions', 'view_users']
+/** Permissions below Administrator that manage MUM. */
+export const MANAGING_PERMISSION_IDS: readonly string[] = ['assign_roles', 'auto_languages', 'block_titles', 'create_invites', 'create_roles', 'create_users', 'delete_history', 'delete_issues', 'delete_requests', 'delete_roles', 'delete_users', 'discover_settings', 'edit_arr_apps', 'edit_everyone', 'edit_invites', 'edit_media_servers', 'edit_plans', 'edit_roles', 'edit_users', 'general_settings', 'import_history', 'integrations_destinations', 'keep_searching', 'link_accounts', 'manage_arr_apps', 'manage_history', 'manage_invites', 'manage_issues', 'manage_libraries', 'manage_media_servers', 'manage_members', 'manage_requests', 'manage_roles', 'manage_settings', 'manage_streams', 'manage_subscriptions', 'manage_users', 'payment_settings', 'remove_arr_apps', 'remove_media_servers', 'remove_requested_media', 'reveal_anonymous_reporters', 'review_issues', 'review_requests', 'revoke_invites', 'see_ip_addresses', 'settle_sign_ups', 'sign_in_settings', 'stop_streams', 'stuck_downloads', 'sync_libraries', 'system_settings', 'view_arr_apps', 'view_history', 'view_invites', 'view_libraries', 'view_logs', 'view_media_servers', 'view_roles', 'view_streams', 'view_subscriptions', 'view_users']
 
 /**
  * What Remove Requested Media still waits for, or undefined when it works.
@@ -200,7 +200,7 @@ export const ISSUE_PERMISSIONS = [
   { id: 'reveal_anonymous_reporters', label: 'Reveal Anonymous Reporters', description: 'Can see hidden reporter and follower names on issues they can read.', parent: 'manage_issues' },
 ] as const
 
-/** The Users category: they reach only people ranked below the role that gives them. */
+/** The Users category: they reach only people whose highest role is below one's own. */
 export const USER_PERMISSIONS = [
   { id: 'manage_users', label: 'Manage Users', description: MANAGES },
   { id: 'view_users', label: 'View Users', description: 'Can see the user list, their accounts and the notes about them.', parent: 'manage_users' },
@@ -300,32 +300,32 @@ export const SETTINGS_PERMISSIONS = [
 /** One permission as the role editor lists it. */
 export type EditorPermission = { id: string; label: string; description: string; parent?: string }
 
-/** One category of the role editor. @everyone can't hold the rolesOnly ones. */
-export type PermissionGroup = { key: 'request' | 'issues' | 'users' | 'roles' | 'invites' | 'subscriptions' | 'streams' | 'history' | 'privacy' | 'libraries' | 'mediaServers' | 'arrApps' | 'settings'; title: string; hint: string; rolesOnly?: boolean; permissions: readonly EditorPermission[] }
+/** One category of the role editor. */
+export type PermissionGroup = { key: 'request' | 'issues' | 'users' | 'roles' | 'invites' | 'subscriptions' | 'streams' | 'history' | 'privacy' | 'libraries' | 'mediaServers' | 'arrApps' | 'settings'; title: string; hint: string; permissions: readonly EditorPermission[] }
 
 /** The permissions below Administrator, by category, in the order the role editor lists them. */
 export const MEMBER_PERMISSION_GROUPS: readonly PermissionGroup[] = [
   { key: 'request', title: 'Request', hint: 'What members can ask to have added', permissions: REQUEST_PERMISSIONS },
   { key: 'issues', title: 'Issues', hint: 'What members can do with issues', permissions: ISSUE_PERMISSIONS },
-  { key: 'users', title: 'Users', hint: 'The people who use MUM', rolesOnly: true, permissions: USER_PERMISSIONS },
-  { key: 'roles', title: 'Roles', hint: 'What other people can do', rolesOnly: true, permissions: ROLES_PERMISSIONS },
-  { key: 'invites', title: 'Invites', hint: 'Links that let people join', rolesOnly: true, permissions: INVITE_PERMISSIONS },
-  { key: 'subscriptions', title: 'Subscriptions', hint: 'Plans, members and payments', rolesOnly: true, permissions: SUBSCRIPTION_PERMISSIONS },
-  { key: 'streams', title: 'Streams', hint: 'What people watch right now', rolesOnly: true, permissions: STREAM_PERMISSIONS },
-  { key: 'history', title: 'History', hint: 'What people watched', rolesOnly: true, permissions: HISTORY_PERMISSIONS },
-  { key: 'privacy', title: 'Privacy', hint: 'Details that say where someone is', rolesOnly: true, permissions: PRIVACY_PERMISSIONS },
-  { key: 'libraries', title: 'Libraries', hint: 'What is on your servers', rolesOnly: true, permissions: LIBRARY_PERMISSIONS },
-  { key: 'mediaServers', title: 'Media Servers', hint: 'Plex, Jellyfin and the others', rolesOnly: true, permissions: MEDIA_SERVER_PERMISSIONS },
-  { key: 'arrApps', title: 'Arr Apps', hint: 'The apps that find and download', rolesOnly: true, permissions: ARR_APP_PERMISSIONS },
-  { key: 'settings', title: 'Settings', hint: 'How MUM itself works', rolesOnly: true, permissions: SETTINGS_PERMISSIONS },
+  { key: 'users', title: 'Users', hint: 'The people who use MUM', permissions: USER_PERMISSIONS },
+  { key: 'roles', title: 'Roles', hint: 'What other people can do', permissions: ROLES_PERMISSIONS },
+  { key: 'invites', title: 'Invites', hint: 'Links that let people join', permissions: INVITE_PERMISSIONS },
+  { key: 'subscriptions', title: 'Subscriptions', hint: 'Plans, members and payments', permissions: SUBSCRIPTION_PERMISSIONS },
+  { key: 'streams', title: 'Streams', hint: 'What people watch right now', permissions: STREAM_PERMISSIONS },
+  { key: 'history', title: 'History', hint: 'What people watched', permissions: HISTORY_PERMISSIONS },
+  { key: 'privacy', title: 'Privacy', hint: 'Details that say where someone is', permissions: PRIVACY_PERMISSIONS },
+  { key: 'libraries', title: 'Libraries', hint: 'What is on your servers', permissions: LIBRARY_PERMISSIONS },
+  { key: 'mediaServers', title: 'Media Servers', hint: 'Plex, Jellyfin and the others', permissions: MEDIA_SERVER_PERMISSIONS },
+  { key: 'arrApps', title: 'Arr Apps', hint: 'The apps that find and download', permissions: ARR_APP_PERMISSIONS },
+  { key: 'settings', title: 'Settings', hint: 'How MUM itself works', permissions: SETTINGS_PERMISSIONS },
 ]
 
 const idsOf = (groups: readonly PermissionGroup[]) => groups.flatMap((g) => g.permissions.map((p) => p.id))
 export const MEMBER_PERMISSION_IDS: readonly string[] = idsOf(MEMBER_PERMISSION_GROUPS)
-/** The permissions @everyone can hold. */
-export const EVERYONE_PERMISSION_IDS: readonly string[] = idsOf(MEMBER_PERMISSION_GROUPS.filter((g) => !g.rolesOnly))
+/** The permissions @everyone can hold: every one a role can, by ID. */
+export const EVERYONE_PERMISSION_IDS: readonly string[] = ['admin', ...MEMBER_PERMISSION_IDS]
 
-function permissionLabel(id: string): string {
+export function permissionLabel(id: string): string {
   return MEMBER_PERMISSION_GROUPS.flatMap((g) => g.permissions).find((p) => p.id === id)?.label ?? id
 }
 

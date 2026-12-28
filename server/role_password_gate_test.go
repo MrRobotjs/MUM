@@ -152,3 +152,37 @@ func TestUserReadShowsWaitingAdminAccess(t *testing.T) {
 		t.Fatal("passwordless holder not shown as waiting")
 	}
 }
+
+// Without a MUM password an admin role works once administrators may sign in
+// with a media server login, or with the Discord account they linked.
+func TestAdminRoleWithoutPassword(t *testing.T) {
+	s, holder, labelled := gateFixture(t)
+	activityExec(t, s, `UPDATE user_accounts SET password_hash=NULL`)
+	works := func(want bool) {
+		t.Helper()
+		p, err := loadPrincipal(t.Context(), s.reader, holder)
+		if err != nil || p.Admin != want || p.AdminWaiting == want || permitted(t, s, holder) != want {
+			t.Fatal(want, p.Admin, p.AdminWaiting, err)
+		}
+		if principalIsAdmin(t, s, labelled) {
+			t.Fatal("label role granted administrator")
+		}
+	}
+	set := func(value string) {
+		activityExec(t, s, `INSERT INTO settings(key,value) VALUES('SERVICE_SIGN_IN_ADMINS',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, value)
+	}
+	works(false)
+	set("true")
+	works(true)
+	if err := serviceSignInPermittedFor(t.Context(), s.reader, holder); err != nil {
+		t.Fatal(err)
+	}
+	set("false")
+	works(false)
+	activityExec(t, s, `UPDATE discord_settings SET client_id='123456789012345678',client_secret='x',verified_at='2026-12-28T10:00:00Z',oauth_enabled=1,sign_in_enabled=1,sign_in_admins=1`)
+	works(false)
+	activityExec(t, s, `UPDATE user_accounts SET discord_user_id='123456789012345678' WHERE uuid=?`, holder)
+	works(true)
+	activityExec(t, s, `UPDATE discord_settings SET sign_in_admins=0`)
+	works(false)
+}

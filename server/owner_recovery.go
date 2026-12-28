@@ -50,6 +50,12 @@ func commitOwnerRecovery(ctx context.Context, s *Store, expected offlineOwnerRec
 	if s.directoryLock == nil || replacement == "" {
 		return ErrForbidden
 	}
+	// Without authenticator.key nobody can set an authenticator app up, so a
+	// setting that requires one would keep the owner out.
+	keyLost, err := s.authenticatorKeyLost(ctx)
+	if err != nil {
+		return err
+	}
 	return s.write(ctx, func(tx *sql.Tx) error {
 		current, err := readOfflineOwner(ctx, tx)
 		if err != nil {
@@ -64,6 +70,14 @@ func commitOwnerRecovery(ctx context.Context, s *Store, expected offlineOwnerRec
 		}
 		if err = revokeHumanSignIn(ctx, tx, current.uuid, now); err != nil {
 			return err
+		}
+		if _, err = removeAuthenticator(ctx, tx, current.uuid); err != nil {
+			return err
+		}
+		if keyLost {
+			if err = putSetting(ctx, tx, authenticatorRequiredSetting, requiredForNobody); err != nil {
+				return err
+			}
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO audit_events(actor_uuid,action,details,occurred_at) VALUES(?,'account.owner.recover',json_object('target_uuid',?,'offline',json('true'),'sessions_revoked',json('true')),?)`, current.uuid, current.uuid, now)
 		return err
@@ -154,7 +168,7 @@ func runOwnerRecovery(ctx context.Context, directory string, input, output *os.F
 	defer func() { err = errors.Join(err, term.Restore(int(input.Fd()), state)) }()
 	terminal := recoveryTerminal{ctx: ctx, file: input}
 	fmt.Fprintf(output, "Offline owner recovery for %q in %q.\r\n", owner.username, s.dataDir)
-	fmt.Fprint(output, "This replaces only the local owner password and signs out all owner sessions.\r\nType RECOVER to continue (input hidden): ")
+	fmt.Fprint(output, "This replaces the local owner password, turns off the owner's authenticator app and signs out all owner sessions.\r\nType RECOVER to continue (input hidden): ")
 	cr := false
 	confirmation, err := readRecoveryLine(ctx, &terminal, &cr, 16)
 	fmt.Fprint(output, "\r\n")
@@ -194,6 +208,9 @@ func runOwnerRecovery(ctx context.Context, directory string, input, output *os.F
 	}
 	if err = commitOwnerRecovery(ctx, s, owner, replacement); err != nil {
 		return err
+	}
+	if lost, err := s.authenticatorKeyLost(ctx); err == nil && lost {
+		fmt.Fprint(output, "authenticator.key is missing or was changed, so nobody has to use an authenticator app now.\r\n")
 	}
 	fmt.Fprint(output, "Owner password recovered. All prior owner sessions were revoked. Start MUM normally and sign in with the new password.\r\n")
 	return nil

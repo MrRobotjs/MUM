@@ -6,7 +6,7 @@ const directory=fileURLToPath(new URL('../frontend/',import.meta.url));
 async function load(){return loadFrontend("export * from './src/lib/adminRoleMemberships';export * from './src/lib/adminRoleChanges';export {setAccessToken,getAccessToken} from './src/store/authStore';");}
 const actor='12345678-1234-1234-1234-123456789abc';
 const id=n=>`00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
-const member=n=>({uuid:id(n),username:`local-${n}`,email:null,user_type:'local',is_active:true,profile_revision:n,can_assign:true,can_remove:false,service_type:null,server_nickname:null,has_password:true});
+const member=n=>({uuid:id(n),username:`local-${n}`,email:null,user_type:'local',is_active:true,profile_revision:n,can_assign:true,can_remove:false,service_type:null,server_nickname:null,needs_password:false});
 const base={actor_uuid:actor,role_id:'role',snapshot_revision:10,member_changes_available:true};
 const page=(members,after=null)=>({...base,candidates:members,total:members.length,next_after:after});
 const catalog=()=>({actor_uuid:actor,snapshot_revision:10,mutations_available:true,reorder_available:false,creation:{available:true,max_position:1000000},roles:[{id:'role',name:'Role',description:null,position:1,color:null,icon:null,badge_style:'default',is_auto_managed:false,is_protected:false,can_reorder:true,reorder_max_position:1000000,can_update:true,can_delete:true,member_changes_available:true,member_assignment_available:true,permissions:[],user_count:0}]});

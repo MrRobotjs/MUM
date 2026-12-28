@@ -1,6 +1,8 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -325,7 +327,7 @@ func TestEveryoneCanBeGivenRequestPermissions(t *testing.T) {
 	if w := everyone(member, []string{"request_movies"}, roleRevision(t, s)); w.Code != 403 {
 		t.Fatal("a member changed @everyone", w.Code)
 	}
-	for _, bad := range [][]string{{"administrator"}, {"request_movies", "request_movies"}, {"manage_users"}} {
+	for _, bad := range [][]string{{"administrator"}, {"request_movies", "request_movies"}} {
 		if w := everyone(ownerToken, bad, roleRevision(t, s)); w.Code != 400 {
 			t.Fatal(bad, w.Code)
 		}
@@ -431,32 +433,77 @@ func TestRequestsFallBackToRadarrAndSonarr(t *testing.T) {
 	}
 }
 
-// @everyone can hold what a role can, apart from Administrator and the
-// permissions over people and roles.
-func TestEveryoneCanHoldEveryPermissionNotOverPeople(t *testing.T) {
+// @everyone can hold what a role can. Administrator is still the owner's to
+// give. A person's highest role decides whom they reach with it, so someone
+// without a role reaches nobody.
+func TestEveryoneCanHoldEveryPermission(t *testing.T) {
 	a, s := testApp(t)
 	ownerToken, _ := bootstrapOwner(t, a)
-	user, _ := s.Authenticate(t.Context(), ownerToken)
-	save := func(ids ...string) *httptest.ResponseRecorder {
-		return apiRequest(a, "PUT", "/api/admin-roles/everyone", ownerToken, map[string]any{"expected_actor_uuid": user.UUID, "snapshot_revision": roleRevision(t, s), "permission_ids": ids}, nil)
+	save := func(token string, ids ...string) *httptest.ResponseRecorder {
+		user, _ := s.Authenticate(t.Context(), token)
+		return apiRequest(a, "PUT", "/api/admin-roles/everyone", token, map[string]any{"expected_actor_uuid": user.UUID, "snapshot_revision": roleRevision(t, s), "permission_ids": ids}, nil)
 	}
-	var all, refused []string
+	adminToken, _ := requestMember(t, a, s, ownerToken, "boss", "admin")
+	memberToken, member := requestMember(t, a, s, ownerToken, "member")
+	_, other := requestMember(t, a, s, ownerToken, "other")
+	if w := save(adminToken, "admin"); w.Code != 403 {
+		t.Fatal("an administrator gave Administrator to @everyone", w.Code, w.Body.String())
+	}
+	var all []string
 	for _, p := range permissionCatalogue {
-		if p.ID == "admin" || p.RolesOnly {
-			refused = append(refused, p.ID)
-		} else {
+		if p.ID != "admin" {
 			all = append(all, p.ID)
 		}
 	}
-	if len(refused) < 14 {
-		t.Fatal("permissions over people and roles", refused)
-	}
-	for _, id := range refused {
-		if w := save(id); w.Code != 400 {
-			t.Fatal("given to @everyone", id, w.Code, w.Body.String())
-		}
-	}
-	if w := save(all...); w.Code != 200 || len(responseData(t, w)["permission_ids"].([]any)) != len(all) {
+	if w := save(adminToken, all...); w.Code != 200 || len(responseData(t, w)["permission_ids"].([]any)) != len(all) {
 		t.Fatal("@everyone can't hold what a role can", w.Code, w.Body.String())
 	}
+	if w := apiRequest(a, "GET", "/api/users/"+other, memberToken, nil, nil); w.Code != 200 {
+		t.Fatal("View Users from @everyone", w.Code, w.Body.String())
+	}
+	reaches := func() {
+		t.Helper()
+		err := s.write(t.Context(), func(tx *sql.Tx) error {
+			for _, name := range []string{"edit_users", "delete_users", "assign_roles", "edit_roles", "edit_everyone", "link_accounts", "stop_streams", "manage_members"} {
+				if _, err := readAdminRoleHierarchyActor(t.Context(), tx, member, name); !errors.Is(err, ErrForbidden) {
+					t.Errorf("%s from @everyone reaches people: %v", name, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	reaches()
+	if w := save(memberToken, "request_movies"); w.Code != 403 {
+		t.Fatal("a member without a role changed @everyone", w.Code)
+	}
+	// With a role that gives nothing, @everyone's permissions reach who is below it.
+	activityExec(t, s, "INSERT INTO admin_roles(id,name,position) VALUES('friends','Friends',5),('vip','VIP',6); INSERT INTO admin_privileges VALUES('"+member+"','friends')")
+	_, peer := requestMember(t, a, s, ownerToken, "peer")
+	_, above := requestMember(t, a, s, ownerToken, "above")
+	activityExec(t, s, "INSERT INTO admin_privileges VALUES('"+peer+"','friends'),('"+above+"','vip')")
+	if err := s.write(t.Context(), func(tx *sql.Tx) error {
+		reach, err := readAdminRoleHierarchyActor(t.Context(), tx, member, "edit_users")
+		if err != nil {
+			return err
+		}
+		for target, allowed := range map[string]bool{other: true, peer: false, above: false, member: false} {
+			if err := checkAdminRoleHierarchyTarget(t.Context(), tx, reach, target); (err == nil) != allowed {
+				t.Error("Edit Users from @everyone", target, allowed, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	activityExec(t, s, "DELETE FROM admin_privileges WHERE user_uuid='"+member+"'")
+	if w := save(ownerToken, "admin"); w.Code != 200 {
+		t.Fatal("the owner can't give Administrator", w.Code, w.Body.String())
+	}
+	if p, err := loadPrincipal(t.Context(), s.reader, member); err != nil || !p.Admin || p.AdminWaiting {
+		t.Fatal("not an administrator", p, err)
+	}
+	reaches()
 }

@@ -24,7 +24,7 @@ export default defineConfig({
       editLink: { baseUrl: 'https://github.com/MrRobotjs/MUM/edit/main/site/' },
       sidebar: [
         { label: 'Get started', items: ['install', 'first-setup', 'first-invite', 'add-a-server', 'open-to-others', 'backup-and-update'].map(page) },
-        { label: 'Your people', items: ['invite', 'link-accounts', 'change-access', 'roles', 'profiles', 'inactive-people'].map(page) },
+        { label: 'Your people', items: ['invite', 'link-accounts', 'change-access', 'roles', 'profiles', 'authenticator-app', 'inactive-people'].map(page) },
         { label: 'Watching', items: ['streams', 'history-and-graphs', 'old-history', 'notifications', 'discord-notifications'].map(page) },
         { label: 'Requests', items: ['discover', 'approve-requests', 'request-limits', 'issues', 'import-from-seerr'].map(page) },
         { label: 'Arr apps', items: ['connect-arr-apps', 'keep-searching', 'stuck-downloads'].map(page) },

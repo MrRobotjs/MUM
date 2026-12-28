@@ -71,7 +71,7 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  CASE WHEN s.service_type IN (` + sqlList(transcodePolicyKinds()) + `) THEN a.allow_4k_transcode END,
  CASE WHEN json_extract(a.service_settings,'$.download_policy_known')=1 THEN a.allow_downloads END,
  a.is_purge_whitelisted,coalesce(u.discord_user_id,''),coalesce(u.discord_username,''),coalesce(a.external_account_id,a.external_user_id,''),coalesce(a.external_user_alt_id,''),
- coalesce(u.kind='local' AND coalesce(u.password_hash,'')='' AND ` + holdsAdministratorSQL("u.uuid") + `,0)
+ coalesce(u.kind='local' AND NOT ` + managingCountsSQL("u") + ` AND ` + holdsAdministratorSQL("u.uuid") + `,0)
  FROM identities i LEFT JOIN user_accounts u ON u.uuid=i.uuid LEFT JOIN service_accounts a ON a.uuid=i.uuid
  LEFT JOIN media_servers s ON s.id=a.server_id LEFT JOIN service_links owner ON owner.service_uuid=a.uuid AND owner.link_kind='owner'
  LEFT JOIN user_accounts parent ON parent.uuid=owner.user_uuid`

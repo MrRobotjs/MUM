@@ -1,7 +1,7 @@
 import { requestJson } from '../util/apiClient'
 import { EVERYONE_PERMISSION_IDS } from './rolePermissions'
 
-/** What @everyone can do: the permissions every account holds before its roles add more (not Administrator, nor the ones over people and roles). */
+/** What @everyone can do: the permissions every account holds before its roles add more. */
 export type EveryonePermissions = { permission_ids: string[]; snapshot_revision: number }
 
 export function parseEveryonePermissions(value: unknown): EveryonePermissions {

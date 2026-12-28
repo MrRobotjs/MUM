@@ -57,7 +57,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
   // Where a person is and what holding this role means for them now.
   const personNote = (person: AdminRoleMember) =>
     person.user_type === 'service' ? `${serviceLabel(person.service_type ?? '')} · ${person.server_nickname ?? ''} · moves to their MUM account when they get one`
-      : administrator && !person.has_password ? 'Admin access starts when they set a password'
+      : administrator && person.needs_password ? 'Admin access starts when they set a password'
       : null
   const refreshCandidates=async()=>{
     if(pending.current || !role.member_assignment_available)return

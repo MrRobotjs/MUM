@@ -59,7 +59,15 @@ You can also set these where MUM is started. See [Startup options](../startup-op
 
 ## Set the public address
 
-Enter the address under **Settings → System → Network → Public Address**. Type only the domain, such as `mum.example.com`. MUM puts `https://` in front, or `http://` for an address on your home network. You can choose the other one. MUM uses the address for invite links and for signing in with Discord.
+Enter the address under **Settings → System → Network → Public Address**. Type only the domain, such as `mum.example.com`. MUM puts `https://` in front, or `http://` for an address on your home network. You can choose the other one. MUM uses the address for invite links, for signing in with Discord and for [approving a sign-in with a phone](../authenticator-app/#approve-with-your-phone).
+
+### Test it with your phone
+
+1. Save the address, then choose **Show a QR code** under **Test with your phone**.
+2. To check that it works away from home, turn off Wi-Fi on your phone.
+3. Scan the QR code with your phone's camera.
+
+**You should see** "Your phone can reach MUM" on the phone and "Your phone reached MUM" in the settings. The test only involves your phone and MUM, no other service.
 
 ## Show MUM in a dashboard
 
@@ -72,7 +80,8 @@ People stay signed in there only if both share a domain, such as `dashboard.exam
 Under **Settings → Users → General**:
 
 - **Allow users to sign in with their media server login:** people use the name and password they already have, or their Plex account. Turn this on if you want invited people to use MUM.
-- **Allow administrators to sign in with their media server login:** best left off. Then a stolen media server password can't be used to run MUM.
+- **Allow people with admin roles to sign in with their media server login:** they can then manage MUM without a MUM password. While it's off, they need their MUM password for that. If you turn it on, also require an authenticator app for them, so a stolen media server password isn't enough. Only the owner and administrators can change it.
+- **Authenticator app:** choose who also has to enter a code from an app on their phone. Only the owner can change it. See [Use an authenticator app](../authenticator-app/#choose-who-has-to-use-one).
 
 **Sign out after inactivity** and **Maximum sign-in length** decide how long people stay signed in. Both are under **Settings → Users → General**.
 

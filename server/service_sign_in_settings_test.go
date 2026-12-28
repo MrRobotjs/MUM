@@ -140,6 +140,15 @@ func TestSignInSettingsCountsPasswordlessAccounts(t *testing.T) {
 		t.Fatal("passwordless counts", data)
 	}
 
+	// Someone who only handles requests manages a part of MUM too.
+	activityExec(t, f.s, `INSERT INTO admin_roles(id,name,position) VALUES('helper','Helper',1);
+INSERT INTO admin_role_permissions(role_id,permission_id) VALUES('helper','review_requests');
+INSERT INTO admin_privileges(user_uuid,role_id) VALUES('b-uuid','helper')`)
+	if data := responseData(t, apiRequest(f.a, "GET", "/api/settings/sign-in", f.owner, nil, nil)); data["passwordless_admins"] != float64(2) {
+		t.Fatal("helper not counted", data)
+	}
+	activityExec(t, f.s, "DELETE FROM admin_privileges WHERE user_uuid='b-uuid'")
+
 	// The list behind the counts: the same two accounts, the administrator
 	// marked, with the servers each signs in with and the first picture.
 	withPicture := seedExternalService(t, f.s, f.server, "a1b2c3d4e5f6")

@@ -17,8 +17,8 @@ import { AccountEmailCard } from '../components/users/AccountEmailCard';
 import { PasswordChangeCard } from '../components/users/PasswordChangeCard';
 import { ServiceLinksCard } from '../components/users/ServiceLinksCard';
 import { DiscordLinkCard } from '../components/users/DiscordLinkCard';
-import { getServiceLinks, type SignInServer } from '../lib/serviceSignIn';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { AuthenticatorCard } from '../components/users/AuthenticatorCard';
+import { emptyServerLogin, LinkedServerLogin, serverVerification, useLinkedSignInServers } from '../components/users/LinkedServerLogin';
 import { fetchPersonalProfile } from '../lib/plexConnection';
 import { useAlerts } from '../contexts/AlertContext';
 import { AccountDisplayCard } from '../components/users/AccountDisplayCard';
@@ -87,19 +87,9 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Setting the first MUM password proves a linked server login again.
-  const [verifyServers, setVerifyServers] = useState<SignInServer[] | null>(null);
-  const [verification, setVerification] = useState({ server: '', username: '', password: '' });
-
-  useEffect(() => {
-    let current = true;
-    getServiceLinks().then((value) => {
-      if (!current) return;
-      const linked = new Set(value.links.map((link) => link.serverId));
-      setVerifyServers(value.servers.filter((server) => linked.has(server.id)));
-    }, () => { if (current) setVerifyServers([]); });
-    return () => { current = false; };
-  }, []);
-  const verifyServer = verifyServers?.find((server) => String(server.id) === verification.server);
+  const verifyServers = useLinkedSignInServers();
+  const [verification, setVerification] = useState(emptyServerLogin);
+  const verified = serverVerification(verifyServers, verification);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -117,7 +107,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
         body: JSON.stringify({
           username: form.username,
           password: form.password,
-          ...(verifyServer ? { verification: { server_id: verifyServer.id, username: verification.username, password: verification.password } } : {}),
+          ...(verified ? { verification: verified } : {}),
         }),
       });
       onSuccess(response);
@@ -172,27 +162,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
           </div>
           {verifyServers && verifyServers.length > 0 ? (
             <div className="space-y-4 rounded-md border p-4">
-              <div className="space-y-2">
-                <Label htmlFor="verify-server">Server</Label>
-                <Select value={verification.server} onValueChange={(value) => setVerification((prev) => ({ ...prev, server: value }))}>
-                  <SelectTrigger id="verify-server" className="w-full">
-                    <SelectValue placeholder="Choose a server" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {verifyServers.map((server) => (
-                      <SelectItem key={server.id} value={String(server.id)}>{server.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="verify-username">Server username</Label>
-                <Input id="verify-username" autoComplete="off" value={verification.username} required onChange={(event) => setVerification((prev) => ({ ...prev, username: event.target.value }))} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="verify-password">Server password</Label>
-                <Input id="verify-password" type="password" autoComplete="off" value={verification.password} required onChange={(event) => setVerification((prev) => ({ ...prev, password: event.target.value }))} />
-              </div>
+              <LinkedServerLogin id="verify" servers={verifyServers} value={verification} onChange={setVerification} />
             </div>
           ) : verifyServers ? (
             <p className="text-sm text-muted-foreground">If you signed in with Plex, sign in again within five minutes before saving.</p>
@@ -203,7 +173,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
             </Alert>
           ) : null}
           <CardActions>
-            <Button type="submit" disabled={submitting || (verifyServers !== null && verifyServers.length > 0 && !verifyServer)}>
+            <Button type="submit" disabled={submitting || (verifyServers !== null && verifyServers.length > 0 && !verified)}>
               {submitting ? 'Saving…' : 'Save'}
             </Button>
           </CardActions>
@@ -337,6 +307,7 @@ const AccountSettingsPage = () => {
           <div className="account-settings-panels">
             {showInitialCredentialsCard && <InitialCredentialsForm key={`credentials-${accountKey}`} initialUsername={account.user.username ?? ''} onSuccess={handleCredentialsSuccess} />}
             <PasswordChangeCard key={`password-${accountKey}`} />
+            <AuthenticatorCard key={`authenticator-${accountKey}-${account.user.has_password}`} />
             <UsernameChangeCard key={`username-${accountKey}`} />
             <AccountSessionsCard key={`sessions-${accountKey}`} />
           </div>

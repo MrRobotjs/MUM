@@ -1,4 +1,5 @@
 import { requestJson } from '../util/apiClient';
+import { parseSignIn, type SignInResult } from './authenticator';
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
@@ -17,12 +18,12 @@ export async function checkTofaLink(id: string): Promise<'pending' | 'linked'> {
   return data.status;
 }
 
-export async function checkTofaSignIn(id: string): Promise<{ status: 'pending' } | { status: 'signed_in'; accessToken: string }> {
+export async function checkTofaSignIn(id: string): Promise<{ status: 'pending' } | SignInResult> {
   if (!uuid(id)) throw new Error('Invalid Tofa sign-in');
   const { data } = await requestJson<{ data?: { id?: unknown; status?: unknown; access_token?: unknown } }>(`/api/auth/tofa/${id}/poll`, { method: 'POST', body: '{}', retryAuthentication: false });
   if (data?.id !== id) throw new Error('Tofa sign-in returned an unexpected answer');
   if (data.status === 'pending') return { status: 'pending' };
-  if (data.status === 'signed_in' && typeof data.access_token === 'string' && data.access_token.length === 43) return { status: 'signed_in', accessToken: data.access_token };
+  if (data.status === 'signed_in' || data.status === 'code_required') return parseSignIn(data);
   throw new Error('Tofa sign-in returned an unexpected answer');
 }
 

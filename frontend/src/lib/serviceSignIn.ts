@@ -1,5 +1,6 @@
 import { avatarLink } from './accountAvatar';
 import { requestJson } from '../util/apiClient';
+import { parseSignIn, type SignInResult } from './authenticator';
 
 // Sign in with a media server login (Plex, Jellyfin, Emby, Audiobookshelf,
 // Kavita). The chosen server checks its own username and password; MUM keeps
@@ -11,7 +12,13 @@ export type SignInMethods = { serviceSignIn: boolean; plex: boolean; servers: Si
 // avatarUrl: a signed link to the account's picture, or null (accountAvatar.ts).
 export type ServiceLink = { serviceUuid: string; serverId: number; serverName: string; serverType: string; serverColor?: string; username: string; canUnlink: boolean; avatarUrl: string | null };
 export type ServiceLinks = { links: ServiceLink[]; servers: SignInServer[]; serviceSignIn: boolean };
-export type SignInSettings = { serviceSignIn: boolean; serviceSignInAdmins: boolean; passwordlessAccounts: number; passwordlessAdmins: number };
+// Who has to use an authenticator app.
+export type AuthenticatorRequirement = 'nobody' | 'administrators' | 'admin_roles' | 'everyone';
+// authenticatorsMissing: how many people each choice would ask to set one up.
+export type SignInSettings = {
+  serviceSignIn: boolean; serviceSignInAdmins: boolean; passwordlessAccounts: number; passwordlessAdmins: number;
+  authenticatorRequiredFor: AuthenticatorRequirement; authenticatorsMissing: Record<Exclude<AuthenticatorRequirement, 'nobody'>, number>; ownAuthenticator: boolean;
+};
 
 const credentialTypes = ['jellyfin', 'emby', 'audiobookshelf', 'kavita', 'komga', 'romm'];
 
@@ -59,11 +66,16 @@ export function parseServiceLinks(value: unknown): ServiceLinks {
 }
 
 export function parseSignInSettings(value: unknown): SignInSettings {
-  const v = record(value);
-  if (!v || typeof v.service_sign_in !== 'boolean' || typeof v.service_sign_in_admins !== 'boolean' || !count(v.passwordless_accounts) || !count(v.passwordless_admins)) {
+  const v = record(value), missing = record(v?.authenticators_missing), required = v?.authenticator_required_for;
+  if (required !== 'nobody' && required !== 'administrators' && required !== 'admin_roles' && required !== 'everyone' || typeof v?.own_authenticator !== 'boolean' ||
+    !count(missing?.administrators) || !count(missing.admin_roles) || !count(missing.everyone)) throw new Error('Unexpected sign-in settings');
+  if (typeof v.service_sign_in !== 'boolean' || typeof v.service_sign_in_admins !== 'boolean' || !count(v.passwordless_accounts) || !count(v.passwordless_admins)) {
     throw new Error('Unexpected sign-in settings');
   }
-  return { serviceSignIn: v.service_sign_in, serviceSignInAdmins: v.service_sign_in_admins, passwordlessAccounts: v.passwordless_accounts, passwordlessAdmins: v.passwordless_admins };
+  return {
+    serviceSignIn: v.service_sign_in, serviceSignInAdmins: v.service_sign_in_admins, passwordlessAccounts: v.passwordless_accounts, passwordlessAdmins: v.passwordless_admins,
+    authenticatorRequiredFor: required, authenticatorsMissing: { administrators: missing.administrators, admin_roles: missing.admin_roles, everyone: missing.everyone }, ownAuthenticator: v.own_authenticator,
+  };
 }
 
 // The accounts the sign-in warnings count: no MUM password, so a media server
@@ -98,21 +110,20 @@ export async function getSignInMethods(): Promise<SignInMethods> {
   return parseSignInMethods(data);
 }
 
-// serviceSignIn signs in with a server's own login and returns the access token.
-export async function serviceSignIn(serverId: number, username: string, password: string, remember: boolean): Promise<string> {
-  const { data } = await requestJson<{ data?: { access_token?: unknown } }>('/api/auth/service', {
+// serviceSignIn signs in with a server's own login.
+export async function serviceSignIn(serverId: number, username: string, password: string, remember: boolean): Promise<SignInResult> {
+  const { data } = await requestJson<{ data?: unknown }>('/api/auth/service', {
     method: 'POST',
     body: JSON.stringify({ server_id: serverId, username, password, remember }),
     retryAuthentication: false,
   });
-  if (typeof data?.access_token !== 'string' || data.access_token.length !== 43) throw new Error('Sign-in response did not include an access token');
-  return data.access_token;
+  return parseSignIn(data);
 }
 
 // Jellyfin Quick Connect: the server gives a code to approve in a Jellyfin app
 // where the user is signed in; this browser then checks until it is approved.
 export type QuickConnectStart = { id: string; code: string; expiresAt: string };
-export type QuickConnectCheck = { status: 'pending' } | { status: 'signed_in'; accessToken: string };
+export type QuickConnectCheck = { status: 'pending' } | SignInResult;
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
@@ -138,9 +149,7 @@ export async function checkQuickConnect(id: string): Promise<QuickConnectCheck> 
   });
   if (data?.id !== id) throw new Error('Quick Connect returned an unexpected answer');
   if (data.status === 'pending') return { status: 'pending' };
-  if (data.status === 'signed_in' && typeof data.access_token === 'string' && data.access_token.length === 43) {
-    return { status: 'signed_in', accessToken: data.access_token };
-  }
+  if (data.status === 'signed_in' || data.status === 'code_required') return parseSignIn(data);
   throw new Error('Quick Connect returned an unexpected answer');
 }
 
@@ -163,10 +172,10 @@ export async function getSignInSettings(): Promise<SignInSettings> {
   return parseSignInSettings(data);
 }
 
-export async function saveSignInSettings(serviceSignIn: boolean, serviceSignInAdmins: boolean): Promise<SignInSettings> {
+export async function saveSignInSettings(serviceSignIn: boolean, serviceSignInAdmins: boolean, authenticatorFor: AuthenticatorRequirement): Promise<SignInSettings> {
   const { data } = await requestJson<{ data?: unknown }>('/api/settings/sign-in', {
     method: 'PUT',
-    body: JSON.stringify({ service_sign_in: serviceSignIn, service_sign_in_admins: serviceSignIn && serviceSignInAdmins }),
+    body: JSON.stringify({ service_sign_in: serviceSignIn, service_sign_in_admins: serviceSignInAdmins, authenticator_required_for: authenticatorFor }),
   });
   return parseSignInSettings(data);
 }

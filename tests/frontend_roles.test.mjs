@@ -30,14 +30,15 @@ test('Settings has one Roles page and no separate user or admin role pages', () 
 
 test('someone waiting for admin access is asked to set a password', () => {
   const banner = source('components/layout/AdminAccessWaitingBanner.tsx');
-  assert.match(banner, /if \(!user\?\.admin_access_waiting\) return null/);
+  assert.match(banner, /if \(!user\?\.admin_access_paused && !user\?\.admin_access_waiting\) return null/);
+  assert.match(banner, /Set up an authenticator app to manage MUM/);
   assert.match(banner, /Admin access starts when you set a password/);
   assert.match(banner, /to="\/account"/);
   assert.match(source('components/layout/EnhancedAppLayout.tsx'), /<AdminAccessWaitingBanner \/>/);
 });
 
-test('the Administrator permission says it needs a MUM password', () => {
-  assert.match(source('components/roles/RolePermissionFields.tsx'), /Needs a MUM password/);
+test('the Administrator permission is marked as managing MUM', () => {
+  assert.match(source('components/roles/RolePermissionFields.tsx'), /Administrator<ManagesLock \/>/);
 });
 
 test('Create Role is a page with Display and Permissions tabs', () => {
@@ -65,18 +66,18 @@ test('the owner is told when someone\'s admin access starts', async () => {
   assert.match(lib, /!NOTIFICATION_TYPES\.includes\(n\.notification_type\)/);
 });
 
-test('@everyone offers the permissions that never reach people by rank', async () => {
+test('@everyone offers every permission a role can hold', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
   const e = await loadFrontend("export * from './src/lib/everyonePermissions'");
   assert.ok(p.REQUEST_PERMISSIONS.some((x) => x.id === 'request_for_others' && x.label === 'Request for Others'));
   assert.equal(p.ROLE_ONLY_PERMISSIONS, undefined);
   const all = [...p.EVERYONE_PERMISSION_IDS];
   assert.deepEqual(e.parseEveryonePermissions({permission_ids: all, snapshot_revision: 3}).permission_ids, [...all].sort());
-  for (const id of ['admin', 'view_users', 'manage_roles']) assert.throws(() => e.parseEveryonePermissions({permission_ids: [id], snapshot_revision: 3}), id);
+  assert.throws(() => e.parseEveryonePermissions({permission_ids: ['administrator'], snapshot_revision: 3}));
   const go = readFileSync(new URL('../server/permissions.go', import.meta.url), 'utf8');
-  const rolesOnly = [...go.matchAll(/\{ID: "(\w+)"[^{}]*RolesOnly: true/g)].map(m => m[1]).filter(id => id !== 'admin');
-  assert.ok(rolesOnly.length > 0);
-  assert.deepEqual(p.MEMBER_PERMISSION_IDS.filter(id => !all.includes(id)).sort(), rolesOnly.sort());
+  assert.deepEqual([...all].sort(), [...go.matchAll(/\{ID: "(\w+)"/g)].map(m => m[1]).sort());
+  const page = source('pages/RoleEveryonePage.tsx');
+  assert.match(page, /title="Give this to everyone\?"/, 'what manages MUM is confirmed first');
 });
 
 test('the role editor knows every permission the server implements', async () => {
@@ -91,7 +92,7 @@ test('the role editor knows every permission the server implements', async () =>
   for (const {id} of server) if (id !== 'admin') assert.ok(listed.has(id), `${id} has no switch in the role editor`);
 });
 
-test('@everyone is the last row and saves only its Request and Issues permissions', () => {
+test('@everyone is the last row and is edited like a role', () => {
   const roles = source('pages/RolesPage.tsx');
   // Highest first, so @everyone at the bottom sits below every role.
   assert.match(roles, /sort\(\(a, b\) => b\.position - a\.position\)/);
@@ -100,11 +101,11 @@ test('@everyone is the last row and saves only its Request and Issues permission
   assert.match(source('router/AppRouter.tsx'), /path: 'settings\/roles\/everyone', component: RoleEveryonePage/);
   const page = source('pages/RoleEveryonePage.tsx');
   assert.match(page, /<RolePermissionFields\s+everyone\s/);
-  // No look or member tabs; Request and Issues save through the page's save bar, Administrator never shows.
+  // No look or member tabs; everything saves through the page's save bar.
   assert.doesNotMatch(page, /value="display"|value="members"/);
   assert.match(page, /<UnsavedChangesBar /);
-  assert.match(page, /onMemberPermissionsChange=\{saved && hasPermission\('edit_everyone'\) \? setForm : undefined\}/);
-  assert.match(source('components/roles/RolePermissionFields.tsx'), /\{!everyone && /);
+  assert.match(page, /const editable = Boolean\(saved\) && hasPermission\('edit_everyone'\)/);
+  assert.match(page, /onAdministratorChange=\{editable \?/);
 });
 
 test('Manage Requests leads the Request card with its children indented under it', async () => {
@@ -218,7 +219,7 @@ test('the role editor locks what Administrator and Manage permissions include, a
 
   html = m.render({administrator: false, onAdministratorChange: change, memberPermissions: ['manage_users'], onMemberPermissionsChange: change});
   assert.equal(html.match(/Included with Manage Users\./g).length, 5);
-  assert.equal(html.match(/Works only for members with a MUM password\./g).length, 1, 'the password note is said once');
+  assert.equal(html.match(/Works for members with a MUM password/g).length, 1, 'the note about the lock is said once');
 
   // Someone who may edit roles gives only what they have, and never Administrator.
   globalThis.editorAuth = {isOwner: false, isAdministrator: false, hasPermission: x => ['edit_roles', 'view_roles'].includes(x)};
@@ -228,11 +229,10 @@ test('the role editor locks what Administrator and Manage permissions include, a
   assert.equal(rest.filter(x => !x.locked).length, 2);
   assert.match(html, /You don’t have this permission, so you can’t change it here\./);
 
-  // @everyone has no rank, so it has neither Administrator nor the Users and Roles categories.
+  // @everyone shows what any role does.
   globalThis.editorAuth = {isOwner: true, isAdministrator: true, hasPermission: () => true};
-  html = m.render({everyone: true, memberPermissions: [], onMemberPermissionsChange: change});
-  assert.doesNotMatch(html, /Turns every permission on|Manage Users|Manage Roles/);
-  assert.equal(html.match(/gives it to every account that has one/g).length, 1);
+  html = m.render({everyone: true, administrator: false, onAdministratorChange: change, memberPermissions: [], onMemberPermissionsChange: change});
+  for (const text of [/Turns every permission on/, /Manage Users/, /Manage Roles/, /every account gets/, /ranked last/]) assert.match(html, text);
 });
 
 test('Manage Issues includes exactly its displayed children', async () => {
@@ -246,11 +246,11 @@ test('Manage Issues includes exactly its displayed children', async () => {
   assert.equal(p.includedBy(['review_issues'], 'view_issues'), 'Review Issues');
 });
 
-test('the lock marks exactly the permissions the server asks a password for', async () => {
+test('the lock marks exactly the permissions that manage MUM', async () => {
   const p = await loadFrontend("export * from './src/lib/rolePermissions'");
   const go = readFileSync(new URL('../server/permissions.go', import.meta.url), 'utf8');
-  const needs = [...go.matchAll(/\{ID: "(\w+)"[^{}]*NeedsPassword: true/g)].map(m => m[1]).filter(id => id !== 'admin');
-  assert.deepEqual([...p.PASSWORD_PERMISSION_IDS], needs);
+  const needs = [...go.matchAll(/\{ID: "(\w+)"[^{}]*ManagesMUM: true/g)].map(m => m[1]).filter(id => id !== 'admin');
+  assert.deepEqual([...p.MANAGING_PERMISSION_IDS], needs);
 });
 
 test('Remove Requested Media shows one line for what it waits for', async () => {

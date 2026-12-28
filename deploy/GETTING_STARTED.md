@@ -69,6 +69,7 @@ The folder contains:
 - `mum.sqlite` (with `mum.sqlite-wal` and `mum.sqlite-shm`): the database.
 - `mum-config.json`: network settings (see below).
 - `invitation.key` and `plex.key`: encryption keys. **These cannot be recreated.** Without them, encrypted invitation links and Plex credentials are lost.
+- `authenticator.key`: protects people's authenticator apps, if anyone uses one. **It cannot be recreated.** Without it their codes can't be checked, so they can't sign in.
 - `stripe.key`: protects your Stripe key, if you take payments. Without it, enter the Stripe key again.
 - `Image Cache`: cached server images, organized by service and server. Configure the shared or per-server disk limit under **Settings → System → Cache**; the default shared limit is 1 GiB. Cached images can be removed and fetched again when available.
 - `.mum.lock`: stops two copies of MUM from using the same folder. Leave it alone.

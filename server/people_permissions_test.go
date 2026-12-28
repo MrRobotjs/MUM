@@ -83,8 +83,8 @@ func TestManagePermissionsHoldExactlyTheirParts(t *testing.T) {
 			t.Error(manage, got)
 		}
 		for _, part := range parts {
-			if p := permissionByName(part); !p.RolesOnly || !p.NeedsPassword {
-				t.Error(part, "must be given by a role and need a password")
+			if p := permissionByName(part); !p.ManagesMUM {
+				t.Error(part, "must count as managing MUM")
 			}
 		}
 	}

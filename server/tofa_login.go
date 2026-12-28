@@ -424,14 +424,14 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 			if !attempt.expires.After(time.Now()) {
 				return ErrForbidden
 			}
-			tokens, err = insertSession(ctx, tx, owner, sessionOrigin{Kind: "service", Service: service}, attempt.remember)
-			if err != nil {
+			tokens, err = insertSession(ctx, tx, owner, sessionOrigin{Kind: "service", Service: service, Action: "auth.login.tofa"}, attempt.remember)
+			if err != nil || tokens.CodeCheck != "" {
 				return err
 			}
 			if err = tx.QueryRowContext(ctx, "SELECT id FROM app_sessions WHERE access_hash=?", tokenHash(tokens.Access)).Scan(&sessionID); err != nil {
 				return err
 			}
-			return auditAction(ctx, tx, owner, "auth.login.tofa")
+			return nil
 		})
 		return sessionID, err
 	})
@@ -445,6 +445,5 @@ func (a *App) pollTofaLogin(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, map[string]any{"id": id, "status": "linked"})
 		return
 	}
-	a.setRefreshCookie(w, r, tokens)
-	respond(w, 200, map[string]any{"id": id, "status": "signed_in", "access_token": tokens.Access, "user": principal})
+	a.answerSignIn(w, r, tokens, principal, id)
 }

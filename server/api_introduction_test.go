@@ -27,7 +27,7 @@ func TestAPIGuidesNameRealEndpoints(t *testing.T) {
 		}
 	}
 	calls := regexp.MustCompile(`curl (?:-X (\w+) )?'?http://localhost:5699(/api/[^ ?']*)[^\n]*(?:\n  [^\n]*)*`).FindAllStringSubmatch(apiIntroduction, -1)
-	if len(calls) != 5 {
+	if len(calls) != 6 {
 		t.Fatal("calls weren't found in the text", len(calls))
 	}
 	number := regexp.MustCompile(`/\d+/`)

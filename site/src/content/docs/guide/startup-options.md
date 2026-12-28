@@ -75,5 +75,5 @@ Leave `MUM_LISTEN`, `MUM_DATA_DIR` and `MUM_DOCKER` alone in Docker. The image a
 | `--trusted-proxies` | `--trusted-proxies 127.0.0.1` |
 | `--data-dir` | `--data-dir "path/to/folder"` |
 | `--log-level` | `--log-level debug` |
-| `--recover-owner` | Gives you a way back in when you're [locked out](../locked-out/). |
+| `--recover-owner` | Sets a new owner password and turns off the owner's authenticator app when you're [locked out](../locked-out/). |
 | `--version` | Shows the version without starting MUM. |

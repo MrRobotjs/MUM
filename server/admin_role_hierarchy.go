@@ -13,8 +13,9 @@ import (
 var errPermissionNotHeld = errors.New("permission not held by the caller")
 
 // A hierarchy value is transaction-local authority, never a client claim or a
-// cached capability: what one permission reaches. Larger positions rank
-// higher; ties do not grant authority.
+// cached capability: whom someone reaches with a permission they have. Ceiling
+// is the position of their highest role. Larger positions rank higher; ties do
+// not grant authority.
 type adminRoleHierarchyActor struct {
 	UUID    string
 	Owner   bool
@@ -41,9 +42,10 @@ func (a adminRoleHierarchyActor) checkGiving(id string) error {
 	return nil
 }
 
-// readAdminRoleHierarchyActor reads what an account may reach with one
-// permission. The highest role that gives the permission decides, so a role
-// without it never raises the account's reach.
+// readAdminRoleHierarchyActor reads whom an account reaches with one
+// permission. Any role or @everyone may give the permission; the account's own
+// highest role decides the rank, whatever that role gives. @everyone is below
+// every role, so someone without a role reaches nobody.
 func readAdminRoleHierarchyActor(ctx context.Context, tx *sql.Tx, actor, name string) (adminRoleHierarchyActor, error) {
 	a := adminRoleHierarchyActor{UUID: actor, Ceiling: -1}
 	p, err := loadPrincipal(ctx, tx, actor)
@@ -61,20 +63,7 @@ func readAdminRoleHierarchyActor(ctx context.Context, tx *sql.Tx, actor, name st
 	if p.Kind != "local" || !p.can(name) {
 		return a, ErrForbidden
 	}
-	givers := []string{"admin"}
-	for _, c := range permissionCatalogue {
-		if c.Name == name || slices.Contains(c.Includes, name) {
-			givers = append(givers, c.ID)
-		}
-	}
-	encoded, err := json.Marshal(givers)
-	if err != nil {
-		return a, err
-	}
-	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(r.position),-1)
-	 FROM admin_privileges a JOIN admin_roles r ON r.id=a.role_id
-	 JOIN admin_role_permissions rp ON rp.role_id=r.id
-	 WHERE a.user_uuid=? AND rp.permission_id IN (SELECT value FROM json_each(?))`, actor, string(encoded)).Scan(&a.Ceiling)
+	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(r.position),-1) FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id WHERE g.user_uuid=?`, actor).Scan(&a.Ceiling)
 	if err == nil && a.Ceiling < 0 {
 		err = ErrForbidden
 	}

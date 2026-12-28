@@ -1,13 +1,18 @@
 package main
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	apiExampleToken   = "qT8xV2mK5wR9bN3hJ7cL1fD4gS6pY0zA-eU_iO2kXvM"
 	apiExampleSession = "6d2f8b1a-4c7e-4f39-a5d0-8e1b3c9f7a62"
 	apiExampleMe      = `{"id": 12, "uuid": "` + apiExamplePerson + `", "username": "alex", "display_name": "Alex", "user_type": "local", "is_active": true,
- "created_at": "2026-12-01T18:30:00Z", "has_admin_access": false, "permissions": ["request_movies"], "admin_access_waiting": false}`
+ "created_at": "2026-12-01T18:30:00Z", "has_admin_access": false, "permissions": ["request_movies"], "admin_access_waiting": false, "admin_access_paused": false}`
 	apiExampleSignedIn = `"access_token": "` + apiExampleToken + `", "user": ` + apiExampleMe
+
+	apiExampleRecoveryCodes = `{"recovery_codes": ["k7mq-2xhd", "9wpt-c4vb", "h3nr-8yfg", "b6zs-m2qk", "x4dj-7tcw", "p8vf-3hnm", "r2kb-9gxs", "c5yt-w6zd", "n7qh-4mpj", "f3sx-8bkr"]}`
 
 	apiExampleDisplay     = `{"user_uuid": "` + apiExamplePerson + `", "profile_revision": 4, "display": {"mode": "named", "time_format": "24", "time_zone": "Europe/Paris"}}`
 	apiExamplePreferences = `{"user_uuid": "` + apiExamplePerson + `", "profile_revision": 5, "sync_enabled": true, "preferences": {"stream_counter": true}}`
@@ -30,6 +35,19 @@ var (
 	apiAnotherMe     = apiError{403, "FORBIDDEN", "`expected_user_uuid` isn't your own account, or it has no MUM password."}
 	apiWrongPassword = apiError{403, "CURRENT_PASSWORD_INVALID", "Your password is wrong."}
 	apiMyConflict    = apiError{409, "CONFLICT", "Your account changed since it was read. Read it again."}
+	apiMyCode        = []apiField{{Name: "code", Type: "string", Required: true, About: "The 6-digit code the app shows now, or one of your recovery codes."}}
+	apiWrongCode     = apiError{403, "CODE_INVALID", "The code is wrong, too old or used already."}
+	apiCodesWait     = apiError{429, "CODES_WAITING", "Five wrong codes in a row. `Retry-After` says how many seconds to wait: 15 minutes at first, twice as long after each further five, up to a day."}
+	apiCodeKey       = apiError{503, "AUTHENTICATOR_KEY_MISSING", "`authenticator.key` is missing from MUM's data folder, or was changed, so no code can be checked."}
+	apiNoCodes       = apiError{409, "AUTHENTICATOR_OFF", "No authenticator app is set up."}
+	apiHeldEnded     = apiError{401, "CODE_CHECK_ENDED", "The sign-in ran out after 10 minutes, was finished, stopped or is no longer allowed, or the browser's cookie is missing. Sign in again."}
+	apiTestEnded     = apiError{404, "TEST_ENDED", "The test ran out after 10 minutes, or doesn't exist."}
+	apiMySignIn      = []apiField{{Name: "sign_in", About: "The `id` of the request."}}
+	// What a phone that approves a sign-in can be told.
+	apiApprovalErrors = []apiError{apiBadBody, apiForbidden, {403, "APPROVAL_NEEDS_CODE", "This session didn't give a code when it signed in. Sign in again with one."}, {403, "APPROVAL_OTHER_ACCOUNT", "The request belongs to another account."},
+		{404, "APPROVAL_ENDED", "The request ran out after two minutes, was answered already, or another session opened it last."}, apiNotJSON}
+	// The answer of a sign-in when the account has an authenticator app.
+	apiCodeRequired  = []apiField{{Name: "code_required", Type: "boolean", About: "Only when the account has an authenticator app or needs one, and then always `true`. `access_token` and `user` are missing: send the code to **Enter the code from an authenticator app** first."}, {Name: "code_expires_at", Type: "string", About: "Until when the code can be entered. Comes with `code_required`."}, {Name: "set_up_required", Type: "boolean", About: "Only when the account has to use an authenticator app and has none, and then always `true`. There is no code to send yet: use **Set up an authenticator app to sign in** first."}}
 	apiBadServerPick = apiError{400, "INVALID_SIGN_IN", "The server, username or password is missing or too long."}
 	apiBadPassword   = apiError{400, "INVALID_PASSWORD", "The password is too short or too long."}
 	apiAccountGone   = apiError{401, "INVALID_CREDENTIALS", "The MUM account is deactivated or expired."}
@@ -43,7 +61,7 @@ var (
 	// What finding the MUM account of a checked login can answer.
 	apiFindAccountErrors = []apiError{{403, "SERVICE_ACCOUNT_NOT_IN_MUM", "MUM doesn't know the account yet. An administrator has to sync the server."}, {403, "SERVICE_ACCOUNT_INACTIVE", "The media server account is turned off, or gone from its server."},
 		{409, "ACCOUNT_CHANGE_IN_PROGRESS", "An administrator is changing accounts on this server. Try again shortly."}}
-	apiSessionErrors = []apiError{{403, "ADMIN_PASSWORD_REQUIRED", "Administrators may only sign in with their MUM password."}, {403, "ACCOUNT_UNAVAILABLE", "The MUM account is deactivated or expired."}}
+	apiSessionErrors = []apiError{{403, "ADMIN_PASSWORD_REQUIRED", "People with admin roles may only sign in with their MUM password."}, {403, "ACCOUNT_UNAVAILABLE", "The MUM account is deactivated or expired."}}
 	apiServiceOff    = apiError{409, "SERVICE_SIGN_IN_DISABLED", "Signing in with a media server is turned off in Settings."}
 	apiClaimed       = apiError{409, "SERVICE_ACCOUNT_CLAIMED", "The media server account belongs to another MUM account."}
 	apiMyLinkFailed  = apiError{403, "ACCOUNT_UNAVAILABLE", "Your session ended, or the way you signed in was turned off."}
@@ -55,13 +73,41 @@ func apiExampleAttemptAt(status, more string) string {
 
 var apiSignInDetails = map[string]apiDetail{
 	"GET /api/auth/methods": {Answer: `{"service_sign_in": true, "plex": true, "tofa": false, "servers": [{"id": 1, "name": "Home", "type": "jellyfin", "color": "#7c3aed"}], "discord": false}`},
+	"POST /api/auth/code": {
+		Body: []apiField{{Name: "code", Type: "string", Required: true, About: "The 6-digit code the app shows now, or one of the person's recovery codes. Each works once."}}, Example: `{"code": "123456"}`, Answer: `{` + apiExampleSignedIn + `}`,
+		Errors: []apiError{apiBadBody, {401, "CODE_CHECK_ENDED", "The sign-in ran out after 10 minutes, was finished or is no longer allowed, or the browser's cookie is missing. Sign in again."}, apiWrongCode, apiNotJSON, apiCodesWait, apiCodeKey},
+	},
+	"POST /api/auth/code/set-up": {
+		Body:    []apiField{{Name: "current_password", Type: "string", About: "The MUM password. Only needed after `PASSWORD_NEEDED`."}},
+		Example: `{}`, Answer: `{"secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "address": "otpauth://totp/MUM:alex?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=MUM", "expires_at": "2026-12-20T09:10:00Z"}`,
+		Errors: []apiError{apiBadBody, apiHeldEnded, {403, "PASSWORD_NEEDED", "The person signed in with a media server or Discord login and has a MUM password. Ask for it and send it along."}, apiWrongPassword, {429, "RATE_LIMITED", "Too many passwords were tried from this address. Wait a minute."}, apiNotJSON, apiCodeKey},
+	},
+	"POST /api/auth/code/set-up/turn-on": {
+		Body: []apiField{{Name: "code", Type: "string", Required: true, About: "The 6-digit code the app shows now."}}, Example: `{"code": "123456"}`,
+		Answer: `{` + apiExampleSignedIn + `, ` + strings.TrimPrefix(apiExampleRecoveryCodes, "{"),
+		Errors: []apiError{apiBadBody, apiHeldEnded, {403, "CODE_INVALID", "The code is wrong. Here wrong codes never have to wait."}, {409, "AUTHENTICATOR_SETUP_ENDED", "The setup wasn't started. Ask for the key first."}, apiNotJSON, apiCodeKey},
+	},
+	"POST /api/auth/code/approval": {
+		Example: `{}`, Answer: `{"id": "` + apiExampleAttempt + `", "public_address": "https://mum.example.com", "expires_at": "2026-12-20T09:02:00Z"}`,
+		Errors: []apiError{apiHeldEnded, {409, "APPROVALS_WAIT", "Someone chose Not me or picked three wrong numbers in the last 15 minutes, or three requests of the account wait already. Send the code instead."}, apiNotJSON},
+	},
+	"POST /api/auth/code/approval/check": {
+		Sometimes: []apiField{{Name: "number", Type: "integer or null", About: "Missing once signed in. The number to show, while `status` is `opened`. `null` otherwise."}, {Name: "seconds_left", Type: "integer", About: "Missing once signed in. How long the phone can still answer."}},
+		Example:   `{}`, Answer: apiExampleAttemptAt("signed_in", apiExampleSignedIn),
+		Errors: []apiError{apiHeldEnded, apiNotJSON},
+	},
+	"POST /api/auth/phone-test/{test}": {
+		Path: []apiField{{Name: "test", About: "The `id` of the test."}}, Example: `{}`, Answer: `{"success": true}`, Errors: []apiError{apiTestEnded, apiNotJSON},
+	},
 	"POST /api/auth/login": {
-		Body:    []apiField{{Name: "username", Type: "string", Required: true, About: "The MUM username."}, {Name: "password", Type: "string", Required: true, About: "The MUM password."}, apiRemember},
-		Example: `{"username": "alex", "password": "a long password"}`, Answer: `{` + apiExampleSignedIn + `}`,
+		Sometimes: apiCodeRequired,
+		Body:      []apiField{{Name: "username", Type: "string", Required: true, About: "The MUM username."}, {Name: "password", Type: "string", Required: true, About: "The MUM password."}, apiRemember},
+		Example:   `{"username": "alex", "password": "a long password"}`, Answer: `{` + apiExampleSignedIn + `}`,
 		Errors: []apiError{{400, "INVALID_BODY", "The body isn't one JSON object."}, {401, "INVALID_CREDENTIALS", "The username or password is wrong, or the account is deactivated or expired."}, apiNotJSON, apiTooManyPass, apiPassBusy},
 	},
 	"POST /api/auth/service": {
-		Body: slices.Concat(apiServerLogin, []apiField{apiRemember}), Example: `{"server_id": 1, "username": "alex", "password": "their server password"}`, Answer: `{` + apiExampleSignedIn + `}`,
+		Sometimes: apiCodeRequired,
+		Body:      slices.Concat(apiServerLogin, []apiField{apiRemember}), Example: `{"server_id": 1, "username": "alex", "password": "their server password"}`, Answer: `{` + apiExampleSignedIn + `}`,
 		Errors: slices.Concat([]apiError{apiBadBody, apiBadServerPick, apiServiceOff, apiNotJSON}, apiServerLoginErrors, apiFindAccountErrors, apiSessionErrors),
 	},
 	"POST /api/auth/plex": {
@@ -71,7 +117,7 @@ var apiSignInDetails = map[string]apiDetail{
 			{502, "PLEX_SIGN_IN_UNAVAILABLE", "Plex couldn't be reached."}, apiServerBusy, apiShuttingDown},
 	},
 	"POST /api/auth/plex/{attempt}/poll": {
-		Sometimes: []apiField{{Name: "expires_at", About: "When the attempt runs out, while it is still waiting. `access_token` and `user` are then missing."}},
+		Sometimes: slices.Concat([]apiField{{Name: "expires_at", About: "When the attempt runs out, while it is still waiting. `access_token` and `user` are then missing."}}, apiCodeRequired),
 		Path:      apiAttemptPath, Example: `{}`, Answer: apiExampleAttemptAt("signed_in", apiExampleSignedIn),
 		Errors: []apiError{apiBadBody, apiAccountGone, {403, "PLEX_SIGN_IN_EXPIRED", "The attempt has ended, or the browser's cookie from starting is missing or another's."},
 			{403, "PLEX_ACCOUNT_NOT_ON_SERVER", "The Plex account isn't on any of MUM's Plex servers."}, {403, "PLEX_ACCOUNT_NOT_LINKED", "The Plex account owns the server but isn't linked to a MUM account yet."}, apiSessionErrors[0],
@@ -85,7 +131,8 @@ var apiSignInDetails = map[string]apiDetail{
 		Errors: slices.Concat([]apiError{apiBadBody, {401, "UNAUTHENTICATED", "With `link`: you aren't signed in."}, apiMyLinkFailed, apiServiceOff, apiNotJSON}, apiServerLoginErrors[1:]),
 	},
 	"POST /api/auth/tofa/{attempt}/poll": {
-		Path: apiAttemptPath, Example: `{}`, Answer: apiExampleAttemptAt("signed_in", apiExampleSignedIn),
+		Sometimes: apiCodeRequired,
+		Path:      apiAttemptPath, Example: `{}`, Answer: apiExampleAttemptAt("signed_in", apiExampleSignedIn),
 		Errors: slices.Concat([]apiError{apiBadBody, {401, "UNAUTHENTICATED", "The attempt links an account and you aren't signed in."},
 			{403, "TOFA_SIGN_IN_EXPIRED", "The attempt has ended, or the browser's cookie from starting is missing or another's."}, apiServiceOff, apiClaimed,
 			{409, "TOFA_SIGN_IN_CONFLICT", "The attempt is being checked right now, or a Tofa server changed meanwhile. Start again."}, apiNotJSON,
@@ -101,7 +148,7 @@ var apiSignInDetails = map[string]apiDetail{
 		Errors: slices.Concat([]apiError{apiBadBody, {400, "INVALID_SIGN_IN", "The server is missing."}, apiServiceOff, {409, "QUICK_CONNECT_OFF", "Quick Connect is turned off on that server."}, apiNotJSON}, apiServerLoginErrors[1:]),
 	},
 	"POST /api/auth/quick-connect/{attempt}/poll": {
-		Sometimes: []apiField{{Name: "expires_at", About: "When the attempt runs out, while it is still waiting. `access_token` and `user` are then missing."}},
+		Sometimes: slices.Concat([]apiField{{Name: "expires_at", About: "When the attempt runs out, while it is still waiting. `access_token` and `user` are then missing."}}, apiCodeRequired),
 		Path:      apiAttemptPath, Example: `{}`, Answer: apiExampleAttemptAt("signed_in", apiExampleSignedIn),
 		Errors: slices.Concat([]apiError{apiBadBody, {403, "QUICK_CONNECT_EXPIRED", "The code has ended, or the browser's cookie from starting is missing or another's."}, apiServiceOff,
 			{409, "QUICK_CONNECT_CONFLICT", "The code is being checked right now."}, apiNotJSON, {429, "QUICK_CONNECT_WAIT", "Too soon. Wait two seconds before asking again."}}, apiServerLoginErrors[1:], apiFindAccountErrors, apiSessionErrors),
@@ -185,6 +232,40 @@ var apiSignInDetails = map[string]apiDetail{
 		Errors: slices.Concat([]apiError{apiBadBody, {400, "INVALID_CREDENTIALS_INPUT", "The username, the password or `verification` isn't valid."}, apiBadPassword,
 			{403, "VERIFICATION_REQUIRED", "You have to prove a linked account again, or the one you proved isn't yours."}, {409, "PASSWORD_ALREADY_SET", "You already have a MUM password."},
 			{409, "USERNAME_UNAVAILABLE", "Someone has that username."}, apiServiceOff, apiNotJSON}, apiServerLoginErrors, []apiError{apiTooManyPass, apiPassBusy}),
+	},
+	"GET /api/account/authenticator": {Answer: `{"enabled": true, "enabled_at": "2026-12-20T09:00:00Z", "recovery_codes_left": 9, "confirm_with": "password", "required": false}`, Errors: []apiError{apiForbidden}},
+	"POST /api/account/authenticator/set-up": {
+		Body: []apiField{{Name: "current_password", Type: "string", About: "Your MUM password. Needed when `confirm_with` is `password`."},
+			{Name: "verification", Type: "object", About: "Without a MUM password: the login of one of your linked media server accounts. Not needed when `confirm_with` is `nothing`.",
+				Fields: []apiField{{Name: "server_id", Type: "integer", Required: true, About: "The media server."}, apiServerLogin[1], apiServerLogin[2]}}},
+		Example: `{"current_password": "a long password"}`,
+		Answer:  `{"secret": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "address": "otpauth://totp/MUM:alex?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=MUM", "expires_at": "2026-12-20T09:15:00Z"}`,
+		Errors: slices.Concat([]apiError{apiBadBody, apiForbidden, apiWrongPassword, {403, "VERIFICATION_REQUIRED", "You have no MUM password, and signed in more than five minutes ago or proved an account that isn't yours."},
+			{409, "AUTHENTICATOR_ON", "An authenticator app is already set up. Turn it off first."}, apiMyConflict, apiServiceOff, apiNotJSON}, apiServerLoginErrors, []apiError{apiTooManyPass, apiPassBusy, apiCodeKey}),
+	},
+	"POST /api/account/authenticator/turn-on": {
+		Body: []apiField{{Name: "code", Type: "string", Required: true, About: "The 6-digit code the app shows now."}}, Example: `{"code": "123456"}`, Answer: apiExampleRecoveryCodes,
+		Errors: []apiError{apiBadBody, apiForbidden, {403, "CODE_INVALID", "The code is wrong. Here wrong codes never have to wait."}, {409, "AUTHENTICATOR_ON", "An authenticator app is already set up."},
+			{409, "AUTHENTICATOR_SETUP_ENDED", "The setup ran out after 15 minutes, or this session didn't start it. Start again."}, apiNotJSON, apiCodeKey},
+	},
+	"POST /api/account/authenticator/recovery-codes": {
+		Body: apiMyCode, Example: `{"code": "123456"}`, Answer: apiExampleRecoveryCodes, Errors: []apiError{apiBadBody, apiForbidden, apiWrongCode, apiNoCodes, apiNotJSON, apiCodesWait, apiCodeKey},
+	},
+	"POST /api/account/authenticator/turn-off": {
+		Body: apiMyCode, Example: `{"code": "123456"}`, Answer: `{"enabled": false, "signed_out": false}`, Errors: []apiError{apiBadBody, apiForbidden, apiWrongCode, apiNoCodes, apiNotJSON, apiCodesWait, apiCodeKey},
+	},
+	"GET /api/account/sign-ins": {Answer: `{"sign_ins": [{"id": "` + apiExampleAttempt + `", "created_at": "2026-12-20T09:00:00Z", "expires_at": "2026-12-20T09:02:00Z"}]}`, Errors: []apiError{apiForbidden}},
+	"POST /api/account/sign-ins/{sign_in}/open": {
+		Path: apiMySignIn, Example: `{}`,
+		Answer: `{"id": "` + apiExampleAttempt + `", "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", "ip_address": "203.0.113.7", "same_network": true, "created_at": "2026-12-20T09:00:00Z", "expires_at": "2026-12-20T09:02:00Z", "numbers": [82, 47, 15]}`,
+		Errors: apiApprovalErrors,
+	},
+	"POST /api/account/sign-ins/{sign_in}/approve": {
+		Path: apiMySignIn, Body: []apiField{{Name: "number", Type: "integer", Required: true, About: "The number the computer shows."}}, Example: `{"number": 47}`,
+		Answer: `{"id": "` + apiExampleAttempt + `", "status": "approved"}`, Errors: apiApprovalErrors,
+	},
+	"POST /api/account/sign-ins/{sign_in}/stop": {
+		Path: apiMySignIn, Example: `{}`, Answer: `{"id": "` + apiExampleAttempt + `", "status": "stopped"}`, Errors: apiApprovalErrors,
 	},
 	"GET /api/account/display": {Answer: apiExampleDisplay, Errors: []apiError{apiForbidden}},
 	"PUT /api/account/display": {

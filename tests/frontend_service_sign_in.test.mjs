@@ -30,8 +30,8 @@ test('sign-in answers are checked before use', async () => {
   assert.deepEqual(parseServiceLinks({ links: [], servers: linkServers, service_sign_in: false }).servers, linkServers);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, can_unlink: 'no' }], servers: [], service_sign_in: true }), /Unexpected/);
   assert.throws(() => parseServiceLinks({ links: [{ ...link, service_uuid: '../x' }], servers: [], service_sign_in: true }), /Unexpected/);
-  assert.deepEqual(parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: 3, passwordless_admins: 0 }), { serviceSignIn: true, serviceSignInAdmins: false, passwordlessAccounts: 3, passwordlessAdmins: 0 });
-  assert.throws(() => parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: -1, passwordless_admins: 0 }), /Unexpected/);
+  assert.deepEqual(parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: 3, passwordless_admins: 0, authenticator_required_for: 'nobody', authenticators_missing: { administrators: 1, admin_roles: 2, everyone: 9 }, own_authenticator: false }), { serviceSignIn: true, serviceSignInAdmins: false, passwordlessAccounts: 3, passwordlessAdmins: 0, authenticatorRequiredFor: 'nobody', authenticatorsMissing: { administrators: 1, admin_roles: 2, everyone: 9 }, ownAuthenticator: false });
+  assert.throws(() => parseSignInSettings({ service_sign_in: true, service_sign_in_admins: false, passwordless_accounts: -1, passwordless_admins: 0, authenticator_required_for: 'nobody', authenticators_missing: { administrators: 1, admin_roles: 2, everyone: 9 }, own_authenticator: false }), /Unexpected/);
 });
 
 test('the accounts behind a sign-in warning are checked before use', async () => {
@@ -65,28 +65,32 @@ test('a media server sign-in posts to the server sign-in route only', async t =>
     return new Response(JSON.stringify({ data: { access_token: 'T'.repeat(43) } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   const { serviceSignIn, saveSignInSettings } = await loadLib();
-  assert.equal(await serviceSignIn(7, 'alice', 'secret', true), 'T'.repeat(43));
+  assert.deepEqual(await serviceSignIn(7, 'alice', 'secret', true), { status: 'signed_in', accessToken: 'T'.repeat(43) });
   assert.deepEqual(calls[0], { url: '/api/auth/service', method: 'POST', body: JSON.stringify({ server_id: 7, username: 'alice', password: 'secret', remember: true }) });
   globalThis.fetch = async () => new Response(JSON.stringify({ data: { access_token: 'short' } }), { status: 200 });
   await assert.rejects(serviceSignIn(7, 'alice', 'secret', false), /access token/);
+  // An account with an authenticator app has to enter its code first.
+  globalThis.fetch = async () => new Response(JSON.stringify({ data: { code_required: true, code_expires_at: '2026-12-28T10:00:00Z' } }), { status: 200 });
+  assert.deepEqual(await serviceSignIn(7, 'alice', 'secret', false), { status: 'code_required' });
   // Turning the main switch off always turns the administrator switch off.
-  globalThis.fetch = async (request) => { calls.push({ body: await request.text() }); return new Response(JSON.stringify({ data: { service_sign_in: false, service_sign_in_admins: false, passwordless_accounts: 0, passwordless_admins: 0 } }), { status: 200 }); };
-  await saveSignInSettings(false, true);
-  assert.equal(calls.at(-1).body, JSON.stringify({ service_sign_in: false, service_sign_in_admins: false }));
+  globalThis.fetch = async (request) => { calls.push({ body: await request.text() }); return new Response(JSON.stringify({ data: { service_sign_in: false, service_sign_in_admins: false, passwordless_accounts: 0, passwordless_admins: 0, authenticator_required_for: 'nobody', authenticators_missing: { administrators: 1, admin_roles: 2, everyone: 9 }, own_authenticator: false } }), { status: 200 }); };
+  await saveSignInSettings(false, true, 'nobody');
+  assert.equal(calls.at(-1).body, JSON.stringify({ service_sign_in: false, service_sign_in_admins: true, authenticator_required_for: 'nobody' }));
 });
 
 async function loginPage() {
-  return loadFrontend(`export {default as Login} from './src/pages/LoginPage';`, { mock: { filter: s => s === 'react' || /components\/ui|@fortawesome\/react-fontawesome|lib\/plexSignIn|lib\/tofaSignIn|lib\/serviceSignIn|hooks\/useSignInMethods|config\/mediaServiceMetadata|hooks\/useSession|util\/tokenStore|util\/apiClient|@tanstack\/react-router/.test(s), module: s => {
+  return loadFrontend(`export {default as Login} from './src/pages/LoginPage';`, { mock: { filter: s => s === 'react' || /components\/(SetUpAtSignIn|SignInCode|SignInWithPhone)|hooks\/useSignInApproval|store\/mediaQueryStore|components\/ui|@fortawesome\/react-fontawesome|lib\/plexSignIn|lib\/tofaSignIn|lib\/serviceSignIn|hooks\/useSignInMethods|config\/mediaServiceMetadata|hooks\/useSession|util\/tokenStore|util\/apiClient|@tanstack\/react-router/.test(s), module: s => {
+    if (s.includes('SignInCode')) return `export const SignInCode='section';`; if (s.includes('SetUpAtSignIn')) return `export const SetUpAtSignIn='section';`; if (s.includes('SignInWithPhone')) return `export const SignInWithPhone=()=>null,ApprovalNumber=()=>null;`; if (s.includes('useSignInApproval')) return `export const useSignInApproval=()=>({approval:{phase:'off'},askAgain(){}});`; if (s.includes('mediaQueryStore')) return `export const useMediaQuery=()=>false;`;
     if (/components\/ui|@fortawesome\/react-fontawesome/.test(s)) return uiMock;
     if (s === 'react') return `export const useState=v=>[v==='mum'?(globalThis.__login.target??v):v,()=>{}];export const useRef=v=>({current:v});export const useEffect=()=>{};export default {};`;
     if (s.includes('mediaServiceMetadata')) return `export const getServiceIcon=t=>'icon:'+t;export const getServiceMeta=t=>({label:{jellyfin:'Jellyfin',emby:'Emby'}[t]??t});`;
     if (s.includes('useSignInMethods')) return `export const useSignInMethods=()=>globalThis.__login.methods;`;
-    if (s.includes('serviceSignIn')) return `export const serviceSignIn=async(id,u,p,r)=>{globalThis.__login.events.push('service:'+id+':'+u+':'+r);return 'fixture'};export const startQuickConnect=async(id,r)=>{globalThis.__login.events.push('qc-start:'+id+':'+r);return {id:'0b0b0b0b-0000-4000-8000-000000000001',code:'123456',expiresAt:new Date(Date.now()+60000).toISOString()}};export const checkQuickConnect=async()=>{globalThis.__login.events.push('qc-check');return globalThis.__login.qc.shift()??{status:'pending'}};`;
+    if (s.includes('serviceSignIn')) return `export const serviceSignIn=async(id,u,p,r)=>{globalThis.__login.events.push('service:'+id+':'+u+':'+r);return globalThis.__login.service??{status:'signed_in',accessToken:'fixture'}};export const startQuickConnect=async(id,r)=>{globalThis.__login.events.push('qc-start:'+id+':'+r);return {id:'0b0b0b0b-0000-4000-8000-000000000001',code:'123456',expiresAt:new Date(Date.now()+60000).toISOString()}};export const checkQuickConnect=async()=>{globalThis.__login.events.push('qc-check');return globalThis.__login.qc.shift()??{status:'pending'}};`;
     if (s.includes('tofaSignIn')) return `export const startTofaSignIn=async(r)=>{globalThis.__login.events.push('tofa-start:'+r);return {id:'0b0b0b0b-0000-4000-8000-000000000001',code:'ABCD',verificationUrl:'https://app.tofa.tv/link',expiresAt:new Date(Date.now()+60000).toISOString(),interval:1}};export const checkTofaSignIn=async()=>{globalThis.__login.events.push('tofa-check');return globalThis.__login.tofa.shift()};export const cancelTofaSignIn=async()=>{};`;
     if (s.includes('plexSignIn')) return `export const startPlexSignIn=async()=>({});export const checkPlexSignIn=async()=>({});`;
     if (s.includes('useSession')) return `import {getAuthSnapshot} from '@/store/authStore';export async function readFreshSession(c){globalThis.__login.events.push('fresh');c?.(getAuthSnapshot());return {user:{has_admin_access:false}}};export const useSession=()=>({session:null});`;
     if (s.includes('tokenStore')) return `export const setAccessToken=()=>globalThis.__login.events.push('token');`;
-    if (s.includes('apiClient')) return `export class ApiError extends Error{};export const requestJson=async(path)=>{globalThis.__login.events.push(path);return {data:{access_token:'fixture'}}};`;
+    if (s.includes('apiClient')) return `export class ApiError extends Error{};export const requestJson=async(path)=>{globalThis.__login.events.push(path);return {data:globalThis.__login.answer??{access_token:'f'.repeat(43)}}};`;
     return `export const useNavigate=()=>p=>globalThis.__login.events.push(p);export const useLocation=()=>({state:{}});export const useSearch=()=>({});`;
   } } });
 }
@@ -102,6 +106,27 @@ test('the login page sends a server choice to that server and a MUM choice to th
     assert.deepEqual(globalThis.__login.events.slice(0, 3), [first, 'token', 'fresh'], target);
   }
   delete globalThis.__login;
+});
+
+test('an account with an authenticator app is not signed in before its code', async t => {
+  const m = await loginPage();
+  const timer = globalThis.setTimeout;
+  globalThis.setTimeout = f => { f(); return 0; };
+  t.after(() => { globalThis.setTimeout = timer; delete globalThis.__login; });
+  const methods = { serviceSignIn: true, plex: false, tofa: true, servers: [{ id: 7, name: 'Living Room', type: 'jellyfin' }] };
+  const held = { status: 'code_required' };
+  const cases = [
+    [{ target: 'mum', answer: { code_required: true, code_expires_at: '2026-12-28T10:00:00Z' } }, page => find(page, e => e.type === 'form').props.onSubmit({ preventDefault() {} })],
+    [{ target: '7', service: held }, page => find(page, e => e.type === 'form').props.onSubmit({ preventDefault() {} })],
+    [{ target: '7', qc: [held] }, page => find(page, e => e.props?.onClick?.name === 'handleQuickConnect').props.onClick()],
+    [{ target: 'tofa', tofa: [held] }, page => find(page, e => e.props?.onClick?.name === 'handleTofa').props.onClick()],
+  ];
+  for (const [state, start] of cases) {
+    globalThis.__login = { events: [], methods, ...state };
+    await start(m.Login());
+    assert.equal(globalThis.__login.events.length > 0, true);
+    assert.equal(globalThis.__login.events.some(e => e === 'token' || e === 'fresh' || e?.href), false, JSON.stringify(state));
+  }
 });
 
 test('the login page names each server with its icon, nickname and type', async () => {
@@ -158,6 +183,8 @@ test('Quick Connect answers are checked before use', async t => {
   assert.equal(calls.at(-1).url, `/api/auth/quick-connect/${id}/poll`);
   answer = { id, status: 'signed_in', access_token: 'T'.repeat(43) };
   assert.deepEqual(await checkQuickConnect(id), { status: 'signed_in', accessToken: 'T'.repeat(43) });
+  answer = { id, status: 'code_required', code_required: true, code_expires_at: '2026-11-14T00:10:00Z' };
+  assert.deepEqual(await checkQuickConnect(id), { status: 'code_required' });
   answer = { id: '0b0b0b0b-0000-4000-8000-000000000002', status: 'pending' };
   await assert.rejects(checkQuickConnect(id), /unexpected/, 'an answer for another attempt');
   await assert.rejects(checkQuickConnect('../x'), /Invalid/);
@@ -219,30 +246,31 @@ test('the login page offers Discord only while it is on, and never asks for a pa
 });
 
 test('the settings explain the administrator choice and warn before locking accounts out', async () => {
-  // Administrator access needs a MUM password, so turning the administrators'
-  // switch off locks nobody out: there is no administrators' warning.
   // The warnings hold their own dialog state; React is stubbed so the flat renderer can call them.
   const react = `export const useState=v=>[v,()=>{}];export const useEffect=()=>{};export const useCallback=f=>f;`;
   const m = await loadFrontend(`export {SignInSettingsFields} from './src/components/settings/SignInSettingsCard';${renderer}`, { mock: { filter: s => s === 'react' || /components\/ui|ui\/|@fortawesome\/react-fontawesome|contexts|lib\/serviceSignIn|@tanstack\/react-router|users\/UserAvatar|common\/Badge|mediaServiceMetadata|router\/appLinks/.test(s),
-    module: s => s === 'react' ? react : /contexts/.test(s) ? `export const useAlerts=()=>({});` : /serviceSignIn/.test(s) ? `export const getSignInSettings=async()=>({});export const saveSignInSettings=async()=>({});export const getPasswordlessAccounts=async()=>[];` :
+    module: s => s === 'react' ? react : /contexts/.test(s) ? `export const useAlerts=()=>({});export const useAuth=()=>({isAdministrator:true});` : /serviceSignIn/.test(s) ? `export const getSignInSettings=async()=>({});export const saveSignInSettings=async()=>({});export const getPasswordlessAccounts=async()=>[];` :
       /react-router/.test(s) ? `export const Link=p=>p.children;` : /UserAvatar/.test(s) ? `export const UserAvatar=()=>'';` : /common\/Badge/.test(s) ? `export const Badge=p=>p.children;` : /mediaServiceMetadata/.test(s) ? `export const getServiceIcon=()=>null,getServicePalette=()=>({});` : /appLinks/.test(s) ? `export const appLinks={user:uuid=>({to:uuid})};` : uiMock } });
   const saved = { serviceSignIn: true, serviceSignInAdmins: true, passwordlessAccounts: 3, passwordlessAdmins: 1 };
-  const html = (value) => m.render(m.SignInSettingsFields({ value, saved, disabled: false, onChange() {} }));
+  const html = (value, isAdministrator = true) => m.render(m.SignInSettingsFields({ value: { authenticatorFor: 'nobody', ...value }, saved, disabled: false, isAdministrator, onChange() {} }));
   const on = html({ serviceSignIn: true, admins: true });
-  assert.match(on, /Off \(recommended\)/);
-  assert.match(on, /controls that media server/);
-  assert.match(on, /setting also applies to the owner/);
-  assert.match(on, /signs in as a regular user until they set one/);
+  assert.match(on, /This includes the owner/);
+  assert.match(on, /signs in as a regular user/);
+  assert.match(on, /stolen media server login is then enough to manage MUM/);
+  assert.match(html({ serviceSignIn: true, admins: true, authenticatorFor: 'administrators' }), /stolen media server login/);
+  for (const authenticatorFor of ['admin_roles', 'everyone']) assert.doesNotMatch(html({ serviceSignIn: true, admins: true, authenticatorFor }), /stolen media server login/);
   assert.doesNotMatch(on, /will not be able to sign in/);
   assert.match(html({ serviceSignIn: false, admins: false }), /3 accounts have no MUM password/);
-  assert.doesNotMatch(html({ serviceSignIn: true, admins: false }), /administrator has no MUM password/);
+  assert.match(html({ serviceSignIn: true, admins: false }), /1 person with an admin role has no MUM password and will have no admin access/);
+  assert.match(html({ serviceSignIn: true, admins: true }, false), /<input id=service_sign_in_admins disabled>/);
+  assert.match(html({ serviceSignIn: true, admins: true }, false), /Only the owner and administrators can change this/);
   // Each warning offers the list of the accounts it counts.
   assert.match(html({ serviceSignIn: false, admins: false }), /<button>View accounts<\/button>/);
   // The switches stand alone: administrators can be allowed while users aren't.
   const adminsOnly = html({ serviceSignIn: false, admins: true });
   assert.doesNotMatch(adminsOnly, /<input id=service_sign_in_admins disabled>/);
   assert.match(adminsOnly, /3 accounts have no MUM password/);
-  assert.doesNotMatch(adminsOnly, /administrator has no MUM password/);
+  assert.doesNotMatch(adminsOnly, /admin role has no MUM password/);
 });
 
 test('linked accounts on their servers are managed by admins and offer no unlink', async () => {

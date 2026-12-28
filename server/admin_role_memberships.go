@@ -237,7 +237,7 @@ func (a *App) adminRoleCandidatesRead(w http.ResponseWriter, r *http.Request) {
 	candidates := []adminRoleMemberRecord{}
 	for rows.Next() {
 		var candidate adminRoleMemberRecord
-		if err = rows.Scan(&candidate.UUID, &candidate.Username, &candidate.Kind, &candidate.Email, &candidate.Active, &candidate.Revision, &candidate.ServiceType, &candidate.Server, &candidate.HasPassword); err != nil {
+		if err = rows.Scan(&candidate.UUID, &candidate.Username, &candidate.Kind, &candidate.Email, &candidate.Active, &candidate.Revision, &candidate.ServiceType, &candidate.Server, &candidate.NeedsPassword); err != nil {
 			break
 		}
 		candidate.CanAssign = givable

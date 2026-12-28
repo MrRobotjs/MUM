@@ -21,7 +21,8 @@ description: Fixes for the things that most often go wrong.
 
 - If a helper added the server or changed its address or key, an administrator has to allow it first. Open **Settings → Media Servers**, choose the service and choose **Allow sign-in** on the server.
 - Invited people use their media server login. Turn on **Allow users to sign in with their media server login** under **Settings → Users → General**.
-- Administrators need a MUM password, unless you allow otherwise there.
+- People with admin roles need their MUM password, unless you turn on **Allow people with admin roles to sign in with their media server login** there.
+- Someone signed in but can't manage anything? If you [require an authenticator app](../authenticator-app/#choose-who-has-to-use-one), they have to set one up first.
 - If signing in works with `https://` but not with `http://`, **Secure Cookies** is on. That's how it should be over the internet.
 - After too many wrong tries MUM makes people wait. Behind a proxy, [tell MUM about it](../open-to-others/#tell-mum-about-the-proxy), or everyone shares one count.
 

@@ -5,6 +5,7 @@ import { faNetworkWired, faRotateRight, faShieldHalved, type IconDefinition } fr
 import { PageHeader } from '../components';
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar';
 import { FixedBy, FixedSettingNote } from '../components/settings/FixedSettingNote';
+import { PhoneTest } from '../components/settings/PhoneTest';
 import { PublicAddressInput } from '../components/settings/PublicAddressInput';
 import { RestartBadge } from '../components/settings/RestartBadge';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
@@ -106,13 +107,15 @@ const NetworkSettingsForm = ({ saved, refresh }: { saved: NetworkSettings; refre
         <div className="space-y-2">
           <Name id="public_address">Public Address</Name>
           <PublicAddressInput id="public_address" value={form.publicAddress} onChange={(address) => set('publicAddress', address)} />
-          <Hint>The address people outside your network use to reach MUM. Invite links and Discord sign-in use it. Optional: without it, invite links use the address you’re browsing on, and Discord sign-in stays off.</Hint>
+          <Hint>The address people outside your network use to reach MUM. Invite links, Discord sign-in and approving with your phone use it. Optional: without it, links and QR codes use the address you’re browsing on, and Discord sign-in stays off.</Hint>
           {currentAddress ? <Button type="button" variant="outline" size="sm" onClick={() => set('publicAddress', currentAddress)}>Use {currentAddress} (this address)</Button> : null}
           <div className="space-y-1 rounded-lg border border-border/70 bg-muted/40 p-3 text-xs text-muted-foreground">
             <p className="font-medium text-foreground">Making MUM reachable from outside</p>
             <p>A domain name such as mum.example.com is the best choice. It usually points to a reverse proxy (Caddy, Nginx, Traefik and the like), which forwards visitors to MUM and gives you the https:// address Discord sign-in needs.</p>
             <p>Without a domain, people outside your network can only reach MUM if your router forwards MUM’s port to this computer (port forwarding). Your internet provider may change your IP address, and sharing it shows it to everyone you invite.</p>
           </div>
+          <Hint>To approve a sign-in with a phone, that phone has to be able to open MUM: from anywhere if the address is on the internet, or only at home if it’s a home network address.</Hint>
+          <PhoneTest savedAddress={saved.public_address} />
         </div>
 
         {saved.docker && saved.fixed_by.listen ? (

@@ -334,6 +334,13 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "FORBIDDEN", "Sign-in Settings permission required to change who can sign in with Discord")
 		return
 	}
+	// How the admin side is opened takes an administrator. Turning Discord
+	// sign-in off takes the administrators' switch with it.
+	changesAdmins := signInAdmins != current.SignInAdmins && (signInAdmins || input.SignIn)
+	if changesAdmins && !p.Admin {
+		fail(w, 403, "ADMINISTRATOR_ONLY", "Only the owner and administrators can change how people with admin roles sign in")
+		return
+	}
 	if input.AllowSignIn && !p.Admin {
 		fail(w, 403, "FORBIDDEN", "Only an administrator can allow sign-in with Discord")
 		return
@@ -397,6 +404,9 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 		administrator, err := hasPermission(r.Context(), tx, p.UUID, "administrator")
 		if err != nil {
 			return err
+		}
+		if changesAdmins && !administrator {
+			return ErrForbidden
 		}
 		if input.AllowSignIn && !administrator {
 			return ErrForbidden

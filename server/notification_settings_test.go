@@ -32,7 +32,7 @@ func TestNotificationTopicsFollowTheRole(t *testing.T) {
 	administrator, _ := requestMember(t, a, s, owner, "helper", "admin")
 
 	mine := topicViews(t, a, member)
-	if len(mine) != 4 || mine["request_available"] == nil || mine["request_pending"] != nil || mine["server_status"] != nil {
+	if len(mine) != 5 || mine["sign_in_security"]["always_in_mum"] != true || mine["request_available"] == nil || mine["request_pending"] != nil || mine["server_status"] != nil {
 		t.Fatal(mine)
 	}
 	reviews := topicViews(t, a, reviewer)

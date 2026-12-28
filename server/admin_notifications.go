@@ -169,6 +169,13 @@ func readNotices(ctx context.Context, tx *sql.Tx, viewer notificationViewer, pic
 			items = append(items, item)
 			continue
 		}
+		if words, ok := authenticatorNotices[item.Kind]; ok {
+			item.Title, item.Message = words[0], words[1]
+			link := "/account?tab=credentials"
+			item.Link = &link
+			items = append(items, item)
+			continue
+		}
 		switch item.Kind {
 		case noticeServerDown, noticeServerUp:
 			item.Title, item.Message = "Server down", fmt.Sprintf("%q stopped answering.", server)

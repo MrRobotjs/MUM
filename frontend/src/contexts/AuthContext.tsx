@@ -16,6 +16,8 @@ export type User = {
   has_admin_access?: boolean;
   /** Holds an administrator role that starts working once they set a MUM password. */
   admin_access_waiting?: boolean;
+  /** Has to use an authenticator app and has none: what they may manage waits until it is set up. */
+  admin_access_paused?: boolean;
 };
 
 export type SessionData = {

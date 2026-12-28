@@ -1,4 +1,5 @@
 import { requestJson } from '../util/apiClient';
+import { parseSignIn, type SignInResult } from './authenticator';
 import { plexAuthorizationURL } from './plexConnection';
 
 // Sign in with Plex: start a Plex approval in this browser, then check it until
@@ -6,7 +7,7 @@ import { plexAuthorizationURL } from './plexConnection';
 // that Plex account (Account → Credentials) and answers with its session.
 
 export type PlexSignInStart = { id: string; authorizationUrl: string; expiresAt: string };
-export type PlexSignInCheck = { status: 'pending' } | { status: 'signed_in'; accessToken: string };
+export type PlexSignInCheck = { status: 'pending' } | SignInResult;
 
 const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
 
@@ -31,8 +32,6 @@ export async function checkPlexSignIn(id: string): Promise<PlexSignInCheck> {
   });
   if (data?.id !== id) throw new Error('Plex sign-in returned an unexpected answer');
   if (data.status === 'pending') return { status: 'pending' };
-  if (data.status === 'signed_in' && typeof data.access_token === 'string' && data.access_token.length === 43) {
-    return { status: 'signed_in', accessToken: data.access_token };
-  }
+  if (data.status === 'signed_in' || data.status === 'code_required') return parseSignIn(data);
   throw new Error('Plex sign-in returned an unexpected answer');
 }

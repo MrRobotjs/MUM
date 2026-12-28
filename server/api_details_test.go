@@ -617,6 +617,18 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 	call(a, "PUT /api/account/notification-settings", owner, map[string]any{"hide_details": true}, nil)
 	call(a, "POST /api/account/notification-devices/test", owner, nil, nil)
 	call(a, "DELETE /api/account/notification-devices/{device}", owner, nil, nil, "{device}", "1")
+	call(a, "GET /api/account/authenticator", owner, nil, nil)
+	setup, _ := call(a, "POST /api/account/authenticator/set-up", owner, map[string]any{"current_password": login["password"]}, nil)
+	secret, err := authenticatorEncoding.DecodeString(setup["secret"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := &testAuthenticator{secret: secret}
+	code := func() map[string]any { return map[string]any{"code": phone.next(t, a.store)} }
+	call(a, "POST /api/account/authenticator/turn-on", owner, code(), nil)
+	call(a, "POST /api/account/authenticator/recovery-codes", owner, code(), nil)
+	call(a, "POST /api/auth/code", "", code(), attemptCookie(apiRequest(a, "POST", "/api/auth/login", "", login, nil)))
+	call(a, "POST /api/account/authenticator/turn-off", owner, code(), nil)
 	call(a, "POST /api/account/sessions/sign-out-all", owner, nil, nil)
 	call(a, "POST /api/auth/logout", "", nil, nil)
 
@@ -700,6 +712,30 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 	call(home.app, "PUT /api/account/profile-settings", home.token, profileBody(0, nil), nil)
 	seedProfileRequest(t, home)
 	call(home.app, "GET /api/profiles/{user}", home.token, nil, nil, "{user}", home.user)
+
+	phoneApp, phoneStore := testApp(t)
+	approver, _ := bootstrapOwner(t, phoneApp)
+	setUpAuthenticatorForTest(t, phoneApp, phoneStore, approver, ownerPassword)
+	held := heldSignIn(t, phoneStore, passwordSignIn(phoneApp))
+	data, _ = call(phoneApp, "POST /api/auth/code/approval", "", empty, held)
+	request := data["id"].(string)
+	call(phoneApp, "GET /api/account/sign-ins", approver, nil, nil)
+	call(phoneApp, "POST /api/account/sign-ins/{sign_in}/open", approver, empty, nil, "{sign_in}", request)
+	// The example is the answer once approved; before that it carries the number.
+	data = responseData(t, apiRequest(phoneApp, "POST", "/api/auth/code/approval/check", "", empty, held))
+	call(phoneApp, "POST /api/account/sign-ins/{sign_in}/approve", approver, map[string]any{"number": data["number"]}, nil, "{sign_in}", request)
+	call(phoneApp, "POST /api/auth/code/approval/check", "", empty, held)
+	held = heldSignIn(t, phoneStore, passwordSignIn(phoneApp))
+	data, _ = call(phoneApp, "POST /api/auth/code/approval", "", empty, held)
+	call(phoneApp, "POST /api/account/sign-ins/{sign_in}/stop", approver, empty, nil, "{sign_in}", data["id"].(string))
+	call(phoneApp, "POST /api/auth/phone-test/{test}", "", empty, nil, "{test}", phoneApp.phoneReach.start(time.Now()))
+
+	required, requiredStore := testApp(t)
+	bootstrapOwner(t, required)
+	requireAuthenticator(t, requiredStore, requiredForEveryone)
+	held = heldSignIn(t, requiredStore, passwordSignIn(required))
+	data, _ = call(required, "POST /api/auth/code/set-up", "", empty, held)
+	call(required, "POST /api/auth/code/set-up/turn-on", "", map[string]any{"code": firstCode(t, data)}, held)
 
 	for route := range apiSignInDetails {
 		if !checked[route] {

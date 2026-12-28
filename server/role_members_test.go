@@ -21,8 +21,14 @@ func TestRolesGoToAnyone(t *testing.T) {
 		c := value.(map[string]any)
 		found[c["uuid"].(string)] = c
 	}
-	if found[passwordless] == nil || found[passwordless]["has_password"] != false {
+	if found[passwordless] == nil || found[passwordless]["needs_password"] != true {
 		t.Fatal("passwordless account not offered", candidates)
+	}
+	activityExec(t, s, "INSERT INTO settings(key,value) VALUES('SERVICE_SIGN_IN_ADMINS','true') ON CONFLICT(key) DO UPDATE SET value='true'")
+	for _, value := range responseData(t, apiRequest(a, "GET", "/api/admin-roles/low/candidates", owner, nil, nil))["candidates"].([]any) {
+		if c := value.(map[string]any); c["needs_password"] != false {
+			t.Fatal("a password asked for while a media server login is enough", c)
+		}
 	}
 	if found[service] == nil || found[service]["service_type"] == nil || found[service]["server_nickname"] == nil {
 		t.Fatal("server account not offered", candidates)

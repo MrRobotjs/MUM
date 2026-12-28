@@ -12,9 +12,9 @@ const (
  "user_count": 6, "can_reorder": true, "reorder_max_position": 1000000, "can_update": true, "can_delete": true, "member_changes_available": true, "member_assignment_available": true}`
 	apiExampleRoleState  = `"actor_uuid": "` + apiExampleActor + `", "snapshot_revision": 31, "mutations_available": true`
 	apiExampleRoleMember = `{"uuid": "` + apiExamplePerson + `", "username": "alex", "user_type": "local", "email": null, "is_active": true, "profile_revision": 1,
- "service_type": null, "server_nickname": null, "has_password": true, "can_assign": false, "can_remove": true}`
+ "service_type": null, "server_nickname": null, "needs_password": false, "can_assign": false, "can_remove": true}`
 	apiExampleRoleCandidate = `{"uuid": "` + apiExamplePerson + `", "username": "alex", "user_type": "local", "email": null, "is_active": true, "profile_revision": 1,
- "service_type": null, "server_nickname": null, "has_password": true, "can_assign": true, "can_remove": false}`
+ "service_type": null, "server_nickname": null, "needs_password": false, "can_assign": true, "can_remove": false}`
 	apiExampleRoleActor = `"expected_actor_uuid": "` + apiExampleActor + `", "snapshot_revision": 31`
 	apiExampleRoleBody  = `{` + apiExampleRoleActor + `, "role": {"name": "Requesters", "description": null, "position": 40, "color": "#3b82f6", "icon": null,
  "badge_style": "default", "permission_ids": ["request_movies"]}}`
@@ -45,7 +45,7 @@ var (
 	}}
 	apiBadRole      = apiError{400, "INVALID_ROLE_QUERY", "The role's ID or the page isn't valid, or there is a filter this address doesn't take."}
 	apiBadRoleEdit  = apiError{400, "INVALID_ROLE_CHANGE", "A value isn't valid, or something needed is missing."}
-	apiRoleNotYours = apiError{403, "FORBIDDEN", "The role, or someone who has it, isn't below the caller's own rank, or only the owner may do this."}
+	apiRoleNotYours = apiError{403, "FORBIDDEN", "The role, or someone who has it, isn't below the caller's highest role, or only the owner may do this."}
 	apiNotHeld      = apiError{403, "PERMISSION_NOT_HELD", "The change gives or takes away a permission the caller doesn't have."}
 	apiNoRole       = apiError{404, "NOT_FOUND", "There is no such role."}
 	apiRoleConflict = apiError{409, "CONFLICT", "Roles changed since they were read, or the change isn't possible. Read them again."}
@@ -161,7 +161,7 @@ var apiPeopleDetails = map[string]apiDetail{
 			{Name: "permission_ids", Type: "strings", Required: true, About: "Every permission all accounts have from now on; the ones left out are taken away."}},
 		Example: `{` + apiExampleRoleActor + `, "permission_ids": ["report_issues", "view_issues"]}`,
 		Answer:  apiExampleEveryone,
-		Errors: []apiError{apiBadBody, {400, "INVALID_EVERYONE_PERMISSIONS", "The revision is missing, or a permission is listed twice, doesn't exist, or is one that only roles can give: Administrator and the ones about users, roles, invites, subscriptions, servers, Arr apps, settings and what people watch."},
+		Errors: []apiError{apiBadBody, {400, "INVALID_EVERYONE_PERMISSIONS", "The revision is missing, or a permission is listed twice or doesn't exist."},
 			apiForbidden, apiNotHeld, {409, "CONFLICT", "Roles changed since they were read, or nothing would change."}, apiNotJSON},
 	},
 }

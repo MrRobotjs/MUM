@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { PageHeader } from '../components'
 import { useAlerts } from '../contexts'
 import { SignInSettingsCard, useSignInSettingsForm } from '../components/settings/SignInSettingsCard'
+import { AuthenticatorRequirementCard } from '../components/settings/AuthenticatorRequirementCard'
 import { ProfilesSettingCard, useProfilesSettingForm } from '../components/settings/ProfilesSettingCard'
 import { SessionSettingsCard, useSessionSettingsForm } from '../components/settings/SessionSettingsCard'
 import { useAuth } from '../contexts/AuthContext'
 import { UnsavedChangesBar } from '../components/common/UnsavedChangesBar'
 
 // Settings that apply to every user: how users and administrators sign in to
-// MUM, how long they stay signed in, and whether people have profiles. Each
+// MUM, who has to use an authenticator app, how long they stay signed in, and whether people have profiles. Each
 // card shows for whoever can change it. The page is one form, saved from the
 // save bar.
 const AdminSettingsUserGeneralPage = () => {
@@ -55,6 +56,7 @@ const AdminSettingsUserGeneralPage = () => {
       />
       <form id="user-general-settings-form" onSubmit={handleSubmit} className="space-y-6">
         {canSignIn && <SignInSettingsCard form={signIn} disabled={saving} />}
+        {canSignIn && <AuthenticatorRequirementCard form={signIn} disabled={saving} />}
         {canSessions && <SessionSettingsCard form={sessions} disabled={saving} />}
         {canProfiles && <ProfilesSettingCard form={profiles} disabled={saving} />}
         <UnsavedChangesBar dirty={changed} saving={saving} onReset={() => { signIn.reset(); sessions.reset(); profiles.reset() }} formId="user-general-settings-form" />

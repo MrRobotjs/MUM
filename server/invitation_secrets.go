@@ -27,18 +27,9 @@ func (s *Store) invitationAEAD(ctx context.Context, create bool) (cipher.AEAD, e
 		if existing {
 			return nil, errors.New("invitation key missing")
 		}
-		key = make([]byte, 32)
-		if _, err = rand.Read(key); err != nil {
+		if key, err = createKeyFile(path); err != nil {
 			return nil, err
 		}
-		file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if openErr != nil {
-			return nil, openErr
-		}
-		_, writeErr := file.Write(key)
-		syncErr := file.Sync()
-		closeErr := file.Close()
-		err = errors.Join(writeErr, syncErr, closeErr)
 	}
 	if err != nil {
 		return nil, err
@@ -51,6 +42,21 @@ func (s *Store) invitationAEAD(ctx context.Context, create bool) (cipher.AEAD, e
 		return nil, err
 	}
 	return cipher.NewGCM(block)
+}
+
+// createKeyFile makes a random 32-byte key in a new file only MUM's account can
+// read. An existing file is never replaced.
+func createKeyFile(path string) ([]byte, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return nil, err
+	}
+	_, err = file.Write(key)
+	return key, errors.Join(err, file.Sync(), file.Close())
 }
 
 func sealInvitationTokenWith(aead cipher.AEAD, token string) ([]byte, error) {

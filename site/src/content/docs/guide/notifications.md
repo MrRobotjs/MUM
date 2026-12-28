@@ -15,7 +15,7 @@ Clearing your list changes nothing else. Requests, issues and plans stay as they
 
 | Who | What |
 | --- | --- |
-| Everyone | Your requests being approved, declined or ready, news on issues you reported or follow, and changes to your own plan |
+| Everyone | Your requests being approved, declined or ready, news on issues you reported or follow, changes to your own plan, and changes to your [authenticator app](../authenticator-app/) or wrong codes entered for you |
 | People who review requests or issues | New requests and requests that failed, or new issues and replies |
 | Administrators | All of the above, plus plans that start, end or aren't paid, a media server that stops or starts answering, and used invitations |
 | The owner | All of the above, plus accounts that expire |
@@ -27,7 +27,7 @@ Choose **Notification settings** at the bottom of the list, or open **Account Se
 - **In MUM** shows it behind the bell.
 - **My devices** sends it to every phone and computer where you turned notifications on.
 
-You only see lines that fit your role. A lock means it always shows in MUM, such as news about your own plan. You can still keep those off your devices.
+You only see lines that fit your role. A lock means it always shows in MUM, such as news about your own plan or your sign-in security. You can still keep those off your devices.
 
 **Server down or back up** goes only to devices at first, and **Invitation used** is off until you choose it.
 

@@ -255,6 +255,5 @@ func (a *App) pollQuickConnectLogin(w http.ResponseWriter, r *http.Request) {
 		serviceLoginError(w, err)
 		return
 	}
-	a.setRefreshCookie(w, r, tokens)
-	respond(w, 200, map[string]any{"id": id, "status": "signed_in", "access_token": tokens.Access, "user": principal})
+	a.answerSignIn(w, r, tokens, principal, id)
 }

@@ -7,7 +7,7 @@ const load = () => loadFrontend("export * from './src/lib/everyonePermissions';"
 test('@everyone permission adapters', async t => {
   const a = await load();
 
-  await t.test('only Request and Issues permissions, sorted', () => {
+  await t.test('known permissions, sorted', () => {
     assert.deepEqual(a.parseEveryonePermissions({permission_ids: ['request_series', 'request_movies'], snapshot_revision: 4, extra: 1}),
       {permission_ids: ['request_movies', 'request_series'], snapshot_revision: 4});
     assert.deepEqual(a.parseEveryonePermissions({permission_ids: ['view_issues', 'report_issues'], snapshot_revision: 4}).permission_ids, ['report_issues', 'view_issues']);

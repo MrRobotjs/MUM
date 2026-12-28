@@ -8,19 +8,6 @@ import (
 	"time"
 )
 
-// everyonePermissionIDs are the permissions @everyone can hold: every role
-// permission except Administrator, which only the owner gives to a role, and
-// those over people and roles, which need a role's rank.
-var everyonePermissionIDs = func() []string {
-	ids := make([]string, 0, len(permissionCatalogue))
-	for _, p := range permissionCatalogue {
-		if p.ID != "admin" && !p.RolesOnly {
-			ids = append(ids, p.ID)
-		}
-	}
-	return ids
-}()
-
 type everyonePermissionsView struct {
 	Permissions []string `json:"permission_ids"`
 	Revision    int64    `json:"snapshot_revision"`
@@ -69,7 +56,8 @@ func (a *App) everyonePermissionsRead(w http.ResponseWriter, r *http.Request) {
 }
 
 // changeEveryonePermissions serves PUT /api/admin-roles/everyone.
-// Whoever may edit @everyone changes only permissions they have; the role
+// It can hold every permission a role can. Whoever may edit @everyone changes
+// only permissions they have, and only the owner gives Administrator; the role
 // revision guards against saving over someone else's change.
 func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.require(w, r, "edit_everyone")
@@ -88,11 +76,12 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 		domainError(w, ErrForbidden)
 		return
 	}
-	valid := input.Revision > 0 && input.Permissions != nil && len(*input.Permissions) <= len(everyonePermissionIDs)
+	valid := input.Revision > 0 && input.Permissions != nil && len(*input.Permissions) <= len(permissionCatalogue)
 	wanted := []string{}
 	if valid {
 		for _, id := range *input.Permissions {
-			if !slices.Contains(everyonePermissionIDs, id) || slices.Contains(wanted, id) {
+			known := slices.ContainsFunc(permissionCatalogue, func(p permission) bool { return p.ID == id })
+			if !known || slices.Contains(wanted, id) {
 				valid = false
 				break
 			}
@@ -100,7 +89,7 @@ func (a *App) changeEveryonePermissions(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if !valid {
-		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and only permissions everyone can have: not Administrator, and none about users or roles")
+		fail(w, 400, "INVALID_EVERYONE_PERMISSIONS", "Give the current revision and permissions MUM knows, each once")
 		return
 	}
 	slices.Sort(wanted)

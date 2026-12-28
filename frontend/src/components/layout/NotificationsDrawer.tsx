@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faCheck, faCircleInfo, faClock, faComment, faCreditCard, faExclamation, faFilm, faMusic, faServer, faThumbsUp, faTriangleExclamation, faUserClock, faUserPlus, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faCheck, faCircleInfo, faClock, faComment, faCreditCard, faExclamation, faFilm, faMusic, faServer, faShieldHalved, faThumbsUp, faTriangleExclamation, faUserClock, faUserPlus, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { PosterMark } from '../discover/StatusBadges';
 import { Poster } from '../library/LibraryOverview';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useNotifications, type Notification } from '../../hooks/useNotifications';
 import { displayCalendarDayDifference, formatRecentTimestamp } from '../../lib/accountDisplay';
-import { OWN_SUBSCRIPTION_LINK } from '../../lib/notifications';
+import { OWN_CREDENTIALS_LINK, OWN_SUBSCRIPTION_LINK } from '../../lib/notifications';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
@@ -42,6 +42,12 @@ const noticeLook = ({ notification_type: type, media_type, issue_status }: Notif
     case 'SERVER_DOWN': return { icon: faServer, tone: 'red' };
     case 'SERVER_UP': return { icon: faServer, tone: 'green' };
     case 'INVITATION_USED': return { icon: faUserPlus, tone: 'blue' };
+    case 'AUTHENTICATOR_ON': return { icon: faShieldHalved, tone: 'green' };
+    case 'WRONG_SIGN_IN_CODES': return { icon: faShieldHalved, tone: 'red' };
+    case 'AUTHENTICATOR_OFF':
+    case 'AUTHENTICATOR_REMOVED':
+    case 'RECOVERY_CODE_USED': return { icon: faShieldHalved, tone: 'amber' };
+    case 'RECOVERY_CODES_MADE': return { icon: faShieldHalved, tone: 'blue' };
     default: return { icon: faCircleInfo, tone: 'blue' };
   }
 };
@@ -113,6 +119,7 @@ export const NotificationsDrawer = () => {
     if (!notification.link) return;
     change(false);
     if (notification.link === OWN_SUBSCRIPTION_LINK) navigate({ to: '/account', search: { tab: 'subscription' } });
+    else if (notification.link === OWN_CREDENTIALS_LINK) navigate({ to: '/account', search: { tab: 'credentials' } });
     else navigate({ to: notification.link });
   };
 

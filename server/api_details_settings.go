@@ -6,7 +6,7 @@ const (
 	apiExampleSessions = `{"session_idle_days": 7, "session_max_days": 30}`
 	apiExampleNetwork  = `"public_address": "https://mum.example.com", "listen": "0.0.0.0:5699", "trusted_proxies": ["172.16.0.0/12"], "secure_cookies": true, "open_browser": false, "frame_sites": ["https://dashboard.example.com"]`
 	apiExampleNetNow   = `{` + apiExampleNetwork + `, "running_listen": "0.0.0.0:5699", "https_detected": true, "docker": true, "fixed_by": {"listen": "MUM_LISTEN", "trusted_proxies": null, "secure_cookies": null}, "restart_needed": ["trusted_proxies"]}`
-	apiExampleSignIn   = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false}`
+	apiExampleSignIn   = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false, "authenticator_required_for": "administrators", "authenticators_missing": {"administrators": 1, "admin_roles": 3, "everyone": 24}, "own_authenticator": true}`
 	apiExampleDiscord  = `"enable_oauth": true, "client_id": "123456789012345678", "guild_id": "223456789012345678", "server_invite_url": "https://discord.gg/example", "redirect_uri_invite": "https://mum.example.com/api/discord/callback", "default_require_discord_auth": false,
  "default_require_discord_guild_membership": false, "sign_in_enabled": true, "sign_in_admins": false`
 	apiExampleDiscordNow = `{` + apiExampleDiscord + `, "revision": 2, "sign_in_waiting": false, "client_secret_set": true, "guild_name": "My server", "verified_at": "2026-12-20T10:00:00Z", "invite_ready": true, "membership_ready": true, "redirect_problem": null, "enable_bot": false, "bot_token_set": false,
@@ -134,7 +134,11 @@ var apiSettingDetails = map[string]apiDetail{
 		Example: apiExampleSessions, Answer: apiExampleSessions,
 		Errors: []apiError{apiBadBody, {400, "INVALID_SETTINGS", "Something is missing. Both are needed."}, {400, "INVALID_SESSION_LENGTH", "The days are out of range, or the first is longer than the second."}, apiNotJSON},
 	},
-	"GET /api/settings/network": {Answer: apiExampleNetNow, Errors: []apiError{apiConfigFile}},
+	"GET /api/settings/network":             {Answer: apiExampleNetNow, Errors: []apiError{apiConfigFile}},
+	"POST /api/settings/network/phone-test": {Status: 201, Example: `{}`, Answer: `{"id": "` + apiExampleAttempt + `", "public_address": "https://mum.example.com", "expires_at": "2026-12-20T09:10:00Z"}`, Errors: []apiError{apiNotJSON}},
+	"GET /api/settings/network/phone-test/{test}": {
+		Path: []apiField{{Name: "test", About: "The `id` of the test."}}, Answer: `{"reached_at": "2026-12-20T09:01:00Z"}`, Errors: []apiError{apiTestEnded},
+	},
 	"PATCH /api/settings/network": {
 		Body: []apiField{{Name: "public_address", Type: "string", Required: true, About: "The address people outside your network use, starting with `http://` or `https://` and without a path. It can be empty."},
 			{Name: "listen", Type: "string", Required: true, About: "The IP address and port MUM answers on. `127.0.0.1:5699` is only this computer, `0.0.0.0:5699` every network it is connected to."},
@@ -165,8 +169,10 @@ var apiSettingDetails = map[string]apiDetail{
 	},
 	"GET /api/settings/sign-in": {Answer: apiExampleSignIn},
 	"PUT /api/settings/sign-in": {
-		Body:    []apiField{{Name: "service_sign_in", Type: "boolean", Required: true, About: "Whether people can sign in with their media server account."}, {Name: "service_sign_in_admins", Type: "boolean", Required: true, About: "Whether administrators can too."}},
-		Example: `{"service_sign_in": true, "service_sign_in_admins": false}`, Answer: apiExampleSignIn, Errors: apiSignInErrors,
+		Body: []apiField{{Name: "service_sign_in", Type: "boolean", Required: true, About: "Whether people can sign in with their media server account."}, {Name: "service_sign_in_admins", Type: "boolean", Required: true, About: "Whether people with admin roles can too, on its own. Changing it needs Administrator."},
+			{Name: "authenticator_required_for", Type: "string", About: "Who has to use an authenticator app. Leave it out to keep it. Only the owner can change it.", Values: authenticatorRequirements}},
+		Example: `{"service_sign_in": true, "service_sign_in_admins": false, "authenticator_required_for": "administrators"}`, Answer: apiExampleSignIn,
+		Errors: slices.Concat(apiSignInErrors, []apiError{{403, "ADMINISTRATOR_ONLY", "You change `service_sign_in_admins` without being an administrator."}, {403, "OWNER_ONLY", "You change `authenticator_required_for` without being the owner."}, {409, "AUTHENTICATOR_NEEDED", "You choose someone who has to use an authenticator app, but have none yourself."}}),
 	},
 	"GET /api/settings/sign-in/passwordless": {
 		Answer: `{"accounts": [{"uuid": "` + apiExamplePerson + `", "username": "alex", "email": null, "is_admin": false, "avatar_url": "/api/service-avatars/12?…", "servers": [{"name": "Home", "service_type": "plex"}]}]}`,
@@ -183,11 +189,11 @@ var apiSettingDetails = map[string]apiDetail{
 			{Name: "client_secret", Type: "string", About: "Its client secret. Leave it out to keep the saved one."}, {Name: "guild_id", Type: "string", About: "Your Discord server's ID. An invite link sets it."},
 			{Name: "server_invite_url", Type: "string", About: "An invite link to your Discord server that never expires."}, {Name: "redirect_uri_invite", Type: "string or null", About: "Where Discord sends people back to: this MUM's address with `/api/discord/callback`."},
 			{Name: "default_require_discord_auth", Type: "boolean", About: "New invites ask for a Discord account."}, {Name: "default_require_discord_guild_membership", Type: "boolean", About: "New invites also ask people to be on your Discord server."},
-			{Name: "sign_in_enabled", Type: "boolean", About: "People can sign in with Discord."}, {Name: "sign_in_admins", Type: "boolean", About: "Administrators can too."},
+			{Name: "sign_in_enabled", Type: "boolean", About: "People can sign in with Discord."}, {Name: "sign_in_admins", Type: "boolean", About: "People with admin roles can too. Changing it needs Administrator."},
 			{Name: "allow_sign_in", Type: "boolean", About: "`true` lets MUM use an application that waits (`sign_in_waiting`). Only for administrators."}},
 		Example: `{"revision": 1, ` + apiExampleDiscord + `, "client_secret": "the client secret"}`, Answer: apiExampleDiscordNow,
 		Errors: []apiError{apiBadBody, {400, "DISCORD_REVISION_REQUIRED", "The revision is missing."}, {400, "INVALID_DISCORD_SETTINGS", "An ID, a link or the secret isn't valid."}, {400, "DISCORD_CREDENTIALS_REQUIRED", "Discord needs a client ID and secret to be turned on."},
-			{400, "DISCORD_OAUTH_REQUIRED", "The other choices need Discord to be on."}, {403, "FORBIDDEN", "A permission is missing. Changing who can sign in with Discord also needs Sign-in Settings, and `allow_sign_in` needs Administrator."}, {400, "DISCORD_GUILD_REQUIRED", "Asking for membership needs an invite link."}, apiSettingsStale, apiNotJSON,
+			{400, "DISCORD_OAUTH_REQUIRED", "The other choices need Discord to be on."}, {403, "FORBIDDEN", "A permission is missing. Changing who can sign in with Discord also needs Sign-in Settings, and `allow_sign_in` needs Administrator."}, {403, "ADMINISTRATOR_ONLY", "You change `sign_in_admins` without being an administrator."}, {400, "DISCORD_GUILD_REQUIRED", "Asking for membership needs an invite link."}, apiSettingsStale, apiNotJSON,
 			{422, "DISCORD_FEATURE_UNAVAILABLE", "Something was sent that MUM doesn't have yet, such as the bot."}, {422, "DISCORD_INVITE_EXPIRES", "The invite link expires."}, {422, "DISCORD_INVITE_INVALID", "Discord doesn't know the invite link."},
 			{502, "DISCORD_VERIFICATION_FAILED", "Discord refused the client ID and secret, or couldn't check them."}, {502, "DISCORD_UNREACHABLE", "Discord couldn't be reached to check the invite link."}},
 	},

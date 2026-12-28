@@ -45,6 +45,7 @@ export const TOPIC_TEXT: Record<string, { title: string; description?: string }>
   request_available: { title: 'Ready to watch or listen to' },
   issue_updates: { title: 'Issues you reported or follow', description: 'Replies and status changes' },
   your_plan: { title: 'Your plan', description: 'Payment due, ending soon or ended' },
+  sign_in_security: { title: 'Your sign-in security', description: 'Changes to your authenticator app, recovery codes used and wrong codes' },
   request_pending: { title: 'New request' },
   request_failed: { title: 'Request failed', description: 'An Arr app couldn’t take it' },
   issue_opened: { title: 'New issue' },

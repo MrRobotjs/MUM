@@ -44,6 +44,7 @@ var notificationTopics = []notificationTopic{
 	{ID: "request_available", Group: topicGroupYours, Kinds: []string{noticeRequestAvailable}, InMUM: true, OnDevices: true, Feature: "discover"},
 	{ID: "issue_updates", Group: topicGroupYours, Kinds: []string{noticeIssueUpdated}, InMUM: true, OnDevices: true, Feature: "discover"},
 	{ID: "your_plan", Group: topicGroupYours, Kinds: []string{noticeSubscriptionEnding, noticeSubscriptionDue, noticeSubscriptionEnded}, InMUM: true, OnDevices: true, AlwaysInMUM: true, Feature: "subscriptions"},
+	{ID: "sign_in_security", Group: topicGroupYours, Kinds: []string{noticeAuthenticatorOn, noticeAuthenticatorOff, noticeAuthenticatorRemoved, noticeRecoveryCodeUsed, noticeRecoveryCodesMade, noticeWrongCodes}, InMUM: true, OnDevices: true, AlwaysInMUM: true},
 	{ID: "request_pending", Group: topicGroupReview, Shared: true, Kinds: []string{noticeRequestPending}, InMUM: true, OnDevices: true, Permission: "review_requests", Feature: "discover"},
 	{ID: "request_failed", Group: topicGroupReview, Shared: true, Kinds: []string{noticeRequestFailed}, InMUM: true, OnDevices: true, Permission: "review_requests", Feature: "discover"},
 	{ID: "issue_opened", Group: topicGroupReview, Shared: true, Kinds: []string{noticeIssueOpened}, InMUM: true, OnDevices: true, Permission: "review_issues", Feature: "discover"},

@@ -50,9 +50,10 @@ func readRoleLook(value sql.NullString) (*roleLook, error) {
 }
 
 // A person in role member and candidate lists: a MUM account or a server
-// account, with the server it is on and whether it has a MUM password.
+// account, with the server it is on and whether what manages MUM waits until
+// it has a MUM password.
 var rolePersonColumns = `i.uuid,coalesce(` + humanNameSQL("u") + `,a.external_username,''),i.kind,coalesce(u.email,a.external_email),coalesce(u.is_active,a.is_active,0)=1,
- coalesce(u.profile_revision,1),s.service_type,s.server_nickname,coalesce(u.password_hash,'')<>''`
+ coalesce(u.profile_revision,1),s.service_type,s.server_nickname,u.uuid IS NOT NULL AND u.kind<>'owner' AND NOT ` + managingCountsSQL("u")
 
 const rolePersonJoins = `LEFT JOIN user_accounts u ON u.uuid=i.uuid LEFT JOIN service_accounts a ON a.uuid=i.uuid LEFT JOIN media_servers s ON s.id=a.server_id`
 

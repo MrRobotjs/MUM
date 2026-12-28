@@ -316,7 +316,7 @@ func (a *App) discordAuthCallback(w http.ResponseWriter, r *http.Request) bool {
 			return err
 		}
 		status, codeValue := "failed", outcome
-		if outcome == "signed_in" {
+		if outcome == "signed_in" || outcome == "code_required" || outcome == "set_up_required" {
 			status, codeValue, signedIn = "done", "", true
 		}
 		_, err = tx.ExecContext(ctx2, "UPDATE discord_auth_attempts SET status=?,error_code=nullif(?,'') WHERE id=? AND status='exchanging'", status, codeValue, at.ID)
@@ -326,7 +326,9 @@ func (a *App) discordAuthCallback(w http.ResponseWriter, r *http.Request) bool {
 		back("failed")
 		return true
 	}
-	if signedIn {
+	if signedIn && issued.CodeCheck != "" {
+		a.setCodeCheckCookie(w, r, issued.CodeCheck, int(codeCheckLifetime.Seconds()))
+	} else if signedIn {
 		a.setRefreshCookie(w, r, issued)
 	}
 	back(outcome)
@@ -389,12 +391,18 @@ func signInDiscordIdentity(ctx context.Context, tx *sql.Tx, at discordAuthAttemp
 	case err != nil:
 		return "", sessionTokens{}, err
 	}
-	tokens, err := insertSession(ctx, tx, user, sessionOrigin{Kind: "discord", Discord: identity.ID}, at.Remember)
+	tokens, err := insertSession(ctx, tx, user, sessionOrigin{Kind: "discord", Discord: identity.ID, Action: "auth.discord_sign_in"}, at.Remember)
 	if err != nil {
 		if errors.Is(err, ErrForbidden) {
 			return "not_allowed", sessionTokens{}, nil
 		}
 		return "", sessionTokens{}, err
 	}
-	return "signed_in", tokens, auditAction(ctx, tx, user, "auth.discord_sign_in")
+	if tokens.SetUp {
+		return "set_up_required", tokens, nil
+	}
+	if tokens.CodeCheck != "" {
+		return "code_required", tokens, nil
+	}
+	return "signed_in", tokens, nil
 }

@@ -128,6 +128,13 @@ var apiUserDetails = map[string]apiDetail{
 		Errors: []apiError{apiBadBody, {400, "INVALID_EXPIRY", "The date isn't a future one in the right form, or something needed is missing."}, apiForbidden, apiNotFound, apiConflict, apiNotJSON},
 	},
 	"GET /api/users/{user}/local-credentials": {Path: apiUserPath, Answer: apiExampleCredentials, Errors: []apiError{apiBadChoice, apiForbidden, apiNotFound}},
+	"GET /api/users/{user}/authenticator":     {Path: apiUserPath, Answer: `{"enabled": true, "enabled_at": "2026-12-20T09:00:00Z"}`, Errors: []apiError{{403, "FORBIDDEN", "You aren't the owner, or it is your own account."}, apiNotFound}},
+	"POST /api/users/{user}/authenticator/turn-off": {
+		Path: apiUserPath, Body: []apiField{{Name: "current_owner_password", Type: "string", Required: true, About: "Your own MUM password, to confirm it is you."}},
+		Example: `{"current_owner_password": "a long password"}`, Answer: `{"enabled": false, "enabled_at": null}`,
+		Errors: []apiError{apiBadBody, {403, "FORBIDDEN", "You aren't the owner, or it is your own account."}, apiWrongPassword, apiNotFound, {409, "AUTHENTICATOR_OFF", "They have no authenticator app."},
+			{409, "CONFLICT", "Your password changed meanwhile. Try again."}, apiNotJSON, apiTooManyPass, apiPassBusy},
+	},
 	"PUT /api/users/{user}/local-credentials": {
 		Path: apiUserPath,
 		Body: []apiField{apiExpectActor, apiExpectTarget,

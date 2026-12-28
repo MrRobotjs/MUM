@@ -141,9 +141,13 @@ type Principal struct {
 	CreatedAt   string   `json:"created_at"`
 	Admin       bool     `json:"has_admin_access"`
 	Permissions []string `json:"permissions"`
-	// AdminWaiting: the account holds an administrator role that starts
-	// working once it has a MUM password.
+	// AdminWaiting: the account has the Administrator permission, which starts
+	// once it has a MUM password.
 	AdminWaiting bool `json:"admin_access_waiting"`
+	// AdminPaused: what the account may manage waits until it sets up the
+	// authenticator app it has to use.
+	AdminPaused bool `json:"admin_access_paused"`
+	manages     bool
 	// held is every permission the account holds now; Permissions is what
 	// the screens are shown.
 	held []string
@@ -156,13 +160,13 @@ type queryRower interface {
 func loadPrincipal(ctx context.Context, db queryRower, uuid string) (Principal, error) {
 	p := Principal{Permissions: []string{}}
 	err := db.QueryRowContext(ctx, `SELECT i.id,u.uuid,coalesce(u.local_username,''),coalesce(`+humanNameSQL("u")+`,''),u.kind,u.is_active,u.created_at,
-	 (u.kind='local' AND coalesce(u.password_hash,'')='' AND `+holdsAdministratorSQL("u.uuid")+`)
+	 (u.kind='local' AND NOT `+managingCountsSQL("u")+` AND `+holdsAdministratorSQL("u.uuid")+`)
 	 FROM user_accounts u JOIN identities i ON i.uuid=u.uuid WHERE u.uuid=? AND u.is_active=1
 	 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now'))`, uuid).Scan(&p.ID, &p.UUID, &p.Username, &p.DisplayName, &p.Kind, &p.Active, &p.CreatedAt, &p.AdminWaiting)
 	if err != nil {
 		return p, ErrForbidden
 	}
-	if p.held, err = heldPermissions(ctx, db, uuid); err != nil {
+	if p.held, p.manages, p.AdminPaused, err = readGrants(ctx, db, uuid); err != nil {
 		return p, err
 	}
 	p.Admin = p.can("administrator")
@@ -203,6 +207,12 @@ type sessionTokens struct {
 	Refresh        string
 	RefreshExpires time.Time
 	Remember       bool
+	// CodeCheck is set instead of the keys above when the account has an
+	// authenticator app: the sign-in waits for its code until CodeExpires.
+	CodeCheck   string
+	CodeExpires time.Time
+	// SetUp means that the account has to set an authenticator app up first.
+	SetUp bool
 }
 
 func (s *Store) issueSession(ctx context.Context, uuid string, remember bool) (sessionTokens, error) {
@@ -243,16 +253,46 @@ func (s *Store) issuePasswordSessionWithUpgrade(ctx context.Context, uuid, verif
 // or "discord" (the linked Discord account).
 type sessionOrigin struct {
 	Kind, Service, Discord string
+	// Action is what the audit log calls this sign-in; "" records nothing.
+	Action string
+	// PassedCode marks a session that gave a code itself; only such a session
+	// may approve another sign-in.
+	PassedCode bool
 }
 
 const sessionOriginColumns = `s.sign_in_origin,coalesce(s.via_service_uuid,''),coalesce(s.via_discord_id,'')`
 
-// insertSession issues a session inside the caller's transaction, after
-// confirming the account may use it now.
-// insertSession signs uuid in. Its length comes from the session settings
-// (sessionLimits). Remember controls browser cookie persistence.
-// The device is the request's (withSessionDevice).
+// insertSession signs uuid in inside the caller's transaction, after confirming
+// the account may use this way of signing in now. An account that has or needs
+// an authenticator app gets no session yet: the answer holds only what the code
+// is checked with (startCodeCheck).
 func insertSession(ctx context.Context, tx *sql.Tx, uuid string, origin sessionOrigin, remember bool) (sessionTokens, error) {
+	p, err := loadPrincipal(ctx, tx, uuid)
+	if err != nil {
+		return sessionTokens{}, err
+	}
+	if err := sessionOriginAllowed(ctx, tx, p, origin); err != nil {
+		return sessionTokens{}, err
+	}
+	if on, err := authenticatorOn(ctx, tx, uuid); err != nil {
+		return sessionTokens{}, err
+	} else if on {
+		return startCodeCheck(ctx, tx, uuid, origin, remember)
+	}
+	if required, err := authenticatorRequired(ctx, tx, uuid); err != nil {
+		return sessionTokens{}, err
+	} else if required {
+		tokens, err := startCodeCheck(ctx, tx, uuid, origin, remember)
+		tokens.SetUp = true
+		return tokens, err
+	}
+	return startSession(ctx, tx, uuid, origin, remember)
+}
+
+// startSession issues the session of a sign-in that needs nothing more. Its
+// length comes from the session settings (sessionLimits). Remember controls
+// browser cookie persistence. The device is the request's (withSessionDevice).
+func startSession(ctx context.Context, tx *sql.Tx, uuid string, origin sessionOrigin, remember bool) (sessionTokens, error) {
 	now := time.Now()
 	// Bound cleanup work per sign-in; foreign keys remove the session's old keys.
 	if _, err := tx.ExecContext(ctx, "DELETE FROM app_sessions WHERE id IN (SELECT id FROM app_sessions WHERE refresh_expires_at<=? LIMIT 100)", utcTimestamp(now)); err != nil {
@@ -270,8 +310,8 @@ func insertSession(ctx context.Context, tx *sql.Tx, uuid string, origin sessionO
 	id := newUUID()
 	expires := utcTimestamp(time.Now().Add(accessTokenLifetime))
 	device := deviceFrom(ctx)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO app_sessions(id,user_uuid,access_hash,refresh_hash,access_expires_at,refresh_expires_at,created_at,sign_in_origin,via_service_uuid,via_discord_id,last_used_at,user_agent,client_ip,remember_device) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?,nullif(?,''),nullif(?,''),?)`,
-		id, uuid, tokenHash(tokens.Access), tokenHash(tokens.Refresh), expires, utcTimestamp(tokens.RefreshExpires), utcTimestamp(now), origin.Kind, origin.Service, origin.Discord, utcTimestamp(now), device.userAgent, device.ip, remember); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO app_sessions(id,user_uuid,access_hash,refresh_hash,access_expires_at,refresh_expires_at,created_at,sign_in_origin,via_service_uuid,via_discord_id,last_used_at,user_agent,client_ip,remember_device,passed_code) VALUES(?,?,?,?,?,?,?,?,nullif(?,''),nullif(?,''),?,nullif(?,''),nullif(?,''),?,?)`,
+		id, uuid, tokenHash(tokens.Access), tokenHash(tokens.Refresh), expires, utcTimestamp(tokens.RefreshExpires), utcTimestamp(now), origin.Kind, origin.Service, origin.Discord, utcTimestamp(now), device.userAgent, device.ip, remember, origin.PassedCode); err != nil {
 		return tokens, err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO session_access_tokens VALUES(?,?,?)", tokenHash(tokens.Access), id, expires); err != nil {
@@ -279,8 +319,10 @@ func insertSession(ctx context.Context, tx *sql.Tx, uuid string, origin sessionO
 	}
 	// Every sign-in passes through here; the Users list shows when an
 	// account last signed in.
-	_, err = tx.ExecContext(ctx, "UPDATE user_accounts SET last_login_at=? WHERE uuid=?", utcTimestamp(time.Now()), uuid)
-	return tokens, err
+	if _, err = tx.ExecContext(ctx, "UPDATE user_accounts SET last_login_at=? WHERE uuid=?", utcTimestamp(time.Now()), uuid); err != nil || origin.Action == "" {
+		return tokens, err
+	}
+	return tokens, auditAction(ctx, tx, uuid, origin.Action)
 }
 
 // errRefreshReused reports a refresh key presented again after it was

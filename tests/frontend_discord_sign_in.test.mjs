@@ -51,6 +51,8 @@ test('discord sign-in adapter', async t => {
   await t.test('explains every outcome in plain words', async () => {
     const m = await load();
     assert.equal(m.discordOutcome('login', 'signed_in'), null);
+    assert.equal(m.discordOutcome('login', 'code_required'), null);
+    assert.equal(m.discordOutcome('login', 'set_up_required'), null);
     assert.equal(m.discordOutcome('account', 'linked').kind, 'success');
     for (const outcome of ['not_linked', 'password_required', 'turned_off', 'denied', 'failed', 'not_allowed']) {
       const r = m.discordOutcome('login', outcome);

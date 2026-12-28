@@ -7,6 +7,7 @@ import { useLocation, Link } from '@tanstack/react-router';
 import { AppSidebar } from './AppSidebar';
 import { ModeToggle } from './ModeToggle';
 import { DeviceNotificationPrompt } from './DeviceNotificationPrompt';
+import { WaitingSignIns } from './WaitingSignIns';
 import { NotificationsDrawer } from './NotificationsDrawer';
 import { ActivityDropdown } from './ActivityDropdown';
 import { NavUser } from './NavUser';
@@ -182,6 +183,7 @@ export const EnhancedAppLayout = ({
         <main className="flex min-w-0 flex-1 flex-col px-4 py-6 lg:px-8">
           <div className="mx-auto w-full min-w-0 max-w-7xl"><AdminAccessWaitingBanner />{children}</div>
           <DeviceNotificationPrompt />
+          <WaitingSignIns />
         </main>
       </SidebarInset>
     </SidebarProvider>

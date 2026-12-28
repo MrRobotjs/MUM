@@ -63,16 +63,21 @@ Some things need two permissions:
 
 ## The order matters
 
-Roles are one list, highest first. People can manage only those below them. Put the most trusted role at the top.
+Roles are one list, highest first, like in Discord:
+
+- All of someone's roles, and @everyone, decide **what** they can do.
+- Their highest role decides **who** they can do it to: only people whose highest role is lower.
+
+For example, someone with a low Helper role that has **Edit Users** and a higher VIP role can edit everyone below VIP. Put the most trusted role at the top, and roles that are only a label near the bottom.
 
 - The **owner** is above everyone and can't be changed by anyone.
 - **Administrator** turns on every permission, also ones a later version of MUM adds. Administrators can't delete or deactivate each other. Only the owner can give this permission.
-- **@everyone** applies to all people. Use it for things everybody may do, such as requesting movies. It can only have the Request and Issues permissions.
+- **@everyone** applies to all people. Use it for things everybody may do, such as requesting movies. It can have the same permissions as a role, but be careful with the ones that manage MUM: every account gets them. It is below every role. With **Edit Users** here, everyone who has a role can edit the people below them, and people without a role can't edit anyone.
 
 Helpers can only give permissions they have themselves, and only to roles below their own. The same goes for what a plan lets its members request. They can't change their own account, the owner or anyone whose highest role isn't below theirs.
 
 :::note[The lock symbol]
-Permissions with a lock work only for people who have a MUM password. Without one, someone who got hold of a media server login could use them.
+Permissions with a lock manage a part of MUM. They work for people who sign in with a MUM password, unless you [let people with admin roles use their media server login](../open-to-others/#how-people-sign-in). If you require an [authenticator app](../authenticator-app/#choose-who-has-to-use-one), they also wait until the person has set one up.
 :::
 
 ## Examples

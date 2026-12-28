@@ -312,8 +312,8 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		var service string
 		owner, service, refused = resolvePlexShares(ctx, tx, result.Account.ID, confirmed, missing)
-		origin = sessionOrigin{Kind: "service", Service: service}
-		next, action := "consumed", "auth.login.plex"
+		origin = sessionOrigin{Kind: "service", Service: service, Action: "auth.login.plex"}
+		next, action := "consumed", ""
 		if refused != nil {
 			next, action, owner = "failed", "auth.login.plex.refused", ""
 			if errors.Is(refused, errPlexLoginUnlinked) {
@@ -327,6 +327,9 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		if count, _ := updated.RowsAffected(); count != 1 {
 			return ErrConflict
+		}
+		if action == "" {
+			return nil
 		}
 		return auditAction(ctx, tx, owner, action)
 	})
@@ -367,8 +370,7 @@ func (a *App) pollPlexLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, 401, "INVALID_CREDENTIALS", "Account is unavailable")
 		return
 	}
-	a.setRefreshCookie(w, r, tokens)
-	respond(w, 200, map[string]any{"id": id, "status": "signed_in", "access_token": tokens.Access, "user": principal})
+	a.answerSignIn(w, r, tokens, principal, id)
 }
 
 // resolvePlexShares finds the active accounts of a verified Plex account on

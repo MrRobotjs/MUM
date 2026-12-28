@@ -98,14 +98,17 @@ func currentSessionID(ctx context.Context, tx *sql.Tx, access string) (string, e
 }
 
 // signOutEverywhere ends every session of an account except keep, which may be
-// empty, and says how many. Devices it left signed in when their session ran
-// out stop getting notifications too.
+// empty, and says how many. Sign-ins still waiting for a code end too. Devices
+// it left signed in when their session ran out stop getting notifications too.
 func signOutEverywhere(ctx context.Context, tx *sql.Tx, user, keep string) (int64, error) {
 	result, err := tx.ExecContext(ctx, "DELETE FROM app_sessions WHERE user_uuid=? AND id<>?", user, keep)
 	if err != nil {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM notification_devices WHERE user_uuid=? AND session_id<>?", user, keep); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM sign_in_code_checks WHERE user_uuid=?", user); err != nil {
 		return 0, err
 	}
 	return result.RowsAffected()

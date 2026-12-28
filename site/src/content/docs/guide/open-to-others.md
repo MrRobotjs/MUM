@@ -79,3 +79,5 @@ Under **Settings → Users → General**:
 ## Put it on a phone
 
 Open MUM's `https://` address on the phone. On an iPhone use Safari's Share menu and **Add to Home Screen**. In Chrome or Edge choose the install option. MUM then opens like an app.
+
+It can also send [notifications to the phone](../notifications/#get-notifications-on-your-phone-or-computer), such as when a request is ready.

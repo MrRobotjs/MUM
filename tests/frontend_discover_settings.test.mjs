@@ -66,7 +66,6 @@ test('Discover follows its switches across the app', async () => {
   assert.match(sidebar, /discover && !isFocusedRoute/);
   assert.match(titleRequest, /allows\(title!\.media_type, fourK\)/);
   assert.doesNotMatch(discover, /MyRequests|My requests/);
-  assert.match(account, /discover \? <div[^>]*><RequestNotificationsCard/);
   assert.match(discord, /Turn on requests in Settings → Discover to get these/);
   assert.doesNotMatch(page, /requests-movies|requests-tv|form\.movies|form\.tv/);
   assert.match(card, /ARR_APPS\[arr\.kind\]\.name/);
@@ -147,7 +146,7 @@ test('Discover title places the icon-only report link before Block requests and 
 
 test('on-screen text speaks of Arr apps, not just Radarr and Sonarr', async () => {
   const files = ['components/dashboard/ArrAppsCard.tsx', 'components/discover/RequestApps.tsx', 'components/integrations/TMDBIntegrationCard.tsx',
-    'components/users/RequestNotificationsCard.tsx', 'pages/AdminSettingsArrAppsPage.tsx', 'pages/AdminSettingsDiscoverPage.tsx', 'pages/AdminSettingsPage.tsx',
+    'components/users/NotificationSettings.tsx', 'pages/AdminSettingsArrAppsPage.tsx', 'pages/AdminSettingsDiscoverPage.tsx', 'pages/AdminSettingsPage.tsx',
     'pages/ArrAppsOverviewPage.tsx', 'pages/DiscoverPage.tsx'];
   for (const file of files) {
     const text = (await source(file)).split('\n').filter(line => !/^\s*(\/\/|\*|\/\*\*)/.test(line)).join('\n');

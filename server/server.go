@@ -105,6 +105,13 @@ type App struct {
 	issueLimits      *accountLimiter
 	invitationLimits *accountLimiter
 	paymentLimits    *accountLimiter
+	deviceTestLimits *accountLimiter
+	// pushHTTP reaches the notification services of phones and computers. It
+	// stays out of the debug log, because a device's address is a secret.
+	pushHTTP *http.Client
+	// newDeviceWait is how long a test message waits before it tries a new
+	// device again.
+	newDeviceWait time.Duration
 	// issueWebhookMu orders privacy changes and webhook delivery without holding SQLite during HTTP.
 	issueWebhookMu sync.Mutex
 }
@@ -116,7 +123,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a := &App{logger: slog.Default(), store: store, queue: queue, dummyHash: dummy, passwordSlots: make(chan struct{}, 4), attempts: make(map[string]attemptWindow)}
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
-	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), planEndingsDone: make(chan struct{}), planEndingsWake: make(chan struct{}, 1), stripeDone: make(chan struct{}), stripeWake: make(chan struct{}, 1), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
+	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), planEndingsDone: make(chan struct{}), planEndingsWake: make(chan struct{}, 1), stripeDone: make(chan struct{}), deviceNoticesDone: make(chan struct{}), stripeWake: make(chan struct{}, 1), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
 	a.startup = defaultStartupSettings(store.dataDir)
 	a.framePolicy.Store(newFramePolicy(a.frameSites(context.Background())))
@@ -152,6 +159,9 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.requestLimits = &accountLimiter{limit: requestAccountLimit, window: time.Hour}
 	a.issueLimits = &accountLimiter{limit: issueAccountMax, window: time.Hour}
 	a.invitationLimits = &accountLimiter{limit: 120, window: time.Minute}
+	a.deviceTestLimits = &accountLimiter{limit: 5, window: time.Minute}
+	a.newDeviceWait = 2500 * time.Millisecond
+	a.pushHTTP = &http.Client{Timeout: deliveryTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	a.paymentLimits = &accountLimiter{limit: 20, window: 10 * time.Minute}
 	if err := a.loadTMDBKey(context.Background()); err != nil {
 		return nil, err
@@ -217,8 +227,11 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/account/preferences", a.accountPreferences)
 	handle("PUT /api/account/preferences", a.saveAccountPreferences)
 	handle("GET /api/account/display", a.accountDisplay)
-	handle("GET /api/account/request-notifications", a.requestNotificationSetting)
-	handle("PUT /api/account/request-notifications", a.requestNotificationSetting)
+	handle("GET /api/account/notification-settings", a.notificationSettings)
+	handle("PUT /api/account/notification-settings", a.notificationSettings)
+	handle("POST /api/account/notification-devices", a.addNotificationDevice)
+	handle("POST /api/account/notification-devices/test", a.testNotificationDevice)
+	handle("DELETE /api/account/notification-devices/{device}", a.removeNotificationDevice)
 	handle("GET /api/settings/destinations", a.notificationDestinations)
 	handle("GET /api/settings/discover", a.discoverSettingsView)
 	handle("GET /api/settings/request-limits", a.defaultLimitsView)
@@ -1051,8 +1064,11 @@ func spaHandler(assets fs.FS, setupComplete func(*http.Request) bool) http.Handl
 			return
 		}
 		if info, err := fs.Stat(assets, name); err == nil && !info.IsDir() {
-			if name == "manifest.webmanifest" {
+			switch name {
+			case "manifest.webmanifest":
 				w.Header().Set("Content-Type", "application/manifest+json")
+				w.Header().Set("Cache-Control", "no-cache")
+			case "notifications-worker.js":
 				w.Header().Set("Cache-Control", "no-cache")
 			}
 			files.ServeHTTP(w, r)

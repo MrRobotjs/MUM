@@ -1,15 +1,15 @@
 import {requestJson} from '../util/apiClient';
 import {getAccessToken} from '../store/authStore';
-export const NOTIFICATION_TYPES=['SERVER_NOT_SYNCED','ACCOUNT_EXPIRED','SERVICE_EXPIRED','ADMIN_ACCESS_STARTED','REQUEST_PENDING','REQUEST_FAILED','REQUEST_APPROVED','REQUEST_DECLINED','REQUEST_AVAILABLE','ISSUE_OPENED','ISSUE_REPLY','ISSUE_UPDATED','SUBSCRIPTION_STARTED','SUBSCRIPTION_ENDING','SUBSCRIPTION_DUE','SUBSCRIPTION_ENDED','SUBSCRIPTION_ENDINGS_HELD','SUBSCRIPTION_PAYMENT_PROBLEM'] as const;
+export const NOTIFICATION_TYPES=['SERVER_NOT_SYNCED','ACCOUNT_EXPIRED','SERVICE_EXPIRED','ADMIN_ACCESS_STARTED','REQUEST_PENDING','REQUEST_FAILED','REQUEST_APPROVED','REQUEST_DECLINED','REQUEST_AVAILABLE','ISSUE_OPENED','ISSUE_REPLY','ISSUE_UPDATED','SUBSCRIPTION_STARTED','SUBSCRIPTION_ENDING','SUBSCRIPTION_DUE','SUBSCRIPTION_ENDED','SUBSCRIPTION_ENDINGS_HELD','SUBSCRIPTION_PAYMENT_PROBLEM','SERVER_DOWN','SERVER_UP','INVITATION_USED'] as const;
 const MEDIA_TYPES=['movie','tv','album'] as const,ISSUE_STATUSES=['open','fixed','not_planned','duplicate'] as const;
 type NoticeMediaType=typeof MEDIA_TYPES[number];type NoticeIssueStatus=typeof ISSUE_STATUSES[number];
 /** What can be done with notices: named ones, or every one that applies. */
 export type NotificationOperation='read'|'read_all'|'dismiss'|'dismiss_all'|'restore';
 const OPERATIONS:readonly NotificationOperation[]=['read','read_all','dismiss','dismiss_all','restore'];
-// link is the page a request or issue notice opens: Requests, the title's or album's page, or the issue's thread. One about a member opens Subscriptions, one about an unfinished sign-up Invites, and one about your own plan your Subscription page.
+// link is the page a request or issue notice opens: Requests, the title's or album's page, or the issue's thread. One about a member opens Subscriptions, one about an unfinished sign-up or a used invitation Invites, one about a server Servers, and one about your own plan your Subscription page.
 export type Notification={id:number;timestamp:string;notification_type:typeof NOTIFICATION_TYPES[number];title:string;message:string;read:boolean;resolved:boolean;link?:string;poster_url?:string;media_type?:NoticeMediaType;issue_status?:NoticeIssueStatus};
 export const OWN_SUBSCRIPTION_LINK='/account?tab=subscription';
-const link=(v:unknown)=>v===undefined||v===OWN_SUBSCRIPTION_LINK||typeof v==='string'&&/^\/(requests|admin\/requests|admin\/(subscriptions|invites)|discover\/(movie|tv)\/[1-9][0-9]{0,9}|discover\/music\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|issues\/[1-9][0-9]{0,15})$/.test(v);
+const link=(v:unknown)=>v===undefined||v===OWN_SUBSCRIPTION_LINK||typeof v==='string'&&/^\/(requests|admin\/requests|admin\/(subscriptions|invites|servers)|discover\/(movie|tv)\/[1-9][0-9]{0,9}|discover\/music\/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|issues\/[1-9][0-9]{0,15})$/.test(v);
 export type NotificationSnapshot={actor_uuid:string;content_revision:number;inbox_revision:number;notifications:Notification[];total:number;unread_count:number};
 const integer=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0;
 export const NOTIFICATIONS_EVENT='mum:notifications-changed';

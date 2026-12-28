@@ -91,12 +91,11 @@ func TestRequestNoticesFollowTheRequest(t *testing.T) {
 		t.Fatal("a second failure is not unread", failed)
 	}
 
-	// The follower turns request notices off; the movie arrives anyway.
-	if w := apiRequest(a, "PUT", "/api/account/request-notifications", follower, map[string]any{"enabled": false}, nil); w.Code != 200 || responseData(t, w)["enabled"] != false {
-		t.Fatal(w.Code, w.Body.String())
-	}
-	if w := apiRequest(a, "GET", "/api/account/request-notifications", follower, nil, nil); responseData(t, w)["enabled"] != false {
-		t.Fatal("setting not kept")
+	// The follower turns their notices off; the movie arrives anyway.
+	for _, topic := range []string{"request_approved", "request_declined", "request_available", "issue_updates"} {
+		if code := choose(a, follower, topic, false, false); code != 200 {
+			t.Fatal(topic, code)
+		}
 	}
 	if inboxSnapshot(t, a, follower)["total"] != float64(0) {
 		t.Fatal("request notices shown with them turned off")
@@ -107,7 +106,7 @@ func TestRequestNoticesFollowTheRequest(t *testing.T) {
 	if len(available) != 1 || available[0]["message"] != `"The Matrix" (1999) is ready to watch.` {
 		t.Fatal(available)
 	}
-	if countRows(t, s, "SELECT count(*) FROM admin_notifications WHERE notification_type='REQUEST_AVAILABLE'") != 1 {
+	if len(notices(t, a, follower, noticeRequestAvailable)) != 0 {
 		t.Fatal("an account that turned notices off was notified")
 	}
 	if failed := notices(t, a, owner, noticeRequestFailed); failed[0]["resolved"] != true {
@@ -138,9 +137,6 @@ func TestDeclinedAndCancelledRequestNotices(t *testing.T) {
 	declined := notices(t, a, member, noticeRequestDeclined)
 	if len(declined) != 1 || declined[0]["message"] != `"The Matrix" (1999) was declined: Not this month` {
 		t.Fatal(declined)
-	}
-	if w := apiRequest(a, "PUT", "/api/account/request-notifications", member, map[string]any{"enabled": "no"}, nil); w.Code != 400 {
-		t.Fatal("invalid setting accepted", w.Code)
 	}
 }
 
@@ -173,9 +169,6 @@ INSERT INTO admin_notification_receipts(user_uuid,notification_id,is_read) VALUE
 	}
 	if countRows(t, s, "SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN ('admin_access_started_password','service_account_roles_move','admin_notice_signal_insert')") != 3 {
 		t.Fatal("triggers missing")
-	}
-	if countRows(t, s, "SELECT count(*) FROM user_accounts WHERE request_notifications=1") != 1 {
-		t.Fatal("request notices are not on by default")
 	}
 }
 

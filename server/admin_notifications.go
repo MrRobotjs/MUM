@@ -89,6 +89,137 @@ func notificationAuthority(ctx context.Context, tx *sql.Tx, actor, access string
 	}
 	return requirePermission(ctx, tx, actor, "administrator")
 }
+
+// readNotices reads and words the viewer's notices, newest first and at most
+// 101: where narrows them down. picture makes a poster's address for the
+// reader; without it notices have none.
+func readNotices(ctx context.Context, tx *sql.Tx, viewer notificationViewer, picture func(poster string) *string, where string, args ...any) ([]adminNotification, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT n.id,n.occurred_at,n.notification_type,n.resolved,(n.resolved=1 OR coalesce(r.is_read,0)=1),coalesce((SELECT local_username FROM user_accounts WHERE uuid=n.subject_uuid),(SELECT external_username FROM service_accounts WHERE uuid=n.subject_uuid),'Account'),
+ coalesce((SELECT group_concat(r.name,', ') FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id JOIN admin_role_permissions rp ON rp.role_id=r.id AND rp.permission_id='admin' WHERE g.user_uuid=n.subject_uuid),''),
+ n.notification_type LIKE 'REQUEST_%',coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.album_id,''),coalesce(t.artist,''),coalesce(t.title,''),t.year,CASE WHEN iss.anonymous AND NOT ? THEN ? ELSE coalesce(`+humanNameSQL("asker")+`,'Someone') END,coalesce(q.decline_reason,''),
+ coalesce(n.issue_id,0),coalesce(iss.kind,''),CASE WHEN iss.state='open' THEN 'open' WHEN iss.closure_reason='done' THEN 'fixed' WHEN iss.closure_reason='not_planned' THEN 'not_planned' WHEN iss.closure_reason='duplicate' THEN 'duplicate' ELSE '' END,coalesce(iss.subject,''),iss.duplicate_of,coalesce(iss.reported_by=n.recipient_uuid,0),coalesce(iss.progress,''),coalesce((SELECT kind FROM media_issue_posts WHERE issue_id=iss.id AND (n.notification_type<>'ISSUE_OPENED' OR created_at=n.occurred_at) ORDER BY id DESC LIMIT 1),''),
+ coalesce((SELECT CASE WHEN iss.anonymous AND p.author_uuid=iss.reported_by AND NOT ? THEN ? ELSE `+humanNameSQL("pu")+` END FROM media_issue_posts p JOIN user_accounts pu ON pu.uuid=p.author_uuid WHERE p.issue_id=iss.id AND p.kind='message'
+  AND (p.author_uuid=iss.reported_by OR EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=iss.id AND f.user_uuid=p.author_uuid)) ORDER BY p.id DESC LIMIT 1),''),
+ coalesce(pl.name,sc.plan_name,''),CASE WHEN n.audience='administrators' THEN coalesce(`+humanNameSQL("mu")+`,(SELECT j.requested_username FROM provisioning_jobs j WHERE j.id=sc.job_id),'Someone') ELSE '' END,coalesce(pm.grace_ends_at,''),EXISTS(SELECT 1 FROM plan_access x WHERE x.member_id=pm.id AND x.state='attention'),coalesce(pm.trial,0),coalesce(pm.by_stripe,0),
+ coalesce((SELECT p.name FROM plan_members next JOIN plans p ON p.id=next.plan_id WHERE next.user_uuid=pm.user_uuid AND next.id>pm.id AND next.started_at=pm.ended_at),''),
+ sc.job_id IS NOT NULL AND sc.state='done',coalesce((SELECT j.status='failed' FROM provisioning_jobs j WHERE j.id=sc.job_id),0),coalesce(t.poster,''),
+ coalesce((SELECT coalesce(nullif(server_nickname,''),server_name,'') FROM media_servers WHERE id=n.server_id),''),coalesce(`+humanNameSQL("ju")+`,j.requested_username,'Someone'),coalesce(nullif(inv.custom_path,''),'#'||inv.id,'')`+
+		strings.Replace(notificationFrom, " WHERE ", ` LEFT JOIN media_requests q ON q.id=n.request_id LEFT JOIN media_issues iss ON iss.id=n.issue_id
+ LEFT JOIN request_titles t ON t.id=coalesce(q.title_id,iss.title_id) LEFT JOIN user_accounts asker ON asker.uuid=coalesce(q.requested_by,iss.reported_by)
+ LEFT JOIN plan_members pm ON pm.id=n.member_id LEFT JOIN plans pl ON pl.id=pm.plan_id LEFT JOIN stripe_checkouts sc ON sc.id=n.checkout_id LEFT JOIN user_accounts mu ON mu.uuid=coalesce(pm.user_uuid,sc.user_uuid)
+ LEFT JOIN provisioning_jobs j ON j.id=n.job_id LEFT JOIN invites inv ON inv.id=j.invite_id LEFT JOIN user_accounts ju ON ju.uuid=j.user_uuid WHERE `, 1)+
+		where+` ORDER BY n.id DESC LIMIT 101`, append([]any{viewer.Reveal, anonymousName, viewer.Reveal, anonymousName}, viewer.args(args...)...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []adminNotification{}
+	for rows.Next() {
+		var item adminNotification
+		var subject, roles string
+		var request bool
+		var mediaType, albumID, artist, title, asker, reason string
+		var tmdb, issue int64
+		var year *int64
+		var problem, issueStatus, issueSubject, replier, issueProgress, issueLastKind, poster, server, joined, invitation string
+		var duplicateOf *int64
+		var yours bool
+		var subscription subscriptionNotice
+		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &albumID, &artist, &title, &year, &asker, &reason,
+			&issue, &problem, &issueStatus, &issueSubject, &duplicateOf, &yours, &issueProgress, &issueLastKind, &replier,
+			&subscription.Plan, &subscription.Who, &subscription.AccessEnds, &subscription.Left, &subscription.Trial, &subscription.ByStripe, &subscription.Next, &subscription.SignUp, &subscription.Review, &poster, &server, &joined, &invitation); err != nil {
+			return nil, err
+		}
+		if picture != nil && validImageRef(poster) {
+			item.PosterURL = picture(poster)
+		}
+		item.MediaType, item.IssueStatus = mediaType, issueStatus
+		if issue != 0 {
+			notice := issueNotice{Kind: item.Kind, Issue: issue, Title: title, Artist: artist, Year: year, Subject: issueSubject, Who: asker, Problem: problem, Status: issueStatus, Progress: issueProgress, LastKind: issueLastKind, DuplicateOf: duplicateOf, Yours: yours}
+			if item.Kind == noticeIssueReply && replier != "" {
+				notice.Who = replier
+			}
+			item.Title, item.Message = notice.text()
+			link := "/issues/" + strconv.FormatInt(issue, 10)
+			item.Link = &link
+			items = append(items, item)
+			continue
+		}
+		if request {
+			item.Title, item.Message = requestNotice{Kind: item.Kind, MediaType: mediaType, Title: title, Artist: artist, Year: year, Who: asker, Reason: reason}.text()
+			link := "/requests"
+			if item.Kind != noticeRequestPending && item.Kind != noticeRequestFailed {
+				link = "/discover/" + mediaType + "/" + strconv.FormatInt(tmdb, 10)
+				if mediaType == "album" {
+					link = "/discover/music/" + albumID
+				}
+			}
+			item.Link = &link
+			items = append(items, item)
+			continue
+		}
+		if strings.HasPrefix(item.Kind, "SUBSCRIPTION_") {
+			subscription.Kind, subscription.Resolved = item.Kind, item.Resolved
+			item.Title, item.Message = subscription.text()
+			link := "/account?tab=subscription"
+			if subscription.Who != "" || item.Kind == noticeEndingsHeld {
+				link = "/admin/subscriptions"
+			}
+			if subscription.SignUp {
+				link = "/admin/invites"
+			}
+			item.Link = &link
+			items = append(items, item)
+			continue
+		}
+		switch item.Kind {
+		case noticeServerDown, noticeServerUp:
+			item.Title, item.Message = "Server down", fmt.Sprintf("%q stopped answering.", server)
+			if item.Kind == noticeServerUp {
+				item.Title, item.Message = "Server back up", fmt.Sprintf("%q is answering again.", server)
+			}
+			link := "/admin/servers"
+			item.Link = &link
+			items = append(items, item)
+			continue
+		case noticeInvitationUsed:
+			item.Title, item.Message = "Invitation used", fmt.Sprintf("%s joined with invitation %s.", joined, invitation)
+			link := "/admin/invites"
+			item.Link = &link
+			items = append(items, item)
+			continue
+		}
+		item.Title = "Server synchronization"
+		item.Message = "A server was added. Complete an initial users or libraries synchronization."
+		if item.Resolved {
+			item.Message = "A server completed an initial synchronization operation."
+		}
+		if item.Kind == "ADMIN_ACCESS_STARTED" {
+			item.Title = "Administrator access started"
+			item.Message = fmt.Sprintf("%q has a MUM password and an administrator role, so their administrator access now works: %s.", subject, roles)
+			if roles == "" {
+				item.Message = fmt.Sprintf("%q gained administrator access, but no longer holds an administrator role.", subject)
+			}
+		}
+		if item.Kind == "ACCOUNT_EXPIRED" {
+			item.Title = "Local account expiry"
+			item.Message = fmt.Sprintf("Local MUM access expired for %q. Prior MUM sessions were revoked. Remote service access was not changed.", subject)
+			if item.Resolved {
+				item.Message = fmt.Sprintf("The expiry setting for %q changed. Previous MUM sessions remain revoked; remote service access was not changed.", subject)
+			}
+		}
+		if item.Kind == "SERVICE_EXPIRED" {
+			item.Title = "Service account expiry"
+			item.Message = fmt.Sprintf("Local MUM visibility expired for service account %q. Remote service access was not changed.", subject)
+			if item.Resolved {
+				item.Message = fmt.Sprintf("The local expiry setting for service account %q changed. Remote service access was not changed.", subject)
+			}
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r)
 	if !ok {
@@ -134,124 +265,19 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	rows, err := tx.QueryContext(r.Context(), `SELECT n.id,n.occurred_at,n.notification_type,n.resolved,(n.resolved=1 OR coalesce(r.is_read,0)=1),coalesce((SELECT local_username FROM user_accounts WHERE uuid=n.subject_uuid),(SELECT external_username FROM service_accounts WHERE uuid=n.subject_uuid),'Account'),
- coalesce((SELECT group_concat(r.name,', ') FROM admin_privileges g JOIN admin_roles r ON r.id=g.role_id JOIN admin_role_permissions rp ON rp.role_id=r.id AND rp.permission_id='admin' WHERE g.user_uuid=n.subject_uuid),''),
- n.notification_type LIKE 'REQUEST_%',coalesce(t.media_type,''),coalesce(t.tmdb_id,0),coalesce(t.album_id,''),coalesce(t.artist,''),coalesce(t.title,''),t.year,CASE WHEN iss.anonymous AND NOT ? THEN ? ELSE coalesce(`+humanNameSQL("asker")+`,'Someone') END,coalesce(q.decline_reason,''),
- coalesce(n.issue_id,0),coalesce(iss.kind,''),CASE WHEN iss.state='open' THEN 'open' WHEN iss.closure_reason='done' THEN 'fixed' WHEN iss.closure_reason='not_planned' THEN 'not_planned' WHEN iss.closure_reason='duplicate' THEN 'duplicate' ELSE '' END,coalesce(iss.subject,''),iss.duplicate_of,coalesce(iss.reported_by=n.recipient_uuid,0),coalesce(iss.progress,''),coalesce((SELECT kind FROM media_issue_posts WHERE issue_id=iss.id AND (n.notification_type<>'ISSUE_OPENED' OR created_at=n.occurred_at) ORDER BY id DESC LIMIT 1),''),
- coalesce((SELECT CASE WHEN iss.anonymous AND p.author_uuid=iss.reported_by AND NOT ? THEN ? ELSE `+humanNameSQL("pu")+` END FROM media_issue_posts p JOIN user_accounts pu ON pu.uuid=p.author_uuid WHERE p.issue_id=iss.id AND p.kind='message'
-  AND (p.author_uuid=iss.reported_by OR EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=iss.id AND f.user_uuid=p.author_uuid)) ORDER BY p.id DESC LIMIT 1),''),
- coalesce(pl.name,sc.plan_name,''),CASE WHEN n.audience='administrators' THEN coalesce(`+humanNameSQL("mu")+`,(SELECT j.requested_username FROM provisioning_jobs j WHERE j.id=sc.job_id),'Someone') ELSE '' END,coalesce(pm.grace_ends_at,''),EXISTS(SELECT 1 FROM plan_access x WHERE x.member_id=pm.id AND x.state='attention'),coalesce(pm.trial,0),coalesce(pm.by_stripe,0),
- coalesce((SELECT p.name FROM plan_members next JOIN plans p ON p.id=next.plan_id WHERE next.user_uuid=pm.user_uuid AND next.id>pm.id AND next.started_at=pm.ended_at),''),
- sc.job_id IS NOT NULL AND sc.state='done',coalesce((SELECT j.status='failed' FROM provisioning_jobs j WHERE j.id=sc.job_id),0),coalesce(t.poster,'')`+
-		strings.Replace(notificationFrom, " WHERE ", ` LEFT JOIN media_requests q ON q.id=n.request_id LEFT JOIN media_issues iss ON iss.id=n.issue_id
- LEFT JOIN request_titles t ON t.id=coalesce(q.title_id,iss.title_id) LEFT JOIN user_accounts asker ON asker.uuid=coalesce(q.requested_by,iss.reported_by)
- LEFT JOIN plan_members pm ON pm.id=n.member_id LEFT JOIN plans pl ON pl.id=pm.plan_id LEFT JOIN stripe_checkouts sc ON sc.id=n.checkout_id LEFT JOIN user_accounts mu ON mu.uuid=coalesce(pm.user_uuid,sc.user_uuid) WHERE `, 1)+
-		` AND n.id<? ORDER BY n.id DESC LIMIT 101`, append([]any{viewer.Reveal, anonymousName, viewer.Reveal, anonymousName}, viewer.args(after)...)...)
+	now := time.Now()
+	items, err := readNotices(r.Context(), tx, viewer, func(poster string) *string { return a.discoverImageURL(session, poster, now) }, " AND n.id<?", after)
 	if err != nil {
 		domainError(w, err)
 		return
 	}
-	items, now := []adminNotification{}, time.Now()
-	for rows.Next() {
-		var item adminNotification
-		var subject, roles string
-		var request bool
-		var mediaType, albumID, artist, title, asker, reason string
-		var tmdb, issue int64
-		var year *int64
-		var problem, issueStatus, issueSubject, replier, issueProgress, issueLastKind, poster string
-		var duplicateOf *int64
-		var yours bool
-		var subscription subscriptionNotice
-		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &albumID, &artist, &title, &year, &asker, &reason,
-			&issue, &problem, &issueStatus, &issueSubject, &duplicateOf, &yours, &issueProgress, &issueLastKind, &replier,
-			&subscription.Plan, &subscription.Who, &subscription.AccessEnds, &subscription.Left, &subscription.Trial, &subscription.ByStripe, &subscription.Next, &subscription.SignUp, &subscription.Review, &poster); err != nil {
-			break
-		}
-		if validImageRef(poster) {
-			item.PosterURL = a.discoverImageURL(session, poster, now)
-		}
-		item.MediaType, item.IssueStatus = mediaType, issueStatus
-		if issue != 0 {
-			notice := issueNotice{Kind: item.Kind, Issue: issue, Title: title, Artist: artist, Year: year, Subject: issueSubject, Who: asker, Problem: problem, Status: issueStatus, Progress: issueProgress, LastKind: issueLastKind, DuplicateOf: duplicateOf, Yours: yours}
-			if item.Kind == noticeIssueReply && replier != "" {
-				notice.Who = replier
-			}
-			item.Title, item.Message = notice.text()
-			link := "/issues/" + strconv.FormatInt(issue, 10)
-			item.Link = &link
-			items = append(items, item)
-			continue
-		}
-		if request {
-			item.Title, item.Message = requestNotice{Kind: item.Kind, MediaType: mediaType, Title: title, Artist: artist, Year: year, Who: asker, Reason: reason}.text()
-			link := "/requests"
-			if item.Kind != noticeRequestPending && item.Kind != noticeRequestFailed {
-				link = "/discover/" + mediaType + "/" + strconv.FormatInt(tmdb, 10)
-				if mediaType == "album" {
-					link = "/discover/music/" + albumID
-				}
-			}
-			item.Link = &link
-			items = append(items, item)
-			continue
-		}
-		if strings.HasPrefix(item.Kind, "SUBSCRIPTION_") {
-			subscription.Kind, subscription.Resolved = item.Kind, item.Resolved
-			item.Title, item.Message = subscription.text()
-			link := "/account?tab=subscription"
-			if subscription.Who != "" || item.Kind == noticeEndingsHeld {
-				link = "/admin/subscriptions"
-			}
-			if subscription.SignUp {
-				link = "/admin/invites"
-			}
-			item.Link = &link
-			items = append(items, item)
-			continue
-		}
-		item.Title = "Server synchronization"
-		item.Message = "A server was added. Complete an initial users or libraries synchronization."
-		if item.Resolved {
-			item.Message = "A server completed an initial synchronization operation."
-		}
-		if item.Kind == "ADMIN_ACCESS_STARTED" {
-			item.Title = "Administrator access started"
-			item.Message = fmt.Sprintf("%q has a MUM password and an administrator role, so their administrator access now works: %s.", subject, roles)
-			if roles == "" {
-				item.Message = fmt.Sprintf("%q gained administrator access, but no longer holds an administrator role.", subject)
-			}
-		}
-		if item.Kind == "ACCOUNT_EXPIRED" {
-			item.Title = "Local account expiry"
-			item.Message = fmt.Sprintf("Local MUM access expired for %q. Prior MUM sessions were revoked. Remote service access was not changed.", subject)
-			if item.Resolved {
-				item.Message = fmt.Sprintf("The expiry setting for %q changed. Previous MUM sessions remain revoked; remote service access was not changed.", subject)
-			}
-		}
-		if item.Kind == "SERVICE_EXPIRED" {
-			item.Title = "Service account expiry"
-			item.Message = fmt.Sprintf("Local MUM visibility expired for service account %q. Remote service access was not changed.", subject)
-			if item.Resolved {
-				item.Message = fmt.Sprintf("The local expiry setting for service account %q changed. Remote service access was not changed.", subject)
-			}
-		}
-		items = append(items, item)
-	}
-	if err == nil {
-		err = rows.Err()
-	}
-	rows.Close()
 	var next *int64
 	if len(items) > 100 {
 		items = items[:100]
 		last := items[99].ID
 		next = &last
 	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	if err != nil {
+	if err := tx.Commit(); err != nil {
 		domainError(w, err)
 		return
 	}

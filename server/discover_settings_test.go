@@ -188,7 +188,6 @@ func TestDiscoverOffHidesEverything(t *testing.T) {
 			{"GET", "/api/discover/genres/movie"}, {"GET", "/api/discover/languages"}, {"GET", "/api/discover/regions"}, {"GET", "/api/discover/certifications/movie"}, {"GET", "/api/discover/providers/movie"},
 			{"GET", "/api/discover/companies?query=pixar"}, {"GET", "/api/discover/keywords?query=space"},
 			{"GET", "/api/requests"}, {"POST", "/api/requests"}, {"GET", "/api/admin-requests"}, {"GET", "/api/admin-requests/summary"},
-			{"GET", "/api/account/request-notifications"},
 		} {
 			if token == member && strings.HasPrefix(call[1], "/api/admin-requests") {
 				continue // members are refused administrators' pages first

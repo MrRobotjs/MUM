@@ -97,6 +97,20 @@ func currentSessionID(ctx context.Context, tx *sql.Tx, access string) (string, e
 	return id, nil
 }
 
+// signOutEverywhere ends every session of an account except keep, which may be
+// empty, and says how many. Devices it left signed in when their session ran
+// out stop getting notifications too.
+func signOutEverywhere(ctx context.Context, tx *sql.Tx, user, keep string) (int64, error) {
+	result, err := tx.ExecContext(ctx, "DELETE FROM app_sessions WHERE user_uuid=? AND id<>?", user, keep)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM notification_devices WHERE user_uuid=? AND session_id<>?", user, keep); err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 type accountSession struct {
 	ID         string  `json:"id"`
 	Current    bool    `json:"current"`
@@ -194,21 +208,23 @@ func (a *App) endAccountSessions(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		var result sql.Result
 		if r.Method == http.MethodDelete {
-			result, err = tx.ExecContext(r.Context(), "DELETE FROM app_sessions WHERE id=? AND user_uuid=?", target, p.UUID)
+			result, err := tx.ExecContext(r.Context(), "DELETE FROM app_sessions WHERE id=? AND user_uuid=?", target, p.UUID)
+			if err != nil {
+				return err
+			}
+			if ended, err = result.RowsAffected(); err != nil {
+				return err
+			}
 			endedCurrent = target == current
-		} else if r.URL.Path == "/api/account/sessions/sign-out-all" {
-			result, err = tx.ExecContext(r.Context(), "DELETE FROM app_sessions WHERE user_uuid=?", p.UUID)
-			endedCurrent = true
 		} else {
-			result, err = tx.ExecContext(r.Context(), "DELETE FROM app_sessions WHERE user_uuid=? AND id<>?", p.UUID, current)
-		}
-		if err != nil {
-			return err
-		}
-		if ended, err = result.RowsAffected(); err != nil {
-			return err
+			keep := current
+			if r.URL.Path == "/api/account/sessions/sign-out-all" {
+				keep, endedCurrent = "", true
+			}
+			if ended, err = signOutEverywhere(r.Context(), tx, p.UUID, keep); err != nil {
+				return err
+			}
 		}
 		if r.Method == http.MethodDelete && ended == 0 {
 			return ErrNotFound
@@ -253,11 +269,7 @@ func (a *App) endUserSessions(w http.ResponseWriter, r *http.Request) {
 		case "protected_owner", "protected_self", "administrator_unavailable":
 			return ErrForbidden
 		}
-		result, err := tx.ExecContext(r.Context(), "DELETE FROM app_sessions WHERE user_uuid=?", target)
-		if err != nil {
-			return err
-		}
-		if ended, err = result.RowsAffected(); err != nil {
+		if ended, err = signOutEverywhere(r.Context(), tx, target, ""); err != nil {
 			return err
 		}
 		return auditAction(r.Context(), tx, actor.UUID, "session.sign_out_user")

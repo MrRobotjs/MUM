@@ -56,12 +56,13 @@ func TestIssueNoticesFollowTheThread(t *testing.T) {
 		t.Fatal("closed issue reply did not notify administrators", replies)
 	}
 
-	// Someone who turned request notices off gets no issue notices either.
-	activityExec(t, s, "UPDATE user_accounts SET request_notifications=0 WHERE local_username='member'")
+	if code := choose(a, member, "issue_updates", false, false); code != 200 {
+		t.Fatal(code)
+	}
 	activityExec(t, s, "DELETE FROM admin_notifications WHERE audience='recipient'")
 	reply(a, owner, id, "Try now")
-	if n := countRows(t, s, "SELECT count(*) FROM admin_notifications WHERE notification_type=?", noticeIssueUpdated); n != 0 {
-		t.Fatal("a notice went to someone who turned them off", n)
+	if updated := notices(t, a, member, noticeIssueUpdated); len(updated) != 0 {
+		t.Fatal("a notice reached someone who turned them off", updated)
 	}
 }
 

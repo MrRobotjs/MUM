@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faCheck, faCircleInfo, faClock, faComment, faCreditCard, faExclamation, faFilm, faMusic, faThumbsUp, faTriangleExclamation, faUserClock, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faBell, faCheck, faCircleInfo, faClock, faComment, faCreditCard, faExclamation, faFilm, faMusic, faServer, faThumbsUp, faTriangleExclamation, faUserClock, faUserPlus, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { PosterMark } from '../discover/StatusBadges';
 import { Poster } from '../library/LibraryOverview';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
@@ -39,6 +39,9 @@ const noticeLook = ({ notification_type: type, media_type, issue_status }: Notif
     case 'ACCOUNT_EXPIRED': return { icon: faUserClock, tone: 'blue' };
     case 'SERVICE_EXPIRED': return { icon: faClock, tone: 'blue' };
     case 'ADMIN_ACCESS_STARTED': return { icon: faUserShield, tone: 'blue' };
+    case 'SERVER_DOWN': return { icon: faServer, tone: 'red' };
+    case 'SERVER_UP': return { icon: faServer, tone: 'green' };
+    case 'INVITATION_USED': return { icon: faUserPlus, tone: 'blue' };
     default: return { icon: faCircleInfo, tone: 'blue' };
   }
 };

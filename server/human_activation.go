@@ -199,7 +199,7 @@ func (a *App) humanActivation(w http.ResponseWriter, r *http.Request) {
 // Both activation and expiry changes invalidate dormant sessions/proofs, so
 // extending access later cannot revive an earlier sign-in or authorization.
 func revokeHumanSignIn(ctx context.Context, tx *sql.Tx, target, now string) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM app_sessions WHERE user_uuid=?", target); err != nil {
+	if _, err := signOutEverywhere(ctx, tx, target, ""); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE plex_authorizations SET status='failed',secret=NULL,operation_token=NULL,operation_expires_at=NULL,revision=revision+1,updated_at=? WHERE owner_uuid=? AND status IN ('creating','pending','verified')`, now, target)

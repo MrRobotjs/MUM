@@ -61,7 +61,7 @@ func commitAccountPassword(ctx context.Context, tx *sql.Tx, p preparedAccountPas
 	if n, _ := result.RowsAffected(); n != 1 {
 		return ErrConflict
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM app_sessions WHERE user_uuid=?", p.user); err != nil {
+	if _, err := signOutEverywhere(ctx, tx, p.user, ""); err != nil {
 		return err
 	}
 	return auditAction(ctx, tx, p.user, "account.password.change")

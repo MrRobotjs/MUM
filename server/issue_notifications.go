@@ -46,7 +46,7 @@ func notifyIssueFollowers(ctx context.Context, tx *sql.Tx, issue int64, actor st
 	 SELECT ?,'recipient',u.uuid,? FROM user_accounts u
 	 WHERE u.uuid IN (SELECT reported_by FROM media_issues WHERE id=?
 	  UNION SELECT f.user_uuid FROM issue_subscriptions f JOIN media_issues i ON i.id=f.issue_id WHERE f.issue_id=? AND i.visibility='public')
-	  AND u.uuid<>? AND u.request_notifications=1 AND u.deleted_at IS NULL`, noticeIssueUpdated, issue, issue, issue, actor)
+	  AND u.uuid<>? AND u.deleted_at IS NULL`, noticeIssueUpdated, issue, issue, issue, actor)
 	return err
 }
 

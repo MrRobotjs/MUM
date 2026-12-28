@@ -505,7 +505,7 @@ func (a *App) cancelReviewedJob(ctx context.Context, actor string, job redemptio
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM app_sessions WHERE user_uuid=?", job.UserUUID); err != nil {
+		if _, err := signOutEverywhere(ctx, tx, job.UserUUID, ""); err != nil {
 			return err
 		}
 		return auditReview(ctx, tx, actor, job.ID, "provisioning.cancel", map[string]any{"reason": input.Reason, "acknowledge_in_flight_risk": true, "release_username": input.ReleaseUsername, "outcomes": proofs, "manual_resolutions": manual})

@@ -14,6 +14,10 @@ const (
 )
 
 // Fields and errors that several endpoints about signing in share.
+const apiExampleNotificationSettings = `{"topics": [{"id": "request_available", "in_mum": true, "on_devices": true, "group": "yours", "always_in_mum": false}, {"id": "your_plan", "in_mum": true, "on_devices": true, "group": "yours", "always_in_mum": true}],
+ "hide_details": false, "devices": [{"id": 4, "user_agent": "Mozilla/5.0", "this_device": true, "created_at": "2026-12-20T09:00:00Z", "last_used_at": "2026-12-23T08:15:00Z"}],
+ "device_key": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"}`
+
 var (
 	apiRemember      = apiField{Name: "remember", Type: "boolean", About: "Keeps the sign-in cookie after the browser closes."}
 	apiSignInServer  = apiField{Name: "server_id", Type: "integer", Required: true, About: "The media server. **List sign-in methods** has them."}
@@ -199,10 +203,30 @@ var apiSignInDetails = map[string]apiDetail{
 		Example: `{"expected_user_uuid": "` + apiExamplePerson + `", "profile_revision": 4, "sync_enabled": true, "preferences": {"stream_counter": true}}`, Answer: apiExamplePreferences,
 		Errors: []apiError{apiBadBody, {400, "INVALID_PREFERENCES", "Something needed is missing."}, {403, "FORBIDDEN", "`expected_user_uuid` isn't your own account."}, apiMyConflict, apiNotJSON},
 	},
-	"GET /api/account/request-notifications": {Answer: `{"enabled": true}`, Errors: []apiError{apiForbidden, apiDiscoverOff}},
-	"PUT /api/account/request-notifications": {
-		Body: []apiField{{Name: "enabled", Type: "boolean", Required: true, About: "Whether you are told about your requests."}}, Example: `{"enabled": true}`, Answer: `{"enabled": true}`,
-		Errors: []apiError{apiBadBody, {400, "INVALID_SETTING", "`enabled` is missing."}, apiForbidden, apiDiscoverOff, apiNotJSON},
+	"GET /api/account/notification-settings": {Answer: apiExampleNotificationSettings, Errors: []apiError{apiForbidden}},
+	"PUT /api/account/notification-settings": {
+		Body: []apiField{{Name: "topics", Type: "objects", About: "The topics to change. Leave it out to change none.", Fields: []apiField{
+			{Name: "id", Type: "string", Required: true, About: "The topic, one of those you read."},
+			{Name: "in_mum", Type: "boolean", Required: true, About: "Lists it under the bell. It must be `true` when the topic is `always_in_mum`."},
+			{Name: "on_devices", Type: "boolean", Required: true, About: "Shows it on your phones and computers."}}},
+			{Name: "hide_details", Type: "boolean", About: "Shows only that there is a notification on your devices, without the title and names. Leave it out to keep it as it is."}},
+		Example: `{"topics": [{"id": "request_available", "in_mum": true, "on_devices": true}], "hide_details": false}`, Answer: apiExampleNotificationSettings,
+		Errors: []apiError{apiBadBody, {400, "INVALID_SETTING", "There is nothing to change, a topic is named twice or isn't yours, or it can't be turned off in MUM."}, apiForbidden, apiNotJSON},
+	},
+	"POST /api/account/notification-devices": {
+		Body: []apiField{{Name: "endpoint", Type: "string", Required: true, About: "The subscription's address, up to 1,024 characters. It must be one of Apple, Google, Mozilla or Microsoft."},
+			{Name: "p256dh", Type: "string", Required: true, About: "The subscription's `p256dh` key, in base64url without padding."},
+			{Name: "auth", Type: "string", Required: true, About: "The subscription's `auth` secret, in base64url without padding."},
+			{Name: "renew", Type: "boolean", About: "`true` only records that the device is still used. A device that was removed from the list isn't added again."}},
+		Example: `{"endpoint": "https://web.push.apple.com/EXAMPLE", "p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", "auth": "BTBZMqHH6r4Tts7J_aSIgg"}`, Answer: `{"id": 4}`,
+		Errors: []apiError{apiBadBody, {400, "INVALID_DEVICE", "The address isn't one of a known notification service, or a key isn't valid."}, apiForbidden, {409, "DEVICE_OFF", "With `renew`: the device was removed from your list."}, {410, "DEVICE_GONE", "With `renew`: the address stopped working. Subscribe again in the browser and send the new address without `renew`."}, apiNotJSON},
+	},
+	"POST /api/account/notification-devices/test": {Answer: `{"sent": true}`,
+		Errors: []apiError{apiForbidden, {409, "DEVICE_OFF", "Notifications are off for this device, or its notification service says they were turned off there."}, {429, "TOO_MANY_TESTS", "You sent 5 in the last minute. `Retry-After` says how long to wait."},
+			{502, "PUSH_UNREACHABLE", "MUM couldn't reach the device's notification service."}, {502, "PUSH_REFUSED", "The device's notification service didn't take the message."}},
+	},
+	"DELETE /api/account/notification-devices/{device}": {
+		Path: []apiField{{Name: "device", Type: "integer", Required: true, About: "The device's `id`."}}, Answer: `{"removed": true}`, Errors: []apiError{apiForbidden, {404, "NOT_FOUND", "You have no such device."}},
 	},
 	"GET /api/account/sessions": {
 		Answer: `{"sessions": [{"id": "` + apiExampleSession + `", "current": true, "sign_in": "password", "created_at": "2026-12-20T09:00:00Z", "last_used_at": "2026-12-23T08:15:00Z",

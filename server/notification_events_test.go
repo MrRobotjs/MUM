@@ -151,6 +151,12 @@ func TestInvitationUsedNoticeNamesWhoJoinedAndWhere(t *testing.T) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	got := queuedNotices(t, s)
+	if code := choose(a, admin, "invitation_used", true, false); code != 200 {
+		t.Fatal(code)
+	}
+	if listed := notices(t, a, admin, noticeInvitationUsed); len(listed) != 1 || listed[0]["title"] != "Invitation used" || listed[0]["link"] != "/admin/invites" || !strings.Contains(listed[0]["message"].(string), " joined with invitation ") {
+		t.Fatal(listed)
+	}
 	if !slices.Equal(noticeTriggers(got), []string{triggerInvitationUsed}) {
 		t.Fatal(got)
 	}

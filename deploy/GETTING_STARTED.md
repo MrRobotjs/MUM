@@ -182,6 +182,8 @@ If the proxy runs on another machine, set `listen` to `0.0.0.0:5699` and put tha
 
 Open your MUM HTTPS address in a browser. On iPhone or iPad, use Safari’s Share menu and choose **Add to Home Screen**. In Chrome or Edge, use the browser’s install option. The app opens your server in its own window and needs a connection to that server.
 
+Phones and computers can also show MUM’s notifications. Each person turns them on under **Account Settings → Notifications**. This needs the HTTPS address, and the machine running MUM must be able to reach the notification services of Apple, Google, Mozilla and Microsoft over the internet.
+
 ## Starting MUM automatically
 
 - **Windows:** press **Win+R**, type `shell:startup` and press Enter. Put a shortcut to `mum-windows-amd64.exe` in the folder that opens. MUM then starts when you sign in.

@@ -227,6 +227,16 @@ type deliveryResult struct {
 	Wait  time.Duration
 }
 
+// retryAfter reads how many seconds a service asks MUM to wait: between a
+// second and an hour, or a minute when it doesn't say.
+func retryAfter(header string) time.Duration {
+	seconds, err := strconv.ParseFloat(header, 64)
+	if err != nil || !(seconds > 0) {
+		return time.Minute
+	}
+	return max(time.Duration(min(seconds, 3600)*float64(time.Second)), time.Second)
+}
+
 // postDiscord sends one webhook message. Only a connection that never opened
 // is retried; once a message may have reached Discord it isn't sent again.
 func (a *App) postDiscord(ctx context.Context, id, token string, encoded []byte) deliveryResult {
@@ -248,11 +258,7 @@ func (a *App) postDiscord(ctx context.Context, id, token string, encoded []byte)
 	case status >= 200 && status < 300:
 		return deliveryResult{Code: deliverySent}
 	case status == 429:
-		wait := time.Minute
-		if seconds, err := strconv.ParseFloat(response.Header.Get("Retry-After"), 64); err == nil && seconds > 0 {
-			wait = min(time.Duration(seconds*float64(time.Second)), time.Hour)
-		}
-		return deliveryResult{Code: deliveryRateLimited, Retry: true, Wait: max(wait, time.Second)}
+		return deliveryResult{Code: deliveryRateLimited, Retry: true, Wait: retryAfter(response.Header.Get("Retry-After"))}
 	case status >= 500:
 		return deliveryResult{Code: deliveryServerError, Retry: true}
 	case status == 401 || status == 403 || status == 404:

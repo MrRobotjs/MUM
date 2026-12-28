@@ -173,10 +173,12 @@ func TestFollowersHearAboutTheIssue(t *testing.T) {
 
 	// Followers who turned request notices off hear nothing.
 	activityExec(t, s, "DELETE FROM admin_notifications WHERE audience='recipient'")
-	activityExec(t, s, "UPDATE user_accounts SET request_notifications=0 WHERE local_username='other'")
+	if code := choose(a, other, "issue_updates", false, false); code != 200 {
+		t.Fatal(code)
+	}
 	setIssueStatus(a, owner, id, "open", issueOf(t, a, owner, id)["revision"])
-	if n := countRows(t, s, "SELECT count(*) FROM admin_notifications n JOIN user_accounts u ON u.uuid=n.recipient_uuid WHERE u.local_username='other'"); n != 0 {
-		t.Fatal("a notice went to a follower who turned them off", n)
+	if updated := notices(t, a, other, noticeIssueUpdated); len(updated) != 0 {
+		t.Fatal("a notice reached a follower who turned them off", updated)
 	}
 }
 

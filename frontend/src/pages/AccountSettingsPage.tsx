@@ -22,8 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { fetchPersonalProfile } from '../lib/plexConnection';
 import { useAlerts } from '../contexts/AlertContext';
 import { AccountDisplayCard } from '../components/users/AccountDisplayCard';
-import { RequestNotificationsCard } from '../components/users/RequestNotificationsCard';
-import { useDiscoverFeature } from '../hooks/useDiscoverFeature';
+import { NotificationSettings } from '../components/users/NotificationSettings';
 import { useAccountDisplay } from '../hooks/useAccountDisplay';
 import { faBell, faCreditCard, faKey, faLink, faSliders, faUser, faUserLock } from '@fortawesome/free-solid-svg-icons';
 import { OwnSubscription } from '../components/subscriptions/OwnSubscription';
@@ -218,7 +217,6 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
 
 const AccountSettingsPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
-  const { discover } = useDiscoverFeature();
   const subscriptions = useSubscriptionsFeature();
   const profiles = useProfilesFeature();
   const { formatTimestamp: formatIsoDate } = useAccountDisplay();
@@ -365,9 +363,8 @@ const AccountSettingsPage = () => {
         </section>}
 
         {activeTab === "notifications" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-          <TabHeading icon={faBell} title="Notifications" description="What MUM tells you about" />
-          {discover ? <div className="account-settings-panels"><RequestNotificationsCard /></div>
-            : <p className="text-sm text-muted-foreground">Discover is off, so there’s nothing to choose here.</p>}
+          <TabHeading icon={faBell} title="Notifications" description="In MUM and on your devices" />
+          <NotificationSettings />
         </section>}
       </div>
     </div>

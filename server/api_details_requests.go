@@ -13,6 +13,7 @@ var (
 	api4KField   = apiField{Name: "is_4k", Type: "boolean", About: "The 4K version of a movie or show. Albums have none."}
 	api4KQuery   = apiField{Name: "is_4k", Type: "string", About: "`1` for 4K requests; `0`, or leaving it out, for standard ones.", Values: []string{"0", "1"}}
 	apiKindQuery = apiField{Name: "media_type", Type: "string", Required: true, About: "The kind of request; `tv` is a show.", Values: []string{"movie", "tv", "album"}}
+	apiSeerrBusy = apiError{409, "SEERR_BUSY", "MUM is already reading or importing from Seerr."}
 	apiBefore    = apiField{Name: "before", Type: "integer", About: "For the next page, the `next_before` of the page you have. Leave it out for the first page."}
 	// apiListType and apiListSort narrow and order a list of requests.
 	apiListType  = apiField{Name: "media_type", Type: "string", About: "Only requests of this type; `tv` is a show.", Values: []string{"movie", "tv", "album"}}
@@ -45,6 +46,11 @@ var (
 )
 
 const (
+	apiSeerrReady = `{"state": "ready", "error_code": null, "progress": null, "summary": {"people": 13, "skipped_people": [{"name": "Riley", "reason": "plex", "requests": 11, "issues": 1}],
+ "oldest_request": "2023-03-04T10:12:00Z", "newest_request": "2026-12-26T20:03:00Z",
+ "requests": {"found": 214, "new": 187, "already": 15, "unlisted": 1, "available": 151, "approved": 14, "pending": 6, "declined": 14, "failed": 2},
+ "issues": {"found": 9, "new": 8, "already": 0, "unlisted": 0, "open": 3, "fixed": 5}, "blocked_titles": {"found": 4, "new": 3, "already": 1, "unlisted": 0}, "left_out": 0},
+ "last_import": {"state": "completed", "finished_at": "2026-12-20T16:12:00Z", "requests": 40, "issues": 2, "blocked_titles": 0, "people_skipped": 2}}`
 	apiExampleRequest = `"id": 42, "media_type": "tv", "tmdb_id": 1396, "album_id": null, "title": "Breaking Bad", "artist": null, "year": 2008,
  "poster_url": null, "seasons": [1, 2], "is_4k": false, "status": "pending", "decline_reason": null, "mine": true, "following": false,
  "followers": 1, "revision": 1, "created_at": "2026-12-01T18:30:00Z", "updated_at": "2026-12-01T18:30:00Z", "download": null, "download_stage": null`
@@ -170,6 +176,24 @@ var apiRequestDetails = map[string]apiDetail{
 	"GET /api/admin-requests/blocklist": {
 		Answer: `{"titles": [{"media_type": "movie", "tmdb_id": 603, "album_id": null, "tvdb_id": null, "title": "The Matrix", "artist": null, "year": 1999,
  "poster_url": null, "reason": "Not for this server", "blocked_by": "Alex", "created_at": "2026-12-01T18:30:00Z", "updated_at": "2026-12-01T18:30:00Z"}]}`,
+	},
+	"GET /api/admin-requests/seerr-import":    {Answer: apiSeerrReady},
+	"DELETE /api/admin-requests/seerr-import": {Answer: `{"state": "none", "error_code": null, "progress": null, "summary": null, "last_import": null}`, Errors: []apiError{apiSeerrBusy}},
+	"POST /api/admin-requests/seerr-import/check": {
+		Status: 202,
+		Body: []apiField{{Name: "address", Type: "string", Required: true, About: "Where Seerr is, starting with `http://` or `https://`, with its path if it has one."},
+			{Name: "api_key", Type: "string", Required: true, About: "Seerr's API key, from its **Settings → General**. It is used once and not saved."}},
+		Example: `{"address": "http://192.168.1.10:5055", "api_key": "the API key"}`,
+		Answer:  `{"state": "reading", "error_code": null, "progress": {"step": "connecting", "done": 0, "total": null, "seconds": 0}, "summary": null, "last_import": null}`,
+		Errors:  []apiError{apiBadBody, {400, "INVALID_SEERR", "The address or the API key isn't valid."}, apiSeerrBusy, apiNotJSON, apiShuttingDown},
+	},
+	"POST /api/admin-requests/seerr-import/start": {
+		Status: 202,
+		Body: []apiField{{Name: "requests", Type: "boolean", About: "Import the requests."}, {Name: "issues", Type: "boolean", About: "Import the issues, with their comments."},
+			{Name: "blocked_titles", Type: "boolean", About: "Import the blocked titles."}},
+		Example: `{"requests": true, "issues": true, "blocked_titles": true}`,
+		Answer:  `{"state": "importing", "error_code": null, "progress": {"step": "importing", "done": 0, "total": 198, "seconds": 0}, "summary": null, "last_import": null}`,
+		Errors:  []apiError{apiBadBody, {400, "NOTHING_CHOSEN", "None of the three is `true`."}, {409, "SEERR_NOT_CHECKED", "There is no finished check, or its hour is over."}, apiNotJSON, apiShuttingDown},
 	},
 	"PUT /api/admin-requests/blocklist": {
 		Sometimes: []apiField{{Name: "tmdb_id", About: "Instead of `album_id`, for a movie or show."}},

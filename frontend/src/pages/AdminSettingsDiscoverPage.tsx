@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { useArrApps } from '../hooks/useArrApps'
 import { RequestApps } from '../components/discover/RequestApps'
 import { RequestLimitsCard } from '../components/discover/RequestLimitsCard'
+import { SeerrImportCard } from '../components/discover/SeerrImportCard'
 import {
   DISCOVER_SETTINGS_PATH, discoverSettingsChanged, discoverSettingsForm, fetchDiscoverSettings, saveDiscoverSettings,
   type DiscoverSettings, type DiscoverSettingsForm,
@@ -122,7 +123,8 @@ function DiscoverSettingsFields({ saved, refresh }: { saved: DiscoverSettings; r
 
 /**
  * Settings → Discover: browsing, the Arr apps that take
- * requests and what MUM sends them, and how much each person may request.
+ * requests and what MUM sends them, how much each person may request, and
+ * importing from Seerr.
  */
 export const AdminSettingsDiscoverPage = () => {
   const { data, error, mutate } = useSWR(DISCOVER_SETTINGS_PATH, fetchDiscoverSettings)
@@ -141,6 +143,7 @@ export const AdminSettingsDiscoverPage = () => {
         <DiscoverSettingsFields key={data.revision} saved={data} refresh={() => mutate()} />
       )}
       <RequestLimitsCard />
+      <SeerrImportCard />
     </div>
   )
 }

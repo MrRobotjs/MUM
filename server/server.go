@@ -87,6 +87,7 @@ type App struct {
 	diskImages       *diskImageCache
 	debugLogs        *debugPayloadLog
 	tautulli         tautulliBoard
+	seerr            seerrBoard
 	plexCounts       plexCountCache
 	refreshProgress  refreshProgressBoard
 	liveLibraries    liveLibraryBoard
@@ -282,6 +283,10 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/admin-requests/summary", a.requestReviewSummary)
 	handle("GET /api/admin-requests/blocklist", a.listBlocklist)
 	handle("PUT /api/admin-requests/blocklist", a.blockTitle)
+	handle("GET /api/admin-requests/seerr-import", a.seerrStatus)
+	handle("DELETE /api/admin-requests/seerr-import", a.discardSeerr)
+	handle("POST /api/admin-requests/seerr-import/check", a.checkSeerr)
+	handle("POST /api/admin-requests/seerr-import/start", a.startSeerrImport)
 	handle("DELETE /api/admin-requests/blocklist/{kind}/{title}", a.unblockTitle)
 	handle("POST /api/admin-requests/{request}/approve", a.decideRequest("approved"))
 	handle("POST /api/admin-requests/{request}/decline", a.decideRequest("declined"))

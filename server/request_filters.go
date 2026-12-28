@@ -37,11 +37,7 @@ func requestFiltersFrom(w http.ResponseWriter, query url.Values, searched string
 			fail(w, 400, "INVALID_CURSOR", "Invalid page")
 			return requestFilters{}, false
 		}
-		if f.oldest {
-			f.and("r.id>?", before)
-		} else {
-			f.and("r.id<?", before)
-		}
+		f.and(afterEntrySQL("media_requests", "r", f.oldest), before, before)
 	}
 	if kind := query.Get("media_type"); kind != "" && !query.Has("tmdb_id") && !query.Has("album_id") {
 		if requestPermissionFor[kind] == "" {
@@ -55,6 +51,17 @@ func requestFiltersFrom(w http.ResponseWriter, query url.Values, searched string
 		f.and(condition, args...)
 	}
 	return f, true
+}
+
+// afterEntrySQL matches the rows of alias that come after an entry of table in
+// a list by when they were made, oldest or newest first. It takes the entry's
+// ID twice. An entry that is gone meanwhile counts as made with its neighbour.
+func afterEntrySQL(table, alias string, oldest bool) string {
+	past, neighbour, order := "<", "<=", "DESC"
+	if oldest {
+		past, neighbour, order = ">", ">=", "ASC"
+	}
+	return "(" + alias + ".created_at," + alias + ".id)" + past + "((SELECT created_at FROM " + table + " WHERE id" + neighbour + "? ORDER BY id " + order + " LIMIT 1),?)"
 }
 
 // and narrows the list to requests that also meet a condition.

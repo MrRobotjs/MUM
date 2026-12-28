@@ -43,6 +43,7 @@ const (
 	handoffNoMetadata     = "LIDARR_NO_METADATA_PROFILE"
 	handoffAdding         = "LIDARR_ADDING_ARTIST"
 	handoffRemoved        = "ARR_TITLE_REMOVED"
+	handoffNotInApp       = "ARR_TITLE_NOT_IN_APP" // approved in Seerr, before MUM
 )
 
 type handoffJob struct {
@@ -638,6 +639,7 @@ var handoffFailureText = map[string]string{
 	handoffNoMetadata:     "Lidarr needs a metadata profile to add the artist; choose one in its request settings",
 	handoffAdding:         "Lidarr was still adding the artist; retry to send it again",
 	handoffRemoved:        "The title was removed from the app; retry to add it again",
+	handoffNotInApp:       "It was approved in Seerr but isn't in your Arr app; retry to send it",
 }
 
 // handoffAppBack replaces handoffNoApp's text once the app a retry would go to

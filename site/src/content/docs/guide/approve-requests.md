@@ -33,6 +33,10 @@ Open it to see why. Common reasons are an Arr app that's offline, a folder that 
 
 With the right permission, **Request as** puts the request in another person's name. It counts toward their limits and they get the notifications.
 
+## Coming from Seerr
+
+MUM can [import the requests](../import-from-seerr/) people made in Seerr, Overseerr or seerr-ng.
+
 ## Delete a request
 
 What happens in the Arr app is up to you. Under **Settings → Arr Apps**, **When deleting a request** can remove it from MUM only, from both, or ask each time.

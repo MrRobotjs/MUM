@@ -56,7 +56,7 @@ type issueView struct {
 // anonymousName stands in for a reporter who asked not to be named.
 const anonymousName = "Anonymous"
 
-// readIssues returns up to limit issues matching where in issue number order. The
+// readIssues returns up to limit issues matching where, by when they were reported. The
 // reporter of an anonymous issue is named only to them and Reveal Anonymous Reporters
 // holders. The reporter, Review Issues holders and followers of a public issue may reply;
 // anyone else who may report issues can follow an open public one.
@@ -74,7 +74,7 @@ func (a *App) readIssues(ctx context.Context, q interface {
 	 (SELECT count(*) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),
 	 coalesce((SELECT max(created_at) FROM media_issue_posts p WHERE p.issue_id=i.id AND p.kind='message'),i.created_at),i.revision,i.created_at,i.updated_at
 	 FROM media_issues i LEFT JOIN request_titles t ON t.id=i.title_id LEFT JOIN media_servers s ON s.id=i.server_id LEFT JOIN user_accounts u ON u.uuid=i.reported_by
-	 WHERE `+where+` ORDER BY i.id `+order+` LIMIT ?`, append(append([]any{viewer.UUID, viewer.UUID}, args...), limit)...)
+	 WHERE `+where+` ORDER BY i.created_at `+order+`,i.id `+order+` LIMIT ?`, append(append([]any{viewer.UUID, viewer.UUID}, args...), limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -159,11 +159,7 @@ func (a *App) listIssues(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "INVALID_CURSOR", "Invalid page")
 			return
 		}
-		op := "<"
-		if oldest {
-			op = ">"
-		}
-		where, args = append(where, "i.id"+op+"?"), append(args, cursor)
+		where, args = append(where, afterEntrySQL("media_issues", "i", oldest)), append(args, cursor, cursor)
 	}
 	mine := false
 	switch query.Get("scope") {

@@ -23,7 +23,7 @@ MUM (Multimedia User Management) looks after the people on your media servers: w
 - **Invites:** send one link that sets someone up on several servers, with the libraries you picked. Limit how often it works and how long their access lasts.
 - **Users:** see each person's accounts on every server in one place, and change what they can open.
 - **Streams, history and graphs:** see what's playing, stop a stream and look back at who watched what.
-- **Requests:** people browse movies, shows and music and ask for what's missing. Approved requests go to Radarr, Sonarr or Lidarr.
+- **Requests:** people browse movies, shows and music and ask for what's missing. Approved requests go to Radarr, Sonarr or Lidarr. What people already requested in Seerr or Overseerr can be brought over.
 - **Subscriptions:** offer free, trial or paid plans. People pay on Stripe's own page, so card details never reach MUM.
 - **Arr apps:** keep searching for missing titles at a gentle pace, and clear downloads that got stuck.
 - **Helpers:** give other people roles with only the permissions they need.

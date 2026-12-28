@@ -345,6 +345,10 @@ var apiGroups = []apiGroup{
 		{"POST /api/admin-requests/{request}/retry", "review_requests", "Retry a failed request", "Sends a failed request to its Arr app again, from the step it stopped at. A title that was removed from the app is added again. Refused while another open request covers the same."},
 		{"GET /api/admin-requests/blocklist", forAdministrators, "List blocked titles", "The titles nobody can request, newest first."},
 		{"PUT /api/admin-requests/blocklist", forAdministrators, "Block a title", "Stops a movie, show or album from being requested. Its pending requests are declined; approved ones go on."},
+		{"GET /api/admin-requests/seerr-import", forAdministrators, "Get the import from Seerr", "How far checking or importing is, what importing would add, and how the last import ended."},
+		{"POST /api/admin-requests/seerr-import/check", forAdministrators, "Check a Seerr", "Reads the requests, issues and blocked titles from Seerr, Overseerr or seerr-ng and works out what importing them would add. Nothing is imported yet, nothing is changed in Seerr, and the API key isn't saved. Follow it with **Get the import from Seerr**."},
+		{"POST /api/admin-requests/seerr-import/start", forAdministrators, "Import from Seerr", "Imports what the last check read. Requests keep who asked, when and their status. Nothing is sent to an Arr app and nobody is notified. Follow it with **Get the import from Seerr**."},
+		{"DELETE /api/admin-requests/seerr-import", forAdministrators, "Discard the Seerr check", "Stops the check, or forgets what it read. MUM does this by itself after an hour. An import that has started goes on."},
 		{"DELETE /api/admin-requests/blocklist/{kind}/{title}", forAdministrators, "Unblock a title", "Lets a movie, show or album be requested again. The title is the TMDB ID of a movie or show, or the MusicBrainz ID of an album. Requests that were declined stay declined."},
 	}},
 	{"Discover and requests", "Issues", "Problems people report, about a title or anything else. Reporting needs the Report Issues permission and reading other people's public issues needs View Issues.", []apiEndpoint{

@@ -157,7 +157,8 @@ type mediaRequestView struct {
 	DownloadStage *string `json:"download_stage"`
 }
 
-// readRequests returns up to limit requests matching where, newest first.
+// readRequests returns up to limit requests matching where, by when they were
+// made: newest first, or the other way around.
 func (a *App) readRequests(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, viewer, session string, limit int, f requestFilters) ([]mediaRequestView, error) {
@@ -173,7 +174,7 @@ func (a *App) readRequests(ctx context.Context, q interface {
 	 r.revision,r.created_at,r.updated_at,r.is_4k,d.size,d.size_left,d.downloads,d.state,d.eta,`+downloadStageSQL+`
 	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id
 	 LEFT JOIN request_downloads d ON d.request_id=r.id AND r.status='processing' AND d.seen_at>?
-	 WHERE `+f.where+` ORDER BY r.id `+order+` LIMIT ?`, append(append([]any{viewer, viewer, since, since}, f.args...), limit)...)
+	 WHERE `+f.where+` ORDER BY r.created_at `+order+`,r.id `+order+` LIMIT ?`, append(append([]any{viewer, viewer, since, since}, f.args...), limit)...)
 	if err != nil {
 		return nil, err
 	}

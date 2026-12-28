@@ -26,7 +26,7 @@ export default defineConfig({
         { label: 'Get started', items: ['install', 'first-setup', 'first-invite', 'add-a-server', 'open-to-others', 'backup-and-update'].map(page) },
         { label: 'Your people', items: ['invite', 'link-accounts', 'change-access', 'roles', 'profiles', 'inactive-people'].map(page) },
         { label: 'Watching', items: ['streams', 'history-and-graphs', 'old-history', 'discord-notifications'].map(page) },
-        { label: 'Requests', items: ['discover', 'approve-requests', 'request-limits', 'issues'].map(page) },
+        { label: 'Requests', items: ['discover', 'approve-requests', 'request-limits', 'issues', 'import-from-seerr'].map(page) },
         { label: 'Arr apps', items: ['connect-arr-apps', 'keep-searching', 'stuck-downloads'].map(page) },
         { label: 'Subscriptions', items: ['make-a-plan', 'stripe', 'missed-payments'].map(page) },
         { label: 'Scenarios', items: ['family', 'discord-community', 'free-trial', 'move-servers'].map(page) },

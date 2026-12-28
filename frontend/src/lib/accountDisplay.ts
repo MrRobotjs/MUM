@@ -134,6 +134,15 @@ export function formatRelativeTimestamp(value: string, now: string, settings: Di
   return formatDisplayTimestamp(value, settings, 'date');
 }
 
+/** A short time for a list of recent things: 7:46 AM today, Yesterday, Wed within the week, then Dec 19. */
+export function formatRecentTimestamp(value: string, now: string, settings: DisplayValues | undefined, locale?: string): string {
+  const days = displayCalendarDayDifference(value, now, settings);
+  if (days === null || !settings) return '—';
+  if (days >= 0) return formatInDisplayZone(value, settings, { hour: 'numeric', minute: '2-digit', hourCycle: settings.time_format === '12' ? 'h12' : 'h23' }, '—', locale);
+  if (days === -1) return 'Yesterday';
+  return formatInDisplayZone(value, settings, days > -7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' }, '—', locale);
+}
+
 export function displayExpirationInfo(value: string | null | undefined, now: string, settings: DisplayValues | undefined) {
   if (!value) return null;
   const days = displayCalendarDayDifference(value, now, settings);

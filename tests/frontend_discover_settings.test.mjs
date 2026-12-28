@@ -66,7 +66,7 @@ test('Discover follows its switches across the app', async () => {
   assert.match(sidebar, /discover && !isFocusedRoute/);
   assert.match(titleRequest, /allows\(title!\.media_type, fourK\)/);
   assert.doesNotMatch(discover, /MyRequests|My requests/);
-  assert.match(account, /requests \? <RequestNotificationsCard/);
+  assert.match(account, /discover \? <div[^>]*><RequestNotificationsCard/);
   assert.match(discord, /Turn on requests in Settings → Discover to get these/);
   assert.doesNotMatch(page, /requests-movies|requests-tv|form\.movies|form\.tv/);
   assert.match(card, /ARR_APPS\[arr\.kind\]\.name/);

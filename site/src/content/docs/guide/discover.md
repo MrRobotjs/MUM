@@ -32,7 +32,7 @@ For each kind there is also an automatic approval permission. Requests from peop
 
 1. Open **Discover** and search or browse.
 2. Open a title and choose to request it. For shows they pick seasons, for music single albums.
-3. Follow it under **Requests**, or get a notification when it's ready.
+3. Follow it under **Requests**, or get a [notification](../notifications/) when it's ready.
 
 It works the same way on a phone.
 

@@ -59,8 +59,8 @@ var apiGroups = []apiGroup{
 		{"PUT /api/account/display", forMembers, "Save my display settings", "Saves the time zone and time format the app shows times in."},
 		{"GET /api/account/preferences", forMembers, "Get my preferences", "Which optional parts of the app the account shows, such as the stream counter."},
 		{"PUT /api/account/preferences", forMembers, "Save my preferences", "Saves which optional parts of the app the account shows."},
-		{"GET /api/account/request-notifications", forMembers, "Get my request notification setting", "Whether the account is told about its requests."},
-		{"PUT /api/account/request-notifications", forMembers, "Save my request notification setting", "Turns notifications about the account's requests on or off."},
+		{"GET /api/account/request-notifications", forMembers, "Get my request notification setting", "Whether the account is told about requests and issues."},
+		{"PUT /api/account/request-notifications", forMembers, "Save my request notification setting", "Turns the account's notifications about requests and issues on or off."},
 		{"GET /api/account/sessions", forMembers, "List my signed-in devices", "The devices and browsers the account is signed in on."},
 		{"DELETE /api/account/sessions/{session}", forMembers, "Sign out one of my devices", "Ends one of the account's sessions."},
 		{"POST /api/account/sessions/sign-out-others", forMembers, "Sign out my other devices", "Ends every session of the account but this one."},
@@ -403,8 +403,8 @@ var apiGroups = []apiGroup{
 		{"POST /api/arr-apps/{app}/stuck-downloads/run", forAdministrators, "Check for stuck downloads now", "Moves the app's next check to now. It can remove downloads if removing is turned on."},
 	}},
 	{"Messages", "Notifications", "The notifications shown in the app.", []apiEndpoint{
-		{"GET /api/notifications", forMembers, "List notifications", "The caller's notifications and how many are unread."},
-		{"POST /api/notifications/state", forMembers, "Mark or dismiss notifications", "Marks chosen notifications or all of them as read, or dismisses chosen ones."},
+		{"GET /api/notifications", forMembers, "List notifications", "The caller's notifications of the last 30 days and how many are unread. Older ones are deleted."},
+		{"POST /api/notifications/state", forMembers, "Mark, dismiss or restore notifications", "Marks chosen notifications or all of them as read, dismisses chosen ones or all of them, or brings dismissed ones back."},
 	}},
 	{"Messages", "Destinations", "Where MUM posts messages, such as a Discord webhook.", []apiEndpoint{
 		{"GET /api/settings/destinations", forAdministrators, "List destinations", "The destinations, the triggers they can post and the details conditions can test."},

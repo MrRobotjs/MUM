@@ -67,12 +67,12 @@ var apiMessageDetails = map[string]apiDetail{
 	"GET /api/notifications": {
 		Query: []apiField{{Name: "after", Type: "integer", About: "For the next page, the `next_after` of the page you have."}},
 		Answer: `{"actor_uuid": "` + apiExampleActor + `", "content_revision": 3, "inbox_revision": 1, "notifications": [{"id": 3, "timestamp": "2026-12-23T18:30:00Z", "notification_type": "ISSUE_OPENED", "title": "Issue #14 reopened", "message": "alex reopened \"A Movie\" (2026).",
- "read": false, "resolved": false, "link": "/issues/14"}], "total": 1, "unread_count": 1, "next_after": null}`,
+ "read": false, "resolved": false, "link": "/issues/14", "poster_url": "/api/discover/images?…", "media_type": "movie", "issue_status": "open"}], "total": 1, "unread_count": 1, "next_after": null}`,
 		Errors: []apiError{{400, "INVALID_NOTIFICATION_QUERY", "`after` isn't a page."}},
 	},
 	"POST /api/notifications/state": {
 		Body: []apiField{apiExpectActor, {Name: "content_revision", Type: "integer", Required: true, About: "The `content_revision` you read."}, {Name: "inbox_revision", Type: "integer", Required: true, About: "The `inbox_revision` you read."},
-			{Name: "operation", Type: "string", Required: true, About: "What to do.", Values: []string{"read", "read_all", "dismiss"}}, {Name: "notification_ids", Type: "integers", About: "Which ones, 1 to 100. Leave it out for `read_all`."}},
+			{Name: "operation", Type: "string", Required: true, About: "What to do.", Values: []string{"read", "read_all", "dismiss", "dismiss_all", "restore"}}, {Name: "notification_ids", Type: "integers", About: "Which ones, 1 to 100. Leave it out for `read_all` and `dismiss_all`. For `restore`, dismissed ones, up to 10,000."}},
 		Example: `{"expected_actor_uuid": "` + apiExampleActor + `", "content_revision": 3, "inbox_revision": 1, "operation": "read", "notification_ids": [3]}`,
 		Answer:  `{"actor_uuid": "` + apiExampleActor + `", "content_revision": 3, "inbox_revision": 2, "operation": "read", "notification_ids": [3]}`,
 		Errors: []apiError{apiBadBody, {400, "INVALID_NOTIFICATION_CHANGE", "Something is missing, repeated or doesn't fit the operation."}, {403, "FORBIDDEN", "`expected_actor_uuid` isn't the caller."}, {404, "NOT_FOUND", "One of the notifications isn't there."},

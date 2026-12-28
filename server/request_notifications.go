@@ -79,15 +79,21 @@ type notificationViewer struct {
 	Reveal     bool
 }
 
-// notificationFrom limits notices to the viewer's; use it with viewer.args().
-const notificationFrom = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
+// notificationScope limits notices to the viewer's, dismissed or not; use it
+// with viewer.args(). It leaves out notices past the 30 days, except that
+// plan endings are waiting, which lasts until someone checks them.
+const notificationScope = ` FROM admin_notifications n LEFT JOIN admin_notification_receipts r ON r.notification_id=n.id AND r.user_uuid=?
  WHERE (n.audience='administrators' AND (? OR ? AND n.request_id IS NOT NULL OR ? AND n.issue_id IS NOT NULL) OR n.recipient_uuid=?) AND (? OR n.request_id IS NOT NULL OR n.issue_id IS NOT NULL OR n.member_id IS NOT NULL)
- AND ((n.request_id IS NULL AND n.issue_id IS NULL) OR ?) AND coalesce(r.dismissed,0)=0
+ AND ((n.request_id IS NULL AND n.issue_id IS NULL) OR ?)
+ AND (n.occurred_at>=` + notificationCutoffSQL + ` OR n.notification_type='SUBSCRIPTION_ENDINGS_HELD' AND n.resolved=0)
  AND (n.issue_id IS NULL OR n.audience='administrators' OR EXISTS (
   SELECT 1 FROM media_issues i WHERE i.id=n.issue_id AND (i.reported_by=n.recipient_uuid OR (i.visibility='public' AND ? AND EXISTS (
    SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=i.id AND f.user_uuid=n.recipient_uuid
   )))
  ))`
+
+// notificationFrom also leaves out what the viewer dismissed.
+const notificationFrom = notificationScope + ` AND coalesce(r.dismissed,0)=0`
 
 func (v notificationViewer) args(extra ...any) []any {
 	return append([]any{v.UUID, v.Admin, v.Reviewer, v.Moderator, v.UUID, v.Admin, v.Requests, v.ViewIssues}, extra...)

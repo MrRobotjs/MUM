@@ -9,7 +9,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useAlerts } from '../../contexts/AlertContext'
 import { REQUEST_NOTIFICATIONS_PATH, fetchRequestNotifications, saveRequestNotifications } from '../../lib/requestNotifications'
 
-/** One switch for request notifications; it saves when turned. */
+/** One switch for request and issue notifications; it saves when turned. */
 export function RequestNotificationsCard() {
   const { user, hasAdminAccess } = useAuth()
   const { success, error: showError } = useAlerts()
@@ -21,7 +21,7 @@ export function RequestNotificationsCard() {
     setBusy(true)
     try {
       await mutate(await saveRequestNotifications(enabled), { revalidate: false })
-      success(enabled ? 'Request notifications turned on.' : 'Request notifications turned off.')
+      success(enabled ? 'Request and issue notifications turned on.' : 'Request and issue notifications turned off.')
     } catch (e) {
       showError((e as Error).message)
     } finally {
@@ -31,13 +31,13 @@ export function RequestNotificationsCard() {
 
   return (
     <Card>
-      <SettingHeader title="Notifications" info={<>
-        <p>MUM tells you when a request you made or joined is approved, declined or ready to watch.</p>
-        {hasAdminAccess ? <p>As an administrator you also hear when someone makes a request and when sending one to an Arr app fails.</p> : null}
+      <SettingHeader title="Requests and issues" info={<>
+        <p>MUM tells you when a request you made or joined is approved, declined or ready to watch, and when something changes on an issue you reported or follow.</p>
+        {hasAdminAccess ? <p>As an administrator you also hear when someone makes a request when sending one to an Arr app fails, and when someone reports or answers an issue.</p> : null}
       </>} />
       <CardContent className="space-y-3">
         <div className="account-preference-row flex items-start justify-between gap-4">
-          <Label htmlFor="request-notifications">Request notifications</Label>
+          <Label htmlFor="request-notifications">Request and issue notifications</Label>
           <Switch id="request-notifications" checked={data ?? false} onCheckedChange={(value) => void change(value)} disabled={busy || isLoading || data === undefined} />
         </div>
         {error ? (

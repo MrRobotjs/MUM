@@ -44,6 +44,13 @@ const STATUS_LOOK: Record<TitleStatus, { fill: string; icon: IconDefinition }> =
 /** A badge for a type of title takes the colour of the Arr app it goes to. */
 const typeFill = (type: RequestMediaType) => ARR_LOOK[arrKindFor(type)].fill
 
+/** The small round mark on a poster's corner that says what happened to the title. */
+export const PosterMark = ({ tone, icon }: { tone: keyof typeof STATUS_FILLS; icon: IconDefinition }) => (
+  <span aria-hidden className={cn('absolute -right-1.5 -bottom-1 flex size-5.5 items-center justify-center rounded-full border-2 border-surface text-[0.625rem]', STATUS_FILLS[tone])}>
+    <FontAwesomeIcon icon={icon} />
+  </span>
+)
+
 type PillSize = 'sm' | 'md'
 
 /**

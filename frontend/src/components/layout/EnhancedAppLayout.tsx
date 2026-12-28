@@ -6,7 +6,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useLocation, Link } from '@tanstack/react-router';
 import { AppSidebar } from './AppSidebar';
 import { ModeToggle } from './ModeToggle';
-import { NotificationDropdown } from './NotificationDropdown';
+import { NotificationsDrawer } from './NotificationsDrawer';
 import { ActivityDropdown } from './ActivityDropdown';
 import { NavUser } from './NavUser';
 import { useAuth } from '../../contexts/AuthContext';
@@ -171,7 +171,7 @@ export const EnhancedAppLayout = ({
             </Breadcrumb>
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {hasAdminAccess && <ActivityDropdown />}
-              <NotificationDropdown />
+              <NotificationsDrawer />
               <NavUser user={{ name: user?.display_name || user?.username || 'User', avatar: '' }} />
             </div>
           </div>

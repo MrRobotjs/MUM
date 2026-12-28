@@ -77,7 +77,6 @@ import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsNetworkPage from '../pages/AdminSettingsNetworkPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
 import AdminSettingsPage from '../pages/AdminSettingsPage';
-import AdminNotificationsPage from '../pages/AdminNotificationsPage';
 import RequestsPage from '../pages/RequestsPage';
 const ApiDocsPage = lazy(() => import('../pages/ApiDocsPage'));
 import AccountSettingsPage from '../pages/AccountSettingsPage';
@@ -189,7 +188,6 @@ const discoverTitle = createRoute({
   component: DiscoverTitlePage,
   validateSearch: tvdbSearch,
 })
-const adminNotifications = createRoute({ getParentRoute: () => adminRoute, path: 'notifications', component: AdminNotificationsPage })
 const requestsRoute = createRoute({ getParentRoute: () => rootRoute, path: 'requests', component: () => <SignedInGuard><AppShell discoverOnly /></SignedInGuard> })
 const requestsIndex = createRoute({ getParentRoute: () => requestsRoute, path: '/', component: RequestsPage })
 const adminAccountTabs = ['overview', 'privacy', 'credentials', 'linked-accounts', 'subscription', 'preferences', 'notifications'] as const
@@ -410,7 +408,6 @@ const routeTree = rootRoute.addChildren([
     adminWildcardRedirect,
     adminDashboard,
     adminGraphs,
-    adminNotifications,
     adminStreaming,
     adminHistory,
     adminArrAppsOverview,

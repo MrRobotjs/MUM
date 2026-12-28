@@ -37,7 +37,7 @@ const (
 func (a *App) runServerHealth(ctx context.Context) {
 	timer := time.NewTimer(5 * time.Second)
 	defer timer.Stop()
-	// Old uptime history is pruned hourly, the first time a minute after start.
+	// Old uptime history and notifications are pruned hourly, the first time a minute after start.
 	lastPrune := time.Now().Add(-uptimePruneInterval + time.Minute)
 	for {
 		select {
@@ -64,6 +64,9 @@ func (a *App) runServerHealth(ctx context.Context) {
 			lastPrune = now
 			if err := a.pruneUptime(ctx, now); err != nil && ctx.Err() == nil {
 				a.logger.Warn("Uptime history cleanup failed", "code", consoleErrorCode(err))
+			}
+			if err := a.pruneNotifications(ctx); err != nil && ctx.Err() == nil {
+				a.logger.Warn("Notification cleanup failed", "code", consoleErrorCode(err))
 			}
 		}
 		timer.Reset(serverHealthTick)

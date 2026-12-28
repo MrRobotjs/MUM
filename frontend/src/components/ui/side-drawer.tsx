@@ -30,6 +30,10 @@ type SideDrawerProps = {
   description?: ReactNode
   /** Buttons for the bar at the bottom; without them there is no bar. */
   actions?: ReactNode
+  /** A button in the header, before Close. It takes the icon's place on a phone. */
+  headerAction?: ReactNode
+  /** A bar at the bottom for a note or a link, instead of buttons. */
+  footer?: ReactNode
   onEscapeKeyDown?: (event: KeyboardEvent) => void
   children: ReactNode
 }
@@ -39,7 +43,7 @@ type SideDrawerProps = {
  * place while the body scrolls, and on a phone it leaves a 48px strip of the
  * page showing, which closes it when tapped.
  */
-export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel, description, actions, onEscapeKeyDown, children }: SideDrawerProps) {
+export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel, description, actions, headerAction, footer, onEscapeKeyDown, children }: SideDrawerProps) {
   const returnFocus = useReturnFocus(open)
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -52,7 +56,7 @@ export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel,
         {...(description || countLabel ? {} : { "aria-describedby": undefined })}
       >
         <SheetHeader className="min-h-16 shrink-0 flex-row items-center gap-3 border-b border-border bg-surface-raised py-2.5 pr-3 pl-4">
-          <IconCircle icon={icon} />
+          <IconCircle icon={icon} className={headerAction ? "max-sm:hidden" : undefined} />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <SheetTitle className="truncate leading-snug">{title}</SheetTitle>
@@ -61,12 +65,14 @@ export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel,
             {description ? <SheetDescription className="truncate">{description}</SheetDescription>
               : countLabel ? <SheetDescription className="sr-only">{countLabel}</SheetDescription> : null}
           </div>
+          {headerAction}
           <SheetClose asChild>
             <Button type="button" variant="ghost" size="icon" aria-label="Close" className="text-muted-foreground"><FontAwesomeIcon icon={faXmark} /></Button>
           </SheetClose>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-4">{children}</div>
         {actions ? <div data-drawer-actions className="flex shrink-0 gap-2 border-t border-border bg-surface-raised px-4 py-3 *:flex-1">{actions}</div> : null}
+        {footer ? <div data-drawer-footer className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-t border-border bg-surface-raised px-4 text-sm text-muted-foreground">{footer}</div> : null}
       </SheetContent>
     </Sheet>
   )

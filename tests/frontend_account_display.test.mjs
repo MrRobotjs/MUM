@@ -96,3 +96,18 @@ test('account display adapters and timestamp consumers', async t => {
     await assert.rejects(a.saveOwnDisplay(state(), values()), /Refresh/);
   });
 });
+
+test('recent times get shorter the older they are, by the account’s own days', async () => {
+  const { formatRecentTimestamp } = await load();
+  const now = '2026-12-23T18:00:00Z', utc = { mode: 'utc', time_format: '12', time_zone: null };
+  const show = (value, display = utc) => formatRecentTimestamp(value, now, display, 'en-US').replace(/\s/g, ' ');
+  assert.equal(show('2026-12-23T07:46:00Z'), '7:46 AM');
+  assert.equal(show('2026-12-23T19:05:00Z', { ...utc, time_format: '24' }), '19:05');
+  assert.equal(show('2026-12-22T23:59:00Z'), 'Yesterday');
+  assert.equal(show('2026-12-17T12:00:00Z'), 'Thu');
+  assert.equal(show('2026-12-16T12:00:00Z'), 'Dec 16');
+  // Just after midnight in UTC is still the day before in New York.
+  assert.equal(show('2026-12-23T02:00:00Z', { mode: 'named', time_format: '12', time_zone: 'America/New_York' }), 'Yesterday');
+  assert.equal(formatRecentTimestamp('2026-12-23T07:46:00Z', now, undefined), '—');
+  assert.equal(show('not a date'), '—');
+});

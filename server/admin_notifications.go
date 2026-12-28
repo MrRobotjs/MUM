@@ -22,7 +22,42 @@ type adminNotification struct {
 	Resolved  bool   `json:"resolved"`
 	// Link is the page a notice opens, for request notices.
 	Link *string `json:"link,omitempty"`
+	// PosterURL and MediaType are for notices about a title.
+	PosterURL *string `json:"poster_url,omitempty"`
+	MediaType string  `json:"media_type,omitempty"`
+	// IssueStatus is how the issue a notice is about stands now.
+	IssueStatus string `json:"issue_status,omitempty"`
 }
+
+// notificationCutoffSQL is when the oldest listed notice may have happened:
+// notices are listed for 30 days, and an hourly cleanup then deletes them.
+const notificationCutoffSQL = `strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')`
+
+const notificationPruneBatch = 1000
+
+// pruneNotifications deletes notices past the 30 days in short batches.
+// An unhandled one of the kinds listed below also records that the
+// administrators were told, so it stays, out of sight, until it is handled;
+// without it they would be told again.
+func (a *App) pruneNotifications(ctx context.Context) error {
+	query := `DELETE FROM admin_notifications WHERE id IN (SELECT id FROM admin_notifications WHERE occurred_at<` + notificationCutoffSQL + `
+	 AND (resolved=1 OR notification_type NOT IN ('ACCOUNT_EXPIRED','SERVICE_EXPIRED','SUBSCRIPTION_ENDINGS_HELD','SUBSCRIPTION_PAYMENT_PROBLEM')) LIMIT ?)`
+	for {
+		var removed int64
+		err := a.store.write(ctx, func(tx *sql.Tx) error {
+			result, err := tx.ExecContext(ctx, query, notificationPruneBatch)
+			if err != nil {
+				return err
+			}
+			removed, err = result.RowsAffected()
+			return err
+		})
+		if err != nil || removed < notificationPruneBatch {
+			return err
+		}
+	}
+}
+
 type notificationSnapshot struct {
 	Actor   string `json:"actor_uuid"`
 	Content int64  `json:"content_revision"`
@@ -57,6 +92,11 @@ func notificationAuthority(ctx context.Context, tx *sql.Tx, actor, access string
 func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 	actor, ok := a.principal(w, r)
 	if !ok {
+		return
+	}
+	session, err := a.sessionID(r)
+	if err != nil {
+		domainError(w, err)
 		return
 	}
 	after := int64(9007199254740992)
@@ -102,7 +142,7 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
   AND (p.author_uuid=iss.reported_by OR EXISTS(SELECT 1 FROM issue_subscriptions f WHERE f.issue_id=iss.id AND f.user_uuid=p.author_uuid)) ORDER BY p.id DESC LIMIT 1),''),
  coalesce(pl.name,sc.plan_name,''),CASE WHEN n.audience='administrators' THEN coalesce(`+humanNameSQL("mu")+`,(SELECT j.requested_username FROM provisioning_jobs j WHERE j.id=sc.job_id),'Someone') ELSE '' END,coalesce(pm.grace_ends_at,''),EXISTS(SELECT 1 FROM plan_access x WHERE x.member_id=pm.id AND x.state='attention'),coalesce(pm.trial,0),coalesce(pm.by_stripe,0),
  coalesce((SELECT p.name FROM plan_members next JOIN plans p ON p.id=next.plan_id WHERE next.user_uuid=pm.user_uuid AND next.id>pm.id AND next.started_at=pm.ended_at),''),
- sc.job_id IS NOT NULL AND sc.state='done',coalesce((SELECT j.status='failed' FROM provisioning_jobs j WHERE j.id=sc.job_id),0)`+
+ sc.job_id IS NOT NULL AND sc.state='done',coalesce((SELECT j.status='failed' FROM provisioning_jobs j WHERE j.id=sc.job_id),0),coalesce(t.poster,'')`+
 		strings.Replace(notificationFrom, " WHERE ", ` LEFT JOIN media_requests q ON q.id=n.request_id LEFT JOIN media_issues iss ON iss.id=n.issue_id
  LEFT JOIN request_titles t ON t.id=coalesce(q.title_id,iss.title_id) LEFT JOIN user_accounts asker ON asker.uuid=coalesce(q.requested_by,iss.reported_by)
  LEFT JOIN plan_members pm ON pm.id=n.member_id LEFT JOIN plans pl ON pl.id=pm.plan_id LEFT JOIN stripe_checkouts sc ON sc.id=n.checkout_id LEFT JOIN user_accounts mu ON mu.uuid=coalesce(pm.user_uuid,sc.user_uuid) WHERE `, 1)+
@@ -111,7 +151,7 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	items := []adminNotification{}
+	items, now := []adminNotification{}, time.Now()
 	for rows.Next() {
 		var item adminNotification
 		var subject, roles string
@@ -119,15 +159,19 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		var mediaType, albumID, artist, title, asker, reason string
 		var tmdb, issue int64
 		var year *int64
-		var problem, issueStatus, issueSubject, replier, issueProgress, issueLastKind string
+		var problem, issueStatus, issueSubject, replier, issueProgress, issueLastKind, poster string
 		var duplicateOf *int64
 		var yours bool
 		var subscription subscriptionNotice
 		if err = rows.Scan(&item.ID, &item.Timestamp, &item.Kind, &item.Resolved, &item.Read, &subject, &roles, &request, &mediaType, &tmdb, &albumID, &artist, &title, &year, &asker, &reason,
 			&issue, &problem, &issueStatus, &issueSubject, &duplicateOf, &yours, &issueProgress, &issueLastKind, &replier,
-			&subscription.Plan, &subscription.Who, &subscription.AccessEnds, &subscription.Left, &subscription.Trial, &subscription.ByStripe, &subscription.Next, &subscription.SignUp, &subscription.Review); err != nil {
+			&subscription.Plan, &subscription.Who, &subscription.AccessEnds, &subscription.Left, &subscription.Trial, &subscription.ByStripe, &subscription.Next, &subscription.SignUp, &subscription.Review, &poster); err != nil {
 			break
 		}
+		if validImageRef(poster) {
+			item.PosterURL = a.discoverImageURL(session, poster, now)
+		}
+		item.MediaType, item.IssueStatus = mediaType, issueStatus
 		if issue != 0 {
 			notice := issueNotice{Kind: item.Kind, Issue: issue, Title: title, Artist: artist, Year: year, Subject: issueSubject, Who: asker, Problem: problem, Status: issueStatus, Progress: issueProgress, LastKind: issueLastKind, DuplicateOf: duplicateOf, Yours: yours}
 			if item.Kind == noticeIssueReply && replier != "" {
@@ -219,17 +263,26 @@ func (a *App) notificationList(w http.ResponseWriter, r *http.Request) {
 		Next          *int64              `json:"next_after"`
 	}{snapshot, items, total, unread, next})
 }
+
+// notificationChangeLimit is how many notices one change may touch.
+const notificationChangeLimit = 10000
+
 func validNotificationChange(p notificationChange) bool {
 	if !validAdminMemberCursor(p.Actor) || p.Content < 1 || p.Inbox < 1 {
 		return false
 	}
-	if p.Operation != "read" && p.Operation != "read_all" && p.Operation != "dismiss" {
+	most := 100
+	switch p.Operation {
+	case "read_all", "dismiss_all":
+		return len(p.IDs) == 0
+	case "read", "dismiss":
+	case "restore":
+		// Undoes a dismiss_all, which has no limit of its own.
+		most = notificationChangeLimit
+	default:
 		return false
 	}
-	if p.Operation == "read_all" {
-		return len(p.IDs) == 0
-	}
-	if len(p.IDs) < 1 || len(p.IDs) > 100 {
+	if len(p.IDs) < 1 || len(p.IDs) > most {
 		return false
 	}
 	seen := map[int64]bool{}
@@ -259,8 +312,12 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 		return result, ErrConflict
 	}
 	ids := append([]int64{}, p.IDs...)
-	if p.Operation == "read_all" {
-		rows, err := tx.QueryContext(ctx, `SELECT n.id`+notificationFrom+` AND n.resolved=0 AND coalesce(r.is_read,0)=0 ORDER BY n.id LIMIT 10001`, viewer.args()...)
+	if p.Operation == "read_all" || p.Operation == "dismiss_all" {
+		query := `SELECT n.id` + notificationFrom
+		if p.Operation == "read_all" {
+			query += ` AND n.resolved=0 AND coalesce(r.is_read,0)=0`
+		}
+		rows, err := tx.QueryContext(ctx, query+` ORDER BY n.id LIMIT ?`, viewer.args(notificationChangeLimit+1)...)
 		if err != nil {
 			return result, err
 		}
@@ -279,12 +336,18 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 			return result, err
 		}
 	}
-	if len(ids) == 0 || len(ids) > 10000 {
+	if len(ids) == 0 || len(ids) > notificationChangeLimit {
 		return result, ErrConflict
 	}
-	for _, id := range ids {
+	// Named notices must be the viewer's: listed ones, or dismissed ones to
+	// restore. The rest were just read from the viewer's list.
+	from := notificationFrom
+	if p.Operation == "restore" {
+		from = notificationScope + ` AND coalesce(r.dismissed,0)=1`
+	}
+	for _, id := range p.IDs {
 		var read bool
-		if err := tx.QueryRowContext(ctx, `SELECT (n.resolved=1 OR coalesce(r.is_read,0)=1)`+notificationFrom+` AND n.id=?`, viewer.args(id)...).Scan(&read); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT (n.resolved=1 OR coalesce(r.is_read,0)=1)`+from+` AND n.id=?`, viewer.args(id)...).Scan(&read); err != nil {
 			// Someone who isn't an administrator is refused rather than told
 			// whether another notice exists.
 			if errors.Is(err, sql.ErrNoRows) && !viewer.Admin {
@@ -292,14 +355,17 @@ func commitNotificationChange(ctx context.Context, tx *sql.Tx, p notificationCha
 			}
 			return result, err
 		}
-		if p.Operation != "dismiss" && read {
+		if p.Operation == "read" && read {
 			return result, ErrConflict
 		}
 	}
 	for _, id := range ids {
-		if p.Operation == "dismiss" {
+		switch p.Operation {
+		case "dismiss", "dismiss_all":
 			_, err = tx.ExecContext(ctx, `INSERT INTO admin_notification_receipts(user_uuid,notification_id,dismissed) VALUES(?,?,1) ON CONFLICT(user_uuid,notification_id) DO UPDATE SET dismissed=1`, p.Actor, id)
-		} else {
+		case "restore":
+			_, err = tx.ExecContext(ctx, "UPDATE admin_notification_receipts SET dismissed=0 WHERE user_uuid=? AND notification_id=?", p.Actor, id)
+		default:
 			_, err = tx.ExecContext(ctx, `INSERT INTO admin_notification_receipts(user_uuid,notification_id,is_read) VALUES(?,?,1) ON CONFLICT(user_uuid,notification_id) DO UPDATE SET is_read=1`, p.Actor, id)
 		}
 		if err != nil {

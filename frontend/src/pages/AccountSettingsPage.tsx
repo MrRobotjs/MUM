@@ -218,7 +218,7 @@ const InitialCredentialsForm = ({ initialUsername, onSuccess }: InitialCredentia
 
 const AccountSettingsPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
-  const { requests } = useDiscoverFeature();
+  const { discover } = useDiscoverFeature();
   const subscriptions = useSubscriptionsFeature();
   const profiles = useProfilesFeature();
   const { formatTimestamp: formatIsoDate } = useAccountDisplay();
@@ -358,15 +358,16 @@ const AccountSettingsPage = () => {
         </section>}
 
         {activeTab === "preferences" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-          <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you, and what MUM tells you about" />
+          <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you" />
           <div className="account-settings-panels">
             <AccountDisplayCard />
-            {requests ? <RequestNotificationsCard /> : null}
           </div>
         </section>}
 
         {activeTab === "notifications" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-          <TabHeading icon={faBell} title="Notifications" description="Notifications coming soon" />
+          <TabHeading icon={faBell} title="Notifications" description="What MUM tells you about" />
+          {discover ? <div className="account-settings-panels"><RequestNotificationsCard /></div>
+            : <p className="text-sm text-muted-foreground">Discover is off, so there’s nothing to choose here.</p>}
         </section>}
       </div>
     </div>

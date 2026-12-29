@@ -65,7 +65,7 @@ export function EditAvatar({ account, name }: Props) {
     {account.error ? <Button size="sm" variant="outline" onClick={() => void account.mutate().catch(() => {})}>Retry loading avatar</Button> :
       <Button size="sm" variant="outline" disabled={!account.current} onClick={open}><Icon icon={faPen} />Edit avatar</Button>}
     <ResponsiveDialog open={Boolean(original)} onOpenChange={value => { if (!value) close(); }}
-      size="md" title="Edit avatar" icon={faUserPen} description="Choose a character and a background color."
+      size="md" icon={faUserPen} title="Edit avatar" description="Choose a character and a background color."
       footerClassName="avatar-actions" closeButton={!busy}
       footer={<>
         <Button variant="ghost" disabled={busy} onClick={() => { setCharacter(0); setColor(colors[0]); }}><Icon icon={faRotateLeft} />Reset</Button>

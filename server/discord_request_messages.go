@@ -22,6 +22,7 @@ const discordRequestRound = 10
 const (
 	discordAmber = 0xf0b232
 	discordRed   = 0xda373c
+	discordGrey  = 0x80848e
 )
 
 type discordReviewMessage struct {

@@ -83,8 +83,11 @@ People can ask for movies and shows with `/request`, without opening MUM. First 
 ### Ask for a title
 
 1. Type `/request` and the title, and send it.
-2. MUM shows the best match, whether you already have it and how much you can still request. If it's the wrong title, choose another result from the menu.
-3. Choose **Request**. For a show, request every season or choose some from the menu.
+2. MUM shows the results, five to a page, with their poster, what they're about and whether you already have them. Use **Next page** and **Previous page** to see more.
+3. Choose the button with the title's name. You see more about it, such as its rating and length, and how much you can still request. **Back to results** returns to the list.
+4. Choose **Request**. For a show, request every season or choose some from the menu.
+
+If there's only one result, it opens right away. A title's name leads to its page at TMDB.
 
 Only the person who asks sees this. When the request is approved, declined or ready to watch, the bot sends them a direct message. MUM's own notifications keep working as well.
 

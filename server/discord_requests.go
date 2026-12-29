@@ -21,19 +21,23 @@ import (
 const (
 	discordCommand = "request"
 
-	pressTitles  = "titles"  // choosing another result; the rest is the search
-	pressSeasons = "seasons" // choosing seasons; the rest is the show
+	pressTitles  = "titles"  // titles:PAGE:SEARCH, a page of results
+	pressTitle   = "title"   // title:movie:ID:PAGE:SEARCH, one of them
+	pressSeasons = "seasons" // seasons:tv:ID:PAGE:SEARCH, choosing seasons
 	pressAsk     = "ask"     // ask:movie:ID, ask:tv:ID or ask:tv:ID:1,2
 	pressApprove = "approve" // the rest is the request
 	pressDecline = "decline"
 )
 
 const (
-	// discordSearchLimit leaves room for a menu's name in front of the search.
-	discordSearchLimit = 80
+	// discordSearchLimit leaves room in a button's ID for the rest of it.
+	discordSearchLimit = 70
+	// discordResults is how many titles a page shows.
+	discordResults = 5
 	// discordSeasonsChosen keeps the chosen seasons within a button's ID.
 	discordSeasonsChosen = 15
-	discordOverview      = 350
+	discordOverview      = 600
+	discordShortOverview = 220
 )
 
 // discordRequestsOff is the problem shown while MUM takes no requests.
@@ -43,7 +47,7 @@ const discordLinkFirst = "Link your Discord account in MUM first: open Account S
 
 func isRequestPress(button string) bool {
 	action, _, _ := strings.Cut(button, ":")
-	return slices.Contains([]string{pressTitles, pressSeasons, pressAsk, pressApprove, pressDecline}, action)
+	return slices.Contains([]string{pressTitles, pressTitle, pressSeasons, pressAsk, pressApprove, pressDecline}, action)
 }
 
 func (a *App) discordRequestAnswer(ctx context.Context, s discordBotSettings, press discordbot.Press) (discordbot.Message, error) {
@@ -68,22 +72,26 @@ func (a *App) discordRequestAnswer(ctx context.Context, s discordBotSettings, pr
 	var answer discordbot.Message
 	switch action {
 	case "":
-		answer, err = a.discordSearchAnswer(ctx, actor, press.Text, titleRef{})
+		answer, err = a.discordSearchAnswer(ctx, actor, press.Text, 1)
 	case pressTitles:
-		if len(press.Values) != 1 {
-			return gone, nil
-		}
-		title, _, ok := readDiscordTitle(press.Values[0])
+		back, ok := readDiscordSearch(rest)
 		if !ok {
 			return gone, nil
 		}
-		answer, err = a.discordSearchAnswer(ctx, actor, rest, title)
-	case pressSeasons:
-		title, seasons, ok := readDiscordTitle(rest + ":" + strings.Join(press.Values, ","))
-		if !ok || title.MediaType != "tv" || len(seasons) == 0 {
+		answer, err = a.discordSearchAnswer(ctx, actor, back.query, back.page)
+	case pressTitle:
+		title, back, ok := readDiscordResult(rest)
+		if !ok {
 			return gone, nil
 		}
-		answer, err = a.discordTitleAnswer(ctx, actor, title, seasons)
+		answer, err = a.discordTitleAnswer(ctx, actor, title, nil, back)
+	case pressSeasons:
+		title, back, ok := readDiscordResult(rest)
+		_, seasons, chosen := readDiscordTitle(discordTitleID(title, nil) + ":" + strings.Join(press.Values, ","))
+		if !ok || !chosen || title.MediaType != "tv" {
+			return gone, nil
+		}
+		answer, err = a.discordTitleAnswer(ctx, actor, title, seasons, back)
 	case pressAsk:
 		title, seasons, ok := readDiscordTitle(rest)
 		if !ok {
@@ -133,6 +141,33 @@ func readDiscordTitle(id string) (title titleRef, seasons []int, ok bool) {
 	return title, seasons, true
 }
 
+// discordSearch is the page of results a title was opened from. Without a
+// search there is no way back.
+type discordSearch struct {
+	page  int
+	query string
+}
+
+func (s discordSearch) id() string { return strconv.Itoa(s.page) + ":" + s.query }
+
+func readDiscordSearch(id string) (discordSearch, bool) {
+	number, query, _ := strings.Cut(id, ":")
+	page, err := strconv.Atoi(number)
+	return discordSearch{page, query}, err == nil && page > 0 && query != ""
+}
+
+// readDiscordResult reads a title, and the results it was opened from if any.
+func readDiscordResult(id string) (title titleRef, back discordSearch, ok bool) {
+	parts := strings.SplitN(id, ":", 3)
+	if len(parts) < 2 {
+		return title, back, false
+	}
+	if title, _, ok = readDiscordTitle(parts[0] + ":" + parts[1]); ok && len(parts) == 3 {
+		back, ok = readDiscordSearch(parts[2])
+	}
+	return title, back, ok
+}
+
 // discordRequester is the MUM account behind a Discord account, or why it
 // can't request now.
 func (a *App) discordRequester(ctx context.Context, discordID string) (actor Principal, refusal string, err error) {
@@ -173,17 +208,17 @@ func (a *App) discordRequester(ctx context.Context, discordID string) (actor Pri
 	return actor, "", err
 }
 
-// discordSearchAnswer shows one result of a search, the first unless another
-// was chosen, with the others in a menu.
-func (a *App) discordSearchAnswer(ctx context.Context, actor Principal, query string, chosen titleRef) (discordbot.Message, error) {
+// discordSearchAnswer shows a page of results, each with its poster and what it
+// is about, and a button to open it. A single result opens right away.
+func (a *App) discordSearchAnswer(ctx context.Context, actor Principal, query string, page int) (discordbot.Message, error) {
 	query = strings.Join(strings.Fields(query), " ")
 	if runes := []rune(query); len(runes) > discordSearchLimit {
-		query = string(runes[:discordSearchLimit])
+		query = strings.TrimSpace(string(runes[:discordSearchLimit]))
 	}
 	if query == "" {
 		return discordbot.Message{Text: "Type what you are looking for after /request."}, nil
 	}
-	titles, _, _, err := a.searchTitles(ctx, query, "", 1)
+	titles, _, more, err := a.searchTitles(ctx, query, "", 1)
 	if errors.Is(err, errSearchUnavailable) {
 		return discordbot.Message{Text: "Searching doesn't work right now. Try again in a moment."}, nil
 	}
@@ -193,30 +228,76 @@ func (a *App) discordSearchAnswer(ctx context.Context, actor Principal, query st
 	if err != nil {
 		return discordbot.Message{}, err
 	}
-	titles = slices.DeleteFunc(titles, func(t *discoverTitle) bool { return t.Blocked })
-	titles = titles[:min(len(titles), discordbot.MenuChoices)]
-	if len(titles) == 0 {
+	// Discord refuses a message with the same button twice.
+	seen := map[titleRef]bool{}
+	titles = slices.DeleteFunc(titles, func(t *discoverTitle) bool {
+		title := titleRef{MediaType: t.MediaType, TMDBID: t.TMDBID}
+		skip := t.Blocked || !title.valid() || seen[title]
+		seen[title] = true
+		return skip
+	})
+	switch len(titles) {
+	case 0:
 		return discordbot.Message{Text: "Nothing found for **" + liveText(query) + "**. Check the spelling."}, nil
+	case 1:
+		return a.discordTitleAnswer(ctx, actor, titleRef{MediaType: titles[0].MediaType, TMDBID: titles[0].TMDBID}, nil, discordSearch{})
 	}
-	if chosen.TMDBID == 0 {
-		chosen = titleRef{MediaType: titles[0].MediaType, TMDBID: titles[0].TMDBID}
+	pages := (len(titles) + discordResults - 1) / discordResults
+	page = min(page, pages)
+	answer := discordbot.Message{Text: "Results for **" + liveText(query) + "**"}
+	if pages > 1 {
+		answer.Text += ", page " + strconv.Itoa(page) + " of " + strconv.Itoa(pages)
 	}
-	answer, err := a.discordTitleAnswer(ctx, actor, chosen, nil)
-	if err != nil {
-		return answer, err
+	if page == pages && more > 1 {
+		answer.Text += ". Not here? Type more of the title."
 	}
-	menu := discordbot.Menu{ID: pressTitles + ":" + query, Hint: "Choose another result"}
-	for _, t := range titles {
-		if t.MediaType == chosen.MediaType && t.TMDBID == chosen.TMDBID {
-			continue
-		}
-		menu.Choices = append(menu.Choices, discordbot.Choice{Label: clip(discordTitleName(t.Title, t.Year), discordbot.MenuText-1), About: mediaTypeLabels[t.MediaType],
-			Value: discordTitleID(titleRef{MediaType: t.MediaType, TMDBID: t.TMDBID}, nil)})
+	for _, t := range titles[(page-1)*discordResults : min(page*discordResults, len(titles))] {
+		title := titleRef{MediaType: t.MediaType, TMDBID: t.TMDBID}
+		embed := discordTitleEmbed(t, discordShortOverview)
+		status := discordTitleStatus(len(t.Availability) > 0, t.Request)
+		embed.Color = discordStatusColor(status)
+		embed.Fields = []discordbot.Field{{Name: "Kind", Value: mediaTypeLabels[t.MediaType], Inline: true}, {Name: "Status", Value: status, Inline: true}}
+		answer.Embeds = append(answer.Embeds, embed)
+		answer.Buttons = append(answer.Buttons, discordbot.Button{ID: pressTitle + ":" + discordTitleID(title, nil) + ":" + discordSearch{page, query}.id(),
+			Label: shorten(discordTitleName(t.Title, t.Year), discordbot.ButtonText), Style: discordbot.ButtonPrimary})
 	}
-	if len(menu.Choices) > 0 {
-		answer.Menus = append(answer.Menus, menu)
+	turn := func(to int, label string) {
+		answer.Buttons = append(answer.Buttons, discordbot.Button{ID: pressTitles + ":" + discordSearch{to, query}.id(), Label: label, Style: discordbot.ButtonSecondary, NewRow: to < page || page == 1})
+	}
+	if page > 1 {
+		turn(page-1, "Previous page")
+	}
+	if page < pages {
+		turn(page+1, "Next page")
 	}
 	return answer, nil
+}
+
+// discordTitleEmbed is what every picture of a title begins with. Its name
+// leads to the title's page at TMDB.
+func discordTitleEmbed(t *discoverTitle, overview int) discordbot.Embed {
+	embed := discordbot.Embed{Title: liveKindIcon(discordKind(t.MediaType)) + " " + liveMarkdown.Replace(shorten(discordTitleName(t.Title, t.Year), 100)),
+		URL: "https://www.themoviedb.org/" + t.MediaType + "/" + strconv.FormatInt(t.TMDBID, 10), Description: liveMarkdown.Replace(shorten(t.Overview, overview))}
+	if poster := publicPoster(t.poster); poster != "" {
+		embed.Thumbnail = &discordbot.Image{URL: poster}
+	}
+	return embed
+}
+
+// shorten is clip for text people read: what is cut off ends in dots.
+func shorten(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if short := clip(text, limit-1); short != clip(text, limit) {
+		return strings.TrimSpace(short) + "…"
+	}
+	return clip(text, limit)
+}
+
+func discordLength(minutes int) string {
+	if minutes < 60 {
+		return strconv.Itoa(minutes) + " min"
+	}
+	return strings.TrimSuffix(strconv.Itoa(minutes/60)+" h "+strconv.Itoa(minutes%60)+" min", " 0 min")
 }
 
 func discordTitleName(title string, year *int) string {
@@ -227,8 +308,17 @@ func discordTitleName(title string, year *int) string {
 }
 
 // discordTitleAnswer shows a title with what can be requested of it. For a
-// show, chosen are the seasons picked from its menu.
-func (a *App) discordTitleAnswer(ctx context.Context, actor Principal, title titleRef, chosen []int) (discordbot.Message, error) {
+// show, chosen are the seasons picked from its menu. back is where Back to
+// results leads.
+func (a *App) discordTitleAnswer(ctx context.Context, actor Principal, title titleRef, chosen []int, back discordSearch) (discordbot.Message, error) {
+	answer, err := a.discordTitleCard(ctx, actor, title, chosen, back)
+	if back.query != "" {
+		answer.Buttons = append(answer.Buttons, discordbot.Button{ID: pressTitles + ":" + back.id(), Label: "Back to results", Style: discordbot.ButtonSecondary})
+	}
+	return answer, err
+}
+
+func (a *App) discordTitleCard(ctx context.Context, actor Principal, title titleRef, chosen []int, back discordSearch) (discordbot.Message, error) {
 	details, _, err := a.titleDetails(ctx, title.MediaType, title.TMDBID, nil)
 	if errors.Is(err, errTMDBNotFound) {
 		return discordbot.Message{Text: "This title is gone. Search again with /request."}, nil
@@ -242,12 +332,13 @@ func (a *App) discordTitleAnswer(ctx context.Context, actor Principal, title tit
 	if details.Blocked {
 		return discordbot.Message{}, titleBlocked
 	}
-	embed := &discordbot.Embed{Title: liveKindIcon(discordKind(title.MediaType)) + " " + liveText(discordTitleName(details.Title, details.Year)), Description: liveMarkdown.Replace(clip(details.Overview, discordOverview)), Color: discordBlue}
-	if poster := publicPoster(details.poster); poster != "" {
-		embed.Thumbnail = &discordbot.Image{URL: poster}
-	}
+	picture := discordTitleEmbed(&details.discoverTitle, discordOverview)
+	embed := &picture
 	answer := discordbot.Message{Embed: embed}
 	field := func(name, value string) {
+		if name == "Status" {
+			embed.Color = discordStatusColor(value)
+		}
 		if value != "" {
 			embed.Fields = append(embed.Fields, discordbot.Field{Name: name, Value: value, Inline: true})
 		}
@@ -262,9 +353,21 @@ func (a *App) discordTitleAnswer(ctx context.Context, actor Principal, title tit
 		if allowed == nil && len(details.Availability) == 0 && details.Request == nil {
 			answer.Buttons = []discordbot.Button{{ID: pressAsk + ":" + discordTitleID(title, nil), Label: "Request", Style: discordbot.ButtonPrimary}}
 		}
-	} else if err := a.discordSeasons(ctx, details, title, chosen, allowed == nil, &answer, field); err != nil {
+	} else if err := a.discordSeasons(ctx, details, title, chosen, allowed == nil, back, &answer, field); err != nil {
 		return answer, err
 	}
+	if details.ReleaseDate != nil {
+		if day, err := time.Parse(time.DateOnly, *details.ReleaseDate); err == nil {
+			field("Released", day.Format("January 2, 2006"))
+		}
+	}
+	if details.Runtime != nil && *details.Runtime > 0 {
+		field("Length", discordLength(*details.Runtime))
+	}
+	if details.Rating != nil && *details.Rating > 0 {
+		field("Rating", strconv.FormatFloat(*details.Rating, 'f', 1, 64)+" of 10")
+	}
+	field("Genres", clip(liveMarkdown.Replace(strings.Join(details.Genres[:min(len(details.Genres), 3)], ", ")), 200))
 	if allowed != nil {
 		answer.Text = "Your MUM account can't request " + mediaTypeWords[title.MediaType].Many + "."
 		return answer, nil
@@ -272,6 +375,19 @@ func (a *App) discordTitleAnswer(ctx context.Context, actor Principal, title tit
 	left, err := discordAllowance(ctx, a.store.reader, actor.UUID, title.MediaType)
 	field("Left", left)
 	return answer, err
+}
+
+// discordStatusColor is the colour of a status, as on the badges in MUM.
+func discordStatusColor(status string) int {
+	switch status {
+	case "Available":
+		return liveGreen
+	case "Pending":
+		return discordAmber
+	case "Not requested":
+		return discordGrey
+	}
+	return discordBlue
 }
 
 // discordKind is the kind liveKindIcon knows a title by.
@@ -303,7 +419,7 @@ func discordTitleStatus(available bool, request *discoverRequestState) string {
 
 // discordSeasons adds where a show's seasons stand, and the menu and button to
 // request the ones nobody has or asked for.
-func (a *App) discordSeasons(ctx context.Context, details discoverDetails, title titleRef, chosen []int, allowed bool, answer *discordbot.Message, field func(name, value string)) error {
+func (a *App) discordSeasons(ctx context.Context, details discoverDetails, title titleRef, chosen []int, allowed bool, back discordSearch, answer *discordbot.Message, field func(name, value string)) error {
 	have, err := a.catalogueSeasons(ctx, details.TMDBID, details.TVDBID, false)
 	if err != nil {
 		return err
@@ -346,7 +462,11 @@ func (a *App) discordSeasons(ctx context.Context, details discoverDetails, title
 	// Of a very long show the newest seasons are the ones offered.
 	slices.SortFunc(free, func(a, b discoverSeason) int { return b.Number - a.Number })
 	free = free[:min(len(free), discordbot.MenuChoices)]
-	menu := discordbot.Menu{ID: pressSeasons + ":" + discordTitleID(title, nil), Hint: "Or choose seasons", Most: min(len(free), discordSeasonsChosen)}
+	id := pressSeasons + ":" + discordTitleID(title, nil)
+	if back.query != "" {
+		id += ":" + back.id()
+	}
+	menu := discordbot.Menu{ID: id, Hint: "Or choose seasons", Most: min(len(free), discordSeasonsChosen)}
 	for _, season := range slices.Backward(free) {
 		menu.Choices = append(menu.Choices, discordbot.Choice{Label: discordSeasonName(season.Number), Value: strconv.Itoa(season.Number), About: plural(season.Episodes, "episode", "episodes")})
 	}
@@ -413,7 +533,7 @@ func (a *App) discordAsk(ctx context.Context, actor Principal, discordID string,
 	if err != nil {
 		return discordbot.Message{}, err
 	}
-	answer, err := a.discordTitleAnswer(ctx, actor, title, nil)
+	answer, err := a.discordTitleAnswer(ctx, actor, title, nil, discordSearch{})
 	if err != nil {
 		// The request is made, whatever became of the picture of it.
 		answer = discordbot.Message{}

@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -113,10 +116,15 @@ func TestRequestingFromDiscordFollowsMUM(t *testing.T) {
 	f := newBotFixture(t)
 	_, user := f.allowRequests(t, "", "request_movies")
 	answer := f.typed(t, "  the   matrix ")
-	has(t, answer, "The Matrix \\\\(1999\\\\)", "Not requested", `"custom_id":"ask:movie:603"`, `"custom_id":"titles:the matrix"`, `"value":"tv:1399"`, "https://image.tmdb.org/")
+	has(t, answer, "The Matrix \\\\(1999\\\\)", "A hacker learns the truth", "Not requested", `"label":"The Matrix (1999)"`, `"custom_id":"title:movie:603:1:the matrix"`, `"custom_id":"title:tv:1399:1:the matrix"`, "https://image.tmdb.org/", "https://www.themoviedb.org/movie/603", "Type more of the title")
+	if strings.Contains(answer, "ask:") || strings.Contains(answer, "Next page") {
+		t.Fatal(answer)
+	}
+	has(t, f.chose(t, "title:movie:603:1:the matrix"), `"custom_id":"ask:movie:603"`, `"custom_id":"titles:1:the matrix"`, "March 31, 1999", "2 h 16 min", "8.2 of 10", "Action")
+	has(t, f.chose(t, "titles:1:the matrix"), `"custom_id":"title:movie:603:1:the matrix"`)
 	// Shows can be looked at, but not requested without the permission.
-	show := f.chose(t, "titles:the matrix", "tv:1399")
-	has(t, show, "Thrones", "can't request shows", `"value":"movie:603"`)
+	show := f.chose(t, "title:tv:1399:1:the matrix")
+	has(t, show, "Thrones", "can't request shows", "Back to results")
 	if strings.Contains(show, "ask:tv") || strings.Contains(show, "seasons:") {
 		t.Fatal(show)
 	}
@@ -128,7 +136,7 @@ func TestRequestingFromDiscordFollowsMUM(t *testing.T) {
 	has(t, f.pressed(t, elsewhere), "only work in ", "#"+botChannel)
 	has(t, f.pressed(t, other), "no longer does anything")
 	has(t, f.pressed(t, stranger), "Link your Discord account")
-	for _, button := range []string{"ask:movie:0", "ask:album:1", "ask:movie:603:1", "ask:x", "titles:x", "seasons:tv:1399", "approve:1"} {
+	for _, button := range []string{"ask:movie:0", "ask:album:1", "ask:movie:603:1", "ask:x", "titles:x", "titles:0:x", "titles:1:", "title:movie:603:x", "title:album:1", "seasons:tv:1399", "approve:1"} {
 		if answer := f.chose(t, button); strings.Contains(answer, "Requested") {
 			t.Fatal(button, answer)
 		}
@@ -143,7 +151,7 @@ func TestRequestingFromDiscordFollowsMUM(t *testing.T) {
 		t.Fatal(by, told, err)
 	}
 	has(t, f.chose(t, "ask:movie:603"), "already requested this")
-	if answer := f.typed(t, "matrix"); strings.Contains(answer, "ask:movie") {
+	if answer := f.chose(t, "title:movie:603"); strings.Contains(answer, "ask:movie") {
 		t.Fatal(answer)
 	}
 	// Nobody else can do anything with it once the account is closed.
@@ -155,7 +163,7 @@ func TestRequestLimitsCountInDiscord(t *testing.T) {
 	f := newBotFixture(t)
 	f.allowRequests(t, "", "request_movies", "request_series")
 	activityExec(t, f.store, "UPDATE request_limit_defaults SET movie_limit=1,movie_days=7,season_limit=1,season_days=7")
-	has(t, f.typed(t, "matrix"), "1 of 1 movie in 7 days")
+	has(t, f.chose(t, "title:movie:603"), "1 of 1 movie in 7 days")
 	has(t, f.chose(t, "ask:movie:603"), "✅ Requested", "0 of 1 movie")
 	has(t, f.chose(t, "ask:movie:10378"), "limited to 1 movie")
 	if status := requestStatuses(t, f.store); status != "pending" {
@@ -166,10 +174,10 @@ func TestRequestLimitsCountInDiscord(t *testing.T) {
 func TestSeasonsAreChosenInDiscord(t *testing.T) {
 	f := newBotFixture(t)
 	f.allowRequests(t, "", "request_series")
-	show := f.chose(t, "titles:thrones", "tv:1399")
-	has(t, show, `"custom_id":"seasons:tv:1399"`, "Request every season", `"label":"Season 1"`)
-	picked := f.chose(t, "seasons:tv:1399", "1")
-	has(t, picked, `"custom_id":"ask:tv:1399:1"`, "Request 1 season", "Chosen")
+	show := f.chose(t, "title:tv:1399:1:thrones")
+	has(t, show, `"custom_id":"seasons:tv:1399:1:thrones"`, "Request every season", `"label":"Season 1"`)
+	picked := f.chose(t, "seasons:tv:1399:1:thrones", "1")
+	has(t, picked, `"custom_id":"titles:1:thrones"`, `"custom_id":"ask:tv:1399:1"`, "Request 1 season", "Chosen")
 	has(t, f.chose(t, "ask:tv:1399:1"), "✅ Requested")
 	var seasons string
 	if err := f.store.reader.QueryRow("SELECT group_concat(season_number) FROM media_request_seasons").Scan(&seasons); err != nil || seasons != "1" {
@@ -366,9 +374,70 @@ func TestRequestsAreAnsweredWhileTheBotRuns(t *testing.T) {
 		}
 	}
 	send(2, 2, map[string]any{"name": "request", "options": []map[string]any{{"name": "title", "type": 3, "value": "matrix"}}}, nil)
-	waitUntil(t, "the title", answered(`"custom_id":"ask:movie:603"`))
+	waitUntil(t, "the title", answered(`"custom_id":"title:movie:603:1:matrix"`))
 	send(3, 3, map[string]any{"custom_id": "ask:movie:603", "component_type": 2}, map[string]any{"id": "8", "flags": 64})
 	waitUntil(t, "the request", answered("✅ Requested"))
 	// The helpers see it right away instead of at the next minute.
 	waitUntil(t, "the message for helpers", func() bool { return len(f.discord.shownIn(botReviewChannel)) == 1 })
+}
+
+func TestSearchResultsHavePages(t *testing.T) {
+	f := newBotFixture(t)
+	f.allowRequests(t, "", "request_movies")
+	results := []map[string]any{{"media_type": "movie", "id": 1, "title": "Alien 1"}}
+	for id := range 12 {
+		results = append(results, map[string]any{"media_type": "movie", "id": id + 1, "title": "Alien " + strconv.Itoa(id+1), "release_date": "1979-05-25", "overview": strings.Repeat("*long* ", 200)})
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		found := results
+		if r.URL.Query().Get("query") == "only" {
+			found = results[2:3]
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 1, "results": found})
+	}))
+	defer server.Close()
+	f.app.tmdb.base = server.URL
+	query := strings.Repeat("alien ", 20)
+	page := func(answer string) (text string, titles, buttons int) {
+		t.Helper()
+		var m struct {
+			Content    string
+			Embeds     []struct{ Title, Description string }
+			Components []struct {
+				Components []struct {
+					ID string `json:"custom_id"`
+				}
+			}
+		}
+		_, body, _ := strings.Cut(answer, "@original ")
+		if err := json.Unmarshal([]byte(body), &m); err != nil {
+			t.Fatal(err, answer)
+		}
+		seen, length := map[string]bool{}, liveLength(m.Content)
+		for _, row := range m.Components {
+			for _, button := range row.Components {
+				if len(button.ID) > 100 || seen[button.ID] {
+					t.Fatal("Discord refuses this button", button.ID)
+				}
+				seen[button.ID] = true
+			}
+		}
+		for _, embed := range m.Embeds {
+			length += liveLength(embed.Title) + liveLength(embed.Description)
+		}
+		if length > liveEmbedLimit || len(m.Components) > 5 {
+			t.Fatal("too much for one message", length)
+		}
+		return m.Content, len(m.Embeds), len(seen)
+	}
+	for number, want := range map[int][2]int{1: {5, 6}, 2: {5, 7}, 3: {2, 3}, 99: {2, 3}} {
+		answer := f.chose(t, "titles:"+strconv.Itoa(number)+":"+query[:discordSearchLimit])
+		text, titles, buttons := page(answer)
+		if titles != want[0] || buttons != want[1] || !strings.Contains(text, "page "+strconv.Itoa(min(number, 3))+" of 3") {
+			t.Fatal(number, text, titles, buttons)
+		}
+	}
+	if text, titles, _ := page(f.typed(t, query)); titles != 5 || !strings.Contains(text, "page 1 of 3") {
+		t.Fatal(text, titles)
+	}
 }

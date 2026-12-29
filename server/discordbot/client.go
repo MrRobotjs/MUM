@@ -101,6 +101,7 @@ type Image struct {
 
 type Embed struct {
 	Title       string  `json:"title,omitempty"`
+	URL         string  `json:"url,omitempty"` // where the title leads
 	Description string  `json:"description,omitempty"`
 	Color       int     `json:"color,omitempty"`
 	Fields      []Field `json:"fields,omitempty"`
@@ -112,8 +113,10 @@ type Embed struct {
 // Message is what a message says. Each menu has a row to itself, and the
 // buttons follow in rows of five. Discord allows five rows.
 type Message struct {
-	Text    string
-	Embed   *Embed
+	Text  string
+	Embed *Embed
+	// Embeds follow Embed, one below the other. Discord allows ten in all.
+	Embeds  []Embed
 	Menus   []Menu
 	Buttons []Button
 }
@@ -137,6 +140,7 @@ func newMessage(m Message) message {
 	if m.Embed != nil {
 		out.Embeds = append(out.Embeds, *m.Embed)
 	}
+	out.Embeds = append(out.Embeds, m.Embeds...)
 	out.Mentions.Parse = []string{}
 	return out
 }

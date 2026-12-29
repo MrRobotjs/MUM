@@ -22,6 +22,9 @@ const (
 // ButtonsInRow is how many buttons Discord allows side by side.
 const ButtonsInRow = 5
 
+// ButtonText is how long the words on a button can be.
+const ButtonText = 80
+
 const (
 	actionRow       = 1
 	buttonComponent = 2
@@ -36,6 +39,8 @@ type Button struct {
 	// ID comes back when the button is pressed.
 	ID, Label, Emoji string
 	Style            ButtonStyle
+	// NewRow puts it below the buttons before it, also when it would still fit.
+	NewRow bool
 }
 
 func (b Button) MarshalJSON() ([]byte, error) {
@@ -66,12 +71,12 @@ func newRows(menus []Menu, buttons []Button) []row {
 	for _, menu := range menus {
 		rows = append(rows, row{actionRow, []json.Marshaler{menu}})
 	}
-	for start := 0; start < len(buttons); start += ButtonsInRow {
-		side := []json.Marshaler{}
-		for _, button := range buttons[start:min(start+ButtonsInRow, len(buttons))] {
-			side = append(side, button)
+	for i, button := range buttons {
+		if last := len(rows) - 1; i > 0 && !button.NewRow && len(rows[last].Components) < ButtonsInRow {
+			rows[last].Components = append(rows[last].Components, button)
+			continue
 		}
-		rows = append(rows, row{actionRow, side})
+		rows = append(rows, row{actionRow, []json.Marshaler{button}})
 	}
 	return rows
 }

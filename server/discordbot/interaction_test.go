@@ -76,6 +76,10 @@ func TestButtonsGoInRowsOfFive(t *testing.T) {
 	if len(rows) != 2 || len(rows[0].Components) != 5 || len(rows[1].Components) != 2 {
 		t.Fatal(rows)
 	}
+	buttons[3].NewRow = true
+	if rows := newMessage(Message{Buttons: buttons}).Rows; len(rows) != 2 || len(rows[0].Components) != 3 || len(rows[1].Components) != 4 {
+		t.Fatal(rows)
+	}
 	encoded, _ := json.Marshal(rows[0].Components[0])
 	if string(encoded) != `{"type":2,"style":2,"label":"Statistics","emoji":{"name":"📊"},"custom_id":"s"}` {
 		t.Fatal(string(encoded))

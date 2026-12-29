@@ -32,6 +32,13 @@ export class EditOperationsClient {
   }finally{clearTimeout(timer);}
  }
  async prepare(user_uuids:string[],operation:EditIntent){const token=getAccessToken();const r=await this.request('/api/users/edit/prepare',{request_id:crypto.randomUUID(),user_uuids:[...user_uuids],operation});this.preparedSessions.set(r.id,token);return r;}
+ async reviewIds():Promise<string[]>{
+  const token=getAccessToken();
+  const response=await requestJson<{data:{operation_ids:string[]}}>('/api/users/edit/review',{retryAuthentication:false});
+  if(!token||token!==getAccessToken())throw Error('Session changed. Reopen Edit.');
+  return response.data.operation_ids;
+ }
+ ignore(r:EditReceipt){return this.request(`/api/edit-operations/${encodeURIComponent(r.id)}/ignore`,{revision:r.revision,acknowledge_uncertainty:true});}
  read(id:string){return this.request(`/api/edit-operations/${encodeURIComponent(id)}`);}
  execute(r:EditReceipt){if(!this.preparedSessions.has(r.id)||this.preparedSessions.get(r.id)!==getAccessToken())return Promise.reject(Error('Session changed or operation recovered. Read status instead.'));const key=r.id+':'+r.revision;let pending=this.dispatched.get(key);if(!pending){pending=this.request(`/api/edit-operations/${encodeURIComponent(r.id)}/execute`,{revision:r.revision,acknowledge_effects:true});this.dispatched.set(key,pending);}return pending;}
  reconcile(r:EditReceipt){return this.request(`/api/edit-operations/${encodeURIComponent(r.id)}/reconcile`,{revision:r.revision});}
@@ -61,7 +68,7 @@ export const reasonLabels:Record<string,string>={
  unavailable:'not available',server_unavailable:'the server is unavailable',service_only:'service accounts only',service_account_required:'service accounts only',
  not_primary_owner:'not linked to that local account',link_unavailable:'linking is not possible',move_unavailable:'moving is not possible',provider_rejected:'the server refused the change',
  setting_unsupported:'that server cannot change that setting',setting_unknown:'the server did not report the current setting',plex_managed_user:'a managed Plex user, who exists only in the Plex Home',plex_home_invite_pending:'a Plex Home invitation is still waiting for them',
- provider_inspection_failed:'the server could not be read',provider_not_verified:'the server did not confirm the change',remote_outcome_uncertain:'the server result is uncertain',
+ provider_inspection_failed:'the server could not be read',provider_not_verified:'the server did not confirm the change',ignored_unconfirmed:'review ended without confirming the server result',remote_outcome_uncertain:'the server result is uncertain',
  interrupted_before_dispatch:'interrupted before it was sent',plex_dynamic_all_unsupported:'Plex cannot switch this user to all libraries',
  no_expiration:'no expiration date',purge_protected:'protected from purges',shares_back:'shares back',plex_home:'a Plex Home member',recently_active:'played something recently',recently_joined:'joined recently',not_purgeable:'not a Plex account that can be purged',kept_on_another_server:'still active or protected on another of your Plex servers',not_supported:'only Plex, Jellyfin and Emby accounts',plex_impact_too_large:'too many Plex shares are affected',plex_impact_unavailable:'Plex shares could not be read',protected_plex_impact:'it would remove Plex access of the owner or an administrator',
 };

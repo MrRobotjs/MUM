@@ -51,6 +51,8 @@ func editDigest(value any) string {
 	return hex.EncodeToString(hash[:])
 }
 
+const deleteUsersEffect = "Retire local MUM accounts and unlink their services. Delete selected service accounts remotely before removing their MUM records and play history. A failed deletion can leave remote access disabled. Check unconfirmed results before choosing Ignore to release the server for sync."
+
 func validEditInput(op editOperationInput) bool {
 	if (op.Action == "set_4k_transcode") != (op.Allow4KTranscode != nil) || (op.Action == "set_purge_protection") != (op.PurgeProtected != nil) {
 		return false
@@ -516,7 +518,7 @@ func (a *App) newEdit(ctx context.Context, actor, access, request, hash string, 
 		stored.Effects = append(stored.Effects, "Change Downloads and Live TV on each eligible server account. Settings left as they are stay unchanged, and so does everything else on the account, its libraries included.")
 	}
 	if stored.Action == "delete_users" {
-		stored.Effects = append(stored.Effects, "Retire local MUM accounts and unlink their services. Delete selected service accounts remotely before removing their MUM records and play history. A failed deletion can leave remote access disabled; unknown outcomes require read-only reconciliation before further changes.")
+		stored.Effects = append(stored.Effects, deleteUsersEffect)
 	}
 	if warning, err := editLastSignInWarning(ctx, a.store.reader, stored); err != nil {
 		return stored, false, err

@@ -146,6 +146,8 @@ var apiGroups = []apiGroup{
 	}},
 	{"People", "Editing users", "Changes to many accounts at once. An edit is prepared first, which shows exactly what it will do, and then carried out.", []apiEndpoint{
 		{"POST /api/users/edit/prepare", "view_users", "Prepare an edit", "Checks the chosen accounts and returns what the edit would do to each, without changing anything. Linking, unlinking and moving accounts need the Link Accounts permission, deleting needs Delete Users and every other action needs Edit Users. The other addresses for an edit follow the same rule."},
+		{"GET /api/users/edit/review", "view_users", "Find edits waiting for review", "Lists your unresolved edits holding a server lock. You must still have permission for each action. Read each edit's result before choosing Check again or Ignore."},
+		{"POST /api/edit-operations/{operation}/ignore", "view_users", "Ignore an unconfirmed edit", "Only the original admin with permission for the action can ignore it. Records the uncertain results in the audit history and releases this edit's locks. No server request or account change is made. The next sync can pick up changes made on the server."},
 		{"POST /api/edit-operations/{operation}/execute", "view_users", "Carry out an edit", "Carries out a prepared edit after its effects are confirmed. It is refused if anything changed since it was prepared."},
 		{"GET /api/edit-operations/{operation}", "view_users", "Get an edit's result", "How an edit went for each account. Only the person who prepared it can read it."},
 		{"POST /api/edit-operations/{operation}/reconcile", "view_users", "Check an uncertain edit", "Asks the media servers what really happened when an edit ended without a clear answer."},

@@ -52,7 +52,9 @@ export function accountResult(outcome: string, reason: string, where: string): A
     case 'unchanged': return {word: 'Already set', tone: 'same', sentence: null};
     case 'unknown': return {word: 'Not confirmed', tone: 'warning', sentence: unknownSentence(reason, server)};
     case 'failed': return {word: 'Not changed', tone: 'failed', sentence: failedSentence(reason, server)};
-    case 'skipped': return {word: 'Skipped', tone: 'skipped', sentence: skippedSentence(reason, server)};
+    case 'skipped': return reason === 'ignored_unconfirmed'
+      ? {word: 'Ignored', tone: 'skipped', sentence: 'Review ended without confirming the server result. Sync can resume.'}
+      : {word: 'Skipped', tone: 'skipped', sentence: skippedSentence(reason, server)};
     case 'pending': return {word: 'Not started', tone: 'skipped', sentence: 'This change was not sent.'};
     default: return {word: asSentence(outcome.replace(/_/g, ' ')).replace(/\.$/, ''), tone: 'skipped', sentence: null};
   }

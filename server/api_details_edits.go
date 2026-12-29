@@ -90,6 +90,15 @@ var apiEditDetails = map[string]apiDetail{
 		Errors: []apiError{apiBadBody, {400, "INVALID_EDIT_OPERATION", "The action, its fields or `request_id` isn't valid, or nobody or more than 500 accounts were chosen."}, apiBadUsers, apiForbidden,
 			{409, "CONFLICT", "`request_id` was used for something else, or an account changed while the edit was prepared."}, apiNotJSON, apiServerBusy, apiShuttingDown},
 	},
+	"GET /api/users/edit/review": {Answer: `{"operation_ids":["` + apiExampleOperation + `"]}`, Errors: []apiError{apiForbidden}},
+	"POST /api/edit-operations/{operation}/ignore": {
+		Path: apiEditPath, Body: []apiField{apiEditRevision, {Name: "acknowledge_uncertainty", Type: "boolean", Required: true, About: "Must be true to end review of all unconfirmed results in this edit without verifying them."}},
+		Example: `{"revision":"3","acknowledge_uncertainty":true}`,
+		Answer: `{"id":"` + apiExampleOperation + `","revision":"4","state":"completed","action":"delete_users",
+ "results":[{"uuid":"` + apiExampleService + `","outcome":"skipped","reason":"ignored_unconfirmed"}],
+ "summary":{"updated":0,"deleted":0,"unchanged":0,"skipped":1,"failed":0,"unknown":0,"pending":0},"warnings":[],"effects":["` + deleteUsersEffect + `"]}`,
+		Errors: []apiError{apiBadBody, {400, "CONFIRMATION_REQUIRED", "Confirm that the outcome is unknown."}, apiNotYourEdit, apiNoEdit, {409, "CONFLICT", "The revision changed, work is pending, or the edit no longer needs review for an unknown result with a server lock."}, apiNotJSON},
+	},
 	"POST /api/edit-operations/{operation}/execute": {
 		Path:    apiEditPath,
 		Body:    []apiField{apiEditRevision, {Name: "acknowledge_effects", Type: "boolean", Required: true, About: "Must be `true`: you have read the edit's `effects` and `warnings`."}},

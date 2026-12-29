@@ -72,6 +72,40 @@ func TestEditDispatchedUncertaintySurvivesAuthorityLoss(t *testing.T) {
 	if saved.Summary["unknown"] != 1 || locks != 1 {
 		t.Fatalf("lost uncertain evidence %+v locks%d", saved.editReceipt, locks)
 	}
+	tx.Rollback()
+	path := "/api/edit-operations/" + b.ID + "/ignore"
+	review := func(want int) {
+		t.Helper()
+		w := apiRequest(a, "GET", "/api/users/edit/review", token, nil, nil)
+		ids := responseData(t, w)["operation_ids"].([]any)
+		if len(ids) != want || want == 1 && ids[0] != b.ID {
+			t.Fatal("wrong edits for review")
+		}
+	}
+	review(1)
+	ignore := func(revision string, confirmed bool, want int) {
+		t.Helper()
+		w := apiRequest(a, "POST", path, token, map[string]any{"revision": revision, "acknowledge_uncertainty": confirmed}, nil)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	ignore(saved.Revision, false, 400)
+	ignore("0", true, 409)
+	if w := apiRequest(a, "POST", path, "", nil, nil); w.Code != 401 {
+		t.Fatal(w.Code)
+	}
+	review(1)
+	ignore(saved.Revision, true, 200)
+	ignore(saved.Revision, true, 409)
+	review(0)
+	receipt := waitEdit(t, a, token, b.ID)
+	if receipt.State != "completed" || receipt.Summary["skipped"] != 1 || receipt.Results[0].Reason != "ignored_unconfirmed" {
+		t.Fatal(receipt)
+	}
+	if countRows(t, s, "SELECT count(*) FROM edit_source_locks") != 0 || countRows(t, s, "SELECT count(*) FROM service_accounts WHERE removed_at IS NULL") != 1 || countRows(t, s, "SELECT count(*) FROM audit_events WHERE action='edit.delete_users.ignored' AND json_extract(details,'$.unconfirmed[0].outcome')='unknown'") != 1 {
+		t.Fatal("ignore must preserve the account and evidence, releasing only the edit lock")
+	}
 }
 
 func TestEditPlexImpactMembershipChangeRequiresNewPreparation(t *testing.T) {

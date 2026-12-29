@@ -156,6 +156,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
   const [recovery, setRecovery] = useState<{ receipts: EditReceipt[]; missing: string[]; errors: string[] } | null>(null);
   const [recovering, setRecovering] = useState(false);
   const recoverySequence = useRef(0);
+  const [confirmIgnore, setConfirmIgnore] = useState(false);
   const libraryBaseline = useRef<Record<string, LibraryServerSelection>>({});
   // Closing with unsaved changes is held: the footer turns red and the dialog
   // shakes until the changes are reviewed or reset.
@@ -170,12 +171,46 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
     const sequence = ++recoverySequence.current;
     const generation = getAuthSnapshot().generation;
     const ids = savedEditIds(actor);
-    if (!ids.length) { setRecovery(null); setRecovering(false); return; }
+    setConfirmIgnore(false);
     setRecovering(true);
     try {
+      try {
+        const waiting = await client.current.reviewIds();
+        ids.push(...waiting);
+      } catch {
+        if (sequence === recoverySequence.current && generation === getAuthSnapshot().generation) {
+          error('Could not check for other unconfirmed changes. Reopen Edit Users to try again.');
+        }
+      }
+      if (sequence !== recoverySequence.current || generation !== getAuthSnapshot().generation) return;
+      if (!ids.length) { setRecovery(null); return; }
       const next = await readEditReceipts(client.current, ids);
       if (sequence === recoverySequence.current && generation === getAuthSnapshot().generation) setRecovery(next);
     } finally {
+      if (sequence === recoverySequence.current) setRecovering(false);
+    }
+  };
+  const unconfirmed = recovery?.receipts.filter(item => item.state === 'needs_review' && item.summary.unknown > 0) ?? [];
+  const ignoreChanges = async () => {
+    if (busy.current || recovering || !unconfirmed.length) return;
+    const sequence = ++recoverySequence.current;
+    const generation = getAuthSnapshot().generation;
+    busy.current = true;
+    setRecovering(true);
+    setConfirmIgnore(false);
+    try {
+      for (const receipt of unconfirmed) {
+        if (sequence !== recoverySequence.current || generation !== getAuthSnapshot().generation) return;
+        const updated = await client.current.ignore(receipt);
+        if (sequence !== recoverySequence.current || generation !== getAuthSnapshot().generation) return;
+        setRecovery(previous => previous && ({
+          ...previous, receipts: previous.receipts.map(item => item.id === updated.id ? updated : item),
+        }));
+      }
+    } catch {
+      if (sequence === recoverySequence.current) error('Could not confirm the result. Refresh status before trying again.');
+    } finally {
+      busy.current = false;
       if (sequence === recoverySequence.current) setRecovering(false);
     }
   };
@@ -1452,10 +1487,14 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
 
   const detailsButton = <Button key="details" variant="link" className="mr-auto h-11 px-0 text-muted-foreground" aria-expanded={showDetails} onClick={() => setShowDetails(value => !value)}>{showDetails ? 'Hide technical details' : 'Technical details'}</Button>;
   const canContinue = recovery ? canFinishEditReview(recovery.receipts, recovery.missing, recovering) : false;
-  const footer = recovery ? [
+  const footer = recovery && confirmIgnore ? [
+    <Button key="cancel-ignore" variant="outline" onClick={() => setConfirmIgnore(false)}>Cancel</Button>,
+    <Button key="confirm-ignore" disabled={recovering} onClick={() => void ignoreChanges()}>Confirm ignore</Button>,
+  ] : recovery ? [
     detailsButton,
     <Button key="refresh" variant="outline" disabled={recovering} onClick={() => void refreshRecovery()}>Refresh status</Button>,
-    !canContinue && <span key="hint" className="self-center text-xs text-muted-foreground">Available once every change is confirmed</span>,
+    unconfirmed.length > 0 && <Button key="ignore" variant="outline" disabled={recovering}
+      onClick={() => setConfirmIgnore(true)}>Ignore</Button>,
     <Button key="acknowledge" disabled={!canContinue} onClick={() => { saveEditIds(actor, []); setRecovery(null); }}>Continue</Button>,
   ] : results ? [
     detailsButton,
@@ -1513,6 +1552,11 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
       <h3 className="text-lg font-semibold">{recovery.receipts.some(receipt => receipt.summary.unknown > 0 || receipt.state === 'running') ? "A change from last time isn't confirmed" : 'Changes from last time'}</h3>
       <p className="text-sm text-muted-foreground">Check whether it went through before you make new changes, so the same account isn't changed twice.</p>
     </div>
+    {confirmIgnore && <p role="alert" className="text-sm font-medium text-status-warning">
+      Ignore {plural(unconfirmed.reduce((total, item) => total + item.summary.unknown, 0), 'unconfirmed result')}?
+      {' '}This releases the affected servers for sync. MUM keeps the review history and won’t repeat or undo the changes.
+      The next sync may update local accounts to match the server.
+    </p>}
     {recovery.errors.map(message => <p key={message} role="alert" className="break-all text-sm text-destructive">{message}</p>)}
     {(() => {
       const items = recovery.receipts.map((receipt): ReviewCardItem => {
@@ -1524,7 +1568,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         return { key: receipt.id, request, people, description: '', result: { request, status, receipt },
           onCheckAgain: receipt.state === 'needs_review' && receipt.summary.unknown > 0 ? item => void checkProviderResult(item) : undefined };
       });
-      return reviewCardGroups(items.map(item => item.request)).map(group => <EditReviewCard key={group.join('-')} items={group.map(index => items[index])} checking={recovering} styleOf={reviewServerStyle} />);
+      return reviewCardGroups(items.map(item => item.request)).map(group => <EditReviewCard key={group.join('-')} items={group.map(index => items[index])} checking={recovering || confirmIgnore} styleOf={reviewServerStyle} />);
     })()}
     {technicalDetails(recovery.receipts)}
   </div>;

@@ -7,6 +7,14 @@ You can change one person or many at once. MUM makes the change on the media ser
 
 A helper needs the [permission](../roles/) for it: **Edit Users** for most changes, **Link Accounts** for linked accounts and **Delete Users** for deleting. They only see the sections they may use.
 
+## Review an unconfirmed change
+
+If MUM lost the server's answer, it pauses sync to protect the affected accounts. Sign in as the admin who made the change, select a person in **Users** and open **Edit Users**. The previous changes appear before you can make another edit. Check the names in the review, which may include people outside your current selection.
+
+Choose **Check again** to ask the server what happened without sending the change again. **Refresh status** reloads the results MUM has recorded.
+
+If you have checked the server yourself and want to resume sync, choose **Ignore**, review the count and choose **Confirm ignore**. This ends review for all unconfirmed results shown and keeps an audit record. MUM won't repeat or undo the changes. Choose **Continue** to return to editing. The next sync can update accounts to match what happened on the server.
+
 ## Change it
 
 1. Open **Users** and select one or more people.

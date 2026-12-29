@@ -49,7 +49,7 @@ test('expiration actions follow the selected users\' dates',async t=>{environmen
  assert.equal(lib.editExpiryOutcome('Extended access by 30 days',[done]),'Extended access by 30 days for 1 user; 4 skipped (no expiration date)');
  assert.equal(lib.editExpiryOutcome('Cleared expiration date',[{...done,results:[done.results[0]]}]),'Cleared expiration date for 1 user');
  let dated=null;const asked=[];
- globalThis.fetch=async request=>{const u=new URL(request.url);asked.push(u.pathname);const body=await request.json();assert.equal(u.pathname,'/api/users/edit/expiry');return Response.json({data:{users:body.user_uuids.map((uuid,i)=>({uuid,access_expires_at:i===0?dated:null}))}});};
+ globalThis.fetch=async request=>{const u=new URL(request.url);asked.push(u.pathname);if(u.pathname==='/api/users/edit/review')return Response.json({data:{operation_ids:[]}});const body=await request.json();assert.equal(u.pathname,'/api/users/edit/expiry');return Response.json({data:{users:body.user_uuids.map((uuid,i)=>({uuid,access_expires_at:i===0?dated:null}))}});};
  const items=tree=>Object.fromEntries(nodes(tree).filter(n=>n?.type==='SelectItem'&&['set','extend','clear'].includes(n.props.value)).map(n=>[n.props.value,Boolean(n.props.disabled)]));
  const text=tree=>nodes(tree).filter(n=>typeof n==='string').join(' ');
  const h=harness(m.EditUsersModal,{isOpen:true,initialAction:'manage_expiration',selectedUserIds:new Set(['a','b']),onClose(){}});t.after(()=>h.cleanup());
@@ -59,7 +59,7 @@ test('expiration actions follow the selected users\' dates',async t=>{environmen
  dated='2099-01-01T00:00:00Z';h.update({selectedUserIds:new Set(['a','b','c'])});tree=await h.flush();
  assert.deepEqual(items(tree),{set:false,extend:false,clear:false});
  assert.doesNotMatch(text(tree),/None of the selected users/);
- assert.deepEqual(asked,['/api/users/edit/expiry','/api/users/edit/expiry']);
+ assert.deepEqual(asked,['/api/users/edit/review','/api/users/edit/expiry','/api/users/edit/expiry']);
 });
 
 // On a desktop the actions are a sidebar: each one is a button, the chosen one
@@ -192,4 +192,44 @@ test('a library only some accounts hold is left with them when another library i
  assert.match(words,/− Movies/);assert.match(words,/Shows · 1/,'Shows is kept for the one who has it');assert.doesNotMatch(words,/lose access to every library/);
  await nodes(tree).find(n=>n.key==='apply').props.onClick();tree=await h.flush();
  assert.deepEqual(prepared,[{action:'update_libraries',add_library_ids:[],remove_library_ids:['movie']}],'only the removal is sent');
+});
+
+test('Ignore reviews a server lock without a saved browser receipt and never repeats the edit', async t => {
+ environment(t);
+ globalThis.editDesktop = true;
+ globalThis.editAlerts = [];
+ t.after(() => { delete globalThis.editDesktop; });
+ const m = await load();
+ m.setAccessToken('session');
+ const writes = [];
+ const pending = {...receipt, state:'needs_review', summary:{...receipt.summary, pending:0, unknown:1},
+   results:[{uuid:'u', outcome:'unknown', reason:'remote_outcome_uncertain'}]};
+ globalThis.fetch = async request => {
+   const path = new URL(request.url).pathname;
+   if (request.method === 'POST') writes.push([path, await request.json()]);
+   if (path === '/api/users/edit/review') return Response.json({data:{operation_ids:['good']}});
+   if (path === '/api/users/u') return Response.json({data:boxUser});
+   if (path === '/api/edit-operations/good') return Response.json({data:pending});
+   if (path === '/api/edit-operations/good/ignore') return Response.json({data:{
+     ...pending,state:'completed',revision:'2',summary:{...receipt.summary,pending:0,skipped:1},
+     results:[{uuid:'u',outcome:'skipped',reason:'ignored_unconfirmed'}]}});
+   throw Error(path);
+ };
+ const h = harness(m.EditUsersModal,{isOpen:true,selectedUserIds:new Set(['u']),onClose(){}});
+ t.after(()=>h.cleanup());
+ let tree = await h.flush();
+ const button = key => nodes(tree).find(n => n.key === key);
+ assert.equal(button('acknowledge').props.disabled,true);
+ button('ignore').props.onClick();
+ tree = await h.flush();
+ button('cancel-ignore').props.onClick();
+ tree = await h.flush();
+ assert.equal(writes.length,0);
+ button('ignore').props.onClick();
+ tree = await h.flush();
+ button('confirm-ignore').props.onClick();
+ tree = await h.flush();
+ assert.deepEqual(writes,[['/api/edit-operations/good/ignore',{revision:'1',acknowledge_uncertainty:true}]]);
+ assert.equal(button('acknowledge').props.disabled,false);
+ assert.equal(button('ignore'),undefined);
 });

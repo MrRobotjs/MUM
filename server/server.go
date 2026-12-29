@@ -601,6 +601,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/users/your-accounts/dismiss", a.answerYourAccount("dismiss"))
 	handle("POST /api/users/your-accounts/restore", a.answerYourAccount("restore"))
 	handle("POST /api/users/edit/expiry", a.editExpiry)
+	handle("GET /api/users/edit/review", a.editsForReview)
+	handle("POST /api/edit-operations/{operation}/ignore", a.ignoreEdit)
 	handle("POST /api/edit-operations/{operation}/execute", a.executeEdit)
 	handle("GET /api/edit-operations/{operation}", a.readEditReceipt)
 	handle("POST /api/edit-operations/{operation}/reconcile", a.reconcileEdit)

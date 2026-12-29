@@ -34,6 +34,8 @@ type adminRoleRecord struct {
 }
 
 type adminRoleMemberRecord struct {
+	Character     int     `json:"avatar_character"`
+	Color         string  `json:"avatar_color"`
 	CanAssign     bool    `json:"can_assign"`
 	CanRemove     bool    `json:"can_remove"`
 	UUID          string  `json:"uuid"`
@@ -422,7 +424,7 @@ func (a *App) adminRoleMembersRead(w http.ResponseWriter, r *http.Request) {
 	members := []adminRoleMemberRecord{}
 	for rows.Next() {
 		var p adminRoleMemberRecord
-		if err = rows.Scan(&p.UUID, &p.Username, &p.Kind, &p.Email, &p.Active, &p.Revision, &p.ServiceType, &p.Server, &p.NeedsPassword, &p.CanRemove); err != nil {
+		if err = rows.Scan(&p.UUID, &p.Username, &p.Kind, &p.Email, &p.Active, &p.Revision, &p.Character, &p.Color, &p.ServiceType, &p.Server, &p.NeedsPassword, &p.CanRemove); err != nil {
 			break
 		}
 		members = append(members, p)

@@ -5,11 +5,11 @@ export type RoleCreation={available:boolean;max_position:number|null};
 export type AdminPermission={id:string;name:string;description:string|null;implemented:boolean};
 export type AdminRole={id:string;name:string;description:string|null;position:number;color:string|null;icon:string|null;badge_style:'default'|'fill'|'outline';is_auto_managed:boolean;permissions:AdminPermission[];user_count:number;is_protected:boolean;snapshot_revision:number;can_update:boolean;can_reorder:boolean;reorder_max_position:number|null;mutations_available:boolean;member_changes_available:boolean;member_assignment_available:boolean;can_delete:boolean};
 /** A person in a role: a MUM account, or a server account that holds the role until it has a MUM account. */
-export type AdminRoleMember={uuid:string;username:string;user_type:'owner'|'local'|'service';email:string|null;is_active:boolean;profile_revision:number;can_assign:boolean;can_remove:boolean;service_type:string|null;server_nickname:string|null;needs_password:boolean};
+export type AdminRoleMember=Partial<import('./avatarCharacters').AvatarChoice> & {uuid:string;username:string;user_type:'owner'|'local'|'service';email:string|null;is_active:boolean;profile_revision:number;can_assign:boolean;can_remove:boolean;service_type:string|null;server_nickname:string|null;needs_password:boolean};
 /** Reads one person row shared by member and candidate lists. */
 export function rolePerson(m:AdminRoleMember,can_assign:boolean,can_remove:boolean):AdminRoleMember{
  if(!m||!uuid(m.uuid)||typeof m.username!=='string'||!['owner','local','service'].includes(m.user_type)||!text(m.email)||typeof m.is_active!=='boolean'||!Number.isSafeInteger(m.profile_revision)||m.profile_revision<1||!text(m.service_type)||!text(m.server_nickname)||typeof m.needs_password!=='boolean'||(m.user_type==='service')!==(m.service_type!==null))throw Error('Invalid role member');
- return{uuid:m.uuid,username:m.username,user_type:m.user_type,email:m.email,is_active:m.is_active,profile_revision:m.profile_revision,can_assign,can_remove,service_type:m.service_type,server_nickname:m.server_nickname,needs_password:m.needs_password};
+ return{avatar_character:m.avatar_character,avatar_color:m.avatar_color,uuid:m.uuid,username:m.username,user_type:m.user_type,email:m.email,is_active:m.is_active,profile_revision:m.profile_revision,can_assign,can_remove,service_type:m.service_type,server_nickname:m.server_nickname,needs_password:m.needs_password};
 }
 type ReadMeta={actor_uuid:string;snapshot_revision:number;mutations_available:boolean};
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(v);

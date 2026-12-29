@@ -70,6 +70,7 @@ type profileSharing struct {
 }
 
 type profilePage struct {
+	avatarChoice
 	User  string `json:"user_uuid"`
 	Mine  bool   `json:"mine"`
 	Name  string `json:"name"`
@@ -135,6 +136,9 @@ func (a *App) readProfilePage(ctx context.Context, tx *sql.Tx, viewer Principal,
 		page.Sharing = &profileSharing{choices.VisibleTo, choices.Sections}
 	}
 	if err != nil {
+		return page, err
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT avatar_character,avatar_color FROM user_accounts WHERE uuid=?", user).Scan(&page.Character, &page.Color); err != nil {
 		return page, err
 	}
 	if page.Name, page.About = choices.Name, choices.About; page.Name == "" {

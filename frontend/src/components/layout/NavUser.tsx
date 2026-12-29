@@ -31,12 +31,14 @@ import { requestJson } from "@/util/apiClient"
 import { clearAccessToken } from "@/util/tokenStore"
 import { useNavigate } from "@tanstack/react-router"
 
+import type { AvatarChoice } from "../../lib/avatarCharacters"
+
 export function NavUser({
   user,
 }: {
   user: {
     name: string
-    avatar: string
+    avatar?: AvatarChoice
   }
 }) {
   const navigate = useNavigate()
@@ -67,7 +69,7 @@ export function NavUser({
               title="Account menu"
               className="rounded-full data-[state=open]:bg-accent"
             >
-              <UserAvatar user={{ avatar_url: user.avatar || null, display_name: user.name, user_type: 'local' }} />
+              <UserAvatar user={{ ...user.avatar, display_name: user.name, user_type: 'local' }} />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -79,7 +81,7 @@ export function NavUser({
           >
             <DropdownMenuLabel className="p-0 font-normal">
               <div className="flex flex-col items-center gap-2 rounded-md bg-muted/50 px-4 py-5 text-center text-sm">
-                <UserAvatar user={{ avatar_url: user.avatar || null, display_name: user.name, user_type: 'local' }} className="size-20 text-4xl" />
+                <UserAvatar user={{ ...user.avatar, display_name: user.name, user_type: 'local' }} className="size-20 text-4xl" />
                 <div className="grid w-full gap-1 leading-tight">
                   <span className="truncate font-semibold">{user.name}</span>
                 </div>

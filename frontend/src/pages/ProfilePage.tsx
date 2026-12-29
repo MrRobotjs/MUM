@@ -51,7 +51,7 @@ export const ProfileView = ({ profile, onSeeAsOthers }: { profile: Profile; onSe
   return (
     <div className="space-y-8">
       <header className="flex flex-col gap-5 border-b pb-8 sm:flex-row sm:items-start sm:gap-6">
-        <UserAvatar user={{ display_name: profile.name, user_type: 'local' }} className="size-24 text-5xl sm:size-28 sm:text-6xl" />
+        <UserAvatar user={{ avatar_character: profile.avatar_character, avatar_color: profile.avatar_color, display_name: profile.name, user_type: 'local' }} className="size-24 text-5xl sm:size-28 sm:text-6xl" />
         <div className="min-w-0 flex-1 space-y-2">
           <h1 className="text-3xl font-semibold wrap-anywhere md:text-4xl">{profile.name}</h1>
           {profile.about ? <p className="max-w-2xl whitespace-pre-line text-base wrap-anywhere text-foreground/90">{profile.about}</p> : sharing ? <p className="text-muted-foreground">You haven’t written anything about yourself yet.</p> : null}

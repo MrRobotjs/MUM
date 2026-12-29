@@ -29,7 +29,7 @@ import {
   faChevronRight,
 } from '@fortawesome/free-solid-svg-icons';
 
-export type UserRow = {
+export type UserRow = Partial<import('../../lib/avatarCharacters').AvatarChoice> & {
   uuid: string;
   username?: string;
   email?: string;

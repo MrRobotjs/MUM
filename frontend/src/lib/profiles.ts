@@ -36,7 +36,7 @@ export type ProfileRequest = NamedTitle & {
 }
 
 /** A profile. A part is null when the person doesn't share it. */
-export type Profile = {
+export type Profile = Partial<import('./avatarCharacters').AvatarChoice> & {
   user_uuid: string
   mine: boolean
   name: string
@@ -121,6 +121,7 @@ export function parseProfile(value: unknown): Profile {
   if (!p || !text(p.user_uuid) || typeof p.mine !== 'boolean' || !text(p.name) || !text(p.about) || !orNull(p.joined, (v): v is string => text(v) && /^\d{4}-(0[1-9]|1[0-2])$/.test(v)) ||
     (p.sharing !== null && !visibility(p.sharing?.visible_to))) throw Error('Invalid profile')
   return {
+    avatar_character: p.avatar_character, avatar_color: p.avatar_color,
     user_uuid: p.user_uuid, mine: p.mine, name: p.name, about: p.about, joined: p.joined,
     sharing: p.sharing && { visible_to: p.sharing.visible_to, sections: parseSections(p.sharing.sections) },
     watching_now: parseList(p.watching_now, parseStream), recently_watched: parseList(p.recently_watched, parsePlay),

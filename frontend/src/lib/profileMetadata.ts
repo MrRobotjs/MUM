@@ -5,7 +5,7 @@ import {getAccessToken} from '../store/authStore';
 import {parseAccountBadges,type AccountBadge} from './serviceBadges';
 import {parseAccountRoles,type AccountRole} from './accountRoles';
 export type ProfileCapabilities={resetPassword:false;editSettings:false;manageLinks:false};
-export type UserDetail = {
+export type UserDetail = Partial<import('./avatarCharacters').AvatarChoice> & {
   uuid: string;
   username?: string | null;
   display_name?: string | null;
@@ -95,7 +95,7 @@ export async function fetchProfileMetadata(actor:string,target:string,signal?:Ab
   // User and admin roles both carry their display settings (name, colour, icon, style).
   let parent:UserDetail['linked_local_user']=null;
   if(p.linked_local_user!==null){const q=p.linked_local_user as Record<string,unknown>;if(!service||!q||!uuid(q.uuid)||!text(q.username,255)||!text(q.display_name,255))throw Error('Invalid primary account');parent={uuid:q.uuid,username:q.username,display_name:q.display_name};}
-  return {uuid:target,user_type:p.user_type as string,username:p.username||null,display_name:p.display_name||null,email:p.email||null,is_active:p.is_active,created_at:p.created_at,notes:p.notes,
+  return {avatar_character:typeof p.avatar_character==='number'?p.avatar_character:undefined,avatar_color:typeof p.avatar_color==='string'?p.avatar_color:undefined,uuid:target,user_type:p.user_type as string,username:p.username||null,display_name:p.display_name||null,email:p.email||null,is_active:p.is_active,created_at:p.created_at,notes:p.notes,
    local_username:service?null:p.username||null,external_username:service?p.username||null:null,external_email:service?p.email||null:null,external_user_id:externalUserId,external_user_alt_id:externalUserAltId,avatar_url:(p.avatar_url as string|null|undefined)??null,service_type:service?p.service_type:null,server_id:service?p.server_id as number:null,server_nickname:service?p.server_nickname:null,service_types:service?[p.service_type]:[],server_names:service&&p.server_nickname?[p.server_nickname]:[],linked_local_user:parent,libraries:p.libraries,has_all_libraries:p.has_all_libraries,library_policy_known:p.library_policy_known,
    linked_service_count:p.linked_service_count as number,roles:parseAccountRoles(p.roles),admin_access_waiting:p.admin_access_waiting===true,badges:parseAccountBadges(p.badges),
    allow_4k_transcode:p.allow_4k_transcode as boolean|null,is_purge_whitelisted:p.is_purge_whitelisted as boolean|null,access_state:service?accessState(p.access_state):null,is_discord_bot_whitelisted:null,is_home_user:null,shares_back:null,

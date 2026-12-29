@@ -12,9 +12,9 @@ const (
  "user_count": 6, "can_reorder": true, "reorder_max_position": 1000000, "can_update": true, "can_delete": true, "member_changes_available": true, "member_assignment_available": true}`
 	apiExampleRoleState  = `"actor_uuid": "` + apiExampleActor + `", "snapshot_revision": 31, "mutations_available": true`
 	apiExampleRoleMember = `{"uuid": "` + apiExamplePerson + `", "username": "alex", "user_type": "local", "email": null, "is_active": true, "profile_revision": 1,
- "service_type": null, "server_nickname": null, "needs_password": false, "can_assign": false, "can_remove": true}`
+ "service_type": null, "server_nickname": null, "avatar_character": 1, "avatar_color": "#8B83F6", "needs_password": false, "can_assign": false, "can_remove": true}`
 	apiExampleRoleCandidate = `{"uuid": "` + apiExamplePerson + `", "username": "alex", "user_type": "local", "email": null, "is_active": true, "profile_revision": 1,
- "service_type": null, "server_nickname": null, "needs_password": false, "can_assign": true, "can_remove": false}`
+ "service_type": null, "server_nickname": null, "avatar_character": 1, "avatar_color": "#8B83F6", "needs_password": false, "can_assign": true, "can_remove": false}`
 	apiExampleRoleActor = `"expected_actor_uuid": "` + apiExampleActor + `", "snapshot_revision": 31`
 	apiExampleRoleBody  = `{` + apiExampleRoleActor + `, "role": {"name": "Requesters", "description": null, "position": 40, "color": "#3b82f6", "icon": null,
  "badge_style": "default", "permission_ids": ["request_movies"]}}`

@@ -31,6 +31,8 @@ import { useProfilesFeature } from '../hooks/useProfile';
 import { ProfilePrivacy } from '../components/profile/ProfilePrivacy';
 import { YourProfileCard } from '../components/profile/YourProfileCard';
 import './AccountSettingsPage.css';
+import { EditAvatar } from '../components/users/EditAvatar';
+import { useAccountAvatar } from '../hooks/useAccountAvatar';
 import { UserAvatar } from '../components/users/UserAvatar';
 
 type AccountUser = {
@@ -189,6 +191,7 @@ const AccountSettingsPage = () => {
   const { user, isOwner, hasAdminAccess } = useAuth();
   const subscriptions = useSubscriptionsFeature();
   const profiles = useProfilesFeature();
+  const avatar = useAccountAvatar();
   const { formatTimestamp: formatIsoDate } = useAccountDisplay();
   const { success, error: showError } = useAlerts();
 
@@ -274,13 +277,14 @@ const AccountSettingsPage = () => {
   return (
     <div className="account-settings mx-auto w-full max-w-6xl space-y-8">
       <header className="flex min-w-0 items-center gap-4 py-4 sm:gap-6">
-        <UserAvatar user={{ display_name: displayName, user_type: 'local' }} className="size-16 text-3xl sm:size-20 sm:text-4xl" />
+        <UserAvatar user={{ ...avatar.current, display_name: displayName, user_type: 'local' }} className="size-16 text-3xl sm:size-20 sm:text-4xl" />
         <div className="min-w-0 space-y-2">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="max-w-full wrap-break-word text-xl font-semibold text-primary sm:text-2xl">{displayName}</h1>
             {account.user.email && <p className="break-all text-base text-muted-foreground">({account.user.email})</p>}
           </div>
           <p className="text-sm text-muted-foreground">Last signed in {formatIsoDate(account.user.last_login_at)}</p>
+          <EditAvatar key={account.user.uuid} account={avatar} name={displayName} />
         </div>
       </header>
 

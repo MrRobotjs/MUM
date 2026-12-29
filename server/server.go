@@ -228,6 +228,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("PATCH /api/account/email", a.changeAccountEmail)
 	handle("GET /api/account/preferences", a.accountPreferences)
 	handle("PUT /api/account/preferences", a.saveAccountPreferences)
+	handle("GET /api/account/avatar", a.accountAvatar)
+	handle("PUT /api/account/avatar", a.accountAvatar)
 	handle("GET /api/account/display", a.accountDisplay)
 	handle("GET /api/account/notification-settings", a.notificationSettings)
 	handle("PUT /api/account/notification-settings", a.notificationSettings)

@@ -11,6 +11,7 @@ import { WaitingSignIns } from './WaitingSignIns';
 import { NotificationsDrawer } from './NotificationsDrawer';
 import { ActivityDropdown } from './ActivityDropdown';
 import { NavUser } from './NavUser';
+import { useAccountAvatar } from '../../hooks/useAccountAvatar';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAppName } from '@/hooks/useAppName';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -40,6 +41,7 @@ export const EnhancedAppLayout = ({
   showSidebar = true,
 }: EnhancedAppLayoutProps) => {
   const { hasPermission, hasAnyPermission, user } = useAuth();
+  const { current: avatar } = useAccountAvatar();
   const location = useLocation();
   const isMobile = useIsMobile();
   const [showMobileHeader, setShowMobileHeader] = useState(true);
@@ -174,7 +176,7 @@ export const EnhancedAppLayout = ({
             <div className="ml-auto flex shrink-0 items-center gap-2">
               {hasAnyPermission('edit_media_servers', 'sync_libraries', 'system_settings') && <ActivityDropdown />}
               <NotificationsDrawer />
-              <NavUser user={{ name: user?.display_name || user?.username || 'User', avatar: '' }} />
+              <NavUser user={{ name: user?.display_name || user?.username || 'User', avatar }} />
             </div>
           </div>
         </header>

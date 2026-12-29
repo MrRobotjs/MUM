@@ -14,6 +14,7 @@ const (
 
 	apiExampleRecoveryCodes = `{"recovery_codes": ["k7mq-2xhd", "9wpt-c4vb", "h3nr-8yfg", "b6zs-m2qk", "x4dj-7tcw", "p8vf-3hnm", "r2kb-9gxs", "c5yt-w6zd", "n7qh-4mpj", "f3sx-8bkr"]}`
 
+	apiExampleAvatar      = `{"user_uuid": "` + apiExamplePerson + `", "avatar_revision": 2, "avatar_character": 1, "avatar_color": "#8B83F6"}`
 	apiExampleDisplay     = `{"user_uuid": "` + apiExamplePerson + `", "profile_revision": 4, "display": {"mode": "named", "time_format": "24", "time_zone": "Europe/Paris"}}`
 	apiExamplePreferences = `{"user_uuid": "` + apiExamplePerson + `", "profile_revision": 5, "sync_enabled": true, "preferences": {"stream_counter": true}}`
 )
@@ -267,6 +268,13 @@ var apiSignInDetails = map[string]apiDetail{
 	"POST /api/account/sign-ins/{sign_in}/stop": {
 		Path: apiMySignIn, Example: `{}`, Answer: `{"id": "` + apiExampleAttempt + `", "status": "stopped"}`, Errors: apiApprovalErrors,
 	},
+	"GET /api/account/avatar": {Answer: apiExampleAvatar, Errors: []apiError{apiForbidden}},
+	"PUT /api/account/avatar": {
+		Body: []apiField{apiMyUUID, {Name: "avatar_revision", Type: "integer", Required: true, About: "Current positive version from GET /api/account/avatar."},
+			{Name: "avatar_character", Type: "integer", Required: true, About: "1 through 80 in gallery order, or 0 to reset."},
+			{Name: "avatar_color", Type: "string", Required: true, About: "A # followed by six hexadecimal digits in either case. Send an empty string for a reset."}},
+		Example: `{"expected_user_uuid": "` + apiExamplePerson + `", "avatar_revision": 1, "avatar_character": 1, "avatar_color": "#8B83F6"}`,
+		Answer:  apiExampleAvatar, Errors: []apiError{apiBadBody, {400, "INVALID_AVATAR", "Missing or invalid revision, character or background color."}, {403, "FORBIDDEN", "The account or session does not match."}, apiMyConflict, apiNotJSON}},
 	"GET /api/account/display": {Answer: apiExampleDisplay, Errors: []apiError{apiForbidden}},
 	"PUT /api/account/display": {
 		Body: []apiField{apiMyUUID, apiMyRevision, {Name: "display", Type: "object", Required: true, About: "How times are shown.", Fields: []apiField{
@@ -352,7 +360,7 @@ var apiSignInDetails = map[string]apiDetail{
 	"GET /api/profiles/{user}": {
 		Path:  []apiField{{Name: "user", Type: "string", Required: true, About: "The account's `uuid`."}},
 		Query: []apiField{{Name: "as", Type: "string", Values: []string{"others"}, About: "Send `others` to see your own profile as other people do."}},
-		Answer: `{"user_uuid": "` + apiExamplePerson + `", "mine": true, "name": "Alex", "about": "Slow films and long books.", "joined": "2026-03",
+		Answer: `{"user_uuid": "` + apiExamplePerson + `", "avatar_character": 1, "avatar_color": "#8B83F6", "mine": true, "name": "Alex", "about": "Slow films and long books.", "joined": "2026-03",
  "sharing": {"visible_to": "everyone", "sections": ` + apiExampleProfileSections + `},
  "watching_now": [{"media_type": "episode", "title": "The Pilot", "parent_title": "Season 1", "grandparent_title": "A Show", "paused": false, "percent": 42, "private": false, "poster_url": "/api/activity/images/9051?…"}],
  "recently_watched": [{"media_type": "episode", "title": "A Show", "subtitle": "The Pilot", "days_ago": 1, "private": false, "poster_url": "/api/activity/history-images/9051?…"}],

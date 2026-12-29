@@ -579,6 +579,8 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 		return body
 	}
 	call(a, "GET /api/account/username", owner, nil, nil)
+	avatar, _ := call(a, "GET /api/account/avatar", owner, nil, nil)
+	call(a, "PUT /api/account/avatar", owner, map[string]any{"expected_user_uuid": profile["uuid"], "avatar_revision": avatar["avatar_revision"], "avatar_character": 1, "avatar_color": "#8B83F6"}, nil)
 	call(a, "GET /api/account/display", owner, nil, nil)
 	for _, mode := range apiDetails["PUT /api/account/display"].Body[2].Fields[0].Values {
 		display := map[string]any{"mode": mode, "time_format": "12", "time_zone": nil}

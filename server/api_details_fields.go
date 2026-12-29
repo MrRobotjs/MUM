@@ -4,6 +4,9 @@ package main
 // a name inside another field, and "/chat message" only counts for that
 // endpoint. The most exact entry is used.
 var apiMeanings = map[string]apiMeaning{
+	"avatar_character":                                        {About: "Built-in character number, 1 through 80 in gallery order. Zero means no custom avatar."},
+	"avatar_color":                                            {About: "Background color as #RRGGBB in uppercase, or empty when no character is selected."},
+	"avatar_revision":                                         {About: "Version of your avatar, starting at 1. Increases with each save or reset independently of other settings."},
 	"/account-links/{user}/leftover issues":                   {About: "How many issues the account has reported."},
 	"/account-links/{user}/leftover name":                     {About: "The account's name."},
 	"/account-links/{user}/leftover requests":                 {About: "How many requests the account has made."},

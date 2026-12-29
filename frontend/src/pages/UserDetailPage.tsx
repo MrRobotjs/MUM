@@ -619,7 +619,7 @@ export const UserDetailPage = () => {
             {/* Avatar */}
             <div className="avatar">
               <div className="w-24 h-24 rounded-full ring-4 ring-primary/30 ring-offset-4 ring-offset-background">
-                <UserAvatar user={{ avatar_url: effectiveAvatar, display_name: user.display_name, username: user.username, user_type: isServiceUser ? 'service' : 'local', service_type: user.service_type }} className="size-24 text-5xl ring-0 shadow-none" />
+                <UserAvatar user={{ avatar_character: user.avatar_character, avatar_color: user.avatar_color, avatar_url: effectiveAvatar, display_name: user.display_name, username: user.username, user_type: isServiceUser ? 'service' : 'local', service_type: user.service_type }} className="size-24 text-5xl ring-0 shadow-none" />
               </div>
             </div>
 

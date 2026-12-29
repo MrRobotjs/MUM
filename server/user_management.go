@@ -61,7 +61,7 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  ` + accountRolesSQL("i.uuid") + `,
  ` + accountBadgesSQL("i.uuid") + `,
  coalesce(a.allowed_library_ids,'[]'),` + accountSettingsSQL + `,coalesce(parent.uuid,''),coalesce(parent.local_username,''),coalesce(` + humanNameSQL("parent") + `,''),coalesce(u.access_expires_at,a.access_expires_at),
- coalesce(a.external_avatar_url,''),coalesce(a.service_join_date,''),
+ coalesce(u.avatar_character,0),coalesce(u.avatar_color,''),coalesce(a.external_avatar_url,''),coalesce(a.service_join_date,''),
  CASE WHEN i.kind='service' THEN ` + lastSignInSQL("parent") + ` ELSE ` + lastSignInSQL("u") + ` END,
  (SELECT json_group_array(json_object('uuid',x.uuid,'service_type',x.service_type,'server_nickname',x.server_nickname,'username',x.external_username)) FROM (
   SELECT sa.uuid,ms.service_type,ms.server_nickname,coalesce(sa.external_username,'') external_username FROM service_links l JOIN service_accounts sa ON sa.uuid=l.service_uuid JOIN media_servers ms ON ms.id=sa.server_id
@@ -227,7 +227,8 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		var allow4K, allowDownloads, purgeProtected sql.NullBool
 		var discordID, discordName, externalID, externalAltID string
 		var adminWaiting bool
-		if err := rows.Scan(&id, &uuid, &kind, &name, &displayName, &email, &shownEmail, &active, &created, &notes, &server, &nickname, &provider, &linked, &roles, &badgesJSON, &libraries, &settings, &parent, &parentName, &parentDisplay, &expiry, &avatarTag, &joined, &lastSignIn, &siblings, &avatarServed, &lastSeen, &allow4K, &allowDownloads, &purgeProtected, &discordID, &discordName, &externalID, &externalAltID, &adminWaiting); err != nil {
+		var avatar avatarChoice
+		if err := rows.Scan(&id, &uuid, &kind, &name, &displayName, &email, &shownEmail, &active, &created, &notes, &server, &nickname, &provider, &linked, &roles, &badgesJSON, &libraries, &settings, &parent, &parentName, &parentDisplay, &expiry, &avatar.Character, &avatar.Color, &avatarTag, &joined, &lastSignIn, &siblings, &avatarServed, &lastSeen, &allow4K, &allowDownloads, &purgeProtected, &discordID, &discordName, &externalID, &externalAltID, &adminWaiting); err != nil {
 			rows.Close()
 			domainError(w, err)
 			return
@@ -275,7 +276,7 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		if shownEmail != "" {
 			shownEmailValue = shownEmail
 		}
-		item := map[string]any{"access_expires_at": expiryValue, "id": id, "uuid": uuid, "user_type": kind, "username": name, "display_name": displayName, "email": emailValue, "external_email": shownEmailValue, "is_active": active, "created_at": created, "notes": notes, "server_id": serverValue, "server_nickname": nickname, "service_type": provider, "linked_service_count": linked, "roles": roleList, "badges": badges, "libraries": []string{}, "allowed_library_ids": libraryIDs, "has_all_libraries": allLibraries, "library_policy_known": policy["library_policy_known"] == true, "linked_local_user": parentValue, "avatar_url": nil, "service_join_date": joinValue, "last_streamed_at": nil, "last_streamed_source": nil,
+		item := map[string]any{"access_expires_at": expiryValue, "id": id, "uuid": uuid, "user_type": kind, "username": name, "display_name": displayName, "email": emailValue, "external_email": shownEmailValue, "is_active": active, "created_at": created, "notes": notes, "server_id": serverValue, "server_nickname": nickname, "service_type": provider, "linked_service_count": linked, "roles": roleList, "badges": badges, "libraries": []string{}, "allowed_library_ids": libraryIDs, "has_all_libraries": allLibraries, "library_policy_known": policy["library_policy_known"] == true, "linked_local_user": parentValue, "avatar_character": avatar.Character, "avatar_color": avatar.Color, "avatar_url": nil, "service_join_date": joinValue, "last_streamed_at": nil, "last_streamed_source": nil,
 			// When the MUM account (a server account's owner) last signed in,
 			// and the other server accounts that owner has.
 			"mum_last_login_at": nullableString(lastSignIn), "linked_accounts": linkedAccounts,

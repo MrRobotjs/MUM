@@ -5,6 +5,14 @@ description: Your own page in MUM, who can see it, and what stays off it.
 
 Everyone has a profile: a page with what they watched last, what they watched most this year and what they asked for. It starts out private, and each person decides whether others see it.
 
+## Choose an avatar
+
+Open **Account Settings** and choose **Edit avatar** under your name. Use the arrows to browse all 80 characters. Pick a background swatch, open the custom color picker, or enter a hex color such as `#8B83F6`. The circle shows your choice before you save.
+
+Choose **Save avatar** to use it across devices. **Cancel** discards your edits. To go back to your initial, choose **Reset** and then **Save avatar**.
+
+Your avatar appears in the account menu and on your profile for anyone who can see it. Administrators with access to user or role lists can see your avatar even when your profile is private. Pictures from Discord and media servers stay separate.
+
 ## Look at your profile
 
 Choose **View Profile** in the account menu, at the top right. You always see all of it. Beside each part it says who else does: **Only you** or **Everyone here**.

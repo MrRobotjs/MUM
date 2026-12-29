@@ -70,6 +70,8 @@ var apiGroups = []apiGroup{
 		{"POST /api/account/sign-ins/{sign_in}/open", forMembers, "Open a sign-in to approve", "Shows who is signing in, and the three numbers to pick from. The computer then shows the right one. The session that opened it last is the one that can approve it."},
 		{"POST /api/account/sign-ins/{sign_in}/approve", forMembers, "Approve a sign-in", "Approves it with the number the computer shows. A wrong number stops it. After three wrong ones in a row, none can be approved for 15 minutes."},
 		{"POST /api/account/sign-ins/{sign_in}/stop", forMembers, "Stop a sign-in that isn't mine", "Ends the sign-in. For 15 minutes, none can be approved on a phone. The code from the authenticator app keeps working."},
+		{"GET /api/account/avatar", forMembers, "Get my avatar", "Your current character, background color and avatar revision."},
+		{"PUT /api/account/avatar", forMembers, "Save my avatar", "Choose a built-in character and background color or return to your initial. Linked account pictures stay separate."},
 		{"GET /api/account/display", forMembers, "Get my display settings", "The time zone and time format the app shows times in."},
 		{"PUT /api/account/display", forMembers, "Save my display settings", "Saves the time zone and time format the app shows times in."},
 		{"GET /api/account/preferences", forMembers, "Get my preferences", "Which optional parts of the app the account shows, such as the stream counter."},

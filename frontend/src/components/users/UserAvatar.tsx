@@ -3,7 +3,9 @@ import { cn } from '@/lib/utils';
 import { getServicePalette } from '@/config/mediaServiceMetadata';
 import { Skeleton } from '../ui/skeleton';
 
-type AvatarDisplayUser = {
+import { avatarSources, hasAvatar, type AvatarChoice } from '../../lib/avatarCharacters';
+
+type AvatarDisplayUser = Partial<AvatarChoice> & {
   avatar_url?: string | null;
   display_name?: string | null;
   username?: string | null;
@@ -41,6 +43,14 @@ export const UserAvatar = ({
       ? 'w-12 h-12 text-3xl font-normal ring-2 ring-background/50 shadow-sm'
       : 'w-8 h-8 text-lg font-normal ring-2 ring-primary/20';
   const fallbackColorClass = isService ? palette.avatar : 'bg-primary text-primary-foreground';
+
+  if (!isService && hasAvatar(user)) {
+    return <span role="img" aria-label={user.display_name || user.username || 'User avatar'}
+      className={cn('block shrink-0 rounded-full', sizeClasses, className)}
+      style={{ backgroundColor: user.avatar_color }}>
+      <img {...avatarSources(user.avatar_character)} alt="" className="size-full rounded-full" />
+    </span>;
+  }
 
   if (user.avatar_url && !avatarError) {
     return (

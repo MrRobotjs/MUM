@@ -153,7 +153,7 @@ Long lists come in pages. An endpoint has one of these:
 
 Many things have a ~revision~. Send back the one you read when you save. If someone else saved in between, the answer is 409 and nothing is overwritten: read it again and repeat the change.
 
-Some have their own name for it, such as ~profile_revision~. A few of these are text and not a number, so send them back exactly as you got them.
+Some have their own name for it, such as ~profile_revision~. For an avatar, read ~GET /api/account/avatar~ and send its ~avatar_revision~ with ~PUT /api/account/avatar~. To reset, send zero for ~avatar_character~ and an empty string for ~avatar_color~. A few of these are text and not a number, so send them back exactly as you got them.
 
 ### Dates and IDs
 

@@ -10,7 +10,7 @@ const (
  "external_email": "alex@example.com", "is_active": true, "created_at": "2026-12-01T18:30:00Z", "notes": "", "access_expires_at": null, "access_state": null,
  "admin_access_waiting": false, "roles": [{"id": "` + apiExampleRole + `", "name": "Requesters", "administrator": false, "description": null, "color": null, "icon": null, "badge_style": "default"}],
  "badges": [{"badge": "downloads", "badge_style": "default", "color": null, "description": "Allowed to download from this server.", "icon": "fa-solid fa-download", "name": "Downloads", "server_nickname": "Home", "service_type": "plex"}],
- "linked_service_count": 1, "linked_accounts": [{"uuid": "` + apiExampleService + `", "username": "alex", "server_nickname": "Home", "service_type": "plex"}], "linked_local_user": null, "mum_last_login_at": "2026-12-20T09:00:00Z", "avatar_url": null,
+ "linked_service_count": 1, "linked_accounts": [{"uuid": "` + apiExampleService + `", "username": "alex", "server_nickname": "Home", "service_type": "plex"}], "linked_local_user": null, "avatar_character": 1, "avatar_color": "#8B83F6", "mum_last_login_at": "2026-12-20T09:00:00Z", "avatar_url": null,
  "server_id": null, "server_nickname": "", "service_type": "", "service_join_date": "2026-12-01T18:30:00Z", "external_user_id": null, "external_user_alt_id": null,
  "libraries": [], "allowed_library_ids": [], "has_all_libraries": false, "library_policy_known": false, "allow_downloads": null, "allow_live_tv": null,
  "allow_4k_transcode": null, "plex_home": null, "is_purge_whitelisted": null, "last_streamed_at": null, "last_streamed_source": null,

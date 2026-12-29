@@ -62,6 +62,7 @@ import AdminSettingsMediaServicePage from '../pages/AdminSettingsMediaServicePag
 import { AdminSettingsMediaServerAddPage } from '../pages/AdminSettingsMediaServerAddPage';
 import { AdminSettingsMediaServerEditPage } from '../pages/AdminSettingsMediaServerEditPage';
 import AdminSettingsDiscordPage from '../pages/AdminSettingsDiscordPage';
+import AdminSettingsDiscordBotPage from '../pages/AdminSettingsDiscordBotPage';
 import AdminSettingsArrAppsPage from '../pages/AdminSettingsArrAppsPage';
 import AdminSettingsArrAppPage from '../pages/AdminSettingsArrAppPage';
 import AdminSettingsIntegrationsPage from '../pages/AdminSettingsIntegrationsPage';
@@ -344,6 +345,7 @@ const adminDiscoverSettings = createRoute({ getParentRoute: () => adminRoute, pa
 const adminSubscriptionSettings = createRoute({ getParentRoute: () => adminRoute, path: 'settings/subscriptions', component: AdminSettingsSubscriptionsPage })
 const adminDestinations = createRoute({ getParentRoute: () => adminRoute, path: 'settings/destinations', component: AdminSettingsDestinationsPage })
 const adminDiscord = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord', component: AdminSettingsDiscordPage })
+const adminDiscordBot = createRoute({ getParentRoute: () => adminRoute, path: 'settings/integrations/discord/bot', component: AdminSettingsDiscordBotPage })
 // Radarr and Sonarr; the page answers any other value with a notice.
 const adminArrApps = createRoute({ getParentRoute: () => adminRoute, path: 'settings/arr-apps', component: AdminSettingsArrAppsPage })
 const adminArrAppSettings = createRoute({
@@ -459,6 +461,7 @@ const routeTree = rootRoute.addChildren([
     adminSubscriptionSettings,
     adminDestinations,
     adminDiscord,
+    adminDiscordBot,
     adminArrApps,
     adminArrAppSettings,
     adminApiDebug,

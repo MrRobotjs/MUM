@@ -135,7 +135,7 @@ test('the settings page saves only what MUM supports, in a form the server accep
   const body = m.discordSettingsPayload(values, 4);
   assert.deepEqual(body, { revision: 4, enable_oauth: true, client_id: '123456789012345678', client_secret: '', server_invite_url: 'https://discord.gg/fixture', guild_id: '',
     default_require_discord_auth: true, default_require_discord_guild_membership: true, sign_in_enabled: false, sign_in_admins: false,
-    enable_bot: false, enable_membership_requirement: false, whitelist_sharers: false, bot_token: '', monitored_role_id: '', thread_channel_id: '', bot_log_channel_id: '', oauth_auth_url: '', redirect_uri_admin: '' });
+    enable_membership_requirement: false, oauth_auth_url: '', redirect_uri_admin: '' });
   // Turning Discord off turns off what depends on it.
   const off = m.discordSettingsPayload({ ...values, enable_oauth: false, sign_in_enabled: true }, 4);
   assert.equal(off.default_require_discord_auth, false);

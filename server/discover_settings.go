@@ -105,7 +105,11 @@ func requireHandoffApp(ctx context.Context, q queryRower, request int64, kind st
 // arrNotSetUp answers a decision or retry that has nowhere to send the
 // request.
 func arrNotSetUp(w http.ResponseWriter, kind string) {
-	fail(w, 409, "ARR_NOT_SET_UP", arrDefinition(arrKindFor(kind)).Name+" isn't set up; add it in Settings → Arr Apps")
+	fail(w, 409, "ARR_NOT_SET_UP", arrNotSetUpText(kind))
+}
+
+func arrNotSetUpText(kind string) string {
+	return arrDefinition(arrKindFor(kind)).Name + " isn't set up; add it in Settings → Arr Apps"
 }
 
 // discoverAvailable answers 404 while Discover is off.

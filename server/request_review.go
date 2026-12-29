@@ -257,110 +257,138 @@ func (a *App) decideRequest(decision string) http.HandlerFunc {
 		if input.Options != nil && !a.approvalOffered(w, r, id, *input.Options) {
 			return
 		}
-		var kind string
-		err = a.store.write(r.Context(), func(tx *sql.Tx) error {
-			if err := requestReviewAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
-				return err
-			}
-			var status string
-			var revision int64
-			var fourK bool
-			if err := tx.QueryRowContext(r.Context(), "SELECT status,revision,media_type,is_4k FROM media_requests WHERE id=?", id).Scan(&status, &revision, &kind, &fourK); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					return ErrNotFound
-				}
-				return err
-			}
-			if revision != input.Revision {
-				return errRequestChanged
-			}
-			// A failed hand-off can be declined instead of retried.
-			if status != "pending" && !(status == "failed" && decision == "declined") {
-				return ErrConflict
-			}
-			// An approval needs an Arr app of the request's kind and quality to
-			// send it to: the chosen one, or the default.
-			if decision == "approved" && input.Options != nil {
-				var fits bool
-				if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=? AND "+arrCanAddSQL+")",
-					input.Options.AppID, arrKindFor(kind), fourK).Scan(&fits); err != nil {
-					return err
-				}
-				if !fits {
-					return errApprovalApp
-				}
-			} else if decision == "approved" {
-				if err := requireArrReady(r.Context(), tx, kind, fourK); err != nil {
-					return err
-				}
-			}
-			at := time.Now()
-			now := utcTimestamp(at)
-			if _, err := tx.ExecContext(r.Context(), `UPDATE media_requests SET status=?,decided_by=?,decided_at=?,decline_reason=?,failure_code=NULL,revision=revision+1,updated_at=? WHERE id=?`,
-				decision, actor.UUID, now, reason, now, id); err != nil {
-				return err
-			}
-			if decision == "approved" {
-				if err := queueHandoff(r.Context(), tx, id, at); err != nil {
-					return err
-				}
-				if o := input.Options; o != nil {
-					tags, err := json.Marshal(o.Tags)
-					if err != nil {
-						return err
-					}
-					if _, err := tx.ExecContext(r.Context(), "UPDATE request_handoffs SET app_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE request_id=?",
-						o.AppID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
-						return err
-					}
-					// The request keeps what was sent, so the list shows the approval's choice.
-					if _, err := tx.ExecContext(r.Context(), "UPDATE media_requests SET app_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE id=?",
-						o.AppID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
-						return err
-					}
-				}
-			} else if _, err := tx.ExecContext(r.Context(), "DELETE FROM request_handoffs WHERE request_id=?", id); err != nil {
-				return err
-			}
-			if err := resolveRequestNotices(r.Context(), tx, id, noticeRequestPending, noticeRequestFailed); err != nil {
-				return err
-			}
-			notice := noticeRequestApproved
-			if decision == "declined" {
-				notice = noticeRequestDeclined
-			}
-			if err := notifyRequesters(r.Context(), tx, id, notice); err != nil {
-				return err
-			}
-			details := map[string]any{"request_id": id}
-			if reason != nil {
-				details["reason"] = reason
-			}
-			if input.Options != nil {
-				details["options"] = input.Options
-			}
-			return auditDetails(r.Context(), tx, actor.UUID, "request."+strings.TrimSuffix(decision, "d"), details)
-		})
-		switch {
-		case errors.Is(err, ErrNotFound):
-			fail(w, 404, "NOT_FOUND", "No such request")
-		case errors.Is(err, errRequestChanged):
-			fail(w, 409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again")
-		case errors.Is(err, errArrNotSetUp):
-			arrNotSetUp(w, kind)
-		case errors.Is(err, errApprovalApp):
-			approvalServerMismatch(w)
-		case errors.Is(err, ErrConflict):
-			fail(w, 409, "REQUEST_NOT_PENDING", "Only a pending request can be approved, or a pending or failed one declined")
-		case err != nil:
-			domainError(w, err)
-		default:
-			if decision == "approved" {
-				a.wakeHandoffs()
-			}
-			respond(w, 200, map[string]any{"id": id, "status": decision})
+		err = a.saveDecision(r.Context(), requestDecision{actor: actor.UUID, request: id, revision: input.Revision, decision: decision, reason: reason, options: input.Options,
+			authority: func(ctx context.Context, tx *sql.Tx) error {
+				return accountPreferenceAuthority(ctx, tx, actor.UUID, bearer(r))
+			}})
+		if err != nil {
+			failRequest(w, err)
+			return
 		}
+		respond(w, 200, map[string]any{"id": id, "status": decision})
 	}
+}
+
+// requestDecision approves or declines the request a person saw.
+type requestDecision struct {
+	actor             string
+	request, revision int64
+	decision          string // approved or declined
+	reason            any    // text, or nil for none
+	options           *approvalOptions
+	// authority checks, inside the write, that actor is still signed in.
+	authority func(ctx context.Context, tx *sql.Tx) error
+}
+
+// saveDecision decides a request, from current grants.
+func (a *App) saveDecision(ctx context.Context, d requestDecision) error {
+	id, decision := d.request, d.decision
+	var kind string
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		if err := d.authority(ctx, tx); err != nil {
+			return err
+		}
+		if err := requirePermission(ctx, tx, d.actor, "review_requests"); err != nil {
+			return err
+		}
+		var status string
+		var revision int64
+		var fourK bool
+		if err := tx.QueryRowContext(ctx, "SELECT status,revision,media_type,is_4k FROM media_requests WHERE id=?", id).Scan(&status, &revision, &kind, &fourK); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if revision != d.revision {
+			return errRequestChanged
+		}
+		// A failed hand-off can be declined instead of retried.
+		if status != "pending" && !(status == "failed" && decision == "declined") {
+			return ErrConflict
+		}
+		// An approval needs an Arr app of the request's kind and quality to
+		// send it to: the chosen one, or the default.
+		if decision == "approved" && d.options != nil {
+			var fits bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=? AND "+arrCanAddSQL+")",
+				d.options.AppID, arrKindFor(kind), fourK).Scan(&fits); err != nil {
+				return err
+			}
+			if !fits {
+				return errApprovalApp
+			}
+		} else if decision == "approved" {
+			if err := requireArrReady(ctx, tx, kind, fourK); err != nil {
+				return err
+			}
+		}
+		at := time.Now()
+		now := utcTimestamp(at)
+		if _, err := tx.ExecContext(ctx, `UPDATE media_requests SET status=?,decided_by=?,decided_at=?,decline_reason=?,failure_code=NULL,revision=revision+1,updated_at=? WHERE id=?`,
+			decision, d.actor, now, d.reason, now, id); err != nil {
+			return err
+		}
+		if decision == "approved" {
+			if err := queueHandoff(ctx, tx, id, at); err != nil {
+				return err
+			}
+			if o := d.options; o != nil {
+				tags, err := json.Marshal(o.Tags)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, "UPDATE request_handoffs SET app_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE request_id=?",
+					o.AppID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
+					return err
+				}
+				// The request keeps what was sent, so the list shows the approval's choice.
+				if _, err := tx.ExecContext(ctx, "UPDATE media_requests SET app_id=?,quality_profile_id=?,root_folder=?,tags=? WHERE id=?",
+					o.AppID, o.QualityProfileID, o.RootFolder, string(tags), id); err != nil {
+					return err
+				}
+			}
+		} else if _, err := tx.ExecContext(ctx, "DELETE FROM request_handoffs WHERE request_id=?", id); err != nil {
+			return err
+		}
+		if err := resolveRequestNotices(ctx, tx, id, noticeRequestPending, noticeRequestFailed); err != nil {
+			return err
+		}
+		notice := noticeRequestApproved
+		if decision == "declined" {
+			notice = noticeRequestDeclined
+		}
+		if err := notifyRequesters(ctx, tx, id, notice); err != nil {
+			return err
+		}
+		details := map[string]any{"request_id": id}
+		if d.reason != nil {
+			details["reason"] = d.reason
+		}
+		if d.options != nil {
+			details["options"] = d.options
+		}
+		return auditDetails(ctx, tx, d.actor, "request."+strings.TrimSuffix(decision, "d"), details)
+	})
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return &requestProblem{404, "NOT_FOUND", "No such request"}
+	case errors.Is(err, errRequestChanged):
+		return &requestProblem{409, "REQUEST_CHANGED", "This request changed since you opened it; reload and try again"}
+	case errors.Is(err, errArrNotSetUp):
+		return &requestProblem{409, "ARR_NOT_SET_UP", arrNotSetUpText(kind)}
+	case errors.Is(err, errApprovalApp):
+		return wrongApp
+	case errors.Is(err, ErrConflict):
+		return &requestProblem{409, "REQUEST_NOT_PENDING", "Only a pending request can be approved, or a pending or failed one declined"}
+	case err != nil:
+		return err
+	}
+	if decision == "approved" {
+		a.wakeHandoffs()
+	}
+	a.discordBot.requestsChanged()
+	return nil
 }
 
 var (
@@ -389,9 +417,7 @@ func (o approvalOptions) valid() bool {
 	return true
 }
 
-func approvalServerMismatch(w http.ResponseWriter) {
-	fail(w, 400, "INVALID_APP", "Choose an enabled app of the request's kind and quality: a 4K app for a 4K request, a standard one otherwise")
-}
+var wrongApp = &requestProblem{400, "INVALID_APP", "Choose an enabled app of the request's kind and quality: a 4K app for a 4K request, a standard one otherwise"}
 
 // approvalOffered checks that the chosen app fits the request and offers
 // the chosen profile, folder and tags. It writes the failure and returns
@@ -420,7 +446,7 @@ func (a *App) optionsOffered(w http.ResponseWriter, r *http.Request, mediaType s
 	var serverFourK, enabled bool
 	err := a.store.reader.QueryRowContext(r.Context(), "SELECT kind,url,api_key,is_4k,enabled AND "+arrCanAddSQL+" FROM arr_apps WHERE id=?", o.AppID).Scan(&kind, &address, &key, &serverFourK, &enabled)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && (kind != arrKindFor(mediaType) || serverFourK != fourK || !enabled) {
-		approvalServerMismatch(w)
+		failRequest(w, wrongApp)
 		return false
 	}
 	if err != nil {

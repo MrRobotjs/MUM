@@ -2,14 +2,9 @@ package main
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -67,56 +62,14 @@ func paymentsOpen(ctx context.Context, q queryRower) (bool, error) {
 	return s.open(), err
 }
 
-// stripeAEAD seals the Stripe key with a key of its own outside the database.
-// Without that file the Stripe key has to be entered again.
-func (s *Store) stripeAEAD(create bool) (cipher.AEAD, error) {
-	s.secretsMu.Lock()
-	defer s.secretsMu.Unlock()
-	path := filepath.Join(s.dataDir, "stripe.key")
-	key, err := os.ReadFile(path)
-	if create && (errors.Is(err, os.ErrNotExist) || err == nil && len(key) != 32) {
-		key = make([]byte, 32)
-		if _, err = rand.Read(key); err == nil {
-			err = os.WriteFile(path, key, 0600)
-		}
-	}
-	if err != nil || len(key) != 32 {
-		return nil, errors.Join(errStripeKeyLost, err)
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
-var stripeKeyLabel = []byte("stripe.v1")
-
-func (s *Store) sealStripeKey(key string) ([]byte, error) {
-	aead, err := s.stripeAEAD(true)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return aead.Seal(nonce, nonce, []byte(key), stripeKeyLabel), nil
-}
+func (s *Store) sealStripeKey(key string) ([]byte, error) { return s.sealSecret(stripeSecret, key) }
 
 func (s *Store) openStripeKey(sealed []byte) (string, error) {
-	aead, err := s.stripeAEAD(false)
-	if err != nil {
-		return "", err
+	key, err := s.openSecret(stripeSecret, sealed)
+	if errors.Is(err, errSecretKeyLost) {
+		return "", errors.Join(errStripeKeyLost, err)
 	}
-	if len(sealed) < aead.NonceSize() {
-		return "", errStripeKeyLost
-	}
-	plain, err := aead.Open(nil, sealed[:aead.NonceSize()], sealed[aead.NonceSize():], stripeKeyLabel)
-	if err != nil {
-		return "", errStripeKeyLost
-	}
-	return string(plain), nil
+	return key, err
 }
 
 func (a *App) newStripeClient(key string) *stripe.Client {

@@ -26,6 +26,7 @@ export const appPaths = {
   plan: '/admin/subscriptions/plans/$planId',
   destinations: '/admin/settings/destinations',
   discordSettings: '/admin/settings/integrations/discord',
+  discordBot: '/admin/settings/integrations/discord/bot',
   arrAppsOverview: '/admin/arr-apps',
   arrApp: '/admin/arr-apps/$appId',
   arrAppKeepSearching: '/admin/arr-apps/$appId/keep-searching',

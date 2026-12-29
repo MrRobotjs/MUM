@@ -62,5 +62,6 @@ They contain your servers' keys and your users' details. See [Privacy and securi
 | `invitation.key`, `plex.key` | Keys that protect invite links and Plex sign-ins. They can't be made again. |
 | `authenticator.key` | Protects people's [authenticator apps](../authenticator-app/), if anyone uses one. Without it their codes can't be checked, so they can't sign in. |
 | `stripe.key` | Protects your Stripe key, if you take payments. Without it you enter the Stripe key again. |
+| `discord.key` | Protects the token of your [Discord bot](../discord-bot/), if you use it. Without it you paste the token again. |
 | `mum-config.json` | How MUM can be reached. |
 | `Image Cache` | Saved pictures. MUM can load these again, so you may leave them out of a backup. |

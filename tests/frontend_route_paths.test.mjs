@@ -29,7 +29,7 @@ test('each page behind Admin asks for the permission its content needs', async (
     ['/admin', 'administrator'], ['/admin/dashboard', 'view_logs'], ['/admin/settings/api-docs', 'administrator'], ['/admin/settings/later', 'administrator'],
     ['/admin/settings/cache', 'system_settings'], ['/admin/settings/info', 'system_settings'], ['/admin/settings/network', 'system_settings'],
     ['/admin/settings/general', 'general_settings'], ['/admin/settings/badges', 'general_settings'],
-    ['/admin/settings/integrations/discord', 'integrations_destinations'], ['/admin/settings/destinations', 'integrations_destinations'],
+    ['/admin/settings/integrations/discord', 'integrations_destinations'], ['/admin/settings/integrations/discord/bot', 'discord_bot'], ['/admin/settings/destinations', 'integrations_destinations'],
     ['/admin/arr-apps', 'view_arr_apps'], ['/admin/arr-apps/movies/keep-searching', 'view_arr_apps'],
     ['/admin/streaming', 'view_streams'], ['/admin/history', 'view_history'], ['/admin/graphs', 'view_history'],
     ['/admin/servers', 'view_media_servers'], ['/admin/servers/plex/home', 'view_media_servers'], ['/admin/servers/plex/home/users', 'view_media_servers'], ['/admin/servers/plex/home/users/', 'view_media_servers'],
@@ -43,7 +43,7 @@ test('each page behind Admin asks for the permission its content needs', async (
   // So do the other pages that hold more than one part.
   const opens = (path, ...held) => m.canOpenPage(path, p => held.includes(p));
   for (const [path, permissions] of [['/admin/settings/users/general', ['sign_in_settings', 'system_settings', 'general_settings']], ['/admin/settings/discover', ['discover_settings', 'edit_arr_apps']],
-    ['/admin/settings/integrations', ['integrations_destinations', 'discover_settings']], ['/admin/settings/api-debug', ['view_logs', 'system_settings']],
+    ['/admin/settings/integrations', ['integrations_destinations', 'discord_bot', 'discover_settings']], ['/admin/settings/api-debug', ['view_logs', 'system_settings']],
     ['/admin/settings/arr-apps', ['edit_arr_apps', 'remove_arr_apps', 'keep_searching', 'stuck_downloads']], ['/admin/settings/arr-apps/movies', ['edit_arr_apps', 'remove_arr_apps', 'keep_searching', 'stuck_downloads']]])
     assert.deepEqual([...m.adminPagePermissions(path)], permissions, path);
   // The overview opens for whoever has something to set there.

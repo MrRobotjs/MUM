@@ -3,7 +3,7 @@ title: Notifications in Discord
 description: Post events such as new requests or a server going down to a Discord channel.
 ---
 
-A destination is a Discord channel MUM posts to. You can have several, for example one for requests and one for server problems.
+A destination is a Discord channel MUM posts to. You can have several, for example one for requests and one for server problems. For one message that always shows how your servers are doing, use the [Discord bot](../discord-bot/).
 
 ## Get the webhook from Discord
 

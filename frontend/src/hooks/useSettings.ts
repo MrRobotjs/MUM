@@ -32,12 +32,6 @@ export type DiscordSettings = {
   invite_ready?: boolean;
   membership_ready?: boolean;
   verified_at?: string | null;
-  enable_bot: boolean;
-  bot_token_set: boolean;
-  monitored_role_id: string | null;
-  thread_channel_id: string | null;
-  bot_log_channel_id: string | null;
-  whitelist_sharers: boolean;
   admin_linked: boolean;
   admin_user: {
     username: string | null;

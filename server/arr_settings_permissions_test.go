@@ -61,6 +61,10 @@ func TestArrAppsAndSettingsNeedTheirOwnPermission(t *testing.T) {
 		"GET /api/settings/discord":                         {"integrations_destinations"},
 		"PATCH /api/settings/discord":                       {"integrations_destinations"},
 		"POST /api/settings/discord/test":                   {"integrations_destinations"},
+		"GET /api/settings/discord-bot":                     {"discord_bot"},
+		"PUT /api/settings/discord-bot":                     {"discord_bot"},
+		"PUT /api/settings/discord-bot/token":               {"discord_bot"},
+		"GET /api/settings/discord-bot/channels":            {"discord_bot"},
 		"GET /api/settings/destinations":                    {"integrations_destinations"},
 		"POST /api/settings/destinations":                   {"integrations_destinations"},
 		"PUT /api/settings/destinations/1":                  {"integrations_destinations"},
@@ -96,7 +100,7 @@ func TestArrAppsAndSettingsNeedTheirOwnPermission(t *testing.T) {
 		"GET /api/admin-requests/seerr-import":              {},
 	}
 	for _, permission := range []string{"view_arr_apps", "edit_arr_apps", "remove_arr_apps", "keep_searching", "stuck_downloads", "manage_arr_apps",
-		"general_settings", "sign_in_settings", "discover_settings", "integrations_destinations", "system_settings", "view_logs", "manage_settings", "view_media_servers"} {
+		"general_settings", "sign_in_settings", "discover_settings", "integrations_destinations", "discord_bot", "system_settings", "view_logs", "manage_settings", "view_media_servers"} {
 		token, _ := f.holder(t, permission, permission)
 		held := append([]string{permission}, permissionByName(permission).Includes...)
 		for route, needed := range opens {

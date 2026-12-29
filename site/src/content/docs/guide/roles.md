@@ -47,7 +47,8 @@ A few things still need **Administrator**: the API Docs page, importing requests
 | General Settings | The app name, the message on the Home page, profiles and the list of badges |
 | Sign-in Settings | Who can sign in, and how |
 | Discover Settings | Discover, the TMDB key and the default request limits |
-| Integrations and Destinations | Discord, the key for the map, and where MUM sends messages |
+| Integrations and Destinations | Signing in with Discord, the key for the map, and where MUM sends messages |
+| Discord Bot | The [Discord bot](../discord-bot/) and everything it shows in Discord, also who is watching and who asked for what |
 | System Settings | Network, how long people stay signed in, when jobs run, the image cache, and what API Debug records |
 | View Logs | The Dashboard with recent activity, and API Debug |
 

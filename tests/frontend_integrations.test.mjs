@@ -36,5 +36,6 @@ test('the Discord card shows what is working and opens Discord settings', () => 
   assert.match(card, /title="Invitations"/);
   assert.match(card, /title="Bot"/);
   assert.match(card, /navigate\(\{ to: appPaths\.discordSettings \}\)/);
+  assert.match(card, /navigate\(\{ to: appPaths\.discordBot \}\)/);
   assert.doesNotMatch(source('pages/AdminSettingsIntegrationsPage.tsx'), /Stripe/i);
 });

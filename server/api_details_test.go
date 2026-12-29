@@ -67,7 +67,7 @@ func TestAPIDetailsMatchTheCode(t *testing.T) {
 		}
 		for _, e := range d.Errors {
 			// The ways the code names an error's code.
-			if !slices.ContainsFunc([]string{", " + asJSON(e.Status) + `, "` + e.Code + `"`, `, status, "` + e.Code + `"`, `return "` + e.Code + `", "`, `&inputProblem{"` + e.Code + `"`,
+			if !slices.ContainsFunc([]string{", " + asJSON(e.Status) + `, "` + e.Code + `"`, `, status, "` + e.Code + `"`, `return "` + e.Code + `", "`, `&inputProblem{"` + e.Code + `"`, `&streamStopProblem{` + asJSON(e.Status) + `, "` + e.Code + `"`, `&requestProblem{` + asJSON(e.Status) + `, "` + e.Code + `"`,
 				`outcome, code = "failed", "` + e.Code + `"`, `Code: "` + e.Code + `"`, ` = "` + strings.TrimPrefix(e.Code, "DISCORD_") + `"`}, func(written string) bool { return strings.Contains(source.String(), written) }) {
 				t.Error("nothing answers with:", route, e.Status, e.Code)
 			}

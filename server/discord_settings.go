@@ -188,9 +188,8 @@ func (a *App) discordSettingsDTO(ctx context.Context, s discordSettings) map[str
 		}
 		return value
 	}
-	// The unimplemented bot and whitelist are reported as off, never as
-	// configured. invite_ready and membership_ready tell the invitation form
-	// whether it may require Discord sign-in and server membership.
+	// invite_ready and membership_ready tell the invitation form whether it may
+	// require Discord sign-in and server membership.
 	redirect := a.discordRedirect(ctx, s)
 	inviteReady := discordReady(s) && discordRedirectProblem(redirect) == nil
 	return map[string]any{
@@ -199,8 +198,7 @@ func (a *App) discordSettingsDTO(ctx context.Context, s discordSettings) map[str
 		"default_require_discord_auth": s.DefaultAuth, "default_require_discord_guild_membership": s.DefaultGuild, "enable_membership_requirement": false,
 		"guild_id": nullable(s.GuildID), "guild_name": nullable(s.GuildName), "server_invite_url": nullable(s.InviteURL),
 		"sign_in_enabled": s.SignIn, "sign_in_admins": s.SignIn && s.SignInAdmins, "sign_in_waiting": s.SignInWaiting, "invite_ready": inviteReady, "membership_ready": inviteReady && s.GuildID != "",
-		"enable_bot": false, "bot_token_set": false, "monitored_role_id": nil, "thread_channel_id": nil, "bot_log_channel_id": nil,
-		"whitelist_sharers": false, "admin_linked": false, "admin_user": nil, "verified_at": nullable(s.VerifiedAt),
+		"admin_linked": false, "admin_user": nil, "verified_at": nullable(s.VerifiedAt),
 	}
 }
 
@@ -247,13 +245,7 @@ type discordSettingsInput struct {
 	// AllowSignIn lets MUM use an application that waits.
 	AllowSignIn bool `json:"allow_sign_in"`
 	// Features that are not implemented: accepted only when off/empty.
-	Bot           bool   `json:"enable_bot"`
-	Membership    bool   `json:"enable_membership_requirement"`
-	Whitelist     bool   `json:"whitelist_sharers"`
-	BotToken      string `json:"bot_token"`
-	MonitoredRole string `json:"monitored_role_id"`
-	ThreadChannel string `json:"thread_channel_id"`
-	BotLogChannel string `json:"bot_log_channel_id"`
+	Membership bool `json:"enable_membership_requirement"`
 }
 
 func validDiscordInviteURL(raw string) bool {
@@ -279,8 +271,8 @@ func (a *App) saveDiscordSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "DISCORD_REVISION_REQUIRED", "Read the current Discord settings before saving")
 		return
 	}
-	if input.Bot || input.Membership || input.Whitelist || input.BotToken != "" || input.MonitoredRole != "" || input.ThreadChannel != "" || input.BotLogChannel != "" {
-		fail(w, 422, "DISCORD_FEATURE_UNAVAILABLE", "The Discord bot is not available yet; turn its settings off to save")
+	if input.Membership {
+		fail(w, 422, "DISCORD_FEATURE_UNAVAILABLE", "Requiring membership for everyone is not available")
 		return
 	}
 	if input.AuthURL != nil && *input.AuthURL != "" {
@@ -468,10 +460,8 @@ func (a *App) testDiscordSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
-	case input.Type == "bot":
-		respond(w, 200, map[string]any{"success": false, "message": "The Discord bot is not available in this version"})
 	case input.Type != "" && input.Type != "oauth":
-		fail(w, 400, "INVALID_DISCORD_TEST", "Test type must be oauth or bot")
+		fail(w, 400, "INVALID_DISCORD_TEST", "Test type must be oauth")
 	case s.ClientID == "" || s.secret == "":
 		respond(w, 200, map[string]any{"success": false, "message": "Discord OAuth credentials are not configured"})
 	default:

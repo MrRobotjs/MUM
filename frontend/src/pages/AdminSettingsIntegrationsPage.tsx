@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { useDiscordSettings } from '../hooks/useSettings'
+import { useDiscordBot } from '../hooks/useDiscordBot'
 import { PageHeader } from '../components'
 import { DiscordIntegrationCard } from '../components/integrations/DiscordIntegrationCard'
 import { useAuth } from '../contexts/AuthContext'
@@ -12,21 +13,23 @@ import { Skeleton } from '@/components/ui/skeleton'
 /** Settings → Integrations: the outside services MUM connects to, one card each, for whoever can set it up. */
 export const AdminSettingsIntegrationsPage = () => {
   const { hasPermission } = useAuth()
-  const canDiscord = hasPermission('integrations_destinations'), canTMDB = hasPermission('discover_settings')
+  const canDiscord = hasPermission('integrations_destinations'), canBot = hasPermission('discord_bot'), canTMDB = hasPermission('discover_settings')
   const { settings, error } = useDiscordSettings(canDiscord)
+  const { bot, error: botError } = useDiscordBot(canBot)
   const tmdb = useTMDBSettings(canTMDB)
+  const failed = error ?? botError ?? tmdb.error
   return (
     <div className="space-y-6">
       <PageHeader title="Integrations" description="Services MUM connects to besides your media servers." />
-      {error || tmdb.error ? (
+      {failed ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
           <AlertTitle>Failed to load integrations</AlertTitle>
-          <AlertDescription>{((error ?? tmdb.error) as Error).message}</AlertDescription>
+          <AlertDescription>{(failed as Error).message}</AlertDescription>
         </Alert>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {(canDiscord && !settings) || (canTMDB && !tmdb.settings) ? (
+          {(canDiscord && !settings) || (canBot && !bot) || (canTMDB && !tmdb.settings) ? (
             <div className="h-full space-y-4 rounded-xl border bg-surface p-6 shadow-sm">
               <div className="flex items-center gap-3">
                 <Skeleton className="size-10 rounded-full" />
@@ -40,7 +43,7 @@ export const AdminSettingsIntegrationsPage = () => {
             </div>
           ) : (
             <>
-              {settings && <DiscordIntegrationCard settings={settings} />}
+              {(settings || bot) && <DiscordIntegrationCard settings={settings} bot={bot} />}
               {tmdb.settings && <TMDBIntegrationCard settings={tmdb.settings} onChanged={() => void tmdb.refresh()} />}
             </>
           )}

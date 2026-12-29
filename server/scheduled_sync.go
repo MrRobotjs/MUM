@@ -91,6 +91,10 @@ func (a *App) StartScheduler() error {
 		a.runDeviceNotificationsLoop(s.ctx)
 	}()
 	go func() {
+		defer close(a.discordBot.done)
+		a.runDiscordBotLoop(s.ctx)
+	}()
+	go func() {
 		defer close(s.handoffDone)
 		a.runHandoffLoop(s.ctx)
 	}()
@@ -165,6 +169,7 @@ func (a *App) StartScheduler() error {
 			<-s.planEndingsDone
 			<-s.stripeDone
 			<-s.deviceNoticesDone
+			<-a.discordBot.done
 		}()
 		if err := a.store.write(s.ctx, func(tx *sql.Tx) error {
 			if err := reconcileAutomaticActivity(s.ctx, tx); err != nil {

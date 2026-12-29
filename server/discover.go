@@ -672,6 +672,20 @@ func discoverQuery(r *http.Request) (string, int, bool) {
 	return query, page, query != "" && utf8.ValidString(query) && utf8.RuneCountInString(query) <= 200 && page >= 1 && page <= 500
 }
 
+// searchTitles searches TMDB, or Radarr and Sonarr when TMDB doesn't answer.
+func (a *App) searchTitles(ctx context.Context, query, kind string, page int) (titles []*discoverTitle, source string, pages int, err error) {
+	titles, pages, err = a.searchTMDB(ctx, query, kind, page)
+	if err == nil || ctx.Err() != nil {
+		return titles, "tmdb", pages, err
+	}
+	// Radarr and Sonarr have no pages; later pages are empty there.
+	if page > 1 {
+		return []*discoverTitle{}, "arr", 1, nil
+	}
+	titles, err = a.searchArr(ctx, query, kind)
+	return titles, "arr", 1, err
+}
+
 // discoverSearch serves GET /api/discover/search?query=&type=&page=.
 func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
@@ -688,17 +702,7 @@ func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_SEARCH", "Search for movies or shows, or leave the type out for both")
 		return
 	}
-	source := "tmdb"
-	titles, pages, err := a.searchTMDB(r.Context(), query, kind, page)
-	if err != nil && r.Context().Err() == nil {
-		// Radarr and Sonarr have no pages; later pages are empty there.
-		source, pages = "arr", 1
-		if page == 1 {
-			titles, err = a.searchArr(r.Context(), query, kind)
-		} else {
-			titles, err = []*discoverTitle{}, nil
-		}
-	}
+	titles, source, pages, err := a.searchTitles(r.Context(), query, kind, page)
 	if err != nil {
 		switch {
 		case errors.Is(err, errSearchUnavailable):

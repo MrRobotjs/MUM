@@ -22,6 +22,8 @@ Open the menu on a stream's card and choose **Terminate Stream**. For most servi
 
 Helpers need the **Stop Streams** permission, and can stop only people ranked below them. See [Roles and helpers](../roles/).
 
+With the [Discord bot](../discord-bot/#stop-a-stream) you can also stop a stream from Discord.
+
 ## See streams on a map
 
 **Streaming Settings** has a **Live User Map**, which shows roughly where streams come from. It needs a free map key from CARTO; the steps are shown there. Setting it up needs the **Integrations and Destinations** permission. Helpers see the map with the **See IP Addresses** permission.

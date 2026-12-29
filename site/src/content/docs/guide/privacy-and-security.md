@@ -14,7 +14,7 @@ To do its work, MUM needs keys that can manage your servers. **Anyone who can re
 | MUM passwords | As a hash (Argon2id). The password can't be read back. |
 | Sign-ins | As a hash, with the device, address and time, so you can see and end them. |
 | Authenticator apps | The secret is encrypted, with its key in a separate file in the same folder. Recovery codes are kept as a hash. |
-| Invite links, Plex sign-ins, Stripe key | Encrypted. The keys for that are separate files in the same folder. |
+| Invite links, Plex sign-ins, Stripe key, Discord bot token | Encrypted. The keys for that are separate files in the same folder. |
 | Keys for your media servers and Arr apps, and your own TMDB key | Readable in the database. MUM needs them as they are. |
 | Discord app secret and webhooks | Readable in the database. |
 
@@ -42,7 +42,7 @@ It always talks to the servers and Arr apps you add. The rest depends on what yo
 | TMDB and TheTVDB | Discover is on, for movies and shows | Searches and the titles people open, but not who they are. |
 | MusicBrainz, ListenBrainz, Cover Art Archive and Lidarr's picture service | Discover is on, for music | Searches and the albums people open, but not who they are. |
 | Seerr | You [import from it](../import-from-seerr/) | Nothing about anyone. MUM reads its people, requests and issues, and doesn't keep the API key. |
-| Discord | You set up signing in or destinations | Sign-ins, and the messages you chose to post. |
+| Discord | You set up signing in, destinations or the [bot](../discord-bot/) | Sign-ins, the messages you chose to post, and what the bot answers to requests. |
 | Stripe | You take payments | What's needed to sell a plan. Card details go straight to Stripe. |
 | CARTO | You turn on the Live User Map | Which part of the map to draw. |
 
@@ -66,7 +66,7 @@ Other websites can't show MUM inside their own pages, where someone could be tri
 
 1. Remove MUM's key on each media server and Arr app, make a new one and enter it in MUM.
 2. Change the owner's password. This signs out all of the owner's sessions.
-3. Replace your Discord webhooks, the Discord app secret and the Stripe key if you use them.
+3. Replace your Discord webhooks, the Discord app secret, the Discord bot token and the Stripe key if you use them.
 
 ## Report a security problem
 

@@ -9,8 +9,8 @@ const (
 	apiExampleSignIn   = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false, "authenticator_required_for": "administrators", "authenticators_missing": {"administrators": 1, "admin_roles": 3, "everyone": 24}, "own_authenticator": true}`
 	apiExampleDiscord  = `"enable_oauth": true, "client_id": "123456789012345678", "guild_id": "223456789012345678", "server_invite_url": "https://discord.gg/example", "redirect_uri_invite": "https://mum.example.com/api/discord/callback", "default_require_discord_auth": false,
  "default_require_discord_guild_membership": false, "sign_in_enabled": true, "sign_in_admins": false`
-	apiExampleDiscordNow = `{` + apiExampleDiscord + `, "revision": 2, "sign_in_waiting": false, "client_secret_set": true, "guild_name": "My server", "verified_at": "2026-12-20T10:00:00Z", "invite_ready": true, "membership_ready": true, "redirect_problem": null, "enable_bot": false, "bot_token_set": false,
- "bot_log_channel_id": null, "thread_channel_id": null, "monitored_role_id": null, "enable_membership_requirement": false, "whitelist_sharers": false, "oauth_auth_url": null, "redirect_uri_admin": null, "admin_linked": false, "admin_user": null}`
+	apiExampleDiscordNow = `{` + apiExampleDiscord + `, "revision": 2, "sign_in_waiting": false, "client_secret_set": true, "guild_name": "My server", "verified_at": "2026-12-20T10:00:00Z", "invite_ready": true, "membership_ready": true, "redirect_problem": null,
+ "enable_membership_requirement": false, "oauth_auth_url": null, "redirect_uri_admin": null, "admin_linked": false, "admin_user": null}`
 	apiExampleTMDB          = `{"built_in": true, "revision": 2, "source": "own", "updated_at": "2026-12-20T10:00:00Z"}`
 	apiExampleRequestLimits = `"revision": 1, "movie_limit": 5, "movie_days": 7, "season_limit": 5, "season_days": 7, "album_limit": null, "album_days": 7`
 	apiExampleDebug         = `{"available": true, "window_hours": 24, "dropped_records": 0, "streams": [{"provider": "jellyfin", "provider_name": "Jellyfin", "transport": "http", "enabled": true, "enabled_until": "2026-12-24T18:30:00Z"}],
@@ -56,6 +56,19 @@ var (
 	apiDestinationErrors = append(slices.Clone(apiMessageErrors), apiError{400, "INVALID_DESTINATION", "The type or the revision isn't valid."}, apiError{400, "INVALID_NAME", "The name is missing or too long."}, apiError{400, "INVALID_WEBHOOK", "It isn't a Discord webhook's address."},
 		apiError{400, "INVALID_CONDITIONS", "A condition isn't complete or doesn't fit its field."}, apiError{400, "INVALID_SERVERS", "No server is chosen, or one doesn't exist."}, apiNoWebhook)
 	apiSampleBody = append(slices.Clone(apiTriggerFields), apiWebhookBody...)
+)
+
+const apiExampleDiscordBot = `{"revision": 4, "enabled": true, "token_set": true, "bot_name": "MUM", "invite_url": "https://discord.com/oauth2/authorize?client_id=123456789012345678&permissions=1068048&scope=bot+applications.commands", "state": "connected", "problem": null,
+ "live_message": {"enabled": true, "channel": {"id": "323456789012345678", "name": "media-status", "discord_server_id": "223456789012345678", "discord_server_name": "Movie Night"}, "show_people": false,
+ "shows": {"status": true, "streams": true, "transcoding": true, "bandwidth": false, "library_totals": true, "downloads": false, "statistics": true}, "updated_at": "2026-12-28T20:46:00Z", "problem": null},
+ "statistics_channels": {"enabled": true, "discord_server": {"id": "223456789012345678", "name": "Movie Night"}, "layout": "one_category", "shows": {"status": true, "streams": true, "transcoding": false, "bandwidth": false, "library_totals": true}, "servers": [1], "libraries": [2], "problem": null},
+ "requests": {"enabled": true, "discord_server": {"id": "223456789012345678", "name": "Movie Night"}, "channel": {"id": "323456789012345680", "name": "requests"}, "review_channel": {"id": "323456789012345681", "name": "request-review"}, "problem": null},
+ "maintenance": {"enabled": true, "servers": [1], "reason": "Moving to a bigger disk.", "ends_at": "2026-12-28T23:00:00Z"},
+ "servers": [{"id": 1, "server_nickname": "Home", "service_type": "plex", "chosen": true, "libraries": [{"id": 2, "name": "Movies", "library_type": "movie", "chosen": true}]}]}`
+
+var (
+	apiDiscordToken = apiError{422, "DISCORD_TOKEN_REFUSED", "Discord doesn't accept the token."}
+	apiDiscordAway  = apiError{502, "DISCORD_UNREACHABLE", "Discord couldn't be reached."}
 )
 
 const apiExampleDestination = `"type": "discord", "name": "Requests", "enabled": true, "match_all": true, "all_servers": true, "username": "MUM", "avatar_url": "", "colour": 3900150, "poster": "large", "summary": true, "title_link": "info",
@@ -194,13 +207,57 @@ var apiSettingDetails = map[string]apiDetail{
 		Example: `{"revision": 1, ` + apiExampleDiscord + `, "client_secret": "the client secret"}`, Answer: apiExampleDiscordNow,
 		Errors: []apiError{apiBadBody, {400, "DISCORD_REVISION_REQUIRED", "The revision is missing."}, {400, "INVALID_DISCORD_SETTINGS", "An ID, a link or the secret isn't valid."}, {400, "DISCORD_CREDENTIALS_REQUIRED", "Discord needs a client ID and secret to be turned on."},
 			{400, "DISCORD_OAUTH_REQUIRED", "The other choices need Discord to be on."}, {403, "FORBIDDEN", "A permission is missing. Changing who can sign in with Discord also needs Sign-in Settings, and `allow_sign_in` needs Administrator."}, {403, "ADMINISTRATOR_ONLY", "You change `sign_in_admins` without being an administrator."}, {400, "DISCORD_GUILD_REQUIRED", "Asking for membership needs an invite link."}, apiSettingsStale, apiNotJSON,
-			{422, "DISCORD_FEATURE_UNAVAILABLE", "Something was sent that MUM doesn't have yet, such as the bot."}, {422, "DISCORD_INVITE_EXPIRES", "The invite link expires."}, {422, "DISCORD_INVITE_INVALID", "Discord doesn't know the invite link."},
+			{422, "DISCORD_FEATURE_UNAVAILABLE", "Something was sent that MUM doesn't have, such as its own authorize address."}, {422, "DISCORD_INVITE_EXPIRES", "The invite link expires."}, {422, "DISCORD_INVITE_INVALID", "Discord doesn't know the invite link."},
 			{502, "DISCORD_VERIFICATION_FAILED", "Discord refused the client ID and secret, or couldn't check them."}, {502, "DISCORD_UNREACHABLE", "Discord couldn't be reached to check the invite link."}},
 	},
 	"POST /api/settings/discord/test": {
-		Body: []apiField{{Name: "type", Type: "string", About: "What to test. There is no bot yet, so `bot` never works.", Values: []string{"oauth", "bot"}}}, Example: `{"type": "oauth"}`, Answer: `{"success": true, "message": "Discord accepted the client ID and secret, and the invite link works"}`,
+		Body: []apiField{{Name: "type", Type: "string", About: "What to test.", Values: []string{"oauth"}}}, Example: `{"type": "oauth"}`, Answer: `{"success": true, "message": "Discord accepted the client ID and secret, and the invite link works"}`,
 		Errors: []apiError{apiBadBody, {400, "INVALID_DISCORD_TEST", "`type` isn't one of these."}, apiNotJSON},
+	}, "GET /api/settings/discord-bot": {Answer: apiExampleDiscordBot},
+	"PUT /api/settings/discord-bot": {
+		Body: []apiField{apiSavedRev, {Name: "enabled", Type: "boolean", About: "Turns the bot on. It needs a saved token."},
+			{Name: "live_message", Type: "object", About: "The live message. What is left out is off.", Fields: []apiField{
+				{Name: "enabled", Type: "boolean", About: "Keeps the message up to date. It needs a channel."},
+				{Name: "channel_id", Type: "string", About: "The channel it is in, or empty for none."},
+				{Name: "show_people", Type: "boolean", About: "Adds the MUM name of who is watching to streams."},
+				{Name: "shows", Type: "object", About: "What it shows.", Fields: []apiField{{Name: "status", Type: "boolean", About: "Whether each server is online."}, {Name: "streams", Type: "boolean", About: "What is playing."}, {Name: "transcoding", Type: "boolean", About: "How many streams are transcoding."}, {Name: "bandwidth", Type: "boolean", About: "How much bandwidth the streams use."}, {Name: "library_totals", Type: "boolean", About: "How many items the chosen libraries have."}, {Name: "downloads", Type: "boolean", About: "What the Arr apps are downloading."}, {Name: "statistics", Type: "boolean", About: "A Statistics button. It counts everything played on the chosen servers, without names."}}},
+			}},
+			{Name: "servers", Type: "integers", About: "The IDs of the media servers it shows. The others are left out."}, {Name: "libraries", Type: "integers", About: "The IDs of the libraries whose totals it shows. A library only counts while its server is shown too."},
+			{Name: "statistics_channels", Type: "object", About: "The statistics channels. What is left out is off.", Fields: []apiField{
+				{Name: "enabled", Type: "boolean", About: "Makes the channels and keeps them up to date. It needs a Discord server."},
+				{Name: "discord_server_id", Type: "string", About: "The Discord server they are in, or empty for none."},
+				{Name: "layout", Type: "string", About: "One category with the numbers of all chosen servers added up, or a category for each server. Left out, it is `one_category`.", Values: []string{layoutOneCategory, layoutPerServer}},
+				{Name: "shows", Type: "object", About: "What gets a channel.", Fields: []apiField{{Name: "status", Type: "boolean", About: "Whether each server is online."}, {Name: "streams", Type: "boolean", About: "How many streams there are."}, {Name: "transcoding", Type: "boolean", About: "How many streams are transcoding."}, {Name: "bandwidth", Type: "boolean", About: "How much bandwidth the streams use."}, {Name: "library_totals", Type: "boolean", About: "How many items each chosen library has."}}},
+				{Name: "servers", Type: "integers", About: "The IDs of the media servers they include."}, {Name: "libraries", Type: "integers", About: "The IDs of the libraries that get a channel. A library only counts while its server is included too."}}},
+			{Name: "requests", Type: "object", About: "Requesting with /request in Discord. What is left out is off.", Fields: []apiField{
+				{Name: "enabled", Type: "boolean", About: "Adds the command to the Discord server. It needs a Discord server."},
+				{Name: "discord_server_id", Type: "string", About: "The Discord server people request in, or empty for none."},
+				{Name: "channel_id", Type: "string", About: "The only channel the command answers in, or empty for any channel."},
+				{Name: "review_channel_id", Type: "string", About: "Where new requests are posted with buttons to approve and decline them, or empty for only in MUM. The messages show who asked."}}},
+			{Name: "maintenance", Type: "object", About: "Shows media servers as under maintenance instead of offline. What is left out is off or empty.", Fields: []apiField{
+				{Name: "enabled", Type: "boolean", About: "Turns it on. It needs at least one server."},
+				{Name: "servers", Type: "integers", About: "The IDs of the media servers under maintenance. Discord only shows those that the live message or the statistics channels include."},
+				{Name: "reason", Type: "string", About: "What is going on, up to 200 characters. Everyone who can read the live message sees it."},
+				{Name: "ends_at", Type: "string or null", About: "When the servers should be back, within a year. Maintenance turns itself off then. `null` keeps it on until it is turned off."}}}},
+		Example: `{"revision": 3, "enabled": true, "live_message": {"enabled": true, "channel_id": "323456789012345678", "show_people": false, "shows": {"status": true, "streams": true, "transcoding": true, "bandwidth": false, "library_totals": true, "downloads": false, "statistics": true}}, "servers": [1], "libraries": [2],
+		 "statistics_channels": {"enabled": true, "discord_server_id": "223456789012345678", "layout": "one_category", "shows": {"status": true, "streams": true, "library_totals": true}, "servers": [1], "libraries": [2]},
+		 "requests": {"enabled": true, "discord_server_id": "223456789012345678", "channel_id": "323456789012345680", "review_channel_id": "323456789012345681"},
+		 "maintenance": {"enabled": true, "servers": [1], "reason": "Moving to a bigger disk.", "ends_at": "2026-12-28T23:00:00Z"}}`,
+		Answer: apiExampleDiscordBot,
+		Errors: []apiError{apiBadBody, {400, "INVALID_DISCORD_BOT", "The revision is missing, or the channel's ID isn't one."}, {400, "DISCORD_TOKEN_REQUIRED", "The bot can't be turned on, or a channel chosen, before its token is saved."}, {400, "DISCORD_CHANNEL_REQUIRED", "The live message is on without a channel."}, {400, "INVALID_STATISTICS_CHANNELS", "The Discord server's ID isn't one, or there is no such layout."}, {400, "DISCORD_SERVER_REQUIRED", "The statistics channels or requests are on without a Discord server."}, {400, "INVALID_DISCORD_MAINTENANCE", "Maintenance is on without a server, its end has passed or is more than a year away, or the reason is too long."}, {400, "INVALID_DISCORD_REQUESTS", "An ID for requests isn't one, a channel is in another Discord server, or people would request and helpers approve in the same channel."},
+			{409, "CONFLICT", "Someone else saved the settings meanwhile, or a server or library was removed. Read them again."}, {409, "DISCORD_KEY_LOST", "The file `discord.key` is gone, so the token can't be read. Save it again."}, apiNotJSON,
+			{422, "DISCORD_CHANNEL_UNKNOWN", "The bot can't see the channel, or messages can't be posted in it."}, {422, "DISCORD_SERVER_UNKNOWN", "The bot isn't in the Discord server chosen for the statistics channels or for requests."}, apiDiscordToken, apiDiscordAway},
 	},
+	"PUT /api/settings/discord-bot/token": {
+		Body:    []apiField{apiSavedRev, {Name: "token", Type: "string", Required: true, About: "The token from the Bot page of your application in Discord's Developer Portal."}},
+		Example: `{"revision": 1, "token": "the bot's token"}`, Answer: apiExampleDiscordBot,
+		Errors: []apiError{apiBadBody, {400, "INVALID_DISCORD_TOKEN", "The revision is missing, or the text can't be a token."}, {409, "CONFLICT", "Someone else saved the settings meanwhile. Read them again."}, apiNotJSON, apiDiscordToken, apiDiscordAway},
+	},
+	"GET /api/settings/discord-bot/channels": {
+		Answer: `{"discord_servers": [{"id": "223456789012345678", "name": "Movie Night", "channels": [{"id": "323456789012345678", "name": "media-status"}]}]}`,
+		Errors: []apiError{{400, "DISCORD_TOKEN_REQUIRED", "No token is saved yet."}, {409, "DISCORD_KEY_LOST", "The file `discord.key` is gone, so the token can't be read. Save it again."}, apiDiscordToken, apiDiscordAway},
+	},
+
 	"GET /api/settings/tmdb": {Answer: apiExampleTMDB},
 	"PUT /api/settings/tmdb": {
 		Body: []apiField{apiSavedRev, {Name: "api_key", Type: "string", Required: true, About: "TMDB's API Read Access Token or API Key."}}, Example: `{"revision": 1, "api_key": "the TMDB key"}`, Answer: apiExampleTMDB,

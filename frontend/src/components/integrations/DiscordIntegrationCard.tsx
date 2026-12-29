@@ -4,6 +4,7 @@ import { faCircleCheck, faCircleMinus, faGear, faRightToBracket, faEnvelopeOpenT
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 import { useNavigate } from '@tanstack/react-router'
 import { type DiscordSettings } from '../../hooks/useSettings'
+import { type DiscordBot } from '../../lib/discordBot'
 import { appPaths } from '../../router/appLinks'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
@@ -35,11 +36,13 @@ const FeatureGroup = ({ icon, title, features }: { icon: IconDefinition; title: 
 /**
  * Discord on the Integrations page: whether it is set up, what is working
  * (sign-in, invitation requirements, the bot) and the way into its settings.
+ * It holds only the parts the person can set up.
  */
-export const DiscordIntegrationCard = ({ settings }: { settings: DiscordSettings }) => {
+export const DiscordIntegrationCard = ({ settings, bot }: { settings: DiscordSettings | null; bot: DiscordBot | null }) => {
   const navigate = useNavigate()
-  const connected = settings.enable_oauth && Boolean(settings.verified_at)
-  const summary = !connected ? 'Not set up' : settings.guild_name ? `Connected · ${settings.guild_name}` : 'Connected'
+  const connected = Boolean(settings?.enable_oauth && settings.verified_at)
+  const on = connected || Boolean(bot?.enabled)
+  const summary = connected ? settings?.guild_name ? `Connected · ${settings.guild_name}` : 'Connected' : bot?.enabled ? 'Bot is on' : 'Not set up'
   return (
     <Card className="h-full">
       <CardHeader>
@@ -51,20 +54,25 @@ export const DiscordIntegrationCard = ({ settings }: { settings: DiscordSettings
               <p className="truncate text-sm text-muted-foreground" title={summary}>{summary}</p>
             </div>
           </div>
-          <span className={cn('shrink-0 text-sm', connected ? 'text-foreground' : 'text-muted-foreground')}>{connected ? 'On' : 'Off'}</span>
+          <span className={cn('shrink-0 text-sm', on ? 'text-foreground' : 'text-muted-foreground')}>{on ? 'On' : 'Off'}</span>
         </div>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-4">
-        <p className="text-sm text-muted-foreground">Let people sign in with Discord, require Discord on invitations and check membership of your Discord server.</p>
+        <p className="text-sm text-muted-foreground">{settings ? 'Let people sign in with Discord, require Discord on invitations and check membership of your Discord server.' : 'Show in your Discord server what your media servers are doing.'}</p>
         <div className="space-y-3 rounded-lg border border-border/70 bg-muted/40 p-4">
+          {settings && <>
           <FeatureGroup icon={faRightToBracket} title="Sign-in" features={[['Sign in with Discord', connected && Boolean(settings.sign_in_enabled)], ['Admins can sign in', connected && Boolean(settings.sign_in_admins)]]} />
           <FeatureGroup icon={faEnvelopeOpenText} title="Invitations" features={[['Require Discord', Boolean(settings.invite_ready)], ['Require server membership', Boolean(settings.membership_ready)]]} />
-          <FeatureGroup icon={faRobot} title="Bot" features={[['Watches your Discord server', settings.enable_bot]]} />
+          </>}
+          {bot && <FeatureGroup icon={faRobot} title="Bot" features={[['Online in Discord', bot.state === 'connected'], ['Live message', bot.enabled && bot.live_message.enabled]]} />}
         </div>
         <div className="mt-auto flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => navigate({ to: appPaths.discordSettings })}>
+          {settings && <Button size="sm" onClick={() => navigate({ to: appPaths.discordSettings })}>
             <FontAwesomeIcon icon={faGear} />{connected ? 'Manage Discord' : 'Set up Discord'}
-          </Button>
+          </Button>}
+          {bot && <Button size="sm" variant={settings ? 'outline' : 'default'} onClick={() => navigate({ to: appPaths.discordBot })}>
+            <FontAwesomeIcon icon={faRobot} />{bot.token_set ? 'Manage bot' : 'Set up the bot'}
+          </Button>}
         </div>
       </CardContent>
     </Card>

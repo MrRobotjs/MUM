@@ -329,51 +329,43 @@ func wantedSeasons(in requestInput, details discoverDetails, have map[int]int) (
 }
 
 // wantedTitle describes the movie or show asked for, with the seasons no media
-// server has. It answers itself when there is nothing to request.
-func (a *App) wantedTitle(w http.ResponseWriter, r *http.Request, actor Principal, session string, in requestInput) (requestTitle, []int, bool) {
+// server has, or answers why there is nothing to request.
+func (a *App) wantedTitle(ctx context.Context, actor Principal, session string, in requestInput) (requestTitle, []int, error) {
 	none := requestTitle{}
-	details, _, err := a.titleDetails(r.Context(), in.MediaType, in.TMDBID, in.TVDBID)
+	details, _, err := a.titleDetails(ctx, in.MediaType, in.TMDBID, in.TVDBID)
 	switch {
 	case errors.Is(err, errTMDBNotFound):
-		fail(w, 404, "TITLE_NOT_FOUND", "No such title")
-		return none, nil, false
+		return none, nil, &requestProblem{404, "TITLE_NOT_FOUND", "No such title"}
 	case err != nil:
-		fail(w, 503, "TMDB_UNAVAILABLE", "Requests need TMDB or an Arr app that takes requests, and neither can be reached right now")
-		return none, nil, false
+		return none, nil, &requestProblem{503, "TMDB_UNAVAILABLE", "Requests need TMDB or an Arr app that takes requests, and neither can be reached right now"}
 	}
 	titles := []*discoverTitle{&details.discoverTitle}
-	if err := a.fillAvailability(r.Context(), actor, session, titles); err != nil {
-		domainError(w, err)
-		return none, nil, false
+	if err := a.fillAvailability(ctx, actor, session, titles); err != nil {
+		return none, nil, err
 	}
 	if details.Blocked {
-		titleBlocked(w)
-		return none, nil, false
+		return none, nil, titleBlocked
 	}
 	title := details.requestTitle(in.MediaType)
 	if in.MediaType == "movie" {
 		// A 4K request is refused only by a 4K copy; any copy refuses a standard one.
 		if i := slices.IndexFunc(details.Availability, func(v discoverAvailability) bool { return !in.Is4K || v.Is4K }); i >= 0 {
-			alreadyAvailable(w, details.Availability[i])
-			return none, nil, false
+			return none, nil, alreadyAvailable(details.Availability[i])
 		}
-		return title, nil, true
+		return title, nil, nil
 	}
-	have, err := a.catalogueSeasons(r.Context(), details.TMDBID, details.TVDBID, in.Is4K)
+	have, err := a.catalogueSeasons(ctx, details.TMDBID, details.TVDBID, in.Is4K)
 	if err != nil {
-		domainError(w, err)
-		return none, nil, false
+		return none, nil, err
 	}
 	seasons, err := wantedSeasons(in, details, have)
 	switch {
 	case errors.Is(err, errAlreadyAvailable):
-		fail(w, 409, "ALREADY_AVAILABLE", "Those seasons are already on a media server")
-		return none, nil, false
+		return none, nil, &requestProblem{409, "ALREADY_AVAILABLE", "Those seasons are already on a media server"}
 	case err != nil:
-		fail(w, 400, "INVALID_REQUEST", "TMDB doesn't list one of those seasons")
-		return none, nil, false
+		return none, nil, &requestProblem{400, "INVALID_REQUEST", "TMDB doesn't list one of those seasons"}
 	}
-	return title, seasons, true
+	return title, seasons, nil
 }
 
 // wantedAlbum describes the album asked for, unless a media server has it. An
@@ -389,11 +381,11 @@ func (a *App) wantedAlbum(w http.ResponseWriter, r *http.Request, actor Principa
 		return requestTitle{}, false
 	}
 	if found[0].Blocked {
-		titleBlocked(w)
+		failRequest(w, titleBlocked)
 		return requestTitle{}, false
 	}
 	if len(found[0].Availability) > 0 {
-		alreadyAvailable(w, found[0].Availability[0])
+		failRequest(w, alreadyAvailable(found[0].Availability[0]))
 		return requestTitle{}, false
 	}
 	return details.requestTitle(), true
@@ -401,12 +393,35 @@ func (a *App) wantedAlbum(w http.ResponseWriter, r *http.Request, actor Principa
 
 var errTitleBlocked = errors.New("title blocked from requests")
 
-func titleBlocked(w http.ResponseWriter) {
-	fail(w, 409, "TITLE_BLOCKED", "This title can't be requested")
+// requestProblem is why a request wasn't made or decided, in the words people
+// see.
+type requestProblem struct {
+	status        int
+	code, message string
 }
 
-func alreadyAvailable(w http.ResponseWriter, place discoverAvailability) {
-	fail(w, 409, "ALREADY_AVAILABLE", "Already in "+place.Library+" on "+place.Server)
+func (e *requestProblem) Error() string { return e.message }
+
+func failRequest(w http.ResponseWriter, err error) {
+	problem, ok := errors.AsType[*requestProblem](err)
+	if !ok {
+		domainError(w, err)
+		return
+	}
+	if problem == requestsTooFast {
+		w.Header().Set("Retry-After", "3600")
+	}
+	fail(w, problem.status, problem.code, problem.message)
+}
+
+var (
+	titleBlocked    = &requestProblem{409, "TITLE_BLOCKED", "This title can't be requested"}
+	requestsTooFast = &requestProblem{429, "REQUEST_RATE_LIMITED", "Too many requests this hour; try again later"}
+	noSuchRequester = &requestProblem{404, "USER_NOT_FOUND", "That account doesn't exist or is deactivated"}
+)
+
+func alreadyAvailable(place discoverAvailability) error {
+	return &requestProblem{409, "ALREADY_AVAILABLE", "Already in " + place.Library + " on " + place.Server}
 }
 
 // createRequest serves POST /api/requests.
@@ -423,49 +438,9 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_REQUEST", "Choose a movie, an album, or a show with its seasons or the whole show")
 		return
 	}
-	// Refuse early, before TMDB, MusicBrainz or an Arr app is asked; the write checks again.
-	requester := actor.UUID
-	if in.OnBehalfOf != nil && *in.OnBehalfOf != actor.UUID {
-		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "request_for_others"); err != nil {
-			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't request for someone else")
-			return
-		}
-		if err := requireActiveAccount(r.Context(), a.store.reader, *in.OnBehalfOf); err != nil {
-			requestAccountError(w, err)
-			return
-		}
-		requester = *in.OnBehalfOf
-	}
-	if in.IgnoreLimit && !actor.Admin {
-		fail(w, 403, "REQUEST_NOT_ALLOWED", "Only administrators can go past a request limit")
-		return
-	}
-	// The person the request is for must be able to ask for it themselves.
-	if err := requireRequestPermission(r.Context(), a.store.reader, requester, in.MediaType, in.Is4K); err != nil {
-		who := "You"
-		if requester != actor.UUID {
-			who = "They"
-		}
-		switch {
-		case errors.Is(err, errNo4KApp):
-			fail(w, 409, "NO_4K_APP", map[string]string{"movie": "4K movies can't be requested; there's no default 4K Radarr app", "tv": "4K shows can't be requested; there's no default 4K Sonarr app"}[in.MediaType])
-		case in.Is4K:
-			fail(w, 403, "REQUEST_NOT_ALLOWED", who+" can't request "+mediaTypeWords[in.MediaType].Many+" in 4K")
-		default:
-			fail(w, 403, "REQUEST_NOT_ALLOWED", who+" can't request "+mediaTypeWords[in.MediaType].Many)
-		}
-		return
-	}
-	if in.Options != nil {
-		if err := requirePermission(r.Context(), a.store.reader, actor.UUID, "advanced_requests"); err != nil {
-			fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title")
-			return
-		}
-	}
-	// The hourly limit comes before anything outside MUM is asked.
-	if !a.requestLimits.allow(actor.UUID, time.Now()) {
-		w.Header().Set("Retry-After", "3600")
-		fail(w, 429, "REQUEST_RATE_LIMITED", "Too many requests this hour; try again later")
+	requester, err := a.checkRequest(r.Context(), actor, in)
+	if err != nil {
+		failRequest(w, err)
 		return
 	}
 	if in.Options != nil && !a.optionsOffered(w, r, in.MediaType, in.Is4K, *in.Options) {
@@ -476,31 +451,107 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	var title requestTitle
 	var seasons []int
 	if in.MediaType == "album" {
-		title, ok = a.wantedAlbum(w, r, actor, session, in)
+		if title, ok = a.wantedAlbum(w, r, actor, session, in); !ok {
+			return
+		}
 	} else {
-		title, seasons, ok = a.wantedTitle(w, r, actor, session, in)
+		title, seasons, err = a.wantedTitle(r.Context(), actor, session, in)
 	}
-	if !ok {
+	if err != nil {
+		failRequest(w, err)
 		return
 	}
 
-	var created int64
-	var autoApproved, takenByOthers bool
-	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
+	created, _, err := a.saveRequest(r.Context(), newRequest{actor: actor.UUID, requester: requester, input: in, title: title, seasons: seasons, authority: func(ctx context.Context, tx *sql.Tx) error {
+		return accountPreferenceAuthority(ctx, tx, actor.UUID, bearer(r))
+	}})
+	if err != nil {
+		failRequest(w, err)
+		return
+	}
+	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, 1, requestFilters{where: "r.id=?", args: []any{created}})
+	if err != nil {
+		domainError(w, err)
+		return
+	}
+	respond(w, 201, map[string]any{"requests": views})
+}
+
+// checkRequest refuses what can be refused before TMDB, MusicBrainz or an Arr
+// app is asked, and answers whose request it will be; saveRequest checks again.
+func (a *App) checkRequest(ctx context.Context, actor Principal, in requestInput) (requester string, err error) {
+	requester = actor.UUID
+	if in.OnBehalfOf != nil && *in.OnBehalfOf != actor.UUID {
+		if err := requirePermission(ctx, a.store.reader, actor.UUID, "request_for_others"); err != nil {
+			return "", &requestProblem{403, "REQUEST_NOT_ALLOWED", "You can't request for someone else"}
+		}
+		if err := requireActiveAccount(ctx, a.store.reader, *in.OnBehalfOf); err != nil {
+			return "", requestAccountProblem(err)
+		}
+		requester = *in.OnBehalfOf
+	}
+	if in.IgnoreLimit && !actor.Admin {
+		return "", &requestProblem{403, "REQUEST_NOT_ALLOWED", "Only administrators can go past a request limit"}
+	}
+	// The person the request is for must be able to ask for it themselves.
+	if err := requireRequestPermission(ctx, a.store.reader, requester, in.MediaType, in.Is4K); err != nil {
+		who := "You"
+		if requester != actor.UUID {
+			who = "They"
+		}
+		switch {
+		case errors.Is(err, errNo4KApp):
+			return "", &requestProblem{409, "NO_4K_APP", map[string]string{"movie": "4K movies can't be requested; there's no default 4K Radarr app", "tv": "4K shows can't be requested; there's no default 4K Sonarr app"}[in.MediaType]}
+		case in.Is4K:
+			return "", &requestProblem{403, "REQUEST_NOT_ALLOWED", who + " can't request " + mediaTypeWords[in.MediaType].Many + " in 4K"}
+		}
+		return "", &requestProblem{403, "REQUEST_NOT_ALLOWED", who + " can't request " + mediaTypeWords[in.MediaType].Many}
+	}
+	if in.Options != nil {
+		if err := requirePermission(ctx, a.store.reader, actor.UUID, "advanced_requests"); err != nil {
+			return "", &requestProblem{403, "REQUEST_NOT_ALLOWED", "You can't choose the app or how it adds the title"}
+		}
+	}
+	// The hourly limit comes before anything outside MUM is asked.
+	if !a.requestLimits.allow(actor.UUID, time.Now()) {
+		return "", requestsTooFast
+	}
+	return requester, nil
+}
+
+// newRequest is a request that was checked and looked up.
+type newRequest struct {
+	// actor makes it for requester, who may be the same person.
+	actor, requester string
+	input            requestInput
+	title            requestTitle
+	seasons          []int
+	// authority checks, inside the write, that actor is still signed in.
+	authority func(ctx context.Context, tx *sql.Tx) error
+	// discordUser is who hears from the bot how the request goes.
+	discordUser string
+}
+
+// saveRequest makes the request from current grants and limits, and reports
+// whether it was approved straight away.
+func (a *App) saveRequest(ctx context.Context, n newRequest) (created int64, autoApproved bool, err error) {
+	in, requester, title := n.input, n.requester, n.title
+	var takenByOthers bool
+	err = a.store.write(ctx, func(tx *sql.Tx) error {
 		autoApproved, takenByOthers = false, false
-		if err := accountPreferenceAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+		if err := n.authority(ctx, tx); err != nil {
 			return err
 		}
-		if err := requireRequestPermission(r.Context(), tx, requester, in.MediaType, in.Is4K); err != nil {
+		if err := requireRequestPermission(ctx, tx, requester, in.MediaType, in.Is4K); err != nil {
 			return err
 		}
 		var optionTags any
 		if o := in.Options; o != nil {
-			if err := requirePermission(r.Context(), tx, actor.UUID, "advanced_requests"); err != nil {
+			if err := requirePermission(ctx, tx, n.actor, "advanced_requests"); err != nil {
 				return err
 			}
 			var fits bool
-			if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=? AND "+arrCanAddSQL+")", o.AppID, arrKindFor(in.MediaType), in.Is4K).Scan(&fits); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM arr_apps WHERE id=? AND enabled=1 AND kind=? AND is_4k=? AND "+arrCanAddSQL+")", o.AppID, arrKindFor(in.MediaType), in.Is4K).Scan(&fits); err != nil {
 				return err
 			}
 			if !fits {
@@ -512,27 +563,27 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			}
 			optionTags = string(tags)
 		}
-		if requester != actor.UUID {
-			if err := requirePermission(r.Context(), tx, actor.UUID, "request_for_others"); err != nil {
+		if requester != n.actor {
+			if err := requirePermission(ctx, tx, n.actor, "request_for_others"); err != nil {
 				return err
 			}
-			if err := requireActiveAccount(r.Context(), tx, requester); err != nil {
+			if err := requireActiveAccount(ctx, tx, requester); err != nil {
 				return err
 			}
 		}
 		if in.IgnoreLimit {
-			if err := notificationAuthority(r.Context(), tx, actor.UUID, bearer(r)); err != nil {
+			if err := requirePermission(ctx, tx, n.actor, "administrator"); err != nil {
 				return err
 			}
 		}
 		now := utcTimestamp(time.Now())
-		titleID, err := saveRequestTitle(r.Context(), tx, title, now)
+		titleID, err := saveRequestTitle(ctx, tx, title, now)
 		if err != nil {
 			return err
 		}
 		// It may have been blocked since it was looked up.
 		var blocked bool
-		if err := tx.QueryRowContext(r.Context(), "SELECT EXISTS(SELECT 1 FROM request_blocklist WHERE title_id=?)", titleID).Scan(&blocked); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM request_blocklist WHERE title_id=?)", titleID).Scan(&blocked); err != nil {
 			return err
 		}
 		if blocked {
@@ -540,7 +591,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		// The seasons (-1 for a movie or album) open requests of the same quality
 		// already cover, and whether the person asked for each.
-		rows, err := tx.QueryContext(r.Context(), `SELECT r.requested_by=?,coalesce(s.season_number,-1)
+		rows, err := tx.QueryContext(ctx, `SELECT r.requested_by=?,coalesce(s.season_number,-1)
 		 FROM media_requests r LEFT JOIN media_request_seasons s ON s.request_id=r.id WHERE r.title_id=? AND r.is_4k=? AND r.status IN `+openRequestStatuses, requester, titleID, in.Is4K)
 		if err != nil {
 			return err
@@ -560,7 +611,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		rows.Close()
-		wanted := seasons
+		wanted := n.seasons
 		if in.MediaType != "tv" {
 			wanted = []int{-1}
 		}
@@ -581,49 +632,58 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		// The limit is the person's the request is for, whoever makes it;
 		// administrators have none and may let a request past someone's.
 		if !in.IgnoreLimit {
-			exempt, err := hasPermission(r.Context(), tx, requester, "administrator")
+			exempt, err := hasPermission(ctx, tx, requester, "administrator")
 			if err != nil {
 				return err
 			}
 			if !exempt {
-				if err := checkRequestLimit(r.Context(), tx, requester, in.MediaType, len(fresh), time.Now()); err != nil {
+				if err := checkRequestLimit(ctx, tx, requester, in.MediaType, len(fresh), time.Now()); err != nil {
 					return err
 				}
 			}
 		}
 		{
-			approves, err := autoApproves(r.Context(), tx, actor.UUID, in)
+			approves, err := autoApproves(ctx, tx, n.actor, in)
 			if err != nil {
 				return err
 			}
 			autoApproved = approves
 			status, decidedBy, decidedAt := "pending", any(nil), any(nil)
 			if autoApproved {
-				status, decidedBy, decidedAt = "approved", actor.UUID, now
+				status, decidedBy, decidedAt = "approved", n.actor, now
 			}
 			var server, profile, folder any
 			if o := in.Options; o != nil {
 				server, profile, folder = o.AppID, o.QualityProfileID, o.RootFolder
 			}
-			if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_requests(id,title_id,media_type,requested_by,created_at,updated_at,is_4k,status,decided_by,decided_at,app_id,quality_profile_id,root_folder,tags)
+			if err := tx.QueryRowContext(ctx, `INSERT INTO media_requests(id,title_id,media_type,requested_by,created_at,updated_at,is_4k,status,decided_by,decided_at,app_id,quality_profile_id,root_folder,tags)
 			 VALUES((SELECT last_id+1 FROM request_sequence),?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, titleID, in.MediaType, requester, now, now, in.Is4K, status, decidedBy, decidedAt, server, profile, folder, optionTags).Scan(&created); err != nil {
 				return err
 			}
 			if in.MediaType == "tv" {
 				for _, season := range fresh {
-					if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_request_seasons(request_id,season_number) VALUES(?,?)", created, season); err != nil {
+					if _, err := tx.ExecContext(ctx, "INSERT INTO media_request_seasons(request_id,season_number) VALUES(?,?)", created, season); err != nil {
 						return err
 					}
 				}
 			}
 			if autoApproved {
-				if err := queueHandoff(r.Context(), tx, created, time.Now()); err != nil {
+				if err := queueHandoff(ctx, tx, created, time.Now()); err != nil {
 					return err
 				}
-				if err := notifyRequesters(r.Context(), tx, created, noticeRequestApproved); err != nil {
+				if err := notifyRequesters(ctx, tx, created, noticeRequestApproved); err != nil {
 					return err
 				}
-			} else if err := notifyAdministrators(r.Context(), tx, created, noticeRequestPending); err != nil {
+			} else if err := notifyAdministrators(ctx, tx, created, noticeRequestPending); err != nil {
+				return err
+			}
+		}
+		if n.discordUser != "" {
+			told := "pending"
+			if autoApproved {
+				told = "approved"
+			}
+			if _, err := tx.ExecContext(ctx, "INSERT INTO discord_request_people(request_id,discord_user_id,told) VALUES(?,?,?)", created, n.discordUser, told); err != nil {
 				return err
 			}
 		}
@@ -634,52 +694,38 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 		if in.Options != nil {
 			audit["options"] = in.Options
 		}
-		if requester != actor.UUID {
+		if requester != n.actor {
 			audit["on_behalf_of"] = requester
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "request.create", audit)
+		return auditDetails(ctx, tx, n.actor, "request.create", audit)
 	})
 	switch {
 	case errors.Is(err, ErrConflict) && takenByOthers:
-		fail(w, 409, "ALREADY_REQUESTED", "Someone has already requested this")
-		return
-	case errors.Is(err, ErrConflict) && requester != actor.UUID:
-		fail(w, 409, "ALREADY_REQUESTED", "They've already requested this")
-		return
+		return 0, false, &requestProblem{409, "ALREADY_REQUESTED", "Someone has already requested this"}
+	case errors.Is(err, ErrConflict) && requester != n.actor:
+		return 0, false, &requestProblem{409, "ALREADY_REQUESTED", "They've already requested this"}
 	case errors.Is(err, ErrConflict):
-		fail(w, 409, "ALREADY_REQUESTED", "You've already requested this")
-		return
+		return 0, false, &requestProblem{409, "ALREADY_REQUESTED", "You've already requested this"}
 	case errors.Is(err, errTitleBlocked):
-		titleBlocked(w)
-		return
+		return 0, false, titleBlocked
 	case errors.Is(err, errNoRequestAccount):
-		requestAccountError(w, err)
-		return
+		return 0, false, noSuchRequester
 	case errors.As(err, new(errRequestLimit)):
-		fail(w, 429, "REQUEST_LIMIT", err.Error())
-		return
+		return 0, false, &requestProblem{429, "REQUEST_LIMIT", err.Error()}
 	case errors.Is(err, ErrForbidden):
-		fail(w, 403, "REQUEST_NOT_ALLOWED", "You can't make this request")
-		return
+		return 0, false, &requestProblem{403, "REQUEST_NOT_ALLOWED", "You can't make this request"}
 	case errors.Is(err, errNo4KApp):
-		fail(w, 409, "NO_4K_APP", "4K requests need a default 4K app")
-		return
+		return 0, false, &requestProblem{409, "NO_4K_APP", "4K requests need a default 4K app"}
 	case errors.Is(err, errApprovalApp):
-		approvalServerMismatch(w)
-		return
+		return 0, false, wrongApp
 	case err != nil:
-		domainError(w, err)
-		return
+		return 0, false, err
 	}
 	if autoApproved {
 		a.wakeHandoffs()
 	}
-	views, err := a.readRequests(r.Context(), a.store.reader, actor.UUID, session, 1, requestFilters{where: "r.id=?", args: []any{created}})
-	if err != nil {
-		domainError(w, err)
-		return
-	}
-	respond(w, 201, map[string]any{"requests": views})
+	a.discordBot.requestsChanged()
+	return created, autoApproved, nil
 }
 
 var errNoRequestAccount = errors.New("no such active account")
@@ -700,12 +746,15 @@ func requireActiveAccount(ctx context.Context, q interface {
 	return nil
 }
 
-func requestAccountError(w http.ResponseWriter, err error) {
+func requestAccountProblem(err error) error {
 	if errors.Is(err, errNoRequestAccount) {
-		fail(w, 404, "USER_NOT_FOUND", "That account doesn't exist or is deactivated")
-		return
+		return noSuchRequester
 	}
-	domainError(w, err)
+	return err
+}
+
+func requestAccountError(w http.ResponseWriter, err error) {
+	failRequest(w, requestAccountProblem(err))
 }
 
 // listRequests serves GET /api/requests?scope=mine: the caller's own requests

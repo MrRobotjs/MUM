@@ -62,9 +62,9 @@ func serveDiscordInvite(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func discordBody(revision any, extra map[string]any) map[string]any {
-	body := map[string]any{"revision": revision, "enable_oauth": false, "enable_bot": false, "enable_membership_requirement": false, "default_require_discord_auth": false, "default_require_discord_guild_membership": false,
-		"client_id": "", "client_secret": "", "oauth_auth_url": "", "guild_id": "", "server_invite_url": "", "bot_token": "", "monitored_role_id": "", "thread_channel_id": "", "bot_log_channel_id": "",
-		"whitelist_sharers": false, "redirect_uri_invite": "", "redirect_uri_admin": ""}
+	body := map[string]any{"revision": revision, "enable_oauth": false, "enable_membership_requirement": false, "default_require_discord_auth": false, "default_require_discord_guild_membership": false,
+		"client_id": "", "client_secret": "", "oauth_auth_url": "", "guild_id": "", "server_invite_url": "",
+		"redirect_uri_invite": "", "redirect_uri_admin": ""}
 	maps.Copy(body, extra)
 	return body
 }
@@ -82,7 +82,7 @@ func TestDiscordSettingsVerifiedWriteOnlyAndRevisionGuarded(t *testing.T) {
 	a, s, token, member, user := roleReadFixture(t)
 	calls := discordFixture(t, a)
 	p := discordRead(t, a, token)
-	if p["enable_oauth"] != false || p["client_secret_set"] != false || p["enable_bot"] != false || p["revision"] != float64(1) {
+	if p["enable_oauth"] != false || p["client_secret_set"] != false || p["revision"] != float64(1) {
 		t.Fatal(p)
 	}
 	if w := apiRequest(a, "PATCH", "/api/settings/discord", token, discordBody(nil, nil), nil); w.Code != 400 {
@@ -130,7 +130,7 @@ func TestDiscordSettingsVerifiedWriteOnlyAndRevisionGuarded(t *testing.T) {
 func TestDiscordSettingsRefuseUnimplementedFeaturesAndInvalidValues(t *testing.T) {
 	a, _, token, _, _ := roleReadFixture(t)
 	calls := discordFixture(t, a)
-	for _, extra := range []map[string]any{{"enable_bot": true}, {"enable_membership_requirement": true}, {"whitelist_sharers": true}, {"bot_token": "x"}, {"monitored_role_id": "1"}, {"oauth_auth_url": "https://discord.com/api/v10/oauth2/authorize"}, {"redirect_uri_admin": "https://mum.example/x"}} {
+	for _, extra := range []map[string]any{{"enable_membership_requirement": true}, {"oauth_auth_url": "https://discord.com/api/v10/oauth2/authorize"}, {"redirect_uri_admin": "https://mum.example/x"}} {
 		if w := apiRequest(a, "PATCH", "/api/settings/discord", token, discordBody(1, extra), nil); w.Code != 422 {
 			t.Fatal(extra, w.Code)
 		}
@@ -178,14 +178,11 @@ func TestDiscordRedirectAndConnectionTest(t *testing.T) {
 	if r := test("oauth"); r["success"] != true {
 		t.Fatal(r)
 	}
-	if r := test("bot"); r["success"] != false || !strings.Contains(r["message"].(string), "not available") {
-		t.Fatal(r)
-	}
 	activityExec(t, s, "UPDATE discord_settings SET client_secret='rotated-elsewhere'")
 	if r := test("oauth"); r["success"] != false || r["message"] != "Discord rejected the client ID or secret" {
 		t.Fatal(r)
 	}
-	if w := apiRequest(a, "POST", "/api/settings/discord/test", token, map[string]any{"type": "other"}, nil); w.Code != 400 {
+	if w := apiRequest(a, "POST", "/api/settings/discord/test", token, map[string]any{"type": "bot"}, nil); w.Code != 400 {
 		t.Fatal(w.Code)
 	}
 }

@@ -31,6 +31,10 @@ description: Fixes for the things that most often go wrong.
 - The Redirect URL in Discord's developer portal must be exactly the one MUM shows.
 - Set **Public Address** under **Settings → System → Network**. It has to start with `https://`.
 
+## The Discord bot doesn't show anything
+
+Open **Settings → Integrations → Discord → Bot**. MUM says there what's wrong. See [what to do about it](../discord-bot/#if-it-doesnt-work).
+
 ## Pages don't update by themselves
 
 Your proxy has to pass on WebSockets. The nginx example in [Open MUM to other people](../open-to-others/#over-the-internet) shows the lines you need. Caddy does it by itself.

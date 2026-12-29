@@ -5,13 +5,13 @@ import {
   faCopy,
   faCircleInfo,
   faKey,
-  faRobot,
   faFlask,
   faUsers,
 } from '@fortawesome/free-solid-svg-icons'
 import { faDiscord } from '@fortawesome/free-brands-svg-icons'
 import { useDiscordSettings, type DiscordSettings } from '../hooks/useSettings'
-import { PageHeader } from '../components'
+import { DiscordSettingsHeader } from '../components/integrations/DiscordSettingsHeader'
+import { appPaths } from '../router/appLinks'
 import { requestJson } from '../util/apiClient'
 import { useAlerts } from '../contexts'
 import { useAuth } from '../contexts/AuthContext'
@@ -24,13 +24,12 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { UnsavedChangesBar } from '@/components/common/UnsavedChangesBar'
 import { Switch } from '@/components/ui/switch'
 import { Spinner } from '@/components/ui/spinner'
-import { Badge } from '../components/ui/badge';
 import { InfoButton } from '../components/common/InfoButton';
 import { SignInWaitingNote } from '../components/common/SignInWaitingNote';
 // Discord settings: the client ID and secret,
 // the one redirect address to add in Discord, the optional Discord server
 // (found from its invite link), defaults for new invites and Sign in with
-// Discord. The bot is not available yet.
+// Discord. The bot has its own tab.
 
 type DiscordFormMeta = {
   revision: number
@@ -198,10 +197,7 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Discord Settings"
-        description="Configure Discord OAuth and bot integration"
-      />
+      <DiscordSettingsHeader page={appPaths.discordSettings} />
 
       {!formMeta.verified && (
         <Alert variant="info">
@@ -438,58 +434,6 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
                   disabled={oauthDisabled || !formValues.sign_in_enabled || !canSignIn || !isAdministrator}
                 />
               </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-3">
-                <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/20">
-                  <FontAwesomeIcon icon={faRobot} className="size-5 text-primary" />
-                </div>
-                <div>
-                  <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <CardTitle className="text-xl font-semibold">Bot Configuration</CardTitle>
-                    <Badge variant="outline">Not available yet</Badge>
-                  </div>
-                  <CardDescription>Optional bot automation and moderation tools.</CardDescription>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <Label htmlFor="bot-enabled" className="cursor-pointer">
-                  Enable Bot
-                </Label>
-                <Switch id="bot-enabled" checked={false} disabled />
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="bot_token">Bot Token</Label>
-              <Input id="bot_token" type="password" className="font-mono" value="" disabled placeholder="********" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="monitored_role_id">Monitored Role ID</Label>
-              <Input id="monitored_role_id" type="text" className="font-mono" value="" disabled placeholder="1234567890123456789" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="thread_channel_id">Thread Channel ID</Label>
-              <Input id="thread_channel_id" type="text" className="font-mono" value="" disabled placeholder="1234567890123456789" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="bot_log_channel_id">Bot Log Channel ID</Label>
-              <Input id="bot_log_channel_id" type="text" className="font-mono" value="" disabled placeholder="1234567890123456789" />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border border-border/70 bg-muted/40 p-3">
-              <div>
-                <p className="text-sm font-medium">Whitelist Sharers</p>
-                <p className="text-xs text-muted-foreground">
-                  Automatically whitelist users who share back.
-                </p>
-              </div>
-              <Switch checked={false} disabled />
             </div>
           </CardContent>
         </Card>

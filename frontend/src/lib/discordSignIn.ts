@@ -84,7 +84,7 @@ export type DiscordSettingsValues = {
   default_require_discord_auth: boolean; default_require_discord_guild_membership: boolean; sign_in_enabled: boolean; sign_in_admins: boolean;
 };
 
-// discordSettingsPayload is the save body: the bot stays off, requiring
+// discordSettingsPayload is the save body: requiring
 // membership implies requiring sign-in, and everything that needs Discord is
 // off while Discord is off.
 export function discordSettingsPayload(v: DiscordSettingsValues, revision: number) {
@@ -95,6 +95,6 @@ export function discordSettingsPayload(v: DiscordSettingsValues, revision: numbe
     revision, enable_oauth: on, client_id: v.client_id.trim(), client_secret: v.client_secret, server_invite_url: v.server_invite_url.trim(), guild_id: v.guild_id.trim(),
     default_require_discord_auth: on && (v.default_require_discord_auth || guild), default_require_discord_guild_membership: guild,
     sign_in_enabled: signIn, sign_in_admins: signIn && v.sign_in_admins,
-    enable_bot: false, enable_membership_requirement: false, whitelist_sharers: false, bot_token: '', monitored_role_id: '', thread_channel_id: '', bot_log_channel_id: '', oauth_auth_url: '', redirect_uri_admin: '',
+    enable_membership_requirement: false, oauth_auth_url: '', redirect_uri_admin: '',
   };
 }

@@ -12,6 +12,8 @@ Open **Requests**. **Pending** lists what waits for a decision.
 - **Decline** turns it down.
 - **Block title** also keeps anyone from requesting it again. Blocked titles are on the **Blocklist** tab, where you can take them off again. A helper needs **Block Titles** for this.
 
+Helpers can also approve and decline [in Discord](../discord-bot/#approve-a-request).
+
 ## What the statuses mean
 
 | Status | What's happening |

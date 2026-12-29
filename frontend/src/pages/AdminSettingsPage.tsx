@@ -122,7 +122,7 @@ export const AdminSettingsPage = () => {
         {/* Integrations */}
         <SettingsCategory
           title="Integrations"
-          description="Connect services such as Discord for sign-in and invitations"
+          description="Connect services such as Discord, for sign-in, invitations and a bot"
           icon={<FontAwesomeIcon icon={faPlug} className="size-6" />}
           href="/admin/settings/integrations"
         />

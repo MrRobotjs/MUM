@@ -34,7 +34,7 @@ For each kind there is also an automatic approval permission. Requests from peop
 2. Open a title and choose to request it. For shows they pick seasons, for music single albums.
 3. Follow it under **Requests**, or get a [notification](../notifications/) when it's ready.
 
-It works the same way on a phone.
+It works the same way on a phone. People can also [request movies and shows in Discord](../discord-bot/#take-requests-in-discord), if you set up the bot.
 
 ## Where the information comes from
 

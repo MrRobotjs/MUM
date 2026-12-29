@@ -53,6 +53,7 @@ type App struct {
 	loginMu             sync.Mutex
 	attempts            map[string]attemptWindow
 	startup             *startupSettings
+	discordBot          *discordBotRuntime
 	framePolicy         atomic.Pointer[framePolicy]
 	SecureCookies       bool
 	TrustedProxies      []netip.Prefix // Reverse proxies whose X-Forwarded-* headers are honoured.
@@ -128,6 +129,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.startup = defaultStartupSettings(store.dataDir)
 	a.framePolicy.Store(newFramePolicy(a.frameSites(context.Background())))
 	a.autoLanguages = newAutoLanguageRuntime()
+	a.discordBot = newDiscordBotRuntime()
 	a.healthNow = make(chan int64, 32)
 	a.providerSockets = &providerSocketRuntime{workers: map[int64]*providerSocketWorker{}, done: make(chan struct{}), dialSlots: make(chan struct{}, 8)}
 	store.activitySocketConnected = a.activitySocketConnected
@@ -400,6 +402,10 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/settings/discord", a.getDiscordSettings)
 	handle("PATCH /api/settings/discord", a.saveDiscordSettings)
 	handle("POST /api/settings/discord/test", a.testDiscordSettings)
+	handle("GET /api/settings/discord-bot", a.getDiscordBot)
+	handle("PUT /api/settings/discord-bot", a.updateDiscordBot)
+	handle("PUT /api/settings/discord-bot/token", a.setDiscordBotToken)
+	handle("GET /api/settings/discord-bot/channels", a.discordBotChannels)
 	handle("GET /api/arr-apps", a.listArrApps)
 	handle("GET /api/arr-apps/health", a.readIntegrationHealth)
 	handle("POST /api/arr-apps/health/check", a.refreshIntegrationHealth)

@@ -6,7 +6,7 @@ const bot = () => ({ revision: 3, enabled: true, token_set: true, bot_name: 'Hom
   live_message: { enabled: true, channel: { id: '9', name: 'media-status', discord_server_id: '8', discord_server_name: 'Movie Night' }, show_people: false,
     shows: { status: true, streams: true, transcoding: false, bandwidth: false, library_totals: true, downloads: false, statistics: true }, updated_at: null, problem: null },
   statistics_channels: { enabled: true, discord_server: { id: '8', name: 'Movie Night' }, layout: 'one_category', shows: { status: true, streams: true, transcoding: false, bandwidth: false, library_totals: true }, servers: [2, 1], libraries: [20], problem: null },
-  requests: { enabled: true, discord_server: { id: '8', name: 'Movie Night' }, channel: null, review_channel: { id: '7', name: 'request-review' }, problem: null },
+  requests: { enabled: true, discord_server: { id: '8', name: 'Movie Night' }, channel: null, review_channel: { id: '7', name: 'request-review' }, issues: true, linking_ready: true, problem: null },
   maintenance: { enabled: false, servers: [2], reason: 'New disk', ends_at: null },
   servers: [
     { id: 2, server_nickname: 'Home', service_type: 'plex', chosen: true, libraries: [{ id: 21, name: 'Movies', library_type: 'movie', chosen: true }, { id: 20, name: 'Shows', library_type: 'show', chosen: false }] },
@@ -19,7 +19,7 @@ test('the Bot tab saves exactly what is chosen', async () => {
   assert.deepEqual(m.discordBotPayload(form, 3), { revision: 3, enabled: true, servers: [2], libraries: [21],
     live_message: { enabled: true, channel_id: '9', show_people: false, shows: { status: true, streams: true, transcoding: false, bandwidth: false, library_totals: true, downloads: false, statistics: true } },
     statistics_channels: { enabled: true, discord_server_id: '8', layout: 'one_category', shows: { status: true, streams: true, transcoding: false, bandwidth: false, library_totals: true }, servers: [1, 2], libraries: [20] },
-    requests: { enabled: true, discord_server_id: '8', channel_id: '', review_channel_id: '7' },
+    requests: { enabled: true, discord_server_id: '8', channel_id: '', review_channel_id: '7', issues: true },
     maintenance: { enabled: false, servers: [2], reason: 'New disk', ends_at: null } });
   const more = { ...form, servers: m.withChoice(form.servers, 1, true), libraries: m.withChoice(form.libraries, 20, true) };
   assert.deepEqual(m.discordBotPayload(more, 3).servers, [1, 2]);

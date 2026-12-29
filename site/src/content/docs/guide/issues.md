@@ -11,6 +11,8 @@ Instead of a message somewhere in a chat, people can report a problem with a tit
 2. Fill in the subject, the title and what's wrong, and pick the server.
 3. Choose who can see it. With permission, people can also hide their name.
 
+If you set up MUM's Discord bot, people can also [report a problem in Discord](../discord-bot/#report-a-problem).
+
 If someone else has the same problem they can say so there, instead of making another report.
 
 ## Answer it

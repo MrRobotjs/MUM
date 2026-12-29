@@ -73,8 +73,7 @@ type discordBotSettings struct {
 	ReviewChannelID   string // empty for none
 	ReviewChannel     string
 	reviewAfter       int64
-	commandID         string
-	commandGuildID    string
+	IssuesEnabled     bool
 
 	Maintenance       bool
 	MaintenanceReason string
@@ -86,12 +85,12 @@ func readDiscordBotSettings(ctx context.Context, q queryRower) (discordBotSettin
 	err := q.QueryRowContext(ctx, `SELECT revision,enabled,token,coalesce(application_id,''),coalesce(bot_name,''),live_enabled,coalesce(channel_id,''),coalesce(channel_name,''),coalesce(guild_id,''),coalesce(guild_name,''),coalesce(message_id,''),
 	 show_people,show_status,show_streams,show_transcoding,show_bandwidth,show_library_totals,show_downloads,show_statistics,
 	 channels_enabled,channels_layout,coalesce(channels_guild_id,''),coalesce(channels_guild_name,''),channels_status,channels_streams,channels_transcoding,channels_bandwidth,channels_library_totals,
-	 requests_enabled,coalesce(requests_guild_id,''),coalesce(requests_guild_name,''),coalesce(requests_channel_id,''),coalesce(requests_channel_name,''),coalesce(review_channel_id,''),coalesce(review_channel_name,''),review_after,coalesce(command_id,''),coalesce(command_guild_id,''),
+	 requests_enabled,coalesce(requests_guild_id,''),coalesce(requests_guild_name,''),coalesce(requests_channel_id,''),coalesce(requests_channel_name,''),coalesce(review_channel_id,''),coalesce(review_channel_name,''),review_after,issues_enabled,
 	 maintenance_enabled,maintenance_reason,maintenance_ends_at FROM discord_bot_settings WHERE singleton=1`).
 		Scan(&s.Revision, &s.Enabled, &s.sealed, &s.ApplicationID, &s.BotName, &s.LiveEnabled, &s.ChannelID, &s.ChannelName, &s.GuildID, &s.GuildName, &s.messageID,
 			&s.ShowPeople, &s.Shows.Status, &s.Shows.Streams, &s.Shows.Transcoding, &s.Shows.Bandwidth, &s.Shows.LibraryTotals, &s.Shows.Downloads, &s.Shows.Statistics,
 			&s.ChannelsEnabled, &s.ChannelsLayout, &s.ChannelsGuildID, &s.ChannelsGuildName, &s.ChannelShows.Status, &s.ChannelShows.Streams, &s.ChannelShows.Transcoding, &s.ChannelShows.Bandwidth, &s.ChannelShows.LibraryTotals,
-			&s.RequestsEnabled, &s.RequestsGuildID, &s.RequestsGuildName, &s.RequestsChannelID, &s.RequestsChannel, &s.ReviewChannelID, &s.ReviewChannel, &s.reviewAfter, &s.commandID, &s.commandGuildID,
+			&s.RequestsEnabled, &s.RequestsGuildID, &s.RequestsGuildName, &s.RequestsChannelID, &s.RequestsChannel, &s.ReviewChannelID, &s.ReviewChannel, &s.reviewAfter, &s.IssuesEnabled,
 			&s.Maintenance, &s.MaintenanceReason, &s.MaintenanceEnds)
 	return s, err
 }
@@ -147,6 +146,8 @@ type discordRequestsView struct {
 	Server  *discordServerName  `json:"discord_server"`
 	Channel *discordChannelName `json:"channel"`
 	Review  *discordChannelName `json:"review_channel"`
+	Issues  bool                `json:"issues"`
+	Linking bool                `json:"linking_ready"`
 	Problem *string             `json:"problem"`
 }
 
@@ -255,7 +256,12 @@ func (a *App) discordBotAnswer(ctx context.Context, tx *sql.Tx) (discordBotView,
 	if view.Maintenance.Enabled && s.MaintenanceEnds.Valid {
 		view.Maintenance.EndsAt = text(utcTimestamp(time.Unix(s.MaintenanceEnds.Int64, 0)))
 	}
-	view.Requests.Enabled = s.RequestsEnabled
+	view.Requests.Enabled, view.Requests.Issues = s.RequestsEnabled, s.IssuesEnabled
+	signIn, err := readDiscordSettings(ctx, tx)
+	if err != nil {
+		return discordBotView{}, err
+	}
+	view.Requests.Linking = a.discordLinkable(ctx, signIn)
 	if s.RequestsGuildID != "" {
 		view.Requests.Server = &discordServerName{s.RequestsGuildID, s.RequestsGuildName}
 	}
@@ -286,7 +292,7 @@ func (a *App) discordBotAnswer(ctx context.Context, tx *sql.Tx) (discordBotView,
 				return discordBotView{}, err
 			}
 			problem := a.discordBot.requestsStatus()
-			if problem == "" && !feature.allows("movie") && !feature.allows("tv") {
+			if problem == "" && !feature.allows("movie") && !feature.allows("tv") && !feature.allows("album") {
 				problem = discordRequestsOff
 			}
 			view.Requests.Problem = text(problem)
@@ -447,6 +453,7 @@ type discordBotInput struct {
 		ServerID  string `json:"discord_server_id"`
 		ChannelID string `json:"channel_id"`
 		ReviewID  string `json:"review_channel_id"`
+		Issues    bool   `json:"issues"`
 	} `json:"requests"`
 	Maintenance discordMaintenanceInput `json:"maintenance"`
 }
@@ -553,13 +560,13 @@ func (a *App) updateDiscordBot(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.ExecContext(r.Context(), `UPDATE discord_bot_settings SET enabled=?,live_enabled=?,channel_id=nullif(?,''),channel_name=nullif(?,''),guild_id=nullif(?,''),guild_name=nullif(?,''),
 		 message_id=CASE WHEN ? THEN message_id END,show_people=?,show_status=?,show_streams=?,show_transcoding=?,show_bandwidth=?,show_library_totals=?,show_downloads=?,show_statistics=?,
 		 channels_guild_id=nullif(?,''),channels_guild_name=nullif(?,''),channels_enabled=?,channels_layout=?,channels_status=?,channels_streams=?,channels_transcoding=?,channels_bandwidth=?,channels_library_totals=?,
-		 requests_guild_id=nullif(?,''),requests_guild_name=nullif(?,''),requests_enabled=?,requests_channel_id=nullif(?,''),requests_channel_name=nullif(?,''),review_channel_id=nullif(?,''),review_channel_name=nullif(?,''),
+		 requests_guild_id=nullif(?,''),requests_guild_name=nullif(?,''),requests_enabled=?,issues_enabled=?,requests_channel_id=nullif(?,''),requests_channel_name=nullif(?,''),review_channel_id=nullif(?,''),review_channel_name=nullif(?,''),
 		 review_after=CASE WHEN ? THEN review_after ELSE (SELECT last_id FROM request_sequence) END,
 		 maintenance_enabled=?,maintenance_reason=?,maintenance_ends_at=? WHERE singleton=1`,
 			input.Enabled, input.Live.Enabled, target.ID, target.Name, target.ServerID, target.ServerName, keeps,
 			input.Live.ShowPeople, shows.Status, shows.Streams, shows.Transcoding, shows.Bandwidth, shows.LibraryTotals, shows.Downloads, shows.Statistics,
 			channels.ServerID, guildName, channels.Enabled, channels.Layout, channels.Shows.Status, channels.Shows.Streams, channels.Shows.Transcoding, channels.Shows.Bandwidth, channels.Shows.LibraryTotals,
-			requests.ServerID, requestsGuild, requests.Enabled, requestsChannel.ID, requestsChannel.Name, reviewChannel.ID, reviewChannel.Name, reviews,
+			requests.ServerID, requestsGuild, requests.Enabled, requests.Issues, requestsChannel.ID, requestsChannel.Name, reviewChannel.ID, reviewChannel.Name, reviews,
 			maintenance.Maintenance, maintenance.MaintenanceReason, maintenance.MaintenanceEnds); err != nil {
 			return err
 		}

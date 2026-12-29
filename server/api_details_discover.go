@@ -41,7 +41,7 @@ var (
 
 var apiDiscoverDetails = map[string]apiDetail{
 	"GET /api/discover/search": {
-		Query: []apiField{{Name: "query", Type: "string", Required: true, About: "What to look for, up to 200 characters."},
+		Query: []apiField{{Name: "query", Type: "string", Required: true, About: "What to look for, up to 200 characters. The number of a title finds only that one: an IMDb number such as `tt0133093`, `tmdb:603`, `tvdb:121361`, or the address of its page at IMDb or TMDB."},
 			{Name: "type", Type: "string", About: "`movie` for only movies or `tv` for only shows. Leaving it out searches both.", Values: []string{"movie", "tv"}}, apiPage},
 		Answer: apiExampleTitles,
 		Errors: []apiError{{400, "INVALID_SEARCH", "The search is empty or too long, or the type or page isn't valid."}, apiDiscoverOff, apiTooMany,
@@ -123,7 +123,7 @@ var apiDiscoverDetails = map[string]apiDetail{
 		Query: []apiField{
 			{Name: "sort", Type: "string", About: "The most played albums of a week, month, year or all time, or albums by release date. Leaving it out means `popular-week`. A search ignores it.",
 				Values: []string{"popular-week", "popular-month", "popular-year", "popular-all", "release-desc", "release-asc"}},
-			{Name: "query", Type: "string", About: "Searches for albums instead, up to 200 characters."},
+			{Name: "query", Type: "string", About: "Searches for albums instead, up to 200 characters. The MusicBrainz ID of an album or one of its editions, or the address of its page there or at ListenBrainz, finds only that album."},
 			{Name: "types", Type: "string", About: "Only albums of these types, separated by commas: `album`, `ep` or both."},
 			{Name: "genres", Type: "string", About: "Only albums with one of these genres, up to 10 separated by commas, such as `hip hop,soul`. A genre includes its kinds: `rock` also finds `indie rock`. An album nobody gave a genre isn't found, which is true of most new ones."}, apiPage,
 		},

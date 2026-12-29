@@ -220,20 +220,33 @@ func (a *App) musicUnavailable(w http.ResponseWriter, musicBrainz bool) {
 	if musicBrainz {
 		name = "MusicBrainz"
 	}
-	fail(w, 503, "MUSIC_UNAVAILABLE", name+" can't be reached right now. Try again in a moment")
+	failRequest(w, musicProblem(name))
+}
+
+func musicProblem(name string) *requestProblem {
+	return &requestProblem{503, "MUSIC_UNAVAILABLE", name + " can't be reached right now. Try again in a moment"}
+}
+
+// findAlbum reads an album from the catalogue, or answers why it can't.
+func (a *App) findAlbum(ctx context.Context, id string) (albumDetails, error) {
+	d, err := albumDetails{}, errAlbumNotFound
+	if musicBrainzID.MatchString(id) {
+		d, err = a.music.album(ctx, id)
+	}
+	switch {
+	case errors.Is(err, errAlbumNotFound):
+		return d, &requestProblem{404, "ALBUM_NOT_FOUND", "No such album"}
+	case err != nil:
+		return d, musicProblem("MusicBrainz")
+	}
+	return d, nil
 }
 
 // albumOrFail reads an album from the catalogue, answering itself when it can't.
 func (a *App) albumOrFail(w http.ResponseWriter, r *http.Request, id string) (albumDetails, bool) {
-	d, err := albumDetails{}, errAlbumNotFound
-	if musicBrainzID.MatchString(id) {
-		d, err = a.music.album(r.Context(), id)
-	}
-	switch {
-	case errors.Is(err, errAlbumNotFound):
-		fail(w, 404, "ALBUM_NOT_FOUND", "No such album")
-	case err != nil && r.Context().Err() == nil:
-		a.musicUnavailable(w, true)
+	d, err := a.findAlbum(r.Context(), id)
+	if err != nil && r.Context().Err() == nil {
+		failRequest(w, err)
 	}
 	return d, err == nil
 }

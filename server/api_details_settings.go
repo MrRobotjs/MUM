@@ -62,7 +62,7 @@ const apiExampleDiscordBot = `{"revision": 4, "enabled": true, "token_set": true
  "live_message": {"enabled": true, "channel": {"id": "323456789012345678", "name": "media-status", "discord_server_id": "223456789012345678", "discord_server_name": "Movie Night"}, "show_people": false,
  "shows": {"status": true, "streams": true, "transcoding": true, "bandwidth": false, "library_totals": true, "downloads": false, "statistics": true}, "updated_at": "2026-12-28T20:46:00Z", "problem": null},
  "statistics_channels": {"enabled": true, "discord_server": {"id": "223456789012345678", "name": "Movie Night"}, "layout": "one_category", "shows": {"status": true, "streams": true, "transcoding": false, "bandwidth": false, "library_totals": true}, "servers": [1], "libraries": [2], "problem": null},
- "requests": {"enabled": true, "discord_server": {"id": "223456789012345678", "name": "Movie Night"}, "channel": {"id": "323456789012345680", "name": "requests"}, "review_channel": {"id": "323456789012345681", "name": "request-review"}, "problem": null},
+ "requests": {"enabled": true, "discord_server": {"id": "223456789012345678", "name": "Movie Night"}, "channel": {"id": "323456789012345680", "name": "requests"}, "review_channel": {"id": "323456789012345681", "name": "request-review"}, "issues": true, "linking_ready": true, "problem": null},
  "maintenance": {"enabled": true, "servers": [1], "reason": "Moving to a bigger disk.", "ends_at": "2026-12-28T23:00:00Z"},
  "servers": [{"id": 1, "server_nickname": "Home", "service_type": "plex", "chosen": true, "libraries": [{"id": 2, "name": "Movies", "library_type": "movie", "chosen": true}]}]}`
 
@@ -229,11 +229,12 @@ var apiSettingDetails = map[string]apiDetail{
 				{Name: "layout", Type: "string", About: "One category with the numbers of all chosen servers added up, or a category for each server. Left out, it is `one_category`.", Values: []string{layoutOneCategory, layoutPerServer}},
 				{Name: "shows", Type: "object", About: "What gets a channel.", Fields: []apiField{{Name: "status", Type: "boolean", About: "Whether each server is online."}, {Name: "streams", Type: "boolean", About: "How many streams there are."}, {Name: "transcoding", Type: "boolean", About: "How many streams are transcoding."}, {Name: "bandwidth", Type: "boolean", About: "How much bandwidth the streams use."}, {Name: "library_totals", Type: "boolean", About: "How many items each chosen library has."}}},
 				{Name: "servers", Type: "integers", About: "The IDs of the media servers they include."}, {Name: "libraries", Type: "integers", About: "The IDs of the libraries that get a channel. A library only counts while its server is included too."}}},
-			{Name: "requests", Type: "object", About: "Requesting with /request in Discord. What is left out is off.", Fields: []apiField{
-				{Name: "enabled", Type: "boolean", About: "Adds the command to the Discord server. It needs a Discord server."},
+			{Name: "requests", Type: "object", About: "Requesting with /request in Discord, and reporting problems with /issue. What is left out is off.", Fields: []apiField{
+				{Name: "enabled", Type: "boolean", About: "Adds /request to the Discord server. It needs a Discord server."},
 				{Name: "discord_server_id", Type: "string", About: "The Discord server people request in, or empty for none."},
-				{Name: "channel_id", Type: "string", About: "The only channel the command answers in, or empty for any channel."},
-				{Name: "review_channel_id", Type: "string", About: "Where new requests are posted with buttons to approve and decline them, or empty for only in MUM. The messages show who asked."}}},
+				{Name: "channel_id", Type: "string", About: "The only channel the commands answer in, or empty for any channel."},
+				{Name: "review_channel_id", Type: "string", About: "Where new requests are posted with buttons to approve and decline them, or empty for only in MUM. The messages show who asked."},
+				{Name: "issues", Type: "boolean", About: "Also adds /issue, so people can report problems with titles on your media servers. It only counts while `enabled` is true."}}},
 			{Name: "maintenance", Type: "object", About: "Shows media servers as under maintenance instead of offline. What is left out is off or empty.", Fields: []apiField{
 				{Name: "enabled", Type: "boolean", About: "Turns it on. It needs at least one server."},
 				{Name: "servers", Type: "integers", About: "The IDs of the media servers under maintenance. Discord only shows those that the live message or the statistics channels include."},
@@ -241,7 +242,7 @@ var apiSettingDetails = map[string]apiDetail{
 				{Name: "ends_at", Type: "string or null", About: "When the servers should be back, within a year. Maintenance turns itself off then. `null` keeps it on until it is turned off."}}}},
 		Example: `{"revision": 3, "enabled": true, "live_message": {"enabled": true, "channel_id": "323456789012345678", "show_people": false, "shows": {"status": true, "streams": true, "transcoding": true, "bandwidth": false, "library_totals": true, "downloads": false, "statistics": true}}, "servers": [1], "libraries": [2],
 		 "statistics_channels": {"enabled": true, "discord_server_id": "223456789012345678", "layout": "one_category", "shows": {"status": true, "streams": true, "library_totals": true}, "servers": [1], "libraries": [2]},
-		 "requests": {"enabled": true, "discord_server_id": "223456789012345678", "channel_id": "323456789012345680", "review_channel_id": "323456789012345681"},
+		 "requests": {"enabled": true, "discord_server_id": "223456789012345678", "channel_id": "323456789012345680", "review_channel_id": "323456789012345681", "issues": true},
 		 "maintenance": {"enabled": true, "servers": [1], "reason": "Moving to a bigger disk.", "ends_at": "2026-12-28T23:00:00Z"}}`,
 		Answer: apiExampleDiscordBot,
 		Errors: []apiError{apiBadBody, {400, "INVALID_DISCORD_BOT", "The revision is missing, or the channel's ID isn't one."}, {400, "DISCORD_TOKEN_REQUIRED", "The bot can't be turned on, or a channel chosen, before its token is saved."}, {400, "DISCORD_CHANNEL_REQUIRED", "The live message is on without a channel."}, {400, "INVALID_STATISTICS_CHANNELS", "The Discord server's ID isn't one, or there is no such layout."}, {400, "DISCORD_SERVER_REQUIRED", "The statistics channels or requests are on without a Discord server."}, {400, "INVALID_DISCORD_MAINTENANCE", "Maintenance is on without a server, its end has passed or is more than a year away, or the reason is too long."}, {400, "INVALID_DISCORD_REQUESTS", "An ID for requests isn't one, a channel is in another Discord server, or people would request and helpers approve in the same channel."},

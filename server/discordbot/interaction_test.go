@@ -27,8 +27,12 @@ func TestGatewayPassesOnButtonsAndCommands(t *testing.T) {
 	if p := within(t, f.presses, "choice"); p.Button != "seasons:1" || !slices.Equal(p.Values, []string{"1", "2"}) {
 		t.Fatal(p)
 	}
-	c.say(strings.Replace(strings.Replace(pressEvent, "TYPE", "2", 1), `"custom_id":"stream:9"`, `"name":"request","options":[{"name":"title","type":3,"value":"salt"}]`, 1))
-	if p := within(t, f.presses, "command"); !reflect.DeepEqual(p, Press{ID: "1", Token: "secret/../x", Application: "2", Guild: "3", Channel: "4", User: "5", Command: "request", Text: "salt"}) {
+	c.say(strings.Replace(strings.Replace(pressEvent, "TYPE", "2", 1), `"custom_id":"stream:9"`, `"name":"request","options":[{"name":"movie","type":1,"options":[{"name":"title","type":3,"value":"salt"}]}]`, 1))
+	if p := within(t, f.presses, "command"); !reflect.DeepEqual(p, Press{ID: "1", Token: "secret/../x", Application: "2", Guild: "3", Channel: "4", User: "5", Command: "request", Word: "movie", Text: "salt"}) {
+		t.Fatal(p)
+	}
+	c.say(strings.Replace(strings.Replace(pressEvent, "TYPE", "5", 1), `"custom_id":"stream:9"`, `"custom_id":"problem:1","components":[{"type":18,"component":{"type":3,"custom_id":"kind","values":["audio"]}},{"type":18,"component":{"type":4,"custom_id":"message","value":"No sound"}}]`, 1))
+	if p := within(t, f.presses, "form"); p.Button != "problem:1" || !p.Private || !reflect.DeepEqual(p.Form, map[string]string{"kind": "audio", "message": "No sound"}) {
 		t.Fatal(p)
 	}
 	if len(f.presses) != 0 {
@@ -57,10 +61,15 @@ func TestAnswersUseThePressTokenAndNeverTheBots(t *testing.T) {
 	if err := c.Answer(t.Context(), press, Message{Text: "Done"}); err != nil {
 		t.Fatal(err)
 	}
+	if err := c.OpenForm(t.Context(), press, Form{ID: "problem:1", Title: "Report", Fields: []FormField{{ID: "kind", Label: "Kind", Choices: []Choice{{Label: "Audio", Value: "audio", Chosen: true}}}, {ID: "message", Label: "What", Hint: "Say", Large: true, Longest: 9}}}); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		`POST /interactions/1/a%2Fb/callback {"data":{"flags":64},"type":5}`,
 		`POST /interactions/1/a%2Fb/callback {"type":6}`,
 		`PATCH /webhooks/2/a%2Fb/messages/@original {"content":"Done","embeds":[],"components":[],"allowed_mentions":{"parse":[]}}`,
+		`POST /interactions/1/a%2Fb/callback {"data":{"components":[{"component":{"custom_id":"kind","options":[{"label":"Audio","value":"audio","default":true}],"required":true,"type":3},"label":"Kind","type":18},` +
+			`{"component":{"custom_id":"message","max_length":9,"placeholder":"Say","required":true,"style":2,"type":4},"label":"What","type":18}],"custom_id":"problem:1","title":"Report"},"type":9}`,
 	}
 	if strings.Join(asked, "\n") != strings.Join(want, "\n") {
 		t.Fatal(strings.Join(asked, "\n"))
@@ -103,7 +112,7 @@ func TestCommandsAndDirectMessages(t *testing.T) {
 		asked = append(asked, r.Method+" "+r.URL.Path+" "+string(body))
 		_, _ = w.Write([]byte(`{"id":"77"}`))
 	})
-	id, err := c.AddCommand(t.Context(), "2", "3", Command{Name: "request", About: "Ask", Option: "title", OptionFor: "What", Longest: 80})
+	id, err := c.AddCommand(t.Context(), "2", "3", Command{Name: "request", About: "Ask", Words: []CommandWord{{Name: "movie", About: "Ask for a movie", Option: "title", OptionFor: "What", Longest: 80}}})
 	if err != nil || id != "77" {
 		t.Fatal(id, err)
 	}
@@ -117,7 +126,7 @@ func TestCommandsAndDirectMessages(t *testing.T) {
 		t.Fatal(channel, err)
 	}
 	want := []string{
-		`POST /applications/2/guilds/3/commands {"description":"Ask","name":"request","options":[{"description":"What","max_length":80,"name":"title","required":true,"type":3}],"type":1}`,
+		`POST /applications/2/guilds/3/commands {"description":"Ask","name":"request","options":[{"description":"Ask for a movie","name":"movie","options":[{"description":"What","max_length":80,"name":"title","required":true,"type":3}],"type":1}],"type":1}`,
 		`GET /applications/2/guilds/3/commands/77 `, `DELETE /applications/2/guilds/3/commands/77 `, `POST /users/@me/channels {"recipient_id":"5"}`,
 	}
 	if strings.Join(asked, "\n") != strings.Join(want, "\n") {

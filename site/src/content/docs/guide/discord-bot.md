@@ -1,9 +1,9 @@
 ---
 title: Show your servers in Discord
-description: Run MUM's Discord bot, which shows your servers and streams and takes requests for movies and shows.
+description: Run MUM's Discord bot, which shows your servers and streams, takes requests and lets people report problems.
 ---
 
-MUM has its own Discord bot. It keeps one message in a channel up to date, with the servers, streams, libraries and downloads you choose. It can also show numbers as channels in Discord's sidebar, and let people [request movies and shows](#take-requests-in-discord). The bot runs inside MUM, so there's nothing else to install. It's off until you turn it on.
+MUM has its own Discord bot. It keeps one message in a channel up to date, with the servers, streams, libraries and downloads you choose. It can also show numbers as channels in Discord's sidebar, and let people [request titles](#take-requests-in-discord) and [report problems](#report-a-problem). The bot runs inside MUM, so there's nothing else to install. It's off until you turn it on.
 
 The bot connects out to Discord. It also works when MUM can't be reached from the internet.
 
@@ -73,27 +73,50 @@ MUM only changes the channels it made itself. You can move a category, or hide i
 
 ## Take requests in Discord
 
-People can ask for movies and shows with `/request`, without opening MUM. First turn on requests in MUM, and connect an Arr app. See [Discover](../discover/).
+People can ask for movies, shows and music with `/request`, without opening MUM. First turn on requests in MUM, and connect an Arr app. See [Discover](../discover/).
 
 1. Turn on **Requests** and choose the **Discord server**.
 2. Under **Where people can request**, choose a channel or **Any channel**.
 3. Under **Where helpers approve**, choose a channel that only your helpers can see, or **Nowhere, only in MUM**. It has to be another channel than the one people request in.
-4. Save.
+4. Turn on **Report problems** if people may also use [`/issue`](#report-a-problem).
+5. Save.
 
 ### Ask for a title
 
-1. Type `/request` and the title, and send it.
-2. MUM shows the results, five to a page, with their poster, what they're about and whether you already have them. Use **Next page** and **Previous page** to see more.
+1. Type one of these commands and send it:
+
+   | Command | What it finds |
+   | --- | --- |
+   | `/request movie` and a title | Movies |
+   | `/request show` and a title | Shows |
+   | `/request music` and an album, with or without the artist | Albums and EPs |
+
+2. MUM shows the results, five to a page, with their picture and whether you already have them. Use **Next page** and **Previous page** to see more.
 3. Choose the button with the title's name. You see more about it, such as its rating and length, and how much you can still request. **Back to results** returns to the list.
 4. Choose **Request**. For a show, request every season or choose some from the menu.
 
-If there's only one result, it opens right away. A title's name leads to its page at TMDB.
+If there's only one result, it opens right away. A title's name leads to its page at TMDB or MusicBrainz. The commands only offer the kinds MUM takes requests for.
 
-Only the person who asks sees this. When the request is approved, declined or ready to watch, the bot sends them a direct message. MUM's own notifications keep working as well.
+If someone else already asked for a title, choose **Notify me**. You get the same messages as they do, and MUM doesn't tell either of you who the other is.
 
-People need to link their Discord account first: in MUM, open **Account Settings** and choose **Linked accounts**. Their [permissions](../discover/#who-may-request) and [request limits](../request-limits/) are the same as in MUM. Requests of people with automatic approval go straight to the Arr app.
+To get exactly the title you mean, use its [number](../discover/#search-by-number) instead of its name, such as `/request movie tt0133093`.
 
-Albums and 4K can only be requested in MUM.
+Only the person who asks sees this. When the request is approved, declined or ready, the bot sends them a direct message. MUM's own notifications keep working as well.
+
+People need to link their Discord account first: in MUM, open **Account Settings** and choose **Linked accounts**. That works once you've [connected Discord](../discord-community/#connect-discord). Their [permissions](../discover/#who-may-request) and [request limits](../request-limits/) are the same as in MUM. Requests of people with automatic approval go straight to the Arr app.
+
+4K can only be requested in MUM.
+
+### Report a problem
+
+With **Report problems** on, people can say that something is wrong with a title:
+
+1. Type `/issue movie`, `/issue show` or `/issue music` and the title, and send it. MUM only shows titles that are on your media servers.
+2. Choose the button with the title's name. A form opens.
+3. Choose what the problem is with and describe it. For a show, add the season and episode if it's only there.
+4. Under **Who can see it**, choose whether everyone who can view issues may read it. Then send the form.
+
+It becomes an [issue](../issues/) in MUM, where you answer it. People need a linked Discord account and the **Report Issues** permission.
 
 ### Approve a request
 
@@ -136,7 +159,7 @@ The helpers' channel shows who asked for what. Keep it private.
 
 ## Turn it off
 
-Turn off **Live Message**, **Statistics Channels**, **Requests** or the whole bot and save. MUM removes its message, its channels, or `/request` and the messages that wait for a decision. The requests themselves stay in MUM, and so do your choices for next time.
+Turn off **Live Message**, **Statistics Channels**, **Requests** or the whole bot and save. MUM removes its message, its channels, or its commands and the messages that wait for a decision. The requests themselves stay in MUM, and so do your choices for next time.
 
 ## If it doesn't work
 
@@ -148,10 +171,11 @@ Turn off **Live Message**, **Statistics Channels**, **Requests** or the whole bo
 | The bot can't find this channel | The channel was deleted or the bot left your server. Choose another channel, or add the bot again. |
 | The token can't be read | The file `discord.key` is missing from MUM's [data folder](../install/#where-your-data-is). Paste the token again. |
 | MUM takes no requests right now | Turn on requests under **Settings → Discover**, and check that an Arr app takes requests. |
+| People can't link their Discord account yet | Choose **Set up Discord sign-in** and [connect Discord](../discord-community/#connect-discord). Until then, only people who linked their account earlier can use the commands. |
 | The bot may not post where helpers approve | In Discord, give the bot **View Channel**, **Send Messages** and **Embed Links** in that channel. |
-| `/request` isn't in the list in Discord | Restart Discord. If it's still missing, check in Discord's server settings under **Integrations** that people may use the bot's commands. |
+| `/request` or `/issue` isn't in the list in Discord | Commands follow your settings within a minute. MUM only offers what it takes requests for. Restart Discord. If it's still missing, check in Discord's server settings under **Integrations** that people may use the bot's commands. |
 | Someone gets no direct messages | Their Discord settings don't allow messages from people on your server. They still see everything in MUM. |
-| Buttons or `/request` say that the interaction failed | In the Developer Portal, open **General Information** and empty **Interactions Endpoint URL**. MUM only gets button presses and commands when no address is set there. Also check that MUM is running. |
+| Buttons or commands say that the interaction failed | In the Developer Portal, open **General Information** and empty **Interactions Endpoint URL**. MUM only gets button presses and commands when no address is set there. Also check that MUM is running. |
 | Your channel isn't in the list | The bot can't see it. Give it **View Channel** in Discord, then read the channels again. |
 
 To let a helper set this up, give them the **Discord Bot** permission. See [Roles and helpers](../roles/).

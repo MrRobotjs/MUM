@@ -69,6 +69,12 @@ func discordReady(s discordSettings) bool {
 	return s.Enabled && s.ClientID != "" && s.secret != "" && s.VerifiedAt != "" && !s.SignInWaiting
 }
 
+// discordLinkable reports whether people can link their Discord account: Discord
+// also needs an address to send them back to.
+func (a *App) discordLinkable(ctx context.Context, s discordSettings) bool {
+	return discordReady(s) && a.discordRedirect(ctx, s) != ""
+}
+
 func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	if !validInvitationCode(token) {

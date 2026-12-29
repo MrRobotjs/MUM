@@ -77,6 +77,15 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 				{"media_type": "person", "id": 1, "name": "Someone"},
 				{"media_type": "movie", "id": 9, "title": "Adult", "adult": true},
 			}})
+		case "/find/tt0133093", "/find/121361":
+			found := map[string]any{"movie_results": []any{}, "tv_results": []any{}, "person_results": []any{}}
+			switch r.URL.Path + r.URL.Query().Get("external_source") {
+			case "/find/tt0133093imdb_id":
+				found["movie_results"] = []map[string]any{{"id": 603, "title": "The Matrix", "release_date": "1999-03-31", "media_type": "movie"}}
+			case "/find/121361tvdb_id":
+				found["tv_results"] = []map[string]any{{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17"}}
+			}
+			json.NewEncoder(w).Encode(found)
 		case "/trending/all/week":
 			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 7, "results": []map[string]any{{"media_type": "movie", "id": 603, "title": "The Matrix"}, {"media_type": "person", "id": 5, "name": "Someone"}, {"media_type": "tv", "id": 1399, "name": "Thrones"}}})
 		case "/tv/popular":
@@ -130,6 +139,10 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			results := []map[string]any{}
 			if r.URL.Query().Get("query") == "The Matrix" {
 				results = append(results, map[string]any{"id": 603, "title": "The Matrix", "release_date": "1999-03-31", "poster_path": "/poster.jpg"})
+			}
+			if strings.HasSuffix(r.URL.Query().Get("query"), "matrix") {
+				results = append(results, map[string]any{"id": 603, "title": "The Matrix", "release_date": "1999-03-31", "poster_path": "/poster.jpg", "overview": "A hacker learns the truth."},
+					map[string]any{"id": 10378, "title": "Big Buck Bunny", "release_date": "2008-04-10"})
 			}
 			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 1, "results": results})
 		case "/search/tv":

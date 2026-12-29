@@ -11,7 +11,7 @@ import (
 	"app/server/discordbot"
 )
 
-// What the bot does for requests on its own: it keeps the /request command,
+// What the bot does for requests on its own: it keeps its commands,
 // posts new requests where helpers approve, and tells people who asked
 // through Discord how it went. Anyone in the helpers' channel can press the
 // buttons, but only Review Requests decides.
@@ -115,28 +115,24 @@ func (a *App) discordReviewer(ctx context.Context, discordID string) (feature di
 // discordReviewText is a request as helpers see it. Once it is decided it has
 // no buttons, and pending is false.
 func discordReviewText(ctx context.Context, q queryRower, request int64) (m discordbot.Message, revision int64, pending bool, err error) {
-	var kind, title, artist, poster, status, requester, decider, app, seasons string
+	var kind, title, album, artist, poster, status, requester, decider, app, seasons string
 	var year *int64
 	var fourK bool
-	err = q.QueryRowContext(ctx, `SELECT r.revision,r.status,r.is_4k,t.media_type,t.title,coalesce(t.artist,''),t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),coalesce(`+humanNameSQL("d")+`,''),
+	err = q.QueryRowContext(ctx, `SELECT r.revision,r.status,r.is_4k,t.media_type,t.title,coalesce(t.album_id,''),coalesce(t.artist,''),t.year,coalesce(t.poster,''),coalesce(`+humanNameSQL("u")+`,'Someone'),coalesce(`+humanNameSQL("d")+`,''),
 	 coalesce((SELECT name FROM arr_apps WHERE id=r.app_id),(SELECT name FROM arr_apps WHERE enabled=1 AND is_default=1 AND is_4k=r.is_4k AND kind=CASE t.media_type WHEN 'movie' THEN 'radarr' WHEN 'tv' THEN 'sonarr' ELSE 'lidarr' END),''),
 	 coalesce((SELECT group_concat(season_number) FROM (SELECT season_number FROM media_request_seasons WHERE request_id=r.id ORDER BY season_number)),'')
 	 FROM media_requests r JOIN request_titles t ON t.id=r.title_id LEFT JOIN user_accounts u ON u.uuid=r.requested_by LEFT JOIN user_accounts d ON d.uuid=r.decided_by WHERE r.id=?`, request).
-		Scan(&revision, &status, &fourK, &kind, &title, &artist, &year, &poster, &requester, &decider, &app, &seasons)
+		Scan(&revision, &status, &fourK, &kind, &title, &album, &artist, &year, &poster, &requester, &decider, &app, &seasons)
 	if err != nil {
 		return m, 0, false, err
 	}
 	full, _ := channelTitle(title, artist, year)
-	icon := discordKind(kind)
-	if kind == "album" {
-		icon = "music"
-	}
 	what := mediaTypeLabels[kind]
 	if fourK {
 		what += " in 4K"
 	}
-	embed := &discordbot.Embed{Title: liveKindIcon(icon) + " " + liveMarkdown.Replace(clip(full, 150)), Description: what + ", requested by " + liveText(requester), Color: discordAmber}
-	if picture := publicPoster(poster); picture != "" {
+	embed := &discordbot.Embed{Title: liveKindIcon(discordKind(kind)) + " " + liveMarkdown.Replace(clip(full, 150)), Description: what + ", requested by " + liveText(requester), Color: discordAmber}
+	if picture := channelCard(titleRef{AlbumID: album}, poster).picture(posterSmall); picture != "" {
 		embed.Thumbnail = &discordbot.Image{URL: picture}
 	}
 	state := "Pending"
@@ -165,11 +161,11 @@ func discordReviewText(ctx context.Context, q queryRower, request int64) (m disc
 
 // refreshDiscordRequests does a round for requests, notes how it went and
 // answers until when Discord asks to wait. With check it also makes sure the
-// command is still there.
+// commands are still there.
 func (a *App) refreshDiscordRequests(ctx context.Context, client *discordbot.Client, s discordBotSettings, now time.Time, check bool) time.Time {
 	round, cancel := context.WithTimeout(ctx, liveMessageTimeout)
 	defer cancel()
-	err := a.keepDiscordCommand(round, client, s, check)
+	err := a.keepDiscordCommands(round, client, s, check)
 	var feature discoverSettings
 	if stop := discordStops(err); !stop {
 		var failed error
@@ -200,34 +196,6 @@ func (a *App) refreshDiscordRequests(ctx context.Context, client *discordbot.Cli
 func discordStops(err error) bool {
 	refused, isRefused := errors.AsType[*discordbot.Refused](err)
 	return err != nil && (!isRefused || refused.Wait > 0)
-}
-
-func (a *App) keepDiscordCommand(ctx context.Context, client *discordbot.Client, s discordBotSettings, check bool) error {
-	if s.commandID != "" && s.commandGuildID == s.RequestsGuildID {
-		if !check {
-			return nil
-		}
-		err := client.CheckCommand(ctx, s.ApplicationID, s.commandGuildID, s.commandID)
-		if refused, ok := errors.AsType[*discordbot.Refused](err); !ok || refused.Status != 404 {
-			return err
-		}
-	} else if s.commandID != "" {
-		if err := client.RemoveCommand(ctx, s.ApplicationID, s.commandGuildID, s.commandID); discordStops(err) {
-			return err
-		}
-	}
-	id, err := client.AddCommand(ctx, s.ApplicationID, s.RequestsGuildID, discordbot.Command{Name: discordCommand, About: "Ask for a movie or show", Option: "title", OptionFor: "What you are looking for", Longest: discordSearchLimit})
-	if err != nil {
-		return err
-	}
-	return a.store.saveDiscordCommand(ctx, id, s.RequestsGuildID)
-}
-
-func (s *Store) saveDiscordCommand(ctx context.Context, id, guild string) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, "UPDATE discord_bot_settings SET command_id=nullif(?,''),command_guild_id=nullif(?,'') WHERE singleton=1", id, guild)
-		return err
-	})
 }
 
 // updateDiscordReviews posts the requests that wait, and brings the messages
@@ -313,19 +281,27 @@ func (a *App) requestsWithoutMessage(ctx context.Context, after int64) ([]int64,
 	return requests, rows.Err()
 }
 
-// discordNews is something to tell a person about their request.
+// discordNews is something to tell a person about a request they made or
+// follow.
 type discordNews struct {
-	request                                    int64
-	user, status, reason, kind, title, message string
-	linked                                     bool
+	request                             int64
+	user, status, reason, kind, message string
+	linked                              bool
 }
 
 // done reports whether nothing more is told after this.
 func (n discordNews) done() bool { return n.status == "declined" || n.status == "completed" }
 
+// nonce keeps Discord from posting the same news twice. It takes 25
+// characters.
+func (n discordNews) nonce() string {
+	user, _ := strconv.ParseUint(n.user, 10, 64)
+	return "t" + strconv.FormatInt(n.request, 36) + n.status[:1] + strconv.FormatUint(user, 36)
+}
+
 func (a *App) readDiscordNews(ctx context.Context) ([]discordNews, error) {
-	rows, err := a.store.reader.QueryContext(ctx, `SELECT r.id,p.discord_user_id,r.status,coalesce(r.decline_reason,''),t.media_type,t.title,t.year,
-	 EXISTS(SELECT 1 FROM user_accounts u WHERE u.uuid=r.requested_by AND u.discord_user_id=p.discord_user_id AND u.deleted_at IS NULL AND u.is_active=1 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now')))
+	rows, err := a.store.reader.QueryContext(ctx, `SELECT r.id,p.discord_user_id,r.status,coalesce(r.decline_reason,''),t.media_type,t.title,coalesce(t.artist,''),t.year,
+	 EXISTS(SELECT 1 FROM user_accounts u WHERE (u.uuid=r.requested_by OR EXISTS(SELECT 1 FROM media_request_followers f WHERE f.request_id=r.id AND f.user_uuid=u.uuid)) AND u.discord_user_id=p.discord_user_id AND u.deleted_at IS NULL AND u.is_active=1 AND (u.access_expires_at IS NULL OR julianday(u.access_expires_at)>julianday('now')))
 	 FROM discord_request_people p JOIN media_requests r ON r.id=p.request_id JOIN request_titles t ON t.id=r.title_id
 	 WHERE r.status IN ('declined','completed') OR p.told='pending' AND r.status IN ('approved','processing') ORDER BY r.updated_at,r.id LIMIT ?`, discordRequestRound)
 	if err != nil {
@@ -335,11 +311,16 @@ func (a *App) readDiscordNews(ctx context.Context) ([]discordNews, error) {
 	news := []discordNews{}
 	for rows.Next() {
 		var n discordNews
+		var title, artist string
 		var year *int64
-		if err := rows.Scan(&n.request, &n.user, &n.status, &n.reason, &n.kind, &n.title, &year, &n.linked); err != nil {
+		if err := rows.Scan(&n.request, &n.user, &n.status, &n.reason, &n.kind, &title, &artist, &year, &n.linked); err != nil {
 			return nil, err
 		}
-		full, _ := channelTitle(n.title, "", year)
+		full, _ := channelTitle(title, artist, year)
+		ready := "ready to watch"
+		if n.kind == "album" {
+			ready = "ready to listen to"
+		}
 		name := "**" + liveMarkdown.Replace(clip(full, 200)) + "**"
 		switch n.status {
 		case "declined":
@@ -348,17 +329,17 @@ func (a *App) readDiscordNews(ctx context.Context) ([]discordNews, error) {
 				n.message = name + " was declined: " + liveMarkdown.Replace(strings.Join(strings.Fields(n.reason), " "))
 			}
 		case "completed":
-			n.message = "🎉 " + name + " is ready to watch."
+			n.message = "🎉 " + name + " is " + ready + "."
 		default:
-			n.message = "✅ " + name + " was approved. You get another message when it's ready to watch."
+			n.message = "✅ " + name + " was approved. You get another message when it's " + ready + "."
 		}
 		news = append(news, n)
 	}
 	return news, rows.Err()
 }
 
-// tellDiscordPeople sends the people who asked through Discord what became of
-// it. Whoever takes no messages from the bot still sees it in MUM.
+// tellDiscordPeople sends the people who asked or follow through Discord what
+// became of a request. Whoever takes no messages from the bot still sees it in MUM.
 func (a *App) tellDiscordPeople(ctx context.Context, client *discordbot.Client) error {
 	news, err := a.readDiscordNews(ctx)
 	if err != nil {
@@ -369,7 +350,7 @@ func (a *App) tellDiscordPeople(ctx context.Context, client *discordbot.Client) 
 		if n.linked {
 			channel, err := client.DirectChannel(ctx, n.user)
 			if err == nil {
-				_, err = client.Post(ctx, channel, "told-"+strconv.FormatInt(n.request, 10)+"-"+n.status[:1], discordbot.Message{Text: n.message})
+				_, err = client.Post(ctx, channel, n.nonce(), discordbot.Message{Text: n.message})
 			}
 			if discordStops(err) {
 				return err
@@ -377,11 +358,11 @@ func (a *App) tellDiscordPeople(ctx context.Context, client *discordbot.Client) 
 			done = done || err != nil
 		}
 		if err := a.store.write(ctx, func(tx *sql.Tx) error {
-			query := "UPDATE discord_request_people SET told='approved' WHERE request_id=?"
+			query := "UPDATE discord_request_people SET told='approved' WHERE request_id=? AND discord_user_id=?"
 			if done {
-				query = "DELETE FROM discord_request_people WHERE request_id=?"
+				query = "DELETE FROM discord_request_people WHERE request_id=? AND discord_user_id=?"
 			}
-			_, err := tx.ExecContext(ctx, query, n.request)
+			_, err := tx.ExecContext(ctx, query, n.request, n.user)
 			return err
 		}); err != nil {
 			return err
@@ -390,10 +371,10 @@ func (a *App) tellDiscordPeople(ctx context.Context, client *discordbot.Client) 
 	return nil
 }
 
-// removeDiscordRequests takes the command and the messages that wait for a
+// removeDiscordRequests takes the commands and the messages that wait for a
 // decision away. What Discord refuses, someone has to delete there.
 func (a *App) removeDiscordRequests(ctx context.Context, client *discordbot.Client, application string) {
-	s, err := readDiscordBotSettings(ctx, a.store.reader)
+	commands, err := readDiscordCommands(ctx, a.store.reader)
 	if err != nil {
 		return
 	}
@@ -402,17 +383,17 @@ func (a *App) removeDiscordRequests(ctx context.Context, client *discordbot.Clie
 		return
 	}
 	var people bool
-	if err := a.store.reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM discord_request_people)").Scan(&people); err != nil || s.commandID == "" && len(messages) == 0 && !people {
+	if err := a.store.reader.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM discord_request_people)").Scan(&people); err != nil || len(commands) == 0 && len(messages) == 0 && !people {
 		return
 	}
 	round, cancel := context.WithTimeout(ctx, liveMessageTimeout)
 	defer cancel()
 	refused := func(err error) bool { return errors.Is(err, discordbot.ErrToken) || err == nil || !discordStops(err) }
-	if s.commandID != "" {
-		if err := client.RemoveCommand(round, application, s.commandGuildID, s.commandID); !refused(err) {
+	for _, one := range commands {
+		if err := client.RemoveCommand(round, application, one.guild, one.id); !refused(err) {
 			return
 		}
-		if err := a.store.saveDiscordCommand(ctx, "", ""); err != nil {
+		if err := a.store.forgetDiscordCommand(ctx, one.name); err != nil {
 			return
 		}
 	}

@@ -328,10 +328,14 @@ func wantedSeasons(in requestInput, details discoverDetails, have map[int]int) (
 	return wanted, nil
 }
 
-// wantedTitle describes the movie or show asked for, with the seasons no media
-// server has, or answers why there is nothing to request.
+// wantedTitle describes the title asked for, with the seasons of a show no
+// media server has, or answers why there is nothing to request.
 func (a *App) wantedTitle(ctx context.Context, actor Principal, session string, in requestInput) (requestTitle, []int, error) {
 	none := requestTitle{}
+	if in.MediaType == "album" {
+		title, err := a.wantedAlbum(ctx, actor, session, in)
+		return title, nil, err
+	}
 	details, _, err := a.titleDetails(ctx, in.MediaType, in.TMDBID, in.TVDBID)
 	switch {
 	case errors.Is(err, errTMDBNotFound):
@@ -370,25 +374,21 @@ func (a *App) wantedTitle(ctx context.Context, actor Principal, session string, 
 
 // wantedAlbum describes the album asked for, unless a media server has it. An
 // ID MusicBrainz has merged into another album's becomes that album's.
-func (a *App) wantedAlbum(w http.ResponseWriter, r *http.Request, actor Principal, session string, in requestInput) (requestTitle, bool) {
-	details, ok := a.albumOrFail(w, r, in.AlbumID)
-	if !ok {
-		return requestTitle{}, false
-	}
-	found, err := a.discoverAlbums(r.Context(), actor, session, []catalogueAlbum{details.catalogueAlbum})
+func (a *App) wantedAlbum(ctx context.Context, actor Principal, session string, in requestInput) (requestTitle, error) {
+	details, err := a.findAlbum(ctx, in.AlbumID)
 	if err != nil {
-		domainError(w, err)
-		return requestTitle{}, false
+		return requestTitle{}, err
 	}
-	if found[0].Blocked {
-		failRequest(w, titleBlocked)
-		return requestTitle{}, false
+	found, err := a.discoverAlbums(ctx, actor, session, []catalogueAlbum{details.catalogueAlbum})
+	switch {
+	case err != nil:
+		return requestTitle{}, err
+	case found[0].Blocked:
+		return requestTitle{}, titleBlocked
+	case len(found[0].Availability) > 0:
+		return requestTitle{}, alreadyAvailable(found[0].Availability[0])
 	}
-	if len(found[0].Availability) > 0 {
-		failRequest(w, alreadyAvailable(found[0].Availability[0]))
-		return requestTitle{}, false
-	}
-	return details.requestTitle(), true
+	return details.requestTitle(), nil
 }
 
 var errTitleBlocked = errors.New("title blocked from requests")
@@ -448,15 +448,7 @@ func (a *App) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	// What is already on a media server is read before the write; a library
 	// sync in between only means a title that just arrived is still requested.
-	var title requestTitle
-	var seasons []int
-	if in.MediaType == "album" {
-		if title, ok = a.wantedAlbum(w, r, actor, session, in); !ok {
-			return
-		}
-	} else {
-		title, seasons, err = a.wantedTitle(r.Context(), actor, session, in)
-	}
+	title, seasons, err := a.wantedTitle(r.Context(), actor, session, in)
 	if err != nil {
 		failRequest(w, err)
 		return

@@ -34,7 +34,19 @@ For each kind there is also an automatic approval permission. Requests from peop
 2. Open a title and choose to request it. For shows they pick seasons, for music single albums.
 3. Follow it under **Requests**, or get a [notification](../notifications/) when it's ready.
 
-It works the same way on a phone. People can also [request movies and shows in Discord](../discord-bot/#take-requests-in-discord), if you set up the bot.
+It works the same way on a phone. People can also [request titles in Discord](../discord-bot/#take-requests-in-discord), if you set up the bot.
+
+## Search by number
+
+Some titles share a name. To find exactly one, search for its number, or paste the address of its page:
+
+| Kind | What you can search for |
+| --- | --- |
+| Movies | `tt0133093` (IMDb), `tmdb:603`, or the address of its page at IMDb or TMDB |
+| Shows | `tt0944947` (IMDb), `tmdb:1399`, `tvdb:121361`, or the address of its page at IMDb or TMDB |
+| Music | The MusicBrainz ID of the album, or the address of its page at MusicBrainz or ListenBrainz |
+
+A number alone, such as 1917, is searched as a name. For TMDB and TVDB, type the name of the site and a colon before it.
 
 ## Where the information comes from
 

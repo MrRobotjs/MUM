@@ -43,8 +43,11 @@ func setDiscover(t *testing.T, s *Store, enabled bool) {
 func standInArr(t *testing.T, s *Store, kind string) {
 	t.Helper()
 	availability, seriesType, folders := any("released"), any(nil), any(nil)
-	if kind == "sonarr" {
+	switch kind {
+	case "sonarr":
 		availability, seriesType, folders = nil, "standard", 1
+	case "lidarr":
+		availability = nil
 	}
 	if _, err := s.writer.Exec(`INSERT INTO arr_apps(kind,name,url,api_key,is_default,enabled,quality_profile_id,root_folder,minimum_availability,series_type,season_folders,version,created_at,updated_at)
 	 SELECT ?,'Stand-in','http://127.0.0.1:9','stand-in-key',1,1,1,'/media',?,?,?,'5.0.0','2000-01-01T00:00:00Z','2000-01-01T00:00:00Z'

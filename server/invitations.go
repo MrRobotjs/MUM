@@ -593,7 +593,7 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 			domainError(w, err)
 			return
 		}
-		discord["available"] = discordReady(settings) && a.discordRedirect(r.Context(), settings) != "" && (!requireGuild || settings.GuildID != "")
+		discord["available"] = a.discordLinkable(r.Context(), settings) && (!requireGuild || settings.GuildID != "")
 		if requireGuild && settings.InviteURL != "" {
 			discord["invite_url"] = settings.InviteURL
 		}

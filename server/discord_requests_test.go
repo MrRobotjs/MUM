@@ -50,7 +50,29 @@ func (f botFixture) requestRound(t *testing.T, want string) {
 
 func (f botFixture) typed(t *testing.T, text string) string {
 	t.Helper()
-	return f.pressed(t, discordbot.Press{ID: "1", Token: "press-token", Application: discordFixtureClient, Guild: botGuild, Channel: botChannel, User: botPresser, Command: "request", Text: text})
+	return f.pressed(t, discordbot.Press{ID: "1", Token: "press-token", Application: discordFixtureClient, Guild: botGuild, Channel: botChannel, User: botPresser, Command: "request", Word: "movie", Text: text})
+}
+
+// words gives a command with the word after it.
+func (f botFixture) words(t *testing.T, command, word, text string) string {
+	t.Helper()
+	return f.pressed(t, discordbot.Press{ID: "1", Token: "press-token", Application: discordFixtureClient, Guild: botGuild, Channel: botChannel, User: botPresser, Command: command, Word: word, Text: text})
+}
+
+// offers are the words of a command in Discord, or nothing without it.
+func (f botFixture) offers(t *testing.T, command string) string {
+	t.Helper()
+	f.discord.mu.Lock()
+	defer f.discord.mu.Unlock()
+	words := []string{}
+	for _, one := range f.discord.commands {
+		if one["name"] == command {
+			for _, option := range one["options"].([]any) {
+				words = append(words, option.(map[string]any)["name"].(string))
+			}
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 func (f botFixture) chose(t *testing.T, button string, values ...string) string {
@@ -86,6 +108,26 @@ func has(t *testing.T, text string, parts ...string) {
 	}
 }
 
+func TestDiscordBotSaysWhetherAccountsCanBeLinked(t *testing.T) {
+	f := newBotFixture(t)
+	ready := func() any { return f.call(t, "GET", "", nil, 200)["requests"].(map[string]any)["linking_ready"] }
+	if ready() != false {
+		t.Fatal("Discord isn't set up yet")
+	}
+	activityExec(t, f.store, `UPDATE discord_settings SET client_id='123456789012345678',client_secret='x',verified_at='2026-12-28T10:00:00Z',oauth_enabled=1,redirect_uri_invite='https://mum.example/api/discord/callback'`)
+	if ready() != true {
+		t.Fatal("accounts can be linked")
+	}
+	activityExec(t, f.store, "UPDATE discord_settings SET sign_in_waiting=1")
+	if ready() != false {
+		t.Fatal("an administrator hasn't allowed it yet")
+	}
+	activityExec(t, f.store, "UPDATE discord_settings SET sign_in_waiting=0,redirect_uri_invite=NULL")
+	if ready() != false {
+		t.Fatal("Discord has no address to send people back to")
+	}
+}
+
 func TestDiscordRequestSettingsAreChecked(t *testing.T) {
 	f := newBotFixture(t)
 	f.setToken(t)
@@ -116,27 +158,28 @@ func TestRequestingFromDiscordFollowsMUM(t *testing.T) {
 	f := newBotFixture(t)
 	_, user := f.allowRequests(t, "", "request_movies")
 	answer := f.typed(t, "  the   matrix ")
-	has(t, answer, "The Matrix \\\\(1999\\\\)", "A hacker learns the truth", "Not requested", `"label":"The Matrix (1999)"`, `"custom_id":"title:movie:603:1:the matrix"`, `"custom_id":"title:tv:1399:1:the matrix"`, "https://image.tmdb.org/", "https://www.themoviedb.org/movie/603", "Type more of the title")
+	has(t, answer, "The Matrix \\\\(1999\\\\)", "A hacker learns the truth", "Not requested", `"label":"The Matrix (1999)"`, `"custom_id":"title:movie:603:1:the matrix"`, `"custom_id":"title:movie:10378:1:the matrix"`, "https://image.tmdb.org/", "https://www.themoviedb.org/movie/603")
 	if strings.Contains(answer, "ask:") || strings.Contains(answer, "Next page") {
 		t.Fatal(answer)
 	}
-	has(t, f.chose(t, "title:movie:603:1:the matrix"), `"custom_id":"ask:movie:603"`, `"custom_id":"titles:1:the matrix"`, "March 31, 1999", "2 h 16 min", "8.2 of 10", "Action")
-	has(t, f.chose(t, "titles:1:the matrix"), `"custom_id":"title:movie:603:1:the matrix"`)
-	// Shows can be looked at, but not requested without the permission.
-	show := f.chose(t, "title:tv:1399:1:the matrix")
-	has(t, show, "Thrones", "can't request shows", "Back to results")
-	if strings.Contains(show, "ask:tv") || strings.Contains(show, "seasons:") {
-		t.Fatal(show)
+	has(t, f.chose(t, "title:movie:603:1:the matrix"), `"custom_id":"ask:movie:603"`, `"custom_id":"titles:movie:1:the matrix"`, "March 31, 1999", "2 h 16 min", "8.2 of 10", "Action")
+	has(t, f.chose(t, "titles:movie:1:the matrix"), `"custom_id":"title:movie:603:1:the matrix"`)
+	for _, answer := range []string{f.words(t, "request", "show", "Thrones"), f.chose(t, "title:tv:1399:1:the matrix"), f.chose(t, "ask:tv:1399")} {
+		has(t, answer, "can't request shows")
 	}
-	has(t, f.chose(t, "ask:tv:1399"), "can't request shows")
+	has(t, f.words(t, "request", "music", "blonde"), "no requests for albums")
+	for _, word := range []string{"", "tv", "album"} {
+		has(t, f.words(t, "request", word, "matrix"), "no longer does anything")
+	}
+	has(t, f.words(t, "issue", "movie", "matrix"), "no longer does anything")
 
-	press := discordbot.Press{ID: "1", Token: "press-token", Application: discordFixtureClient, Guild: botGuild, Channel: botChannel, User: botPresser, Command: "request", Text: "matrix"}
+	press := discordbot.Press{ID: "1", Token: "press-token", Application: discordFixtureClient, Guild: botGuild, Channel: botChannel, User: botPresser, Command: "request", Word: "movie", Text: "matrix"}
 	elsewhere, other, stranger := press, press, press
 	elsewhere.Channel, other.Guild, stranger.User = botOtherChannel, "1", "423456789012345670"
-	has(t, f.pressed(t, elsewhere), "only work in ", "#"+botChannel)
+	has(t, f.pressed(t, elsewhere), "only works in ", "#"+botChannel)
 	has(t, f.pressed(t, other), "no longer does anything")
 	has(t, f.pressed(t, stranger), "Link your Discord account")
-	for _, button := range []string{"ask:movie:0", "ask:album:1", "ask:movie:603:1", "ask:x", "titles:x", "titles:0:x", "titles:1:", "title:movie:603:x", "title:album:1", "seasons:tv:1399", "approve:1"} {
+	for _, button := range []string{"ask:movie:0", "ask:album:1", "ask:movie:603:1", "ask:x", "titles:x", "titles:movie:0:x", "titles:movie:1:", "titles:1:matrix", "follow:movie:603", "follow:x", "title:movie:603:x", "title:album:1", "seasons:tv:1399", "approve:1"} {
 		if answer := f.chose(t, button); strings.Contains(answer, "Requested") {
 			t.Fatal(button, answer)
 		}
@@ -177,7 +220,7 @@ func TestSeasonsAreChosenInDiscord(t *testing.T) {
 	show := f.chose(t, "title:tv:1399:1:thrones")
 	has(t, show, `"custom_id":"seasons:tv:1399:1:thrones"`, "Request every season", `"label":"Season 1"`)
 	picked := f.chose(t, "seasons:tv:1399:1:thrones", "1")
-	has(t, picked, `"custom_id":"titles:1:thrones"`, `"custom_id":"ask:tv:1399:1"`, "Request 1 season", "Chosen")
+	has(t, picked, `"custom_id":"titles:tv:1:thrones"`, `"custom_id":"ask:tv:1399:1"`, "Request 1 season", "Chosen")
 	has(t, f.chose(t, "ask:tv:1399:1"), "✅ Requested")
 	var seasons string
 	if err := f.store.reader.QueryRow("SELECT group_concat(season_number) FROM media_request_seasons").Scan(&seasons); err != nil || seasons != "1" {
@@ -314,9 +357,8 @@ func TestDiscordRequestsAreTakenAway(t *testing.T) {
 	for range 2 {
 		f.app.removeDiscordRequests(t.Context(), f.app.discordBotClient(botFixtureToken), discordFixtureClient)
 	}
-	s, _ := readDiscordBotSettings(t.Context(), f.store.reader)
-	if len(f.discord.commands) != 0 || len(f.discord.shown()) != 0 || s.commandID != "" || requestStatuses(t, f.store) != "pending,pending" {
-		t.Fatal(f.discord.commands, f.discord.shown(), s.commandID)
+	if len(f.discord.commands) != 0 || len(f.discord.shown()) != 0 || f.offers(t, "request") != "" || requestStatuses(t, f.store) != "pending,pending" {
+		t.Fatal(f.discord.commands, f.discord.shown())
 	}
 	calls := len(f.discord.calls)
 	f.app.removeDiscordRequests(t.Context(), f.app.discordBotClient(botFixtureToken), discordFixtureClient)
@@ -373,7 +415,7 @@ func TestRequestsAreAnsweredWhileTheBotRuns(t *testing.T) {
 			return len(f.discord.answers) > before && strings.Contains(strings.Join(f.discord.answers[before:], "\n"), text)
 		}
 	}
-	send(2, 2, map[string]any{"name": "request", "options": []map[string]any{{"name": "title", "type": 3, "value": "matrix"}}}, nil)
+	send(2, 2, map[string]any{"name": "request", "options": []map[string]any{{"name": "movie", "type": 1, "options": []map[string]any{{"name": "title", "type": 3, "value": "matrix"}}}}}, nil)
 	waitUntil(t, "the title", answered(`"custom_id":"title:movie:603:1:matrix"`))
 	send(3, 3, map[string]any{"custom_id": "ask:movie:603", "component_type": 2}, map[string]any{"id": "8", "flags": 64})
 	waitUntil(t, "the request", answered("✅ Requested"))
@@ -431,7 +473,7 @@ func TestSearchResultsHavePages(t *testing.T) {
 		return m.Content, len(m.Embeds), len(seen)
 	}
 	for number, want := range map[int][2]int{1: {5, 6}, 2: {5, 7}, 3: {2, 3}, 99: {2, 3}} {
-		answer := f.chose(t, "titles:"+strconv.Itoa(number)+":"+query[:discordSearchLimit])
+		answer := f.chose(t, "titles:movie:"+strconv.Itoa(number)+":"+discordQuery("movie", query))
 		text, titles, buttons := page(answer)
 		if titles != want[0] || buttons != want[1] || !strings.Contains(text, "page "+strconv.Itoa(min(number, 3))+" of 3") {
 			t.Fatal(number, text, titles, buttons)

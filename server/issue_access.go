@@ -25,6 +25,12 @@ func issueViewerFor(ctx context.Context, tx *sql.Tx, actor, access string) (issu
 	if err := accountPreferenceAuthority(ctx, tx, actor, access); err != nil {
 		return v, err
 	}
+	return readIssueViewer(ctx, tx, actor)
+}
+
+// readIssueViewer reads what an account may see, whose session was checked.
+func readIssueViewer(ctx context.Context, tx *sql.Tx, actor string) (issueViewer, error) {
+	v := issueViewer{UUID: actor}
 	held, err := heldPermissions(ctx, tx, actor)
 	if err != nil {
 		return v, err

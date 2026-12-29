@@ -634,6 +634,9 @@ func albumSearchQuery(text string) string {
 
 // search returns up to 100 matching albums, the most played first.
 func (c *musicCatalogue) search(ctx context.Context, text string) ([]catalogueAlbum, error) {
+	if id, edition, ok := readAlbumNumber(text); ok {
+		return c.albumByNumber(ctx, id, edition)
+	}
 	query := albumSearchQuery(text)
 	if query == "" {
 		return []catalogueAlbum{}, nil

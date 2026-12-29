@@ -11,6 +11,7 @@ import (
 
 const (
 	textCommand  = 1
+	oneOfCommand = 1 // the kind of option one of a command's choices is
 	textOption   = 3
 	commandGiven = 2 // the kind of interaction a command is
 	selectMenu   = 3
@@ -22,12 +23,27 @@ const (
 	MenuText    = 100
 )
 
-// Command takes one text.
+// Command is a command people type a second word after, such as /request
+// movie. Each of those words takes one text.
 type Command struct {
+	Name, About string
+	Words       []CommandWord
+}
+
+type CommandWord struct {
 	Name, About       string
 	Option, OptionFor string
 	// Longest is how many characters the text may have.
 	Longest int
+}
+
+func (c Command) MarshalJSON() ([]byte, error) {
+	words := []any{}
+	for _, word := range c.Words {
+		words = append(words, map[string]any{"type": oneOfCommand, "name": word.Name, "description": word.About,
+			"options": []any{map[string]any{"type": textOption, "name": word.Option, "description": word.OptionFor, "required": true, "max_length": word.Longest}}})
+	}
+	return json.Marshal(map[string]any{"name": c.Name, "description": c.About, "type": textCommand, "options": words})
 }
 
 func guildCommands(application, guild string) string {
@@ -37,12 +53,10 @@ func guildCommands(application, guild string) string {
 // AddCommand makes a command in a Discord server and answers its ID. One with
 // the same name is replaced.
 func (c *Client) AddCommand(ctx context.Context, application, guild string, command Command) (string, error) {
-	body := map[string]any{"name": command.Name, "description": command.About, "type": textCommand,
-		"options": []any{map[string]any{"type": textOption, "name": command.Option, "description": command.OptionFor, "required": true, "max_length": command.Longest}}}
 	var made struct {
 		ID string `json:"id"`
 	}
-	err := c.call(ctx, http.MethodPost, guildCommands(application, guild), body, &made)
+	err := c.call(ctx, http.MethodPost, guildCommands(application, guild), command, &made)
 	if err == nil && made.ID == "" {
 		err = ErrUnreachable
 	}
@@ -74,6 +88,8 @@ type Choice struct {
 	Label string `json:"label"`
 	Value string `json:"value"`
 	About string `json:"description,omitempty"`
+	// Chosen is for the choice a menu in a form starts with.
+	Chosen bool `json:"default,omitempty"`
 }
 
 // Menu is a list to choose from. ID comes back with the chosen values.

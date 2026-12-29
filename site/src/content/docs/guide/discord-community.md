@@ -36,7 +36,7 @@ MUM checks membership when someone uses the invite. If they leave your Discord s
 - Set [request limits](../request-limits/), so a few people don't use everything.
 - Post new requests and issues in a private moderator channel, and available titles in a public one. See [Notifications in Discord](../discord-notifications/).
 - Let everyone see what's playing and which servers are online with [MUM's Discord bot](../discord-bot/).
-- Let people [request movies and shows in Discord](../discord-bot/#take-requests-in-discord), and approve them there.
+- Let people [request titles and report problems in Discord](../discord-bot/#take-requests-in-discord), and approve them there.
 
 ## Keep it tidy
 

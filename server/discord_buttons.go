@@ -59,6 +59,13 @@ func liveButtons(s discordBotSettings, snapshot liveSnapshot, streams int) []dis
 func (a *App) answerDiscordPress(ctx context.Context, client *discordbot.Client, press discordbot.Press) {
 	ctx, cancel := context.WithTimeout(ctx, discordPressTimeout)
 	defer cancel()
+	// A form can only be the first answer.
+	if form, ok := a.discordForm(ctx, press); ok {
+		if err := client.OpenForm(ctx, press, form); err != nil && ctx.Err() == nil {
+			a.logger.Warn("Could not open a form in Discord", "problem", discordProblem(err))
+		}
+		return
+	}
 	// Without this first answer Discord shows a failure, and drops whatever
 	// comes later. So nothing is done for a press that is old or comes twice.
 	if err := client.Accept(ctx, press); err != nil {
@@ -92,8 +99,16 @@ func (a *App) discordPressAnswer(ctx context.Context, press discordbot.Press) (d
 	if !s.Enabled || press.Application != s.ApplicationID {
 		return gone, nil
 	}
-	if press.Command != "" || isRequestPress(press.Button) {
-		return a.discordRequestAnswer(ctx, s, press)
+	asks, reports := isRequestPress(press), isIssuePress(press)
+	if asks || reports || press.Command != "" {
+		switch {
+		case !s.RequestsEnabled || press.Guild != s.RequestsGuildID:
+		case asks:
+			return a.discordRequestAnswer(ctx, s, press)
+		case reports && s.IssuesEnabled:
+			return a.discordIssueAnswer(ctx, s, press)
+		}
+		return discordCommandGone, nil
 	}
 	if !ok || !s.LiveEnabled || press.Guild != s.GuildID || press.Channel != s.ChannelID || !press.Private && press.Message != s.messageID {
 		return gone, nil

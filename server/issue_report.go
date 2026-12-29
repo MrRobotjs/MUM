@@ -104,18 +104,44 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	id, err := a.saveIssue(r.Context(), issueReport{actor: actor.UUID, input: in, title: reported, authority: func(ctx context.Context, tx *sql.Tx) error {
+		return accountPreferenceAuthority(ctx, tx, actor.UUID, bearer(r))
+	}})
+	if err != nil {
+		issueError(w, err)
+		return
+	}
+	respond(w, 201, map[string]any{"id": id})
+}
+
+// issueReport is a report that was checked, with its title looked up.
+type issueReport struct {
+	actor string
+	input issueInput
+	title requestTitle // empty when it isn't about a title
+	// authority checks, inside the write, that actor is still signed in.
+	authority func(ctx context.Context, tx *sql.Tx) error
+}
+
+// saveIssue opens the issue from current permissions and answers with its
+// number.
+func (a *App) saveIssue(ctx context.Context, n issueReport) (int64, error) {
+	actor, in, reported := n.actor, n.input, n.title
 	message := strings.TrimSpace(in.Message)
 	var id int64
-	err := a.store.write(r.Context(), func(tx *sql.Tx) error {
-		viewer, err := issueViewerFor(r.Context(), tx, actor.UUID, bearer(r))
+	err := a.store.write(ctx, func(tx *sql.Tx) error {
+		if err := n.authority(ctx, tx); err != nil {
+			return err
+		}
+		viewer, err := readIssueViewer(ctx, tx, actor)
 		if err != nil {
 			return err
 		}
-		if err := requirePermission(r.Context(), tx, actor.UUID, "report_issues"); err != nil {
+		if err := requirePermission(ctx, tx, actor, "report_issues"); err != nil {
 			return err
 		}
 		if in.ServerID != nil {
-			servers, err := issueServers(r.Context(), tx, actor.UUID, viewer.Moderator)
+			servers, err := issueServers(ctx, tx, actor, viewer.Moderator)
 			if err != nil {
 				return err
 			}
@@ -126,24 +152,24 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		now := utcTimestamp(time.Now())
 		var title any
 		if in.MediaType != "" {
-			if title, err = saveRequestTitle(r.Context(), tx, reported, now); err != nil {
+			if title, err = saveRequestTitle(ctx, tx, reported, now); err != nil {
 				return err
 			}
 		}
-		if err := tx.QueryRowContext(r.Context(), "UPDATE issue_number_sequence SET last_number=max(last_number,(SELECT coalesce(max(id),0) FROM media_issues))+1 WHERE id=1 RETURNING last_number").Scan(&id); err != nil {
+		if err := tx.QueryRowContext(ctx, "UPDATE issue_number_sequence SET last_number=max(last_number,(SELECT coalesce(max(id),0) FROM media_issues))+1 WHERE id=1 RETURNING last_number").Scan(&id); err != nil {
 			return err
 		}
-		if err := tx.QueryRowContext(r.Context(), `INSERT INTO media_issues(id,subject,title_id,server_id,reported_by,kind,visibility,anonymous,season_number,episode_number,disc_number,track_number,created_at,updated_at)
-		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, id, in.Subject, title, in.ServerID, actor.UUID, in.Kind, in.Visibility, in.Anonymous, in.Season, in.Episode, in.Disc, in.Track, now, now).Scan(&id); err != nil {
+		if err := tx.QueryRowContext(ctx, `INSERT INTO media_issues(id,subject,title_id,server_id,reported_by,kind,visibility,anonymous,season_number,episode_number,disc_number,track_number,created_at,updated_at)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, id, in.Subject, title, in.ServerID, actor, in.Kind, in.Visibility, in.Anonymous, in.Season, in.Episode, in.Disc, in.Track, now, now).Scan(&id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(r.Context(), "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor.UUID, message, now); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO media_issue_posts(issue_id,author_uuid,kind,body,created_at) VALUES(?,?,'message',?,?)", id, actor, message, now); err != nil {
 			return err
 		}
-		if err := notifyIssueModerators(r.Context(), tx, id, noticeIssueOpened, now); err != nil {
+		if err := notifyIssueModerators(ctx, tx, id, noticeIssueOpened, now); err != nil {
 			return err
 		}
-		if err := queueIssueChannelNotice(r.Context(), tx, id); err != nil {
+		if err := queueIssueChannelNotice(ctx, tx, id); err != nil {
 			return err
 		}
 		audit := map[string]any{"issue_id": id, "kind": in.Kind, "visibility": in.Visibility, "anonymous": in.Anonymous,
@@ -151,15 +177,10 @@ func (a *App) createIssue(w http.ResponseWriter, r *http.Request) {
 		if in.MediaType != "" {
 			reported.describe(audit)
 		}
-		return auditDetails(r.Context(), tx, actor.UUID, "issue.create", audit)
+		return auditDetails(ctx, tx, actor, "issue.create", audit)
 	})
-	if err != nil {
-		if errors.Is(err, ErrForbidden) {
-			fail(w, 403, "ISSUE_NOT_ALLOWED", "You can't report issues")
-			return
-		}
-		issueError(w, err)
-		return
+	if errors.Is(err, ErrForbidden) {
+		err = errIssueReport
 	}
-	respond(w, 201, map[string]any{"id": id})
+	return id, err
 }

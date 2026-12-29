@@ -52,6 +52,9 @@ export type DiscordBot = {
     discord_server: { id: string; name: string } | null
     channel: { id: string; name: string } | null
     review_channel: { id: string; name: string } | null
+    issues: boolean
+    /** People can link their Discord account, which the commands need. */
+    linking_ready: boolean
     problem: string | null
   }
   maintenance: { enabled: boolean; servers: number[]; reason: string; ends_at: string | null }
@@ -69,8 +72,8 @@ export type DiscordBotForm = {
   servers: number[]
   libraries: number[]
   channels: { on: boolean; discordServerId: string; layout: StatisticsLayout; shows: Record<ChannelStatistic, boolean>; servers: number[]; libraries: number[] }
-  /** Without a channel the command answers anywhere; without a review channel helpers approve only in MUM. */
-  requests: { on: boolean; discordServerId: string; channelId: string; reviewChannelId: string }
+  /** Without a channel the commands answer anywhere; without a review channel helpers approve only in MUM. */
+  requests: { on: boolean; discordServerId: string; channelId: string; reviewChannelId: string; issues: boolean }
   /** endsAt is what a date and time box holds, in the browser's time zone; empty for no end. */
   maintenance: { on: boolean; servers: number[]; reason: string; endsAt: string }
 }
@@ -104,6 +107,7 @@ export const discordBotForm = (bot: DiscordBot): DiscordBotForm => ({
     discordServerId: bot.requests.discord_server?.id ?? '',
     channelId: bot.requests.channel?.id ?? '',
     reviewChannelId: bot.requests.review_channel?.id ?? '',
+    issues: bot.requests.issues,
   },
   maintenance: { on: bot.maintenance.enabled, servers: bot.maintenance.servers, reason: bot.maintenance.reason, endsAt: localMinute(bot.maintenance.ends_at) },
 })
@@ -135,7 +139,7 @@ export const discordBotPayload = (form: DiscordBotForm, revision: number) => ({
   servers: sorted(form.servers),
   libraries: sorted(form.libraries),
   statistics_channels: { enabled: form.channels.on, discord_server_id: form.channels.discordServerId, layout: form.channels.layout, shows: form.channels.shows, servers: sorted(form.channels.servers), libraries: sorted(form.channels.libraries) },
-  requests: { enabled: form.requests.on, discord_server_id: form.requests.discordServerId, channel_id: form.requests.channelId, review_channel_id: form.requests.reviewChannelId },
+  requests: { enabled: form.requests.on, discord_server_id: form.requests.discordServerId, channel_id: form.requests.channelId, review_channel_id: form.requests.reviewChannelId, issues: form.requests.issues },
   maintenance: { enabled: form.maintenance.on, servers: sorted(form.maintenance.servers), reason: form.maintenance.reason.trim(), ends_at: form.maintenance.on && form.maintenance.endsAt !== '' ? new Date(form.maintenance.endsAt).toISOString() : null },
 })
 
@@ -188,11 +192,11 @@ export const discordRequestsProblem = (problem: string | null): string | null =>
   switch (problem) {
     case null: return null
     case 'token_refused': return discordBotProblem(problem)
-    case 'requests_off': return 'MUM takes no requests for movies and shows right now. Turn them on in Settings → Discover, and check that an Arr app takes requests.'
+    case 'requests_off': return 'MUM takes no requests right now. Turn them on in Settings → Discover, and check that an Arr app takes requests.'
     case 'no_access': return 'The bot may not post where helpers approve. In Discord, give it View Channel, Send Messages and Embed Links there.'
     case 'channel_gone': return 'The bot can’t find the channel where helpers approve. Choose another one, or check that the bot is still in the Discord server.'
     case 'unreachable': return 'Discord couldn’t be reached. MUM tries again every minute.'
-    default: return 'Discord didn’t accept the command or a message. MUM tries again every minute.'
+    default: return 'Discord didn’t accept a command or a message. MUM tries again every minute.'
   }
 }
 

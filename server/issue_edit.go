@@ -13,52 +13,54 @@ import (
 	"unicode/utf8"
 )
 
-// resolveIssueTitle describes the title a problem is reported with. It answers
-// itself when there is none, or no media server has it.
+// resolveIssueTitle is issueTitle for a request to MUM, which it answers
+// itself when there is no such title.
 func (a *App) resolveIssueTitle(w http.ResponseWriter, r *http.Request, actor Principal, title titleRef, tvdb *int64) (requestTitle, bool) {
-	none := requestTitle{}
 	if !a.discoverAvailable(w, r) {
-		return none, false
+		return requestTitle{}, false
 	}
-	if title.MediaType == "album" {
-		album, ok := a.albumOrFail(w, r, title.AlbumID)
-		if !ok {
-			return none, false
-		}
-		found, err := a.discoverAlbums(r.Context(), actor, "", []catalogueAlbum{album.catalogueAlbum})
-		if err != nil {
-			domainError(w, err)
-			return none, false
-		}
-		if len(found[0].Availability) == 0 {
-			notOnAServer(w)
-			return none, false
-		}
-		return album.requestTitle(), true
+	found, err := a.issueTitle(r.Context(), actor, title, tvdb)
+	if err != nil {
+		failRequest(w, err)
 	}
-	details, _, err := a.titleDetails(r.Context(), title.MediaType, title.TMDBID, tvdb)
-	switch {
-	case errors.Is(err, errTMDBNotFound):
-		fail(w, 404, "TITLE_NOT_FOUND", "No such title")
-		return none, false
-	case err != nil:
-		fail(w, 503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now; try again later")
-		return none, false
-	}
-	if err := a.fillAvailability(r.Context(), actor, "", []*discoverTitle{&details.discoverTitle}); err != nil {
-		domainError(w, err)
-		return none, false
-	}
-	if len(details.Availability) == 0 {
-		notOnAServer(w)
-		return none, false
-	}
-	return details.requestTitle(title.MediaType), true
+	return found, err == nil
 }
 
-func notOnAServer(w http.ResponseWriter) {
-	fail(w, 409, "NOT_ON_A_SERVER", "Problems can be reported only for titles on a media server")
+// issueTitle describes the title a problem is reported with, or answers why
+// it can't be: there is none, or no media server has it.
+func (a *App) issueTitle(ctx context.Context, actor Principal, title titleRef, tvdb *int64) (requestTitle, error) {
+	none := requestTitle{}
+	if title.MediaType == "album" {
+		album, err := a.findAlbum(ctx, title.AlbumID)
+		if err != nil {
+			return none, err
+		}
+		found, err := a.discoverAlbums(ctx, actor, "", []catalogueAlbum{album.catalogueAlbum})
+		if err != nil {
+			return none, err
+		}
+		if len(found[0].Availability) == 0 {
+			return none, notOnAServer
+		}
+		return album.requestTitle(), nil
+	}
+	details, _, err := a.titleDetails(ctx, title.MediaType, title.TMDBID, tvdb)
+	switch {
+	case errors.Is(err, errTMDBNotFound):
+		return none, &requestProblem{404, "TITLE_NOT_FOUND", "No such title"}
+	case err != nil:
+		return none, &requestProblem{503, "TMDB_UNAVAILABLE", "TMDB can't be reached right now; try again later"}
+	}
+	if err := a.fillAvailability(ctx, actor, "", []*discoverTitle{&details.discoverTitle}); err != nil {
+		return none, err
+	}
+	if len(details.Availability) == 0 {
+		return none, notOnAServer
+	}
+	return details.requestTitle(title.MediaType), nil
 }
+
+var notOnAServer = &requestProblem{409, "NOT_ON_A_SERVER", "Problems can be reported only for titles on a media server"}
 
 var errIssueCategory = errors.New("issue category requires a different attachment")
 

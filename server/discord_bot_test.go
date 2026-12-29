@@ -93,6 +93,11 @@ func newFakeDiscord(t *testing.T, a *App) *fakeDiscord {
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			id := "command-" + itoa(int64(len(f.calls)))
+			for other, command := range f.commands {
+				if command["name"] == body["name"] {
+					delete(f.commands, other)
+				}
+			}
 			f.commands[id] = body
 			answer(`{"id":"` + id + `"}`)
 		case strings.HasPrefix(r.URL.Path, commands+"/"):

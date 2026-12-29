@@ -51,7 +51,7 @@ func discordSignInPermitted(ctx context.Context, db queryRower, p Principal) err
 // discordSignInOffered tells the login page whether to show Sign in with Discord.
 func (a *App) discordSignInOffered(ctx context.Context) bool {
 	s, err := readDiscordSettings(ctx, a.store.reader)
-	return err == nil && discordReady(s) && s.SignIn && a.discordRedirect(ctx, s) != ""
+	return err == nil && a.discordLinkable(ctx, s) && s.SignIn
 }
 
 // startDiscordAttempt records a pending attempt and returns Discord's
@@ -161,7 +161,7 @@ func (a *App) accountDiscord(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
-	out := map[string]any{"available": discordReady(settings) && a.discordRedirect(r.Context(), settings) != "", "linked": id != "",
+	out := map[string]any{"available": a.discordLinkable(r.Context(), settings), "linked": id != "",
 		"username": nullableText(name), "sign_in": discordSignInPermitted(r.Context(), a.store.reader, p) == nil}
 	// The linked account's picture, through MUM (account_avatars.go).
 	if discordAvatarValid(id, hash) {

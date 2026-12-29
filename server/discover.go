@@ -673,8 +673,18 @@ func discoverQuery(r *http.Request) (string, int, bool) {
 }
 
 // searchTitles searches TMDB, or Radarr and Sonarr when TMDB doesn't answer.
+// The number of a title finds only that one.
 func (a *App) searchTitles(ctx context.Context, query, kind string, page int) (titles []*discoverTitle, source string, pages int, err error) {
-	titles, pages, err = a.searchTMDB(ctx, query, kind, page)
+	number, numbered := readTitleNumber(query)
+	if numbered {
+		// One number is one title, so there are no more pages.
+		if titles, pages = []*discoverTitle{}, 1; page == 1 {
+			titles, err = a.titlesByNumber(ctx, number, kind)
+		}
+		query = number.text()
+	} else {
+		titles, pages, err = a.searchTMDB(ctx, query, kind, page)
+	}
 	if err == nil || ctx.Err() != nil {
 		return titles, "tmdb", pages, err
 	}

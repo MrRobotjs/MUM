@@ -29,9 +29,11 @@ const (
 	actionRow       = 1
 	buttonComponent = 2
 	buttonPressed   = 3 // the kind of interaction a press is
+	formSent        = 5
 
 	answerLater       = 5
 	answerUpdateLater = 6
+	answerForm        = 9
 	onlyForThem       = 1 << 6
 )
 
@@ -81,8 +83,8 @@ func newRows(menus []Menu, buttons []Button) []row {
 	return rows
 }
 
-// Press is someone pressing a button, choosing from a menu or giving a
-// command.
+// Press is someone pressing a button, choosing from a menu, giving a command
+// or sending a form.
 type Press struct {
 	ID, Token, Application string
 	Guild, Channel         string
@@ -92,16 +94,20 @@ type Press struct {
 	// from the menu.
 	Button string
 	Values []string
-	// Command is the command's name and Text what was typed after it. Then
-	// there is no button.
-	Command, Text string
+	// Command is the command's name, Word the word after it and Text what was
+	// typed after that. Then there is no button.
+	Command, Word, Text string
+	// Form is what a form's fields hold, by their IDs. Button is then the ID of
+	// the form.
+	Form map[string]string
 	// Message is the message the button is on. Private means only this person
 	// sees it.
 	Message string
 	Private bool
 }
 
-// readPress reads an interaction, if it is a press or a command in a server.
+// readPress reads an interaction, if it is a press, a command or a form in a
+// server.
 func readPress(data json.RawMessage) (Press, bool) {
 	var in struct {
 		ID          string `json:"id"`
@@ -124,22 +130,46 @@ func readPress(data json.RawMessage) (Press, bool) {
 			Values  []string `json:"values"`
 			Name    string   `json:"name"`
 			Options []struct {
-				Value any `json:"value"`
+				Name    string `json:"name"`
+				Options []struct {
+					Value any `json:"value"`
+				} `json:"options"`
 			} `json:"options"`
+			Fields []struct {
+				Field struct {
+					ID     string   `json:"custom_id"`
+					Value  string   `json:"value"`
+					Values []string `json:"values"`
+				} `json:"component"`
+			} `json:"components"`
 		} `json:"data"`
 	}
-	if json.Unmarshal(data, &in) != nil || in.Type != buttonPressed && (in.Type != commandGiven || in.Data.Name == "") || in.ID == "" || in.Token == "" || in.Application == "" || in.Member.User.ID == "" {
+	if json.Unmarshal(data, &in) != nil || in.Type != buttonPressed && in.Type != formSent && (in.Type != commandGiven || in.Data.Name == "") || in.ID == "" || in.Token == "" || in.Application == "" || in.Member.User.ID == "" {
 		return Press{}, false
 	}
 	p := Press{ID: in.ID, Token: in.Token, Application: in.Application, Guild: in.Guild, Channel: in.Channel, User: in.Member.User.ID}
 	if in.Type == commandGiven {
 		p.Command = in.Data.Name
 		if len(in.Data.Options) > 0 {
-			p.Text, _ = in.Data.Options[0].Value.(string)
+			word := in.Data.Options[0]
+			p.Word = word.Name
+			if len(word.Options) > 0 {
+				p.Text, _ = word.Options[0].Value.(string)
+			}
 		}
 		return p, true
 	}
 	p.Button, p.Values, p.Message, p.Private = in.Data.Button, in.Data.Values, in.Message.ID, in.Message.Flags&onlyForThem != 0
+	if in.Type == formSent {
+		p.Form = map[string]string{}
+		for _, one := range in.Data.Fields {
+			field := one.Field
+			if len(field.Values) > 0 {
+				field.Value = field.Values[0]
+			}
+			p.Form[field.ID] = field.Value
+		}
+	}
 	return p, true
 }
 

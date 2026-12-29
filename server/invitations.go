@@ -604,6 +604,7 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 }
 
 type redemptionInput struct {
+	VisitorID           string `json:"visitor_id,omitempty"`
 	PlexAuthorizationID string `json:"plex_authorization_id,omitempty"`
 	RequestID           string `json:"request_id"`
 	// Username and Password are the login for the new server accounts, used
@@ -983,7 +984,7 @@ func (a *App) redeemInvitation(w http.ResponseWriter, r *http.Request) {
 			encoded, _ := json.Marshal(skipped)
 			skippedJSON = string(encoded)
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held,requested_username,skipped_servers,plan_id) VALUES(?,?,?,'running',?,?,?,1,nullif(?,''),?,?)", jobID, inviteID, userUUID, now, now, tokenHash(input.RequestID), label, skippedJSON, planID); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO provisioning_jobs(id,invite_id,user_uuid,status,created_at,updated_at,request_hash,reservation_held,requested_username,skipped_servers,plan_id,invite_visitor_hash) VALUES(?,?,?,'running',?,?,?,1,nullif(?,''),?,?,nullif(?,''))", jobID, inviteID, userUUID, now, now, tokenHash(input.RequestID), label, skippedJSON, planID, inviteVisitorHash(inviteID, input.VisitorID)); err != nil {
 			return err
 		}
 		for _, g := range grants {

@@ -31,6 +31,9 @@ func TestInvitePermissionsOpenOnlyTheirOwnPart(t *testing.T) {
 	id := made["id"]
 	path := fmt.Sprintf("/api/invitations/%d", int64(id.(float64)))
 	for name, token := range tokens {
+		if status, _ := f.call("GET", path+"/traffic", token, nil); (status == 200) != (name != "view_subscriptions") {
+			t.Error(name, "invite traffic", status)
+		}
 		if name == "view_subscriptions" {
 			if status, _ := f.call("GET", path, token, nil); status != 403 {
 				t.Error("someone without View Invites read an invite", status)

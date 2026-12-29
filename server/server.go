@@ -105,6 +105,7 @@ type App struct {
 	requestLimits    *accountLimiter
 	issueLimits      *accountLimiter
 	invitationLimits *accountLimiter
+	inviteViewLimits *accountLimiter
 	paymentLimits    *accountLimiter
 	deviceTestLimits *accountLimiter
 	// pushHTTP reaches the notification services of phones and computers. It
@@ -160,6 +161,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	a.discoverLimits = &accountLimiter{limit: discoverAccountLimit, window: time.Minute}
 	a.requestLimits = &accountLimiter{limit: requestAccountLimit, window: time.Hour}
 	a.issueLimits = &accountLimiter{limit: issueAccountMax, window: time.Hour}
+	a.inviteViewLimits = &accountLimiter{limit: 60, window: time.Minute}
 	a.invitationLimits = &accountLimiter{limit: 120, window: time.Minute}
 	a.deviceTestLimits = &accountLimiter{limit: 5, window: time.Minute}
 	a.newDeviceWait = 2500 * time.Millisecond
@@ -198,7 +200,8 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	// Every API route pattern is recorded for the generated OpenAPI document,
 	// so the document cannot drift from the routes actually served.
 	handle := func(pattern string, handler func(http.ResponseWriter, *http.Request)) {
-		if strings.Contains(pattern, "/api/public/invitations/{token}") {
+		// Traffic has its own limit so counting a view cannot exhaust sign-up attempts.
+		if strings.Contains(pattern, "/api/public/invitations/{token}") && pattern != "POST /api/public/invitations/{token}/view" {
 			handler = a.limitShortInvitationRequests(handler)
 		}
 		mux.HandleFunc(pattern, handler)
@@ -611,11 +614,13 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/invitations", a.createInvitation)
 	handle("GET /api/shareable-servers", a.listShareableServers)
 	handle("GET /api/invitations/options", a.invitationChoices)
+	handle("GET /api/invitations/{invitation}/traffic", a.inviteTraffic)
 	handle("GET /api/invitations/{invitation}", a.getInvitation)
 	handle("PATCH /api/invitations/{invitation}", a.updateInvitation)
 	handle("GET /api/invitations/{invitation}/share-link", a.invitationShareLink)
 	handle("POST /api/invitations/actions", a.invitationActions)
 	handle("DELETE /api/invitations/{invitation}", a.revokeInvitation)
+	handle("POST /api/public/invitations/{token}/view", a.recordInviteView)
 	handle("GET /api/public/invitations/{token}", a.publicInvitation)
 	handle("GET /api/public/invitation-paths/{path}", a.resolveInvitationPath)
 	handle("POST /api/public/invitations/{token}/discord-authorizations", a.startInvitationDiscord)

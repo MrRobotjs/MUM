@@ -365,7 +365,7 @@ export const InviteCard = ({
           <Button
             variant="ghost"
             size="sm"
-            title="View Usages"
+            title="View usage" aria-label="View usage"
             onClick={(e) => {
               e.stopPropagation();
               onViewDetail(invite);

@@ -43,6 +43,7 @@ export type RedemptionReceipt = {
   skipped_servers?: { server_id: number; reason: string }[];
 };
 type RedemptionRequest = {
+  visitor_id?: string;
   invitation_revision: number;
   request_id: string; username: string; password: string; email: string;
   server_credentials: { server_id: number; username: string; password: string }[];
@@ -253,6 +254,22 @@ export class InvitationDraft {
   private frozen?: RedemptionRequest;
   private pending?: Promise<RedemptionReceipt>;
   private requestID: string;
+  private visitorID?: string;
+
+  // Count the visible page once. Plan changes and receipt recovery are not visits.
+  recordView() {
+    if (this.recovering || this.visitorID) return;
+    const key = 'mum.invite.visitor.' + this.invitation.id;
+    let visitor = newRequestID();
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(saved)) visitor = saved;
+      else localStorage.setItem(key, visitor);
+    } catch { /* Without browser storage, count this page on its own. */ }
+    this.visitorID = visitor;
+    void publicRequest(this.token, '/view', { visitor_id: visitor }).catch(() => {});
+  }
+
 	private uncertain: boolean;
   private discord: DiscordProof | null = null;
   private plex: PlexProof | null = null;
@@ -540,7 +557,7 @@ export class InvitationDraft {
       const skipped = this.closedServers().map(s => s.id);
       const plan = this.plan();
       this.every = plan?.pay_first ? every : undefined;
-      this.frozen = { invitation_revision: this.invitation.revision, request_id: this.requestID, username: this.account?.username ?? '', password: this.account?.password ?? '', email: this.account?.email ?? '',
+      this.frozen = { ...(this.visitorID ? { visitor_id: this.visitorID } : {}), invitation_revision: this.invitation.revision, request_id: this.requestID, username: this.account?.username ?? '', password: this.account?.password ?? '', email: this.account?.email ?? '',
         server_credentials: this.openServers().filter(s => s.provider !== 'plex' && s.provider !== 'tofa').map(s => { const c = this.formFor(s.id); return { server_id: s.id, username: c.username, password: c.password }; }),
         ...(skipped.length ? { skipped_server_ids: skipped } : {}),
         ...(this.invitation.discord.required && this.discord ? { discord_authorization_id: this.discord.authorization_id } : {}),

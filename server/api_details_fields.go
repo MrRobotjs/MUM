@@ -4,6 +4,17 @@ package main
 // a name inside another field, and "/chat message" only counts for that
 // endpoint. The most exact entry is used.
 var apiMeanings = map[string]apiMeaning{
+	"recorded":           {About: "True when this page view was counted. Recognised bots and previews return false."},
+	"traffic_interval":   {About: "Width of each graph bar. All time uses months for invites older than 31 calendar days.", Values: []string{"hour", "day", "month"}},
+	"traffic":            {About: "Periods from earliest to latest, including empty periods."},
+	"period_start":       {About: "Start of the period as a UTC timestamp."},
+	"page_views":         {About: "Recorded invite page openings, including repeats."},
+	"unique_visitors":    {About: "Distinct browser IDs seen for this invite in the whole selection or in this period. Returning visitors count once in each period they visited."},
+	"returning_visitors": {About: "Visitors seen in at least two quarter-hour blocks whose starts are 30 minutes or more apart in the selected period."},
+	"converted_visitors": {About: "Distinct visitors in the selection with at least one completed sign-up started in the selection."},
+	"sign_ups_started":   {About: "Sign-ups submitted and accepted for processing during this period."},
+	"sign_ups_completed": {About: "Of the sign-ups started in this period, how many have completed."},
+
 	"avatar_character":                                        {About: "Built-in character number, 1 through 80 in gallery order. Zero means no custom avatar."},
 	"avatar_color":                                            {About: "Background color as #RRGGBB in uppercase, or empty when no character is selected."},
 	"avatar_revision":                                         {About: "Version of your avatar, starting at 1. Increases with each save or reset independently of other settings."},

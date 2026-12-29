@@ -417,6 +417,17 @@ export const InviteWizardPage = () => {
 
   useEffect(() => {
     if (!state) return;
+    const current = draft.current;
+    const visible = () => {
+      if (document.visibilityState === 'visible' && draft.current === current) current?.recordView();
+    };
+    visible();
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
+  }, [state]);
+
+  useEffect(() => {
+    if (!state) return;
     const nextAccount: AccountFormState = {
       username: state.account.data?.username ?? '',
       email: state.account.data?.email ?? '',

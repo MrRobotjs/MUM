@@ -331,6 +331,7 @@ var purgeInvitationSQL = []string{
 	"DELETE FROM plex_invitation_authorizations WHERE invite_id=?1",
 	"DELETE FROM invite_servers WHERE invite_id=?1",
 	"DELETE FROM invite_server_features WHERE invite_id=?1",
+	"DELETE FROM invite_views WHERE invite_id=?1",
 	"DELETE FROM invite_usages WHERE invite_id=?1",
 	"DELETE FROM notifications WHERE invite_id=?1",
 	"DELETE FROM invitation_grants WHERE invite_id=?1",

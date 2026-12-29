@@ -7,6 +7,7 @@ import {
   faPlay, faServer, faTicketSimple, faTriangleExclamation, faUsers, type IconDefinition,
 } from '@fortawesome/free-solid-svg-icons';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
+import { InviteTraffic } from './InviteTraffic';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Spinner } from '../ui/spinner';
@@ -77,7 +78,7 @@ function SummaryTile({ icon, label, value, note }: { icon: IconDefinition; label
   );
 }
 
-export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: number | null; onClose: () => void; onEdit: (inviteId: number) => void }) {
+export function InviteDetailDialog({ inviteId, showUsage, onClose, onEdit }: { inviteId: number | null; showUsage?: boolean; onClose: () => void; onEdit: (inviteId: number) => void }) {
   // The link is for people who may make invites; each action has its own permission.
   const { hasPermission } = useAuth();
   const canCreate = hasPermission('create_invites'), canEdit = hasPermission('edit_invites'), canRevoke = hasPermission('revoke_invites');
@@ -109,7 +110,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
 
   useEffect(() => {
     setReviewJobId(null);
-    setSection('overview');
+    setSection(showUsage ? 'usage' : 'overview');
     setDetail(null);
     setError(null);
     if (!inviteId) return;
@@ -120,7 +121,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
       setError(message);
       showError('Invite details failed: ' + message);
     }).finally(() => { if (activeInvite.current === inviteId) setLoading(false); });
-  }, [inviteId]);
+  }, [inviteId, showUsage]);
 
   const copyLink = async () => {
     if (!detail?.share_url) return;
@@ -162,7 +163,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
   const sections: { id: Section; label: string; hint: string; icon: IconDefinition }[] = [
     { id: 'overview', label: 'Overview', hint: canCreate ? 'Link, limits and requirements' : 'Limits and requirements', icon: faCircleInfo },
     { id: 'servers', label: 'Servers & access', hint: 'What each server grants', icon: faServer },
-    { id: 'usage', label: `Usage${detail ? ` (${detail.usage.length})` : ''}`, hint: 'Who used this invite', icon: faUsers },
+    { id: 'usage', label: `Usage${detail ? ` (${detail.usage.length})` : ''}`, hint: 'Visits and sign-ups', icon: faUsers },
   ];
 
   const overview = detail && status && (
@@ -240,7 +241,8 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
 
   const usage = detail && (
     <div className="space-y-2">
-      {detail.usage.length === 0 && <p className="text-sm text-muted-foreground">Nobody has used this invite yet.</p>}
+      <InviteTraffic key={detail.id} inviteId={detail.id} />
+      {detail.usage.length === 0 && <p className="text-sm text-muted-foreground">No sign-ups yet.</p>}
       {detail.usage.map(u => {
         const s = usageStatus(u);
         return (
@@ -272,6 +274,9 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
     </Button>,
     canEdit && !detail.is_archived && <Button key="edit" disabled={busy} className="max-md:order-first max-md:col-span-2" onClick={() => onEdit(detail.id)}><FontAwesomeIcon icon={faPen} className="mr-2" />Edit</Button>,
   ] : [];
+  const renderSection = (id: Section) => id === 'usage' ? usage : (
+    <div className="rounded-lg border border-border bg-surface p-4">{content[id]}</div>
+  );
   const activeSection = sections.find(item => item.id === section) ?? sections[0];
 
   // Desktop: the sections are a sidebar beside the chosen section. Only the
@@ -298,7 +303,7 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
           </h4>
           <p className="text-sm text-muted-foreground">{activeSection.hint}</p>
         </div>
-        <div className="rounded-lg border border-border bg-surface p-4">{content[activeSection.id]}</div>
+        {renderSection(activeSection.id)}
       </div>
     </div>
   );
@@ -306,10 +311,10 @@ export function InviteDetailDialog({ inviteId, onClose, onEdit }: { inviteId: nu
   // Tablets and phones: every section in one scrolling list.
   const stackedBody = (
     <div className="space-y-6">
-      {sections.map(item => (
+      {(showUsage ? [...sections.filter(item => item.id === 'usage'), ...sections.filter(item => item.id !== 'usage')] : sections).map(item => (
         <section key={item.id} className="space-y-3">
           <h4 className="flex items-center gap-2 text-lg font-medium"><FontAwesomeIcon icon={item.icon} className="text-sm text-primary" />{item.label}</h4>
-          <div className="rounded-lg border border-border bg-surface p-4">{content[item.id]}</div>
+          {renderSection(item.id)}
         </section>
       ))}
     </div>

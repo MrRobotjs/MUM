@@ -640,3 +640,34 @@ test('a page to pay that is not secure is not opened', async t => {
   const { InvitationDraft } = await loadModule();
   await assert.rejects(new InvitationDraft('token', plansInvitation(3), storagePort()).openPayment(), /couldn’t be opened/);
 });
+
+test('invite traffic counts each page once with a separate browser ID per invite', async t => {
+  const previousFetch = globalThis.fetch;
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const local = storagePort();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: local });
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else delete globalThis.localStorage;
+  });
+  const { InvitationDraft } = await loadModule();
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    assert.equal(options.credentials, 'omit');
+    calls.push({ url, body: JSON.parse(options.body) });
+    return Response.json({ data: { recorded: true } });
+  };
+  const first = new InvitationDraft('first', invitation(), storagePort());
+  first.recordView();
+  first.recordView();
+  new InvitationDraft('first', invitation(), storagePort()).recordView();
+  new InvitationDraft('second', { ...invitation(), id: 2 }, storagePort()).recordView();
+  new InvitationDraft('first', invitation(), storagePort(), '01234567-89ab-4cde-8fab-0123456789ab', true).recordView();
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].url, '/api/public/invitations/first/view');
+  assert.deepEqual(Object.keys(calls[0].body), ['visitor_id']);
+  assert.equal(calls[0].body.visitor_id, calls[1].body.visitor_id);
+  assert.notEqual(calls[0].body.visitor_id, calls[2].body.visitor_id);
+  assert.equal(local.values.size, 2);
+});

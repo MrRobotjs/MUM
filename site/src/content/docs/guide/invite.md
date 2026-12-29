@@ -48,3 +48,14 @@ With [Discord set up](../discord-community/), an invite can require the guest to
 3. MUM sets up each server and shows how to open it. The Plex invitation is accepted for them. Tofa sends its own invitation by email, which they accept themselves.
 
 They also get a MUM account. If you [let users sign in with their media server login](../open-to-others/#how-people-sign-in), they can use it to request titles, see their membership and more.
+
+## See who visits an invite
+
+On **Invites**, choose **View usage** on a card, or open **Detail** in the table and choose **Usage**. You need **View Invites**. The graph refreshes every 15 seconds while visible. Choose **24 hours**, **7 days**, **30 days** or **All time**. Hover over or tap a bar for its numbers. Times follow your account's display settings.
+
+- **Page views** counts visible openings of the invite page, including reloads. Opening it yourself counts too. MUM filters common bots and link previews. Viewing the page doesn't use up a place.
+- **Visitors** estimates how many browsers opened the page. A browser counts once in each bar it visits and once in the total. **Returning visitors** counts browsers seen in two or more 15-minute blocks starting at least 30 minutes apart within the selected period.
+- **Started** counts sign-ups that MUM accepted for processing, including those waiting for payment. **Completed** shows how many of those sign-ups have finished. Both appear under the date the sign-up started. See the list below for individual outcomes.
+- **Conversion** is the percentage of visitors who completed a sign-up started in the selected period. If there were no recorded visitors, the rate is unavailable.
+
+MUM stores a random ID in the browser for each invite. The traffic history uses a hash of that ID and keeps no IP addresses. Switching devices, clearing site data or blocking storage can make a return visit count as a new visitor. Earlier sign-ups may appear without any recorded visits. Archiving keeps traffic history. Permanently deleting the invite removes it.

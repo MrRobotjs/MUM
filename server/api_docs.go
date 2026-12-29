@@ -200,6 +200,7 @@ var apiGroups = []apiGroup{
 		{"GET /api/invitations", "view_invites", "List invites", "The invites, a page at a time. `custom_path` and `token_prefix` open an invite, so only people with Create Invites get them."},
 		{"POST /api/invitations", "create_invites", "Create an invite", "Creates an invite with the servers, libraries and limits it gives, or with the plans that whoever accepts it can pick from."},
 		{"GET /api/invitations/options", "create_invites", "Get what an invite can offer", "The plans an invite can offer and whether it can ask for Discord. Also for people with Edit Invites. The servers and libraries are in the list of servers people can be given."},
+		{"GET /api/invitations/{invitation}/traffic", "view_invites", "Invite traffic", "Page views, estimated visitors and sign-ups for one invite, grouped in your time zone."},
 		{"GET /api/invitations/{invitation}", "view_invites", "Get an invite", "One invite with everything it gives. `custom_path` and `token_prefix` open it, so only people with Create Invites get them."},
 		{"PATCH /api/invitations/{invitation}", "edit_invites", "Change an invite", "Replaces an invite's settings, so send all of them. Its address stays, and people who already used it keep what they got."},
 		{"DELETE /api/invitations/{invitation}", "revoke_invites", "Revoke an invite", "Stops an invite from being used."},
@@ -212,6 +213,7 @@ var apiGroups = []apiGroup{
 	}},
 	{"People", "Using an invite", "What the invite page calls for the person being invited. They have no account yet, so the invite's code is what lets them in.", []apiEndpoint{
 		{"GET /api/public/invitation-paths/{path}", forAnyone, "Look up a custom invite address", "Turns an invite's custom address into its code."},
+		{"POST /api/public/invitations/{token}/view", forAnyone, "Count an invite view", "Send once when the invite page becomes visible. This does not reserve a place."},
 		{"GET /api/public/invitations/{token}", forAnyone, "Open an invite", "What the invite gives and whether it can still be used."},
 		{"POST /api/public/invitations/{token}/redeem", forAnyone, "Use an invite", "Creates the accounts the invite gives. An invite to a plan also puts the person on it: in its free trial if it has one, otherwise for its length or its first month or year. For a plan with `pay_first` nothing is set up yet: the answer's `status` is `awaiting_payment`, their place is kept for about half an hour, and the payment calls below go on from there. When the answer's `requires_review` is `true`, an administrator has to settle it."},
 		{"POST /api/public/invitations/{token}/receipt", forAnyone, "Follow an invite's progress", "How creating the accounts is going, for the browser that used the invite."},

@@ -138,6 +138,11 @@ var apiInviteDetails = map[string]apiDetail{
  "plans": [` + apiExamplePlan + `], "pay_first": []}`,
 		Errors: []apiError{apiForbidden},
 	},
+	"GET /api/invitations/{invitation}/traffic": {
+		Path: apiInvitePath, Query: []apiField{apiArchived, {Name: "period", Type: "string", Values: []string{"24h", "7d", "30d", "all"}, About: "Current hour and previous 23 hours, today and previous 6 or 29 days, or since creation. Defaults to 7d."}, {Name: "tz", Type: "string", About: "IANA time zone for the periods. Defaults to UTC."}},
+		Answer: `{"traffic_interval":"day","unique_visitors":2,"returning_visitors":1,"converted_visitors":1,"traffic":[{"period_start":"2026-12-29T00:00:00Z","page_views":3,"unique_visitors":2,"sign_ups_started":1,"sign_ups_completed":1}]}`,
+		Errors: []apiError{apiBadInviteID, apiForbidden, apiNoInvite, {400, "INVALID_TRAFFIC_PERIOD", "Unknown period or invalid time zone."}},
+	},
 	"GET /api/invitations/{invitation}": {
 		Path: apiInvitePath, Query: []apiField{apiArchived}, Answer: apiExampleInvite, Errors: []apiError{apiBadInviteID, apiForbidden, apiNoInvite},
 	},
@@ -217,6 +222,11 @@ var apiInviteDetails = map[string]apiDetail{
 		Answer: `{"token": "Zk3vR8yQ1mT6wX0bN5cJ7dL2fH9gP4sA-uE_iO1kVxY"}`,
 		Errors: []apiError{apiNoInvite, {409, "SHARE_KEY_UNAVAILABLE", "The key that protects invite links is missing from MUM's data folder, so custom addresses don't work."}},
 	},
+	"POST /api/public/invitations/{token}/view": {
+		Path: []apiField{apiCodePath}, Body: []apiField{{Name: "visitor_id", Type: "string", Required: true, About: "A random lowercase UUID for this browser and invite. Keep it separate from the secret request ID."}},
+		Example: `{"visitor_id":"9bf6213d-3744-47ac-acae-444cfe491b87"}`, Answer: `{"recorded":true}`,
+		Errors: []apiError{apiBadBody, apiNotJSON, apiNoInvite, apiInviteGone, apiManyInvites, {400, "INVALID_VISITOR", "Missing or malformed visitor ID."}},
+	},
 	"GET /api/public/invitations/{token}": {
 		Sometimes: []apiField{{Name: "grants.invite_to_plex_home", About: "Whether the invite is for the Plex Home, for Plex servers."}},
 		Path:      []apiField{apiCodePath},
@@ -231,6 +241,7 @@ var apiInviteDetails = map[string]apiDetail{
 		Sometimes: apiPlexProgress,
 		Path:      []apiField{apiCodePath},
 		Body: []apiField{
+			{Name: "visitor_id", Type: "string", About: "The random lowercase UUID used to count the view. Optional. Missing or malformed IDs do not count toward conversion."},
 			{Name: "request_id", Type: "string", Required: true, About: "A secret you make up for this use, 32 to 128 characters. Sending it again returns the same use, with status 200, instead of starting another. Keep it to follow the progress."},
 			{Name: "username", Type: "string", About: "The username for the new server accounts. Plex and Tofa don't need one."},
 			{Name: "password", Type: "string", About: "Their password, 12 to 1,024 characters. It isn't a MUM password."},

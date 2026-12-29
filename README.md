@@ -26,6 +26,8 @@ MUM (Multimedia User Management) looks after the people on your media servers: w
 - **Requests:** people browse movies, shows and music and ask for what's missing. Approved requests go to Radarr, Sonarr or Lidarr. What people already requested in Seerr or Overseerr can be brought over.
 - **Subscriptions:** offer free, trial or paid plans. People pay on Stripe's own page, so card details never reach MUM.
 - **Arr apps:** keep searching for missing titles at a gentle pace, and clear downloads that got stuck.
+- **Discord:** a built-in bot shows your servers and streams, takes requests and lets people report problems. Webhooks post the events you choose to a channel.
+- **Notifications:** hear about requests, problems and servers on your phone or computer. MUM is a web app, so on an iPhone you add it to your Home Screen first.
 - **Helpers:** give other people roles with only the permissions they need.
 
 | Discover | Dashboard |

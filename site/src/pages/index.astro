@@ -32,6 +32,17 @@ const installs = [
   { id: 'linux', name: 'Linux' },
   { id: 'macos', name: 'macOS' },
 ];
+
+/** Invented, in the words MUM uses. */
+const streaming = [
+  { title: '🎬 The Long Orbit (2026)', percent: 40, details: '4K, Apple TV' },
+  { title: '📺 Harbor Lights: The Lamp Room', percent: 70, details: '1080p, transcoding, Chrome' },
+];
+const notices = [
+  { heading: 'Now available', text: '"Outpost Kestrel" is ready to watch.', when: 'now' },
+  { heading: 'New request', text: 'Priya asked for "The Long Orbit" (2026).', when: '4 min ago' },
+  { heading: 'Server down', text: '"Attic" stopped answering.', when: '12 min ago' },
+];
 ---
 
 <!doctype html>
@@ -121,9 +132,64 @@ const installs = [
           <div class="txt">
             <h3>Know when something is wrong</h3>
             <p>The dashboard shows each server and Arr app with its last 24 hours. MUM keeps looking for missing titles at a gentle pace and clears downloads that got stuck.</p>
-            <ul><li>History and graphs for every server that reports plays</li><li>Notifications in Discord, for the events you choose</li><li>People report problems with a title, and you answer them in MUM</li></ul>
+            <ul><li>History and graphs for every server that reports plays</li><li>People report problems with a title, and you answer them in MUM</li></ul>
           </div>
           <div class="pic"><Image src={dashboard} widths={[640, 1000, 1500]} sizes={half} alt="The dashboard with six servers and four Arr apps online" /></div>
+        </div>
+        <div class="job">
+          <div class="txt">
+            <h3>Bring it into Discord</h3>
+            <p>MUM has its own Discord bot, built in. It keeps one message up to date with your servers and streams, and people can ask for titles without leaving the chat.</p>
+            <ul><li>Request with <code>/request</code> and report problems with <code>/issue</code></li><li>Show numbers as channels in the sidebar</li><li>Use webhooks to post events, such as a server going down, to any channel</li></ul>
+            <p class="note">You choose what the bot shows. It never shows IP addresses. <a href={`${base}/guide/discord-bot/`}>Set up the bot</a> or <a href={`${base}/guide/discord-notifications/`}>add a webhook</a>.</p>
+          </div>
+          <div class="pic">
+            <div class="chat" role="img" aria-label="A Discord channel with the bot’s live message, showing three servers and two streams, and a webhook message saying that Outpost Kestrel is ready to watch">
+              <div class="channel"># media-status</div>
+              <div class="post">
+                <Image src={mum} alt="" width={40} height={40} densities={[1, 2]} />
+                <div>
+                  <p class="from">MUM <span>APP</span></p>
+                  <div class="embed">
+                    <strong>Movie Night</strong>
+                    <p>2 streams, 1 transcoding, 20.2 Mbps</p>
+                    <strong>Servers</strong>
+                    <p>🟢 Attic<br />🟢 Cinema<br />🟢 Living Room</p>
+                    <strong>Playing now</strong>
+                    {streaming.map(({ title, percent, details }) => <div class="block"><span>{title}</span><span><i style={`--done:${percent}%`}></i>{percent}%</span><span>{details}</span></div>)}
+                  </div>
+                  <div class="buttons"><span>📊 Statistics</span><span class="main">🎬 Stream 1</span><span class="main">📺 Stream 2</span></div>
+                </div>
+              </div>
+              <div class="post">
+                <Image src={mum} alt="" width={40} height={40} densities={[1, 2]} />
+                <div>
+                  <p class="from">MUM requests <span>APP</span></p>
+                  <div class="embed"><strong>Now available</strong><p>Outpost Kestrel is ready to watch.</p></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="job">
+          <div class="txt">
+            <h3>Hear about it on your phone</h3>
+            <p>Turn on notifications on an iPhone, an Android phone or a computer. They arrive even when MUM is closed, and everyone chooses what they hear about.</p>
+            <ul><li>People hear when their request is approved or ready</li><li>You hear about new requests, reported problems and servers that go down</li><li>Hide titles and names on the lock screen</li></ul>
+            <p class="note">MUM is a web app, so you won’t find it in the App Store or Google Play. On an iPhone, add it to your Home Screen first (iOS 16.4 or later). Notifications need MUM to have an <code>https://</code> address. <a href={`${base}/guide/notifications/#get-notifications-on-your-phone-or-computer`}>Turn them on</a>.</p>
+          </div>
+          <div class="pic">
+            <div class="lock" role="img" aria-label="A phone’s lock screen with three notifications from MUM: a title is available, a new request and a server that stopped answering">
+              <p class="date">Friday 8 January</p>
+              <p class="clock">20:41</p>
+              {notices.map(({ heading, text, when }) => (
+                <div class="notice">
+                  <Image src={mum} alt="" width={38} height={38} densities={[1, 2]} />
+                  <div><p><strong>{heading}</strong><span>{when}</span></p><p>{text}</p></div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
       <section class="works">

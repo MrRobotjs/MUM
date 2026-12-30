@@ -347,6 +347,10 @@ type ReceivedInvite struct {
 	Friend, Home bool
 	// SharesServer reports that it shares the server (machine).
 	SharesServer bool
+	// UnidentifiedServer is the name of the one server it shares when Plex
+	// left out that server's identifier. A name alone never proves which
+	// server it is.
+	UnidentifiedServer string
 }
 
 // InvitationFrom finds the owner's single pending invitation in the
@@ -375,6 +379,12 @@ func InvitationFrom(received Invitations, owner, machine string) (invite Receive
 		return ReceivedInvite{}, true, provider.ErrConflict
 	}
 	// Plex accepts the whole invitation from this owner in one request.
-	shares := server && len(match.Servers) == 1 && match.Servers[0].Machine == machine
-	return ReceivedInvite{Friend: friend, Home: home, SharesServer: shares}, true, nil
+	invite = ReceivedInvite{Friend: friend, Home: home}
+	if server && len(match.Servers) == 1 {
+		invite.SharesServer = match.Servers[0].Machine == machine
+		if match.Servers[0].Machine == "" {
+			invite.UnidentifiedServer = strings.TrimSpace(match.Servers[0].Name)
+		}
+	}
+	return invite, true, nil
 }

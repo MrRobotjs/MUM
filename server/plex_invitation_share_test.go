@@ -37,6 +37,10 @@ type plexInviteFixture struct {
 	inviteeAccount string
 	received       string
 	accepts        []string
+	// sent replaces the owner's sent invitations, and pendingShares the
+	// owner's pending server shares, which name each server's identifier.
+	sent          string
+	pendingShares string
 }
 
 func (f *plexInviteFixture) client(t *testing.T) *http.Client {
@@ -156,7 +160,18 @@ func (f *plexInviteFixture) client(t *testing.T) *http.Client {
 				return respond(`<MediaContainer><SharedServer id="700" userID="2" allLibraries="0"><Section key="1" shared="1"/><Section key="2" shared="0"/></SharedServer></MediaContainer>`)
 			}
 			return respond(`<MediaContainer/>`)
+		case "plex.tv/api/v2/shared_servers/owned/pending":
+			if r.Header.Get("X-Plex-Token") != "fixture-secret" {
+				t.Error("pending shares read without the owner's token")
+			}
+			if f.pendingShares != "" {
+				return respond(f.pendingShares)
+			}
+			return respond(`[]`)
 		case "plex.tv/api/invites/requested":
+			if f.sent != "" {
+				return respond(f.sent)
+			}
 			home := "0"
 			if len(f.homePosts) > 0 {
 				home = "1"

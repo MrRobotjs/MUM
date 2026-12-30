@@ -13,6 +13,7 @@ type SentShare struct {
 	Machine, ID    string
 	Pending, Owned bool
 	Known          bool
+	name           string
 }
 
 // SentInvitation is one invitation the owner has sent and that is not yet
@@ -31,7 +32,8 @@ func (invite SentInvitation) HasUnidentifiedServer() bool {
 
 // SentInvitationList reads the owner's pending invitations. Account IDs are
 // taken only from the invitation's numeric id: email-only invitations cannot
-// be adopted as a verified account's.
+// be adopted as a verified account's. Servers that Plex describes by name
+// alone are identified through the owner's pending shares where the two agree.
 func (s *Server) SentInvitationList(ctx context.Context) ([]SentInvitation, error) {
 	response, err := s.SentInvitations(ctx)
 	if err != nil {
@@ -82,12 +84,23 @@ func (s *Server) SentInvitationList(ctx context.Context) ([]SentInvitation, erro
 			if s.ID != "" {
 				shareIDs[s.ID] = true
 			}
-			item.Shares = append(item.Shares, SentShare{Machine: s.Machine, ID: s.ID, Pending: pending, Owned: owned, Known: s.Machine != "" && s.ID != "" && pKnown && oKnown})
+			item.Shares = append(item.Shares, SentShare{Machine: s.Machine, ID: s.ID, Pending: pending, Owned: owned, Known: s.Machine != "" && s.ID != "" && pKnown && oKnown, name: strings.TrimSpace(s.Name)})
 		}
 		if server != (len(item.Shares) > 0) {
 			return nil, ShareInvalid("SENT_SERVER_MISMATCH")
 		}
 		result = append(result, item)
+	}
+	if slices.ContainsFunc(result, SentInvitation.HasUnidentifiedServer) {
+		// Without the pending shares the servers stay unidentified, and
+		// callers that need to know which server it is refuse them.
+		if shares, err := s.PendingShares(ctx); err == nil {
+			for n := range result {
+				if result[n].HasUnidentifiedServer() {
+					result[n].identifyServers(shares)
+				}
+			}
+		}
 	}
 	return result, nil
 }

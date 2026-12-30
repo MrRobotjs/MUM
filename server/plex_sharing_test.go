@@ -20,6 +20,7 @@ func plexShareFixture(t *testing.T, mutate func(map[string]string)) (*serverConn
 		"https://plex.tv/api/servers/machine-A":                `<MediaContainer><Server machineIdentifier="machine-A"><Section id="1001" key="1"/><Section id="1002" key="2"/></Server></MediaContainer>`,
 		"https://plex.tv/api/users/":                           `<MediaContainer><User id="42" allowSync="0"><Server id="700" machineIdentifier="machine-A" pending="0" owned="1"/></User></MediaContainer>`,
 		"https://plex.tv/users/account":                        `<user id="9001" username="ServerOwner" email="owner@example.invalid"/>`,
+		"https://plex.tv/api/v2/shared_servers/owned/pending":  `[]`,
 		"https://plex.tv/api/servers/machine-A/shared_servers": `<MediaContainer><SharedServer id="700" userID="42" allLibraries="0" accessToken="never-retain"><Section key="1" shared="1"/><Section key="2" shared="0"/></SharedServer></MediaContainer>`,
 	}
 	if mutate != nil {

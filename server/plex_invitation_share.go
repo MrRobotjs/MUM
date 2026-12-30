@@ -273,7 +273,8 @@ const plexAcceptanceReads = 3
 //   - plex.tv says the token belongs to that same account;
 //   - the pending invitation comes from this server's owner account and shares
 //     this server, and asks to join a Plex Home only if this invitation's grant
-//     does.
+//     does. When Plex leaves out the server's identifier, the owner's pending
+//     shares must show this server as the only one waiting for the account.
 //
 // Anything else leaves the share pending, to be accepted from Plex's email.
 // The token is never logged, stored or sent anywhere but plex.tv.
@@ -311,6 +312,10 @@ func (a *App) acceptPlexInvitationAsInvitee(ctx context.Context, p *serverConnec
 	if !found && err == nil {
 		// Nothing to accept, as when an existing friend is given the server.
 		return a.plexShareAccepted(ctx, p, key.account, grant)
+	}
+	if err == nil && invite.UnidentifiedServer != "" {
+		shares, sharesErr := p.plexServer().PendingShares(ctx)
+		invite.SharesServer = sharesErr == nil && plex.OnlyPendingShareIs(shares, key.account, plan.Machine, invite.UnidentifiedServer)
 	}
 	// Each part of the invitation must be stated plainly and match the grant;
 	// anything else is not accepted.

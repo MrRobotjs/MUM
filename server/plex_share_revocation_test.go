@@ -11,7 +11,7 @@ import (
 )
 
 func TestPlexSelectedRevocationUsesRecordedShareAndCompleteAbsence(t *testing.T) {
-	for _, mode := range []string{"valid", "already-absent", "lost-response", "ghost-user", "ghost-share", "new-share-id", "reused-share-id", "pending-target", "truncated-users", "truncated-shares", "missing-count", "stale-provider", "changed-grant", "unrelated-invite", "unidentified-target"} {
+	for _, mode := range []string{"valid", "already-absent", "lost-response", "ghost-user", "ghost-share", "new-share-id", "reused-share-id", "pending-target", "truncated-users", "truncated-shares", "missing-count", "stale-provider", "changed-grant", "unrelated-invite", "unidentified-target", "named-target", "named-unrelated"} {
 		t.Run(mode, func(t *testing.T) {
 			a, s, job, server, _ := selectedPlexCheckpointFixture(t)
 			plan := checkpointPlan()
@@ -112,7 +112,7 @@ func TestPlexSelectedRevocationUsesRecordedShareAndCompleteAbsence(t *testing.T)
 					}
 				case "plex.tv/api/invites/requested":
 					body = `<MediaContainer size="0"/>`
-					if deleted && mode == "unidentified-target" {
+					if deleted && (mode == "unidentified-target" || mode == "named-target" || mode == "named-unrelated") {
 						body = `<MediaContainer size="1"><Invite id="2" friend="1" home="0" server="1"><Server name="Family" numLibraries="6"/></Invite></MediaContainer>`
 					}
 					if deleted && (mode == "pending-target" || mode == "unrelated-invite") {
@@ -122,6 +122,16 @@ func TestPlexSelectedRevocationUsesRecordedShareAndCompleteAbsence(t *testing.T)
 						}
 						body = `<MediaContainer size="1"><Invite id="2" friend="0" home="0" server="1"><Server machineIdentifier="` + machine + `"/></Invite></MediaContainer>`
 					}
+				case "plex.tv/api/v2/shared_servers/owned/pending":
+					// Which server the invitation above is for, when Plex says.
+					switch mode {
+					case "named-target":
+						body = `[` + plexPendingShare("2", "fixture-machine", "Family") + `]`
+					case "named-unrelated":
+						body = `[` + plexPendingShare("2", "unrelated-server", "Family") + `]`
+					default:
+						body = `[]`
+					}
 				default:
 					t.Error("unsafe/unexpected revocation path", r.URL)
 					return nil, errors.New("unexpected fixture path")
@@ -130,7 +140,7 @@ func TestPlexSelectedRevocationUsesRecordedShareAndCompleteAbsence(t *testing.T)
 			})}
 			p := readPlexCheckpoint(t, s, job, server)
 			err = a.cancelPlexSelectedShare(t.Context(), job, server, p.Revision, false)
-			success := mode == "valid" || mode == "already-absent" || mode == "unrelated-invite"
+			success := mode == "valid" || mode == "already-absent" || mode == "unrelated-invite" || mode == "named-unrelated"
 			if (err == nil) != success {
 				t.Fatal(mode, err)
 			}

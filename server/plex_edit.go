@@ -51,7 +51,11 @@ func (p *serverConnection) prepareEditPlex(ctx context.Context, r editProviderRe
 			return s, err
 		}
 		for _, invite := range invites {
-			if invite.Account == r.ID {
+			// Plex can retain a friend request after the recipient declines
+			// the share. Only ignore an explicit friend-only request here,
+			// after confirming both the friendship and share are absent.
+			friendOnly := invite.Friend && !invite.Server && !invite.Home && len(invite.Shares) == 0
+			if invite.Account == r.ID && !friendOnly {
 				return s, ErrConflict
 			}
 		}

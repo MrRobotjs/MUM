@@ -48,7 +48,9 @@ With **Allow 4K Transcode** off, MUM stops a stream when the server has to conve
 | RomM | Hides every platform. |
 | Tofa | Removes their access. Coming back needs a new invitation by email, at most one a day. |
 
-**Delete** removes the account from the media server for good.
+**Delete** removes the selected server account. For Plex, removing a friendship can affect shares on other servers. The person's Plex login stays intact.
+
+If someone declines a Plex invitation, their server account can still show **Pending** after sync. To remove the stale entry, select just that server account and start a new **Delete** action. When Plex confirms there’s no friendship, server share or outstanding server or Home invitation, MUM can remove the local record and its play history. A separate friend request can stay open. Review the confirmation before deleting.
 
 ## End access on a date
 

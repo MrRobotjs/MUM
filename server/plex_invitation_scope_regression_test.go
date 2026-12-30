@@ -9,6 +9,7 @@ import (
 
 func TestPlexInvitationDoesNotAdoptAnotherServersOrFriendOnlyInvite(t *testing.T) {
 	for _, sample := range []struct{ name, body string }{
+		{"another account with only a server name", `<MediaContainer size="1"><Invite id="3" friend="1" home="0" server="1"><Server name="Family" numLibraries="6"/></Invite></MediaContainer>`},
 		{"other-server", `<MediaContainer size="1"><Invite id="2" friend="0" home="0" server="1"><Server machineIdentifier="other-machine"/></Invite></MediaContainer>`},
 		{"friend-only", `<MediaContainer size="1"><Invite id="2" friend="1" home="0" server="0"/></MediaContainer>`},
 	} {
@@ -36,6 +37,22 @@ func TestPlexInvitationDoesNotAdoptAnotherServersOrFriendOnlyInvite(t *testing.T
 				}
 			})
 		}
+	}
+}
+
+func TestPlexInvitationDoesNotRepeatAnUnidentifiedShare(t *testing.T) {
+	a, _, token, proof, cookie, _, f := plexInviteSetup(t, "new", "")
+	base := f.client(t).Transport
+	a.ProviderHTTP = &http.Client{Transport: providerTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "GET" && r.URL.Host == "plex.tv" && r.URL.Path == "/api/invites/requested" {
+			body := `<MediaContainer size="1"><Invite id="2" friend="1" home="0" server="1"><Server name="Family" numLibraries="6"/></Invite></MediaContainer>`
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		}
+		return base.RoundTrip(r)
+	})}
+	result := redeemPlexInvite(t, a, token, proof, cookie, "pending-reader")
+	if result["status"] != "failed" || result["requires_review"] != true || len(f.posts) != 0 || len(f.accepts) != 0 {
+		t.Fatal("ambiguous server must stay in review without a send or acceptance", result)
 	}
 }
 

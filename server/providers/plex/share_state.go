@@ -329,7 +329,7 @@ func (s *Server) ShareAbsent(ctx context.Context, machine, account, share string
 			return provider.ErrConflict
 		}
 	}
-	invites, err := s.SentInvitationList(ctx)
+	invites, err := s.SentInvitationsForShare(ctx, account)
 	if err != nil {
 		return err
 	}
@@ -353,6 +353,9 @@ type ReceivedInvite struct {
 // invitee's received list. found is false when there is none; an error means
 // two invitations, or one whose parts are not stated plainly.
 func InvitationFrom(received Invitations, owner, machine string) (invite ReceivedInvite, found bool, err error) {
+	if !CompleteList(received.Size, received.Offset, received.Total, len(received.Invites)) || !NumericID(owner) || !provider.ValidID(machine) {
+		return ReceivedInvite{}, false, provider.ErrConflict
+	}
 	var match *Invite
 	for n := range received.Invites {
 		if received.Invites[n].ID == owner {
@@ -371,6 +374,7 @@ func InvitationFrom(received Invitations, owner, machine string) (invite Receive
 	if !fok || !sok || !hok {
 		return ReceivedInvite{}, true, provider.ErrConflict
 	}
-	shares := server && slices.ContainsFunc(match.Servers, func(s FriendServer) bool { return s.Machine == machine })
+	// Plex accepts the whole invitation from this owner in one request.
+	shares := server && len(match.Servers) == 1 && match.Servers[0].Machine == machine
 	return ReceivedInvite{Friend: friend, Home: home, SharesServer: shares}, true, nil
 }

@@ -45,9 +45,15 @@ With [Discord set up](../discord-community/), an invite can require the guest to
 
 1. They open the link and see what they'll get.
 2. They choose a username, email and password. One set can be used for every server, or a different one for each. For Plex they sign in with their Plex account.
-3. MUM sets up each server and shows how to open it. The Plex invitation is accepted for them. Tofa sends its own invitation by email, which they accept themselves.
+3. MUM sets up each server and shows how to open it. MUM can accept the Plex invitation for them when it can verify their account, the sender and the exact server. If the invitation stays pending, they can accept it in Plex or from Plex’s email. Tofa sends its own invitation by email, which they accept themselves.
 
 They also get a MUM account. If you [let users sign in with their media server login](../open-to-others/#how-people-sign-in), they can use it to request titles, see their membership and more.
+
+## When a Plex invitation is pending
+
+Plex sometimes shows only the server name and library count on a pending invitation. Other people can still sign up, and you can still check whether a different account was removed.
+
+If the person signing up already has a pending invitation and MUM can't tell which server it covers, MUM stops for review to avoid sending a duplicate. Check **Manage Library Access** in Plex before trying again. A server name alone doesn't confirm which server was shared.
 
 ## See who visits an invite
 

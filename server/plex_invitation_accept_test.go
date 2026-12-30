@@ -16,6 +16,8 @@ func TestPlexInvitationAcceptedOnlyAsTheInvitedAccount(t *testing.T) {
 	}{
 		{name: "the sign-in belongs to another account", account: "3"},
 		{name: "the invitation is from someone else", received: `<MediaContainer size="1"><Invite id="9" friend="0" home="0" server="1"><Server machineIdentifier="fixture-machine"/></Invite></MediaContainer>`},
+		{name: "only the server name and count are available", received: `<MediaContainer size="1"><Invite id="1" friend="1" home="0" server="1"><Server name="Family" numLibraries="6"/></Invite></MediaContainer>`},
+		{name: "another server is unidentified", received: `<MediaContainer size="1"><Invite id="1" friend="1" home="0" server="1"><Server machineIdentifier="fixture-machine"/><Server name="Family" numLibraries="6"/></Invite></MediaContainer>`},
 		{name: "the invitation shares another server", received: `<MediaContainer size="1"><Invite id="1" friend="0" home="0" server="1"><Server machineIdentifier="other-machine"/></Invite></MediaContainer>`},
 		{name: "the invitation joins a Plex Home the grant doesn't", received: `<MediaContainer size="1"><Invite id="1" friend="0" home="1" server="1"><Server machineIdentifier="fixture-machine"/></Invite></MediaContainer>`},
 		{name: "a part of the invitation is unclear", received: `<MediaContainer size="1"><Invite id="1" friend="maybe" home="0" server="1"><Server machineIdentifier="fixture-machine"/></Invite></MediaContainer>`},

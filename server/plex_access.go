@@ -204,7 +204,7 @@ func (p *serverConnection) plexShareRemovalAbsence(ctx context.Context, account,
 			return editProviderResult{"unknown", "REMOTE_UNVERIFIED"}
 		}
 	}
-	sent, err := p.plexSentInvitations(ctx)
+	sent, err := p.plexServer().SentInvitationsForShare(ctx, account)
 	if err != nil || hasPlexSentInviteForServer(sent, account, machine) {
 		return editProviderResult{"unknown", "REMOTE_UNVERIFIED"}
 	}

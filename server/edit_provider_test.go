@@ -204,6 +204,15 @@ func TestEditProviderPlexFriendDeletionLostResponse(t *testing.T) {
 	if err != nil || !absent.Absent || absent.Group != snap.Group || absent.PlexOwner != snap.PlexOwner || absent.PlexRecipient != snap.PlexRecipient {
 		t.Fatal("absent identity/group lost", absent, err)
 	}
+	const pending = `<MediaContainer size="1"><Invite id="43" friend="1" home="0" server="1"><Server name="Family" numLibraries="6"/></Invite></MediaContainer>`
+	responses["https://plex.tv/api/invites/requested"] = pending
+	if got, err := p.reconcileEditUser(t.Context(), req); err != nil || got.Outcome != "deleted" || writes != 1 {
+		t.Fatal("unrelated pending invite blocked deletion review", got, err, writes)
+	}
+	responses["https://plex.tv/api/invites/requested"] = strings.Replace(pending, `id="43"`, `id="42"`, 1)
+	if got, err := p.reconcileEditUser(t.Context(), req); err == nil || got.Outcome != "unknown" || writes != 1 {
+		t.Fatal("pending invite for this account lost", got, err, writes)
+	}
 }
 func TestEditProviderKomgaPreservesRolesAndRestrictions(t *testing.T) {
 	f := newKomgaProvisionFixture(t, "")

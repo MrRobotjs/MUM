@@ -53,7 +53,7 @@ func bindPlexPendingShare(claim plexShareCheckpoint, current plexSharePreflight,
 		if invite.Account != claim.Account {
 			continue
 		}
-		if invite.Friend || invite.Home || !invite.Server {
+		if invite.Friend || invite.Home || !invite.Server || invite.HasUnidentifiedServer() {
 			return proof, ErrConflict
 		}
 		for _, share := range invite.Shares {

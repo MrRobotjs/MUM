@@ -74,6 +74,7 @@ func (f Friend) AttrsExcept(names ...string) []xml.Attr {
 
 // FriendServer is a server a friend or invitation refers to.
 type FriendServer struct {
+	Name    string `xml:"name,attr"`
 	ID      string `xml:"id,attr"`
 	Machine string `xml:"machineIdentifier,attr"`
 	Pending string `xml:"pending,attr"`

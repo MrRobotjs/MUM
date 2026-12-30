@@ -140,14 +140,14 @@ func (p *serverConnection) sharePlexInvitation(ctx context.Context, account, use
 		}
 		return false, checkpoint("remote_completed", account)
 	}
-	sent, err := p.plexSentInvitations(ctx)
+	sent, err := p.plexServer().SentInvitationsForShare(ctx, account)
 	if err != nil {
 		var invalid *plexShareError
 		if errors.As(err, &invalid) && (invalid.Reason == "SENT_INVITE_ID_MISSING" || invalid.Reason == "SENT_INVITE_ID_INVALID" || invalid.Reason == "SENT_INVITE_ID_DUPLICATE") && ctx.Err() == nil {
 			// This is still read-only preflight: no send intent or POST exists.
 			// A fresh complete snapshot may replace an inconsistent response;
 			// a second invalid response fails closed. Never retry a mutation.
-			sent, err = p.plexSentInvitations(ctx)
+			sent, err = p.plexServer().SentInvitationsForShare(ctx, account)
 		}
 	}
 	if err != nil {
@@ -165,7 +165,7 @@ func (p *serverConnection) sharePlexInvitation(ctx context.Context, account, use
 	body.Share.Invited = username
 	body.Settings = plexInviteSettings(grant)
 	if sendErr := p.plexServer().CreateShare(ctx, plan.Machine, body); sendErr != nil {
-		sent, err := p.plexSentInvitations(ctx)
+		sent, err := p.plexServer().SentInvitationsForShare(ctx, account)
 		if err != nil || !hasPlexSentInviteForServer(sent, account, plan.Machine) {
 			return false, plexShareFailure(sendErr)
 		}

@@ -217,7 +217,7 @@ func (a *App) sendPlexSelectedShare(ctx context.Context, job string, server, rev
 			return err
 		}
 	}
-	postInvites, err := owner.plexSentInvitations(ctx)
+	postInvites, err := owner.plexServer().SentInvitationsForShare(ctx, row.Account)
 	if err != nil {
 		return err
 	}

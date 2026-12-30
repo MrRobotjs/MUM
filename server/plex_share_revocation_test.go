@@ -11,7 +11,7 @@ import (
 )
 
 func TestPlexSelectedRevocationUsesRecordedShareAndCompleteAbsence(t *testing.T) {
-	for _, mode := range []string{"valid", "already-absent", "lost-response", "ghost-user", "ghost-share", "new-share-id", "reused-share-id", "pending-target", "truncated-users", "truncated-shares", "missing-count", "stale-provider", "changed-grant", "unrelated-invite"} {
+	for _, mode := range []string{"valid", "already-absent", "lost-response", "ghost-user", "ghost-share", "new-share-id", "reused-share-id", "pending-target", "truncated-users", "truncated-shares", "missing-count", "stale-provider", "changed-grant", "unrelated-invite", "unidentified-target"} {
 		t.Run(mode, func(t *testing.T) {
 			a, s, job, server, _ := selectedPlexCheckpointFixture(t)
 			plan := checkpointPlan()
@@ -112,6 +112,9 @@ func TestPlexSelectedRevocationUsesRecordedShareAndCompleteAbsence(t *testing.T)
 					}
 				case "plex.tv/api/invites/requested":
 					body = `<MediaContainer size="0"/>`
+					if deleted && mode == "unidentified-target" {
+						body = `<MediaContainer size="1"><Invite id="2" friend="1" home="0" server="1"><Server name="Family" numLibraries="6"/></Invite></MediaContainer>`
+					}
 					if deleted && (mode == "pending-target" || mode == "unrelated-invite") {
 						machine := "fixture-machine"
 						if mode == "unrelated-invite" {

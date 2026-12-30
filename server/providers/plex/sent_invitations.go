@@ -3,7 +3,7 @@ package plex
 import (
 	"context"
 	"slices"
-	"strconv"
+	"strings"
 
 	"app/server/providers/provider"
 )
@@ -24,6 +24,11 @@ type SentInvitation struct {
 	Shares               []SentShare
 }
 
+// HasUnidentifiedServer reports a server entry that Plex described by name alone.
+func (invite SentInvitation) HasUnidentifiedServer() bool {
+	return slices.ContainsFunc(invite.Shares, func(share SentShare) bool { return share.Machine == "" })
+}
+
 // SentInvitationList reads the owner's pending invitations. Account IDs are
 // taken only from the invitation's numeric id: email-only invitations cannot
 // be adopted as a verified account's.
@@ -32,8 +37,7 @@ func (s *Server) SentInvitationList(ctx context.Context) ([]SentInvitation, erro
 	if err != nil {
 		return nil, ShareInvalid("SENT_READ")
 	}
-	count, err := strconv.Atoi(response.Size)
-	if err != nil || count != len(response.Invites) || count > 10000 || response.Offset != "" && response.Offset != "0" || response.Total != "" && response.Total != response.Size {
+	if !CompleteList(response.Size, response.Offset, response.Total, len(response.Invites)) {
 		return nil, ShareInvalid("SENT_COUNT")
 	}
 	result := []SentInvitation{}
@@ -59,11 +63,17 @@ func (s *Server) SentInvitationList(ctx context.Context) ([]SentInvitation, erro
 		machines := map[string]bool{}
 		shareIDs := map[string]bool{}
 		for _, s := range invite.Servers {
-			if !provider.ValidID(s.Machine) || machines[s.Machine] {
+			// Plex sometimes sends only a display name and library count.
+			// Keep the share for account checks. A name cannot identify a server.
+			if s.Machine != "" {
+				if !provider.ValidID(s.Machine) || machines[s.Machine] {
+					return nil, ShareInvalid("SENT_SERVER_MACHINE")
+				}
+				machines[s.Machine] = true
+				item.Machines = append(item.Machines, s.Machine)
+			} else if strings.TrimSpace(s.Name) == "" {
 				return nil, ShareInvalid("SENT_SERVER_MACHINE")
 			}
-			machines[s.Machine] = true
-			item.Machines = append(item.Machines, s.Machine)
 			pending, pKnown := ExplicitBool(s.Pending)
 			owned, oKnown := ExplicitBool(s.Owned)
 			if s.ID != "" && (!NumericID(s.ID) || shareIDs[s.ID]) || s.Pending != "" && !pKnown || s.Owned != "" && !oKnown {
@@ -72,14 +82,30 @@ func (s *Server) SentInvitationList(ctx context.Context) ([]SentInvitation, erro
 			if s.ID != "" {
 				shareIDs[s.ID] = true
 			}
-			item.Shares = append(item.Shares, SentShare{Machine: s.Machine, ID: s.ID, Pending: pending, Owned: owned, Known: s.ID != "" && pKnown && oKnown})
+			item.Shares = append(item.Shares, SentShare{Machine: s.Machine, ID: s.ID, Pending: pending, Owned: owned, Known: s.Machine != "" && s.ID != "" && pKnown && oKnown})
 		}
-		if server != (len(item.Machines) > 0) {
+		if server != (len(item.Shares) > 0) {
 			return nil, ShareInvalid("SENT_SERVER_MISMATCH")
 		}
 		result = append(result, item)
 	}
 	return result, nil
+}
+
+// SentInvitationsForShare requires enough information to check a specific
+// account's server access. An unidentified share for that account can prove
+// neither that a server was shared nor that its share was removed.
+func (s *Server) SentInvitationsForShare(ctx context.Context, account string) ([]SentInvitation, error) {
+	invites, err := s.SentInvitationList(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, invite := range invites {
+		if invite.Account == account && invite.HasUnidentifiedServer() {
+			return nil, ShareInvalid("SENT_SERVER_MACHINE")
+		}
+	}
+	return invites, nil
 }
 
 // NoSentInvitationFor reports that no pending invitation names the account.

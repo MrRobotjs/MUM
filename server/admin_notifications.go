@@ -186,6 +186,15 @@ func readNotices(ctx context.Context, tx *sql.Tx, viewer notificationViewer, pic
 			item.Link = &link
 			items = append(items, item)
 			continue
+		case noticeBackupFailed:
+			item.Title, item.Message = "Backup failed", "MUM couldn’t make a backup. Backups in Settings says why."
+			if item.Resolved {
+				item.Message = "MUM couldn’t make a backup then. A later one worked."
+			}
+			link := "/admin/settings/backups"
+			item.Link = &link
+			items = append(items, item)
+			continue
 		case noticeInvitationUsed:
 			item.Title, item.Message = "Invitation used", fmt.Sprintf("%s joined with invitation %s.", joined, invitation)
 			link := "/admin/invites"

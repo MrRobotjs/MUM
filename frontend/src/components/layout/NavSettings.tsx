@@ -18,6 +18,7 @@ import {
   faBook,
   faCircleInfo,
   faNetworkWired,
+  faBoxArchive,
   faPlug,
   faBell,
   faCompass,
@@ -177,6 +178,11 @@ export function NavSettings() {
           title: 'Network',
           url: '/admin/settings/network',
           icon: faNetworkWired,
+        },
+        {
+          title: 'Backups',
+          url: '/admin/settings/backups',
+          icon: faBoxArchive,
         },
         {
           title: 'Jobs',

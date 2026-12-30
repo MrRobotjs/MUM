@@ -22,6 +22,7 @@ type syncScheduler struct {
 	planEndingsDone   chan struct{} // closed when the plan endings worker stops
 	planEndingsWake   chan struct{} // asks for a check after an approval
 	stripeDone        chan struct{} // closed when the payments worker stops
+	backupsDone       chan struct{} // closed when the backup worker stops
 	stripeWake        chan struct{} // asks for a look after someone paid
 	deviceNoticesDone chan struct{} // closed when the device notifications worker stops
 	handoffDone       chan struct{} // closed when the request hand-off worker stops
@@ -85,6 +86,10 @@ func (a *App) StartScheduler() error {
 	go func() {
 		defer close(s.stripeDone)
 		a.runStripeLoop(s.ctx)
+	}()
+	go func() {
+		defer close(s.backupsDone)
+		a.runBackupLoop(s.ctx)
 	}()
 	go func() {
 		defer close(s.deviceNoticesDone)
@@ -168,6 +173,7 @@ func (a *App) StartScheduler() error {
 			<-s.albumEditionsDone
 			<-s.planEndingsDone
 			<-s.stripeDone
+			<-s.backupsDone
 			<-s.deviceNoticesDone
 			<-a.discordBot.done
 		}()

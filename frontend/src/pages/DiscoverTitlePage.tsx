@@ -16,6 +16,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { SeasonList } from '../components/discover/SeasonList'
 import { Fact, FactSection } from '../components/discover/Facts'
 import { Poster, PosterCarousel } from '../components/library/LibraryOverview'
+import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { useDiscoverDetails } from '../hooks/useDiscover'
 import { describeMoney, describeRuntime, featuredCast, featuredCrew, describeSeasons, externalLinks, languageName, titleStatuses, tmdbScore, type DiscoverCollectionRef, type DiscoverDetails } from '../lib/discover'
 import { formatCalendarDate } from '../util/calendarDates'
@@ -123,6 +124,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
   const id = Number(tmdbId)
   const valid = (mediaType === 'movie' || mediaType === 'tv') && Number.isSafeInteger(id) && id > 0 && id <= 2147483648
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
+  useBreadcrumbNames({ title: details?.title })
   const request = useTitleRequest(details, details)
   const request4K = useTitleRequest(details, details, true)
   const [picking, setPicking] = useState<'standard' | '4k' | null>(null)

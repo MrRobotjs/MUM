@@ -56,6 +56,7 @@ var apiDetails = func() map[string]apiDetail {
 	maps.Copy(all, apiArrDetails)
 	maps.Copy(all, apiMessageDetails)
 	maps.Copy(all, apiSettingDetails)
+	maps.Copy(all, apiBackupDetails)
 	maps.Copy(all, apiPictureDetails)
 	return all
 }()

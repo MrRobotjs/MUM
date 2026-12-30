@@ -7,7 +7,7 @@ MUM runs on your own computer and keeps its data there. It has no account with u
 
 ## Protect the data folder
 
-To do its work, MUM needs keys that can manage your servers. **Anyone who can read MUM's [data folder](../install/#where-your-data-is), or a backup of it, can use those keys.** Give only yourself access to it, and store backups somewhere private.
+To do its work, MUM needs keys that can manage your servers. **Anyone who can read MUM's [data folder](../install/#where-your-data-is), or a backup of it, can use those keys.** Give only yourself access to it. Keep backups somewhere private too, or [protect them with a password](../backup-and-update/#protect-backups-with-a-password).
 
 | What | How it's kept |
 | --- | --- |
@@ -17,6 +17,7 @@ To do its work, MUM needs keys that can manage your servers. **Anyone who can re
 | Invite links, Plex sign-ins, Stripe key, Discord bot token | Encrypted. The keys for that are separate files in the same folder. |
 | Keys for your media servers and Arr apps, and your own TMDB key | Readable in the database. MUM needs them as they are. |
 | Discord app secret and webhooks | Readable in the database. |
+| Backups | Readable, unless you set a backup password. Then they're encrypted. |
 
 MUM doesn't store the passwords your guests choose in an invite, or the ones people type when they sign in with their media server login. It passes them on to that server.
 
@@ -58,7 +59,7 @@ MUM fetches most pictures itself and passes them on. A few, such as Discord prof
 6. Give helpers a [role](../roles/) with only the permissions they need.
 7. Make a separate key for MUM on each server, if the server allows it. You can then remove that one key without breaking anything else.
 8. Set **Maximum Uses** or an expiration on invites, and delete the ones you don't need.
-9. [Back up](../backup-and-update/) before every update, and update regularly.
+9. Leave automatic [backups](../backup-and-update/) on, keep one on another disk, and update regularly.
 
 Other websites can't show MUM inside their own pages, where someone could be tricked into clicking something, unless you [allow a dashboard](../open-to-others/#show-mum-in-a-dashboard) to. A link to MUM always works.
 

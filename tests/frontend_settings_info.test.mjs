@@ -26,7 +26,7 @@ test('Info settings has a route, navigation and real monitoring status', () => {
 test('System is the last Settings section, with the pages about MUM itself', () => {
   const nav = read('components/layout/NavSettings.tsx');
   const system = nav.slice(nav.indexOf("title: 'System'"), nav.indexOf('const canAccessSettings'));
-  assert.deepEqual([...system.matchAll(/title: '([^']+)'/g)].map(match => match[1]), ['System', 'Info', 'Network', 'Jobs', 'Cache', 'API Docs', 'API Debug']);
+  assert.deepEqual([...system.matchAll(/title: '([^']+)'/g)].map(match => match[1]), ['System', 'Info', 'Network', 'Backups', 'Jobs', 'Cache', 'API Docs', 'API Debug']);
   assert.match(system, /url: '\/admin\/api-docs',[^}]*newTab: true/);
   assert.doesNotMatch(nav, /settings\/advanced/);
   // Minimized to icons, an open section still shows its pages.

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBell, faCheck, faCircleInfo, faClock, faComment, faCreditCard, faExclamation, faFilm, faMusic, faServer, faShieldHalved, faThumbsUp, faTriangleExclamation, faUserClock, faUserPlus, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faBoxArchive, faBell, faCheck, faCircleInfo, faClock, faComment, faCreditCard, faExclamation, faFilm, faMusic, faServer, faShieldHalved, faThumbsUp, faTriangleExclamation, faUserClock, faUserPlus, faUserShield, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { PosterMark } from '../discover/StatusBadges';
 import { Poster } from '../library/LibraryOverview';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
@@ -43,6 +43,7 @@ const noticeLook = ({ notification_type: type, media_type, issue_status }: Notif
     case 'SERVER_UP': return { icon: faServer, tone: 'green' };
     case 'INVITATION_USED': return { icon: faUserPlus, tone: 'blue' };
     case 'AUTHENTICATOR_ON': return { icon: faShieldHalved, tone: 'green' };
+    case 'BACKUP_FAILED': return { icon: faBoxArchive, tone: 'red' };
     case 'WRONG_SIGN_IN_CODES': return { icon: faShieldHalved, tone: 'red' };
     case 'AUTHENTICATOR_OFF':
     case 'AUTHENTICATOR_REMOVED':

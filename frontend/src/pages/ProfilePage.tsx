@@ -12,6 +12,7 @@ import { ProfileRequestRow, RowList } from '../components/discover/RequestRow'
 import { Poster } from '../components/library/LibraryOverview'
 import { UserAvatar } from '../components/users/UserAvatar'
 import { useAuth } from '../contexts/AuthContext'
+import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { useProfile, useProfilesFeature } from '../hooks/useProfile'
 import { daysAgoText, describeMostWatched, joinedText, profileUnavailable, type Profile, type ProfileSection, type ProfileStream } from '../lib/profiles'
 import { ACCOUNT_PATH, appLinks, HOME_PATH } from '../router/appLinks'
@@ -119,6 +120,7 @@ const Loading = () => (
 const OneProfile = ({ userUuid }: { userUuid: string }) => {
   const [asOthers, setAsOthers] = useState(false)
   const { data: profile, error, mutate } = useProfile(userUuid, asOthers)
+  useBreadcrumbNames({ user: profile?.name })
   // A profile that was closed since it was read isn't shown any longer.
   const content = profileUnavailable(error) ? <Unavailable />
     : profile ? <ProfileView profile={profile} onSeeAsOthers={profile.sharing ? () => setAsOthers(true) : undefined} />

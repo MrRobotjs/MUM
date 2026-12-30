@@ -42,7 +42,7 @@ const ARR_APP_SETTINGS = ['edit_arr_apps', 'remove_arr_apps', 'keep_searching', 
 // The Settings overview opens for whoever has something to set there. Roles and
 // media servers can be seen without it.
 const SETTINGS_OVERVIEW = [
-  'general_settings', 'sign_in_settings', 'discover_settings', 'integrations_destinations', 'discord_bot', 'system_settings', 'view_logs',
+  'general_settings', 'sign_in_settings', 'discover_settings', 'integrations_destinations', 'discord_bot', 'system_settings', 'make_backups', 'view_logs',
   ...ARR_APP_SETTINGS, 'edit_media_servers', 'remove_media_servers', 'auto_languages', 'import_history', 'payment_settings',
 ] as const;
 /** The permissions an Admin page opens with, any one of them. Pages without their own are for administrators. */
@@ -70,6 +70,7 @@ export const adminPagePermissions = (pathname: string): readonly string[] => {
   if (path === '/admin/settings/integrations/discord/bot') return ['discord_bot'];
   if (within('/admin/settings/integrations') || path === '/admin/settings/destinations') return ['integrations_destinations'];
   if (['/admin/settings/info', '/admin/settings/network', '/admin/settings/cache'].includes(path)) return ['system_settings'];
+  if (path === '/admin/settings/backups') return ['make_backups'];
   if (path === '/admin/settings/jobs') return ['edit_media_servers', 'auto_languages', 'system_settings'];
   if (path === '/admin/settings/api-debug') return ['view_logs', 'system_settings'];
   if (within('/admin/servers')) {

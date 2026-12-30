@@ -74,7 +74,7 @@ func TestManagePermissionsHoldExactlyTheirParts(t *testing.T) {
 		"manage_libraries":     {"view_libraries", "sync_libraries"},
 		"manage_media_servers": {"view_media_servers", "edit_media_servers", "remove_media_servers", "auto_languages"},
 		"manage_arr_apps":      {"view_arr_apps", "edit_arr_apps", "remove_arr_apps", "keep_searching", "stuck_downloads"},
-		"manage_settings":      {"general_settings", "sign_in_settings", "discover_settings", "integrations_destinations", "discord_bot", "system_settings", "view_logs"},
+		"manage_settings":      {"general_settings", "sign_in_settings", "discover_settings", "integrations_destinations", "discord_bot", "system_settings", "make_backups", "view_logs"},
 	} {
 		got := slices.Clone(permissionByName(manage).Includes)
 		slices.Sort(got)

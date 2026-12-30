@@ -76,6 +76,7 @@ import AdminSettingsJobsPage from '../pages/AdminSettingsJobsPage';
 import AdminSettingsCachePage from '../pages/AdminSettingsCachePage';
 import AdminSettingsInfoPage from '../pages/AdminSettingsInfoPage';
 import AdminSettingsNetworkPage from '../pages/AdminSettingsNetworkPage';
+import AdminSettingsBackupsPage from '../pages/AdminSettingsBackupsPage';
 import AdminSettingsApiDebugPage from '../pages/AdminSettingsApiDebugPage';
 import AdminSettingsPage from '../pages/AdminSettingsPage';
 import RequestsPage from '../pages/RequestsPage';
@@ -88,12 +89,13 @@ import SetupMediaServicePage from '../pages/SetupMediaServicePage';
 import SetupServerAddPage from '../pages/SetupServerAddPage';
 import { ApproveSignInPage, PhoneTestPage } from '../pages/ApproveSignInPage';
 import SetupFinishPage from '../pages/SetupFinishPage';
+import { PageTitle } from '../components/layout/PageTitle';
 
 // Build TanStack Router route tree mirroring the previous React Router setup
 
 // Root with outlet
 const rootRoute = createRootRoute({
-  component: () => <Outlet />,
+  component: () => <><PageTitle /><Outlet /></>,
 })
 
 // Admin login route (actual admin login page)
@@ -323,6 +325,7 @@ const adminSettingsInfo = createRoute({
   component: AdminSettingsInfoPage,
 })
 const adminSettingsNetwork = createRoute({ getParentRoute: () => adminRoute, path: 'settings/network', component: AdminSettingsNetworkPage })
+const adminSettingsBackups = createRoute({ getParentRoute: () => adminRoute, path: 'settings/backups', component: AdminSettingsBackupsPage })
 const adminSettingsJobs = createRoute({
   getParentRoute: () => adminRoute,
   path: 'settings/jobs',
@@ -444,7 +447,7 @@ const routeTree = rootRoute.addChildren([
     adminSettings,
     adminSettingsGeneral,
     adminSettingsInfo,
-    adminSettingsNetwork,
+    adminSettingsNetwork, adminSettingsBackups,
     adminSettingsJobs,
     adminSettingsCache,
     adminRoles,

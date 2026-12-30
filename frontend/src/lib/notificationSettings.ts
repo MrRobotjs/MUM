@@ -53,6 +53,7 @@ export const TOPIC_TEXT: Record<string, { title: string; description?: string }>
   plans: { title: 'Plans', description: 'Started, not paid or ended' },
   payment_problems: { title: 'Payments and sign-ups that need you' },
   expired_accounts: { title: 'Accounts that expire' },
+  backups: { title: 'Backup failed', description: 'Only the owner gets this' },
   server_status: { title: 'Server down or back up', description: 'A media server stops or starts answering' },
   invitation_used: { title: 'Invitation used', description: 'Someone joined with an invitation' },
 }

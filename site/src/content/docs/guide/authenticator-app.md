@@ -108,4 +108,4 @@ Until someone has set theirs up, whoever knows their password can do it in their
 ## If you run MUM
 
 - Nobody can see someone else's codes or recovery codes, not even the owner.
-- `authenticator.key` in the data folder protects them. Keep it with your [backups](../backup-and-update/): without it, people who use an authenticator app can't sign in.
+- `authenticator.key` in the data folder protects them. It's in every [backup](../backup-and-update/). Without it, people who use an authenticator app can't sign in.

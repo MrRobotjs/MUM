@@ -53,6 +53,8 @@ var notificationTopics = []notificationTopic{
 	{ID: "payment_problems", Group: topicGroupAdmin, Shared: true, Kinds: []string{noticePaidWrong, noticeEndingsHeld}, InMUM: true, OnDevices: true, AlwaysInMUM: true, Permission: "administrator", Feature: "subscriptions"},
 	// Only the owner is told about expired accounts.
 	{ID: "expired_accounts", Group: topicGroupAdmin, Kinds: []string{"ACCOUNT_EXPIRED", "SERVICE_EXPIRED"}, InMUM: true, Permission: "owner"},
+	// So is the owner alone about backups, which only they can restore.
+	{ID: "backups", Group: topicGroupAdmin, Kinds: []string{noticeBackupFailed}, InMUM: true, OnDevices: true, AlwaysInMUM: true, Permission: "owner"},
 	{ID: "server_status", Group: topicGroupAdmin, Shared: true, Kinds: []string{noticeServerDown, noticeServerUp}, OnDevices: true, Permission: "administrator"},
 	{ID: "invitation_used", Group: topicGroupAdmin, Shared: true, Kinds: []string{noticeInvitationUsed}, Permission: "administrator"},
 }

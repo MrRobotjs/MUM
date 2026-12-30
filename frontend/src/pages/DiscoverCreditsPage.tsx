@@ -4,6 +4,7 @@ import { faArrowLeft, faCircleExclamation } from '@fortawesome/free-solid-svg-ic
 import { DISCOVER_GRID, PersonCard } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { Poster } from '../components/library/LibraryOverview'
+import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { useDiscoverDetails } from '../hooks/useDiscover'
 import { appLinks, appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -18,6 +19,7 @@ export const DiscoverCreditsPage = () => {
   const valid = (mediaType === 'movie' || mediaType === 'tv') && (part === 'cast' || part === 'crew') && Number.isSafeInteger(id) && id > 0 && id <= 2147483648
   // The same request as the title page, so coming from it needs no new fetch.
   const { details, error, loading } = useDiscoverDetails(valid ? { media_type: mediaType, tmdb_id: id, tvdb_id: tvdb } : null)
+  useBreadcrumbNames({ title: details?.title })
   const heading = part === 'cast' ? 'Full cast' : 'Full crew'
   const people = !details ? [] : part === 'cast'
     ? details.cast.map((c) => ({ key: `${c.name}|${c.character}`, id: c.id, name: c.name, role: c.character, photo: c.profile_url }))

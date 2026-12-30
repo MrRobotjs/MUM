@@ -51,3 +51,23 @@ test('breadcrumbs leave out Admin pages the account cannot open',async()=>{
  assert.deepEqual(shown('/admin/settings/roles/mods/edit','view_roles','general_settings'),['Settings','Roles','Mods']);
  assert.deepEqual(shown('/issues/new'),b('/issues/new').map(c=>c.label));
 });
+
+test('the browser tab names the open page, then this MUM',async()=>{
+ const {pageTitle}=await loadFrontend("export * from './src/lib/pageTitle';");
+ const title=(path,names={})=>pageTitle(path,names,'Movie Club');
+ for(const [path,expected] of [
+  ['/home','Home'],['/login','Sign in'],['/invite/abc','Invitation'],['/setup/account','Setup'],['/account','Account Settings'],
+  ['/admin/users','Users'],['/admin/settings/backups','Backups'],['/admin/settings/backups/','Backups'],['/admin/settings/api-debug','API Debug'],['/admin/api-docs','API Docs'],
+  ['/discover','Discover'],['/admin/settings/discover','Discover settings'],['/admin/settings/subscriptions','Subscription settings'],
+  ['/admin/settings/general','General settings'],['/admin/settings/users/general','User settings'],['/issues/12','Issue #12'],
+  ['/admin/servers/plex/attic','Attic'],['/admin/servers/plex/attic/graphs','Graphs - Attic'],
+  ['/admin/arr-apps/radarr','Radarr'],['/admin/arr-apps/radarr/keep-searching','Keep searching - Radarr'],['/admin/settings/arr-apps/radarr','Radarr settings'],
+ ]) assert.equal(title(path),`${expected} - Movie Club`,path);
+ assert.equal(title('/'),'Movie Club');
+ assert.equal(title('/admin/users/11111111-1111-4111-8111-111111111111',{user:'june'}),'june - Movie Club');
+ assert.equal(title('/profile/11111111-1111-4111-8111-111111111111',{user:'June'}),'June - Movie Club');
+ assert.equal(title('/discover/movie/603'),'Movie - Movie Club','until the title has loaded');
+ assert.equal(title('/discover/movie/603',{title:'The Matrix'}),'The Matrix - Movie Club');
+ assert.equal(title('/discover/tv/1399/cast',{title:'Severance'}),'Full Cast - Severance - Movie Club');
+ assert.equal(title('/admin/settings/media-servers/plex/servers/3/edit',{server:'Attic'}),'Attic settings - Movie Club');
+});

@@ -32,6 +32,7 @@ var publicAPIRoutes = map[string]string{
 	"GET /api/activity/avatars/{item}":                                                 "Signed, short-lived link; administrator session and current avatar source are rechecked on every fetch",
 	"GET /api/profiles/{user}/posters/{kind}/{item}":                                   "Signed, short-lived link; the session, that the profile still shows this part, and that the title isn't from a private library are rechecked on every fetch",
 	"GET /api/activity/images/{item}":                                                  "Signed, short-lived link; the session, its right to see the stream (administrator, or the stream is its own) and current activity are rechecked on every fetch",
+	"GET /api/settings/backups/download/{ticket}":                                      "A link that works once, within a minute; the owner's session is rechecked",
 	"GET /api/openapi/openapi.json":                                                    "This document",
 	"GET /api/health":                                                                  "Health check",
 	"GET /api/setup/status":                                                            "First-run setup state",

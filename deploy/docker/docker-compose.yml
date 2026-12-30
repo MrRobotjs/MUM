@@ -22,7 +22,10 @@ services:
     ports:
       - "5699:5699"   # host:container; change the left side to use another host port
     volumes:
-      - mum-data:/data   # SQLite database, keys and mum-config.json; back this up
+      - mum-data:/data   # SQLite database, keys and mum-config.json
+      # Backups made in MUM. To keep them on another disk, replace "mum-backups"
+      # with a folder there that user 1000 can write to, such as /mnt/backups:
+      - mum-backups:/data/backups
     environment:
       TZ: America/Denver   # your time zone
       # Behind a reverse proxy (Caddy, nginx, Traefik...) that terminates HTTPS,
@@ -35,3 +38,4 @@ services:
 
 volumes:
   mum-data:
+  mum-backups:

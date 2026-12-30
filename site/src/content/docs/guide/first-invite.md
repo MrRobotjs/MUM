@@ -64,4 +64,4 @@ Check the name twice before you delete. It can't be undone.
 1. [Open MUM to other people](../open-to-others/), so your link works outside your home.
 2. [Invite someone](../invite/) for real. That page explains the limits and the other choices.
 3. [Link accounts together](../link-accounts/) for people who already use more than one server.
-4. [Back up MUM](../backup-and-update/) once it's set up the way you like.
+4. MUM [backs itself up](../backup-and-update/) every night. Choose a folder on another disk for it, or download a backup once everything is set up the way you like.

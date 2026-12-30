@@ -4,6 +4,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faClock, faPen, faPlay, faCircleInfo } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
+import { BackupJobRow } from '../components/settings/BackupJobRow';
 import { NextRunCells, TaskState } from '../components/settings/NextRunCells';
 import { RefreshRunLog } from '../components/settings/RefreshRunLog';
 import { ServerChip } from '../components/settings/ServerChip';
@@ -35,7 +36,7 @@ const AUTO_LANGUAGE_STATES = { off: 'Off', running: 'Running', recovering: 'Reco
 
 /**
  * Jobs: each server's users and libraries refreshes, with their schedule, and
- * each Plex server's Auto Languages check. Edit sets how one runs; Run now starts it.
+ * each Plex server's Auto Languages check, and MUM's own backup. Edit sets how one runs; Run now starts it.
  */
 export const AdminSettingsJobsPage = () => {
   const { success, error: showError } = useAlerts();
@@ -45,6 +46,8 @@ export const AdminSettingsJobsPage = () => {
   const canSchedule = canEditServers || hasPermission('system_settings');
   const canSyncLibraries = hasPermission('sync_libraries');
   const canSetLanguages = hasPermission('auto_languages');
+  const canBackUp = hasPermission('make_backups');
+  const shown = [canSchedule && "each server's users and libraries", canSetLanguages && "each Plex server's Auto Languages check", canBackUp && "MUM's own backup"].filter(part => part !== false);
   const actor = user?.uuid;
   const refreshes = useScheduledTasks();
   // The refreshes belong to Edit Media Servers and System Settings, the Auto Languages checks to Auto Languages.
@@ -127,7 +130,7 @@ export const AdminSettingsJobsPage = () => {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Jobs" description={`${canSchedule && canSetLanguages ? "Refreshing each server's users and libraries, and each Plex server's Auto Languages check." : canSchedule ? "Refreshing each server's users and libraries." : "Each Plex server's Auto Languages check."} Edit how a job runs${canEditServers || canSyncLibraries || canSetLanguages ? ', or run it now' : ''}.`} />
+      <PageHeader title="Jobs" description={`What MUM does on its own: ${shown.length > 1 ? `${shown.slice(0, -1).join(', ')}, and ` : ''}${shown[shown.length - 1]}. Edit how a job runs${canEditServers || canSyncLibraries || canSetLanguages || canBackUp ? ', or run it now' : ''}.`} />
       <Card>
         <CardHeader>
           <div className="flex items-center gap-3">
@@ -156,7 +159,8 @@ export const AdminSettingsJobsPage = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {!loading && !error && tasks.length === 0 && (languages.data ?? []).length === 0 && <TableRow><TableCell colSpan={6} className="text-muted-foreground">No jobs yet.{canEditServers && ' Add a media server to refresh its users and libraries.'}</TableCell></TableRow>}
+                {!loading && !error && tasks.length === 0 && (languages.data ?? []).length === 0 && !canBackUp && <TableRow><TableCell colSpan={6} className="text-muted-foreground">No jobs yet.{canEditServers && ' Add a media server to refresh its users and libraries.'}</TableCell></TableRow>}
+                {canBackUp && <BackupJobRow />}
                 {tasks.map(task => {
                   const running = isTaskRunning(task);
                   const busy = running || starting === task.id;

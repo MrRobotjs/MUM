@@ -33,7 +33,7 @@ FROM alpine:3.25
 # CA certificates for HTTPS to media services and plex.tv; tzdata for TZ.
 RUN apk add --no-cache ca-certificates tzdata \
  && adduser -D -H -u 1000 mum \
- && mkdir /data && chown mum:mum /data
+ && mkdir -p /data/backups && chown -R mum:mum /data
 COPY --from=build /out/mum /usr/local/bin/mum
 COPY LICENSE /usr/share/licenses/mum/LICENSE
 LABEL org.opencontainers.image.title="MUM" \

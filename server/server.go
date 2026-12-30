@@ -88,6 +88,7 @@ type App struct {
 	diskImages       *diskImageCache
 	debugLogs        *debugPayloadLog
 	tautulli         tautulliBoard
+	backups          backupRuntime
 	seerr            seerrBoard
 	plexCounts       plexCountCache
 	refreshProgress  refreshProgressBoard
@@ -125,7 +126,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	}
 	a := &App{logger: slog.Default(), store: store, queue: queue, dummyHash: dummy, passwordSlots: make(chan struct{}, 4), attempts: make(map[string]attemptWindow)}
 	schedulerCtx, schedulerCancel := context.WithCancel(context.Background())
-	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), planEndingsDone: make(chan struct{}), planEndingsWake: make(chan struct{}, 1), stripeDone: make(chan struct{}), deviceNoticesDone: make(chan struct{}), stripeWake: make(chan struct{}, 1), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
+	a.scheduler = &syncScheduler{ctx: schedulerCtx, cancel: schedulerCancel, done: make(chan struct{}), healthDone: make(chan struct{}), refreshDone: make(chan struct{}), keepSearchingDone: make(chan struct{}), autoLanguagesDone: make(chan struct{}), handoffDone: make(chan struct{}), albumEditionsDone: make(chan struct{}), planEndingsDone: make(chan struct{}), planEndingsWake: make(chan struct{}, 1), stripeDone: make(chan struct{}), backupsDone: make(chan struct{}), deviceNoticesDone: make(chan struct{}), stripeWake: make(chan struct{}, 1), handoffWake: make(chan struct{}, 1), requestCheckWake: make(chan struct{}, 1), runner: newUUID()}
 	a.refreshListSlot = make(chan struct{}, 1)
 	a.startup = defaultStartupSettings(store.dataDir)
 	a.framePolicy.Store(newFramePolicy(a.frameSites(context.Background())))
@@ -397,6 +398,15 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("POST /api/settings/network/phone-test", a.startPhoneReach)
 	handle("GET /api/settings/network/phone-test/{test}", a.phoneReachResult)
 	handle("PUT /api/settings/log-level", a.saveLogLevel)
+	handle("GET /api/settings/backups", a.backupsPage)
+	handle("POST /api/settings/backups", a.makeBackupNow)
+	handle("PUT /api/settings/backups", a.saveBackupSettings)
+	handle("POST /api/settings/backups/file", a.uploadBackup)
+	handle("DELETE /api/settings/backups/restore", a.cancelRestore)
+	handle("DELETE /api/settings/backups/{backup}", a.deleteBackup)
+	handle("POST /api/settings/backups/{backup}/download", a.startBackupDownload)
+	handle("GET /api/settings/backups/download/{ticket}", a.downloadBackup)
+	handle("POST /api/settings/backups/{backup}/restore", a.restoreBackup)
 	handle("PUT /api/settings/home-message", a.saveHomeMessage)
 	handle("GET /api/settings/sign-in", a.signInSettings)
 	handle("GET /api/settings/sign-in/passwordless", a.passwordlessAccounts)

@@ -63,7 +63,8 @@ services:
     ports:
       - "5699:5699" # change the left number to use another port
     volumes:
-      - mum-data:/data # the database and keys; back this up
+      - mum-data:/data # the database and keys
+      - mum-backups:/data/backups # or a folder on another disk, such as /mnt/backups:/data/backups
     environment:
       TZ: America/New_York # your time zone
       # Behind a reverse proxy, trust it for visitors' real addresses and HTTPS:
@@ -72,6 +73,7 @@ services:
 
 volumes:
   mum-data:
+  mum-backups:
 ```
 
 ```sh
@@ -106,7 +108,7 @@ docker compose up -d --build
 
 </details>
 
-To update, back up your data first, then run `docker compose pull` and `docker compose up -d`.
+To update, run `docker compose pull` and `docker compose up -d`. MUM makes a backup by itself before a new version changes its database.
 
 ### Windows, Linux and macOS
 

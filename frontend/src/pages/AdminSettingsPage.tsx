@@ -11,6 +11,7 @@ import {
   faChevronRight,
   faCircleInfo,
   faNetworkWired,
+  faBoxArchive,
   faPlug,
   faBell,
   faCompass,
@@ -163,6 +164,12 @@ export const AdminSettingsPage = () => {
           description="Set how MUM is reached, and which proxies and websites it trusts"
           icon={<FontAwesomeIcon icon={faNetworkWired} className="size-6" />}
           href="/admin/settings/network"
+        />
+        <SettingsCategory
+          title="Backups"
+          description="Copies of everything in MUM, and restoring one"
+          icon={<FontAwesomeIcon icon={faBoxArchive} className="size-6" />}
+          href="/admin/settings/backups"
         />
         <SettingsCategory
           title="Jobs"

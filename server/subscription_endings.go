@@ -228,6 +228,11 @@ func holdPlanEndings(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE plan_members SET held_at=?1,revision=revision+1,updated_at=?1 WHERE "+fresh, at); err != nil {
 		return err
 	}
+	return noticeHeldEndings(ctx, tx, at)
+}
+
+// noticeHeldEndings tells administrators, once, that endings are held.
+func noticeHeldEndings(ctx context.Context, tx *sql.Tx, at string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO admin_notifications(notification_type,audience,occurred_at) SELECT ?,'administrators',?
 	 WHERE NOT EXISTS(SELECT 1 FROM admin_notifications WHERE notification_type=? AND resolved=0)`, noticeEndingsHeld, at, noticeEndingsHeld)
 	return err

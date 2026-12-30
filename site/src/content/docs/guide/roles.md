@@ -50,7 +50,10 @@ A few things still need **Administrator**: the API Docs page, importing requests
 | Integrations and Destinations | Signing in with Discord, the key for the map, and where MUM sends messages |
 | Discord Bot | The [Discord bot](../discord-bot/) and everything it shows in Discord, also who is watching and who asked for what |
 | System Settings | Network, how long people stay signed in, when jobs run, the image cache, and what API Debug records |
+| Make Backups | The [Backups](../backup-and-update/) page: seeing the list, and **Back up now** |
 | View Logs | The Dashboard with recent activity, and API Debug |
+
+Only the owner can download, restore or delete a backup, or change the backup settings, because a backup holds everything in MUM.
 
 Some things need two permissions:
 

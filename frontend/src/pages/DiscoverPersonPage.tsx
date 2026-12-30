@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faUser } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_GRID, DiscoverPoster } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
+import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { useDiscoverPerson } from '../hooks/useDiscover'
 import { describeLifespan, type DiscoverCredit, type DiscoverMediaType } from '../lib/discover'
 import { appPaths } from '../router/appLinks'
@@ -52,6 +53,7 @@ export const DiscoverPersonPage = () => {
   const id = Number(personId)
   const valid = Number.isSafeInteger(id) && id > 0 && id <= 2147483648
   const { person, error, loading } = useDiscoverPerson(valid ? id : null)
+  useBreadcrumbNames({ title: person?.name })
   const [filter, setFilter] = useState<Filter>('all')
   const [fullBio, setFullBio] = useState(false)
   const [photoFailed, setPhotoFailed] = useState(false)

@@ -25,6 +25,7 @@ var migrationFiles embed.FS
 type Store struct {
 	writer                  *sql.DB
 	reader                  *sql.DB
+	path                    string
 	dataDir                 string
 	secretsMu               sync.Mutex
 	directoryLock           *dataDirectoryLock
@@ -56,13 +57,21 @@ func sqliteDSN(path string, readOnly bool) string {
 
 // OpenStore opens a disk-backed database and verifies/applies embedded migrations.
 // Existing Flask databases are rejected, never upgraded implicitly in place.
-func OpenStore(ctx context.Context, path string) (*Store, error) { return openStore(ctx, path, false) }
+func OpenStore(ctx context.Context, path string) (*Store, error) {
+	return openStore(ctx, path, false, nil)
+}
+
+// OpenPreparedStore is OpenStore that first runs prepare on the data folder,
+// while no other MUM can use it and the database isn't open yet.
+func OpenPreparedStore(ctx context.Context, path string, prepare func(directory string) error) (*Store, error) {
+	return openStore(ctx, path, false, prepare)
+}
 
 // Recovery requires an existing fully current Go schema; it never creates or migrates a database.
 func OpenRecoveryStore(ctx context.Context, path string) (*Store, error) {
-	return openStore(ctx, path, true)
+	return openStore(ctx, path, true, nil)
 }
-func openStore(ctx context.Context, path string, recovery bool) (_ *Store, err error) {
+func openStore(ctx context.Context, path string, recovery bool, prepare func(directory string) error) (_ *Store, err error) {
 	if path == "" || path == ":memory:" {
 		return nil, errors.New("a disk-backed database path is required")
 	}
@@ -95,6 +104,12 @@ func openStore(ctx context.Context, path string, recovery bool) (_ *Store, err e
 	if err != nil {
 		return nil, err
 	}
+	if prepare != nil {
+		if err = prepare(directory); err != nil {
+			lock.Close()
+			return nil, err
+		}
+	}
 	dsn := sqliteDSN(absolute, false)
 	if recovery {
 		dsn = strings.Replace(dsn, "mode=rwc", "mode=rw", 1)
@@ -104,7 +119,7 @@ func openStore(ctx context.Context, path string, recovery bool) (_ *Store, err e
 		lock.Close()
 		return nil, err
 	}
-	s := &Store{writer: writer, dataDir: filepath.Dir(absolute), directoryLock: lock}
+	s := &Store{writer: writer, path: absolute, dataDir: filepath.Dir(absolute), directoryLock: lock}
 	defer func() {
 		if err != nil {
 			_ = s.Close()
@@ -231,13 +246,9 @@ var rebuildMigrations = []string{"095_lidarr_apps.sql", "100_album_requests.sql"
 
 // migrate applies the migrations this database doesn't have yet.
 func (s *Store) migrate(ctx context.Context) error {
-	entries, err := migrationFiles.ReadDir("go_migrations")
+	files, err := migrationNames()
 	if err != nil {
 		return err
-	}
-	files := make([]string, len(entries))
-	for i, entry := range entries {
-		files[i] = entry.Name()
 	}
 	// This is the only startup connection.
 	conn, err := s.writer.Conn(ctx)

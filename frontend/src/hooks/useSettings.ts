@@ -1,3 +1,4 @@
+import { BACKUPS_PATH, fetchBackups, type Backups } from '../lib/backups';
 import useSWR from 'swr';
 import { requestJson } from '../util/apiClient';
 import type { NetworkSettings } from '../lib/networkSettings';
@@ -70,6 +71,14 @@ export const useNetworkSettings = () => {
   );
 
   return { settings: data?.data ?? null, loading: isLoading, error, refresh: mutate };
+};
+
+/** The backups. Read again while one is made or a restore is checked, more often while a restore waits for a restart, and otherwise each minute. */
+export const useBackups = () => {
+  const { data, error, isLoading, mutate } = useSWR<{ data: Backups }>(BACKUPS_PATH, fetchBackups, {
+    refreshInterval: (latest) => (latest?.data.making || latest?.data.restore?.state === 'checking' ? 1000 : latest?.data.restore?.state === 'ready' ? 5000 : 60000),
+  });
+  return { data: data?.data ?? null, loading: isLoading, error, refresh: mutate };
 };
 
 /** How Discord is set up. Off (enabled false) reads nothing. */

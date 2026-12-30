@@ -19,8 +19,25 @@ func roleMergeStore(t *testing.T, fill string) *Store {
 func storeBefore(t *testing.T, version, fill string) *Store {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "app.sqlite")
+	databaseBefore(t, path, version, fill)
+	s, err := OpenStore(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+// databaseBefore makes a database as it was before a migration.
+func databaseBefore(t *testing.T, path, version, fill string) {
+	t.Helper()
 	db, err := sql.Open("sqlite", sqliteDSN(path, false))
 	if err != nil {
+		t.Fatal(err)
+	}
+	// A test's database doesn't have to survive a power cut.
+	db.SetMaxOpenConns(1)
+	if _, err = db.Exec("PRAGMA synchronous=OFF"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec(`CREATE TABLE schema_migrations(version TEXT PRIMARY KEY,checksum TEXT NOT NULL,applied_at TEXT NOT NULL)`); err != nil {
@@ -52,12 +69,6 @@ func storeBefore(t *testing.T, version, fill string) *Store {
 	if err = db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err := OpenStore(t.Context(), path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { s.Close() })
-	return s
 }
 
 const roleMergeFixture = `

@@ -18,7 +18,7 @@ Clearing your list changes nothing else. Requests, issues and plans stay as they
 | Everyone | Your requests being approved, declined or ready, news on issues you reported or follow, changes to your own plan, and changes to your [authenticator app](../authenticator-app/) or wrong codes entered for you |
 | People who review requests or issues | New requests and requests that failed, or new issues and replies |
 | Administrators | All of the above, plus plans that start, end or aren't paid, a media server that stops or starts answering, and used invitations |
-| The owner | All of the above, plus accounts that expire |
+| The owner | All of the above, plus accounts that expire and a [backup](../backup-and-update/) that failed |
 
 ## Choose what you hear about
 

@@ -76,6 +76,8 @@ func TestArrAppsAndSettingsNeedTheirOwnPermission(t *testing.T) {
 		"PUT /api/settings/streaming-map":                   {"integrations_destinations"},
 		"GET /api/settings/network":                         {"system_settings"},
 		"PATCH /api/settings/network":                       {"system_settings"},
+		"GET /api/settings/backups":                         {"make_backups"},
+		"POST /api/settings/backups":                        {"make_backups"},
 		"PUT /api/settings/log-level":                       {"system_settings"},
 		"GET /api/settings/sessions":                        {"system_settings"},
 		"PUT /api/settings/sessions":                        {"system_settings"},
@@ -100,7 +102,7 @@ func TestArrAppsAndSettingsNeedTheirOwnPermission(t *testing.T) {
 		"GET /api/admin-requests/seerr-import":              {},
 	}
 	for _, permission := range []string{"view_arr_apps", "edit_arr_apps", "remove_arr_apps", "keep_searching", "stuck_downloads", "manage_arr_apps",
-		"general_settings", "sign_in_settings", "discover_settings", "integrations_destinations", "discord_bot", "system_settings", "view_logs", "manage_settings", "view_media_servers"} {
+		"general_settings", "sign_in_settings", "discover_settings", "integrations_destinations", "discord_bot", "system_settings", "make_backups", "view_logs", "manage_settings", "view_media_servers"} {
 		token, _ := f.holder(t, permission, permission)
 		held := append([]string{permission}, permissionByName(permission).Includes...)
 		for route, needed := range opens {

@@ -17,14 +17,18 @@ services:
     ports:
       - "5699:5699"
     volumes:
-      - mum-data:/data # back this up
+      - mum-data:/data # the database and keys
+      - mum-backups:/data/backups # or a folder on another disk
     environment:
       TZ: America/New_York # your time zone
     stop_grace_period: 30s
 
 volumes:
   mum-data:
+  mum-backups:
 ```
+
+To keep [backups](../backup-and-update/) on another disk, replace `mum-backups` in the first list with a folder there, such as `/mnt/backups:/data/backups`. User 1000 must be able to write to it.
 
 Start it with `docker compose up -d`, then open `http://localhost:5699`, or your server's address with the same port.
 
@@ -88,8 +92,8 @@ In Docker it's the `mum-data` volume. Without Docker it's one folder:
 
 To use another folder, start MUM with `--data-dir "path/to/folder"`.
 
-:::caution[Back up the whole folder, not just the database]
-It also holds keys that can't be made again. See [Back up and update](../backup-and-update/).
+:::caution[Copy the whole folder, not just the database]
+It also holds keys that can't be made again. The [backups MUM makes](../backup-and-update/) have everything in them.
 :::
 
 ## Start MUM with the computer

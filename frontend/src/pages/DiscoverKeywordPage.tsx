@@ -1,6 +1,7 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCircleExclamation, faTag } from '@fortawesome/free-solid-svg-icons'
+import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { DiscoverPagedGrid } from '../components/discover/DiscoverPagedGrid'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { useDiscoverKeyword } from '../hooks/useDiscover'
@@ -22,6 +23,7 @@ export const DiscoverKeywordPage = () => {
   const valid = Number.isSafeInteger(id) && id > 0 && id <= 2147483648
   const { keyword, titles, error, loading, loadingMore, hasMore, loadMore, retry } = useDiscoverKeyword(valid ? id : null, type)
   const name = keyword ? keyword.name.charAt(0).toUpperCase() + keyword.name.slice(1) : null
+  useBreadcrumbNames({ title: name ?? undefined })
 
   return (
     <div className="space-y-6">

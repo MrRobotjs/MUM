@@ -72,24 +72,30 @@ The folder contains:
 - `authenticator.key`: protects people's authenticator apps, if anyone uses one. **It cannot be recreated.** Without it their codes can't be checked, so they can't sign in.
 - `stripe.key`: protects your Stripe key, if you take payments. Without it, enter the Stripe key again.
 - `discord.key`: protects your Discord bot's token, if you use the bot. Without it, paste the token again.
+- `backup.key`: protects the backup password, if you set one. Without it, enter the password again.
+- `backups`: the backups MUM makes, unless you chose another folder.
 - `Image Cache`: cached server images, organized by service and server. Configure the shared or per-server disk limit under **Settings → System → Cache**; the default shared limit is 1 GiB. Cached images can be removed and fetched again when available.
 - `.mum.lock`: stops two copies of MUM from using the same folder. Leave it alone.
 
 ### Backups
 
+MUM makes a backup of everything each night and keeps the newest seven. The owner can change this, make one right away, download one and restore one under **Settings → System → Backups**. Choose a folder on another disk there, or download a backup now and then, so a broken disk doesn't take the backups with it.
+
+To copy everything by hand instead:
+
 1. Stop MUM.
 2. Copy the **whole data folder** somewhere safe.
 3. Start MUM again.
 
-To restore, stop MUM and put the copied folder back. A copy of the database alone is not a complete backup, because the key files are needed too.
+To restore that copy, stop MUM and put the folder back. A copy of the database alone is not a complete backup, because the key files are needed too.
 
 ### Updating
 
-1. Stop MUM and back up the data folder.
+1. Stop MUM.
 2. Replace the program file with the new version.
-3. Start MUM. It updates the database automatically.
+3. Start MUM. It updates the database automatically, and makes a backup first when the database has to change.
 
-Don't go back to an older version with data from a newer one; MUM refuses to start in that case. Restore your backup instead.
+Don't go back to an older version with data from a newer one; MUM refuses to start in that case.
 
 ### Locked out of the owner account
 
@@ -235,9 +241,10 @@ Notes:
 - The root Dockerfile builds both the frontend and Go app. Go and Node.js are only needed inside the build containers.
 - A first Docker start uses its own data volume, separate from the executable's data folder. To keep your current Go setup, stop the executable and copy its whole data folder (including keys) into the volume before starting the container; never run both against the same folder.
 - If the executable already uses port 5699, stop it first or publish another host port, such as `"5700:5699"`. Services running on the Docker host use `host.docker.internal` on Docker Desktop, rather than `localhost` inside the container.
-- Update: back up first, download the new source code, then run the same `up -d --build` command again.
+- Backups made in MUM are in their own volume, `mum-go_mum-backups`. To keep them on another disk, replace `mum-backups` in the compose file with a folder there, such as `/mnt/backups:/data/backups`, and run `docker compose up -d`. User 1000 must be able to write to it.
+- Update: download the new source code, then run the same `up -d --build` command again.
 
-**Back up the volume** (from the source folder):
+**Copy the data volume by hand** (from the source folder):
 
 ```sh
 docker compose stop
@@ -249,7 +256,7 @@ docker compose start
 
 ```sh
 docker compose stop
-docker run --rm -v mum-go_mum-data:/data -v "$PWD":/backup alpine sh -c "rm -rf /data/* /data/.mum.lock && tar xzf /backup/mum-backup.tgz -C /data && chown -R 1000:1000 /data"
+docker run --rm -v mum-go_mum-data:/data -v "$PWD":/backup alpine sh -c "find /data -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} + && tar xzf /backup/mum-backup.tgz -C /data && chown -R 1000:1000 /data"
 docker compose start
 ```
 

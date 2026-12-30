@@ -493,6 +493,17 @@ var apiGroups = []apiGroup{
 		{"PUT /api/settings/subscriptions/stripe", "payment_settings", "Connect Stripe", "Checks and saves a key of your Stripe account, or changes only `test_payments`. MUM asks Stripe itself who paid, so Stripe needs no address of MUM. When a payment fails, the person's grace period starts; when it is over, MUM cancels the subscription at Stripe and then ends the plan. While Stripe can't be reached nobody loses access."},
 		{"POST /api/settings/subscriptions/stripe/disconnect", "payment_settings", "Disconnect Stripe", "Forgets the key. Only while nobody pays through Stripe."},
 	}},
+	{"Settings", "Backups", "Copies of MUM's database and keys, and restoring one.", []apiEndpoint{
+		{"GET /api/settings/backups", "make_backups", "List backups", "The backups in the backup folder, newest first, and how the last one went. The settings, the folder and restoring are only shown to the owner."},
+		{"POST /api/settings/backups", "make_backups", "Make a backup now", "Starts a backup, which can take a while. Read **List backups** until `making` is false. People can go on using MUM. It stays until the owner deletes it."},
+		{"PUT /api/settings/backups", forOwner, "Save the backup settings", "Changes when MUM makes backups, where they go, how many stay, and whether they need a password."},
+		{"DELETE /api/settings/backups/{backup}", forOwner, "Delete a backup", "Deletes its file."},
+		{"POST /api/settings/backups/{backup}/download", forOwner, "Get a link to download a backup", "Asks for your password, because a backup holds everyone's data and MUM's keys. The link works once, within a minute."},
+		{"GET /api/settings/backups/download/{ticket}", forAnyone, "Download a backup", "The backup's file."},
+		{"POST /api/settings/backups/file", forOwner, "Send a backup to restore", "For a backup that isn't in the backup folder. Send the file itself as the body, as `application/octet-stream`, up to 32 GiB. MUM forgets it after an hour if it isn't restored."},
+		{"POST /api/settings/backups/{backup}/restore", forOwner, "Restore a backup", "Checks the backup and gets it ready. Read **List backups** until `restore` is `ready`, then restart MUM. Until then nothing changes. Afterwards everyone signs in again."},
+		{"DELETE /api/settings/backups/restore", forOwner, "Cancel a restore", "Forgets a restore that is checked or waits for a restart."},
+	}},
 	{"Settings", "Jobs and cache", "Scheduled tasks and the pictures MUM keeps on disk.", []apiEndpoint{
 		{"GET /api/settings/scheduled-tasks", "edit_media_servers", "List scheduled tasks", "What MUM does on a schedule, when it last ran and when it runs next. Also for people with System Settings, and for people with Sync Libraries, who get only the library refreshes."},
 		{"GET /api/settings/image-cache", "system_settings", "Get the image cache settings", "How much space cached pictures use, and the limits."},

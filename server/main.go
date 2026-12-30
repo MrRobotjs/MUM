@@ -100,11 +100,18 @@ func run() error {
 		}
 		return runOwnerRecovery(ctx, *dataDir, os.Stdin, os.Stdout)
 	}
-	store, err := OpenStore(ctx, filepath.Join(*dataDir, "mum.sqlite"))
+	var start startupBackups
+	store, err := OpenPreparedStore(ctx, filepath.Join(*dataDir, databaseFile), func(directory string) (err error) {
+		start, err = prepareData(ctx, directory, inDocker(os.Getenv))
+		return err
+	})
 	if err != nil {
 		return err
 	}
 	defer store.Close()
+	if err := store.settleStart(ctx, start); err != nil {
+		return err
+	}
 	// Loaded after the store has locked the data directory, so the first-run
 	// settings file is created once.
 	settings, err := loadRuntimeConfig(*dataDir, os.Getenv, flags)

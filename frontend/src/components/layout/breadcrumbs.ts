@@ -21,12 +21,12 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
     // The admin servers page is the sidebar's "Media Servers" page.
     const label = segment === 'servers' && index === 0 && admin ? 'Media Servers' : segment === 'account' && index === 0 && !admin ? 'Account Settings' : segment
       .split(/[-_]/)
-      .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+      .map(word => word === 'api' ? 'API' : word.charAt(0).toUpperCase() + word.slice(1))
       .join(' ');
 
     // A Discover title's address has no page at ".../discover/movie"; the
-    // title itself is labelled by its type, a collection as Collection, and
-    // its full cast or crew page follows it.
+    // open page gives the title's name, and until it has loaded the crumb says
+    // what it is. Its full cast or crew page follows it.
     // Discover's own pages: TV Shows, and each row's full list.
     if (paths[0] === 'discover' && paths.length === 2 && segment === 'tv') {
       breadcrumbs.push({ label: 'TV Shows', href: currentPath });
@@ -37,7 +37,7 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
       return;
     }
     if (paths[0] === 'discover' && (paths.length === 3 || paths.length === 4) && index >= 1) {
-      if (index === 2) breadcrumbs.push({ label: ({ tv: 'Show', collection: 'Collection', keyword: 'Tag', person: 'Person', music: 'Album' } as Record<string, string>)[paths[1]] ?? 'Movie', href: currentPath });
+      if (index === 2) breadcrumbs.push({ label: names.title ?? ({ tv: 'Show', collection: 'Collection', keyword: 'Tag', person: 'Person', music: 'Album' } as Record<string, string>)[paths[1]] ?? 'Movie', href: currentPath });
       if (index === 3) breadcrumbs.push({ label: segment === 'cast' ? 'Full Cast' : 'Full Crew', href: currentPath });
       return;
     }

@@ -32,6 +32,7 @@ export const ROLE_PERMISSIONS = [
   { id: 'integrations_destinations', name: 'integrations_destinations' },
   { id: 'keep_searching', name: 'keep_searching' },
   { id: 'link_accounts', name: 'link_accounts' },
+  { id: 'make_backups', name: 'make_backups' },
   { id: 'manage_arr_apps', name: 'manage_arr_apps' },
   { id: 'manage_history', name: 'manage_history' },
   { id: 'manage_invites', name: 'manage_invites' },
@@ -158,11 +159,11 @@ export const PERMISSION_INCLUDES = {
   remove_arr_apps: ['view_arr_apps'],
   keep_searching: ['view_arr_apps'],
   stuck_downloads: ['view_arr_apps'],
-  manage_settings: ['general_settings', 'sign_in_settings', 'discover_settings', 'integrations_destinations', 'discord_bot', 'system_settings', 'view_logs'],
+  manage_settings: ['general_settings', 'sign_in_settings', 'discover_settings', 'integrations_destinations', 'discord_bot', 'system_settings', 'make_backups', 'view_logs'],
 } as const satisfies Record<string, readonly string[]>
 
 /** Permissions below Administrator that manage MUM. */
-export const MANAGING_PERMISSION_IDS: readonly string[] = ['assign_roles', 'auto_languages', 'block_titles', 'create_invites', 'create_roles', 'create_users', 'delete_history', 'delete_issues', 'delete_requests', 'delete_roles', 'delete_users', 'discord_bot', 'discover_settings', 'edit_arr_apps', 'edit_everyone', 'edit_invites', 'edit_media_servers', 'edit_plans', 'edit_roles', 'edit_users', 'general_settings', 'import_history', 'integrations_destinations', 'keep_searching', 'link_accounts', 'manage_arr_apps', 'manage_history', 'manage_invites', 'manage_issues', 'manage_libraries', 'manage_media_servers', 'manage_members', 'manage_requests', 'manage_roles', 'manage_settings', 'manage_streams', 'manage_subscriptions', 'manage_users', 'payment_settings', 'remove_arr_apps', 'remove_media_servers', 'remove_requested_media', 'reveal_anonymous_reporters', 'review_issues', 'review_requests', 'revoke_invites', 'see_ip_addresses', 'settle_sign_ups', 'sign_in_settings', 'stop_streams', 'stuck_downloads', 'sync_libraries', 'system_settings', 'view_arr_apps', 'view_history', 'view_invites', 'view_libraries', 'view_logs', 'view_media_servers', 'view_roles', 'view_streams', 'view_subscriptions', 'view_users']
+export const MANAGING_PERMISSION_IDS: readonly string[] = ['assign_roles', 'auto_languages', 'block_titles', 'create_invites', 'create_roles', 'create_users', 'delete_history', 'delete_issues', 'delete_requests', 'delete_roles', 'delete_users', 'discord_bot', 'discover_settings', 'edit_arr_apps', 'edit_everyone', 'edit_invites', 'edit_media_servers', 'edit_plans', 'edit_roles', 'edit_users', 'general_settings', 'import_history', 'integrations_destinations', 'keep_searching', 'link_accounts', 'make_backups', 'manage_arr_apps', 'manage_history', 'manage_invites', 'manage_issues', 'manage_libraries', 'manage_media_servers', 'manage_members', 'manage_requests', 'manage_roles', 'manage_settings', 'manage_streams', 'manage_subscriptions', 'manage_users', 'payment_settings', 'remove_arr_apps', 'remove_media_servers', 'remove_requested_media', 'reveal_anonymous_reporters', 'review_issues', 'review_requests', 'revoke_invites', 'see_ip_addresses', 'settle_sign_ups', 'sign_in_settings', 'stop_streams', 'stuck_downloads', 'sync_libraries', 'system_settings', 'view_arr_apps', 'view_history', 'view_invites', 'view_libraries', 'view_logs', 'view_media_servers', 'view_roles', 'view_streams', 'view_subscriptions', 'view_users']
 
 /**
  * What Remove Requested Media still waits for, or undefined when it works.
@@ -296,6 +297,7 @@ export const SETTINGS_PERMISSIONS = [
   { id: 'integrations_destinations', label: 'Integrations and Destinations', description: 'Can set up Discord sign-in, the map key and where MUM sends messages.', parent: 'manage_settings' },
   { id: 'discord_bot', label: 'Discord Bot', description: 'Can set up the Discord bot and choose what it shows in Discord, also who is watching and who asked for what.', parent: 'manage_settings' },
   { id: 'system_settings', label: 'System Settings', description: 'Can change the network, sessions, when jobs run, the cache and what API Debug records.', parent: 'manage_settings' },
+  { id: 'make_backups', label: 'Make Backups', description: 'Can see the list of backups and make one now. Only the owner can download, restore or delete them.', parent: 'manage_settings' },
   { id: 'view_logs', label: 'View Logs', description: 'Can see recent activity and API Debug. Reading what API Debug recorded also needs See IP Addresses.', parent: 'manage_settings' },
 ] as const
 

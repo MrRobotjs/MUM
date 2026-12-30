@@ -6,7 +6,7 @@ description: Find people who haven't played anything for a while and remove them
 A purge finds people on your Plex servers who haven't played anything for some time and removes the ones you choose.
 
 :::danger[This can't be undone]
-It removes people from Plex and deletes their server accounts and play history from MUM. Back up first if you're unsure.
+It removes people from Plex and deletes their server accounts and play history from MUM. [Make a backup](../backup-and-update/) first if you're unsure. It brings back what MUM knew, but not the accounts on your servers.
 :::
 
 ## Before you start

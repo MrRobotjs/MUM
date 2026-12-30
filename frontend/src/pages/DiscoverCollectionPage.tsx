@@ -4,6 +4,7 @@ import { faArrowLeft, faCircleExclamation } from '@fortawesome/free-solid-svg-ic
 import { DISCOVER_GRID, DiscoverPoster } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { Poster } from '../components/library/LibraryOverview'
+import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { useDiscoverCollection } from '../hooks/useDiscover'
 import { appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -18,6 +19,7 @@ export const DiscoverCollectionPage = () => {
   const id = Number(collectionId)
   const valid = Number.isSafeInteger(id) && id > 0 && id <= 2147483648
   const { collection, error, loading } = useDiscoverCollection(valid ? id : null)
+  useBreadcrumbNames({ title: collection?.name })
   const onServers = collection?.parts.filter((t) => t.availability.length > 0).length ?? 0
 
   return (

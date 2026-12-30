@@ -14,6 +14,7 @@ import { AvailabilityList, useTitleRequest } from '../components/discover/TitleR
 import { ReportProblemButton, TitleIssues } from '../components/issues/TitleIssues'
 import { Poster } from '../components/library/LibraryOverview'
 import { useAuth } from '../contexts/AuthContext'
+import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { useDiscoverAlbum } from '../hooks/useDiscover'
 import { albumDiscs, albumId, describeTracks, trackLength, type AlbumTrack, type DiscoverAlbumDetails } from '../lib/music'
 import { requestedStatus } from '../lib/discover'
@@ -88,6 +89,7 @@ export const DiscoverAlbumPage = () => {
   const { albumId: id } = useParams({ strict: false }) as { albumId?: string }
   const valid = albumId(id)
   const { album, error, loading } = useDiscoverAlbum(valid ? id : null)
+  useBreadcrumbNames({ title: album?.title })
   const title = album ? requestableAlbum(album) : undefined
   const request = useTitleRequest(title, undefined)
   const [picking, setPicking] = useState(false)

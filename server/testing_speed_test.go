@@ -24,6 +24,7 @@ import (
 
 func init() {
 	argon2Params = argon2Cost{memory: 64, time: 1, threads: 1}
+	backupArgon2 = argon2Params
 }
 
 var migratedTemplateDB struct {

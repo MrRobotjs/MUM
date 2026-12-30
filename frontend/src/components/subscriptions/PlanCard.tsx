@@ -9,7 +9,8 @@ import { serverColorStyle } from '../../lib/serverColor'
 import { cn } from '@/lib/utils'
 
 /** A plan as members see it: its price, its servers and what it gives. tag sits beside the name and children at the bottom. */
-export function PlanCard({ plan, servers, tag, className, children }: { plan: PlanValues; servers: readonly PlanServerInfo[]; tag?: ReactNode; className?: string; children?: ReactNode }) {
+export function PlanCard({ plan, servers, tag, className, serverRows, children }: { plan: PlanValues; servers: readonly PlanServerInfo[]; tag?: ReactNode; serverRows?: ReactNode; className?: string; children?: ReactNode }) {
+  const highlights = planHighlights(plan, servers, !serverRows)
   const yearly = plan.price?.every === 'month' ? priceEvery(plan, 'year') : null
   return (
     <Card className={cn('flex h-full flex-col gap-4 p-5', className)}>
@@ -22,7 +23,7 @@ export function PlanCard({ plan, servers, tag, className, children }: { plan: Pl
         <span className="text-sm text-muted-foreground">{planTerm(plan)}{yearly ? ` or ${formatRate(yearly)}` : ''}</span>
       </p>
       {plan.description ? <p className="text-sm whitespace-pre-line text-muted-foreground wrap-break-word">{plan.description}</p> : null}
-      {plan.servers.length ? (
+      {!serverRows && plan.servers.length ? (
         <ul className="flex flex-wrap gap-2">
           {plan.servers.map((given) => {
             const server = servers.find((s) => s.id === given.server_id)
@@ -36,14 +37,15 @@ export function PlanCard({ plan, servers, tag, className, children }: { plan: Pl
           })}
         </ul>
       ) : null}
-      <ul className="space-y-2 text-sm">
-        {planHighlights(plan, servers).map((line) => (
+      {highlights.length > 0 && <ul className="space-y-2 text-sm">
+        {highlights.map((line) => (
           <li key={line} className="flex items-start gap-2">
             <FontAwesomeIcon icon={faCheck} className="mt-1 size-3 shrink-0 text-primary" />
             <span className="min-w-0 wrap-break-word">{line}</span>
           </li>
         ))}
-      </ul>
+      </ul>}
+      {serverRows}
       {children ? <div className="mt-auto pt-1">{children}</div> : null}
     </Card>
   )

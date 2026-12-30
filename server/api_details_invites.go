@@ -230,10 +230,10 @@ var apiInviteDetails = map[string]apiDetail{
 	"GET /api/public/invitations/{token}": {
 		Sometimes: []apiField{{Name: "grants.invite_to_plex_home", About: "Whether the invite is for the Plex Home, for Plex servers."}},
 		Path:      []apiField{apiCodePath},
-		Query:     []apiField{{Name: "plan", Type: "integer", About: "The plan the person picked, to see `servers` and `grants` for it. Without it they are those of all its plans together."}},
+		Query:     []apiField{{Name: "plan", Type: "integer", About: "The plan the person picked, to see `servers` and `grants` for it. Without it they cover the plans still open to the guest. Library counts use the latest library sync or a synced catalogue when the service gives no count. Unknown counts are null."}},
 		Answer: `{"id": 12, "revision": 1, "expires_at": "2027-06-30T00:00:00Z", "max_uses": 5, "current_uses": 1, "reserved_uses": 0,
- "servers": [{"id": 1, "name": "Home", "provider": "jellyfin", "color": null, "access_url": "https://watch.example.com", "libraries": [{"id": "1", "name": "Movies"}, {"id": "2", "name": "TV Shows"}], "status": "open"}],
- "accepting": true, "grants": [{"server_id": 1, "all_libraries": false, "library_ids": ["1", "2"], "allow_downloads": true, "allow_4k_transcode": false, "allow_live_tv": false}], "plans": [{` + apiExampleOffer + `, "pay_first": false, "full": false}], "plan_id": 3,
+ "servers": [{"id": 1, "name": "Home", "provider": "jellyfin", "color": null, "access_url": "https://watch.example.com", "libraries": [{"id": "1", "name": "Movies", "library_type": "movie", "item_count": 812}, {"id": "2", "name": "TV Shows", "library_type": "show", "item_count": null}], "status": "open"}],
+ "accepting": true, "grants": [{"server_id": 1, "all_libraries": false, "library_ids": ["1", "2"], "allow_downloads": true, "allow_4k_transcode": false, "allow_live_tv": false}], "plans": [{` + apiExampleOffer + `, "pay_first": false, "full": false, "included_libraries": [{"server_id": 1, "name": "Movies", "library_type": "movie", "item_count": 812}, {"server_id": 1, "name": "TV Shows", "library_type": "show", "item_count": null}]}], "plan_id": 3,
  "discord": {"required": false, "requires_guild": false, "available": false, "invite_url": null}, "service_sign_in": true}`,
 		Errors: []apiError{{400, "INVALID_PLAN_CHOICE", "`plan` isn't one of the invite's plans."}, apiNoInvite, {409, "LIBRARY_UNAVAILABLE", "A library it gives is gone from its server."}, apiInvitePlaces, apiInviteGone, apiManyInvites},
 	},

@@ -368,6 +368,8 @@ func validInvitationAccess(plans []int64, grants []InvitationGrant, days any) bo
 
 // invitedPlanOffer is a plan the way someone with an invitation sees it.
 type invitedPlanOffer struct {
+	source            plan
+	IncludedLibraries []planLibrary `json:"included_libraries"`
 	planOffer
 	// PayFirst is set when they pay before anything is set up.
 	PayFirst bool `json:"pay_first"`
@@ -429,7 +431,7 @@ func (a *App) publicInvitedPlans(ctx context.Context, invite int64, picked *int6
 		default:
 			return nil, nil, err
 		}
-		offer := invitedPlanOffer{Full: full}
+		offer := invitedPlanOffer{Full: full, source: p}
 		if offer.PayFirst, err = paysWithInvitation(ctx, tx, p); err != nil {
 			return nil, nil, err
 		}

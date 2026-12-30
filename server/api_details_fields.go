@@ -1089,6 +1089,7 @@ var apiMeanings = map[string]apiMeaning{
 	"issues.kind":                      {About: "What the issue is about.", Values: []string{"video", "audio", "subtitles", "playback", "connection", "account", "requests", "other"}},
 	"issues.posts":                     {About: "How many messages it has."},
 	"issues.status":                    {About: "How the issue stands.", Values: []string{"open", "fixed", "not_planned", "duplicate"}},
+	"included_libraries":               {About: "Libraries offered by this plan on open servers, grouped by server ID. Empty for full plans. Counts come from the last library or catalogue sync and are null when unknown."},
 	"item_count":                       {About: "How many titles are in it.", Type: "integer", Null: true},
 	"item_id":                          {About: "The title's ID in MUM."},
 	"item_type":                        {About: "What the title is, such as `movie`, `show`, `episode`, `album`, `track` or `book`."},

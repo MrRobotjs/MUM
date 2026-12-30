@@ -19,6 +19,14 @@ MUM says **Invite link copied!** To see what your guest will see, try [Your firs
 
 If you use [Subscriptions](../make-a-plan/), **What it gives** lets you offer **Plans** instead of servers you choose. The guest then picks a plan.
 
+## See what’s included
+
+Guests can see library names and counts before signing in to a media server. **Included libraries** shows the first five libraries on the Server Access step. Choose **Show all** to see the rest. This works with or without a subscription.
+
+When comparing plans, select a server on a plan card to see its libraries and the number of items in each. RomM lists platforms instead. Opening another server closes the first one on that card. You can keep a server open on each plan to compare them.
+
+Counts come from the last library or catalogue sync. A missing number means the count is unknown. A zero means the server reported an empty library. TV libraries count shows, Kavita and Komga count series, and RomM counts ROMs.
+
 ## Limit the link
 
 Everything under **Limits** can stay empty.

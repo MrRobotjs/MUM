@@ -4,7 +4,9 @@ import useSWR from 'swr';
 import { Link } from '@tanstack/react-router';
 import { sortFn_basic, sortFn_text, type SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faBook, faFilm, faFolder, faImage, faLayerGroup, faMagnifyingGlass, faMusic, faHourglassHalf, faRotate, faTv, faVideo, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
+import { libraryTypeIcon } from '../../lib/libraryTypeIcon';
+export { libraryTypeIcon } from '../../lib/libraryTypeIcon';
+import { faLayerGroup, faMagnifyingGlass, faHourglassHalf, faRotate } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,18 +51,6 @@ const columnSort: Record<Column, { value: (library: ServerLibrary) => string | n
 const columnHelper = createAppColumnHelper<ServerLibrary>();
 const noLibraries: ServerLibrary[] = [];
 const typeLabel = (type: string | null) => type ? type.replace(/_/g, ' ') : 'Unknown';
-// The library's type as an icon: films, TV, music, books, photos or videos.
-export function libraryTypeIcon(type: string | null): IconDefinition {
-  const t = (type ?? '').toLowerCase();
-  if (t.includes('movie')) return faFilm;
-  if (t.includes('show') || t.includes('tv') || t.includes('series')) return faTv;
-  if (t.includes('artist') || t.includes('music')) return faMusic;
-  if (t.includes('book')) return faBook;
-  if (t.includes('photo')) return faImage;
-  if (t.includes('video')) return faVideo;
-  return faFolder;
-}
-
 export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDisabled }: {
   serverId: number; serverSlug: string; serviceType: string; syncDisabled: boolean;
 }) {

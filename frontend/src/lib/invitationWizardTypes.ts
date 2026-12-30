@@ -1,3 +1,4 @@
+import type { IncludedLibrary } from './includedLibraries';
 import type { InvitedPlan } from './invitedPlans';
 
 export type WizardStep = {
@@ -48,7 +49,7 @@ export type WizardServer = {
   color?: string;
   completed: boolean;
   credentials: WizardServerCredentials | null;
-  libraries: { id: string; name: string }[];
+  libraries: (IncludedLibrary & { id: string })[];
   username_conflict?: boolean;
   access_url?: string | null;
   features?: ServerFeatures;
@@ -96,7 +97,6 @@ export type WizardState = {
     membership_duration_days: number | null;
     /** The plan they join, once it is picked. */
     plan: InvitedPlan | null;
-    grant_library_ids: string[] | null;
     require_discord_auth: boolean;
     require_discord_guild_membership: boolean;
     server_count: number;

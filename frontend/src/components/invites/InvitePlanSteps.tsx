@@ -10,6 +10,7 @@ import type { InvitationDraft, RedemptionReceipt } from '../../lib/invitationWiz
 import type { InvitedPlan } from '../../lib/invitedPlans'
 import { formatRate, priceEvery, type PlanPrice } from '../../lib/plans'
 import { Choice } from '../subscriptions/Choice'
+import { PlanLibraries } from './IncludedLibraries'
 import { PlanCard } from '../subscriptions/PlanCard'
 
 type Every = PlanPrice['every']
@@ -36,12 +37,12 @@ function Step({ title, text, children }: { title: string; text: string; children
 /** The plans of an invite, to pick one. */
 export function ChoosePlan({ plans, picked, busy, onPick }: { plans: InvitedPlan[]; picked: number | null; busy: boolean; onPick: (id: number) => void }) {
   return (
-    <Step title="Choose a plan" text="It decides what you get. You can still change it until you finish.">
-      <div className="grid gap-4 sm:grid-cols-2">
+    <Step title="Choose a plan" text="Select a server to see what’s included.">
+      <div className="grid items-start gap-4 sm:grid-cols-2">
         {plans.map((plan) => {
           const { name, trial_days: free } = plan.values, chosen = plan.id === picked
           return (
-            <PlanCard key={plan.id} plan={plan.values} servers={plan.servers} className={chosen ? 'border-primary' : ''} tag={chosen ? <Badge>Chosen</Badge> : undefined}>
+            <PlanCard key={plan.id} plan={plan.values} servers={plan.servers} serverRows={<PlanLibraries plan={plan} />} className={chosen ? 'h-auto border-primary' : 'h-auto'} tag={chosen ? <Badge>Chosen</Badge> : undefined}>
               {plan.full && !chosen ? <p className="text-sm text-muted-foreground">Every place on this plan is taken.</p> : (
                 <Button type="button" className="w-full" disabled={busy} onClick={() => onPick(plan.id)}>{chosen ? `Continue with ${name}` : free ? 'Start free trial' : `Choose ${name}`}</Button>
               )}

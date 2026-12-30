@@ -520,6 +520,15 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 	var planID any
 	if chosen != nil {
 		grants, planID = chosen.grants(), chosen.ID
+	} else if len(plans) > 0 {
+		// Only the plans still open to this guest contribute to the preview.
+		var open []plan
+		for _, offer := range plans {
+			if !offer.Full {
+				open = append(open, offer.source)
+			}
+		}
+		grants = plansGrants(open)
 	} else if grants, err = loadInvitationGrants(r.Context(), a.store.reader, id); err != nil {
 		domainError(w, err)
 		return
@@ -543,6 +552,11 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 		invited[g.ServerID] = s
 	}
 	a.refreshPlexCounts(r.Context(), slices.Collect(maps.Values(invited)))
+	libraryCache := invitationLibraries{}
+	if err := a.includePlanLibraries(r.Context(), plans, invited, libraryCache); err != nil {
+		domainError(w, err)
+		return
+	}
 	for _, g := range grants {
 		s := invited[g.ServerID]
 		closed, err := a.serverClosedReason(r.Context(), a.store.reader, s, g)
@@ -555,32 +569,12 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		accepting = true
-		rows, err := a.store.reader.QueryContext(r.Context(), "SELECT external_id,name FROM media_libraries WHERE server_id=? AND is_available=1 ORDER BY id", s.ID)
+		libraries, complete, err := libraryCache.forGrant(r.Context(), a.store.reader, g)
 		if err != nil {
 			domainError(w, err)
 			return
 		}
-		libraries := []map[string]string{}
-		selected := map[string]bool{}
-		for _, id := range g.LibraryIDs {
-			selected[id] = true
-		}
-		for rows.Next() {
-			var external, name string
-			if err = rows.Scan(&external, &name); err != nil {
-				break
-			}
-			if g.AllLibraries || selected[external] {
-				libraries = append(libraries, map[string]string{"id": external, "name": name})
-				delete(selected, external)
-			}
-		}
-		err = errors.Join(err, rows.Err(), rows.Close())
-		if err != nil {
-			domainError(w, err)
-			return
-		}
-		if len(selected) != 0 {
+		if !complete {
 			fail(w, 409, "LIBRARY_UNAVAILABLE", "An invited library is unavailable")
 			return
 		}

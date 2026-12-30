@@ -556,6 +556,30 @@ test('Plex Home invitations in the wizard',async()=>{
  const wrong=plexHome();wrong.grants[1].invite_to_plex_home=true;assert.throws(()=>new InvitationDraft('token',wrong,storagePort()),/grant/);
 });
 
+test('the access step shows counts only for the libraries in the grant', async () => {
+  const { InvitationDraft } = await loadModule();
+  const data = invitation();
+  const first = { id: 'movies', name: 'Movies', library_type: 'movie', item_count: 0 };
+  data.servers[0].libraries = [first, { ...first, id: 'other', item_count: 999 }];
+  const view = new InvitationDraft('token', data, storagePort()).view();
+  assert.deepEqual(view.servers[0].libraries, [first]);
+  assert.equal(view.servers[1].libraries[0].item_count, null);
+  first.item_count = -1;
+  assert.throws(() => new InvitationDraft('token', data, storagePort()), /Invalid invitation library/);
+});
+
+test('plan rows use the server’s vocabulary and leave library totals out of the highlights', async () => {
+  const { planHighlights, serverLayout, libraryUnit } = await loadFrontend("export { planHighlights } from './src/lib/plans'; export { serverLayout } from './src/lib/serverLibraryLayout'; export { libraryUnit } from './src/lib/includedLibraries'");
+  const plan = { ...invitedPlan(3, 'Games', 11), servers: [{ server_id: 11, library_ids: ['a', 'b'], allow_downloads: true }] };
+  const servers = [{ id: 11, service_type: 'romm' }];
+  assert.deepEqual(planHighlights(plan, servers, false), ['Downloads']);
+  assert.deepEqual(planHighlights(plan, servers), ['2 libraries', 'Downloads']);
+  assert.deepEqual(serverLayout('romm').library, ['platform', 'platforms']);
+  assert.deepEqual(serverLayout('kavita').library, ['library', 'libraries']);
+  assert.deepEqual(libraryUnit('KAVITA', 'book'), ['series', 'series']);
+  assert.deepEqual(libraryUnit('romm', null), ['ROM', 'ROMs']);
+});
+
 // Two plans over the two servers: one to pay first, one free.
 const invitedPlan = (id, name, server, extra = {}) => ({ id, revision: 1, name, description: '', price: { amount: 500, currency: 'USD', every: 'month' }, year_amount: 5000, length_days: null, trial_days: null,
   servers: [{ server_id: server, server_name: 'First', service_type: 'jellyfin', all_libraries: false, libraries: ['Movies'], allow_downloads: false, allow_4k_transcode: true, allow_live_tv: false }],
@@ -579,6 +603,17 @@ const plansServer = (t, answers = {}) => {
   return sent;
 };
 const planReceipt = (status, extra = {}) => ({ id: 'job-reference', status, requires_review: false, steps: [{ server_id: 11, status: status === 'completed' ? 'completed' : 'pending', stage: 'queued' }], ...extra });
+
+test('each plan lists only its own servers before a guest picks one', async () => {
+  const { InvitationDraft } = await loadModule();
+  const data = plansInvitation(null);
+  const row = { server_id: 11, name: 'Movies', library_type: 'movie', item_count: 47 };
+  data.plans[0].included_libraries = [row];
+  const view = new InvitationDraft('token', data, storagePort()).view();
+  assert.deepEqual(view.plans.map(p => p.includedLibraries), [[row], []]);
+  row.server_id = 12;
+  assert.throws(() => new InvitationDraft('token', data, storagePort()), /Invalid plan library server/);
+});
 
 test('a plan is picked first and decides the servers', async t => {
   plansServer(t);

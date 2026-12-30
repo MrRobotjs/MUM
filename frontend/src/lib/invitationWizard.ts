@@ -1,3 +1,4 @@
+import { includedLibrary, type IncludedLibrary } from './includedLibraries';
 import { invitationCredentialError } from './invitationConstraints';
 import { isInvitationCode } from './invitationCode';
 import { isServiceType } from '../config/serviceTypes';
@@ -14,7 +15,7 @@ export type PublicInvitation = {
   current_uses: number;
   reserved_uses: number;
   // status says whether the server takes new members: "full" and "unavailable" servers list no libraries.
-  servers: { id: number; name: string; provider: string; color?: string; access_url: string; libraries: { id: string; name: string }[]; status: ServerStatus }[];
+  servers: { id: number; name: string; provider: string; color?: string; access_url: string; libraries: (IncludedLibrary & { id: string })[]; status: ServerStatus }[];
   // At least one invited server is open.
   accepting: boolean;
   grants: { server_id: number; all_libraries: boolean; library_ids: string[]; allow_downloads: boolean; allow_4k_transcode?: boolean; invite_to_plex_home?: boolean }[];
@@ -97,7 +98,7 @@ function publicSnapshot(value: unknown): PublicInvitation {
     }
     const libraries = s.libraries.map(l => {
       if (typeof l.id !== 'string' || !l.id || typeof l.name !== 'string') throw new Error('Invalid invitation library');
-      return { id: l.id, name: l.name };
+      return { id: l.id, ...includedLibrary(l) };
     });
     return { id: s.id, name: s.name, provider: s.provider, color: s.color || '', access_url, libraries, status };
   });
@@ -465,7 +466,7 @@ export class InvitationDraft {
       const tofa = s.provider === 'tofa';
       return { id: s.id, name: s.name, service_type: s.provider.toUpperCase(), color: s.color, access_url: s.access_url,
         completed: plex ? this.plexConfirmed() : tofa ? Boolean(a && validInviteEmail(a.email)) : Boolean(a && !invitationCredentialError(s.provider, credentials.username, credentials.password)), all_libraries: grant.all_libraries,
-        credentials: a && !plex && !tofa ? { username: credentials.username, email: ['kavita','audiobookshelf','romm'].includes(s.provider) ? '' : credentials.email } : null, libraries: s.libraries,
+        credentials: a && !plex && !tofa ? { username: credentials.username, email: ['kavita','audiobookshelf','romm'].includes(s.provider) ? '' : credentials.email } : null, libraries: grant.all_libraries ? s.libraries : s.libraries.filter(l => grant.library_ids.includes(l.id)),
         features: { allow_downloads: grant.allow_downloads, invite_to_plex_home: grant.invite_to_plex_home === true, allow_live_tv: false, allow_4k_transcode: grant.allow_4k_transcode !== false } };
     });
     const discordRequired = this.invitation.discord.required;
@@ -484,7 +485,6 @@ export class InvitationDraft {
         max_uses: this.invitation.max_uses, current_uses: this.invitation.current_uses + this.invitation.reserved_uses,
         is_active: true, is_paused: !this.invitation.accepting, allow_downloads: this.invitation.grants.some(g => g.allow_downloads),
         invite_to_plex_home: this.invitation.grants.some(g => g.invite_to_plex_home === true), allow_live_tv: false, allow_4k_transcode: this.invitation.grants.every(g => g.allow_4k_transcode !== false), membership_duration_days: null, plan,
-        grant_library_ids: this.invitation.grants.flatMap(g => g.library_ids.map(id => `${g.server_id}::${id}`)),
         require_discord_auth: discordRequired, require_discord_guild_membership: this.invitation.discord.requires_guild, server_count: servers.length,
         effective_server_count: servers.length, disabled_server_count: unpicked ? 0 : this.closedServers().length },
       plans: plans.map(p => ({ ...p, servers: p.servers.map(s => ({ ...s, color: this.invitation.servers.find(o => o.id === s.id)?.color })) })),

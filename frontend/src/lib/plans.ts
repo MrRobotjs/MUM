@@ -236,13 +236,15 @@ function sharedLine(label: string, all: readonly PlanServer[], has: (s: PlanServ
 }
 
 /** The lines under a plan's price, as members read them. */
-export function planHighlights(plan: PlanValues, servers: readonly PlanServerInfo[]): string[] {
+export function planHighlights(plan: PlanValues, servers: readonly PlanServerInfo[], showLibrarySummary = true): string[] {
   const lines: string[] = []
   const kind = (s: PlanServer) => servers.find((o) => o.id === s.server_id)?.service_type.toLowerCase() ?? ''
-  const all = plan.servers.filter((s) => s.all_libraries)
-  if (plan.servers.length && all.length === plan.servers.length) lines.push('All libraries')
-  else if (!all.length) lines.push(...(plan.servers.length ? [count(plan.servers.reduce((n, s) => n + s.library_ids.length, 0), 'library').replace(/ys$/, 'ies')] : []))
-  else lines.push(['All libraries on ' + all.map((s) => serverName(s, servers)).join(' and '), ...plan.servers.filter((s) => !s.all_libraries).map((s) => `${s.library_ids.length} on ${serverName(s, servers)}`)].join(', '))
+  if (showLibrarySummary) {
+    const all = plan.servers.filter((s) => s.all_libraries)
+    if (plan.servers.length && all.length === plan.servers.length) lines.push('All libraries')
+    else if (!all.length) lines.push(...(plan.servers.length ? [count(plan.servers.reduce((n, s) => n + s.library_ids.length, 0), 'library').replace(/ys$/, 'ies')] : []))
+    else lines.push(['All libraries on ' + all.map((s) => serverName(s, servers)).join(' and '), ...plan.servers.filter((s) => !s.all_libraries).map((s) => `${s.library_ids.length} on ${serverName(s, servers)}`)].join(', '))
+  }
   lines.push(...sharedLine('Downloads', plan.servers, (s) => s.allow_downloads, servers))
   lines.push(...sharedLine('Live TV', plan.servers.filter((s) => liveTVServiceTypes.includes(kind(s))), (s) => s.allow_live_tv, servers))
   lines.push(...sharedLine('4K transcoding', plan.servers.filter((s) => transcodePolicyServiceTypes.includes(kind(s))), (s) => s.allow_4k_transcode, servers))

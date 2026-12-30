@@ -1,3 +1,4 @@
+import { IncludedLibraries } from '../components/invites/IncludedLibraries';
 import { joinTerms, type PlanPrice } from '../lib/plans';
 import { ChoosePlan, InvitePayment, PayForPlan } from '../components/invites/InvitePlanSteps';
 import { formatDisplayTimestamp } from '../lib/accountDisplay';
@@ -30,7 +31,6 @@ import {
   faEnvelopeOpenText,
   faExternalLinkAlt,
   faFilm,
-  faFolder,
   faHouseUser,
   faInfo,
   faKey,
@@ -115,33 +115,10 @@ const isServerAccessStepId = (stepId: string | null | undefined): boolean =>
 type ServerAccessDetailsProps = {
   server: WizardServer;
   invite: WizardState['invite'];
-  grantLibraryIds: string[] | null;
 };
 
-const INVITE_LIBRARY_TOKEN_SEPARATOR = '::';
-
-const isGrantLibrarySelectedForServer = (
-  grantLibraryIds: string[] | null,
-  serverId: number,
-  libraryId: string
-): boolean => {
-  if (!grantLibraryIds || grantLibraryIds.length === 0) return false;
-
-  const scopedToken = `${serverId}${INVITE_LIBRARY_TOKEN_SEPARATOR}${libraryId}`;
-  return grantLibraryIds.includes(scopedToken);
-};
-
-const ServerAccessDetails = ({ server, invite, grantLibraryIds }: ServerAccessDetailsProps) => {
+const ServerAccessDetails = ({ server, invite }: ServerAccessDetailsProps) => {
   const [isOpen, setIsOpen] = useState(false);
-
-  // Get libraries that match grant_library_ids for this server
-  const matchingLibraries = useMemo(() => {
-    if (server.all_libraries) return null;
-    if (!grantLibraryIds || grantLibraryIds.length === 0) return [];
-    return server.libraries.filter((lib) =>
-      isGrantLibrarySelectedForServer(grantLibraryIds, server.id, lib.id)
-    );
-  }, [server.id, server.libraries, server.all_libraries, grantLibraryIds]);
 
   const features = server.features ?? {
     allow_downloads: invite.allow_downloads,
@@ -189,43 +166,6 @@ const ServerAccessDetails = ({ server, invite, grantLibraryIds }: ServerAccessDe
                       <span>{server.service_type}</span>
                     </div>
                   </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Library Access */}
-            <div className="bg-primary/10 border border-primary/20 rounded-lg p-4">
-              <div className="flex items-start gap-3">
-                <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center shrink-0 mt-0.5">
-                  <FontAwesomeIcon icon={faFolder} className="text-primary text-xs" />
-                </div>
-                <div className="flex-1">
-                  <h4 className="font-medium text-primary mb-2">Library Access</h4>
-                  {matchingLibraries === null ? (
-                    <p className="text-sm text-muted-foreground">
-                      All available libraries on this server
-                    </p>
-                  ) : matchingLibraries.length > 0 ? (
-                    <>
-                      <p className="text-sm text-muted-foreground mb-2">
-                        You will have access to <strong>{matchingLibraries.length}</strong> selected {matchingLibraries.length === 1 ? 'library' : 'libraries'}:
-                      </p>
-                      <div className="space-y-1">
-                        {matchingLibraries.map(lib => (
-                          <div key={lib.id} className="flex items-center gap-2 text-sm">
-                            <div className="w-3 h-3 rounded-full bg-primary/20 flex items-center justify-center">
-                              <FontAwesomeIcon icon={faCheck} className="text-primary text-xs" />
-                            </div>
-                            <span className="text-muted-foreground">{lib.name}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      Selected libraries (specific access will be configured)
-                    </p>
-                  )}
                 </div>
               </div>
             </div>
@@ -1605,6 +1545,8 @@ export const InviteWizardPage = () => {
                         </div>
                       </div>
 
+                      {plexServer && <IncludedLibraries key={plexServer.id} libraries={plexServer.libraries} service={plexServer.service_type} />}
+
                       {state.plex.conflict && (
                         <div className="bg-amber-50 dark:bg-amber-400/10 border border-amber-200 dark:border-amber-500/20 rounded-lg p-4 mb-6">
                           {state.plex.conflict.type === 'can_link' ? (
@@ -1668,12 +1610,12 @@ export const InviteWizardPage = () => {
                     </>
                   )}
 
+                  {state.plex.authenticated && plexServer && <IncludedLibraries key={plexServer.id} libraries={plexServer.libraries} service={plexServer.service_type} />}
                   {/* Plex Server Access Details */}
                   {plexServer ? (
                     <ServerAccessDetails
                       server={plexServer}
                       invite={state.invite}
-                      grantLibraryIds={state.invite.grant_library_ids}
                     />
                   ) : null}
                 </div>
@@ -1696,6 +1638,7 @@ export const InviteWizardPage = () => {
                         <p className="text-sm text-muted-foreground">Tofa sends its own invitation by email.</p>
                       </div>
                     </div>
+                    <IncludedLibraries libraries={tofa.libraries} service={tofa.service_type} />
                     <p className="text-sm text-muted-foreground mb-4">
                       When you finish, {tofa.name}&apos;s invitation goes to {email ? <strong className="text-foreground">{email}</strong> : 'the email in your account'}. Open it to sign in to Tofa, or create a Tofa account, and accept.
                     </p>
@@ -1735,6 +1678,7 @@ export const InviteWizardPage = () => {
                     </div>
                   </div>
 
+                  <IncludedLibraries key={activeServer.id} libraries={activeServer.libraries} service={activeServer.service_type} />
                   {activeServer.username_conflict && (
                     <div className="bg-amber-50 dark:bg-amber-400/10 border border-amber-200 dark:border-amber-500/20 rounded-lg p-3 mb-4">
                       <div className="flex items-start gap-2">
@@ -1812,7 +1756,6 @@ export const InviteWizardPage = () => {
                   <ServerAccessDetails
                     server={activeServer}
                     invite={state.invite}
-                    grantLibraryIds={state.invite.grant_library_ids}
                   />
                 </div>
                 );

@@ -136,8 +136,11 @@ func (a *App) keepPlatformsHidden(ctx context.Context, serverID int64, connectio
 	}
 }
 
-// addAccessStates adds each listed server account's disabled state, if any,
-// as access_state: disabled, reenable_pending or review.
+// A deliberate change to access takes precedence over a pending invitation.
+// Sync replaces the invitation settings when the server reports the account.
+const serverAccessStateSQL = `coalesce((SELECT state FROM service_access_suspensions WHERE service_uuid=a.uuid),
+ CASE WHEN a.is_active=0 AND a.removed_at IS NULL AND json_extract(a.service_settings,'$.invitation_pending')=1 THEN 'invitation_pending' END)`
+
 func addAccessStates(ctx context.Context, tx *sql.Tx, items []map[string]any) error {
 	for _, item := range items {
 		uuid, ok := item["uuid"].(string)
@@ -145,7 +148,7 @@ func addAccessStates(ctx context.Context, tx *sql.Tx, items []map[string]any) er
 			continue
 		}
 		var state sql.NullString
-		if err := tx.QueryRowContext(ctx, "SELECT state FROM service_access_suspensions WHERE service_uuid=?", uuid).Scan(&state); err != nil && err != sql.ErrNoRows {
+		if err := tx.QueryRowContext(ctx, `SELECT `+serverAccessStateSQL+` FROM service_accounts a WHERE a.uuid=?`, uuid).Scan(&state); err != nil && err != sql.ErrNoRows {
 			return err
 		}
 		if state.Valid {

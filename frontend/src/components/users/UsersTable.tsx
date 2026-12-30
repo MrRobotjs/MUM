@@ -1,3 +1,4 @@
+import { PendingBadge } from './PendingBadge';
 import type { AccessState } from '../../lib/profileMetadata';
 import { historyServiceName, type HistoryService } from '../../lib/playHistory';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
@@ -43,7 +44,7 @@ export type UserRow = Partial<import('../../lib/avatarCharacters').AvatarChoice>
   last_streamed_source?: 'mum' | HistoryService | null;
   service_join_date?: string | null;
   is_active: boolean;
-  /** Set when MUM disabled this server account's access. */
+  /** Invitation or access status of a server account. */
   access_state?: AccessState | null;
   /** Their roles, highest first. */
   roles: AccountRole[];
@@ -272,9 +273,9 @@ export const UsersTable = ({
         onClick={(event) => event.stopPropagation()}
       >
         {user.display_name || user.username || 'Unnamed User'}
-      </a></span>,
+      </a><PendingBadge account={user} /></span>,
       // Lined up with the person's name, past the open/close button.
-      child: (server) => <a href={buildUserProfilePath({ uuid: server.uuid })} className="pl-9 text-foreground hover:underline" onClick={(event) => event.stopPropagation()}>{server.username || '—'}</a> },
+      child: (server) => <span className="inline-flex items-center gap-2"><a href={buildUserProfilePath({ uuid: server.uuid })} className="pl-9 text-foreground hover:underline" onClick={(event) => event.stopPropagation()}>{server.username || '—'}</a><PendingBadge account={server} /></span> },
     { id: 'servers', header: 'Servers', cellClassName: 'text-muted-foreground', skeleton: <Skeleton className="h-4 w-8" />,
       cell: (user) => user.servers?.length
         ? <ServerStack servers={user.servers} label={`Show ${personName(user)}'s servers`} onOpen={() => setPanelPerson(user)} />

@@ -572,7 +572,7 @@ var apiMeanings = map[string]apiMeaning{
 	"accepted":                                                {About: "MUM took the event."},
 	"accepting":                                               {About: "The invite can be used right now."},
 	"access_expires_at":                                       {About: "When the person's access ends, or `null` for no end.", Type: "string", Null: true},
-	"access_state":                                            {About: "Why the account's access is off: MUM switched it off, is about to switch it back on, or someone has to look at it. `null` while access is normal.", Values: []string{"disabled", "reenable_pending", "review"}, Type: "string", Null: true},
+	"access_state":                                            {About: "Server access status. `invitation_pending` means the invitation is awaiting acceptance, `disabled` means MUM turned access off, `reenable_pending` means a new invitation is pending after access was disabled, and `review` requires an administrator to check access. `null` means none of these apply.", Values: []string{"disabled", "reenable_pending", "review", "invitation_pending"}, Type: "string", Null: true},
 	"access_token":                                            {About: "The token to send with other calls, as `Authorization: Bearer …`. It lasts 15 minutes."},
 	"access_url":                                              {About: "The address where the new member opens the server."},
 	"access_verified":                                         {About: "MUM saw that the person really has access."},

@@ -51,9 +51,20 @@ They also get a MUM account. If you [let users sign in with their media server l
 
 ## When a Plex invitation is pending
 
+In **Users**, a **Pending** badge means the person still needs to accept a server invitation. Open their server account to see which invitation is pending. The badge clears after the person accepts and MUM syncs the server. Their MUM sign-in can already be active.
+
 Plex sometimes shows only the server name and library count on a pending invitation. Other people can still sign up, and you can still check whether a different account was removed.
 
 If the person signing up already has a pending invitation and MUM can't tell which server it covers, MUM stops for review to avoid sending a duplicate. Check **Manage Library Access** in Plex before trying again. A server name alone doesn't confirm which server was shared.
+
+## Check a cancelled sign-up
+
+Open **Usage** and select **Cancelled** beside the account. A cancelled sign-up stays in the history and no longer counts toward the invite limit.
+
+- **No further action needed** means MUM stopped before requesting access. The person can try again with an active invite.
+- **Check access before trying again** means a request may have reached a server. Check the listed servers for access or pending invitations first. For Plex, open **Manage Library Access**. A delayed request can still finish after the last check.
+
+Expand **Technical details** for more context. Closing the dialog leaves access unchanged.
 
 ## See who visits an invite
 

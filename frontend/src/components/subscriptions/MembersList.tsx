@@ -13,7 +13,7 @@ import { AvatarName } from '../users/AccountAvatar'
 import { useAuth } from '../../contexts/AuthContext'
 import { useAccountDisplay } from '../../hooks/useAccountDisplay'
 import { usePlanMembers } from '../../hooks/usePlanMembers'
-import { memberNeeds, thenPlan, untilLabel, type PlanMember } from '../../lib/planMembers'
+import { awaitingAcceptance, memberNeeds, thenPlan, untilLabel, type PlanMember } from '../../lib/planMembers'
 import { appLinks } from '../../router/appLinks'
 import { MemberAccess } from './MemberAccess'
 import { HeldEndings } from './HeldEndings'
@@ -24,8 +24,8 @@ function MemberRow({ member, refresh }: { member: PlanMember; refresh: () => Pro
   const [open, setOpen] = useState(false)
   const { hasPermission } = useAuth()
   const name = <AvatarName url={null} name={member.name} />
-  const needs = memberNeeds(member).length
-  const shown = open || needs > 0 || member.working || member.held
+  const showAccess = memberNeeds(member).length > 0 || member.servers.some(server => awaitingAcceptance(member, server))
+  const shown = open || showAccess || member.working || member.held
   const until = member.access_ends_at === null ? 'Never ends' : `${untilLabel(member)} ${formatTimestamp(member.access_ends_at, 'date')}`
   const then = thenPlan(member)
   return (
@@ -38,7 +38,7 @@ function MemberRow({ member, refresh }: { member: PlanMember; refresh: () => Pro
           <span className="col-span-2 text-sm wrap-break-word text-muted-foreground md:col-span-1"><span className="md:hidden">{member.plan_name} · </span>{until}{then ? `, then ${then}` : ''}</span>
         </div>
         <div className="flex shrink-0 items-center">
-          {member.working ? <span className="flex size-9 items-center justify-center"><Spinner className="size-4" /></span> : needs || member.held ? <span className="hidden size-9 md:block" /> : (
+          {member.working ? <span className="flex size-9 items-center justify-center"><Spinner className="size-4" /></span> : showAccess || member.held ? <span className="hidden size-9 md:block" /> : (
             <Button variant="ghost" size="icon" aria-expanded={open} aria-label={`${member.name}’s servers`} onClick={() => setOpen(!open)}>
               <FontAwesomeIcon icon={faChevronDown} className={cn('transition-transform', open && 'rotate-180')} />
             </Button>

@@ -59,6 +59,7 @@ type UsersResponse = {
       started_at?: string | null;
     } | null;
     is_active: boolean;
+    access_state?: import('../lib/profileMetadata').AccessState | null;
     /** Their roles, highest first. */
     roles: AccountRole[];
     badges?: AccountBadge[];

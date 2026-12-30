@@ -15,6 +15,9 @@ test('a person\'s servers are checked before use', async () => {
   assert.deepEqual(parsePersonServers(undefined), []);
   const [parsed] = parsePersonServers([server()]);
   assert.equal(parsed.server_nickname, 'Media Box');
+  assert.equal(parsed.access_state, null);
+  assert.equal(parsePersonServers([server({access_state:'invitation_pending'})])[0].access_state,'invitation_pending');
+  assert.throws(() => parsePersonServers([server({access_state:'invalid'})]));
   for (const bad of [{}, [server({server_id: '1'})], [server({libraries: 'Movies'})], [server({badges: [{badge: 'admin'}]})], [server({uuid: 'bad id'})], [server({service_type: 'Plex!'})], [server({avatar_url: 5})]])
     assert.throws(() => parsePersonServers(bad), /Unexpected servers/);
 });

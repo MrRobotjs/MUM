@@ -7,6 +7,12 @@ A plan says which servers and libraries people get, what they may request and wh
 
 ![Subscriptions with members, trials and monthly income](../../../assets/subscriptions.webp)
 
+## When a member is waiting for access
+
+**Awaiting acceptance** means the member needs to accept a server invitation. Their plan can already be active. You don't need to grant access again. Once they accept, MUM updates the status after sync.
+
+**Needs attention** counts members with issues you can act on. A member waiting for an invitation on one server can still need your help on another. If the plan has ended and an invitation is still open, check the server and cancel the invitation.
+
 ## Turn it on
 
 Open **Settings → Subscriptions** and turn on **Subscriptions**.

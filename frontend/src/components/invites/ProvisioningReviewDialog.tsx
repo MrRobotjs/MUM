@@ -7,6 +7,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '.
 import { useAlerts } from '../../contexts/AlertContext';
 import { fetchProvisioningReceipt, fetchProvisioningReview, submitProvisioningReview, submitProvisioningResume, type ProvisioningReviewJob } from '../../lib/provisioningReview';
 import type { PlexReviewJob } from '../../lib/plexJobReview';
+import { cancelledSignUp, type SignUpServer } from '../../lib/cancelledSignUp';
+import { CancelledSignUpDialog } from './CancelledSignUpDialog';
 import { PlexProvisioningDialog } from './PlexProvisioningDialog';
 import {passwordLimitText,plainCharacters} from '../../lib/textLimits';
 import { faClipboardCheck } from '@fortawesome/free-solid-svg-icons';
@@ -14,7 +16,8 @@ import { faClipboardCheck } from '@fortawesome/free-solid-svg-icons';
 const cleanupLabels: Record<string, string> = { pending: 'Not checked', running: 'Checking', disabled: 'Disabled (verified)', absent: 'Absent (verified)', not_started: 'Not started', manual: 'Resolved externally by administrator', failed: 'Verification failed', unknown: 'Needs external review' };
 const resumeLabels: Record<string, string> = { pending: '', running: 'Resumption in progress', completed: 'Resumption verified', failed: 'Resumption failed', unknown: 'Resumption outcome needs review' };
 
-export function ProvisioningReviewDialog({ jobId, onClose, onChanged }: { jobId: string | null; onClose: () => void; onChanged: () => Promise<void> }) {
+export function ProvisioningReviewDialog({ jobId, usage, servers, onClose, onChanged }: {
+  jobId: string | null; usage?: { status?: string; username?: string | null }; servers: SignUpServer[]; onClose: () => void; onChanged: () => Promise<void> }) {
   const { error: showError, success } = useAlerts();
   const [job, setJob] = useState<ProvisioningReviewJob | null>(null);
   const [plexJob, setPlexJob] = useState<PlexReviewJob | null>(null);
@@ -63,6 +66,11 @@ export function ProvisioningReviewDialog({ jobId, onClose, onChanged }: { jobId:
     } finally { pending.current = false; if (revision.current === current) { setBusy(false); if (action === 'resume') { setPasswords({}); setConfirmPasswords({}); setAcknowledgePasswords(false); } } }
   };
   const available = job?.status === 'failed' && job.reservation_held && !job.review_in_progress;
+  const receipt = job ?? plexJob;
+  const summary = receipt && receipt.id === jobId ? cancelledSignUp(receipt, servers, usage?.username) : null;
+  if (summary || (jobId && usage?.status === 'cancelled' && receipt?.id !== jobId)) {
+    return <CancelledSignUpDialog summary={summary} error={error} onClose={onClose} />;
+  }
   if (plexJob && plexJob.id === jobId) return <PlexProvisioningDialog key={jobId} jobId={plexJob.id} onClose={onClose} onChanged={onChanged} />;
 
   return <ResponsiveDialog icon={faClipboardCheck} size="lg" open={Boolean(jobId)} onOpenChange={open => { if (!open && !busy) onClose(); }} title="Review Provisioning" description="Reconcile upstream access before releasing this invitation reservation."

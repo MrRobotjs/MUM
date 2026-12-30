@@ -1,3 +1,4 @@
+import { accessState, type AccessState } from './profileMetadata';
 import { parseAccountBadges, type AccountBadge } from './serviceBadges';
 
 /** One server account a person owns, as their card shows it. */
@@ -10,6 +11,7 @@ export type PersonServer = {
   email: string | null;
   service_join_date: string | null;
   access_expires_at: string | null;
+  access_state?: AccessState | null;
   last_streamed_at: string | null;
   libraries: string[];
   has_all_libraries: boolean;
@@ -38,7 +40,7 @@ export function parsePersonServers(value: unknown): PersonServer[] {
       uuid, server_id: v.server_id as number, server_nickname: text(v.server_nickname), service_type: serviceType, username: text(v.username),
       email: optional(v.email), service_join_date: optional(v.service_join_date), access_expires_at: optional(v.access_expires_at),
       last_streamed_at: optional(v.last_streamed_at), libraries: (v.libraries as unknown[]).map(text), has_all_libraries: v.has_all_libraries as boolean, badges,
-      avatar_url: optional(v.avatar_url),
+      avatar_url: optional(v.avatar_url), access_state: accessState(v.access_state),
     };
   });
 }

@@ -76,7 +76,8 @@ import {
   faSliders,
   faBan,
 } from '@fortawesome/free-solid-svg-icons';
-import { accessStateLabel, accessStateTitle } from '../lib/accessState';
+import { PendingBadge } from '../components/users/PendingBadge';
+import { accessStateLabel, accessStateTitle, invitationPending } from '../lib/accessState';
 import { SettingIcon, SettingInfo, TabHeading } from '../components/users/AccountSettings';
 import '../components/dashboard/ServerHealth.css';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
@@ -270,10 +271,10 @@ const ProfileTab = ({ user,target }: { user: UserDetail;target:string }) => {
             <div className="border-t border-border pt-4">
               <div className="text-sm font-semibold text-foreground">Status</div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {user.is_active
+                {invitationPending(user.access_state) ? <PendingBadge account={user} /> : user.is_active
                   ? <Badge color="bg-green-600" icon={faCircleCheck} hover={false}>Active</Badge>
                   : <Badge color="bg-amber-600" icon={faCircleXmark} hover={false}>Inactive</Badge>}
-                {user.access_state && <Badge color="bg-amber-600" icon={faBan} hover={false} title={accessStateTitle[user.access_state]}>{accessStateLabel[user.access_state]}</Badge>}
+                {user.access_state && !invitationPending(user.access_state) && <Badge color="bg-amber-600" icon={faBan} hover={false} title={accessStateTitle[user.access_state]}>{accessStateLabel[user.access_state]}</Badge>}
                 {user.is_home_user && <Badge color="bg-blue-600" icon={faHouse} hover={false}>Home User</Badge>}
                 {user.shares_back && <Badge color="bg-purple-600" icon={faShareNodes} hover={false}>Shares Back</Badge>}
                 {user.is_purge_whitelisted && <Badge color="bg-amber-600" icon={faShieldHalved} hover={false}>Purge Protected</Badge>}

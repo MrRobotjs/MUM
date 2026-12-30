@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -78,6 +79,36 @@ func (f peopleFixture) list(t *testing.T, query string) (map[string]map[string]a
 
 // The people view lists each person once with their server accounts inside,
 // and server accounts on their own only while nobody has linked them.
+func TestPendingInvitationOnPeopleServerAndProfile(t *testing.T) {
+	f := newPeopleFixture(t)
+	activityExec(t, f.s, `UPDATE service_accounts SET is_active=0,service_settings='{"invitation_pending":true}' WHERE uuid=?`, f.plexAccount)
+	activityExec(t, f.s, "UPDATE service_accounts SET is_active=0 WHERE uuid=?", f.jellyAccount)
+	found, _ := f.list(t, "?people=true&page_size=100")
+	states := map[string]any{}
+	for _, raw := range found[f.person]["servers"].([]any) {
+		item := raw.(map[string]any)
+		states[item["uuid"].(string)] = item["access_state"]
+	}
+	if len(states) != 2 || states[f.plexAccount] != "invitation_pending" || states[f.jellyAccount] != nil || found[f.person]["access_state"] != nil {
+		t.Fatal("wrong pending server", states)
+	}
+	profile := func() map[string]any {
+		return responseData(t, apiRequest(f.a, "GET", "/api/users/"+f.plexAccount, f.owner, nil, nil))
+	}
+	if profile()["access_state"] != "invitation_pending" {
+		t.Fatal("missing profile status")
+	}
+	page := responseData(t, apiRequest(f.a, "GET", "/api/servers/"+strconv.FormatInt(f.second, 10)+"/accounts", f.owner, nil, nil))
+	items := page["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["access_state"] != "invitation_pending" {
+		t.Fatal("missing server status")
+	}
+	activityExec(t, f.s, "UPDATE service_accounts SET is_active=1 WHERE uuid=?", f.plexAccount)
+	if profile()["access_state"] != nil {
+		t.Fatal("accepted account still pending")
+	}
+}
+
 func TestPeopleViewOneCardPerPerson(t *testing.T) {
 	f := newPeopleFixture(t)
 	found, total := f.list(t, "?people=true&page_size=100")

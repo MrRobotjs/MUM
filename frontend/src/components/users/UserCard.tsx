@@ -20,7 +20,8 @@ import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { UserAvatar } from './UserAvatar';
 import { PersonServersPanel, ServerStack } from './PersonServers';
 import { personSummary } from '@/lib/personServers';
-import { accessStateLabel, accessStateTitle } from '../../lib/accessState';
+import { PendingBadge } from './PendingBadge';
+import { accessStateLabel, accessStateTitle, invitationPending } from '../../lib/accessState';
 import { requestJson } from '@/util/apiClient';
 import { useAuth } from '../../contexts/AuthContext';
 import { fetchUserServerLibraries } from '../../lib/userServers';
@@ -415,6 +416,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
             </h2>
 
             <div className="flex flex-wrap items-center gap-2">
+              <PendingBadge account={user} />
               {isService ? (<>
                 <Badge color={palette.avatar} icon={<ServiceIcon serviceType={serviceType} />} maxLabelWidth="120px" hover={false}>
                   {user.server_nickname || 'Service Account'}
@@ -426,7 +428,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
                 ) : user.mum_last_login_at && (
                   <Badge color="bg-primary" icon={faUser} hover={false} title="This person has signed in to MUM">{user.linked_local_user?.display_name || 'MUM account'}</Badge>
                 )}
-                {user.access_state && (
+                {user.access_state && !invitationPending(user.access_state) && (
                   <Badge color="bg-amber-600" icon={faBan} hover={false} title={accessStateTitle[user.access_state]}>{accessStateLabel[user.access_state]}</Badge>
                 )}
               </>) : user.user_type.toLowerCase() === 'owner' ? (

@@ -142,9 +142,21 @@ test('plan members', async t => {
       assert.throws(() => a.parsePlanMember(member(bad)), undefined, JSON.stringify(bad));
   });
 
+  await t.test('waiting for acceptance only needs attention when the plan has ended', () => {
+    const pending = memberServer({state:'attention', code:'invited', service_type:'plex'});
+    const issue = memberServer({state:'attention', code:'server_unavailable', server_id:2});
+    const waiting = member({status:'lifetime', servers:[pending]});
+    assert.equal(a.awaitingAcceptance(waiting,pending), true);
+    assert.match(a.serverText(waiting,pending), /accept the invitation/);
+    assert.deepEqual(a.memberNeeds(waiting), []);
+    assert.deepEqual(a.memberNeeds({...waiting, servers:[pending,issue]}).map(n=>n.server.server_id), [2]);
+    assert.equal(a.memberNeeds({...waiting, status:'ended'}).length,1);
+    assert.equal(a.awaitingAcceptance(waiting,memberServer()),false);
+  });
+
   await t.test('every reason names the server and what was added is listed', () => {
     for (const code of a.MEMBER_ACCESS_CODES) {
-      const [need, ...others] = a.memberNeeds(a.parsePlanMember(member({servers: [memberServer({state: 'attention', code}), memberServer({server_id: 2})]})));
+      const [need, ...others] = a.memberNeeds(a.parsePlanMember(member({status: code === 'invited' ? 'ended' : 'active', servers: [memberServer({state: 'attention', code}), memberServer({server_id: 2})]})));
       assert.match(need.text, /Home/, code);
       assert.equal(others.length, 0);
     }

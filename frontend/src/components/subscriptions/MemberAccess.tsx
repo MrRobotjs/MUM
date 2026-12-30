@@ -1,8 +1,9 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faStripeS } from '@fortawesome/free-brands-svg-icons'
-import { faCheck, faMinus, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { Badge } from '../common/Badge'
+import { faClock, faCheck, faMinus, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { Spinner } from '@/components/ui/spinner'
-import { givenText, memberNeeds, serverText, type PlanMember } from '../../lib/planMembers'
+import { awaitingAcceptance, givenText, memberNeeds, serverText, type PlanMember } from '../../lib/planMembers'
 
 /** How giving or taking the plan's access went, one line per server. */
 export function MemberAccess({ member }: { member: PlanMember }) {
@@ -11,16 +12,20 @@ export function MemberAccess({ member }: { member: PlanMember }) {
     <ul className="space-y-2 text-sm">
       {member.servers.map((server) => {
         const problem = needs.get(server.server_id), added = givenText(server)
+        const waiting = awaitingAcceptance(member, server)
         const going = member.working && (server.state === 'pending' || server.state === 'working')
         return (
           <li key={server.server_id} className="flex items-start gap-2">
             <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-xs">
-              {problem ? <FontAwesomeIcon icon={faTriangleExclamation} className="text-amber-500" /> : going ? <Spinner className="size-3.5" /> : <FontAwesomeIcon icon={server.state === 'ended' ? faMinus : faCheck} className={server.state === 'ended' ? 'text-muted-foreground' : 'text-primary'} />}
+              {waiting ? <FontAwesomeIcon icon={faClock} className="text-status-warning" /> : problem ? <FontAwesomeIcon icon={faTriangleExclamation} className="text-amber-500" /> : going ? <Spinner className="size-3.5" /> : <FontAwesomeIcon icon={server.state === 'ended' ? faMinus : faCheck} className={server.state === 'ended' ? 'text-muted-foreground' : 'text-primary'} />}
             </span>
             <span className="min-w-0 wrap-break-word">
-              <span className="font-medium">{server.server_name}</span>
+              <span className="inline-flex flex-wrap items-center gap-2">
+                <span className="font-medium">{server.server_name}</span>
+                {waiting && <Badge color="bg-amber-600" hover={false}>Awaiting acceptance</Badge>}
+              </span>
               <span className="text-muted-foreground">{' · '}{problem ?? serverText(member, server)}</span>
-              {problem && added && member.status !== 'ended' ? <span className="block text-xs text-muted-foreground">{added}</span> : null}
+              {(problem || waiting) && added && member.status !== 'ended' ? <span className="block text-xs text-muted-foreground">{added}</span> : null}
             </span>
           </li>
         )

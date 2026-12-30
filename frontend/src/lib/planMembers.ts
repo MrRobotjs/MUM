@@ -197,7 +197,7 @@ const ATTENTION: Record<MemberAccessCode, (server: string) => string> = {
   uncertain: (server) => `${server} didn’t confirm the change. Give access again to check; nothing is sent twice.`,
   interrupted: (server) => `This stopped before ${server} was done. Give access again to finish.`,
   plex_home: (server) => `They’re in your Plex Home, so MUM left ${server} alone.`,
-  invited: (server) => `They got a new invitation to ${server} and have to accept it.`,
+  invited: (server) => `They still have an open invitation to ${server}.`,
 }
 
 /** The same once the plan ended and the access is being taken. */
@@ -212,11 +212,15 @@ const STILL_THERE: Partial<Record<MemberAccessCode, (server: string) => string>>
   invited: (server) => `They still have an open invitation to ${server}. MUM ends their access once it’s accepted; cancel it to be sure.`,
 }
 
+export const awaitingAcceptance = (member: PlanMember, server: MemberServer) =>
+  member.status !== 'ended' && server.code === 'invited'
+
 export const memberNeeds = (member: PlanMember): { server: MemberServer; text: string }[] =>
-  member.servers.flatMap((server) => (server.code ? [{ server, text: ((member.status === 'ended' && STILL_THERE[server.code]) || ATTENTION[server.code])(server.server_name) }] : []))
+  member.servers.flatMap((server) => (server.code && !awaitingAcceptance(member, server) ? [{ server, text: ((member.status === 'ended' && STILL_THERE[server.code]) || ATTENTION[server.code])(server.server_name) }] : []))
 
 /** How a server of the membership stands, when nothing is wrong there. */
 export function serverText(member: PlanMember, server: MemberServer): string {
+  if (awaitingAcceptance(member, server)) return 'Access starts when they accept the invitation.'
   if (server.state === 'ended') return server.removed ? 'Access turned off and removed from Plex' : server.turned_off ? 'Access turned off' : 'What the plan added was taken back'
   if (member.status !== 'ended') return server.state === 'given' ? givenText(server) : 'Giving access…'
   return member.held ? 'Still has access until you decide' : member.working ? 'Ending access…' : 'Still has access'
@@ -229,6 +233,6 @@ export function givenText(server: MemberServer): string {
     g.all_libraries ? 'all libraries' : g.library_ids.length ? `${g.library_ids.length} ${g.library_ids.length === 1 ? 'library' : 'libraries'}` : '',
     g.allow_downloads ? 'downloads' : '', g.allow_live_tv ? 'Live TV' : '', g.allow_4k_transcode ? '4K transcoding' : '',
   ].filter(Boolean)
-  if (parts.length) return `Added ${parts.join(', ')}`
+  if (parts.length) return `${server.code === 'invited' ? 'Includes' : 'Added'} ${parts.join(', ')}`
   return server.state === 'given' ? 'They already had everything' : ''
 }

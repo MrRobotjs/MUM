@@ -343,7 +343,9 @@ export function InviteDetailDialog({ inviteId, showUsage, onClose, onEdit }: { i
         footer={<><Button variant="outline" onClick={() => setConfirmArchive(false)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void act('delete')}>Archive</Button></>}>
         <p className="text-sm">Archived invites keep their history and can be found under the Archived filter.</p>
       </ResponsiveDialog>
-      <ProvisioningReviewDialog jobId={reviewJobId} onClose={() => setReviewJobId(null)} onChanged={async () => {
+      <ProvisioningReviewDialog jobId={reviewJobId} usage={detail?.usage.find(u => u.id === reviewJobId)}
+        servers={detail?.servers.map(s => ({ id: s.id, name: serverName(s), service_type: s.service_type })) ?? []}
+        onClose={() => setReviewJobId(null)} onChanged={async () => {
         const id = activeInvite.current;
         await mutateSWR(INVITATIONS_CACHE_KEY);
         if (id && detail) await load(id, detail);

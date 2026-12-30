@@ -22,6 +22,7 @@ import { PageLink } from '../common/PageLink';
 import { TabHeading } from '../users/AccountSettings';
 import { AvatarName } from '../users/AccountAvatar';
 import { UserCard } from '../users/UserCard';
+import { PendingBadge } from '../users/PendingBadge';
 import { EditUsersModal } from '../users/EditUsersModal';
 import { PurgeUsersModal } from '../users/PurgeUsersModal';
 import type { SelectionModifiers } from '../users/UsersTable';
@@ -144,10 +145,10 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
     const watch = (seconds: number | null) => seconds === null ? '—' : watchTime(String(seconds)).map(([value, unit]) => `${value} ${unit}`).join(' ');
     const cell = (column: Column, account: ServerAccount) => {
       switch (column) {
-        case 'user': return <PageLink {...(account.username && account.username !== '.' && account.username !== '..' ? {...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? {id: account.uuid} : {}} : appLinks.user(account.uuid))} className="account-profile-link font-medium">
+        case 'user': return <span className="inline-flex items-center gap-2"><PageLink {...(account.username && account.username !== '.' && account.username !== '..' ? {...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? {id: account.uuid} : {}} : appLinks.user(account.uuid))} className="account-profile-link font-medium">
           <AvatarName key={account.uuid} url={account.avatar_url} name={account.username || 'Unnamed account'} />
           {account.duplicate_username && <span className="ml-2 text-xs text-muted-foreground">ID: {account.uuid}</span>}
-        </PageLink>;
+        </PageLink><PendingBadge account={account} /></span>;
         case 'username': return account.username || '—';
         case 'email': return account.email ?? '—';
         case 'lastStreamed': return account.last_streamed_at ? <span title={formatTimestamp(account.last_streamed_at)}>{formatRelative(account.last_streamed_at)}</span> : '—';

@@ -19,7 +19,7 @@ var personServerSQL = `SELECT l.user_uuid,a.uuid,a.server_id,ms.server_nickname,
  coalesce(a.service_join_date,''),a.access_expires_at,coalesce(a.allowed_library_ids,'[]'),` + accountSettingsSQL + `,` + accountBadgesSQL("a.uuid") + `,
  (SELECT max(seen) FROM (SELECT max(h.last_seen_at) seen FROM media_activity_history h WHERE h.service_uuid=a.uuid
   UNION ALL SELECT max(p.viewed_at) FROM history_imports p WHERE p.server_id=a.server_id AND p.account_id=a.external_user_id)),
- i.id,coalesce(a.external_account_id,a.external_user_id,''),coalesce(a.external_avatar_url,''),
+ i.id,` + serverAccessStateSQL + `,coalesce(a.external_account_id,a.external_user_id,''),coalesce(a.external_avatar_url,''),
  coalesce(a.is_active=1 AND ms.service_type IN (` + sqlList(avatarKinds()) + `) AND ms.is_active=1 AND EXISTS(SELECT 1 FROM provider_settings p WHERE p.provider_id=ms.service_type AND p.enabled=1),0)
  FROM service_links l JOIN service_accounts a ON a.uuid=l.service_uuid JOIN identities i ON i.uuid=a.uuid JOIN media_servers ms ON ms.id=a.server_id
  WHERE l.link_kind='owner' AND a.removed_at IS NULL AND l.user_uuid IN (%s) ORDER BY l.user_uuid,l.created_at,l.rowid`
@@ -54,9 +54,9 @@ func readPersonServers(ctx context.Context, tx *sql.Tx, people []string, names m
 	for rows.Next() {
 		var person, uuid, nickname, kind, username, email, joined, libraries, settings, badgesJSON, external, avatar string
 		var server, identity int64
-		var expires, seen sql.NullString
+		var expires, seen, accessState sql.NullString
 		var served bool
-		if err := rows.Scan(&person, &uuid, &server, &nickname, &kind, &username, &email, &joined, &expires, &libraries, &settings, &badgesJSON, &seen, &identity, &external, &avatar, &served); err != nil {
+		if err := rows.Scan(&person, &uuid, &server, &nickname, &kind, &username, &email, &joined, &expires, &libraries, &settings, &badgesJSON, &seen, &identity, &accessState, &external, &avatar, &served); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -72,7 +72,7 @@ func readPersonServers(ctx context.Context, tx *sql.Tx, people []string, names m
 		}
 		all := policy["all_libraries"] == true
 		item := map[string]any{"uuid": uuid, "server_id": server, "server_nickname": nickname, "service_type": kind, "username": username,
-			"email": nullableText(email), "service_join_date": nullableText(joined), "access_expires_at": nullableString(expires),
+			"access_state": nullableString(accessState), "email": nullableText(email), "service_join_date": nullableText(joined), "access_expires_at": nullableString(expires),
 			"last_streamed_at": nullableString(seen), "libraries": []string{}, "has_all_libraries": all, "badges": badges, "avatar_url": nil}
 		result[person] = append(result[person], item)
 		if served && serviceHasAvatar(kind, external, avatar) {

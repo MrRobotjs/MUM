@@ -45,7 +45,7 @@ export type UserDetail = Partial<import('./avatarCharacters').AvatarChoice> & {
   library_policy_known: boolean;
   allow_4k_transcode: boolean | null;
   is_purge_whitelisted: boolean | null;
-  /** A server account whose access MUM disabled: disabled, re-invited and waiting (reenable_pending), or needing review. */
+  /** Invitation or access status of a server account. */
   access_state?: AccessState | null;
   is_discord_bot_whitelisted: boolean | null;
   is_home_user: boolean | null;
@@ -67,8 +67,8 @@ export type UserDetail = Partial<import('./avatarCharacters').AvatarChoice> & {
   capabilities: ProfileCapabilities;
 };
 
-export type AccessState='disabled'|'reenable_pending'|'review';
-export const accessState=(v:unknown):AccessState|null=>v===undefined||v===null?null:v==='disabled'||v==='reenable_pending'||v==='review'?v:(()=>{throw Error('Invalid access state');})();
+export type AccessState='invitation_pending'|'disabled'|'reenable_pending'|'review';
+export const accessState=(v:unknown):AccessState|null=>v===undefined||v===null?null:v==='invitation_pending'||v==='disabled'||v==='reenable_pending'||v==='review'?v:(()=>{throw Error('Invalid access state');})();
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const text=(v:unknown,max=1024):v is string=>typeof v==='string'&&v.length<=max&&!/[\u0000-\u001f\u007f]/.test(v);
 const positive=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>0;

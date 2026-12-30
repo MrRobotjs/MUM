@@ -71,7 +71,7 @@ var apiUserDetails = map[string]apiDetail{
 			{Name: "unlinked", Type: "string", About: "`true` lists only media server accounts linked to nobody.", Values: []string{"true"}},
 		},
 		Answer: `[{` + apiExampleUser + `, "no_server_access": false, "servers": [{"id": 31, "uuid": "` + apiExampleService + `", "username": "alex", "email": "alex@example.com", "server_id": 1, "server_nickname": "Home", "service_type": "plex",
- "libraries": ["Movies"], "has_all_libraries": false, "access_expires_at": null, "service_join_date": "2026-12-01T18:30:00Z", "last_streamed_at": "2026-12-22T21:10:00Z", "avatar_url": "/api/user-avatars/31?…", "badges": [{"badge": "downloads", "badge_style": "default", "color": null, "description": "Allowed to download from this server.", "icon": "fa-solid fa-download", "name": "Downloads", "server_nickname": "Home", "service_type": "plex"}]}]}]`,
+ "libraries": ["Movies"], "has_all_libraries": false, "access_state": null, "access_expires_at": null, "service_join_date": "2026-12-01T18:30:00Z", "last_streamed_at": "2026-12-22T21:10:00Z", "avatar_url": "/api/user-avatars/31?…", "badges": [{"badge": "downloads", "badge_style": "default", "color": null, "description": "Allowed to download from this server.", "icon": "fa-solid fa-download", "name": "Downloads", "server_nickname": "Home", "service_type": "plex"}]}]}]`,
 		Meta: `{"pagination": {"page": 1, "page_size": 50, "total_items": 1, "total_pages": 1}}`,
 		Errors: []apiError{{400, "INVALID_PAGE", "The page isn't valid."}, {400, "INVALID_PAGE_SIZE", "The page size isn't 1 to 100."}, {400, "INVALID_SORT", "There is no such order."},
 			{400, "INVALID_USER_TYPE", "There is no such type of account."}, {400, "INVALID_ID", "The server's ID isn't valid."},

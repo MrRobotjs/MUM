@@ -24,7 +24,6 @@ import { useSubscriptionsFeature } from '../hooks/usePlans';
 import { showSubscriptions, shownMessage } from '../lib/planMembers';
 import { useAlerts } from '../contexts/AlertContext';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import {
   Select,
@@ -72,6 +71,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import type { SelectionModifiers } from '../lib/userRow';
+import { SearchInput } from '@/components/common/SearchInput';
 
 export const PeoplePage = () => {
   const [view, setView] = useListView('mum.people.view');
@@ -430,13 +430,12 @@ export const PeoplePage = () => {
       <Card className="mb-6">
         <CardContent className="flex flex-col gap-2 xl:flex-row">
           <div className="flex gap-2 xl:flex-1">
-            <Input
-              type="text"
+            <SearchInput
               aria-label="Search people"
-              placeholder="Search by name, email or notes..."
+              placeholder="Search by name, email or notes"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="min-w-0 flex-1"
+              onChange={setSearch}
+              className="flex-1"
             />
             {viewButtons('sm:hidden')}
           </div>

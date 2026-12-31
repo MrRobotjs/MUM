@@ -61,6 +61,7 @@ import { editActionLabels, reviewCardGroups } from '../../lib/editReview';
 import { libraryPlan } from '../../lib/libraryChanges';
 import { EditFeaturesSection } from './EditFeaturesSection';
 import { chooseFeature, describeFeatureIntent, featureRequests, featureServers, readFeatureAccount, type FeatureAccount, type FeatureChoices, type FeatureServer } from '../../lib/editFeatures';
+import { SearchInput } from '@/components/common/SearchInput';
 interface EditUsersModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -1532,7 +1533,7 @@ export const EditUsersModal = ({ isOpen, onClose, selectedUserIds, onComplete, i
         </div>}
     {dirty.includes('modify_libraries') && unsupportedServersLine}
     {review.some(request => request.ids.length > 5) && (
-      <Input type="search" aria-label="Find an account" placeholder="Find an account…" value={reviewSearch} onChange={event => setReviewSearch(event.target.value)} className="h-11" />
+      <SearchInput aria-label="Find an account" placeholder="Find an account" value={reviewSearch} onChange={setReviewSearch} />
     )}
     {reviewCardGroups(review).map(group => {
       const items: ReviewCardItem[] = group.flatMap(index => {

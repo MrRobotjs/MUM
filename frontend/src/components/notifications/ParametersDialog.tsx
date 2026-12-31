@@ -1,11 +1,10 @@
 import { useState } from 'react'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCode, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
+import { faCode } from '@fortawesome/free-solid-svg-icons'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Badge } from '../common/Badge'
 import { parameterGroups, type NotificationParameter, type NotificationTrigger } from '../../lib/destinations'
+import { SearchInput } from '@/components/common/SearchInput'
 
 type ListProps = { parameters: NotificationParameter[]; trigger: NotificationTrigger; onPick: (name: string) => void }
 
@@ -16,10 +15,7 @@ export function ParameterList({ parameters, trigger, onPick }: ListProps) {
   return (
     <div className="space-y-5 px-1">
       <div className="sticky top-0 z-10 -mx-1 bg-surface p-1">
-        <div className="relative">
-          <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or description" aria-label="Search parameters" className="pl-9" maxLength={100} />
-        </div>
+        <SearchInput autoFocus value={search} onChange={setSearch} placeholder="Search by name or description" aria-label="Search parameters" maxLength={100} />
       </div>
       {groups.length === 0 ? <p className="text-sm text-muted-foreground">No parameters match your search.</p> : groups.map(({ group, parameters: list }) => (
         <section key={group} className="space-y-2">

@@ -1,12 +1,10 @@
 import { useEffect, useEffectEvent, useState } from 'react'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
 import type { RequestMediaType } from '../../lib/requests'
 import { REQUEST_STAGE_LABELS } from '../../lib/requestStage'
 import { REVIEW_FILTERS, type ReviewFilter } from '../../lib/requestReview'
 import { REQUEST_SEARCH_MAX, REQUEST_TYPES, requestSearchText, type RequestsQuery } from '../../lib/requestsPage'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SearchInput } from '@/components/common/SearchInput'
 
 const STATUS_LABELS: Record<ReviewFilter, string> = { ...REQUEST_STAGE_LABELS, all: 'All statuses' }
 
@@ -42,9 +40,8 @@ export const RequestsToolbar = ({ query, people, status, onChange }: {
 
   return (
     <div className="flex min-w-0 flex-1 basis-full flex-wrap gap-2 sm:basis-96">
-      <form role="search" className="relative min-w-0 flex-1 basis-full sm:basis-44" onSubmit={(e) => { e.preventDefault(); runSearch(input) }}>
-        <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" placeholder={label} aria-label={label} className="pl-9" maxLength={REQUEST_SEARCH_MAX} value={input} onChange={(e) => setInput(e.target.value)} />
+      <form role="search" className="min-w-0 flex-1 basis-full sm:basis-44" onSubmit={(e) => { e.preventDefault(); runSearch(input) }}>
+        <SearchInput placeholder={label} aria-label={label} maxLength={REQUEST_SEARCH_MAX} value={input} onChange={setInput} />
       </form>
       <Select value={query.type ?? 'all'} onValueChange={(type) => onChange({ type: type === 'all' ? undefined : type as RequestMediaType })}>
         <SelectTrigger className={select} aria-label="Type"><SelectValue /></SelectTrigger>

@@ -13,7 +13,6 @@ import { InviteSelectionBar } from '../components/invites/InviteSelectionBar';
 import { useListView, ViewSwitch } from '../components/common/ViewSwitch';
 import { inviteActions, type InviteAction } from '../lib/inviteSelection';
 import { saveInvitation, applyInvitationAction, invitationShareURL, openInvitation, membershipDateFromDays, type InviteFilter } from '../lib/invitations';
-import { Input } from '../components/ui/input';
 import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { ResponsiveDialog } from '../components/ui/responsive-dialog';
@@ -25,7 +24,6 @@ import {
   faDownload,
   faGaugeHigh,
   faHome,
-  faMagnifyingGlass,
   faPlus,
   faServer,
   faTicket,
@@ -35,6 +33,7 @@ import {
 import type { InviteLibrary, InviteServer } from '../components/invites/InvitesTable';
 import { getServiceBadgeClass as getServiceBadgeMeta, getServiceIcon } from '../config/mediaServiceMetadata';
 import { Spinner } from '@/components/ui/spinner'
+import { SearchInput } from '@/components/common/SearchInput';
 
 // Helper function to get service-specific styling
 const getServiceBadgeClass = (serviceType: string): string => {
@@ -347,11 +346,8 @@ export const InvitesPage = () => {
 
       <Card className="py-4">
         <CardContent className="flex flex-wrap items-center gap-2 px-4">
-          <div className="relative min-w-0 flex-1 basis-40">
-            <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={200} className="pl-9"
-              placeholder={canCreate ? 'Search by path, plan or server' : 'Search by plan or server'} aria-label="Search invites" />
-          </div>
+          <SearchInput value={search} onChange={setSearch} className="flex-1 basis-40"
+            placeholder={canCreate ? 'Search by path, plan or server' : 'Search by plan or server'} aria-label="Search invites" />
           {/* On phones and tablets the filters have a row of their own below the search. */}
           <div role="group" aria-label="Which invites" className="order-last flex w-full flex-wrap gap-2 lg:order-0 lg:w-auto">
             {filters.map(({ id, label }) => (

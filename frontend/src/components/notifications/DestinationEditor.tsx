@@ -26,6 +26,7 @@ import { useUnsavedWarning } from '@/hooks/useUnsavedWarning'
 import { useMediaQuery } from '../../store/mediaQueryStore'
 import { requestJson } from '../../util/apiClient'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '@/components/common/SearchInput'
 import {
   OPERATOR_LABELS, destinationDraft, destinationPayload, createDestination, deleteDestination, draftProblems, duplicateDraft, hasProblems, insertParameter, newDestinationDraft, saveDestination, testDestination, triggerText,
   type InfoCard, type PosterSize, type TitleLink, type DestinationCondition, type DestinationDraft, type DestinationServer, type ConditionField, type ConditionOperator, type Destination, type DestinationSettings, type NotificationParameter, type NotificationTrigger,
@@ -440,7 +441,7 @@ function PersonPicker({ value, label, onPick }: { value: string; label: string |
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 space-y-2 p-2">
-        <Input autoFocus placeholder="Search by name" value={query} onChange={(e) => void search(e.target.value)} aria-label="Search people" />
+        <SearchInput autoFocus placeholder="Search by name" value={query} onChange={(text) => void search(text)} aria-label="Search people" />
         {problem ? <p className="px-1 text-sm text-destructive">{problem}</p> : null}
         <div className="max-h-60 overflow-y-auto">
           {results?.length === 0 ? <p className="px-1 py-2 text-sm text-muted-foreground">No one matches.</p> : null}

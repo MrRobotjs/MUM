@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { FilterDrawer } from '@/components/ui/side-drawer'
 import { RangeSlider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '@/components/common/SearchInput'
 
 const TV_STATUSES = ['Returning Series', 'Planned', 'In Production', 'Ended', 'Cancelled', 'Pilot']
 // Streaming services past this many wait behind Show More.
@@ -157,7 +158,7 @@ const FindFilter = ({ kind, label, chosen, single, onChange }: { kind: 'companie
           ))}
         </div>
       ) : null}
-      <Input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Search ${label.toLowerCase()}`} aria-label={`Search ${label.toLowerCase()}`} maxLength={100} />
+      <SearchInput value={text} onChange={setText} placeholder={`Search ${label.toLowerCase()}`} aria-label={`Search ${label.toLowerCase()}`} maxLength={100} />
       {text.trim() ? (
         <div className="max-h-48 overflow-y-auto rounded-md border">
           {found?.length ? found.map((choice) => (

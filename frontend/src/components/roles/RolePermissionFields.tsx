@@ -11,7 +11,6 @@ import {
   faFilm,
   faGear,
   faLock,
-  faMagnifyingGlass,
   faPlay,
   faServer,
   faShieldHalved,
@@ -22,13 +21,13 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/contexts/AuthContext'
 import { useRolePermissions } from '@/hooks/useRoles'
 import { cn } from '@/lib/utils'
 import { MEMBER_PERMISSION_GROUPS, MANAGING_PERMISSION_IDS, changeRolePermission, findPermissions, groupCount, includedBy, removalStatus, type EditorPermission, type PermissionGroup } from '@/lib/rolePermissions'
+import { SearchInput } from '@/components/common/SearchInput'
 
 const GROUP_ICONS: Record<PermissionGroup['key'], IconDefinition> = { request: faFilm, issues: faTriangleExclamation, users: faUserShield, roles: faUsersGear, invites: faTicket, subscriptions: faCreditCard, streams: faPlay, history: faClockRotateLeft, privacy: faEye, libraries: faBook, mediaServers: faServer, arrApps: faDownload, settings: faGear }
 
@@ -112,19 +111,14 @@ export const RolePermissionFields = ({ administrator = false, onAdministratorCha
         />
       </Label>
 
-      <div className="relative">
-        <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          aria-label="Find a permission"
-          placeholder="Find a permission"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          // Enter would save the role this search sits in.
-          onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }}
-          className="h-11 pl-10"
-        />
-      </div>
+      <SearchInput
+        aria-label="Find a permission"
+        placeholder="Find a permission"
+        value={search}
+        onChange={setSearch}
+        // Enter would save the role this search sits in.
+        onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault() }}
+      />
 
       {everyone ? (
         <Alert variant="warning">

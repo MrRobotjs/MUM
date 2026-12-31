@@ -1,18 +1,14 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons'
 import { searchText } from '../../lib/discover'
 import { appPaths } from '../../router/appLinks'
-import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
+import { SearchInput } from '@/components/common/SearchInput'
 
 /** Discover's search box: for everything on Discover unless the label says otherwise. */
-export const DiscoverSearchField = ({ value, onChange, onSubmit, autoFocus, label = 'Search Discover' }: { value: string; onChange: (next: string) => void; onSubmit: () => void; autoFocus?: boolean; label?: string }) => (
-  <form role="search" onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="relative w-full">
-    <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-    <Input type="search" placeholder={label} aria-label={label} className="pl-9" maxLength={200}
-      value={value} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
+export const DiscoverSearchField = ({ value, onChange, onSubmit, autoFocus, label = 'Search Discover', size = 'lg' }: { value: string; onChange: (next: string) => void; onSubmit: () => void; autoFocus?: boolean; label?: string; size?: 'default' | 'lg' }) => (
+  <form role="search" onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="w-full">
+    <SearchInput size={size} placeholder={label} aria-label={label} value={value} onChange={onChange} autoFocus={autoFocus} />
   </form>
 )
 

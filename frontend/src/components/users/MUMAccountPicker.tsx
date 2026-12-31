@@ -1,9 +1,9 @@
 import {useEffect, useMemo, useState} from 'react';
-import {Input} from '../ui/input';
 import {Label} from '../ui/label';
 import {Spinner} from '../ui/spinner';
 import {AvatarName} from './AccountAvatar';
 import {fetchMUMAccounts, type MUMAccountOption} from '../../lib/mumAccounts';
+import { SearchInput } from '@/components/common/SearchInput';
 
 const everyone = () => true;
 
@@ -34,7 +34,7 @@ export function MUMAccountPicker({id, offered = everyone, load = fetchMUMAccount
   return <div className="space-y-4">
     <div className="space-y-2">
       <Label htmlFor={`${id}-search`}>MUM account</Label>
-      <Input id={`${id}-search`} type="search" autoComplete="off" placeholder="Search by name or email" value={query} onChange={event => search(event.target.value)} />
+      <SearchInput id={`${id}-search`} placeholder="Search by name or email" value={query} onChange={search} />
     </div>
     {shown.length === 0 ? <p className="text-sm text-muted-foreground">No MUM accounts match.</p> : (
       <div role="radiogroup" aria-label="MUM accounts" className="flex max-h-72 flex-col gap-2 overflow-y-auto">

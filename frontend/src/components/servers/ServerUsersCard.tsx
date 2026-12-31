@@ -4,10 +4,9 @@ import useSWR from 'swr';
 import { useNavigate } from '@tanstack/react-router';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUsers, faRotate, faMagnifyingGlass, faChevronLeft, faChevronRight, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faUsers, faRotate, faChevronLeft, faChevronRight, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -32,6 +31,7 @@ import { userNowPlaying } from '../../lib/userNowPlaying';
 import { LastPlayed } from './LastPlayed';
 import { useListView, ViewSwitch } from '../common/ViewSwitch';
 import { applyUpdater, createAppColumnHelper, useAppTable, useRememberedColumns } from '../table/DataTable';
+import { SearchInput } from '@/components/common/SearchInput';
 
 // A server's Users page: its accounts with their
 // activity on this server only, for the chosen records, with search, sorting,
@@ -204,10 +204,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex max-w-md items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-          <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Search username or email" className="pl-9" maxLength={200} aria-label="Search users" />
-          </div>
+          <SearchInput value={typed} onChange={setTyped} placeholder="Search username or email" aria-label="Search users" className="flex-1" />
           <ViewSwitch view={view} onChange={setView} />
         </div>
         {view === 'cards' && <Select value={`${sorting[0]?.id ?? 'user'}:${sorting[0]?.desc ? 'desc' : 'asc'}`} onValueChange={value => {

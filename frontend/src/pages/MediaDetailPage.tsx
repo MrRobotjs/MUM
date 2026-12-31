@@ -12,7 +12,6 @@ import { useAlerts } from '../contexts/AlertContext';
 import { purgeChildCatalogue, syncChildCatalogue } from '../lib/libraryCatalogue';
 // Catalogue posters use signed session-bound URLs.
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardHeader } from '../components/ui/card';
 import { Row, Tile } from '../components/library/LibraryOverview';
@@ -35,6 +34,7 @@ import { Pagination } from '../components/common/Pagination';
 import { HISTORY_SERVICES } from '../components/layout/NavServers';
 import { serverLayout } from '../lib/serverLibraryLayout';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { SearchInput } from '@/components/common/SearchInput';
 import {
   faCube,
   faCirclePlay,
@@ -48,7 +48,6 @@ import {
   faChevronRight,
   faArrowLeft,
   faRotate,
-  faMagnifyingGlass,
   faCircleInfo,
   faStar,
   faFilm,
@@ -64,7 +63,6 @@ import {
   faTv,
   faMusic,
   faVideo,
-  faXmark,
   faTrash,
   faPlay,
   faUsers,
@@ -845,30 +843,16 @@ const MediaDetailPageView = () => {
                 <CardContent>
                   <div className="flex flex-col sm:flex-row gap-4">
                     {/* Search Box */}
-                    <div className="flex-1">
-                      <div className="relative">
-                        <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          type="text"
-                          placeholder="Search episodes..."
-                          className="pl-10 pr-10"
-                          value={episodesSearch}
-                          onChange={(e) => {
-                            setEpisodesSearch(e.target.value);
-                            setEpisodesPage(1);
-                          }}
-                        />
-                        {episodesSearch && (
-                          <button
-                            type="button"
-                            className="absolute right-3 top-1/2 transform -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                            onClick={() => setEpisodesSearch('')}
-                          >
-                            <FontAwesomeIcon icon={faXmark} className="h-4 w-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                    <SearchInput
+                      placeholder="Search episodes"
+                      aria-label="Search episodes"
+                      className="sm:flex-1"
+                      value={episodesSearch}
+                      onChange={(text) => {
+                        setEpisodesSearch(text);
+                        setEpisodesPage(1);
+                      }}
+                    />
 
                     {/* Sort Dropdown */}
                     <div className="flex items-center gap-2">

@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
 import { ChangedMark } from '@/components/common/ChangedMark';
+import { SearchInput } from '@/components/common/SearchInput';
 
 export type PickerLibrary = { id: string; name: string };
 
@@ -56,7 +56,7 @@ export function LibraryAccessPicker({ label = 'Library Access', libraries, isSel
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 text-xs">{buttons}</div>
-          <Input className="h-9 w-full md:w-64" placeholder="Search libraries..." value={search} onChange={e => setSearch(e.target.value)} />
+          <SearchInput className="md:w-64" placeholder="Search libraries" aria-label="Search libraries" value={search} onChange={setSearch} />
         </div>
       </>}
       <div className={fill ? 'rounded-md border bg-background/60 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2' : 'max-h-44 overflow-y-auto rounded-md border bg-background/60 p-3 grid grid-cols-1 sm:grid-cols-2 gap-2'}>

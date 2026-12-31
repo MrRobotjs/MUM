@@ -165,9 +165,3 @@ test('a server account links to its MUM profile even when that profile has no us
   assert.match(card, /const linkedOwnerName = linkedOwner \? linkedOwner\.username \|\| linkedOwner\.display_name \|\| 'MUM account' : '';/);
   assert.match(card, /title=\{`Open \$\{linkedOwnerName\}'s MUM profile`\}>\s*<Badge color="bg-primary" icon=\{faUser\} maxLabelWidth="120px" hover="fill">\{linkedOwnerName\}<\/Badge>/);
 });
-
-test('the clear button takes the search button\'s place on Issues', () => {
-  const page = source('pages/IssuesPage.tsx');
-  assert.match(page, /\{draft \|\| search\s*\? <Button key="clear" type="button"[^\n]*aria-label="Clear issue search"[^\n]*\s*: <Button key="search" type="submit"/);
-  assert.match(page, /enterKeyHint="search"/, 'Enter runs the search');
-});

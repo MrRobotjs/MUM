@@ -7,6 +7,7 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui/spinner'
 import { faIcons } from '@fortawesome/free-solid-svg-icons'
+import { SearchInput } from '@/components/common/SearchInput';
 
 type IconSetType = 'solid' | 'regular' | 'brands';
 export type FontAwesomeBrowserIcon = {
@@ -177,15 +178,7 @@ export const FontAwesomeIconBrowser = ({
       ) : (
         <div className={cn('flex flex-col', isMobile ? 'h-[70vh]' : 'h-130')}>
           <div className={cn('border-b border-border', isMobile ? 'p-3' : 'p-3 space-y-3')}>
-            <div className="relative">
-              <IconSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <input
-                placeholder={`Search ${availableIconsCount} icons...`}
-                value={iconBrowseQuery}
-                onChange={(e) => setIconBrowseQuery(e.target.value)}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 pl-9 text-base shadow-sm md:text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              />
-            </div>
+            <SearchInput placeholder={`Search ${availableIconsCount} icons`} aria-label="Search icons" value={iconBrowseQuery} onChange={setIconBrowseQuery} />
 
             {!isMobile && (
               <div className="flex flex-wrap gap-2">

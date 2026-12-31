@@ -46,7 +46,7 @@ export const useIssueList = (filter: IssueFilter | null) => {
 
 export const useIssueCounts = (search: string) => {
   const key = useIssueCacheKey()
-  return useSWR(key(issueCountsPath(search)), readIssueData(fetchIssueCounts))
+  return useSWR(key(issueCountsPath(search)), readIssueData(fetchIssueCounts), { keepPreviousData: true })
 }
 
 /** One issue and its thread. */

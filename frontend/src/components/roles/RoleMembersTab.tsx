@@ -9,7 +9,6 @@ import { useAuth } from '../../contexts/AuthContext'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
 import { UserAvatar } from '../users/UserAvatar'
 import { Badge } from '@/components/ui/badge'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
@@ -19,13 +18,13 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Spinner } from '@/components/ui/spinner'
 import {
   faCircleInfo,
-  faMagnifyingGlass,
   faUserMinus,
   faUserPlus,
   faUsers,
   faUsersSlash
 } from '@fortawesome/free-solid-svg-icons'
 import { InfoButton } from '../common/InfoButton';
+import { SearchInput } from '@/components/common/SearchInput';
 interface RoleMembersTabProps {
   role: AdminRole
   onUpdate: () => Promise<void>
@@ -152,16 +151,7 @@ export const RoleMembersTab = ({ role, onUpdate }: RoleMembersTabProps) => {
         <CardContent className="space-y-6">
           <div className="space-y-2">
             <Label className="text-sm font-medium">Search Members</Label>
-            <div className="relative">
-              <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="text"
-                placeholder="Search current members..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-11 pl-10"
-              />
-            </div>
+            <SearchInput placeholder="Search current members" aria-label="Search members" value={searchQuery} onChange={setSearchQuery} />
           </div>
 
           {membersError ? <Alert variant="destructive"><AlertDescription>Could not read the complete membership. Refresh before reviewing.</AlertDescription><Button variant="outline" onClick={() => void refreshMembers()}>Refresh Members</Button></Alert> : membersLoading ? (

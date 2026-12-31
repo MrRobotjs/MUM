@@ -76,7 +76,7 @@ export const IssueTitlePicker = ({ onPick }: { onPick: (title: IssueTitleSelecti
           <TabsTrigger value="albums">Albums</TabsTrigger>
         </TabsList>
       </Tabs>
-      <DiscoverSearchField value={input} onChange={setInput} onSubmit={() => setQuery(text)} label={kind === 'albums' ? 'Search albums and artists' : 'Search movies and shows'} />
+      <DiscoverSearchField size="default" value={input} onChange={setInput} onSubmit={() => setQuery(text)} label={kind === 'albums' ? 'Search albums and artists' : 'Search movies and shows'} />
       {query !== null && query === text ? <Results key={query} query={query} onPick={onPick} /> : null}
     </div>
   )

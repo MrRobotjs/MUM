@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '../ui/button';
-import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { countSignUps, filterSignUps, signUpFilters, signUpStatus, type InviteSignUp, type SignUpFilter } from '../../lib/inviteSignUps';
 import { appLinks } from '../../router/appLinks';
+import { SearchInput } from '@/components/common/SearchInput';
 
 /** Who signed up with an invite, and how each sign-up went. */
 export function InviteSignUps({ signUps, onReview }: { signUps: InviteSignUp[]; onReview: (id: string) => void }) {
@@ -21,7 +21,7 @@ export function InviteSignUps({ signUps, onReview }: { signUps: InviteSignUp[]; 
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-2 sm:flex-row">
-        <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by name" aria-label="Search sign-ups" className="sm:flex-1" />
+        <SearchInput value={search} onChange={setSearch} placeholder="Search by name" aria-label="Search sign-ups" className="sm:flex-1" />
         <Select value={filter} onValueChange={(value) => setFilter(value as SignUpFilter)}>
           <SelectTrigger className="w-full sm:w-48" aria-label="Show sign-ups"><SelectValue /></SelectTrigger>
           <SelectContent>{signUpFilters.map(({ id, label }) => <SelectItem key={id} value={id}>{label} ({counts[id]})</SelectItem>)}</SelectContent>

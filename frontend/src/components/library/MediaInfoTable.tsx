@@ -3,10 +3,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import useSWR from 'swr';
 import { Link } from '@tanstack/react-router';
 import type { SortingState } from '@tanstack/react-table';
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCircleInfo, faMagnifyingGlass } from '@fortawesome/free-solid-svg-icons';
+import { faCircleInfo } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '../ui/card';
-import { Input } from '../ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { Spinner } from '../ui/spinner';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
@@ -18,6 +16,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { audioChannelsLabel, mediaBitrateLabel, mediaSizeLabel } from '../../lib/mediaInfo';
 import { fetchLibraryMediaInfo, type LibraryMediaInfoRow, type MediaInfoSort } from '../../lib/libraryMediaInfo';
+import { SearchInput } from '@/components/common/SearchInput';
 
 // A library's Media Info tab: one row per file with its container, bitrate,
 // codecs, resolution, frame rate, audio channels and size from the last library
@@ -110,10 +109,7 @@ export function MediaInfoTable({ libraryId, libraryName, serverSlug }: { library
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative w-full sm:max-w-md">
-            <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Search titles, containers, codecs…" aria-label="Search media info" className="pl-9" maxLength={200} />
-          </div>
+          <SearchInput value={typed} onChange={setTyped} placeholder="Search titles, containers, codecs" aria-label="Search media info" className="sm:max-w-md" />
           <Select value={String(pageSize)} onValueChange={value => { setPageSize(Number(value)); setPage(1); }}>
             <SelectTrigger className="w-32" aria-label="Rows per page"><SelectValue /></SelectTrigger>
             <SelectContent>{pageSizes.map(size => <SelectItem key={size} value={String(size)}>{size} per page</SelectItem>)}</SelectContent>

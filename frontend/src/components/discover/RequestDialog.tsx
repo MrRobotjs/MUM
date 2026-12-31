@@ -19,12 +19,12 @@ import { cn } from '@/lib/utils'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { ResponsiveDialog } from '@/components/ui/responsive-dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { SearchInput } from '@/components/common/SearchInput'
 
 const pickerRow = (picked: boolean) => cn('flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50', picked && 'bg-muted font-semibold')
 const MAX_TAGS = 20
@@ -156,7 +156,7 @@ export const RequestDialog = ({ details, fourK = false, open, onOpenChange }: {
                 </Button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-(--radix-popover-trigger-width) space-y-1 p-1">
-                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search for someone by name" maxLength={100} autoComplete="off" aria-label="Search for someone" />
+                <SearchInput value={search} onChange={setSearch} placeholder="Search for someone by name" maxLength={100} aria-label="Search for someone" />
                 <ul className="max-h-56 space-y-1 overflow-y-auto" role="listbox" aria-label="Request as">
                   <li>
                     <button type="button" role="option" aria-selected={person === null} disabled={!self.canRequest} onClick={() => choose(null)} className={pickerRow(person === null)}>{you}</button>

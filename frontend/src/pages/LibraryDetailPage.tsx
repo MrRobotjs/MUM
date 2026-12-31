@@ -11,7 +11,6 @@ import { useCatalogueView } from '../lib/catalogueView';
 import { requestJson } from '../util/apiClient';
 import { useAlerts } from '../contexts/AlertContext';
 import { Button } from '../components/ui/button';
-import { Input } from '../components/ui/input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
@@ -51,7 +50,6 @@ import {
   faChevronRight,
   faArrowLeft,
   faRotate,
-  faMagnifyingGlass,
   faCircleInfo,
   faFilm,
   faLayerGroup,
@@ -73,6 +71,7 @@ import {
 import { LibraryOverview } from '../components/library/LibraryOverview';
 import { Poster, PosterCarousel, Tile } from '../components/library/LibraryOverview';
 import { watchTime } from '../lib/identityPlayTotals';
+import { SearchInput } from '@/components/common/SearchInput';
 
 type ServiceType = 'plex' | 'jellyfin' | 'emby' | 'tofa' | 'kavita' | 'audiobookshelf' | 'komga' | 'romm';
 
@@ -823,11 +822,6 @@ const LibraryDetailPageView = () => {
     );
   };
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCurrentPage(1);
-  };
-
   if (loading) {
     return (
       <div className="container mx-auto space-y-6">
@@ -1025,20 +1019,16 @@ const LibraryDetailPageView = () => {
 
             {/* One toolbar: search, then sort and page size; on a phone the search takes the whole row. */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <form onSubmit={handleSearch} className="relative w-full sm:max-w-md">
-                <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  type="text"
-                  placeholder="Search this library"
-                  aria-label="Search this library"
-                  className="pl-9"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
-                />
-              </form>
+              <SearchInput
+                placeholder="Search this library"
+                aria-label="Search this library"
+                className="sm:max-w-md"
+                value={searchQuery}
+                onChange={(text) => {
+                  setSearchQuery(text);
+                  setCurrentPage(1);
+                }}
+              />
               <div className="flex gap-2">
                 <Select value={sortBy} onValueChange={setSortBy}>
                   <SelectTrigger className="w-45" aria-label="Sort"><SelectValue /></SelectTrigger>
@@ -1141,10 +1131,7 @@ const LibraryDetailPageView = () => {
               <div className="space-y-4 rounded-lg border border-border/70 bg-muted/40 p-4">
                 <TabHeading icon={faLayerGroup} title="Collections" description={collectionsLoading ? `Collections in ${library.name}` : collectionsSummary} />
                 {collections.length > 0 && (
-                  <div className="relative w-full sm:max-w-md">
-                    <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                    <Input value={collectionSearch} onChange={e => setCollectionSearch(e.target.value)} placeholder="Search collections" aria-label="Search collections" className="pl-9" maxLength={200} />
-                  </div>
+                  <SearchInput value={collectionSearch} onChange={setCollectionSearch} placeholder="Search collections" aria-label="Search collections" className="sm:max-w-md" />
                 )}
               </div>
 

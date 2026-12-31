@@ -4,7 +4,6 @@ import { faCheck, faChevronDown } from '@fortawesome/free-solid-svg-icons'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Badge as TintBadge } from '../common/Badge'
 import { ServiceIcon } from '../services/ServiceIcon'
@@ -12,6 +11,7 @@ import { getServiceMeta, getServicePalette } from '@/config/mediaServiceMetadata
 import { serverColorStyle } from '@/lib/serverColor'
 import { cn } from '@/lib/utils'
 import type { DestinationServer, TriggerServers } from '../../lib/destinations'
+import { SearchInput } from '@/components/common/SearchInput'
 
 /**
  * A type's servers show as chips that wrap onto more lines; only a very long
@@ -129,7 +129,7 @@ function ServerList({ servers, type, all, value, onChange }: { servers: Destinat
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-(--radix-popover-trigger-width) min-w-72 space-y-2 p-2">
-        <Input autoFocus placeholder="Search servers" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search servers" />
+        <SearchInput autoFocus placeholder="Search servers" value={query} onChange={setQuery} aria-label="Search servers" />
         <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
           <Checkbox checked={wholeType} onCheckedChange={() => onChange(toggleType(value, type, all))} />
           <span className="font-medium">{allLabel}</span>

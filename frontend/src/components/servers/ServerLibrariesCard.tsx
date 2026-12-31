@@ -6,10 +6,9 @@ import { sortFn_basic, sortFn_text, type SortingState } from '@tanstack/react-ta
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { libraryTypeIcon } from '../../lib/libraryTypeIcon';
 export { libraryTypeIcon } from '../../lib/libraryTypeIcon';
-import { faLayerGroup, faMagnifyingGlass, faHourglassHalf, faRotate } from '@fortawesome/free-solid-svg-icons';
+import { faLayerGroup, faHourglassHalf, faRotate } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { pinnedCell, pinnedHead, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -27,6 +26,7 @@ import { TabHeading } from '../users/AccountSettings';
 import { applyUpdater, createAppColumnHelper, useAppTable, useRememberedColumns } from '../table/DataTable';
 import { LastPlayed } from './LastPlayed';
 import { columnLabel, serverLayout, type Column } from '../../lib/serverLibraryLayout';
+import { SearchInput } from '@/components/common/SearchInput';
 
 // A server's Libraries page: each library with its activity on this server
 // only, for the chosen records. A server has few libraries, so
@@ -182,10 +182,7 @@ export function ServerLibrariesCard({ serverId, serverSlug, serviceType, syncDis
       <CardContent className="space-y-4">
         {running && task?.progress && <div className="max-w-md"><RefreshProgress scope="libraries" progress={task.progress} /></div>}
         {waiting && !running && <p className="text-xs text-muted-foreground">Waiting for another server&apos;s library sync to finish.</p>}
-        <div className="relative max-w-md">
-          <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search libraries" className="pl-9" maxLength={200} aria-label="Search libraries" />
-        </div>
+        <SearchInput value={search} onChange={setSearch} placeholder="Search libraries" aria-label="Search libraries" className="max-w-md" />
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">Failed to load libraries for this server.</div>
           : isLoading && !data ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Spinner className="h-4 w-4" />Loading libraries...</div>
           : shown.length > 0 ? <div className="overflow-x-auto rounded-xl border shadow-sm">

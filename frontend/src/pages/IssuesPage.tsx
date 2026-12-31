@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBarsStaggered, faChevronDown, faLayerGroup, faMagnifyingGlass, faPlus, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { faBarsStaggered, faChevronDown, faLayerGroup, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { useAlerts } from '../contexts/AlertContext'
 import { useAuth } from '../contexts/AuthContext'
 import { IssueResults } from '../components/issues/IssueList'
@@ -15,9 +15,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { SearchInput } from '../components/common/SearchInput'
 
 const filters = [
   { id: 'open', label: 'Open', empty: 'No open issues.' },
@@ -41,7 +41,6 @@ export const IssuesPage = () => {
   const [view, setView] = useState<'list' | 'cards'>('list')
   const [sort, setSort] = useState<NonNullable<IssueFilter['sort']>>('newest')
   const [draft, setDraft] = useState('')
-  const searchBox = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState('')
   const [checked, setChecked] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -60,6 +59,19 @@ export const IssuesPage = () => {
   const clear = () => setChecked(new Set())
 
   useEffect(() => { setChecked(new Set()) }, [user?.uuid, isModerator])
+
+  const runSearch = (text: string) => {
+    const next = text.trim()
+    if (next === search) return
+    clear()
+    setSearch(next)
+  }
+  // Search once typing pauses.
+  const searchLater = useEffectEvent(runSearch)
+  useEffect(() => {
+    const timer = window.setTimeout(() => searchLater(draft), 400)
+    return () => window.clearTimeout(timer)
+  }, [draft])
 
   const toggleIssue = (id: number, value: boolean) => setChecked(current => {
     const next = new Set(current)
@@ -88,17 +100,8 @@ export const IssuesPage = () => {
       <PageHeader title="Issues"
         description={isModerator ? 'Problems people reported with titles, servers and anything else. Reply, and mark them fixed.' : 'Report a problem with a title, a server or anything else, and follow what happens.'}
         actions={hasPermission('report_issues') ? <Button asChild><Link {...appLinks.newIssue()}><FontAwesomeIcon icon={faPlus} />New issue</Link></Button> : null} />
-      <form aria-label="Search issues" role="search" className="flex items-center gap-2 rounded-lg border bg-surface p-1" onSubmit={event => {
-        event.preventDefault()
-        clear()
-        setSearch(draft.trim())
-      }}>
-        <Input ref={searchBox} type="text" enterKeyHint="search" aria-label="Search issues by subject, title or number" placeholder="Search issues" className="border-0 bg-transparent shadow-none dark:bg-transparent" value={draft}
-          onChange={event => setDraft(event.target.value)} maxLength={300} />
-        {/* Enter searches, so the clear button can take the search button's place. */}
-        {draft || search
-          ? <Button key="clear" type="button" size="icon-sm" variant="secondary" aria-label="Clear issue search" onClick={() => { clear(); setDraft(''); setSearch(''); searchBox.current?.focus() }}><FontAwesomeIcon icon={faXmark} /></Button>
-          : <Button key="search" type="submit" size="icon-sm" variant="secondary" aria-label="Search issues"><FontAwesomeIcon icon={faMagnifyingGlass} /></Button>}
+      <form role="search" aria-label="Search issues" onSubmit={event => { event.preventDefault(); runSearch(draft) }}>
+        <SearchInput size="lg" aria-label="Search issues by subject, title or number" placeholder="Search issues" value={draft} onChange={setDraft} maxLength={300} />
       </form>
       <section aria-label="Issue results" className="overflow-hidden rounded-xl border bg-surface">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-surface-raised px-3 py-2">

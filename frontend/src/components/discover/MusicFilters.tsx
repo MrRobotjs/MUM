@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useMusicGenres } from '../../hooks/useDiscover'
 import { ALBUM_TYPES, COMMON_GENRES, MUSIC_GENRES_MAX, countMusicFilters, findGenres, genreName, type MusicQuery } from '../../lib/music'
 import { FilterCheckList, FilterChip, FilterSection } from './FilterParts'
-import { Input } from '@/components/ui/input'
 import { FilterDrawer } from '@/components/ui/side-drawer'
+import { SearchInput } from '@/components/common/SearchInput'
 
 const COMMON = COMMON_GENRES.map((id) => ({ id, name: genreName(id) }))
 
@@ -20,7 +20,7 @@ const MoreGenres = ({ chosen, full, onChange }: { chosen: string[]; full: boolea
           {picked.map((genre) => <FilterChip key={genre} label={genreName(genre)} onRemove={() => onChange(chosen.filter((c) => c !== genre))} />)}
         </div>
       ) : null}
-      <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search genres, like trip hop" aria-label="Search genres" maxLength={60} disabled={full} />
+      <SearchInput value={text} onChange={setText} placeholder="Search genres, like trip hop" aria-label="Search genres" maxLength={60} disabled={full} />
       {full ? <p className="text-xs text-muted-foreground">Up to {MUSIC_GENRES_MAX} genres can be picked.</p> : null}
       {text.trim() && !full ? (
         <div className="max-h-48 overflow-y-auto rounded-md border">

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
@@ -9,6 +8,7 @@ import { pickerAccounts, pickerServers } from '../../lib/serviceAccountPicker';
 import { ServiceSettingIcon } from './AccountSettings';
 import { serverColorStyle } from '@/lib/serverColor';
 import { faLink } from '@fortawesome/free-solid-svg-icons';
+import { SearchInput } from '@/components/common/SearchInput';
 
 export type AvailableServiceAccount = {
   uuid: string;
@@ -96,7 +96,7 @@ export const ServiceAccountLinkModal = ({ open, onClose, accounts, loading, erro
       {server && <>
         <div className="space-y-2">
           <Label htmlFor="link-account-search">User</Label>
-          <Input id="link-account-search" type="search" autoComplete="off" placeholder="Search by username or email" value={query} disabled={submitting} onChange={event => setQuery(event.target.value)} />
+          <SearchInput id="link-account-search" placeholder="Search by username or email" value={query} disabled={submitting} onChange={setQuery} />
         </div>
         {shown.length === 0 ? (
           <p className="text-sm text-muted-foreground">No server accounts on this server match.</p>

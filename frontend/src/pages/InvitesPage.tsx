@@ -172,7 +172,7 @@ export const InvitesPage = () => {
   const [editingInvite, setEditingInvite] = useState<InviteRow | null>(null);
   const [editingInitialValues, setEditingInitialValues] = useState<InviteFormValues | undefined>(undefined);
   const [modalOpen, setModalOpen] = useState(false);
-  const [showUsage, setShowUsage] = useState(false);
+  const [showSignUps, setShowSignUps] = useState(false);
   const [detailInviteId, setDetailInviteId] = useState<number | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -300,8 +300,8 @@ export const InvitesPage = () => {
     setModalOpen(true);
   };
 
-  const openInviteDetails = (invite: InviteRow, usage = false) => {
-    setShowUsage(usage);
+  const openInviteDetails = (invite: InviteRow, signUps = false) => {
+    setShowSignUps(signUps);
     setDetailInviteId(invite.id);
   };
 
@@ -647,7 +647,7 @@ export const InvitesPage = () => {
         loading={saving}
       />
 
-      <InviteDetailDialog inviteId={detailInviteId} showUsage={showUsage} onClose={() => setDetailInviteId(null)} onEdit={id => {
+      <InviteDetailDialog inviteId={detailInviteId} showSignUps={showSignUps} onClose={() => setDetailInviteId(null)} onEdit={id => {
         const invite = (invites as InviteRow[]).find(row => row.id === id);
         if (!invite) return;
         setDetailInviteId(null);
@@ -683,7 +683,7 @@ export const InvitesPage = () => {
             Are you sure you want to permanently delete {selectedIds.size === 1 ? 'this archived invite' : `these ${selectedIds.size} archived invites`}?
           </p>
           <p className="text-muted-foreground">
-            The invite's history and data, including its traffic, usage list and sign-up records, will be deleted forever. Users who joined through it keep their accounts.
+            The invite's history and data, including its traffic and sign-ups, will be deleted forever. Users who joined through it keep their accounts.
           </p>
         </div>
       </ResponsiveDialog>

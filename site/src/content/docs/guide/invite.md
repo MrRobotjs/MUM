@@ -71,20 +71,28 @@ If the person signing up already has a pending invitation and MUM can't tell whi
 
 ## Check a cancelled sign-up
 
-Open **Usage** and select **Cancelled** beside the account. A cancelled sign-up stays in the history and no longer counts toward the invite limit.
+Open the invite's **Sign-ups** and select **Cancelled** beside the account. A cancelled sign-up stays in the history and no longer counts toward the invite limit.
 
 - **No further action needed** means MUM stopped before requesting access. The person can try again with an active invite.
 - **Check access before trying again** means a request may have reached a server. Check the listed servers for access or pending invitations first. For Plex, open **Manage Library Access**. A delayed request can still finish after the last check.
 
 Expand **Technical details** for more context. Closing the dialog leaves access unchanged.
 
+## See who signed up
+
+On **Invites**, choose **View sign-ups** on a card, or open **Detail** in the table and choose **Sign-ups**. You need **View Invites**. The newest sign-up comes first. Search by name, or choose which ones to show:
+
+- **Completed**: their access is set up.
+- **Not finished**: still in progress, waiting for payment or cancelled.
+- **Needs review**: something went wrong. With **Settle Sign-ups** you can select it to see what happened.
+
 ## See who visits an invite
 
-On **Invites**, choose **View usage** on a card, or open **Detail** in the table and choose **Usage**. You need **View Invites**. The graph refreshes every 15 seconds while visible. Choose **24 hours**, **7 days**, **30 days** or **All time**. Hover over or tap a bar for its numbers. Times follow your account's display settings.
+Open the invite as above and choose **Traffic**. The graph refreshes every 15 seconds while visible. Choose **24 hours**, **7 days**, **30 days** or **All time**. Hover over or tap a bar for its numbers. Times follow your account's display settings.
 
 - **Page views** counts visible openings of the invite page, including reloads. Opening it yourself counts too. MUM filters common bots and link previews. Viewing the page doesn't use up a place.
 - **Visitors** estimates how many browsers opened the page. A browser counts once in each bar it visits and once in the total. **Returning visitors** counts browsers seen in two or more 15-minute blocks starting at least 30 minutes apart within the selected period.
-- **Started** counts sign-ups that MUM accepted for processing, including those waiting for payment. **Completed** shows how many of those sign-ups have finished. Both appear under the date the sign-up started. See the list below for individual outcomes.
+- **Started** counts sign-ups that MUM accepted for processing, including those waiting for payment. **Completed** shows how many of those sign-ups have finished. Both appear under the date the sign-up started. **Sign-ups** shows how each one went.
 - **Conversion** is the percentage of visitors who completed a sign-up started in the selected period. If there were no recorded visitors, the rate is unavailable.
 
 MUM stores a random ID in the browser for each invite. The traffic history uses a hash of that ID and keeps no IP addresses. Switching devices, clearing site data or blocking storage can make a return visit count as a new visitor. Earlier sign-ups may appear without any recorded visits. Archiving keeps traffic history. Permanently deleting the invite removes it.

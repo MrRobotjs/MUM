@@ -44,6 +44,11 @@ export function InviteTraffic({ inviteId }: { inviteId: number }) {
       ...(full ? { month: 'short', day: 'numeric', timeZoneName: 'short' } : {}) }
       : interval === 'month' ? { month: 'short', year: 'numeric' }
       : { month: 'short', day: 'numeric', ...(full ? { year: 'numeric' } : {}) });
+  const numbers: { key?: Metric; label: string; value: string; color?: string; about?: string }[] = [
+    ...series.map(({ key, label, color }) => ({ key, label, value: totals(key).toLocaleString(), color })),
+    { label: 'Returning visitors', value: (report?.returning_visitors ?? 0).toLocaleString(), about: 'Browsers seen at least 30 minutes apart, rounded to quarter hours' },
+    { label: 'Conversion', value: conversion, about: 'Visitors who completed a sign-up started in this period' },
+  ];
   const empty = !points.some(point => point.page_views || point.sign_ups_started);
   return (
     <ChartCard title="Invite traffic" icon={faChartColumn} compact loading={loading}
@@ -52,7 +57,15 @@ export function InviteTraffic({ inviteId }: { inviteId: number }) {
         <SelectTrigger className="w-auto" aria-label="Traffic period"><SelectValue /></SelectTrigger>
         <SelectContent>{periods.map(([value, text]) => <SelectItem key={value} value={value}>{text}</SelectItem>)}</SelectContent>
       </Select>}>
-      <div className="relative h-44 w-full sm:h-60">
+      {/* The first four are also the key to the bars: pointing at one highlights it. */}
+      {report && <dl className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" onMouseLeave={() => setHovered(null)}>
+        {numbers.map(({ key, label, value, color, about }) => <div key={label} title={about} onMouseEnter={() => setHovered(key ?? null)}
+          className="flex cursor-default flex-col justify-between gap-1 rounded-lg border bg-surface p-3 transition-opacity" style={{ opacity: hovered && hovered !== key ? 0.35 : 1 }}>
+          <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">{color ? <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} /> : null}{label}</dt>
+          <dd className="text-xl font-semibold">{value}</dd>
+        </div>)}
+      </dl>}
+      <div className="relative h-56 w-full sm:h-72">
         {error || empty ? <div className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
           {error ? 'Invite traffic could not be loaded.' : loading ? null : 'No traffic recorded in this period.'}
         </div> :
@@ -73,16 +86,6 @@ export function InviteTraffic({ inviteId }: { inviteId: number }) {
             </BarChart>
           </ResponsiveContainer>}
       </div>
-      {report && <div className="mt-3 flex flex-wrap items-center justify-between gap-4 text-xs">
-        <div className="flex flex-wrap items-center gap-4" onMouseLeave={() => setHovered(null)}>
-          {series.map(({ key, label, color }) => <span key={key} className="inline-flex cursor-default items-center gap-1.5 uppercase tracking-wide transition-opacity"
-            style={{ opacity: hovered && hovered !== key ? 0.35 : 1 }} onMouseEnter={() => setHovered(key)}>
-            <span className="size-2.5 rounded-full" style={{ backgroundColor: color }} />{label} {totals(key)}
-          </span>)}
-        </div>
-        <span className="text-muted-foreground" title="Browsers seen at least 30 minutes apart, rounded to quarter hours">Returning visitors {report.returning_visitors}</span>
-        <span className="text-muted-foreground" title="Visitors who completed a sign-up started in this period">Conversion {conversion}</span>
-      </div>}
     </ChartCard>
   );
 }

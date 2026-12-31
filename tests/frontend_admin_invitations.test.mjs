@@ -156,15 +156,15 @@ test('current admin invitation adapters', async t => {
     };
     const detail = await api.invitationDetail(20);
     assert.equal(detail.remaining_uses, 1);
-    assert.equal(detail.usage[0].accepted_invite, false);
-    assert.equal(detail.usage[0].plex_review_available, false);
-    assert.equal(detail.usage[1].plex_review_available, true);
-    assert.equal(detail.usage[1].accepted_invite, false);
-    assert.match(detail.usage[0].status_message, /Requires review: job-ref/);
+    assert.equal(detail.sign_ups[0].accepted_invite, false);
+    assert.equal(detail.sign_ups[0].plex_review_available, false);
+    assert.equal(detail.sign_ups[1].plex_review_available, true);
+    assert.equal(detail.sign_ups[1].accepted_invite, false);
+    assert.match(detail.sign_ups[0].status_message, /Requires review: job-ref/);
     assert.equal(detail.servers[0].libraries[0].selected, true);
-    assert.equal(detail.usage_summary.accepted, 0);
+    assert.equal(detail.sign_up_summary.accepted, 0);
     // The details show who used the invite and each server's settings.
-    assert.equal(detail.usage[0].username, 'chosen-name');assert.equal(detail.usage[0].error_code, 'REVIEW_REQUIRED');assert.equal(detail.usage[1].username, null);
+    assert.equal(detail.sign_ups[0].username, 'chosen-name');assert.equal(detail.sign_ups[0].error_code, 'REVIEW_REQUIRED');assert.equal(detail.sign_ups[1].username, null);
     assert.equal(detail.servers[0].all_libraries, false);assert.equal(detail.servers[0].allow_downloads, false);assert.equal(detail.servers[0].allow_4k_transcode, true);
   });
 

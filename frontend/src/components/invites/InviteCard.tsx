@@ -14,8 +14,7 @@ import {
   faPenToSquare,
   faQuestion,
   faServer,
-  faUsers,
-  faChartLine
+  faUsers
 } from '@fortawesome/free-solid-svg-icons';
 import { faDiscord } from '@fortawesome/free-brands-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -365,13 +364,13 @@ export const InviteCard = ({
           <Button
             variant="ghost"
             size="sm"
-            title="View usage" aria-label="View usage"
+            title="View sign-ups" aria-label="View sign-ups"
             onClick={(e) => {
               e.stopPropagation();
               onViewDetail(invite);
             }}
           >
-            <FontAwesomeIcon icon={faChartLine} className="h-4 w-4" />
+            <FontAwesomeIcon icon={faUsers} className="h-4 w-4" />
           </Button>
           {onEdit ? <Button
             variant="ghost"

@@ -59,6 +59,7 @@ var publicAPIRoutes = map[string]string{
 	"GET /api/media/images/{item}":                                                     "Signed, short-lived link; the session is rechecked on every fetch",
 	"GET /api/discover/images":                                                         "Signed, short-lived link to TMDB, TVDB, Cover Art Archive or Fanart.tv artwork; the session is rechecked on every fetch",
 	"GET /api/media/collections/images/{collection}":                                   "Signed, short-lived link; the session is rechecked on every fetch",
+	"GET /api/media/backdrops/{item}":                                                  "Signed, short-lived link; the session is rechecked on every fetch",
 	"POST /api/public/invitations/{token}/view":                                        "Invitation token",
 	"GET /api/public/invitations/{token}":                                              "Invitation token",
 	"GET /api/public/invitation-paths/{path}":                                          "Custom invite path",

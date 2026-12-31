@@ -21,6 +21,8 @@ type catalogueUpstream struct {
 	onPage      func(start int)             // called before serving a page
 	pages       int
 	imageHit    int
+	backdropHit int
+	noBackdrop  bool
 }
 
 func (u *catalogueUpstream) setItems(n int, prefix string) {
@@ -92,6 +94,17 @@ func newCatalogueUpstream(t *testing.T) (*catalogueUpstream, *httptest.Server) {
 			u.mu.Unlock()
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write([]byte("\x89PNG fixture"))
+		case strings.HasPrefix(r.URL.Path, "/Items/") && strings.HasSuffix(r.URL.Path, "/Images/Backdrop/0") && r.URL.Query().Get("maxWidth") == "1280":
+			u.mu.Lock()
+			u.backdropHit++
+			missing := u.noBackdrop
+			u.mu.Unlock()
+			if missing {
+				w.WriteHeader(404)
+				return
+			}
+			w.Header().Set("Content-Type", "image/jpeg")
+			_, _ = w.Write([]byte("wide fixture"))
 		default:
 			w.WriteHeader(404)
 		}

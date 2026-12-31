@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { HeaderBackdrop } from '@/components/common/HeaderBackdrop'
 import { Link, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faUser } from '@fortawesome/free-solid-svg-icons'
@@ -15,19 +16,6 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 
 type Filter = 'all' | DiscoverMediaType
-
-/** The header's backdrops, fading from one to the next; one stays put when motion is reduced. */
-const BackdropFader = ({ urls }: { urls: string[] }) => {
-  const [shown, setShown] = useState(0)
-  useEffect(() => {
-    if (urls.length < 2 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    const timer = window.setInterval(() => setShown((i) => (i + 1) % urls.length), 6000)
-    return () => window.clearInterval(timer)
-  }, [urls.length])
-  return urls.map((url, i) => (
-    <img key={url} src={url} alt="" className={cn('absolute inset-0 h-full w-full object-cover transition-opacity duration-1000', i === shown % urls.length ? 'opacity-40' : 'opacity-0')} />
-  ))
-}
 
 const Credits = ({ heading, credits, filter, cast }: { heading: string; credits: DiscoverCredit[]; filter: Filter; cast: boolean }) => {
   const shown = credits.filter((c) => filter === 'all' || c.media_type === filter)
@@ -93,8 +81,7 @@ export const DiscoverPersonPage = () => {
     <div className="space-y-6">
       <DiscoverSearchBar />
       <div className="relative overflow-hidden rounded-xl border bg-surface">
-        <BackdropFader urls={person.backdrops} />
-        <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
+        <HeaderBackdrop key={person.id} wide={person.backdrops} poster={person.profile_url} />
         <div className={cn('relative flex flex-col items-center gap-6 p-6 sm:p-8 lg:flex-row', person.biography && 'lg:items-start')}>
           <div className="flex size-36 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted/40 ring-1 ring-border lg:size-44">
             {person.profile_url && !photoFailed ? <img src={person.profile_url} alt="" className="h-full w-full object-cover" onError={() => setPhotoFailed(true)} />

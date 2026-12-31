@@ -74,6 +74,20 @@ func (p *serverConnection) catalogueImage(ctx context.Context, item, tag string)
 	return m.CatalogueImage(ctx, item, tag)
 }
 
+// backdropImage fetches an item's own wide picture; ErrNotFound means that the
+// server has none for it.
+func (p *serverConnection) backdropImage(ctx context.Context, item string) (string, []byte, error) {
+	m, ok := p.module().(backdropImageReader)
+	if !ok {
+		return "", nil, errCatalogueUnsupported
+	}
+	kind, body, err := m.BackdropImage(ctx, item)
+	if status, ok := errors.AsType[*provider.HTTPError](err); ok && status.StatusCode == http.StatusNotFound {
+		return "", nil, ErrNotFound
+	}
+	return kind, body, err
+}
+
 // collectionImage fetches one bounded collection poster.
 func (p *serverConnection) collectionImage(ctx context.Context, collection, poster string) (string, []byte, error) {
 	m, ok := p.module().(collectionImageReader)
@@ -89,6 +103,7 @@ func (p *serverConnection) collectionImage(ctx context.Context, collection, post
 const (
 	itemImagePurpose       = "catalogue-image"
 	collectionImagePurpose = "collection-image"
+	backdropImagePurpose   = "item-backdrop"
 )
 
 func (a *App) signCatalogueImage(purpose, session string, id int64, expires int64) string {
@@ -111,6 +126,16 @@ func (a *App) signedImageURL(purpose, route, session string, id int64, now time.
 }
 func (a *App) catalogueImageURL(session string, item int64, now time.Time) string {
 	return a.signedImageURL(itemImagePurpose, "/api/media/images", session, item, now)
+}
+
+// itemBackdropURL is the address of an item's wide picture, nil for services
+// that keep none. Whether this item has one is known only once it's fetched.
+func (a *App) itemBackdropURL(session, service string, item int64, now time.Time) *string {
+	if _, ok := moduleRules(service).(backdropImageReader); !ok {
+		return nil
+	}
+	link := a.signedImageURL(backdropImagePurpose, "/api/media/backdrops", session, item, now)
+	return &link
 }
 
 type catalogueProgress struct {
@@ -798,6 +823,10 @@ func (a *App) libraryCatalogueItem(w http.ResponseWriter, r *http.Request) {
 	if image && library.Active {
 		item.Thumb = a.catalogueImageURL(session, item.ID, time.Now())
 	}
+	var backdrop *string
+	if library.Active {
+		backdrop = a.itemBackdropURL(session, library.Provider, item.ID, time.Now())
+	}
 	var episodeRevision int64
 	var episodesSynced sql.NullString
 	var episodeCount sql.NullInt64
@@ -829,7 +858,7 @@ func (a *App) libraryCatalogueItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond(w, 200, map[string]any{"media_info": media, "external_ids": externalIDs, "id": item.ID, "external_id": item.External, "title": item.Title, "sort_title": item.SortTitle, "item_type": item.Type,
-		"year": item.Year, "rating": item.Rating, "duration": item.DurationMS, "summary": item.Summary, "thumb": item.Thumb, "added_at": item.AddedAt, "last_synced": item.LastSynced, "stream_count": item.StreamCount,
+		"year": item.Year, "rating": item.Rating, "duration": item.DurationMS, "summary": item.Summary, "thumb": item.Thumb, "backdrop_url": backdrop, "added_at": item.AddedAt, "last_synced": item.LastSynced, "stream_count": item.StreamCount,
 		"catalogue_revision": library.Revision, "catalogue_supported": catalogueLibrarySupported(library.Provider, library.Kind, library.External),
 		"episode_catalogue_supported": childCatalogueSupported(library.Provider, episodeChildren) && episodeChildren.hasParent(item.Type),
 		"track_catalogue_supported":   childCatalogueSupported(library.Provider, trackChildren) && trackChildren.hasParent(item.Type),
@@ -865,6 +894,24 @@ func (a *App) readCatalogueImageSource(ctx context.Context, session string, item
 }
 
 func (a *App) readCatalogueImageSourceFor(ctx context.Context, session string, item int64, mayRead posterReader) (catalogueImageSource, error) {
+	source, err := a.readItemSource(ctx, session, item, mayRead)
+	if err == nil && source.Tag == "" {
+		return source, ErrNotFound
+	}
+	return source, err
+}
+
+// readBackdropSource names an item's wide picture. The item's poster doesn't
+// matter for it, so a changed or missing one makes no difference.
+func (a *App) readBackdropSource(ctx context.Context, session string, item int64) (catalogueImageSource, error) {
+	source, err := a.readItemSource(ctx, session, item, func(ctx context.Context, tx *sql.Tx, actor string) error {
+		return checkPosterReader(ctx, tx, actor, ownTitleSQL, item, actor, actor, actor, item, actor)
+	})
+	source.Tag = ""
+	return source, err
+}
+
+func (a *App) readItemSource(ctx context.Context, session string, item int64, mayRead posterReader) (catalogueImageSource, error) {
 	var source catalogueImageSource
 	tx, err := a.store.reader.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -884,7 +931,7 @@ func (a *App) readCatalogueImageSourceFor(ctx context.Context, session string, i
 	 FROM media_items i JOIN media_libraries l ON l.id=i.library_id JOIN media_servers s ON s.id=l.server_id JOIN provider_settings p ON p.provider_id=s.service_type
 	 WHERE i.id=? AND l.is_available=1 AND s.is_active=1 AND p.enabled=1`, item).Scan(
 		&source.Provider, &source.URL, &source.APIKey, &source.External, &source.Tag, &source.Library, &source.Server, &source.ConfigRevision, &source.Kind, &source.LibraryExternal)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (source.Tag == "" || !catalogueLibrarySupported(source.Provider, source.Kind, source.LibraryExternal)) {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !catalogueLibrarySupported(source.Provider, source.Kind, source.LibraryExternal) {
 		return source, ErrNotFound
 	}
 	return source, err
@@ -894,6 +941,14 @@ func (a *App) readCatalogueImageSourceFor(ctx context.Context, session string, i
 func (a *App) catalogueImageProxy(w http.ResponseWriter, r *http.Request) {
 	a.serveSignedImage(w, r, "item", itemImagePurpose, a.readCatalogueImageSource, func(ctx context.Context, p *serverConnection, s catalogueImageSource) (string, []byte, error) {
 		return p.catalogueImage(ctx, s.External, s.Tag)
+	})
+}
+
+// itemBackdropProxy serves a signed address of an item's wide picture. When its
+// server has none, it leads to TMDB's, which is cached among TMDB's pictures.
+func (a *App) itemBackdropProxy(w http.ResponseWriter, r *http.Request) {
+	a.serveSignedImage(w, r, "item", backdropImagePurpose, a.readBackdropSource, func(ctx context.Context, p *serverConnection, s catalogueImageSource) (string, []byte, error) {
+		return p.backdropImage(ctx, s.External)
 	})
 }
 
@@ -1018,9 +1073,24 @@ func (a *App) servePicture(w http.ResponseWriter, r *http.Request, param, signed
 			}
 		}
 		kind, body, err = fetch(ctx, client, source)
-		if err != nil && len(staleBody) > 0 {
+		if err != nil && !errors.Is(err, ErrNotFound) && len(staleBody) > 0 {
 			kind, body, err, hit = staleKind, staleBody, nil, true
 		}
+	}
+	if err != nil && purpose == backdropImagePurpose {
+		if link := a.tmdbBackdropURL(ctx, session, itemID); link != "" {
+			// The session may have lost the item while TMDB was asked.
+			if _, err := read(ctx, session, itemID); err != nil {
+				domainError(w, err)
+				return
+			}
+			http.Redirect(w, r, link, http.StatusFound)
+			return
+		}
+	}
+	if errors.Is(err, ErrNotFound) {
+		domainError(w, ErrNotFound)
+		return
 	}
 	if err != nil {
 		if avatarError, ok := errors.AsType[*plexAvatarError](err); ok {

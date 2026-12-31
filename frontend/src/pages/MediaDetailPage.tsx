@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Skeleton } from '../components/ui/skeleton';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { ActivityTable } from '../components/library/ActivityTable';
+import { HeaderBackdrop } from '../components/common/HeaderBackdrop';
 import { ExpandableText } from '../components/common/ExpandableText';
 import { audioChannelsLabel, mediaBitrateLabel, mediaSizeLabel, readMediaInfo } from '../lib/mediaInfo';
 import type { MediaInfo } from '../lib/mediaInfo';
@@ -83,6 +84,8 @@ interface MediaItem {
   duration?: number;
   summary?: string;
   thumb?: string;
+  /** The title's wide picture (an episode has its show's); the server may turn out to have none. */
+  backdrop_url?: string | null;
   added_at?: string;
   last_synced?: string;
   stream_count?: number;
@@ -574,8 +577,9 @@ const MediaDetailPageView = () => {
   return (
     <div className="space-y-6" style={serverColorStyle(serviceType, colorServers.find(server => server.id === mediaItem.library?.server_id)?.color)}>
       {/* Hero Header Section */}
-      <Card className="bg-linear-to-r from-primary/10 to-secondary/10">
-        <CardContent className="p-8">
+      <Card className="relative overflow-hidden">
+        <HeaderBackdrop key={mediaItem.id} wide={[mediaItem.backdrop_url]} poster={mediaItem.thumb} />
+        <CardContent className="relative p-8">
           <div className="flex flex-col lg:flex-row items-center gap-8">
             {/* Media Poster */}
             <div className="shrink-0">

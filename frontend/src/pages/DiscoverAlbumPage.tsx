@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { HeaderBackdrop } from '@/components/common/HeaderBackdrop'
 import { Link, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowUpRightFromSquare, faCircleExclamation, faDownload } from '@fortawesome/free-solid-svg-icons'
@@ -122,8 +123,7 @@ export const DiscoverAlbumPage = () => {
       {/* An open window stays until it closes, even once its request makes the album look requested. */}
       {request.offered || picking ? <RequestDialog details={title} open={picking} onOpenChange={setPicking} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
-        {album.cover_url ? <img src={album.cover_url} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" /> : null}
-        <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
+        <HeaderBackdrop key={album.id} wide={[]} poster={album.cover_url} />
         <div className="relative flex min-h-72 flex-col items-center gap-6 p-6 sm:flex-row sm:items-end sm:p-8">
           <Poster url={album.cover_url} title={album.title} className="aspect-square w-48 shrink-0 shadow-lg sm:w-56" />
           <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">

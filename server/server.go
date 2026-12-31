@@ -571,6 +571,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/libraries/{library}/collections", a.libraryCollections)
 	handle("GET /api/media/images/{item}", a.catalogueImageProxy)
 	handle("GET /api/media/collections/images/{collection}", a.collectionImageProxy)
+	handle("GET /api/media/backdrops/{item}", a.itemBackdropProxy)
 	handle("GET /api/sync/status", a.getSyncStatus)
 	handle("GET /api/users", a.listUsers)
 	handle("POST /api/users", a.createUser)

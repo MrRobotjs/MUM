@@ -484,6 +484,21 @@ func (s *Server) CatalogueImage(ctx context.Context, item, poster string) (strin
 	return s.cataloguePoster(ctx, poster)
 }
 
+// BackdropImage fetches an item's wide picture, resized by Plex: the originals
+// are often several megabytes.
+func (s *Server) BackdropImage(ctx context.Context, item string) (string, []byte, error) {
+	if !NumericID(item) {
+		return "", nil, provider.ErrCatalogueUnsupported
+	}
+	return s.fetchPosterPath(ctx, "/photo/:/transcode?"+url.Values{
+		"width":   {"1280"},
+		"height":  {"720"},
+		"minSize": {"1"},
+		"upscale": {"0"},
+		"url":     {"/library/metadata/" + item + "/art"},
+	}.Encode())
+}
+
 // CollectionImage fetches a collection's poster.
 func (s *Server) CollectionImage(ctx context.Context, collection, poster string) (string, []byte, error) {
 	if !validCollectionPoster(collection, poster) {

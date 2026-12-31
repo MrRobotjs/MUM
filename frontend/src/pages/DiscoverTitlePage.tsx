@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { HeaderBackdrop } from '@/components/common/HeaderBackdrop'
 import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faArrowRight, faArrowUpRightFromSquare, faCircleExclamation, faDownload, faFilm, faStar, faTag, faThumbsUp, faUsers } from '@fortawesome/free-solid-svg-icons'
@@ -169,8 +170,7 @@ const DiscoverTitleView = ({ mediaType, tmdbId, tvdb }: { mediaType?: string; tm
       {request.offered || picking === 'standard' ? <RequestDialog details={details} open={picking === 'standard'} onOpenChange={(open) => setPicking(open ? 'standard' : null)} /> : null}
       {request4K.offered || picking === '4k' ? <RequestDialog details={details} fourK open={picking === '4k'} onOpenChange={(open) => setPicking(open ? '4k' : null)} /> : null}
       <div className="relative overflow-hidden rounded-xl border bg-surface">
-        {details.backdrop_url ? <img src={details.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
-        <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
+        <HeaderBackdrop key={`${details.media_type}-${details.tmdb_id}`} wide={[details.backdrop_url]} poster={details.poster_url} />
         <div className="relative flex min-h-80 flex-col items-center gap-6 p-6 sm:flex-row sm:items-end sm:p-8">
           <Poster url={details.poster_url} title={details.title} className="aspect-2/3 w-40 shrink-0 shadow-lg sm:w-48" />
           <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">

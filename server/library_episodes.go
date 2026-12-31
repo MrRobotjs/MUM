@@ -495,13 +495,17 @@ func (a *App) catalogueEpisodeItem(w http.ResponseWriter, r *http.Request) {
 	}
 	episode := map[string]any{"media_info": media, "external_ids": externalIDs, "id": id, "external_id": external, "title": title, "sort_title": sortTitle, "item_type": "episode",
 		"season_number": nullableCount(season), "episode_number": nullableCount(number), "year": nullableCount(year), "rating": nil, "duration": nullableCount(duration),
-		"summary": summary.String, "thumb": "", "added_at": added, "last_synced": synced, "stream_count": streams,
+		"summary": summary.String, "thumb": "", "backdrop_url": nil, "added_at": added, "last_synced": synced, "stream_count": streams,
 		"show": map[string]any{"id": show.ID, "title": showTitle}, "library": libraryInfo, "plays": plays}
 	if rating.Valid {
 		episode["rating"] = rating.Float64
 	}
 	if tag.Valid && tag.String != "" && library.Active {
 		episode["thumb"] = a.catalogueImageURL(session, id, time.Now())
+	}
+	// An episode page shows its show's wide picture.
+	if library.Active {
+		episode["backdrop_url"] = a.itemBackdropURL(session, library.Provider, show.ID, time.Now())
 	}
 	respond(w, 200, episode)
 }

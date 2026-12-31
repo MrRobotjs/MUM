@@ -1,4 +1,5 @@
 import { Link, useParams } from '@tanstack/react-router'
+import { HeaderBackdrop } from '@/components/common/HeaderBackdrop'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_GRID, DiscoverPoster } from '../components/discover/DiscoverPosters'
@@ -44,8 +45,7 @@ export const DiscoverCollectionPage = () => {
       ) : (
         <>
           <div className="relative overflow-hidden rounded-xl border bg-surface">
-            {collection.backdrop_url ? <img src={collection.backdrop_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" /> : null}
-            <div className="absolute inset-0 bg-linear-to-t from-surface via-surface/80 to-surface/20" />
+            <HeaderBackdrop key={collection.id} wide={[collection.backdrop_url]} poster={collection.poster_url} />
             <div className="relative flex min-h-72 flex-col items-center gap-6 p-6 sm:flex-row sm:items-end sm:p-8">
               <Poster url={collection.poster_url} title={collection.name} className="aspect-2/3 w-36 shrink-0 shadow-lg sm:w-44" />
               <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">

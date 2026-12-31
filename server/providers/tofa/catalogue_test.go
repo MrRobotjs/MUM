@@ -206,3 +206,26 @@ func TestCatalogueAcceptsVerifiedMergedVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestBackdropImage(t *testing.T) {
+	id := "01234567-89ab-4cde-8fab-0123456789ab"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/v1/artwork/"+id+"/backdrop" && r.URL.Query().Get("w") == "1280":
+			http.Redirect(w, r, "/cache/images/wide.webp", http.StatusFound)
+		case r.URL.Path == "/cache/images/wide.webp" && r.Header.Get("Authorization") == "Bearer key":
+			w.Header().Set("Content-Type", "image/webp")
+			fmt.Fprint(w, "wide")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	s := New(provider.Config{URL: upstream.URL, APIKey: "key", Transport: provider.Transport{Client: upstream.Client()}})
+	if kind, body, err := s.BackdropImage(t.Context(), id); err != nil || kind != "image/webp" || string(body) != "wide" {
+		t.Fatal(kind, string(body), err)
+	}
+	if _, _, err := s.BackdropImage(t.Context(), "../users/me"); err == nil {
+		t.Fatal("an invalid item was accepted")
+	}
+}

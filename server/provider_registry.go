@@ -207,6 +207,11 @@ type (
 	catalogueImageReader interface {
 		CatalogueImage(ctx context.Context, item, tag string) (string, []byte, error)
 	}
+	// backdropImageReader reads an item's wide picture. A server without one
+	// for the item answers 404.
+	backdropImageReader interface {
+		BackdropImage(ctx context.Context, item string) (string, []byte, error)
+	}
 	collectionImageReader interface {
 		CollectionImage(ctx context.Context, collection, poster string) (string, []byte, error)
 	}

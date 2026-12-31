@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -216,4 +217,28 @@ func TestPlexCatalogueAdapterImages(t *testing.T) {
 			t.Fatalf("expected resized fallback, got mime=%q len=%d err=%v", mime, len(body), err)
 		}
 	})
+}
+
+func TestPlexBackdropImage(t *testing.T) {
+	p := plexCatalogueFixture(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path != "/proxy/photo/:/transcode" || r.Header.Get("X-Plex-Token") != "fixture-secret" || strings.Contains(r.URL.RawQuery, "fixture-secret") || q.Get("width") != "1280" {
+			t.Error("unsafe backdrop request")
+		}
+		if q.Get("url") != "/library/metadata/1/art" {
+			w.WriteHeader(404)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		fmt.Fprint(w, "wide")
+	})
+	if mime, body, err := p.backdropImage(t.Context(), "1"); err != nil || mime != "image/jpeg" || string(body) != "wide" {
+		t.Fatal(mime, string(body), err)
+	}
+	if _, _, err := p.backdropImage(t.Context(), "2"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("an album without a backdrop", err)
+	}
+	if _, _, err := p.backdropImage(t.Context(), "1/../../x"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatal("an invalid item was accepted", err)
+	}
 }

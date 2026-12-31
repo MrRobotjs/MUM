@@ -22,6 +22,19 @@ func (s *Server) CatalogueImage(ctx context.Context, item, tag string) (string, 
 	if tag != "poster" {
 		path = "/cache/" + tag
 	}
+	return s.artwork(ctx, path)
+}
+
+// BackdropImage fetches an item's wide picture.
+func (s *Server) BackdropImage(ctx context.Context, item string) (string, []byte, error) {
+	if !uuid.MatchString(item) {
+		return "", nil, provider.ErrCatalogueUnsupported
+	}
+	return s.artwork(ctx, "/api/v1/artwork/"+item+"/backdrop?w=1280")
+}
+
+// artwork fetches a picture, following redirects only within the server.
+func (s *Server) artwork(ctx context.Context, path string) (string, []byte, error) {
 	target, err := url.Parse(s.url + path)
 	if err != nil || target.User != nil {
 		return "", nil, errors.New("invalid Tofa image request")

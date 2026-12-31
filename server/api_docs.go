@@ -524,6 +524,7 @@ var apiGroups = []apiGroup{
 	}},
 	{"Other", "Pictures", "Posters and profile pictures. Their links come ready-made in other answers, work for a short time and only for the session they were made for.", []apiEndpoint{
 		{"GET /api/media/images/{item}", forAnyone, "Get an item's poster", "The poster of an item in a library."},
+		{"GET /api/media/backdrops/{item}", forAnyone, "Get an item's wide picture", "The wide picture its media server keeps for an item in a library. When the server has none and Discover is on, the answer is a 302 to TMDB's picture on this MUM, found by the item's TMDB, IMDb or TVDB ID. 404 means there is none at all: show the poster instead."},
 		{"GET /api/media/collections/images/{collection}", forAnyone, "Get a collection's poster", "The poster of a collection in a library."},
 		{"GET /api/discover/images", forAnyone, "Get a Discover picture", "A poster, cover or photo shown on Discover."},
 		{"GET /api/activity/images/{item}", forAnyone, "Get a current stream's poster", "The poster of something being played."},

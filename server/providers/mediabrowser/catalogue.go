@@ -182,7 +182,19 @@ func (s *Server) CatalogueImage(ctx context.Context, item, tag string) (string, 
 	if !ValidToken(item) || !ValidToken(tag) {
 		return "", nil, provider.ErrCatalogueUnsupported
 	}
-	target := s.base + "/Items/" + item + "/Images/Primary?" + url.Values{"maxWidth": {"400"}, "quality": {"90"}, "tag": {tag}}.Encode()
+	return s.itemImage(ctx, item, "Primary?"+url.Values{"maxWidth": {"400"}, "quality": {"90"}, "tag": {tag}}.Encode())
+}
+
+// BackdropImage fetches an item's first wide picture.
+func (s *Server) BackdropImage(ctx context.Context, item string) (string, []byte, error) {
+	if !ValidToken(item) {
+		return "", nil, provider.ErrCatalogueUnsupported
+	}
+	return s.itemImage(ctx, item, "Backdrop/0?"+url.Values{"maxWidth": {"1280"}, "quality": {"90"}}.Encode())
+}
+
+func (s *Server) itemImage(ctx context.Context, item, image string) (string, []byte, error) {
+	target := s.base + "/Items/" + item + "/Images/" + image
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return "", nil, errors.New("invalid provider request")

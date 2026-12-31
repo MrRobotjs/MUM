@@ -40,7 +40,7 @@ It always talks to the servers and Arr apps you add. The rest depends on what yo
 | --- | --- | --- |
 | Plex (`plex.tv`) | You connect a Plex server or let people sign in with Plex | Sign-ins and changes to who you share with. Also the public address of people who are streaming, to find out roughly where they are. |
 | Tofa's cloud | You use Tofa's sign-in | Sign-ins. |
-| TMDB and TheTVDB | Discover is on, for movies and shows | Searches and the titles people open, but not who they are. |
+| TMDB and TheTVDB | Discover is on, for movies and shows | Searches and the titles people open, but not who they are. That includes movies and shows in your libraries whose media server has no wide picture. |
 | MusicBrainz, ListenBrainz, Cover Art Archive and Lidarr's picture service | Discover is on, for music | Searches and the albums people open, but not who they are. |
 | Seerr | You [import from it](../import-from-seerr/) | Nothing about anyone. MUM reads its people, requests and issues, and doesn't keep the API key. |
 | Discord | You set up signing in, destinations or the [bot](../discord-bot/) | Sign-ins, the messages you chose to post, and what the bot answers to requests and reports. If you let the bot add guests to your Discord server, MUM also asks Discord to add them. |

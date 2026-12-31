@@ -350,6 +350,7 @@ var apiSettingDetails = map[string]apiDetail{
 var apiPictureDetails = map[string]apiDetail{
 	"GET /api/media/images/{item}":                     apiPictureDetail("item"),
 	"GET /api/media/collections/images/{collection}":   apiPictureDetail("collection"),
+	"GET /api/media/backdrops/{item}":                  apiPictureDetail("item"),
 	"GET /api/activity/images/{item}":                  apiPictureDetail("item"),
 	"GET /api/activity/history-images/{item}":          apiPictureDetail("item"),
 	"GET /api/activity/imported-history-images/{item}": apiPictureDetail("item"),
@@ -367,7 +368,7 @@ func apiPictureDetail(parts ...string) apiDetail {
 	}
 	return apiDetail{
 		Path: path, Query: []apiField{apiLinkPart("s"), apiLinkPart("e"), apiLinkPart("g")}, Picture: true,
-		Errors: []apiError{{403, "IMAGE_LINK_INVALID", "The link is wrong or has run out. Read what it came with again for a new one."}, {404, "NOT_FOUND", "There is no such picture any more."}, {409, "CONFLICT", "The picture changed while it was fetched. Try again."},
+		Errors: []apiError{{403, "IMAGE_LINK_INVALID", "The link is wrong or has run out. Read what it came with again for a new one."}, {404, "NOT_FOUND", "There is no such picture, or not any more."}, {409, "CONFLICT", "The picture changed while it was fetched. Try again."},
 			{502, "IMAGE_UNAVAILABLE", "The picture couldn't be loaded."}, {503, "IMAGE_PROXY_BUSY", "Too many pictures are being loaded. Try again in a second."}},
 	}
 }

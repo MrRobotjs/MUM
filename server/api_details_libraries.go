@@ -112,13 +112,13 @@ var apiLibraryDetails = func() map[string]apiDetail {
 		"GET /api/libraries/{library}/media/{item}/activity": apiPlaysOf(apiItemPath, apiNoItem),
 		"GET /api/libraries/{library}/media/{item}": {
 			Path: apiItemPath,
-			Answer: `{` + apiExampleItem + `, "summary": "What it is about.", "media_info": ` + apiExampleFile + `, ` + apiExampleItemIDs + `, "catalogue_revision": 9, "catalogue_supported": true, "episode_catalogue_supported": false,
+			Answer: `{` + apiExampleItem + `, "summary": "What it is about.", "backdrop_url": "/api/media/backdrops/310?…", "media_info": ` + apiExampleFile + `, ` + apiExampleItemIDs + `, "catalogue_revision": 9, "catalogue_supported": true, "episode_catalogue_supported": false,
  "track_catalogue_supported": false, "book_catalogue_supported": false, "episode_revision": 1, "episodes_synced_at": null, "episode_count": null, "library": {` + apiExampleShelf + `}, ` + apiExampleItemPlays + `}`,
 			Errors: []apiError{apiNoItem},
 		},
 		"GET /api/libraries/{library}/media/{item}/episodes/{episode}": {
 			Path: apiEpisodePath,
-			Answer: `{"id": 4412, "external_id": "9013", "title": "The Pilot", "sort_title": "Pilot", "item_type": "episode", "season_number": 1, "episode_number": 1, "year": 2026, "rating": 8.1, "duration": 2700000, "summary": "How it starts.",
+			Answer: `{"id": 4412, "external_id": "9013", "title": "The Pilot", "sort_title": "Pilot", "item_type": "episode", "season_number": 1, "episode_number": 1, "year": 2026, "rating": 8.1, "duration": 2700000, "summary": "How it starts.", "backdrop_url": "/api/media/backdrops/310?…",
  "thumb": "/api/media/images/4412?…", "added_at": "2026-12-20T10:00:00Z", "last_synced": "2026-12-23T04:00:00Z", "stream_count": 3, "show": {"id": 310, "title": "A Show"}, "library": {` + apiExampleShelf + `},
  "media_info": ` + apiExampleFile + `, ` + apiExampleItemIDs + `, ` + apiExampleItemPlays + `}`,
 			Errors: []apiError{{404, "NOT_FOUND", "There is no such library, show or episode."}, {409, "NOT_A_SERIES", "The item isn't a show or a podcast."}},

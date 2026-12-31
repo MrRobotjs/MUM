@@ -23,7 +23,7 @@ description: Fixes for the things that most often go wrong.
 - Invited people use their media server login. Turn on **Allow users to sign in with their media server login** under **Settings → Users → General**.
 - People with admin roles need their MUM password, unless you turn on **Allow people with admin roles to sign in with their media server login** there.
 - Someone signed in but can't manage anything? If you [require an authenticator app](../authenticator-app/#choose-who-has-to-use-one), they have to set one up first.
-- If signing in works with `https://` but not with `http://`, **Secure Cookies** is on. That's how it should be over the internet.
+- If signing in works with `https://` but not with `http://`, **Secure Cookies** is on. To sign in at a local `http://` address too, turn it off under **Settings → System → Network** and restart MUM. Visits over `https://` [stay secure](../open-to-others/#tell-mum-about-the-proxy) once MUM trusts your proxy.
 - After too many wrong tries MUM makes people wait. Behind a proxy, [tell MUM about it](../open-to-others/#tell-mum-about-the-proxy), or everyone shares one count.
 
 ## Signing in with Discord fails

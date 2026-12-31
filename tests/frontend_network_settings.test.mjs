@@ -41,6 +41,15 @@ test('websites that may show MUM are only sent while that is allowed', async () 
   for (const port of ['', '0', '65536', '56a', '-1']) assert.match(m.networkProblems({ ...form, port }).port, /1 to 65535/, port);
 });
 
+test('a proxy is added to the list once', async () => {
+  const m = await loadFrontend("export * from './src/lib/networkSettings';");
+  assert.equal(m.withProxy('', '172.18.0.1'), '172.18.0.1');
+  assert.equal(m.withProxy(' 10.0.0.1, ', '172.18.0.1'), '10.0.0.1, 172.18.0.1');
+  assert.equal(m.withProxy('10.0.0.1 172.18.0.1', '172.18.0.1'), '10.0.0.1, 172.18.0.1');
+  assert.equal(m.listsProxy('10.0.0.1 172.18.0.1', '172.18.0.1'), true);
+  assert.equal(m.listsProxy('172.18.0.11', '172.18.0.1'), false);
+});
+
 test('what waits for a restart is named and marked', async () => {
   const m = await loadFrontend("export * from './src/lib/networkSettings';");
   assert.deepEqual(m.waitingForRestart(saved), []);

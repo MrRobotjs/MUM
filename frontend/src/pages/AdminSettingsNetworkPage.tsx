@@ -18,7 +18,7 @@ import { Spinner } from '../components/ui/spinner';
 import { Switch } from '../components/ui/switch';
 import { useAlerts } from '../contexts';
 import { useNetworkSettings } from '../hooks/useSettings';
-import { cookieStatus, networkForm, networkPayload, networkProblems, splitListen, waitingForRestart, type NetworkForm, type NetworkSettings, type Reach } from '../lib/networkSettings';
+import { cookieStatus, listsProxy, networkForm, networkPayload, networkProblems, splitListen, waitingForRestart, withProxy, type NetworkForm, type NetworkSettings, type Reach } from '../lib/networkSettings';
 import { addressReach } from '../lib/publicAddress';
 import { cn } from '../lib/utils';
 import { requestJson } from '../util/apiClient';
@@ -74,6 +74,7 @@ const NetworkSettingsForm = ({ saved, refresh }: { saved: NetworkSettings; refre
   const problems = networkProblems(form);
   const waiting = waitingForRestart(saved);
   const cookies = cookieStatus(saved, window.location.protocol === 'https:');
+  const proxyToAdd = saved.fixed_by.trusted_proxies ? undefined : cookies.add;
   const badge = (name: string, fixedBy: string | null) => fixedBy ? null : <RestartBadge waiting={waiting.includes(name)} />;
 
   const handleSubmit = async (event: FormEvent) => {
@@ -162,19 +163,23 @@ const NetworkSettingsForm = ({ saved, refresh }: { saved: NetworkSettings; refre
           <Name id="trusted_proxies" badge={badge('Trusted Proxies', saved.fixed_by.trusted_proxies)}>Trusted Proxies</Name>
           <Input id="trusted_proxies" value={form.trustedProxies} disabled={saved.fixed_by.trusted_proxies !== null} autoCapitalize="none" spellCheck={false} placeholder={saved.docker ? '172.16.0.0/12' : '127.0.0.1'} onChange={(e) => set('trustedProxies', e.target.value)} />
           {saved.fixed_by.trusted_proxies ? <FixedBy source={saved.fixed_by.trusted_proxies} /> : <Hint>The address or range of your reverse proxy. Separate several with commas. List only your own: a proxy on this list can tell MUM a false visitor address.</Hint>}
+          <div className="space-y-2 rounded-lg border border-border/70 bg-muted/40 p-3">
+            <p className={cn('text-xs break-words', cookies.ok ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400')}>{cookies.text}</p>
+            {proxyToAdd && !listsProxy(form.trustedProxies, proxyToAdd) ? <Button type="button" variant="outline" size="sm" onClick={() => set('trustedProxies', withProxy(form.trustedProxies, proxyToAdd))}>Add {proxyToAdd}</Button> : null}
+            {proxyToAdd && listsProxy(form.trustedProxies, proxyToAdd) ? <Hint>Save if this is your own proxy, then restart MUM.</Hint> : null}
+          </div>
         </div>
 
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-1">
               <Name id="secure_cookies" badge={badge('Secure Cookies', saved.fixed_by.secure_cookies)}>Secure Cookies</Name>
-              <Hint>Signing in only works over https://. Turn it on if everyone opens MUM that way.</Hint>
+              <Hint>Most people can leave this off: visits over https:// get secure cookies automatically, once your reverse proxy is in Trusted Proxies. Turning it on forces them for every visit, so signing in at a local http:// address stops working.</Hint>
             </div>
             <Switch id="secure_cookies" checked={form.secureCookies} disabled={saved.fixed_by.secure_cookies !== null} onCheckedChange={(on) => set('secureCookies', on)} />
           </div>
           {saved.fixed_by.secure_cookies ? <FixedBy source={saved.fixed_by.secure_cookies} /> : null}
           {form.secureCookies && !initial.secureCookies && window.location.protocol === 'http:' ? <Warning>You opened MUM with http://. After the restart you can’t sign in from this address any more, only from an https:// one.</Warning> : null}
-          <p className={cn('rounded-lg border border-border/70 bg-muted/40 p-3 text-xs', cookies.ok ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-400')}>{cookies.text}</p>
         </div>
 
         <div className="space-y-3">
@@ -203,8 +208,8 @@ const NetworkSettingsForm = ({ saved, refresh }: { saved: NetworkSettings; refre
 
 export const AdminSettingsNetworkPage = () => {
   const { settings, loading, error, refresh } = useNetworkSettings();
-  // The form starts over when a saved value changes, not when only the restart message does.
-  const formKey = settings ? JSON.stringify({ ...settings, restart_needed: undefined }) : '';
+  // The form starts over when a saved value changes, not when only the restart message or what MUM sees of this visit does.
+  const formKey = settings ? JSON.stringify({ ...settings, restart_needed: undefined, https_detected: undefined, connected_from: undefined, proxy_trust: undefined }) : '';
   return (
     <div className="space-y-6">
       <PageHeader title="Network" description="How MUM is reached, and which proxies and websites it trusts" />

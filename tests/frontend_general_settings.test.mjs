@@ -21,6 +21,12 @@ test('sessions are with the sign-in settings and the cookie note is on Network',
   assert.equal(cookieStatus({ ...saved, https_detected: true }, true).ok, true);
   assert.match(cookieStatus(saved, false).text, /fine on your own network/);
   assert.deepEqual([cookieStatus(saved, true).ok, /Trusted Proxies/.test(cookieStatus(saved, true).text)], [false, true]);
+  // The warning names the address to add, and stops asking once it's saved or trusted.
+  const proxied = { ...saved, connected_from: '172.18.0.1', proxy_trust: 'no' };
+  assert.equal(cookieStatus(proxied, true).add, '172.18.0.1');
+  assert.match(cookieStatus({ ...proxied, proxy_trust: 'after_restart' }, true).text, /Restart MUM/);
+  assert.match(cookieStatus({ ...proxied, proxy_trust: 'yes' }, true).text, /X-Forwarded-Proto/);
+  for (const [trust, https] of [['after_restart', true], ['yes', true], ['no', false]]) assert.equal(cookieStatus({ ...proxied, proxy_trust: trust }, https).add, undefined);
   assert.match(cookieStatus({ ...saved, secure_cookies: true }, false).text, /always marked secure/);
   // Turned on but not used until the restart.
   assert.match(cookieStatus({ ...saved, secure_cookies: true, restart_needed: ['secure_cookies'] }, false).text, /plain http/);

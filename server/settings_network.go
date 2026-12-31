@@ -174,15 +174,33 @@ type networkState struct {
 	OpenBrowser    bool         `json:"open_browser"`
 	FrameSites     []string     `json:"frame_sites"`
 	HTTPSDetected  bool         `json:"https_detected"`
+	ConnectedFrom  string       `json:"connected_from"`
+	ProxyTrust     string       `json:"proxy_trust"`
 	Docker         bool         `json:"docker"`
 	FixedBy        networkFixed `json:"fixed_by"`
 	RestartNeeded  []string     `json:"restart_needed"`
 }
 
+// proxyTrust reports the address this visit came from and whether MUM trusts it
+// as a reverse proxy: yes, after_restart or no.
+func (a *App) proxyTrust(r *http.Request, saved runtimeConfig) (address, trust string) {
+	from, ok := connectedFrom(r)
+	switch {
+	case !ok:
+		return "", "no"
+	case a.trustedProxy(from):
+		return from.String(), "yes"
+	case listsProxy(saved.TrustedProxies, from):
+		return from.String(), "after_restart"
+	}
+	return from.String(), "no"
+}
+
 func (a *App) networkState(r *http.Request, saved runtimeConfig) networkState {
 	ctx := r.Context()
+	from, trust := a.proxyTrust(r, saved)
 	return networkState{PublicAddress: a.publicAddress(ctx), Listen: saved.Listen, RunningListen: a.startup.running.Listen, TrustedProxies: proxyTexts(saved.TrustedProxies), SecureCookies: saved.SecureCookies,
-		OpenBrowser: saved.OpenBrowser, FrameSites: a.frameSites(ctx), HTTPSDetected: requestHTTPS(r), Docker: inDocker(a.startup.getenv),
+		OpenBrowser: saved.OpenBrowser, FrameSites: a.frameSites(ctx), HTTPSDetected: requestHTTPS(r), ConnectedFrom: from, ProxyTrust: trust, Docker: inDocker(a.startup.getenv),
 		FixedBy:       networkFixed{Listen: fixedBy(saved.Fixed.Listen), TrustedProxies: fixedBy(saved.Fixed.TrustedProxies), SecureCookies: fixedBy(saved.Fixed.SecureCookies)},
 		RestartNeeded: restartFields(a.startup.running, saved)}
 }

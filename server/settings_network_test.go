@@ -3,8 +3,10 @@ package main
 import (
 	"errors"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -15,9 +17,7 @@ import (
 
 func networkBody(change map[string]any) map[string]any {
 	body := map[string]any{"public_address": "", "listen": "127.0.0.1:5699", "trusted_proxies": []string{}, "secure_cookies": false, "open_browser": false, "frame_sites": []string{}}
-	for key, value := range change {
-		body[key] = value
-	}
+	maps.Copy(body, change)
 	return body
 }
 
@@ -84,6 +84,41 @@ func TestNetworkSettingsWaitForRestartUntilMUMRunsWithThem(t *testing.T) {
 	if audits != 3 {
 		t.Fatal("saves not audited", audits)
 	}
+}
+
+// The page names the address a visit came from, so an admin can add their
+// reverse proxy without looking it up.
+func TestNetworkSettingsShowWhereAVisitCameFrom(t *testing.T) {
+	a, _, owner, _, _ := roleReadFixture(t)
+	path := "/api/settings/network"
+	visit := func(remote string) map[string]any {
+		t.Helper()
+		r := httptest.NewRequest("GET", path, nil)
+		r.RemoteAddr = remote
+		r.Header.Set("Authorization", "Bearer "+owner)
+		r.Header.Set("X-Forwarded-For", "203.0.113.9")
+		r.Header.Set("X-Forwarded-Proto", "https")
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		return responseData(t, w)
+	}
+	check := func(name, remote, from, trust string, https bool) {
+		t.Helper()
+		got := visit(remote)
+		if got["connected_from"] != from || got["proxy_trust"] != trust || got["https_detected"] != https {
+			t.Fatal(name, got["connected_from"], got["proxy_trust"], got["https_detected"])
+		}
+	}
+	check("unknown proxy", "172.18.0.1:4000", "172.18.0.1", "no", false)
+	check("mapped address", "[::ffff:172.18.0.1]:4000", "172.18.0.1", "no", false)
+	check("zone", "[fe80::1%eth0]:4000", "fe80::1", "no", false)
+	if w := apiRequest(a, "PATCH", path, owner, networkBody(map[string]any{"trusted_proxies": []string{"172.18.0.0/16"}}), nil); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	check("saved", "172.18.0.1:4000", "172.18.0.1", "after_restart", false)
+	a.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")}
+	// The proxy's own address, not the visitor's it passes on.
+	check("trusted", "172.18.0.1:4000", "172.18.0.1", "yes", true)
 }
 
 func TestNetworkSettingsRefuseWhatWouldLockPeopleOut(t *testing.T) {

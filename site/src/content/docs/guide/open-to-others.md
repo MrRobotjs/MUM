@@ -51,9 +51,12 @@ location / {
 MUM then sees each visitor's real address and knows the connection is encrypted.
 
 1. Open **Settings → System → Network**.
-2. Under **Trusted Proxies**, enter your proxy's address or range: `127.0.0.1` if it runs on the same computer as MUM, or often `172.16.0.0/12` in Docker.
-3. Turn on **Secure Cookies** only if everyone opens MUM with `https://`.
-4. Save, then restart MUM. The page shows how.
+2. If you opened MUM through its `https://` address, the note under **Trusted Proxies** names the address your proxy uses. Choose **Add** next to it. Otherwise enter it yourself: `127.0.0.1` if the proxy runs on the same computer as MUM, or often `172.16.0.0/12` in Docker.
+3. Save, then restart MUM. The page shows how.
+
+**You should see** "This visit is secure, and so are its sign-in cookies" when you open the page through `https://` again.
+
+Leave **Secure Cookies** off, unless everyone opens MUM with `https://`. Visits over `https://` get secure cookies without it. Turning it on forces them for every visit, so signing in at a local `http://` address stops working.
 
 You can also set these where MUM is started. See [Startup options](../startup-options/). List only your own proxy. If people can also reach port 5699 directly, block that, for example with a firewall rule.
 

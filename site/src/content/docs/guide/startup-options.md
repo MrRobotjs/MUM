@@ -58,7 +58,7 @@ Leave `MUM_LISTEN`, `MUM_DATA_DIR` and `MUM_DOCKER` alone in Docker. The image a
 
 **`listen`:** `127.0.0.1:5699` answers only on this computer. `0.0.0.0:5699` answers on every network the computer is connected to. See [Open MUM to other people](../open-to-others/).
 
-**`secure_cookies`:** turn it on only if everyone opens MUM with `https://`. Signing in over plain `http://` stops working.
+**`secure_cookies`:** turn it on only if everyone opens MUM with `https://`. Signing in over plain `http://` stops working. Visits over `https://` get secure cookies without it, once your proxy is in `trusted_proxies`.
 
 **`trusted_proxies`:** the address of your reverse proxy, or a range such as `172.16.0.0/12`. Separate several with commas on the command line and in environment variables. Never list addresses you don't control: whoever is on the list can tell MUM a false address.
 

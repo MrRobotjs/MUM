@@ -15,6 +15,9 @@ import (
 
 type forwardedHTTPSKey struct{}
 
+// proxyAddressKey holds the trusted proxy a forwarded request came from.
+type proxyAddressKey struct{}
+
 func remoteIP(remote string) (netip.Addr, bool) {
 	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
@@ -24,16 +27,13 @@ func remoteIP(remote string) (netip.Addr, bool) {
 	if err != nil {
 		return netip.Addr{}, false
 	}
-	return addr.Unmap(), true
+	return addr.Unmap().WithZone(""), true
 }
 
-func (a *App) trustedProxy(addr netip.Addr) bool {
-	for _, prefix := range a.TrustedProxies {
-		if prefix.Contains(addr) {
-			return true
-		}
-	}
-	return false
+func (a *App) trustedProxy(addr netip.Addr) bool { return listsProxy(a.TrustedProxies, addr) }
+
+func listsProxy(proxies []netip.Prefix, addr netip.Addr) bool {
+	return slices.ContainsFunc(proxies, func(proxy netip.Prefix) bool { return proxy.Contains(addr) })
 }
 
 // firstHeaderValue returns the first comma-separated value of a header.
@@ -65,7 +65,7 @@ func (a *App) applyForwarded(r *http.Request) *http.Request {
 			break
 		}
 	}
-	forwarded := r.WithContext(r.Context())
+	forwarded := r.WithContext(context.WithValue(r.Context(), proxyAddressKey{}, peer))
 	forwarded.RemoteAddr = net.JoinHostPort(client.String(), "0")
 	if host := firstHeaderValue(r, "X-Forwarded-Host"); host != "" && !strings.ContainsAny(host, "/\\@ ") {
 		forwarded.Host = host
@@ -74,6 +74,15 @@ func (a *App) applyForwarded(r *http.Request) *http.Request {
 		forwarded = forwarded.WithContext(context.WithValue(forwarded.Context(), forwardedHTTPSKey{}, true))
 	}
 	return forwarded
+}
+
+// connectedFrom is the address that connected to MUM: a reverse proxy's own
+// address when there is one, not that of the visitor it passes on.
+func connectedFrom(r *http.Request) (netip.Addr, bool) {
+	if proxy, ok := r.Context().Value(proxyAddressKey{}).(netip.Addr); ok {
+		return proxy, true
+	}
+	return remoteIP(r.RemoteAddr)
 }
 
 // requestHTTPS reports whether the browser reached MUM over HTTPS, either

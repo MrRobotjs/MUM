@@ -123,7 +123,7 @@ At first MUM only answers on the computer it runs on (`127.0.0.1:5699`). You cho
 | Setting | What it does |
 |---|---|
 | `listen` | Address and port MUM listens on. `127.0.0.1:5699` = this computer only. `0.0.0.0:5699` = every network connection on this computer. |
-| `secure_cookies` | `true` makes browsers send the login cookie over HTTPS only. Turn it on only if everyone uses an `https://` address, or logging in over plain `http://` will stop working. |
+| `secure_cookies` | `true` makes browsers send the login cookie over HTTPS only. Turn it on only if everyone uses an `https://` address, or logging in over plain `http://` will stop working. HTTPS visits get secure cookies without it, once your proxy is in `trusted_proxies`. |
 | `open_browser` | `true` opens MUM in the default browser of this computer when it starts. Not used in Docker. |
 | `log_level` | How much MUM writes to its window: `debug`, `info`, `warn` or `error`. You can also change it under **Settings → System → Info**. |
 | `trusted_proxies` | IP addresses (or ranges like `172.16.0.0/12`) of reverse proxies that MUM should trust for the visitor's real address and for HTTPS. |

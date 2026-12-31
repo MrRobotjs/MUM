@@ -5,7 +5,7 @@ import "slices"
 const (
 	apiExampleSessions = `{"session_idle_days": 7, "session_max_days": 30}`
 	apiExampleNetwork  = `"public_address": "https://mum.example.com", "listen": "0.0.0.0:5699", "trusted_proxies": ["172.16.0.0/12"], "secure_cookies": true, "open_browser": false, "frame_sites": ["https://dashboard.example.com"]`
-	apiExampleNetNow   = `{` + apiExampleNetwork + `, "running_listen": "0.0.0.0:5699", "https_detected": true, "docker": true, "fixed_by": {"listen": "MUM_LISTEN", "trusted_proxies": null, "secure_cookies": null}, "restart_needed": ["trusted_proxies"]}`
+	apiExampleNetNow   = `{` + apiExampleNetwork + `, "running_listen": "0.0.0.0:5699", "https_detected": false, "connected_from": "172.18.0.1", "proxy_trust": "after_restart", "docker": true, "fixed_by": {"listen": "MUM_LISTEN", "trusted_proxies": null, "secure_cookies": null}, "restart_needed": ["trusted_proxies"]}`
 	apiExampleSignIn   = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false, "authenticator_required_for": "administrators", "authenticators_missing": {"administrators": 1, "admin_roles": 3, "everyone": 24}, "own_authenticator": true}`
 	apiExampleDiscord  = `"enable_oauth": true, "client_id": "123456789012345678", "guild_id": "223456789012345678", "server_invite_url": "https://discord.gg/example", "redirect_uri_invite": "https://mum.example.com/api/discord/callback", "default_require_discord_auth": false,
  "default_require_discord_guild_membership": false, "sign_in_enabled": true, "sign_in_admins": false`

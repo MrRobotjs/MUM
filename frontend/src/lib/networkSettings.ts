@@ -16,6 +16,10 @@ export type NetworkSettings = {
   frame_sites: string[];
   /** This visit reached MUM over https://, as MUM sees it. */
   https_detected: boolean;
+  /** The address this visit came from: a reverse proxy's own when there is one. */
+  connected_from: string;
+  /** Whether MUM trusts that address as a proxy. */
+  proxy_trust: 'yes' | 'after_restart' | 'no';
   /** MUM runs from its Docker image. */
   docker: boolean;
   /** What sets a value where MUM is started, such as MUM_LISTEN; null when it can be changed here. */
@@ -51,6 +55,10 @@ export function listenFrom(form: NetworkForm, saved: string): string {
 
 const list = (text: string) => text.split(/[\s,]+/).filter(Boolean);
 
+export const listsProxy = (proxies: string, address: string) => list(proxies).includes(address);
+/** The trusted proxies with one more, unless it's already there. */
+export const withProxy = (proxies: string, address: string) => [...list(proxies).filter(proxy => proxy !== address), address].join(', ');
+
 export const networkForm = (saved: NetworkSettings): NetworkForm => ({
   publicAddress: saved.public_address, reach: reachOf(saved.listen), port: splitListen(saved.listen).port, openBrowser: saved.open_browser,
   trustedProxies: saved.trusted_proxies.join(', '), secureCookies: saved.secure_cookies, allowFrames: saved.frame_sites.length > 0, frameSites: saved.frame_sites.join(', '),
@@ -74,14 +82,18 @@ export const networkPayload = (form: NetworkForm, saved: NetworkSettings) => ({
   frame_sites: form.allowFrames ? list(form.frameSites).map(fullAddress) : [],
 });
 
-/** Whether sign-in cookies are marked secure on this visit, and what to do when they should be but aren't. */
-export function cookieStatus(settings: NetworkSettings, pageHttps: boolean): { ok: boolean; text: string } {
+/** Whether this visit and its sign-in cookies are secure, and what to do when they should be but aren't. `add` is the proxy to trust. */
+export function cookieStatus(settings: NetworkSettings, pageHttps: boolean): { ok: boolean; text: string; add?: string } {
   const forced = settings.secure_cookies !== settings.restart_needed.includes('secure_cookies');
-  if (settings.https_detected) return { ok: true, text: 'Sign-in cookies are marked secure: this visit uses https://.' };
+  if (settings.https_detected) return { ok: true, text: 'This visit is secure, and so are its sign-in cookies.' };
   if (forced) return { ok: true, text: 'Sign-in cookies are always marked secure.' };
-  return pageHttps
-    ? { ok: false, text: 'You opened MUM with https://, but MUM sees this visit as plain http://, so sign-in cookies aren’t marked secure. If MUM is behind a reverse proxy, add the proxy’s address to Trusted Proxies.' }
-    : { ok: true, text: 'This visit uses plain http:// (fine on your own network), so sign-in cookies can’t be marked secure. Visits over https:// mark them secure automatically.' };
+  if (!pageHttps) return { ok: true, text: 'This visit uses plain http:// (fine on your own network), so sign-in cookies can’t be marked secure. Visits over https:// mark them secure automatically.' };
+  const seen = 'You opened MUM with https://, but MUM sees this visit as plain http://, so sign-in cookies aren’t marked secure.';
+  if (settings.proxy_trust === 'after_restart') return { ok: false, text: `${seen} Restart MUM to start trusting your reverse proxy.` };
+  if (settings.proxy_trust === 'yes') return { ok: false, text: `${seen} MUM trusts your reverse proxy, but the proxy doesn’t say that the visit is secure. Set it to send the X-Forwarded-Proto header.` };
+  return settings.connected_from
+    ? { ok: false, text: `${seen} If you use a reverse proxy, add ${settings.connected_from} to Trusted Proxies.`, add: settings.connected_from }
+    : { ok: false, text: `${seen} If you use a reverse proxy, add its address to Trusted Proxies.` };
 }
 
 /** The names, as on the page, of what waits for a restart. The address is two settings there. */

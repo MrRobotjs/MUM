@@ -1,8 +1,8 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowDown, faArrowDownWideShort, faArrowUp, faCalendarDays, faChevronDown, faCircleInfo, faMasksTheater, faStar, faTags, faTv, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useDiscoverCountries, useDiscoverFind, useDiscoverGenres, useDiscoverLanguages, useDiscoverRatings, useDiscoverStreamingServices, useGenrePictures } from '../../hooks/useDiscover'
-import { browseSorts, countActiveFilters, languageName, viewerRegion, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
+import { ANIME, browseSorts, countActiveFilters, languageName, searchableFilters, withoutSearchableFilters, viewerRegion, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
 import { describeGenres } from '../../lib/genrePicks'
 import { RELEASE_STATUSES, decadesOn, describeDates, pickDecade, pickRelease, releaseDecades, tidyRelease, type ReleaseDates } from '../../lib/releaseDates'
 import { FilterCheckList, FilterChip, FilterSection, FilterToggle } from './FilterParts'
@@ -151,6 +151,17 @@ const FindFilter = ({ kind, label, chosen, single, onChange }: { kind: 'companie
   )
 }
 
+/** Filters a search can't use: they stay as picked, dimmed, until it is cleared. */
+const BrowsingOnly = ({ searching, children }: { searching: boolean; children: ReactNode }) => searching ? (
+  <div className="space-y-3">
+    <p className="text-sm text-muted-foreground">This doesn’t work during a search. Clear the search to use it.</p>
+    <div inert className="space-y-6 opacity-50">{children}</div>
+  </div>
+) : children
+
+/** TMDB's genres with anime after animation. */
+const withAnime = (genres: readonly DiscoverChoice[]) => genres.flatMap((genre) => (genre.name === 'Animation' ? [genre, ANIME] : [genre]))
+
 /** "R" for one pick, "3 ratings" for more. */
 const describePicks = <T,>(picks: readonly T[] | undefined, many: string, name?: (pick: T) => string | null) => {
   if (!picks?.length) return ''
@@ -162,8 +173,10 @@ const describeRange = (low: number | undefined, high: number | undefined, unit =
 const inWords = (...parts: string[]) => parts.filter(Boolean).join(', ')
 
 /** The Movies and TV Shows pages' sort and filters. Picks are kept here until Show Results hands them to the page. */
-export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
-  type: DiscoverMediaType; query: DiscoverBrowseQuery; open: boolean; onOpenChange: (open: boolean) => void; onApply: (next: DiscoverBrowseQuery) => void
+export const DiscoverFilters = ({ type, query, searching, open, onOpenChange, onApply }: {
+  type: DiscoverMediaType; query: DiscoverBrowseQuery
+  /** The page shows a search, which can't use every filter. */
+  searching: boolean; open: boolean; onOpenChange: (open: boolean) => void; onApply: (next: DiscoverBrowseQuery) => void
 }) => {
   const genres = useDiscoverGenres(type)
   const genrePictures = useGenrePictures(type)
@@ -198,29 +211,44 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
   const loading = <p className="text-sm text-muted-foreground">Loading…</p>
   const sort = draft.sort ?? 'popularity-desc'
   const sorts = browseSorts(type)
-  const picks = { shown: draft.genres ?? [], hidden: draft.exclude_genres ?? [] }
+  const picks = { shown: [...(draft.genres ?? []), ...(draft.anime === 'only' ? [ANIME.id] : [])], hidden: [...(draft.exclude_genres ?? []), ...(draft.anime === 'hide' ? [ANIME.id] : [])] }
+  const setGenres = (shown: readonly number[], hidden: readonly number[]) => set({
+    genres: shown.filter((id) => id !== ANIME.id), exclude_genres: hidden.filter((id) => id !== ANIME.id),
+    anime: shown.includes(ANIME.id) ? 'only' : hidden.includes(ANIME.id) ? 'hide' : undefined,
+  })
   const decades = releaseDecades()
   const decadeOn = decadesOn(draft, decades)
   const score = describeRange(draft.score_min, draft.score_max)
   const keywords = [...(draft.keywords ?? []), ...(draft.exclude_keywords ?? [])]
-  const has = (...keys: (keyof DiscoverBrowseQuery)[]) => keys.some((key) => draft[key] !== undefined)
+  const counted = searching ? searchableFilters(draft) : draft
+  const has = (...keys: (keyof DiscoverBrowseQuery)[]) => keys.some((key) => counted[key] !== undefined)
 
   const tabs: FilterTab[] = [
     {
-      id: 'sort', label: 'Sort', icon: faArrowDownWideShort, on: sort !== 'popularity-desc', summary: sorts.find((s) => s.id === sort)?.label,
-      content: <SortChoices sorts={sorts} value={sort} onChange={(id) => set({ sort: id === 'popularity-desc' ? undefined : id })} />,
+      id: 'sort', label: 'Sort', icon: faArrowDownWideShort, on: !searching && sort !== 'popularity-desc', summary: searching ? 'Closest match first' : sorts.find((s) => s.id === sort)?.label,
+      content: <BrowsingOnly searching={searching}><SortChoices sorts={sorts} value={sort} onChange={(id) => set({ sort: id === 'popularity-desc' ? undefined : id })} /></BrowsingOnly>,
     },
     {
-      id: 'genres', label: 'Genres', icon: faMasksTheater, on: has('genres', 'exclude_genres'), summary: describeGenres(picks),
-      content: (
-        <FilterSection title="Genres">
-          {genres ? <GenreCards genres={genres} pictures={genrePictures} picks={picks} max={20} onChange={({ shown, hidden }) => set({ genres: [...shown], exclude_genres: [...hidden] })} /> : loading}
+      id: 'genres', label: 'Genres', icon: faMasksTheater, on: has('genres', 'exclude_genres', 'anime'), summary: inWords(describeGenres(picks), draft.genre_match && picks.shown.length > 1 ? 'must have all' : ''),
+      content: <>
+        <FilterSection title="Match">
+          <div role="group" aria-label="Match" className="flex flex-wrap gap-2">
+            <FilterToggle on={!draft.genre_match} onClick={() => set({ genre_match: undefined })}>Any</FilterToggle>
+            <FilterToggle on={draft.genre_match === 'all'} onClick={() => set({ genre_match: 'all' })}>All</FilterToggle>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {draft.genre_match ? 'Titles have every genre you show.' : 'Titles have at least one of the genres you show.'}
+            {!draft.genre_match && draft.anime === 'only' && draft.genres ? ' Anime always counts: only anime with one of the others is shown.' : ''}
+          </p>
         </FilterSection>
-      ),
+        <FilterSection title="Genres">
+          {genres ? <GenreCards genres={withAnime(genres)} pictures={genrePictures} picks={picks} max={20} onChange={({ shown, hidden }) => setGenres(shown, hidden)} /> : loading}
+        </FilterSection>
+      </>,
     },
     {
       id: 'release', label: 'Release', icon: faCalendarDays, on: has('release', 'from', 'to', 'status'),
-      summary: inWords(RELEASE_STATUSES.find((s) => s.id === draft.release)?.label ?? '', describeDates(draft), describePicks(draft.status, 'show statuses', (id) => TV_STATUSES[id])),
+      summary: inWords(RELEASE_STATUSES.find((s) => s.id === draft.release)?.label ?? '', describeDates(draft), describePicks(counted.status, 'show statuses', (id) => TV_STATUSES[id])),
       content: <>
         <FilterSection title="Status">
           <div className="flex flex-wrap gap-2">
@@ -244,17 +272,17 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
           </div>
         </FilterSection>
         {type === 'tv' ? (
-          <FilterSection title="Show Status">
+          <BrowsingOnly searching={searching}><FilterSection title="Show Status">
             <FilterCheckList idPrefix="status" options={TV_STATUSES.map((name, id) => ({ id, name }))} chosen={draft.status ?? []} onChange={(ids) => set({ status: ids })} />
-          </FilterSection>
+          </FilterSection></BrowsingOnly>
         ) : null}
       </>,
     },
     {
       id: 'ratings', label: 'Ratings', icon: faStar, on: has('rating', 'score_min', 'score_max', 'votes_min', 'votes_max'),
-      summary: inWords(describePicks(draft.rating, 'ratings', (code) => code), score && `Score ${score.toLowerCase()}`, describeRange(draft.votes_min, draft.votes_max, ' votes')),
+      summary: inWords(describePicks(counted.rating, 'ratings', (code) => code), score && `Score ${score.toLowerCase()}`, describeRange(draft.votes_min, draft.votes_max, ' votes')),
       content: <>
-        <FilterSection title="Content Rating">
+        <BrowsingOnly searching={searching}><FilterSection title="Content Rating">
           {ratings ? (
             <div className="flex flex-wrap gap-2">
               {ratings.map((r) => {
@@ -263,7 +291,7 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
               })}
             </div>
           ) : loading}
-        </FilterSection>
+        </FilterSection></BrowsingOnly>
         <FilterSection title="TMDB User Score">
           <RangeFilter labels={['Lowest TMDB user score', 'Highest TMDB user score']} unit="out of 10" min={1} max={10} step={0.5} low={draft.score_min} high={draft.score_max}
             describe={(low, high) => `Ratings between ${low} and ${high}`} onChange={(low, high) => set({ score_min: low, score_max: high })} />
@@ -276,8 +304,12 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
     },
     {
       id: 'details', label: 'Details', icon: faCircleInfo, on: has('runtime_min', 'runtime_max', 'language', 'studio'),
-      summary: inWords(describeRange(draft.runtime_min, draft.runtime_max, ' min'), describePicks(draft.language, 'languages', languageName), draft.studio ? '1 studio' : ''),
+      summary: inWords(describeRange(counted.runtime_min, counted.runtime_max, ' min'), describePicks(draft.language, 'languages', languageName), counted.studio ? '1 studio' : ''),
       content: <>
+        <FilterSection title="Original Language">
+          <LanguagePicker languages={languages} chosen={draft.language ?? []} onChange={(codes) => set({ language: codes })} />
+        </FilterSection>
+        <BrowsingOnly searching={searching}>
         <FilterSection title="Runtime">
           <RangeFilter labels={['Shortest runtime', 'Longest runtime']} unit="minutes" open min={0} max={400} step={5} low={draft.runtime_min} high={draft.runtime_max}
             describe={(low, high) => `${low}-${high} minute runtime`} onChange={(low, high) => set({ runtime_min: low, runtime_max: high })} />
@@ -287,26 +319,24 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
             <FindFilter kind="companies" label="Studios" single chosen={draft.studio ? [draft.studio] : []} onChange={(ids) => set({ studio: ids[0] })} />
           </FilterSection>
         ) : null}
-        <FilterSection title="Original Language">
-          <LanguagePicker languages={languages} chosen={draft.language ?? []} onChange={(codes) => set({ language: codes })} />
-        </FilterSection>
+        </BrowsingOnly>
       </>,
     },
     {
-      id: 'keywords', label: 'Keywords', icon: faTags, on: keywords.length > 0, summary: describePicks(keywords, 'keywords'),
-      content: <>
+      id: 'keywords', label: 'Keywords', icon: faTags, on: has('keywords', 'exclude_keywords'), summary: searching ? '' : describePicks(keywords, 'keywords'),
+      content: <BrowsingOnly searching={searching}>
         <FilterSection title="Keywords">
           <FindFilter kind="keywords" label="Keywords" chosen={draft.keywords ?? []} onChange={(ids) => set({ keywords: ids })} />
         </FilterSection>
         <FilterSection title="Exclude Keywords">
           <FindFilter kind="keywords" label="Keywords to exclude" chosen={draft.exclude_keywords ?? []} onChange={(ids) => set({ exclude_keywords: ids })} />
         </FilterSection>
-      </>,
+      </BrowsingOnly>,
     },
     {
-      id: 'streaming', label: 'Streaming', icon: faTv, on: has('providers'), summary: describePicks(draft.providers, 'services'),
+      id: 'streaming', label: 'Streaming', icon: faTv, on: has('providers'), summary: describePicks(counted.providers, 'services'),
       content: (
-        <FilterSection title="Streaming Services">
+        <BrowsingOnly searching={searching}><FilterSection title="Streaming Services">
           {/* Another country's services replace the ones picked. */}
           <Select value={country} onValueChange={(code) => { setMoreServices(false); set({ watch_region: code === home ? undefined : code, providers: undefined }) }}>
             <SelectTrigger className="w-full" aria-label="Streaming country"><SelectValue /></SelectTrigger>
@@ -333,13 +363,13 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
               ) : null}
             </>
           ) : loading}
-        </FilterSection>
+        </FilterSection></BrowsingOnly>
       ),
     },
   ]
 
   return (
-    <FiltersDialog open={open} onOpenChange={onOpenChange} tabs={tabs} active={countActiveFilters(draft)}
-      onClear={() => setDraft(draft.sort ? { sort: draft.sort } : {})} onApply={() => onApply({ ...draft, ...tidyRelease(draft) })} />
+    <FiltersDialog open={open} onOpenChange={onOpenChange} tabs={tabs} active={countActiveFilters(counted)}
+      onClear={() => setDraft(searching ? withoutSearchableFilters(draft) : { q: draft.q, exact: draft.exact, sort: draft.sort })} onApply={() => onApply({ ...draft, ...tidyRelease(draft) })} />
   )
 }

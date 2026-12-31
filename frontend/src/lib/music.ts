@@ -1,5 +1,5 @@
 import { ApiError, requestJson } from '../util/apiClient'
-import { isDiscoverImage, parseAvailability, parseRequestState, searchText, type DiscoverAvailability, type DiscoverRequestState } from './discover'
+import { addressSearch, isDiscoverImage, parseAvailability, parseRequestState, type DiscoverAvailability, type DiscoverRequestState } from './discover'
 
 /** An album on the Music page, by its MusicBrainz release group ID. */
 export type DiscoverAlbum = {
@@ -98,9 +98,7 @@ export const findGenres = (genres: string[], typed: string, picked: string[]) =>
 
 /** Reads the address's query, keeping only valid values. */
 export const musicSearch = (search: Record<string, unknown>): MusicQuery => {
-  // A typed link may carry a title like 1989 as a number.
-  const typed = typeof search.q === 'number' ? String(search.q) : search.q
-  const q = typeof typed === 'string' ? searchText(typed) : null
+  const q = addressSearch(search.q)
   const types = listOf(search.types).filter(isAlbumType)
   const genres = listOf(search.genres).filter(isGenre).slice(0, MUSIC_GENRES_MAX)
   const hidden = listOf(search.exclude_genres).filter(isGenre).filter((genre) => !genres.includes(genre)).slice(0, MUSIC_GENRES_MAX)

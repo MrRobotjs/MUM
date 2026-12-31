@@ -36,11 +36,11 @@ func TestGenrePictures(t *testing.T) {
 			got[picture["id"].(float64)] = pictureOf(t, picture["image_url"])
 		}
 		// The title both genres have is used once, and an adult title never.
-		if len(got) != 2 || got[28] != "tmdb/w780/both.jpg" || got[12] != "tmdb/w780/quest.jpg" {
+		if len(got) != 3 || got[animeKeyword] != "tmdb/w780/anime.jpg" || got[28] != "tmdb/w780/both.jpg" || got[12] != "tmdb/w780/quest.jpg" {
 			t.Fatal(got)
 		}
 	}
-	if tmdb.hits("/discover/movie") != 2 {
+	if tmdb.hits("/discover/movie") != 3 {
 		t.Fatal("the pictures are remembered", tmdb.hits("/discover/movie"))
 	}
 	if w := apiRequest(a, "GET", "/api/discover/genres/person/pictures", member, nil, nil); w.Code != 404 {

@@ -14,6 +14,12 @@ test('sideways-scrolling rows', async t => {
     assert.equal(edges(199.5, 300, 500), 'start');
   });
 
+  await t.test('a button never aims past either end', () => {
+    const step = (scrollLeft, direction, scrollWidth = 1000) => m.steppedScroll({scrollLeft, clientWidth: 300, scrollWidth}, direction);
+    assert.deepEqual([step(500, -1), step(100, -1), step(0, -1), step(-80, -1)], [260, 0, 0, 0]);
+    assert.deepEqual([step(100, 1), step(600, 1), step(700, 1), step(0, 1, 200)], [340, 700, 700, 0]);
+  });
+
   await t.test('centres an item without passing either end', () => {
     const row = {clientWidth: 300, scrollWidth: 500};
     assert.equal(m.centredScroll(row, {offset: 0, width: 80}), 0);

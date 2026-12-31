@@ -30,6 +30,8 @@ var (
 	apiKindPath   = apiField{Name: "kind", Type: "string", Required: true, About: "`movie` for movies or `tv` for shows.", Values: []string{"movie", "tv"}}
 	apiRegion     = apiField{Name: "region", Type: "string", About: "A country code in capitals, such as `GB`. Leaving it out means `US`."}
 	apiFindQuery  = []apiField{{Name: "query", Type: "string", Required: true, About: "What to look for, up to 100 characters."}}
+	apiAnime      = apiField{Name: "anime", Type: "string", About: "`only` for just anime, or `hide` to leave it out. Anime is animation made in Japanese. It counts on top of `genres`, whatever `genre_match` is.", Values: []string{"only", "hide"}}
+	apiGenreMatch = apiField{Name: "genre_match", Type: "string", About: "`all` when a title must have every genre in `genres`, or `any` when one is enough. Leaving it out means `all`.", Values: []string{"all", "any"}}
 	apiBadKind    = apiError{404, "NOT_FOUND", "`kind` is something other than `movie` or `tv`."}
 	apiBadBrowse  = apiError{400, "INVALID_BROWSE", "The sort, page or one of the filters isn't valid."}
 	apiBadTitle   = apiError{400, "INVALID_TITLE", "The TMDB or TVDB ID isn't valid."}
@@ -42,10 +44,21 @@ var (
 var apiDiscoverDetails = map[string]apiDetail{
 	"GET /api/discover/search": {
 		Query: []apiField{{Name: "query", Type: "string", Required: true, About: "What to look for, up to 200 characters. The number of a title finds only that one: an IMDb number such as `tt0133093`, `tmdb:603`, `tvdb:121361`, or the address of its page at IMDb or TMDB."},
-			{Name: "type", Type: "string", About: "`movie` for only movies or `tv` for only shows. Leaving it out searches both.", Values: []string{"movie", "tv"}}, apiPage},
+			{Name: "type", Type: "string", About: "`movie` for only movies or `tv` for only shows. Leaving it out searches both. The filters below need it.", Values: []string{"movie", "tv"}}, apiAbout(apiPage, "The page, 1 to 500. Leaving it out gives the first. A search with filters can read up to five pages at once, so ask for the one after the answer's `page` next."),
+			{Name: "genres", Type: "string", About: "Genre IDs from **List genres**, separated by commas, up to 20."},
+			apiGenreMatch,
+			{Name: "exclude_genres", Type: "string", About: "Genre IDs to leave out, separated by commas, up to 20."},
+			apiAnime,
+			{Name: "from", Type: "string", About: "Released, or first shown, on or after this date, such as `2020-01-31`."},
+			{Name: "to", Type: "string", About: "Released, or first shown, on or before this date."},
+			{Name: "language", Type: "string", About: "Original languages, such as `en,ja`, up to 20. Any of them matches."},
+			{Name: "score_min", Type: "number", About: "The lowest TMDB score, 0 to 10 with at most one decimal."},
+			{Name: "score_max", Type: "number", About: "The highest TMDB score, 0 to 10 with at most one decimal."},
+			{Name: "votes_min", Type: "integer", About: "The fewest TMDB votes, up to 1,000,000."},
+			{Name: "votes_max", Type: "integer", About: "The most TMDB votes, up to 1,000,000."}},
 		Answer: apiExampleTitles,
-		Errors: []apiError{{400, "INVALID_SEARCH", "The search is empty or too long, or the type or page isn't valid."}, apiDiscoverOff, apiTooMany,
-			{503, "SEARCH_UNAVAILABLE", "Neither TMDB nor an Arr app that takes requests can be reached."}},
+		Errors: []apiError{{400, "INVALID_SEARCH", "The search is empty or too long, the type, page or a filter isn't valid, or there are filters without a type."}, apiDiscoverOff, apiTooMany,
+			{503, "SEARCH_UNAVAILABLE", "Neither TMDB nor an Arr app that takes requests can be reached. With filters, only TMDB counts."}},
 	},
 	"GET /api/discover/lists/{list}": {
 		Path:   []apiField{{Name: "list", Type: "string", Required: true, About: "The row.", Values: []string{"trending", "popular-movies", "popular-tv", "upcoming"}}},
@@ -60,8 +73,10 @@ var apiDiscoverDetails = map[string]apiDetail{
 			apiPage,
 			{Name: "from", Type: "string", About: "Released, or first shown, on or after this date, such as `2020-01-31`."},
 			{Name: "to", Type: "string", About: "Released, or first shown, on or before this date."},
-			{Name: "genres", Type: "string", About: "Genre IDs from **List genres**, separated by commas, up to 20. A title must have all of them."},
+			{Name: "genres", Type: "string", About: "Genre IDs from **List genres**, separated by commas, up to 20."},
+			apiGenreMatch,
 			{Name: "exclude_genres", Type: "string", About: "Genre IDs to leave out, separated by commas, up to 20. A title with any of them isn't found."},
+			apiAnime,
 			{Name: "keywords", Type: "string", About: "Keyword IDs from **Find keywords**, separated by commas, up to 20. A title must have all of them."},
 			{Name: "exclude_keywords", Type: "string", About: "Keyword IDs to leave out, separated by commas, up to 20."},
 			{Name: "studio", Type: "integer", About: "A studio's ID from **Find studios**. Movies only."},

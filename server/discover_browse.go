@@ -110,6 +110,15 @@ func browseFilters(kind string, q url.Values, out url.Values) error {
 			out.Set(key, strings.Join(ids, ","))
 		}
 	}
+	switch q.Get("genre_match") {
+	case "", "all":
+	case "any":
+		if genres := out.Get("with_genres"); genres != "" {
+			out.Set("with_genres", strings.ReplaceAll(genres, ",", "|"))
+		}
+	default:
+		return errInvalidBrowse
+	}
 	if raw := q.Get("status"); raw != "" {
 		parts := strings.Split(raw, ",")
 		if kind != "tv" || len(parts) > browseMaxStatuses {
@@ -128,6 +137,9 @@ func browseFilters(kind string, q url.Values, out url.Values) error {
 			return errInvalidBrowse
 		}
 		out.Set("with_original_language", strings.Join(codes, "|"))
+	}
+	if !browseAnime(q.Get("anime"), out) {
+		return errInvalidBrowse
 	}
 	region, ok := browseRegionParam(q, "region", "US")
 	if !ok {
@@ -175,6 +187,37 @@ func browseFilters(kind string, q url.Values, out url.Values) error {
 		out.Set("watch_region", watchRegion)
 	}
 	return nil
+}
+
+// browseAnime shows only anime or hides it. TMDB has no genre for it: anime is
+// animation made in Japanese, and TMDB's keyword for it stands in where that
+// can't be asked for.
+func browseAnime(raw string, out url.Values) bool {
+	add := func(key, value string) {
+		if has := out.Get(key); has != "" {
+			value = has + "," + value
+		}
+		out.Set(key, value)
+	}
+	switch raw {
+	case "":
+	case "hide":
+		add("without_keywords", strconv.Itoa(animeKeyword))
+	case "only":
+		languages := strings.Split(out.Get("with_original_language"), "|")
+		// Animation can't be required beside genres of which one is enough.
+		if languages[0] != "" && !slices.Contains(languages, animeLanguage) || strings.Contains(out.Get("with_genres"), "|") {
+			add("with_keywords", strconv.Itoa(animeKeyword))
+			break
+		}
+		out.Set("with_original_language", animeLanguage)
+		if !slices.Contains(strings.Split(out.Get("with_genres"), ","), strconv.Itoa(animationGenre)) {
+			add("with_genres", strconv.Itoa(animationGenre))
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // browseCodes reads up to limit comma-separated codes, each matching pattern.
@@ -289,6 +332,8 @@ const (
 	browseLookupTTL = 24 * time.Hour
 	browseSearchTTL = time.Hour
 	browseFound     = 20
+	// The US alone has over 200; past the limit the least shown are left out.
+	browseMaxServices = 500
 )
 
 type browseChoice struct {
@@ -507,7 +552,7 @@ func (a *App) discoverProviders(w http.ResponseWriter, r *http.Request) {
 		now := time.Now()
 		list := []provider{}
 		for _, p := range response.Results {
-			if name := clip(p.Name, 80); validTMDBID(p.ID) && name != "" && len(list) < 200 {
+			if name := clip(p.Name, 80); validTMDBID(p.ID) && name != "" {
 				order, listed := p.Priorities[region]
 				if !listed {
 					order = 1 << 20
@@ -516,7 +561,7 @@ func (a *App) discoverProviders(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		slices.SortStableFunc(list, func(x, y provider) int { return cmp.Compare(x.order, y.order) })
-		return list, nil
+		return list[:min(len(list), browseMaxServices)], nil
 	})
 }
 

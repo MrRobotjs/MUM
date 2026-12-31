@@ -14,6 +14,8 @@ export const DISCOVER_LIST_ICONS = { 'trending': faFire, 'popular-movies': faSta
 type PagedGridProps = {
   loading: boolean; loadingMore: boolean; hasMore: boolean; loadMore: () => void
   error?: unknown; retry: () => void; empty: ReactNode
+  /** Wait for the button instead of loading on by itself. */
+  byHand?: boolean
 }
 
 /**
@@ -21,10 +23,10 @@ type PagedGridProps = {
  * comes near, and "Load more" does the same by hand. When a later page
  * fails, the posters stay and that page can be tried again.
  */
-export const PagedPosterGrid = ({ posters, square, loading, loadingMore, hasMore, loadMore, error, retry, empty }: PagedGridProps & { posters: ReactNode[] | undefined; square?: boolean }) => {
+export const PagedPosterGrid = ({ posters, square, loading, loadingMore, hasMore, loadMore, error, retry, empty, byHand }: PagedGridProps & { posters: ReactNode[] | undefined; square?: boolean }) => {
   const end = useRef<HTMLDivElement>(null)
   const more = useEffectEvent(() => {
-    if (hasMore && !loadingMore && !error) loadMore()
+    if (hasMore && !byHand && !loadingMore && !error) loadMore()
   })
   // Watching again after every page asks for the next one while the end is
   // still in view, such as on a tall screen.
@@ -37,7 +39,7 @@ export const PagedPosterGrid = ({ posters, square, loading, loadingMore, hasMore
     }, { rootMargin: '600px 0px' })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [count, loadingMore, hasMore])
+  }, [count, loadingMore, hasMore, byHand])
 
   if (loading || !posters) {
     return <div className={DISCOVER_GRID}>{Array.from({ length: 12 }).map((_, i) => <Skeleton key={i} className={cn('w-full rounded-lg', square ? 'aspect-square' : 'aspect-2/3')} />)}</div>
@@ -55,7 +57,7 @@ export const PagedPosterGrid = ({ posters, square, loading, loadingMore, hasMore
         </div>
       ) : hasMore ? (
         <div ref={end} className="flex justify-center">
-          <Button variant="outline" onClick={loadMore} disabled={loadingMore}>{loadingMore ? <Spinner className="size-4" /> : null}Load more</Button>
+          <Button variant="outline" onClick={loadMore} disabled={loadingMore}>{loadingMore ? <Spinner className="size-4" /> : null}{byHand ? 'Look further' : 'Load more'}</Button>
         </div>
       ) : null}
     </>

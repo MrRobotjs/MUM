@@ -558,7 +558,7 @@ var apiMeanings = map[string]apiMeaning{
 	"backups.pictures":                                        {About: "It also has the pictures MUM saved."},
 	"pictures":                                                {About: "A picture for each genre, in the order of the genres."},
 	"pictures.genre":                                          {About: "The genre, as it was asked for."},
-	"pictures.id":                                             {About: "The genre's ID, as in **List genres**."},
+	"pictures.id":                                             {About: "The genre's ID, as in **List genres**. The last one, `210024`, is for anime, which isn't one of TMDB's genres but can be asked for with `anime`."},
 	"pictures.image_url":                                      {About: "The address of the picture. `null` when none was found.", Type: "string", Null: true},
 	"making":                                                  {About: "MUM is making one right now."},
 	"last_failure":                                            {About: "What went wrong with the last backup. `null` when it worked.", Type: "object", Null: true},

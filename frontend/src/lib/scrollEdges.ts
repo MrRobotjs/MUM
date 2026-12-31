@@ -13,3 +13,11 @@ export const centredScroll = (row: { clientWidth: number; scrollWidth: number },
   if (furthest <= 1) return null
   return Math.min(Math.max(item.offset + item.width / 2 - row.clientWidth / 2, 0), furthest)
 }
+
+/**
+ * Where a button moves a row to, most of its width at a time. It is a place
+ * inside the row however often the button is pressed: iPhones follow a scroll
+ * past the first or last item and can stay there.
+ */
+export const steppedScroll = ({ scrollLeft, clientWidth, scrollWidth }: Pick<Element, 'scrollLeft' | 'clientWidth' | 'scrollWidth'>, direction: -1 | 1): number =>
+  Math.min(Math.max(scrollLeft + direction * clientWidth * 0.8, 0), Math.max(scrollWidth - clientWidth, 0))

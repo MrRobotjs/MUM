@@ -462,11 +462,21 @@ type tmdbSearchResult struct {
 	PosterPath   string `json:"poster_path"`
 	Overview     string `json:"overview"`
 	Adult        bool   `json:"adult"`
+	// What a search is filtered by.
+	GenreIDs         []int64 `json:"genre_ids"`
+	OriginalLanguage string  `json:"original_language"`
+	VoteAverage      float64 `json:"vote_average"`
+	VoteCount        int64   `json:"vote_count"`
 }
 
 // tmdbTitles reads a TMDB result page. Lists of one kind leave media_type out;
 // kind fills it in.
 func tmdbTitles(body []byte, kind string) ([]*discoverTitle, int, error) {
+	return filteredTitles(body, kind, nil)
+}
+
+// filteredTitles reads a TMDB result page, keeping what passes the filter.
+func filteredTitles(body []byte, kind string, filter *titleFilter) ([]*discoverTitle, int, error) {
 	var response struct {
 		TotalPages int                `json:"total_pages"`
 		Results    []tmdbSearchResult `json:"results"`
@@ -482,7 +492,7 @@ func tmdbTitles(body []byte, kind string) ([]*discoverTitle, int, error) {
 		if len(titles) >= 40 {
 			break
 		}
-		if t := titleFromTMDB(r); t != nil {
+		if t := titleFromTMDB(r); t != nil && filter.keeps(r) {
 			titles = append(titles, t)
 		}
 	}
@@ -511,7 +521,7 @@ func titleFromTMDB(r tmdbSearchResult) *discoverTitle {
 func validTMDBID(id int64) bool { return id >= 1 && id <= 2147483648 }
 
 // searchTMDB searches movies and shows together, or one kind on its own.
-func (a *App) searchTMDB(ctx context.Context, query, kind string, page int) ([]*discoverTitle, int, error) {
+func (a *App) searchTMDB(ctx context.Context, query, kind string, page int, filter *titleFilter) ([]*discoverTitle, int, error) {
 	path := "/search/multi"
 	if kind != "" {
 		path = "/search/" + kind
@@ -520,7 +530,7 @@ func (a *App) searchTMDB(ctx context.Context, query, kind string, page int) ([]*
 	if err != nil {
 		return nil, 0, err
 	}
-	return tmdbTitles(body, kind)
+	return filteredTitles(body, kind, filter)
 }
 
 // discoverLists are the rows on Discover, each one TMDB list.
@@ -683,7 +693,7 @@ func (a *App) searchTitles(ctx context.Context, query, kind string, page int) (t
 		}
 		query = number.text()
 	} else {
-		titles, pages, err = a.searchTMDB(ctx, query, kind, page)
+		titles, pages, err = a.searchTMDB(ctx, query, kind, page, nil)
 	}
 	if err == nil || ctx.Err() != nil {
 		return titles, "tmdb", pages, err
@@ -696,7 +706,9 @@ func (a *App) searchTitles(ctx context.Context, query, kind string, page int) (t
 	return titles, "arr", 1, err
 }
 
-// discoverSearch serves GET /api/discover/search?query=&type=&page=.
+// discoverSearch serves GET /api/discover/search?query=&type=&page= and the
+// filters in searchFilterNames. The number of a title finds it whatever the
+// filters are.
 func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
 	if !ok {
@@ -712,9 +724,24 @@ func (a *App) discoverSearch(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_SEARCH", "Search for movies or shows, or leave the type out for both")
 		return
 	}
-	titles, source, pages, err := a.searchTitles(r.Context(), query, kind, page)
+	filter, err := searchFilter(kind, r.URL.Query())
+	if err != nil {
+		fail(w, 400, "INVALID_SEARCH", "One of the filters isn't valid, or there is no type for them")
+		return
+	}
+	var titles []*discoverTitle
+	var pages int
+	source := "tmdb"
+	if _, numbered := readTitleNumber(query); filter == nil || numbered {
+		titles, source, pages, err = a.searchTitles(r.Context(), query, kind, page)
+	} else if titles, page, pages, err = a.searchFiltered(r.Context(), query, kind, page, filter); err != nil && r.Context().Err() == nil {
+		// An Arr app doesn't say enough about a title to filter it.
+		err = errFiltersNeedTMDB
+	}
 	if err != nil {
 		switch {
+		case errors.Is(err, errFiltersNeedTMDB):
+			fail(w, 503, "SEARCH_UNAVAILABLE", "Filters need TMDB, which can't be reached right now")
 		case errors.Is(err, errSearchUnavailable):
 			fail(w, 503, "SEARCH_UNAVAILABLE", "Search needs TMDB or an Arr app that takes requests and answers")
 		case r.Context().Err() != nil:

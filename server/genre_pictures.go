@@ -41,9 +41,13 @@ type genreTitle struct {
 	Adult    bool    `json:"adult"`
 }
 
-// genreTitles returns the titles of a genre with the most votes.
-func (a *App) genreTitles(ctx context.Context, kind string, genre string) ([]genreTitle, error) {
-	query := url.Values{"with_genres": {genre}, "sort_by": {"vote_count.desc"}, "page": {"1"}, "include_adult": {"false"}, "language": {tmdbLanguage}}
+// genreTitles returns the titles of a genre, or anime, with the most votes.
+func (a *App) genreTitles(ctx context.Context, kind string, genre int64) ([]genreTitle, error) {
+	query := url.Values{"with_genres": {strconv.FormatInt(genre, 10)}, "sort_by": {"vote_count.desc"}, "page": {"1"}, "include_adult": {"false"}, "language": {tmdbLanguage}}
+	if genre == animeKeyword {
+		query.Del("with_genres")
+		browseAnime("only", query)
+	}
 	body, err := a.tmdb.get(ctx, "/discover/"+kind, query, browseLookupTTL)
 	if err != nil {
 		return nil, err
@@ -97,10 +101,12 @@ func (a *App) discoverGenrePictures(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
+		// Anime is picked like a genre, so it has a picture too.
+		genres = append(genres, browseChoice{ID: animeKeyword, Name: "Anime"})
 		titles := make([][]genreTitle, len(genres))
 		var wg sync.WaitGroup
 		for i, genre := range genres {
-			wg.Go(func() { titles[i], _ = a.genreTitles(r.Context(), kind, strconv.FormatInt(genre.ID, 10)) })
+			wg.Go(func() { titles[i], _ = a.genreTitles(r.Context(), kind, genre.ID) })
 		}
 		wg.Wait()
 		now, used, pictures := time.Now(), map[string]bool{}, []genrePicture{}

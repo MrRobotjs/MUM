@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -132,11 +133,40 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 		case "/certification/movie/list":
 			w.Write([]byte(`{"certifications":{"US":[{"certification":"R","order":4},{"certification":"PG","order":2},{"certification":"bad cert","order":1}],"GB":[{"certification":"15","order":4}]}}`))
 		case "/watch/providers/movie":
+			if r.URL.Query().Get("watch_region") == "CA" {
+				services := []map[string]any{}
+				for i := 1; i <= 510; i++ {
+					services = append(services, map[string]any{"provider_id": i, "provider_name": "Service " + strconv.Itoa(i), "display_priorities": map[string]int{"CA": 511 - i}})
+				}
+				json.NewEncoder(w).Encode(map[string]any{"results": services})
+				return
+			}
 			w.Write([]byte(`{"results":[{"provider_id":9,"provider_name":"Prime Video","logo_path":"/prime.png","display_priorities":{"US":2}},{"provider_id":8,"provider_name":"Netflix","logo_path":"/nf.png","display_priorities":{"US":1}},{"provider_id":0,"provider_name":"Bad"}]}`))
 		case "/watch/providers/regions":
 			w.Write([]byte(`{"results":[{"iso_3166_1":"GB","english_name":"United Kingdom"},{"iso_3166_1":"US","english_name":"United States of America"},{"iso_3166_1":"usa","english_name":"Bad"},{"iso_3166_1":"DE","english_name":"Germany"}]}`))
 		case "/search/movie":
 			results := []map[string]any{}
+			if q := r.URL.Query(); q.Get("query") == "brief" {
+				// Five pages, with a match for horror only on the last.
+				if q.Get("page") == "5" {
+					results = append(results, map[string]any{"id": 77, "title": "Brief", "genre_ids": []int{27}})
+				}
+				json.NewEncoder(w).Encode(map[string]any{"total_pages": 5, "results": results})
+				return
+			}
+			if q := r.URL.Query(); q.Get("query") == "love" {
+				// Nine pages: page 1 has one match for horror, 5 and 9 have one too.
+				page, _ := strconv.Atoi(q.Get("page"))
+				for i := range 20 {
+					genres := []int{35}
+					if page%4 == 1 && i == 0 {
+						genres = []int{27, 53}
+					}
+					results = append(results, map[string]any{"id": page*100 + i, "title": "Love", "release_date": "1985-06-01", "genre_ids": genres, "original_language": "en", "vote_average": 7.5, "vote_count": 90})
+				}
+				json.NewEncoder(w).Encode(map[string]any{"page": page, "total_pages": 9, "results": results})
+				return
+			}
 			if r.URL.Query().Get("query") == "The Matrix" {
 				results = append(results, map[string]any{"id": 603, "title": "The Matrix", "release_date": "1999-03-31", "poster_path": "/poster.jpg"})
 			}
@@ -159,6 +189,10 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 900, "results": []map[string]any{{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17"}}})
 		case "/discover/movie":
 			if q := r.URL.Query(); q.Get("sort_by") == "vote_count.desc" {
+				if q.Get("with_original_language") == "ja" {
+					json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"backdrop_path": "/anime.jpg", "genre_ids": []int{16}}}})
+					return
+				}
 				if q.Get("with_genres") == "12" {
 					json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"backdrop_path": "/both.jpg", "genre_ids": []int{28, 12}}, {"backdrop_path": nil, "genre_ids": []int{12}}, {"backdrop_path": "/quest.jpg", "genre_ids": []int{12}}}})
 					return

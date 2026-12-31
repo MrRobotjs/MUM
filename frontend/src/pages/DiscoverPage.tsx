@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { PageHeader } from '../components'
 import { DiscoverRowItem } from '../components/discover/DiscoverPosters'
@@ -6,7 +6,8 @@ import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
 import { DiscoverSearchResults } from '../components/discover/DiscoverSearchResults'
 import { DISCOVER_LIST_ICONS } from '../components/discover/DiscoverPagedGrid'
 import { useDiscoverList } from '../hooks/useDiscover'
-import { DISCOVER_LISTS, searchText, type DiscoverListId } from '../lib/discover'
+import { useDiscoverSearchInput } from '../hooks/useDiscoverSearchInput'
+import { DISCOVER_LISTS, type DiscoverListId } from '../lib/discover'
 import { discoverSearchAddress, type DiscoverSearchType } from '../lib/discoverSearch'
 import { PosterCarousel } from '../components/library/LibraryOverview'
 import { appLinks, appPaths } from '../router/appLinks'
@@ -37,13 +38,6 @@ export const DiscoverPage = () => {
   const { q, type } = discoverSearchAddress(useSearch({ strict: false }) as Record<string, unknown>)
   const navigate = useNavigate()
   const query = q ?? null
-  const [input, setInput] = useState(q ?? '')
-  const [seen, setSeen] = useState(q)
-  // Back and Forward change the search in the address; the box follows.
-  if (seen !== q) {
-    setSeen(q)
-    if (searchText(input) !== query) setInput(q ?? '')
-  }
   const [musicQuery, setMusicQuery] = useState(query)
   useEffect(() => {
     const timer = window.setTimeout(() => setMusicQuery(query), MUSIC_PAUSE_MS)
@@ -54,16 +48,7 @@ export const DiscoverPage = () => {
 
   const show = (next: string | null, nextType?: DiscoverSearchType) =>
     void navigate({ to: appPaths.discover, search: next ? { q: next, ...(nextType ? { type: nextType } : {}) } : {}, replace: true })
-  const runSearch = (text: string) => {
-    const next = searchText(text)
-    if (next !== query) show(next, type)
-  }
-  // Search once typing pauses.
-  const searchLater = useEffectEvent(runSearch)
-  useEffect(() => {
-    const timer = window.setTimeout(() => searchLater(input), SEARCH_PAUSE_MS)
-    return () => window.clearTimeout(timer)
-  }, [input])
+  const input = useDiscoverSearchInput(q, (next) => show(next ?? null, type), SEARCH_PAUSE_MS)
 
   return (
     <div className="space-y-6">
@@ -72,7 +57,7 @@ export const DiscoverPage = () => {
         <PageHeader title="Discover" description="Browse and search movies, shows and music, see whether a media server already has them and request what’s missing." />
       </div>
 
-      <DiscoverSearchField value={input} onChange={setInput} onSubmit={() => runSearch(input)} autoFocus />
+      <DiscoverSearchField {...input} autoFocus />
 
       {query ? (
         <DiscoverSearchResults query={query} musicQuery={musicQuery} type={type} onType={(next) => show(query, next)} />

@@ -36,14 +36,46 @@ For each kind there is also an automatic approval permission. Requests from peop
 
 It works the same way on a phone. People can also [request titles in Discord](../discord-bot/#take-requests-in-discord), if you set up the bot.
 
+## Search
+
+The search box on **Discover** looks through movies, shows and music together. On **Movies**, **TV Shows** and **Music** it looks only through that page's titles.
+
+On **Movies** and **TV Shows**, a search keeps these filters: genres, release dates, score, number of votes and original language. The others, and the sort, are dimmed until you clear the search. The closest matches always come first.
+
+With a strict filter there may be few matches. MUM checks the closest 60 titles, or up to 100 when the search has no more than that, then asks whether to look further.
+
+### Describe what you want
+
+On **Movies** and **TV Shows** you can also type what you're looking for instead of a title:
+
+| Type | To find |
+|---|---|
+| `80s horror rated 7+ no anime` | Horror from the 1980s with a score of 7 or more, without anime |
+| `korean thrillers since 2015` | Thrillers made in Korean, from 2015 on |
+| `romantic comedies` | Titles that are both; type `romance or comedy` for either |
+| `comedies under 2 hours` | Comedies of up to two hours |
+| `movies about time travel` | Movies TMDB lists under time travel |
+| `batman from the 90s` | Titles named Batman from the 1990s |
+
+A line above the results says what MUM understood. If you meant a title, choose **Search for these exact words**. Filters you picked stay on, and the sort works too unless you typed a title. MUM only knows English words here.
+
+## Popular on streaming
+
+At the top of **Movies** is a top 10 for each streaming service, starting with Netflix. Pick another service to change the row.
+
+- The order is how popular each movie is on TMDB, so it can differ from a service's own top 10.
+- MUM shows the services of your country, which it takes from your browser's language. A service without movies in your country has no tab.
+- The row is hidden while you search or filters are on.
+
 ## Sort and filter
 
-**Movies**, **TV Shows** and **Music** have a filter button beside the search box. The number on it says how many filters are on.
+**Movies**, **TV Shows** and **Music** have a filter button beside the search box. The number on it says how many filters are on. Every genre, language or service you pick counts, and a range of dates counts once.
 
 1. Choose the button, then pick a tab, such as **Sort**, **Genres** or **Release**. A dot marks the tabs you changed.
 2. Choose **Show Results**. Nothing on the page changes before that, and closing the dialog drops your picks.
 
-- **Genres:** pick a genre once to show it, twice to hide it and a third time to clear it. For movies and shows, a title must have all the genres you show. For music, one of them is enough.
+- **Genres:** pick a genre once to show it, twice to hide it and a third time to clear it. A title with at least one of the genres you show is enough. For movies and shows, choose **All** under **Match** to see only titles that have every one of them.
+- **Anime** is among the genres of movies and shows. TMDB has no such genre, so MUM shows animation made in Japanese. Hiding it leaves out what TMDB marks as anime, so a lesser-known title can still slip through.
 - **Release**, for movies and shows: **Out now** means the release date has passed, not that you can stream it. Pick a decade, or two to include everything between them, or set exact dates.
 
 **Clear All** takes off every filter and keeps the sort. While you search for music there is no **Sort** tab, because a search lists the most played albums first.

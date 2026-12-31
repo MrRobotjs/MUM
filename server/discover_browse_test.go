@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -159,6 +160,10 @@ func TestBrowseLookups(t *testing.T) {
 	if len(providers) != 2 || first["name"] != "Netflix" || first["id"] != float64(8) || first["logo_url"] == nil || tmdb.query("/watch/providers/movie").Get("watch_region") != "US" {
 		t.Fatal("streaming services for the region, most shown first, with logos", providers)
 	}
+	many := get("/api/discover/providers/movie?region=CA")["providers"].([]any)
+	if len(many) != browseMaxServices || many[0].(map[string]any)["id"] != float64(510) {
+		t.Fatal("a long list keeps the most shown services", len(many), many[0])
+	}
 	if got := fmt.Sprint(get("/api/discover/regions")["regions"]); got != "[map[code:DE name:Germany] map[code:GB name:United Kingdom] map[code:US name:United States of America]]" {
 		t.Fatal("streaming countries by name", got)
 	}
@@ -177,5 +182,30 @@ func TestBrowseLookups(t *testing.T) {
 	setDiscover(t, s, false)
 	if w := apiRequest(a, "GET", "/api/discover/genres/movie", member, nil, nil); w.Code != 404 || !strings.Contains(w.Body.String(), "DISCOVER_OFF") {
 		t.Fatal("lookups need Discover", w.Code)
+	}
+}
+
+func TestBrowseAnime(t *testing.T) {
+	for _, c := range []struct{ query, genres, language, keywords, without string }{
+		{"anime=only", "16", "ja", "", ""},
+		{"anime=only&genres=16,28", "16,28", "ja", "", ""},
+		{"anime=only&genres=28&language=en,ja", "28,16", "ja", "", ""},
+		{"anime=only&language=en", "", "en", "210024", ""},
+		{"genres=28,35", "28,35", "", "", ""},
+		{"genres=28,35&genre_match=any", "28|35", "", "", ""},
+		{"genres=28,35&genre_match=any&anime=only", "28|35", "", "210024", ""},
+		{"genres=28&genre_match=any&anime=only", "28,16", "ja", "", ""},
+		{"anime=hide&exclude_keywords=3", "", "", "", "3,210024"},
+	} {
+		q, _ := url.ParseQuery(c.query)
+		got, err := browseQuery("movie", q)
+		if err != nil || got.Get("with_genres") != c.genres || got.Get("with_original_language") != c.language || got.Get("with_keywords") != c.keywords || got.Get("without_keywords") != c.without {
+			t.Error(c.query, got, err)
+		}
+	}
+	for _, q := range []url.Values{{"anime": {"yes"}}, {"genre_match": {"some"}}} {
+		if _, err := browseQuery("tv", q); err == nil {
+			t.Error("an unknown value was taken", q)
+		}
 	}
 }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
-import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries, fetchGenrePictures } from '../lib/discover'
+import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, countActiveFilters, filteredSearchPath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries, fetchGenrePictures } from '../lib/discover'
+import { topicKeyword } from '../lib/describedTitles'
+import type { PopularService } from '../lib/streamingServices'
 import { MUSIC_GENRES_PATH, MUSIC_GENRE_PICTURES_PATH, fetchMusicGenrePictures, albumArtistsPath, countMusicFilters, discoverAlbumPath, discoverMusicPath, fetchAlbumArtists, fetchDiscoverAlbum, fetchDiscoverAlbums, fetchMoreAlbums, fetchMusicGenres, moreAlbumsPath, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
@@ -54,13 +56,28 @@ export const useDiscoverListPages = (list: DiscoverListId | null) => {
   return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
 }
 
-/** Everything a search finds among movies and shows, or one of the two, a page at a time. */
-export const useDiscoverSearchPages = (query: string | null, type?: DiscoverMediaType) => {
+/** Fewer matches than this in one answer means looking further is left to the viewer. */
+const FEW_MATCHES = 5
+
+/**
+ * Everything a search finds among movies and shows, or one of the two, a page
+ * at a time. With filters an answer covers several of TMDB's pages.
+ */
+export const useDiscoverSearchPages = (query: string | null, type?: DiscoverMediaType, filters?: DiscoverBrowseQuery) => {
+  const filtered = type !== undefined && filters !== undefined && countActiveFilters(filters) > 0
   const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
-    (index: number, previous: DiscoverSearch | null) => (query === null || (previous && previous.page >= previous.total_pages) ? null : discoverSearchPath(query, index + 1, type)),
+    (index: number, previous: DiscoverSearch | null) => (query === null || (previous && previous.page >= previous.total_pages) ? null
+      : filtered ? filteredSearchPath(query, previous ? previous.page + 1 : 1, type, filters) : discoverSearchPath(query, index + 1, type)),
     fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
   )
-  return { ...pagedTitles(data, isValidating, size, setSize), source: data?.[0]?.source, error, loading: isLoading }
+  const last = data?.[data.length - 1]
+  return { ...pagedTitles(data, isValidating, size, setSize), few: filtered && last !== undefined && last.results.length < FEW_MATCHES, searchedPages: last?.page ?? 0, source: data?.[0]?.source, error, loading: isLoading }
+}
+
+/** TMDB's keyword for what titles are about; null when it has none, undefined while it is looked up. */
+export const useTopicKeyword = (topic: string | undefined) => {
+  const { data, error } = useSWR(topic ? `/api/discover/keywords?${new URLSearchParams({ query: topic })}` : null, fetchDiscoverChoices, LOOKUP_OPTIONS)
+  return error ? null : topic && data ? topicKeyword(topic, data) : undefined
 }
 
 /** Every movie or TV show TMDB has, sorted as asked, a page at a time. A new sort starts again at page 1. */
@@ -157,6 +174,12 @@ export const useDiscoverCountries = () => useSWR('/api/discover/regions', fetchD
 /** Streaming services in a country, the most shown first. Their logos are signed links, so they refresh like posters. */
 export const useDiscoverStreamingServices = (type: DiscoverMediaType, region: string) =>
   useSWR(`/api/discover/providers/${type}?region=${region}`, fetchDiscoverStreamingServices, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
+
+/** The ten most popular movies on a streaming service in the viewer's country. */
+export const usePopularOnStreaming = (service: PopularService) => {
+  const { data, error } = useSWR(discoverBrowsePath('movie', { providers: service.providers }, 1, viewerRegion()), fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+  return { titles: data?.results.slice(0, 10), error }
+}
 
 const FIND_PAUSE_MS = 300
 

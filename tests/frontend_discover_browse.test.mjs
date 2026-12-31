@@ -8,6 +8,7 @@ test('Discover browse adapters', async t => {
   await t.test('the sort in the address is kept only when known', () => {
     assert.deepEqual(a.browseSearch({sort: 'rating-asc', junk: 1}), {sort: 'rating-asc'});
     assert.deepEqual(a.browseSearch({sort: 'bogus'}), {});
+    assert.deepEqual([a.browseSearch({q: ' up '}), a.browseSearch({q: 1917}), a.browseSearch({q: ' '})], [{q: 'up'}, {q: '1917'}, {}]);
     assert.deepEqual(a.browseSearch({}), {});
   });
 
@@ -86,10 +87,11 @@ test('Discover browse adapters', async t => {
     assert.match(a.discoverBrowsePath('movie', {release: 'upcoming'}, 1), /\?from=\d{4}-\d{2}-\d{2}&page=1$/);
   });
 
-  await t.test('each filter counts once; a range counts once', () => {
-    assert.equal(a.countActiveFilters({runtime_min: 60, runtime_max: 120, genres: [28, 12], sort: 'rating-asc'}), 2);
-    assert.equal(a.countActiveFilters({from: '2020-01-01', to: '2021-01-01', rating: ['G', 'R'], language: ['en', 'es'], providers: [8, 9], watch_region: 'CA', keywords: [1], exclude_keywords: [2]}), 6);
+  await t.test('every pick counts; a range counts once', () => {
+    assert.equal(a.countActiveFilters({runtime_min: 60, runtime_max: 120, genres: [28, 12], sort: 'rating-asc'}), 3);
+    assert.equal(a.countActiveFilters({from: '2020-01-01', to: '2021-01-01', rating: ['G', 'R'], language: ['en', 'es'], providers: [8, 9], watch_region: 'CA', keywords: [1], exclude_keywords: [2]}), 9);
     assert.equal(a.countActiveFilters({release: 'out', from: '2020-01-01', genres: [28], exclude_genres: [27]}), 4);
+    assert.equal(a.countActiveFilters({genres: [28, 10751], from: '2010-01-01', to: '2019-12-31'}), 3);
     assert.equal(a.countActiveFilters({watch_region: 'CA'}), 0);
     assert.equal(a.countActiveFilters({}), 0);
   });

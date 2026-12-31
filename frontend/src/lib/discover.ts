@@ -190,6 +190,9 @@ export function searchText(input: string): string | null {
   return query === '' || [...query].length > 200 ? null : query
 }
 
+/** The search in an address; a typed link may carry a title like 1989 as a number. */
+export const addressSearch = (v: unknown) => (typeof v === 'number' || typeof v === 'string' ? searchText(String(v)) : null)
+
 export const discoverSearchPath = (query: string, page: number, type?: DiscoverMediaType) => `/api/discover/search?${new URLSearchParams({ query, page: String(page), ...(type ? { type } : {}) })}`
 export const discoverDetailsPath = (title: Pick<DiscoverTitle, 'media_type' | 'tmdb_id'> & { tvdb_id?: number | null }, region: string) => {
   const search = new URLSearchParams({ region })
@@ -434,11 +437,19 @@ export const browseSorts = (type: DiscoverMediaType): { id: DiscoverSort; label:
   ]
 }
 
-/** What the Movies and TV Shows pages keep in their address: the sort and the filters. */
+/** What the Movies and TV Shows pages keep in their address: the search, the sort and the filters. */
 export type DiscoverBrowseQuery = ReleaseDates & {
+  /** A search. The sort, and the filters it can't use, wait until it is cleared. */
+  q?: string
+  /** The search is for exactly these words, even when they read like a description. */
+  exact?: true
   sort?: DiscoverSort
   studio?: number
   genres?: number[]; exclude_genres?: number[]; status?: number[]; keywords?: number[]; exclude_keywords?: number[]
+  /** Titles must have every genre shown; one is enough otherwise. */
+  genre_match?: 'all'
+  /** Only anime, or none; TMDB has no genre for it. */
+  anime?: 'only' | 'hide'
   language?: string[]
   rating?: string[]
   runtime_min?: number; runtime_max?: number
@@ -450,8 +461,14 @@ export type DiscoverBrowseQuery = ReleaseDates & {
 }
 
 /** The query's keys in the order they are sent; Out now and Upcoming are sent as dates. */
-const BROWSE_KEYS = ['sort', 'from', 'to', 'studio', 'genres', 'exclude_genres', 'status', 'keywords', 'exclude_keywords', 'language', 'rating',
+const BROWSE_KEYS = ['sort', 'from', 'to', 'studio', 'genres', 'exclude_genres', 'anime', 'status', 'keywords', 'exclude_keywords', 'language', 'rating',
   'runtime_min', 'runtime_max', 'score_min', 'score_max', 'votes_min', 'votes_max', 'providers'] as const
+
+/** The filters a search can use, because TMDB says enough about each title it finds. */
+const SEARCH_KEYS = ['from', 'to', 'release', 'genres', 'genre_match', 'exclude_genres', 'anime', 'language', 'score_min', 'score_max', 'votes_min', 'votes_max'] as const
+
+/** Anime among the genres to pick from, by TMDB's keyword for it. */
+export const ANIME = { id: 210024, name: 'Anime' }
 
 const browseDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
 const browseList = (v: unknown, limit: number, valid: (n: number) => boolean): number[] | undefined => {
@@ -484,6 +501,11 @@ const languageCode = (v: unknown): v is string => typeof v === 'string' && /^[a-
  */
 export const browseSearch = (search: Record<string, unknown>, type?: DiscoverMediaType): DiscoverBrowseQuery => {
   const q: DiscoverBrowseQuery = {}
+  const typed = addressSearch(search.q)
+  if (typed) q.q = typed
+  if (typed && search.exact === true) q.exact = true
+  if (search.genre_match === 'all') q.genre_match = 'all'
+  if (search.anime === 'only' || search.anime === 'hide') q.anime = search.anime
   if ((SORT_IDS as readonly unknown[]).includes(search.sort)) q.sort = search.sort as DiscoverSort
   if (browseDate(search.from)) q.from = search.from
   if (browseDate(search.to)) q.to = search.to
@@ -516,11 +538,34 @@ export const browseSearch = (search: Record<string, unknown>, type?: DiscoverMed
   return q
 }
 
-/** How many filters are on: each range, and the streaming services, count once; the sort isn't a filter. */
+/** How many filters are on: every genre, language, service and other pick counts, and each range once; the sort isn't a filter. */
 export const countActiveFilters = (q: DiscoverBrowseQuery) => {
-  const groups = [['release'], ['from', 'to'], ['studio'], ['genres'], ['exclude_genres'], ['status'], ['keywords'], ['exclude_keywords'], ['language'], ['rating'],
-    ['runtime_min', 'runtime_max'], ['score_min', 'score_max'], ['votes_min', 'votes_max'], ['providers']] as const
-  return groups.filter((keys) => keys.some((key) => q[key] !== undefined)).length
+  const lists = [q.genres, q.exclude_genres, q.status, q.keywords, q.exclude_keywords, q.language, q.rating, q.providers]
+  const single = [['release'], ['from', 'to'], ['studio'], ['anime'], ['runtime_min', 'runtime_max'], ['score_min', 'score_max'], ['votes_min', 'votes_max']] as const
+  return lists.reduce((count, list) => count + (list?.length ?? 0), 0) + single.filter((keys) => keys.some((key) => q[key] !== undefined)).length
+}
+
+/** Only the filters that work during a search. */
+export const searchableFilters = (q: DiscoverBrowseQuery): DiscoverBrowseQuery =>
+  Object.fromEntries(SEARCH_KEYS.flatMap((key) => (q[key] === undefined ? [] : [[key, q[key]]])))
+
+/** The query without the filters that work during a search, which leaves the rest for later. */
+export const withoutSearchableFilters = (q: DiscoverBrowseQuery): DiscoverBrowseQuery =>
+  Object.fromEntries(Object.entries(q).filter(([key]) => !(SEARCH_KEYS as readonly string[]).includes(key)))
+
+/** Sent only when it matters; the server wants every genre unless told otherwise. */
+const setGenreMatch = (search: URLSearchParams, { genres, genre_match }: DiscoverBrowseQuery) => {
+  if (genres && genres.length > 1 && genre_match !== 'all') search.set('genre_match', 'any')
+}
+
+/** A page of what a search finds, narrowed by the filters it can use. */
+export const filteredSearchPath = (query: string, page: number, type: DiscoverMediaType, filters: DiscoverBrowseQuery) => {
+  const usable = searchableFilters(filters)
+  const sent = { ...usable, ...releaseSpan(usable) }
+  const search = new URLSearchParams({ query, page: String(page), type })
+  for (const key of SEARCH_KEYS) if (key !== 'release' && key !== 'genre_match' && sent[key] !== undefined) search.set(key, String(sent[key]))
+  setGenreMatch(search, usable)
+  return `/api/discover/search?${search}`
 }
 
 /** A page of Movies or TV Shows; content ratings are for the viewer's region, streaming services for the picked country. */
@@ -532,6 +577,7 @@ export const discoverBrowsePath = (type: DiscoverMediaType, query: DiscoverBrows
     if (value === undefined) continue
     search.set(key, Array.isArray(value) ? value.join(',') : String(value))
   }
+  setGenreMatch(search, query)
   if (query.providers && query.watch_region) search.set('watch_region', query.watch_region)
   if (query.rating || query.providers) search.set('region', region)
   search.set('page', String(page))
@@ -583,6 +629,6 @@ export async function fetchDiscoverRatings(path: string): Promise<DiscoverRating
 export async function fetchDiscoverStreamingServices(path: string): Promise<DiscoverStreamingService[]> {
   const { data } = await requestJson<{ data: { providers?: unknown } }>(path)
   const v = data?.providers
-  if (!Array.isArray(v) || v.length > 200 || !v.every((p) => p && id(p.id) && text(p.name, 80) && p.name !== '' && image(p.logo_url))) throw Error('Invalid streaming services')
+  if (!Array.isArray(v) || v.length > 500 || !v.every((p) => p && id(p.id) && text(p.name, 80) && p.name !== '' && image(p.logo_url))) throw Error('Invalid streaming services')
   return v.map((p) => ({ id: p.id, name: p.name, logo_url: p.logo_url }))
 }

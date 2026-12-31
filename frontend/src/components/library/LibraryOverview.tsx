@@ -1,14 +1,15 @@
 import { appPaths, appLinks } from '../../router/appLinks';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import useSWR from 'swr';
 import { Link } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faChevronLeft, faChevronRight, faCircleInfo, faClock, faClockRotateLeft, faFilm, faBookOpen, faLayerGroup, faPlay, faPlus, faStar, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
-import { Button } from '@/components/ui/button';
+import { faChevronRight, faCircleInfo, faClock, faClockRotateLeft, faFilm, faBookOpen, faLayerGroup, faPlay, faPlus, faStar, type IconDefinition } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { useAuth } from '../../contexts/AuthContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
+import { useCarousel } from '../../hooks/useCarousel';
+import { ScrollButtons } from '../common/ScrollButtons';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { fetchServerLibraries } from '../../lib/serverLibraries';
 import { fetchLibraryMostPlayed, fetchLibraryRecentlyAdded } from '../../lib/libraryOverview';
@@ -66,19 +67,7 @@ export function PosterCarousel({ icon, title, description, label, children, empt
   /** The page with the whole list; the heading links to it. */
   to?: { to: string; params?: Record<string, string> };
 }) {
-  const row = useRef<HTMLDivElement>(null);
-  const [ends, setEnds] = useState({ start: true, end: true });
-  const measure = useCallback(() => {
-    const el = row.current;
-    if (!el) return;
-    setEnds({ start: el.scrollLeft <= 1, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 1 });
-  }, []);
-  useEffect(() => {
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [measure, children]);
-  const scroll = (direction: number) => row.current?.scrollBy({ left: direction * row.current.clientWidth * 0.8 });
+  const { row, edges, measure, scroll } = useCarousel(children);
   // The posters sit close under the heading; the row keeps its own room for the hover lift.
   return <Card className="gap-3">
     <CardHeader>
@@ -91,8 +80,7 @@ export function PosterCarousel({ icon, title, description, label, children, empt
         ) : <TabHeading icon={icon} title={title} description={description} />}
         {!empty && <div className="flex items-center gap-1">
           {action}
-          <Button type="button" variant="ghost" size="icon" aria-label={`Scroll ${label} left`} disabled={ends.start} onClick={() => scroll(-1)}><FontAwesomeIcon icon={faChevronLeft} /></Button>
-          <Button type="button" variant="ghost" size="icon" aria-label={`Scroll ${label} right`} disabled={ends.end} onClick={() => scroll(1)}><FontAwesomeIcon icon={faChevronRight} /></Button>
+          <ScrollButtons label={label} edges={edges} scroll={scroll} />
         </div>}
       </div>
     </CardHeader>

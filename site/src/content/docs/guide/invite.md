@@ -19,6 +19,18 @@ MUM says **Invite link copied!** To see what your guest will see, try [Your firs
 
 If you use [Subscriptions](../make-a-plan/), **What it gives** lets you offer **Plans** instead of servers you choose. The guest then picks a plan.
 
+## Find and manage your invites
+
+Search **Invites** by path, plan or server. The buttons beside it choose which ones you see, and each shows how many there are:
+
+- **Working**: people can join with them now.
+- **Not working**: disabled, expired, used up, or without a server that takes new members. The card says which.
+- **Archived**: put away. Their links no longer work, but their history is kept.
+
+The button at the end switches between cards and a table. MUM remembers your choice in this browser.
+
+Click cards, or tick rows in the table, to change several invites at once. A bar shows what you can do with them: **Enable**, **Disable** or **Archive**. Under **Archived** you can **Delete permanently**, which also deletes their history. People who already joined keep their accounts.
+
 ## See what’s included
 
 Guests can see library names and counts before signing in to a media server. **Included libraries** shows the first five libraries on the server's step. Choose **Show all** to see the rest. This works with or without a subscription.

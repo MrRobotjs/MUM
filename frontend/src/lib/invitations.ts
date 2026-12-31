@@ -91,17 +91,23 @@ export function invitationRow(record: InvitationRecord, catalog: InvitationCatal
   };
 }
 
-export function filterInvitations(catalog: InvitationCatalog, filters: { status?: string; search?: string; serverId?: number; page?: number; pageSize?: number } = {}) {
+/** Which invites the page lists: those people can join with, those they can't, and those put away. */
+export type InviteFilter = 'working' | 'not_working' | 'archived';
+
+const inviteFilter = (row: InviteRow): InviteFilter => row.is_archived ? 'archived' : row.is_usable ? 'working' : 'not_working';
+
+/** The invites under one filter, and how many the search finds under each. */
+export function filterInvitations(catalog: InvitationCatalog, filters: { show: InviteFilter; search?: string; page?: number; pageSize?: number }) {
   const rows = catalog.records.map(r => invitationRow(r, catalog));
   const search = filters.search?.toLowerCase().trim();
-  // Archived invitations appear only under the Archived filter.
-  const filtered = rows.filter(r => (filters.status === 'archived') === Boolean(r.is_archived)).filter(r => (!search || `${r.token} ${r.custom_path ?? ''} ${r.plans?.map(p => p.name).join(' ') ?? ''} ${r.servers?.map(s => s.server_nickname).join(' ')}`.toLowerCase().includes(search)) &&
-    (!filters.serverId || r.servers?.some(s => s.id === filters.serverId)) &&
-    (!filters.status || filters.status === 'all' || filters.status === 'archived' || ({ usable: r.is_usable, paused: r.is_paused, active: r.is_active, inactive: !r.is_active, expired: r.is_expired, maxed: r.has_reached_max_uses } as Record<string, boolean | undefined>)[filters.status]));
+  const found = rows.filter(r => !search || `${r.token} ${r.custom_path ?? ''} ${r.plans?.map(p => p.name).join(' ') ?? ''} ${r.servers?.map(s => s.server_nickname).join(' ')}`.toLowerCase().includes(search));
+  const counts: Record<InviteFilter, number> = { working: 0, not_working: 0, archived: 0 };
+  for (const row of found) counts[inviteFilter(row)]++;
+  const filtered = found.filter(row => inviteFilter(row) === filters.show);
   const size = Math.max(1, Math.min(100, filters.pageSize ?? 25));
   const pages = Math.max(1, Math.ceil(filtered.length / size));
   const page = Math.max(1, Math.min(pages, filters.page ?? 1));
-  return { invites: filtered.slice((page - 1) * size, page * size), pagination: { page, page_size: size, total_pages: pages, total_items: filtered.length } };
+  return { counts, invites: filtered.slice((page - 1) * size, page * size), pagination: { page, page_size: size, total_pages: pages, total_items: filtered.length } };
 }
 
 export function invitationSummary(catalog: InvitationCatalog) {

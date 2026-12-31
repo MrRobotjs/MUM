@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { Badge } from '../ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../ui/table';
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { serverIsFullForInvite, type MemberCapacity } from '../../lib/memberCapacity';
 import type { RowSelectionState } from '@tanstack/react-table';
 import { createAppColumnHelper, useAppTable } from '../table/DataTable';
@@ -93,6 +93,8 @@ type InvitesTableProps = {
   onToggleSelect?: (inviteId: number) => void;
   onSelectAll: (select: boolean) => void;
   loading?: boolean;
+  /** What to say when there are none. */
+  empty: ReactNode;
   onEdit?: (invite: InviteRow) => void;
   onViewDetail?: (invite: InviteRow) => void;
 	onOpen?: (invite: InviteRow) => void;
@@ -104,6 +106,7 @@ export const InvitesTable = ({
   onToggleSelect,
   onSelectAll,
   loading,
+  empty,
   onEdit,
   onViewDetail, onOpen
 }: InvitesTableProps) => {
@@ -131,10 +134,12 @@ export const InvitesTable = ({
       header: () => <Checkbox
         checked={selectedIds.size > 0 && selectedIds.size === invites.length}
         onCheckedChange={(checked) => onSelectAll(!!checked)}
+        aria-label="Select every invite on this page"
       />,
       cell: ({ row }) => <Checkbox
         checked={row.getIsSelected()}
         onCheckedChange={() => onToggleSelect(row.original.id)}
+        aria-label={`Select ${row.original.custom_path || row.original.token}`}
       /> })] : []),
     columnHelper.display({ id: 'token', header: 'Token / Path', cell: ({ row }) => <>
       <div className="font-medium wrap-break-word">{row.original.custom_path || row.original.token}</div>
@@ -188,7 +193,7 @@ export const InvitesTable = ({
         {!loading && invites.length === 0 ? (
           <TableRow>
             <TableCell colSpan={columns.length} className="py-6 text-center text-sm text-muted-foreground">
-              No invites found.
+              {empty}
             </TableCell>
           </TableRow>
         ) : null}

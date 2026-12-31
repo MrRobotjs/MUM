@@ -46,20 +46,22 @@ test('current admin invitation adapters', async t => {
   await t.test('reserved capacity and disabled servers affect filters and summary', async () => {
     const api = await loadAdapters();
     const catalog = { records: [record(), record({ id: 19, reserved_uses: 2 }), record({ id: 18, is_active: false })], servers: [server], libraries: [library] };
-    assert.equal(api.filterInvitations(catalog, { status: 'maxed' }).invites[0].id, 19);
-    assert.equal(api.filterInvitations(catalog, { status: 'usable' }).invites.length, 1);
-    assert.equal(api.filterInvitations(catalog, { search: 'Media', pageSize: 1, page: 2 }).pagination.page, 2);
+    const list = (from, show, more = {}) => api.filterInvitations(from, { show, ...more });
+    assert.deepEqual(list(catalog, 'working').invites.map(r => r.id), [20]);
+    assert.deepEqual(list(catalog, 'not_working').invites.map(r => r.id), [19, 18], 'used up and disabled');
+    assert.equal(list(catalog, 'not_working', { search: 'media', pageSize: 1, page: 2 }).pagination.page, 2);
     assert.equal(api.invitationSummary(catalog).counts.maxed, 1);
-    // Archived (deleted) invitations show only under the Archived filter.
+    // Archived invites show only under Archived, and the counts follow the search.
     const withArchived = { ...catalog, records: [...catalog.records, record({ id: 17, is_active: false, archived_at: '2026-11-11T00:00:00Z' })] };
-    assert.deepEqual(api.filterInvitations(withArchived, { status: 'archived' }).invites.map(r => [r.id, r.is_archived]), [[17, true]]);
-    assert.ok(!api.filterInvitations(withArchived, { status: 'all' }).invites.some(r => r.id === 17));
-    assert.ok(!api.filterInvitations(withArchived, { status: 'inactive' }).invites.some(r => r.id === 17));
+    assert.deepEqual(list(withArchived, 'archived').invites.map(r => [r.id, r.is_archived]), [[17, true]]);
+    assert.ok(!list(withArchived, 'not_working').invites.some(r => r.id === 17));
+    assert.deepEqual(list(withArchived, 'working').counts, { working: 1, not_working: 2, archived: 1 });
+    assert.deepEqual(list(withArchived, 'working', { search: 'nothing like it' }).counts, { working: 0, not_working: 0, archived: 0 });
     assert.equal(api.invitationSummary(withArchived).counts.total, catalog.records.length);
     // The catalogue carries no usage history: usage is reported unavailable, never an empty list.
     assert.equal(api.invitationSummary(catalog).recent_usages, null);
     catalog.servers = [{ ...server, effective_active: false }];
-    assert.equal(api.filterInvitations(catalog, { status: 'paused' }).invites.length, 3);
+    assert.equal(list(catalog, 'not_working').invites.length, 3, 'an invite whose servers are all unavailable does not work');
     assert.equal(api.invitationSummary(catalog).counts.usable, 0);
   });
 

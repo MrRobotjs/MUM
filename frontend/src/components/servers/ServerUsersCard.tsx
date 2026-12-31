@@ -4,7 +4,7 @@ import useSWR from 'swr';
 import { useNavigate } from '@tanstack/react-router';
 import type { PaginationState, SortingState } from '@tanstack/react-table';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faUsers, faRotate, faMagnifyingGlass, faChevronLeft, faChevronRight, faTableCellsLarge, faTableList, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
+import { faUsers, faRotate, faMagnifyingGlass, faChevronLeft, faChevronRight, faPenToSquare, faUserClock, faXmark } from '@fortawesome/free-solid-svg-icons';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,6 +30,7 @@ import { nextUserSelection } from '../../lib/userSelection';
 import { useActivityCurrent } from '../../hooks/useActivityHistory';
 import { userNowPlaying } from '../../lib/userNowPlaying';
 import { LastPlayed } from './LastPlayed';
+import { useListView, ViewSwitch } from '../common/ViewSwitch';
 import { applyUpdater, createAppColumnHelper, useAppTable, useRememberedColumns } from '../table/DataTable';
 
 // A server's Users page: its accounts with their
@@ -73,10 +74,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   const { formatTimestamp, formatRelative } = useAccountDisplay();
   const [records, setRecords] = useState<TimelineRecords>('all');
   const [typed, setTyped] = useState('');
-  const [view, setView] = useState<'table' | 'cards'>(() => {
-    try { return localStorage.getItem('mum.server-users.view') === 'table' ? 'table' : 'cards'; }
-    catch { return 'cards'; }
-  });
+  const [view, setView] = useListView('mum.server-users.view');
   const [editUser, setEditUser] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [purging, setPurging] = useState(false);
@@ -211,13 +209,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
           <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={typed} onChange={e => setTyped(e.target.value)} placeholder="Search username or email" className="pl-9" maxLength={200} aria-label="Search users" />
           </div>
-          <Button variant="outline" size="icon" aria-label={view === 'table' ? 'Show cards' : 'Show table'} title={view === 'table' ? 'Show cards' : 'Show table'} onClick={() => setView(current => {
-            const next = current === 'table' ? 'cards' : 'table';
-            try { localStorage.setItem('mum.server-users.view', next); } catch { /* not remembered */ }
-            return next;
-          })}>
-            <FontAwesomeIcon icon={view === 'table' ? faTableCellsLarge : faTableList} />
-          </Button>
+          <ViewSwitch view={view} onChange={setView} />
         </div>
         {view === 'cards' && <Select value={`${sorting[0]?.id ?? 'user'}:${sorting[0]?.desc ? 'desc' : 'asc'}`} onValueChange={value => {
           const [id, direction] = value.split(':');

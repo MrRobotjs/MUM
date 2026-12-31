@@ -1,7 +1,7 @@
 import { invitationExpiryFields } from '../util/calendarDates';
 import { inviteLinkWarning } from '../lib/publicAddress';
 import { fullServersWarning } from '../lib/memberCapacity';
-import { useState, useMemo, useEffect, useEffectEvent, type FormEvent, type ReactElement } from 'react';
+import { useState, useMemo, useEffect, useEffectEvent, type ReactElement } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useAlerts } from '../contexts/AlertContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -9,41 +9,25 @@ import { appPaths } from '../router/appLinks';
 import { useInvites } from '../hooks/useInvites';
 import { useInvitationOptions } from '../hooks/useInvitationOptions';
 import { InvitesTable, InviteRow, InviteModal, InviteFormValues, InviteDetailDialog, InviteCard, FeatureMeta } from '../components/invites';
-import { saveInvitation, applyInvitationAction, invitationShareURL, openInvitation, membershipDateFromDays } from '../lib/invitations';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
+import { InviteSelectionBar } from '../components/invites/InviteSelectionBar';
+import { useListView, ViewSwitch } from '../components/common/ViewSwitch';
+import { inviteActions, type InviteAction } from '../lib/inviteSelection';
+import { saveInvitation, applyInvitationAction, invitationShareURL, openInvitation, membershipDateFromDays, type InviteFilter } from '../lib/invitations';
 import { Input } from '../components/ui/input';
-import { Switch } from '../components/ui/switch';
-import { Label } from '../components/ui/label';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  DropdownMenuPortal,
-  DropdownMenuSeparator,
-  DropdownMenuLabel
-} from '../components/ui/dropdown-menu';
+import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
 import { ResponsiveDialog } from '../components/ui/responsive-dialog';
 import { PageHeader } from '../components';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
-  faBan,
-  faCheck,
+  faBoxArchive,
   faDownload,
-  faFilter,
   faGaugeHigh,
   faHome,
-  faList,
-  faEllipsis,
+  faMagnifyingGlass,
   faPlus,
-  faSave,
   faServer,
-  faSliders,
-  faSquare,
-  faSquareCheck,
-  faTableCellsLarge,
   faTicket,
   faTrash,
   faTv,
@@ -163,10 +147,21 @@ const mapInviteToForm = (invite: InviteRow): InviteFormValues => {
   };
 };
 
+const filters: { id: InviteFilter; label: string }[] = [
+  { id: 'working', label: 'Working' },
+  { id: 'not_working', label: 'Not working' },
+  { id: 'archived', label: 'Archived' },
+];
+
+const emptyText: Record<InviteFilter, string> = {
+  working: 'No invites that people can join with.',
+  not_working: 'Every invite works.',
+  archived: 'No archived invites.',
+};
+
 export const InvitesPage = () => {
   const { success, warning, error: showError } = useAlerts();
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [serverFilter, setServerFilter] = useState<string>('all');
+  const [show, setShow] = useState<InviteFilter>('working');
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [editingInvite, setEditingInvite] = useState<InviteRow | null>(null);
@@ -174,21 +169,13 @@ export const InvitesPage = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [showSignUps, setShowSignUps] = useState(false);
   const [detailInviteId, setDetailInviteId] = useState<number | null>(null);
-  const [searchInput, setSearchInput] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
+  const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [view, setView] = useListView('mum.invites.view');
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
   const [purgeConfirmOpen, setPurgeConfirmOpen] = useState(false);
-  const [purging, setPurging] = useState(false);
-  const viewingArchived = statusFilter === 'archived';
-  const [inviteSettings, setInviteSettings] = useState({
-    default_require_discord_auth: false,
-    default_require_discord_guild_membership: false,
-  });
-  const [inviteSettingsDirty, setInviteSettingsDirty] = useState(false);
-  const [inviteSettingsSaving, setInviteSettingsSaving] = useState(false);
-  const { hasPermission, isAdministrator } = useAuth();
+  const [acting, setActing] = useState(false);
+  const { hasPermission } = useAuth();
   const canCreate = hasPermission('create_invites');
   const canEdit = hasPermission('edit_invites');
   const canRevoke = hasPermission('revoke_invites');
@@ -197,28 +184,12 @@ export const InvitesPage = () => {
   // requirements the invite form offers.
   const { data: options } = useInvitationOptions(canCreate || canEdit);
   const discordSettings = options?.discord;
-  const { invites, servers, pagination, loading, error, refresh } = useInvites({
-    status: statusFilter === 'all' ? undefined : statusFilter,
-    page,
-    search: searchTerm || undefined,
-    serverId: serverFilter === 'all' ? undefined : Number(serverFilter)
-  });
+  const { invites, counts, servers, pagination, loading, error, refresh, findInvite } = useInvites({ show, page, search });
 
   useEffect(() => {
     setPage(1);
     setSelectedIds(new Set());
-  }, [statusFilter, searchTerm, serverFilter]);
-
-  useEffect(() => {
-    if (!settingsOpen || !discordSettings) return;
-    const defaultRequireGuild = discordSettings.default_require_discord_guild_membership ?? false;
-    const defaultRequireAuth = (discordSettings.default_require_discord_auth ?? false) || defaultRequireGuild;
-    setInviteSettings({
-      default_require_discord_auth: defaultRequireAuth,
-      default_require_discord_guild_membership: defaultRequireGuild,
-    });
-    setInviteSettingsDirty(false);
-  }, [settingsOpen, discordSettings]);
+  }, [show, search]);
 
   const inviteFeatureSupport = useMemo(() => {
     return servers.reduce<Record<string, string[]>>((acc, server) => {
@@ -246,26 +217,31 @@ export const InvitesPage = () => {
     setSelectedIds(select ? new Set(invites.map((invite) => invite.id)) : new Set());
   };
 
-  const handleInvitationAction = async (action: 'enable' | 'disable' | 'delete' | 'purge') => {
-    if (selectedIds.size === 0) return;
+  const selected = invites.filter((invite) => selectedIds.has(invite.id));
+  const actions = inviteActions(selected, { edit: canEdit, revoke: canRevoke });
+
+  const runAction = async (action: InviteAction) => {
+    const ids = actions[action];
+    if (ids.length === 0) return;
+    const invited = `${ids.length} ${ids.length === 1 ? 'invite' : 'invites'}`;
+    setActing(true);
     try {
-      await applyInvitationAction(Array.from(selectedIds), action);
-      success(action === 'purge' ? `Permanently deleted ${selectedIds.size} invite(s)` : action === 'delete' ? 'Invites archived; history retained' : `Invites ${action}d successfully`);
+      await applyInvitationAction(ids, action === 'archive' ? 'delete' : action);
+      success(action === 'purge' ? `Permanently deleted ${invited}` : action === 'archive' ? `Archived ${invited}. The history is kept.` : `${action === 'enable' ? 'Enabled' : 'Disabled'} ${invited}`);
       setSelectedIds(new Set());
       await refresh();
     } catch (err) {
-      showError('Could not update the invitations: ' + String(err));
-    }
-  };
-
-  const handleConfirmPurge = async () => {
-    setPurging(true);
-    try {
-      await handleInvitationAction('purge');
+      showError('Could not update the invites: ' + (err as Error).message);
     } finally {
-      setPurging(false);
+      setActing(false);
+      setArchiveConfirmOpen(false);
       setPurgeConfirmOpen(false);
     }
+  };
+  const handleAction = (action: InviteAction) => {
+    if (action === 'archive') setArchiveConfirmOpen(true);
+    else if (action === 'purge') setPurgeConfirmOpen(true);
+    else void runAction(action);
   };
 
   const openCreateModal = (planIds?: number[]) => {
@@ -305,16 +281,6 @@ export const InvitesPage = () => {
     setDetailInviteId(invite.id);
   };
 
-  const handleSearchSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setSearchTerm(searchInput.trim());
-  };
-
-  const clearSearch = () => {
-    setSearchInput('');
-    setSearchTerm('');
-  };
-
   const handleSaveInvite = async (values: InviteFormValues) => {
     setSaving(true);
     try {
@@ -322,6 +288,7 @@ export const InvitesPage = () => {
       success(editingInvite ? 'Invite updated' : 'Invite created');
       setModalOpen(false);
       setEditingInvite(null);
+      if (!editingInvite) { setShow('working'); setSearch(''); }
       await refresh();
     } catch (err) {
       showError('Failed to save invite: ' + String(err));
@@ -330,45 +297,13 @@ export const InvitesPage = () => {
     }
   };
 
-  const handleInviteSettingsToggle = (
-    field: 'default_require_discord_auth' | 'default_require_discord_guild_membership',
-    value: boolean
-  ) => {
-    setInviteSettings((prev) => {
-      const next = { ...prev, [field]: value };
-      if (field === 'default_require_discord_guild_membership' && value) {
-        next.default_require_discord_auth = true;
-      }
-      if (field === 'default_require_discord_auth' && !value) {
-        next.default_require_discord_guild_membership = false;
-      }
-      return next;
-    });
-    setInviteSettingsDirty(true);
-  };
-
-  const handleSaveInviteSettings = async () => showError('Discord invitation defaults are not available yet.');
-
-  const statusOptions = useMemo(
-    () => [
-      { label: 'All', value: 'all' },
-      { label: 'Usable', value: 'usable' },
-      { label: 'Paused', value: 'paused' },
-      { label: 'Active', value: 'active' },
-      { label: 'Inactive', value: 'inactive' },
-      { label: 'Expired', value: 'expired' },
-      { label: 'Maxed', value: 'maxed' },
-      { label: 'Archived', value: 'archived' }
-    ],
-    []
-  );
-
   const totalPages = pagination?.total_pages ?? 1;
   const currentPage = pagination?.page ?? page;
 
   const goToPage = (nextPage: number) => {
     const clamped = Math.max(1, Math.min(nextPage, totalPages));
     setPage(clamped);
+    setSelectedIds(new Set());
   };
 
   const handleCopyLink = async (invite: InviteRow) => {
@@ -385,47 +320,19 @@ export const InvitesPage = () => {
     try { await openInvitation(invite.id); } catch (error) { showError('Unable to open invite: ' + String(error)); }
   };
 
-  const headerActions = (
-    <div className="flex items-center gap-2">
-      {canCreate && <Button onClick={() => openCreateModal()}>
-        <FontAwesomeIcon icon={faPlus} className="mr-2" /> Create Invite
-      </Button>}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" type="button" title="More options" aria-label="More options">
-            <FontAwesomeIcon icon={faEllipsis} className="h-4 w-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuPortal>
-          <DropdownMenuContent className="w-56 rounded-lg" align="end" side="bottom" sideOffset={8}>
-            <DropdownMenuLabel>View Mode</DropdownMenuLabel>
-            <DropdownMenuItem
-              onSelect={() => setViewMode('table')}
-              className={viewMode === 'table' ? 'bg-primary/10' : ''}
-            >
-              <FontAwesomeIcon icon={faList} fixedWidth className="mr-2" />
-              <span className="flex-1">Table View</span>
-              {viewMode === 'table' && <FontAwesomeIcon icon={faCheck} fixedWidth className="ml-2 text-primary" />}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => setViewMode('cards')}
-              className={viewMode === 'cards' ? 'bg-primary/10' : ''}
-            >
-              <FontAwesomeIcon icon={faTableCellsLarge} fixedWidth className="mr-2" />
-              <span className="flex-1">Card View</span>
-              {viewMode === 'cards' && <FontAwesomeIcon icon={faCheck} fixedWidth className="ml-2 text-primary" />}
-            </DropdownMenuItem>
-            {isAdministrator && <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Settings</DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
-                <FontAwesomeIcon icon={faSliders} fixedWidth className="mr-2" />
-                <span className="flex-1">Invite Settings</span>
-              </DropdownMenuItem>
-            </>}
-          </DropdownMenuContent>
-        </DropdownMenuPortal>
-      </DropdownMenu>
+  const headerActions = canCreate ? (
+    <Button onClick={() => openCreateModal()}>
+      <FontAwesomeIcon icon={faPlus} className="mr-2" /> Create Invite
+    </Button>
+  ) : undefined;
+  // Where the search finds something when this filter has nothing.
+  const elsewhere = counts && counts[show] === 0 ? filters.filter(({ id }) => counts[id] > 0) : [];
+  const empty = (
+    <div className="space-y-3">
+      <p className="text-muted-foreground">{search.trim() ? `No invites here match “${search.trim()}”.` : emptyText[show]}</p>
+      {elsewhere.length > 0 ? <div className="flex flex-wrap justify-center gap-2">
+        {elsewhere.map(({ id, label }) => <Button key={id} type="button" variant="outline" size="sm" onClick={() => setShow(id)}>Show {counts?.[id]} {label.toLowerCase()}</Button>)}
+      </div> : null}
     </div>
   );
 
@@ -433,141 +340,46 @@ export const InvitesPage = () => {
     <div className="space-y-6">
       {/* Header */}
       <PageHeader
-        title={`${canCreate || canSelect ? 'Manage Invites' : 'Invites'} (${pagination?.total_items ?? 0})`}
+        title={canCreate || canSelect ? 'Manage Invites' : 'Invites'}
         description={canCreate || canSelect ? 'Create and manage shareable access to your media servers.' : 'What people get when they join your media servers with an invite.'}
         actions={headerActions}
       />
 
-      {/* Filter Section */}
-      <form method="GET" className="mb-6 p-4 rounded-lg border shadow-sm bg-surface" onSubmit={handleSearchSubmit}>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="flex flex-col gap-2">
-            <Label>Filter by Status</Label>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {statusOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+      <Card className="py-4">
+        <CardContent className="flex flex-wrap items-center gap-2 px-4">
+          <div className="relative min-w-0 flex-1 basis-40">
+            <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={200} className="pl-9"
+              placeholder={canCreate ? 'Search by path, plan or server' : 'Search by plan or server'} aria-label="Search invites" />
           </div>
-          <div className="flex flex-col gap-2">
-            <Label>{canCreate ? 'Search by Path' : 'Search'}</Label>
-            <Input
-              type="text"
-              name="search_path"
-              placeholder={canCreate ? 'Custom path part' : 'Plan or server'}
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label>Server</Label>
-            <Select value={serverFilter} onValueChange={setServerFilter}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All servers</SelectItem>
-                {servers.map((server) => (
-                  <SelectItem key={server.id} value={server.id.toString()}>
-                    {server.server_nickname}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label className="opacity-0" aria-hidden="true">
-              Apply
-            </Label>
-            <Button type="submit" className="w-full">
-              <FontAwesomeIcon icon={faFilter} className="mr-2" /> Apply
-            </Button>
-          </div>
-        </div>
-      </form>
-
-      {/* Mass Actions Container */}
-      {selectedIds.size > 0 && (
-        <div className="mb-4 p-4 rounded-lg border shadow-sm">
-          <div className="flex items-center flex-wrap gap-2">
-            {viewingArchived ? canRevoke && (
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => setPurgeConfirmOpen(true)}
-              >
-                <FontAwesomeIcon icon={faTrash} className="mr-0 sm:mr-2" />
-                <span className="hidden sm:inline-block">Delete Permanently ({selectedIds.size} selected)</span>
-                <span className="inline-block sm:hidden">({selectedIds.size})</span>
+          {/* On phones and tablets the filters have a row of their own below the search. */}
+          <div role="group" aria-label="Which invites" className="order-last flex w-full flex-wrap gap-2 lg:order-0 lg:w-auto">
+            {filters.map(({ id, label }) => (
+              <Button key={id} type="button" size="sm" variant={show === id ? 'default' : 'outline'} aria-pressed={show === id} className="max-md:flex-1 max-md:px-2" onClick={() => setShow(id)}>
+                {label}{counts ? <span className="tabular-nums opacity-70">{counts[id]}</span> : null}
               </Button>
-            ) : (
-              <>
-                {canRevoke && <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => handleInvitationAction('delete')}
-                >
-                  <FontAwesomeIcon icon={faTrash} className="mr-0 sm:mr-2" />
-                  <span className="hidden sm:inline-block">Delete ({selectedIds.size} selected)</span>
-                  <span className="inline-block sm:hidden">({selectedIds.size})</span>
-                </Button>}
-                {canRevoke && <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleInvitationAction('disable')}
-                >
-                  <FontAwesomeIcon icon={faBan} className="mr-0 sm:mr-2" />
-                  <span className="hidden sm:inline-block">Disable Selected</span>
-                </Button>}
-                {canEdit && <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleInvitationAction('enable')}
-                >
-                  <FontAwesomeIcon icon={faCheck} className="mr-0 sm:mr-2" />
-                  <span className="hidden sm:inline-block">Enable Selected</span>
-                </Button>}
-              </>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleSelectAll(true)}
-              title="Select all invites currently visible"
-            >
-              <FontAwesomeIcon icon={faSquareCheck} className="mr-0 sm:mr-2" />
-              <span className="hidden sm:inline-block">Select All</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => handleSelectAll(false)}
-              title="Deselect All"
-            >
-              <FontAwesomeIcon icon={faSquare} className="mr-0 sm:mr-2" />
-              <span className="hidden sm:inline-block">Deselect All</span>
-            </Button>
+            ))}
           </div>
-        </div>
-      )}
+          <ViewSwitch view={view} onChange={setView} />
+        </CardContent>
+      </Card>
+
+      {selected.length > 0 ? (
+        <InviteSelectionBar count={selected.length} actions={actions} busy={acting} paged={totalPages > 1} onClear={() => handleSelectAll(false)} onAction={handleAction}
+          onSelectAll={selected.length < invites.length ? () => handleSelectAll(true) : undefined} />
+      ) : null}
 
       {error ? <div className="text-sm text-destructive">Failed to load invites: {(error as Error).message}</div> : null}
 
       {/* Render based on view mode */}
-      {viewMode === 'table' ? (
+      {view === 'table' ? (
         <InvitesTable
           invites={invites}
           selectedIds={selectedIds}
           onToggleSelect={canSelect ? toggleSelect : undefined}
           onSelectAll={handleSelectAll}
           loading={loading}
+          empty={empty}
           onEdit={canEdit ? openEditModal : undefined}
           onViewDetail={openInviteDetails}
           onOpen={canCreate ? handleOpenLink : undefined}
@@ -582,7 +394,7 @@ export const InvitesPage = () => {
           ) : invites.length === 0 ? (
             <div className="col-span-full text-center py-10 rounded-lg border shadow-sm">
               <FontAwesomeIcon icon={faTicket} size="3x" className="text-muted-foreground mb-4" />
-              <p className="text-xl text-muted-foreground">No invites found matching your criteria.</p>
+              {empty}
             </div>
           ) : (
             invites.map((invite) => (
@@ -648,23 +460,29 @@ export const InvitesPage = () => {
       />
 
       <InviteDetailDialog inviteId={detailInviteId} showSignUps={showSignUps} onClose={() => setDetailInviteId(null)} onEdit={id => {
-        const invite = (invites as InviteRow[]).find(row => row.id === id);
+        const invite = findInvite(id);
         if (!invite) return;
         setDetailInviteId(null);
         openEditModal(invite);
       }} />
 
+      <ResponsiveDialog icon={faBoxArchive} open={archiveConfirmOpen} onOpenChange={(open) => { if (!acting) setArchiveConfirmOpen(open); }}
+        title={actions.archive.length === 1 ? 'Archive this invite?' : `Archive ${actions.archive.length} invites?`} description={actions.archive.length === 1 ? 'The link stops working.' : 'Their links stop working.'}
+        footer={<><Button variant="outline" onClick={() => setArchiveConfirmOpen(false)} disabled={acting}>Cancel</Button><Button variant="destructive" disabled={acting} onClick={() => void runAction('archive')}>Archive</Button></>}>
+        <p className="text-sm">Archived invites keep their history and can be found under Archived.</p>
+      </ResponsiveDialog>
+
       <ResponsiveDialog icon={faTrash} tone="destructive"
         open={purgeConfirmOpen}
-        onOpenChange={(open) => { if (!purging) setPurgeConfirmOpen(open); }}
+        onOpenChange={(open) => { if (!acting) setPurgeConfirmOpen(open); }}
         title={selectedIds.size === 1 ? 'Permanently delete this invite?' : `Permanently delete ${selectedIds.size} invites?`}
         description="This cannot be undone."
         footer={[
-          <Button key="cancel" variant="outline" onClick={() => setPurgeConfirmOpen(false)} disabled={purging}>
+          <Button key="cancel" variant="outline" onClick={() => setPurgeConfirmOpen(false)} disabled={acting}>
             Cancel
           </Button>,
-          <Button key="purge" variant="destructive" onClick={handleConfirmPurge} disabled={purging || selectedIds.size === 0}>
-            {purging ? (
+          <Button key="purge" variant="destructive" onClick={() => void runAction('purge')} disabled={acting || selectedIds.size === 0}>
+            {acting ? (
               <>
                 <Spinner className="mr-2 size-3" />
                 Deleting...
@@ -686,85 +504,6 @@ export const InvitesPage = () => {
             The invite's history and data, including its traffic and sign-ups, will be deleted forever. Users who joined through it keep their accounts.
           </p>
         </div>
-      </ResponsiveDialog>
-
-      <ResponsiveDialog icon={faSliders}
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        title="Invite Settings"
-        description="Configure defaults for new invites."
-        footer={[
-          <Button key="cancel" variant="outline" onClick={() => setSettingsOpen(false)} disabled={inviteSettingsSaving}>
-            Cancel
-          </Button>,
-          <Button
-            key="save"
-            onClick={handleSaveInviteSettings}
-            disabled={!inviteSettingsDirty || inviteSettingsSaving || !discordSettings}
-          >
-            {inviteSettingsSaving ? (
-              <>
-                <Spinner className="mr-2 size-3" />
-                Saving...
-              </>
-            ) : (
-              <>
-                <FontAwesomeIcon icon={faSave} className="mr-2" />
-                Save Defaults
-              </>
-            )}
-          </Button>,
-        ]}
-      >
-        {!discordSettings ? (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <FontAwesomeIcon icon={faBan} className="size-4 text-muted-foreground" />
-            Discord invitation settings are not available yet.
-          </div>
-        ) : (
-          <div className="space-y-4 text-sm">
-            <div className="rounded-lg border border-border/70 bg-muted/40 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium text-foreground">Default Discord Link Requirement</p>
-                  <p className="text-xs text-muted-foreground">
-                    New invites will require Discord login unless you disable it per invite.
-                  </p>
-                </div>
-                <Switch
-                  checked={inviteSettings.default_require_discord_auth}
-                  onCheckedChange={(checked) => handleInviteSettingsToggle('default_require_discord_auth', checked)}
-                  disabled={inviteSettings.default_require_discord_guild_membership}
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium text-foreground">Default Discord Membership Requirement</p>
-                  <p className="text-xs text-muted-foreground">
-                    New invites will require users to be members of your Discord server.
-                  </p>
-                </div>
-                <Switch
-                  checked={inviteSettings.default_require_discord_guild_membership}
-                  onCheckedChange={(checked) =>
-                    handleInviteSettingsToggle('default_require_discord_guild_membership', checked)
-                  }
-                />
-              </div>
-
-              {inviteSettings.default_require_discord_guild_membership && (
-                <p className="text-xs text-muted-foreground">
-                  Discord login is required when membership is required by default.
-                </p>
-              )}
-            </div>
-
-            <p className="text-xs text-muted-foreground">
-              These defaults apply to newly created invites. Existing invites keep their current settings.
-            </p>
-          </div>
-        )}
       </ResponsiveDialog>
     </div>
   );

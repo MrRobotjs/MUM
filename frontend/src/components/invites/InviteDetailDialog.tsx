@@ -317,7 +317,7 @@ export function InviteDetailDialog({ inviteId, showSignUps, onClose, onEdit }: {
       </ResponsiveDialog>
       <ResponsiveDialog icon={faBoxArchive} open={confirmArchive} onOpenChange={setConfirmArchive} title="Archive this invite?" description="The link stops working."
         footer={<><Button variant="outline" onClick={() => setConfirmArchive(false)}>Cancel</Button><Button variant="destructive" disabled={busy} onClick={() => void act('delete')}>Archive</Button></>}>
-        <p className="text-sm">Archived invites keep their history and can be found under the Archived filter.</p>
+        <p className="text-sm">Archived invites keep their history and can be found under Archived.</p>
       </ResponsiveDialog>
       <ProvisioningReviewDialog jobId={reviewJobId} signUp={detail?.sign_ups.find(signUp => signUp.id === reviewJobId)}
         servers={detail?.servers.map(s => ({ id: s.id, name: serverName(s), service_type: s.service_type })) ?? []}

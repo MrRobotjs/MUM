@@ -52,7 +52,7 @@ test('shared data tables', async t => {
     assert.match(first, /aaa/); assert.match(first, /data-state="unchecked"/); assert.match(first, />Active</);
     assert.match(second, /friends/); assert.match(second, /data-state="checked"/); assert.match(second, />Archived</);
     assert.match(second, /title="Archived invites cannot be edited"/);
-    assert.match(m.invites({invites: [], selectedIds: new Set(), onToggleSelect() {}, onSelectAll() {}}), /No invites found\./);
+    assert.match(m.invites({invites: [], empty: 'Every invite works.', selectedIds: new Set(), onToggleSelect() {}, onSelectAll() {}}), /Every invite works\./);
   });
 
   await t.test('users: the page’s columns and selection', () => {

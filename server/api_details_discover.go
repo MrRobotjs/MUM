@@ -61,6 +61,7 @@ var apiDiscoverDetails = map[string]apiDetail{
 			{Name: "from", Type: "string", About: "Released, or first shown, on or after this date, such as `2020-01-31`."},
 			{Name: "to", Type: "string", About: "Released, or first shown, on or before this date."},
 			{Name: "genres", Type: "string", About: "Genre IDs from **List genres**, separated by commas, up to 20. A title must have all of them."},
+			{Name: "exclude_genres", Type: "string", About: "Genre IDs to leave out, separated by commas, up to 20. A title with any of them isn't found."},
 			{Name: "keywords", Type: "string", About: "Keyword IDs from **Find keywords**, separated by commas, up to 20. A title must have all of them."},
 			{Name: "exclude_keywords", Type: "string", About: "Keyword IDs to leave out, separated by commas, up to 20."},
 			{Name: "studio", Type: "integer", About: "A studio's ID from **Find studios**. Movies only."},
@@ -125,7 +126,8 @@ var apiDiscoverDetails = map[string]apiDetail{
 				Values: []string{"popular-week", "popular-month", "popular-year", "popular-all", "release-desc", "release-asc"}},
 			{Name: "query", Type: "string", About: "Searches for albums instead, up to 200 characters. The MusicBrainz ID of an album or one of its editions, or the address of its page there or at ListenBrainz, finds only that album."},
 			{Name: "types", Type: "string", About: "Only albums of these types, separated by commas: `album`, `ep` or both."},
-			{Name: "genres", Type: "string", About: "Only albums with one of these genres, up to 10 separated by commas, such as `hip hop,soul`. A genre includes its kinds: `rock` also finds `indie rock`. An album nobody gave a genre isn't found, which is true of most new ones."}, apiPage,
+			{Name: "genres", Type: "string", About: "Only albums with one of these genres, up to 10 separated by commas, such as `hip hop,soul`. A genre includes its kinds: `rock` also finds `indie rock`. An album nobody gave a genre isn't found, which is true of most new ones."},
+			{Name: "exclude_genres", Type: "string", About: "Leaves out albums with any of these genres or a kind of them, up to 10 separated by commas. An album nobody gave a genre stays."}, apiPage,
 		},
 		Answer: `{"page": 1, "total_pages": 20, "results": [{` + apiExampleAlbumEntry + `}]}`,
 		Errors: []apiError{apiBadBrowse, apiDiscoverOff, apiTooMany, apiNeedsMusic,
@@ -141,6 +143,12 @@ var apiDiscoverDetails = map[string]apiDetail{
 		Answer: `{"genres": ["hip hop", "rock", "trip hop"]}`,
 		Errors: []apiError{apiDiscoverOff, apiTooMany, apiNeedsMusic},
 	},
+	"GET /api/discover/music/genres/pictures": {
+		Query:  []apiField{{Name: "genres", Type: "string", Required: true, About: "The genres to find a cover for, up to 20 separated by commas, such as `hip hop,soul`."}},
+		Answer: `{"pictures": [{"genre": "hip hop", "image_url": "/api/discover/images?…"}, {"genre": "soul", "image_url": null}]}`,
+		Errors: []apiError{{400, "INVALID_GENRES", "`genres` is missing, or a name in it isn't valid."}, apiDiscoverOff, apiTooMany, apiNeedsMusic,
+			{503, "MUSIC_BUSY", "Reading the chart takes longer than usual. Send the same request again after the seconds in `Retry-After`."}},
+	},
 	"GET /api/discover/music/{album}/artists": {
 		Path: []apiField{apiAlbumPath},
 		Answer: `{"artists": [{"id": "8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11", "name": "A Band", "member": false, "type": "Group", "instruments": [], "former": false, "photo_url": "/api/discover/images?…"},
@@ -154,6 +162,10 @@ var apiDiscoverDetails = map[string]apiDetail{
 	},
 	"GET /api/discover/genres/{kind}": {
 		Path: []apiField{apiKindPath}, Answer: `{"genres": [{"id": 28, "name": "Action"}]}`,
+		Errors: []apiError{apiDiscoverOff, apiBadKind, apiTooMany, apiNeedsTMDB},
+	},
+	"GET /api/discover/genres/{kind}/pictures": {
+		Path: []apiField{apiKindPath}, Answer: `{"pictures": [{"id": 28, "image_url": "/api/discover/images?…"}]}`,
 		Errors: []apiError{apiDiscoverOff, apiBadKind, apiTooMany, apiNeedsTMDB},
 	},
 	"GET /api/discover/certifications/{kind}": {

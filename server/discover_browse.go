@@ -101,7 +101,7 @@ func browseFilters(kind string, q url.Values, out url.Values) error {
 		}
 		out.Set("with_companies", ids[0])
 	}
-	for name, key := range map[string]string{"genres": "with_genres", "keywords": "with_keywords", "exclude_keywords": "without_keywords"} {
+	for name, key := range map[string]string{"genres": "with_genres", "exclude_genres": "without_genres", "keywords": "with_keywords", "exclude_keywords": "without_keywords"} {
 		if raw := q.Get(name); raw != "" {
 			ids, ok := browseIDs(raw, browseMaxIDs)
 			if !ok {
@@ -315,7 +315,7 @@ func (a *App) browseLookup(w http.ResponseWriter, r *http.Request, session, path
 }
 
 // readChoices reads TMDB's {id, name} entries under field, at most limit.
-func readChoices(body []byte, field string, limit int) (any, error) {
+func readChoices(body []byte, field string, limit int) ([]browseChoice, error) {
 	var response map[string]json.RawMessage
 	var entries []struct {
 		ID   int64  `json:"id"`

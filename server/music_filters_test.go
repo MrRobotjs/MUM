@@ -23,6 +23,9 @@ func TestMusicFilters(t *testing.T) {
 		"sort=release-desc&genres=genre+3":        "New 3",
 		"sort=release-asc&types=album":            "New 1",
 		"query=anything&genres=rock":              "OK Computer",
+		"genres=Rock,r%26b&exclude_genres=rock":   "Blonde",
+		"types=ep&exclude_genres=k-pop":           "",
+		"types=ep&exclude_genres=jazz":            "Album 5",
 		"query=anything&types=ep":                 "",
 		"query=anything&genres=alternative+r%26b": "Blonde",
 	} {
@@ -42,7 +45,7 @@ func TestMusicFilters(t *testing.T) {
 	if all, _ := musicPage(t, a, member, ""); len(all) != 20 || f.hits("/lb/explore/fresh-releases/") != 1 {
 		t.Error("a filter changed the shared list", len(all))
 	}
-	for _, bad := range []string{"types=single", "types=album,album", "types=,", "genres=,", "genres=" + strings.Repeat("x", 61), "genres=" + strings.Repeat("a,", 10) + "a"} {
+	for _, bad := range []string{"types=single", "types=album,album", "types=,", "genres=,", "exclude_genres=,", "exclude_genres=" + strings.Repeat("a,", 10) + "a", "genres=" + strings.Repeat("x", 61), "genres=" + strings.Repeat("a,", 10) + "a"} {
 		if w := apiRequest(a, "GET", "/api/discover/music?"+bad, member, nil, nil); w.Code != 400 {
 			t.Error(bad, w.Code)
 		}

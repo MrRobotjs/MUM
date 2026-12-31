@@ -34,7 +34,6 @@ type SideDrawerProps = {
   headerAction?: ReactNode
   /** A bar at the bottom for a note or a link, instead of buttons. */
   footer?: ReactNode
-  onEscapeKeyDown?: (event: KeyboardEvent) => void
   children: ReactNode
 }
 
@@ -43,7 +42,7 @@ type SideDrawerProps = {
  * place while the body scrolls, and on a phone it leaves a 48px strip of the
  * page showing, which closes it when tapped.
  */
-export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel, description, actions, headerAction, footer, onEscapeKeyDown, children }: SideDrawerProps) {
+export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel, description, actions, headerAction, footer, children }: SideDrawerProps) {
   const returnFocus = useReturnFocus(open)
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -51,7 +50,6 @@ export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel,
         className="w-[calc(100%-3rem)] gap-0 sm:max-w-md"
         closeButton={false}
         onCloseAutoFocus={returnFocus}
-        onEscapeKeyDown={onEscapeKeyDown}
         // Radix warns about a missing description unless told there is none.
         {...(description || countLabel ? {} : { "aria-describedby": undefined })}
       >
@@ -79,7 +77,7 @@ export function SideDrawer({ open, onOpenChange, icon, title, count, countLabel,
 }
 
 /** The drawer behind a Filters button. Filters apply as they are picked; Done only closes it. */
-export function FilterDrawer({ active, onClear, ...drawer }: Pick<SideDrawerProps, "open" | "onOpenChange" | "onEscapeKeyDown" | "children"> & {
+export function FilterDrawer({ active, onClear, ...drawer }: Pick<SideDrawerProps, "open" | "onOpenChange" | "children"> & {
   /** How many filters are on. */
   active: number
   onClear: () => void

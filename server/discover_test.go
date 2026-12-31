@@ -158,6 +158,14 @@ func newTMDBFixture(t *testing.T, a *App) *tmdbFixture {
 		case "/discover/tv":
 			json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 900, "results": []map[string]any{{"id": 1399, "name": "Thrones", "first_air_date": "2011-04-17"}}})
 		case "/discover/movie":
+			if q := r.URL.Query(); q.Get("sort_by") == "vote_count.desc" {
+				if q.Get("with_genres") == "12" {
+					json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"backdrop_path": "/both.jpg", "genre_ids": []int{28, 12}}, {"backdrop_path": nil, "genre_ids": []int{12}}, {"backdrop_path": "/quest.jpg", "genre_ids": []int{12}}}})
+					return
+				}
+				json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"backdrop_path": "/adult.jpg", "genre_ids": []int{28}, "adult": true}, {"backdrop_path": "/both.jpg", "genre_ids": []int{28, 12}}}})
+				return
+			}
 			if r.URL.Query().Get("with_keywords") != "2" {
 				json.NewEncoder(w).Encode(map[string]any{"page": 1, "total_pages": 12, "results": []map[string]any{{"id": 603, "title": "The Matrix", "release_date": "1999-03-31"}, {"id": 9, "title": "Adult", "adult": true}}})
 				return

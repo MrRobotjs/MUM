@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -421,11 +422,13 @@ type musicTag struct {
 	Genre string `json:"genre_mbid"`
 }
 
-// genres are the album's, or its artist's when it was given none.
+// genres are the album's, or its artist's when it was given none, the ones
+// most people gave it first.
 func (f albumFacts) genres() []string {
 	genres := []string{}
 	for _, tags := range [][]musicTag{f.Tags.Album, f.Tags.Artist} {
-		for _, tag := range tags {
+		byVotes := slices.SortedStableFunc(slices.Values(tags), func(x, y musicTag) int { return cmp.Compare(y.Count, x.Count) })
+		for _, tag := range byVotes {
 			if tag.Genre != "" {
 				genres = appendGenre(genres, tag.Name)
 			}

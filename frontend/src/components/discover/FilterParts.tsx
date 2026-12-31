@@ -2,10 +2,11 @@ import type { ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faXmark } from '@fortawesome/free-solid-svg-icons'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 
-/** One filter in a filter panel, under its name. */
+/** One filter, under its name. */
 export const FilterSection = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="space-y-2">
     <h3 className="text-sm font-semibold">{title}</h3>
@@ -21,6 +22,11 @@ export const FilterChip = ({ label, onRemove }: { label: string; onRemove: () =>
       <FontAwesomeIcon icon={faXmark} className="size-3" />
     </button>
   </Badge>
+)
+
+/** A choice that is on or off, as a badge. */
+export const FilterToggle = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) => (
+  <Button type="button" size="sm" variant={on ? 'default' : 'outline'} className="rounded-full" aria-pressed={on} onClick={onClick}>{children}</Button>
 )
 
 /** Checkboxes for a list of choices. */

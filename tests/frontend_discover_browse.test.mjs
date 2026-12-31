@@ -72,9 +72,24 @@ test('Discover browse adapters', async t => {
     assert.equal(a.discoverBrowsePath('tv', {runtime_max: 60, from: '2010-01-01'}, 1, 'GB'), '/api/discover/browse/tv?from=2010-01-01&runtime_max=60&page=1');
   });
 
+  await t.test('hidden genres are kept and sent', () => {
+    assert.deepEqual(a.browseSearch({exclude_genres: '27,53'}), {exclude_genres: [27, 53]});
+    assert.equal(a.discoverBrowsePath('movie', {genres: [28], exclude_genres: [27, 53]}, 1), '/api/discover/browse/movie?genres=28&exclude_genres=27%2C53&page=1');
+  });
+
+  await t.test('Out now and Upcoming are kept as words and sent as dates', () => {
+    assert.deepEqual(a.browseSearch({release: 'out', from: '2010-01-01'}), {release: 'out', from: '2010-01-01'});
+    assert.deepEqual(a.browseSearch({release: 'soon'}), {});
+    assert.deepEqual(a.browseSearch({release: 'upcoming', to: '1999-12-31'}), {to: '1999-12-31'}, 'nothing is upcoming until a day now past');
+    const sent = a.discoverBrowsePath('movie', {release: 'out'}, 1);
+    assert.match(sent, /\?to=\d{4}-\d{2}-\d{2}&page=1$/);
+    assert.match(a.discoverBrowsePath('movie', {release: 'upcoming'}, 1), /\?from=\d{4}-\d{2}-\d{2}&page=1$/);
+  });
+
   await t.test('each filter counts once; a range counts once', () => {
     assert.equal(a.countActiveFilters({runtime_min: 60, runtime_max: 120, genres: [28, 12], sort: 'rating-asc'}), 2);
     assert.equal(a.countActiveFilters({from: '2020-01-01', to: '2021-01-01', rating: ['G', 'R'], language: ['en', 'es'], providers: [8, 9], watch_region: 'CA', keywords: [1], exclude_keywords: [2]}), 6);
+    assert.equal(a.countActiveFilters({release: 'out', from: '2020-01-01', genres: [28], exclude_genres: [27]}), 4);
     assert.equal(a.countActiveFilters({watch_region: 'CA'}), 0);
     assert.equal(a.countActiveFilters({}), 0);
   });

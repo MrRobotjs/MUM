@@ -1,16 +1,15 @@
 import { useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDownWideShort, faCircleExclamation, faFilm, faTv } from '@fortawesome/free-solid-svg-icons'
+import { faCircleExclamation, faFilm, faTv } from '@fortawesome/free-solid-svg-icons'
 import { DiscoverFilters } from './DiscoverFilters'
 import { DiscoverPagedGrid } from './DiscoverPagedGrid'
 import { FilterButton } from './FilterButton'
 import { DiscoverSearchBar } from './DiscoverSearch'
 import { useDiscoverBrowse } from '../../hooks/useDiscover'
-import { browseSearch, browseSorts, countActiveFilters, type DiscoverBrowseQuery, type DiscoverMediaType } from '../../lib/discover'
+import { browseSearch, countActiveFilters, type DiscoverBrowseQuery, type DiscoverMediaType } from '../../lib/discover'
 import { appPaths } from '../../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 const PAGES = {
   movie: { title: 'Movies', icon: faFilm, path: appPaths.discoverMovies, none: 'TMDB lists no movies right now.' },
@@ -24,33 +23,26 @@ export const DiscoverBrowse = ({ type }: { type: DiscoverMediaType }) => {
   const navigate = useNavigate()
   const { titles, error, loading, loadingMore, hasMore, loadMore, retry } = useDiscoverBrowse(type, query)
   const [filtering, setFiltering] = useState(false)
-  // The panel and its lookups are mounted the first time it is opened.
-  const [opened, setOpened] = useState(false)
-  const sort = query.sort ?? 'popularity-desc'
-  // A new sort is a step Back can undo; filters replace the address as they change.
-  const show = (next: DiscoverBrowseQuery, replace: boolean) => navigate({ to: page.path, search: browseSearch(next, type), replace })
-  const choose = (next: string) => show({ ...query, sort: next === 'popularity-desc' ? undefined : next as DiscoverBrowseQuery['sort'] }, false)
+  // The dialog is mounted the first time it is opened, and anew each time, so it starts from what the page shows.
+  const [opened, setOpened] = useState(0)
+  // What is shown is a step Back can undo.
+  const show = (next: DiscoverBrowseQuery) => {
+    setFiltering(false)
+    const search = browseSearch(next, type)
+    if (JSON.stringify(search) !== JSON.stringify(query)) void navigate({ to: page.path, search })
+  }
   const active = countActiveFilters(query)
 
   return (
     <div className="space-y-6">
-      <DiscoverSearchBar />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex min-w-0 items-center gap-3 text-2xl font-bold sm:text-3xl">
-          <FontAwesomeIcon icon={page.icon} className="size-5 text-muted-foreground" />{page.title}
-        </h1>
-        <div className="flex items-center gap-2">
-          <FontAwesomeIcon icon={faArrowDownWideShort} className="text-muted-foreground" aria-hidden="true" />
-          <Select value={sort} onValueChange={choose}>
-            <SelectTrigger className="w-60 min-w-0 shrink" aria-label="Sort by"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {browseSorts(type).map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <FilterButton active={active} onClick={() => { setOpened(true); setFiltering(true) }} />
-        </div>
+      <div className="flex gap-2">
+        <div className="min-w-0 flex-1"><DiscoverSearchBar /></div>
+        <FilterButton active={active} onClick={() => { setOpened(opened + 1); setFiltering(true) }} />
       </div>
-      {opened ? <DiscoverFilters type={type} query={query} open={filtering} onOpenChange={setFiltering} onChange={(next) => show(next, true)} /> : null}
+      <h1 className="flex min-w-0 items-center gap-3 text-2xl font-bold sm:text-3xl">
+        <FontAwesomeIcon icon={page.icon} className="size-5 text-muted-foreground" />{page.title}
+      </h1>
+      {opened ? <DiscoverFilters key={opened} type={type} query={query} open={filtering} onOpenChange={setFiltering} onApply={show} /> : null}
       {error && !titles?.length ? (
         <Alert variant="destructive">
           <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />

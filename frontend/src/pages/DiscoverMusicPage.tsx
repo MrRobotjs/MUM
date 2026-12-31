@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDownWideShort, faCircleExclamation, faMusic } from '@fortawesome/free-solid-svg-icons'
+import { faCircleExclamation, faMusic } from '@fortawesome/free-solid-svg-icons'
 import { PagedPosterGrid } from '../components/discover/DiscoverPagedGrid'
 import { AlbumCover } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchField, SearchProgress } from '../components/discover/DiscoverSearch'
@@ -9,11 +9,10 @@ import { FilterButton } from '../components/discover/FilterButton'
 import { MusicFilters } from '../components/discover/MusicFilters'
 import { useDiscoverMusic } from '../hooks/useDiscover'
 import { searchText } from '../lib/discover'
-import { MUSIC_SORTS, countMusicFilters, musicSearch, type MusicQuery, type MusicSort } from '../lib/music'
+import { countMusicFilters, musicSearch, type MusicQuery } from '../lib/music'
 import { appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 /** Albums in one grid, sorted as chosen or searched and narrowed by type and genre; all of it is kept in the address. */
 export const DiscoverMusicPage = () => {
@@ -29,11 +28,15 @@ export const DiscoverMusicPage = () => {
   const { albums, error, loading, loadingMore, hasMore, loadMore, retry, retries } = useDiscoverMusic(query)
 
   const [filtering, setFiltering] = useState(false)
-  // The panel is mounted the first time it is opened.
-  const [opened, setOpened] = useState(false)
+  // The dialog is mounted the first time it is opened, and anew each time, so it starts from what the page shows.
+  const [opened, setOpened] = useState(0)
   const active = countMusicFilters(query)
 
   const show = (next: MusicQuery, replace = false) => void navigate({ to: appPaths.discoverMusic, search: musicSearch(next), replace })
+  const showFiltered = (next: MusicQuery) => {
+    setFiltering(false)
+    if (JSON.stringify(musicSearch(next)) !== JSON.stringify(query)) show(next)
+  }
   const runSearch = (text: string) => {
     const q = searchText(text) ?? undefined
     if (q !== query.q) show({ ...query, q }, true)
@@ -47,28 +50,14 @@ export const DiscoverMusicPage = () => {
 
   return (
     <div className="space-y-6">
-      <DiscoverSearchField value={input} onChange={setInput} onSubmit={() => runSearch(input)} label="Search albums and artists" />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="flex min-w-0 items-center gap-3 text-2xl font-bold sm:text-3xl">
-          <FontAwesomeIcon icon={faMusic} className="size-5 text-muted-foreground" />Music
-        </h1>
-        <div className="flex items-center gap-2">
-          {/* A search lists its most played albums first; the sorts are for browsing. */}
-          {query.q ? null : (
-            <>
-              <FontAwesomeIcon icon={faArrowDownWideShort} className="text-muted-foreground" aria-hidden="true" />
-              <Select value={query.sort ?? 'popular-week'} onValueChange={(sort) => show({ ...query, sort: sort as MusicSort })}>
-                <SelectTrigger className="w-60 min-w-0 shrink" aria-label="Sort by"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {MUSIC_SORTS.map((s) => <SelectItem key={s.id} value={s.id}>{s.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </>
-          )}
-          <FilterButton active={active} onClick={() => { setOpened(true); setFiltering(true) }} />
-        </div>
+      <div className="flex gap-2">
+        <div className="min-w-0 flex-1"><DiscoverSearchField value={input} onChange={setInput} onSubmit={() => runSearch(input)} label="Search albums and artists" /></div>
+        <FilterButton active={active} onClick={() => { setOpened(opened + 1); setFiltering(true) }} />
       </div>
-      {opened ? <MusicFilters query={query} open={filtering} onOpenChange={setFiltering} onChange={(next) => show(next, true)} /> : null}
+      <h1 className="flex min-w-0 items-center gap-3 text-2xl font-bold sm:text-3xl">
+        <FontAwesomeIcon icon={faMusic} className="size-5 text-muted-foreground" />Music
+      </h1>
+      {opened ? <MusicFilters key={opened} query={query} open={filtering} onOpenChange={setFiltering} onApply={showFiltered} /> : null}
       {query.genres && !query.q && query.sort?.startsWith('release-') ? <p className="text-sm text-muted-foreground">Most new albums have no genre yet, so only a few can be found by one.</p> : null}
       {query.q && loading ? <SearchProgress retries={retries} /> : null}
       {active && !query.q && loading ? <p role="status" className="text-sm text-muted-foreground">{query.sort?.startsWith('release-') ? 'Looking through the new albums.' : 'Looking through the most played albums. A rare genre can take a while the first time.'}</p> : null}

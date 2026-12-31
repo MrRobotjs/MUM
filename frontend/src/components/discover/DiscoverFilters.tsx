@@ -1,14 +1,17 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowDown, faArrowUp, faChevronDown, faXmark } from '@fortawesome/free-solid-svg-icons'
-import { useDiscoverCountries, useDiscoverFind, useDiscoverGenres, useDiscoverLanguages, useDiscoverRatings, useDiscoverStreamingServices } from '../../hooks/useDiscover'
-import { countActiveFilters, viewerRegion, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
-import { FilterCheckList, FilterChip, FilterSection } from './FilterParts'
+import { faArrowDown, faArrowDownWideShort, faArrowUp, faCalendarDays, faChevronDown, faCircleInfo, faMasksTheater, faStar, faTags, faTv, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { useDiscoverCountries, useDiscoverFind, useDiscoverGenres, useDiscoverLanguages, useDiscoverRatings, useDiscoverStreamingServices, useGenrePictures } from '../../hooks/useDiscover'
+import { browseSorts, countActiveFilters, languageName, viewerRegion, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
+import { describeGenres } from '../../lib/genrePicks'
+import { RELEASE_STATUSES, decadesOn, describeDates, pickDecade, pickRelease, releaseDecades, tidyRelease, type ReleaseDates } from '../../lib/releaseDates'
+import { FilterCheckList, FilterChip, FilterSection, FilterToggle } from './FilterParts'
+import { FiltersDialog, SortChoices, type FilterTab } from './FiltersDialog'
+import { GenreCards } from './GenreCards'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { FilterDrawer } from '@/components/ui/side-drawer'
 import { RangeSlider } from '@/components/ui/slider'
 import { cn } from '@/lib/utils'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -36,34 +39,6 @@ const RangeFilter = ({ min, max, step, low, high, open, unit, labels, describe, 
         valueText={(v) => (open && v === max) || v === min ? 'No limit' : `${v} ${unit}`}
         onValueCommit={(v) => { setMoving(null); onChange(v[0] === min ? undefined : v[0], v[1] === max ? undefined : v[1]) }} />
       <p className="text-xs text-muted-foreground">{describe(String(shown[0]), top(shown[1]))}</p>
-    </div>
-  )
-}
-
-/**
- * A date typed or picked is applied once the field is left or Enter is
- * pressed, so a half-typed year never reaches the address.
- */
-const DateFilter = ({ id, label, value, min, max, onChange }: { id: string; label: string; value?: string; min?: string; max?: string; onChange: (date?: string) => void }) => {
-  const [draft, setDraft] = useState(value ?? '')
-  // A new date from the address (Clear, Back) replaces what was typed.
-  const [shown, setShown] = useState(value)
-  if (shown !== value) {
-    setShown(value)
-    setDraft(value ?? '')
-  }
-  const commit = (input: HTMLInputElement) => {
-    // A half-typed date reads as empty; it is left alone until it is whole.
-    if (input.validity.badInput || draft === (value ?? '')) return
-    // A To date before From (or From after To) is not kept: the field goes back.
-    if (input.validity.rangeUnderflow || input.validity.rangeOverflow) setDraft(value ?? '')
-    else onChange(draft || undefined)
-  }
-  return (
-    <div className="space-y-1">
-      <Label htmlFor={id} className="text-xs text-muted-foreground">{label}</Label>
-      <Input id={id} type="date" value={draft} min={min} max={max} onChange={(e) => setDraft(e.target.value)}
-        onBlur={(e) => commit(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget) }} />
     </div>
   )
 }
@@ -139,13 +114,15 @@ const LanguagePicker = ({ languages, chosen, onChange }: { languages?: DiscoverL
   )
 }
 
+// The names of what was picked, for when a tab or the dialog is opened again.
+const pickedNames = new Map<string, string>()
+
 /** Search TMDB for studios or keywords and pick from what it finds. */
 const FindFilter = ({ kind, label, chosen, single, onChange }: { kind: 'companies' | 'keywords'; label: string; chosen: number[]; single?: boolean; onChange: (ids: number[]) => void }) => {
   const [text, setText] = useState('')
-  const [names, setNames] = useState<Record<number, string>>({})
   const { found, searching, error } = useDiscoverFind(kind, text)
   const pick = (choice: DiscoverChoice) => {
-    setNames((n) => ({ ...n, [choice.id]: choice.name }))
+    pickedNames.set(`${kind}/${choice.id}`, choice.name)
     onChange(single ? [choice.id] : [...new Set([...chosen, choice.id])].slice(0, 20))
     setText('')
   }
@@ -154,7 +131,7 @@ const FindFilter = ({ kind, label, chosen, single, onChange }: { kind: 'companie
       {chosen.length ? (
         <div className="flex flex-wrap gap-1.5">
           {chosen.map((id) => (
-            <FilterChip key={id} label={names[id] ?? `${kind === 'companies' ? 'Studio' : 'Keyword'} ${id}`} onRemove={() => onChange(chosen.filter((c) => c !== id))} />
+            <FilterChip key={id} label={pickedNames.get(`${kind}/${id}`) ?? `${kind === 'companies' ? 'Studio' : 'Keyword'} ${id}`} onRemove={() => onChange(chosen.filter((c) => c !== id))} />
           ))}
         </div>
       ) : null}
@@ -174,99 +151,161 @@ const FindFilter = ({ kind, label, chosen, single, onChange }: { kind: 'companie
   )
 }
 
-/**
- * The Movies and TV Shows filter panel. Every change is written straight to
- * the page's address, so the grid starts again from the first page.
- */
-export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
-  type: DiscoverMediaType; query: DiscoverBrowseQuery; open: boolean; onOpenChange: (open: boolean) => void; onChange: (next: DiscoverBrowseQuery) => void
+/** "R" for one pick, "3 ratings" for more. */
+const describePicks = <T,>(picks: readonly T[] | undefined, many: string, name?: (pick: T) => string | null) => {
+  if (!picks?.length) return ''
+  return picks.length === 1 && name ? name(picks[0]) ?? '' : `${picks.length} ${picks.length === 1 ? many.slice(0, -1) : many}`
+}
+/** "60–120 min", "60+ min" or "Up to 120 min"; empty without a limit. */
+const describeRange = (low: number | undefined, high: number | undefined, unit = '') =>
+  low !== undefined && high !== undefined ? `${low}–${high}${unit}` : low !== undefined ? `${low}+${unit}` : high !== undefined ? `Up to ${high}${unit}` : ''
+const inWords = (...parts: string[]) => parts.filter(Boolean).join(', ')
+
+/** The Movies and TV Shows pages' sort and filters. Picks are kept here until Show Results hands them to the page. */
+export const DiscoverFilters = ({ type, query, open, onOpenChange, onApply }: {
+  type: DiscoverMediaType; query: DiscoverBrowseQuery; open: boolean; onOpenChange: (open: boolean) => void; onApply: (next: DiscoverBrowseQuery) => void
 }) => {
   const genres = useDiscoverGenres(type)
+  const genrePictures = useGenrePictures(type)
   const languages = useDiscoverLanguages()
   const ratings = useDiscoverRatings(type)
   const countries = useDiscoverCountries()
   const home = viewerRegion()
-  const country = query.watch_region ?? home
+  const [draft, setDraft] = useState(query)
+  const country = draft.watch_region ?? home
   const services = useDiscoverStreamingServices(type, country)
   const [moreServices, setMoreServices] = useState(false)
   const set = (patch: Partial<DiscoverBrowseQuery>) => {
-    const next = { ...query, ...patch }
+    const next = { ...draft, ...patch }
     for (const key of Object.keys(next) as (keyof DiscoverBrowseQuery)[]) {
       const value = next[key]
       if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) delete next[key]
     }
-    onChange(next)
+    setDraft(next)
   }
+  const setRelease = ({ from, to, release }: ReleaseDates) => set({ from, to, release })
   const serviceButton = (s: { id: number; name: string; logo_url: string | null }) => {
-    const on = query.providers?.includes(s.id) ?? false
+    const on = draft.providers?.includes(s.id) ?? false
     return (
       <button key={s.id} type="button" title={s.name} aria-label={s.name} aria-pressed={on}
-        onClick={() => set({ providers: on ? query.providers?.filter((p) => p !== s.id) : [...(query.providers ?? []), s.id].slice(0, 20) })}
+        onClick={() => set({ providers: on ? draft.providers?.filter((p) => p !== s.id) : [...(draft.providers ?? []), s.id].slice(0, 20) })}
         className={cn('overflow-hidden rounded-lg ring-2 transition-opacity focus-visible:outline-none focus-visible:ring-ring', on ? 'ring-primary' : 'ring-transparent opacity-60 hover:opacity-100')}>
         {s.logo_url ? <img src={s.logo_url} alt="" className="aspect-square w-full object-cover" /> : <span className="flex aspect-square items-center justify-center bg-muted p-1 text-[10px] leading-tight">{s.name}</span>}
       </button>
     )
   }
 
-  return (
-    <FilterDrawer open={open} onOpenChange={onOpenChange} active={countActiveFilters(query)} onClear={() => onChange(query.sort ? { sort: query.sort } : {})}
-      // Escape in an open language list closes the list, not the panel.
-      onEscapeKeyDown={(e) => { if (e.target instanceof Element && e.target.matches('[role="combobox"][aria-expanded="true"]')) e.preventDefault() }}>
-      <div className="space-y-6">
-        <FilterSection title={type === 'tv' ? 'First Air Date' : 'Release Date'}>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <DateFilter id="filter-from" label="From" value={query.from} max={query.to} onChange={(from) => set({ from })} />
-            <DateFilter id="filter-to" label="To" value={query.to} min={query.from} onChange={(to) => set({ to })} />
+  const loading = <p className="text-sm text-muted-foreground">Loading…</p>
+  const sort = draft.sort ?? 'popularity-desc'
+  const sorts = browseSorts(type)
+  const picks = { shown: draft.genres ?? [], hidden: draft.exclude_genres ?? [] }
+  const decades = releaseDecades()
+  const decadeOn = decadesOn(draft, decades)
+  const score = describeRange(draft.score_min, draft.score_max)
+  const keywords = [...(draft.keywords ?? []), ...(draft.exclude_keywords ?? [])]
+  const has = (...keys: (keyof DiscoverBrowseQuery)[]) => keys.some((key) => draft[key] !== undefined)
+
+  const tabs: FilterTab[] = [
+    {
+      id: 'sort', label: 'Sort', icon: faArrowDownWideShort, on: sort !== 'popularity-desc', summary: sorts.find((s) => s.id === sort)?.label,
+      content: <SortChoices sorts={sorts} value={sort} onChange={(id) => set({ sort: id === 'popularity-desc' ? undefined : id })} />,
+    },
+    {
+      id: 'genres', label: 'Genres', icon: faMasksTheater, on: has('genres', 'exclude_genres'), summary: describeGenres(picks),
+      content: (
+        <FilterSection title="Genres">
+          {genres ? <GenreCards genres={genres} pictures={genrePictures} picks={picks} max={20} onChange={({ shown, hidden }) => set({ genres: [...shown], exclude_genres: [...hidden] })} /> : loading}
+        </FilterSection>
+      ),
+    },
+    {
+      id: 'release', label: 'Release', icon: faCalendarDays, on: has('release', 'from', 'to', 'status'),
+      summary: inWords(RELEASE_STATUSES.find((s) => s.id === draft.release)?.label ?? '', describeDates(draft), describePicks(draft.status, 'show statuses', (id) => TV_STATUSES[id])),
+      content: <>
+        <FilterSection title="Status">
+          <div className="flex flex-wrap gap-2">
+            <FilterToggle on={!draft.release} onClick={() => setRelease(pickRelease(draft, undefined))}>Any</FilterToggle>
+            {RELEASE_STATUSES.map((s) => <FilterToggle key={s.id} on={draft.release === s.id} onClick={() => setRelease(pickRelease(draft, s.id))}>{s.label}</FilterToggle>)}
           </div>
         </FilterSection>
-        {type === 'movie' ? (
-          <FilterSection title="Studio">
-            <FindFilter kind="companies" label="Studios" single chosen={query.studio ? [query.studio] : []} onChange={(ids) => set({ studio: ids[0] })} />
-          </FilterSection>
-        ) : null}
-        <FilterSection title="Genres">
-          {genres ? <FilterCheckList idPrefix="genre" options={genres} chosen={query.genres ?? []} onChange={(ids) => set({ genres: ids })} />
-            : <p className="text-sm text-muted-foreground">Loading…</p>}
+        <FilterSection title="Decades">
+          <div className="flex flex-wrap gap-2">
+            {decades.map((d, i) => <FilterToggle key={d.label} on={decadeOn[i]} onClick={() => setRelease(pickDecade(draft, decades, i))}>{d.label}</FilterToggle>)}
+          </div>
+        </FilterSection>
+        <FilterSection title={type === 'tv' ? 'First Air Date' : 'Release Date'}>
+          <div className="grid grid-cols-2 gap-3">
+            {(['from', 'to'] as const).map((end) => (
+              <div key={end} className="min-w-0 space-y-1">
+                <Label htmlFor={`filter-${end}`} className="text-xs text-muted-foreground">{end === 'from' ? 'From' : 'To'}</Label>
+                <Input id={`filter-${end}`} type="date" value={draft[end] ?? ''} onChange={(e) => set({ [end]: e.target.value })} />
+              </div>
+            ))}
+          </div>
         </FilterSection>
         {type === 'tv' ? (
-          <FilterSection title="Status">
-            <FilterCheckList idPrefix="status" options={TV_STATUSES.map((name, id) => ({ id, name }))} chosen={query.status ?? []} onChange={(ids) => set({ status: ids })} />
+          <FilterSection title="Show Status">
+            <FilterCheckList idPrefix="status" options={TV_STATUSES.map((name, id) => ({ id, name }))} chosen={draft.status ?? []} onChange={(ids) => set({ status: ids })} />
           </FilterSection>
         ) : null}
-        <FilterSection title="Keywords">
-          <FindFilter kind="keywords" label="Keywords" chosen={query.keywords ?? []} onChange={(ids) => set({ keywords: ids })} />
-        </FilterSection>
-        <FilterSection title="Exclude Keywords">
-          <FindFilter kind="keywords" label="Keywords to exclude" chosen={query.exclude_keywords ?? []} onChange={(ids) => set({ exclude_keywords: ids })} />
-        </FilterSection>
-        <FilterSection title="Original Language">
-          <LanguagePicker languages={languages} chosen={query.language ?? []} onChange={(codes) => set({ language: codes })} />
-        </FilterSection>
+      </>,
+    },
+    {
+      id: 'ratings', label: 'Ratings', icon: faStar, on: has('rating', 'score_min', 'score_max', 'votes_min', 'votes_max'),
+      summary: inWords(describePicks(draft.rating, 'ratings', (code) => code), score && `Score ${score.toLowerCase()}`, describeRange(draft.votes_min, draft.votes_max, ' votes')),
+      content: <>
         <FilterSection title="Content Rating">
           {ratings ? (
             <div className="flex flex-wrap gap-2">
               {ratings.map((r) => {
-                const on = query.rating?.includes(r.code) ?? false
-                return (
-                  <Button key={r.code} type="button" size="sm" variant={on ? 'default' : 'outline'} className="rounded-full" aria-pressed={on}
-                    onClick={() => set({ rating: on ? query.rating?.filter((c) => c !== r.code) : [...(query.rating ?? []), r.code] })}>{r.code}</Button>
-                )
+                const on = draft.rating?.includes(r.code) ?? false
+                return <FilterToggle key={r.code} on={on} onClick={() => set({ rating: on ? draft.rating?.filter((c) => c !== r.code) : [...(draft.rating ?? []), r.code] })}>{r.code}</FilterToggle>
               })}
             </div>
-          ) : <p className="text-sm text-muted-foreground">Loading…</p>}
-        </FilterSection>
-        <FilterSection title="Runtime">
-          <RangeFilter labels={['Shortest runtime', 'Longest runtime']} unit="minutes" open min={0} max={400} step={5} low={query.runtime_min} high={query.runtime_max}
-            describe={(low, high) => `${low}-${high} minute runtime`} onChange={(low, high) => set({ runtime_min: low, runtime_max: high })} />
+          ) : loading}
         </FilterSection>
         <FilterSection title="TMDB User Score">
-          <RangeFilter labels={['Lowest TMDB user score', 'Highest TMDB user score']} unit="out of 10" min={1} max={10} step={0.5} low={query.score_min} high={query.score_max}
+          <RangeFilter labels={['Lowest TMDB user score', 'Highest TMDB user score']} unit="out of 10" min={1} max={10} step={0.5} low={draft.score_min} high={draft.score_max}
             describe={(low, high) => `Ratings between ${low} and ${high}`} onChange={(low, high) => set({ score_min: low, score_max: high })} />
         </FilterSection>
         <FilterSection title="TMDB User Vote Count">
-          <RangeFilter labels={['Fewest TMDB user votes', 'Most TMDB user votes']} unit="votes" open min={0} max={1000} step={10} low={query.votes_min} high={query.votes_max}
+          <RangeFilter labels={['Fewest TMDB user votes', 'Most TMDB user votes']} unit="votes" open min={0} max={1000} step={10} low={draft.votes_min} high={draft.votes_max}
             describe={(low, high) => `Number of votes between ${low} and ${high}`} onChange={(low, high) => set({ votes_min: low, votes_max: high })} />
         </FilterSection>
+      </>,
+    },
+    {
+      id: 'details', label: 'Details', icon: faCircleInfo, on: has('runtime_min', 'runtime_max', 'language', 'studio'),
+      summary: inWords(describeRange(draft.runtime_min, draft.runtime_max, ' min'), describePicks(draft.language, 'languages', languageName), draft.studio ? '1 studio' : ''),
+      content: <>
+        <FilterSection title="Runtime">
+          <RangeFilter labels={['Shortest runtime', 'Longest runtime']} unit="minutes" open min={0} max={400} step={5} low={draft.runtime_min} high={draft.runtime_max}
+            describe={(low, high) => `${low}-${high} minute runtime`} onChange={(low, high) => set({ runtime_min: low, runtime_max: high })} />
+        </FilterSection>
+        {type === 'movie' ? (
+          <FilterSection title="Studio">
+            <FindFilter kind="companies" label="Studios" single chosen={draft.studio ? [draft.studio] : []} onChange={(ids) => set({ studio: ids[0] })} />
+          </FilterSection>
+        ) : null}
+        <FilterSection title="Original Language">
+          <LanguagePicker languages={languages} chosen={draft.language ?? []} onChange={(codes) => set({ language: codes })} />
+        </FilterSection>
+      </>,
+    },
+    {
+      id: 'keywords', label: 'Keywords', icon: faTags, on: keywords.length > 0, summary: describePicks(keywords, 'keywords'),
+      content: <>
+        <FilterSection title="Keywords">
+          <FindFilter kind="keywords" label="Keywords" chosen={draft.keywords ?? []} onChange={(ids) => set({ keywords: ids })} />
+        </FilterSection>
+        <FilterSection title="Exclude Keywords">
+          <FindFilter kind="keywords" label="Keywords to exclude" chosen={draft.exclude_keywords ?? []} onChange={(ids) => set({ exclude_keywords: ids })} />
+        </FilterSection>
+      </>,
+    },
+    {
+      id: 'streaming', label: 'Streaming', icon: faTv, on: has('providers'), summary: describePicks(draft.providers, 'services'),
+      content: (
         <FilterSection title="Streaming Services">
           {/* Another country's services replace the ones picked. */}
           <Select value={country} onValueChange={(code) => { setMoreServices(false); set({ watch_region: code === home ? undefined : code, providers: undefined }) }}>
@@ -279,7 +318,7 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
           </Select>
           {services ? (
             <>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-5 gap-2 p-0.5 lg:grid-cols-8">
                 {(moreServices ? services : services.slice(0, SERVICES_SHOWN)).map(serviceButton)}
               </div>
               {services.length > SERVICES_SHOWN ? (
@@ -293,9 +332,14 @@ export const DiscoverFilters = ({ type, query, open, onOpenChange, onChange }: {
                 </button>
               ) : null}
             </>
-          ) : <p className="text-sm text-muted-foreground">Loading…</p>}
+          ) : loading}
         </FilterSection>
-      </div>
-    </FilterDrawer>
+      ),
+    },
+  ]
+
+  return (
+    <FiltersDialog open={open} onOpenChange={onOpenChange} tabs={tabs} active={countActiveFilters(draft)}
+      onClear={() => setDraft(draft.sort ? { sort: draft.sort } : {})} onApply={() => onApply({ ...draft, ...tidyRelease(draft) })} />
   )
 }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
-import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries } from '../lib/discover'
-import { MUSIC_GENRES_PATH, albumArtistsPath, countMusicFilters, discoverAlbumPath, discoverMusicPath, fetchAlbumArtists, fetchDiscoverAlbum, fetchDiscoverAlbums, fetchMoreAlbums, fetchMusicGenres, moreAlbumsPath, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
+import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries, fetchGenrePictures } from '../lib/discover'
+import { MUSIC_GENRES_PATH, MUSIC_GENRE_PICTURES_PATH, fetchMusicGenrePictures, albumArtistsPath, countMusicFilters, discoverAlbumPath, discoverMusicPath, fetchAlbumArtists, fetchDiscoverAlbum, fetchDiscoverAlbums, fetchMoreAlbums, fetchMusicGenres, moreAlbumsPath, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
 // focus after 10 minutes refreshes stale URLs when returning to an idle tab.
@@ -128,8 +128,16 @@ export const useMoreAlbums = (id: string) => {
 // The filter panel's choices change rarely: once fetched, they are reused for the rest of the session.
 const LOOKUP_OPTIONS = { revalidateOnFocus: false, revalidateIfStale: false, shouldRetryOnError: false } as const
 
-/** Genres for the filter panel. */
+/** Genres for the filters. */
 export const useDiscoverGenres = (type: DiscoverMediaType) => useSWR(`/api/discover/genres/${type}`, fetchDiscoverChoices, LOOKUP_OPTIONS).data
+
+/** The genre cards' pictures. Their links are signed, so they refresh like posters. */
+export const useGenrePictures = (type: DiscoverMediaType) =>
+  useSWR(`/api/discover/genres/${type}/pictures`, fetchGenrePictures, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
+
+/** The music genre cards' covers. */
+export const useMusicGenrePictures = () =>
+  useSWR(MUSIC_GENRE_PICTURES_PATH, fetchMusicGenrePictures, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
 
 /** Every genre music can be filtered by; asked for once somebody searches them. */
 export const useMusicGenres = (wanted: boolean) => {
@@ -137,7 +145,7 @@ export const useMusicGenres = (wanted: boolean) => {
   return { genres: data, error, loading: isLoading }
 }
 
-/** Original languages for the filter panel, by name. */
+/** Original languages for the filters, by name. */
 export const useDiscoverLanguages = () => useSWR('/api/discover/languages', fetchDiscoverLanguages, LOOKUP_OPTIONS).data
 
 /** Content ratings in the viewer's region, mildest first. */

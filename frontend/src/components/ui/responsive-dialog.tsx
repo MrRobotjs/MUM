@@ -61,6 +61,8 @@ type ResponsiveDialogProps = {
   closeButton?: boolean
   /** Replaces returning focus to what was focused when the dialog opened. */
   onCloseAutoFocus?: (event: Event) => void
+  /** Prevented to keep the dialog open when Escape is for something in it. */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void
 }
 
 /** The faded picture behind a header; the header is its own stacking context so the text stays on top. */
@@ -96,6 +98,7 @@ export function ResponsiveDialog({
   backdrop,
   closeButton = true,
   onCloseAutoFocus,
+  onEscapeKeyDown,
 }: ResponsiveDialogProps) {
   const isMobile = useIsMobile()
 
@@ -123,6 +126,7 @@ export function ResponsiveDialog({
       <Sheet open={open} onOpenChange={handleOpenChange}>
         <SheetContent
           onCloseAutoFocus={handleCloseAutoFocus}
+          onEscapeKeyDown={onEscapeKeyDown}
           side={sheetSide}
           closeButton={closeButton}
           // The same padding as the desktop dialog, so the header and footer
@@ -162,6 +166,7 @@ export function ResponsiveDialog({
         className={cn("flex max-h-[85vh] flex-col", dialogSizes[size], contentClassName)}
         showCloseButton={closeButton}
         onCloseAutoFocus={handleCloseAutoFocus}
+        onEscapeKeyDown={onEscapeKeyDown}
       >
         {(title || description) && (
           <DialogHeader className={cn("gap-1.5", backdrop ? "relative isolate -mx-6 -mt-6 overflow-hidden rounded-t-lg px-6 pt-12 pb-4" : cn(headerBar, "rounded-t-lg"), headerClassName)}>

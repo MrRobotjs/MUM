@@ -24,6 +24,10 @@ test('Music adapters', async t => {
     assert.equal(a.discoverMusicPath(query, 1), '/api/discover/music?sort=popular-all&types=album%2Cep&genres=k-pop%2Cr%26b&page=1');
     assert.equal(a.discoverMusicPath({q: 'x', genres: ['soul']}, 2), '/api/discover/music?query=x&genres=soul&page=2');
     assert.equal(a.countMusicFilters(query), 4);
+    const hiding = {genres: ['soul'], exclude_genres: ['pop', 'soul']};
+    assert.deepEqual(a.musicSearch(hiding), {genres: ['soul'], exclude_genres: ['pop']}, 'a genre is shown or hidden, not both');
+    assert.equal(a.discoverMusicPath({exclude_genres: ['r&b']}, 1), '/api/discover/music?sort=popular-week&exclude_genres=r%26b&page=1');
+    assert.equal(a.countMusicFilters({exclude_genres: ['pop']}), 1);
     assert.equal(a.countMusicFilters({sort: 'popular-all'}), 0);
   });
 
@@ -133,10 +137,10 @@ test('Music screens', async t => {
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.music; });
   const m = await loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverMusicPage} from './src/pages/DiscoverMusicPage';import {DiscoverAlbumPage} from './src/pages/DiscoverAlbumPage';import {MusicFilters} from './src/components/discover/MusicFilters';
-export const music=()=>renderToString(React.createElement(DiscoverMusicPage));export const album=()=>renderToString(React.createElement(DiscoverAlbumPage));export const filters=query=>renderToString(React.createElement(MusicFilters,{query,open:true,onOpenChange(){},onChange(){}}));
+export const music=()=>renderToString(React.createElement(DiscoverMusicPage));export const album=()=>renderToString(React.createElement(DiscoverAlbumPage));export const filters=query=>renderToString(React.createElement(MusicFilters,{query,open:true,onOpenChange(){},onApply(){}}));
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /hooks\/(useDiscover|useIssues|useRequestReview|useRequests)$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$|components\/ui\/sheet$/.test(s),
-    module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=()=>({pathname:'/'});"
+    filter: s => s === '@tanstack/react-router' || /hooks\/(useDiscover|useIssues|useRequestReview|useRequests)$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$|components\/ui\/sheet$|\/FiltersDialog$/.test(s),
+    module: s => /FiltersDialog$/.test(s) ? "import React from 'react';export const FiltersDialog=p=>React.createElement('div',null,p.tabs.find(t=>t.id==='genres').content);export const SortChoices=()=>null;" : s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=()=>({pathname:'/'});"
       : /sheet$/.test(s) ? "import React from 'react';const Box=(p)=>React.createElement('div',null,p.children);export const Sheet=Box,SheetContent=Box,SheetHeader=Box,SheetTitle=Box,SheetDescription=Box,SheetClose=Box,SheetFooter=Box,SheetTrigger=Box;"
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!!globalThis.music.admin,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>!!globalThis.music.admin||(globalThis.music.may??[]).includes(p),hasAnyPermission:(...p)=>p.some(x=>(globalThis.music.may??[]).includes(x))});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
@@ -144,7 +148,7 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
       : /useIssues$/.test(s) ? 'export const useIssueList=filter=>({issues:filter?.album_id?globalThis.music.issues:undefined});export const useRefreshIssues=()=>()=>{};'
       : /useRequestReview$/.test(s) ? 'export const useTitleRequests=()=>[];export const useRequestArrPage=()=>({});export const useRefreshRequestReview=()=>()=>{};'
       : /useRequests$/.test(s) ? 'export const useRefreshRequests=()=>()=>{};'
-      : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});export const useMusicGenres=()=>({});export const useAlbumArtists=()=>globalThis.music.artists??{};export const useMoreAlbums=()=>({more:globalThis.music.more});',
+      : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});export const useMusicGenrePictures=()=>undefined;export const useMusicGenres=()=>({});export const useAlbumArtists=()=>globalThis.music.artists??{};export const useMoreAlbums=()=>({more:globalThis.music.more});',
   }});
   const list = {albums: [album({availability: [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}]}), album({id: ID.replace('0da', '2da'), title: 'Endless', request: {status: 'pending', seasons: [], mine: false, following: false}}), album({id: ID.replace('0da', '1da'), title: 'Bare', year: null, cover_url: null, type: 'EP'})], loading: false, loadingMore: false, hasMore: false, loadMore() {}, retry() {}};
 
@@ -156,14 +160,12 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     assert.match(html, />EP</);
     assert.match(html, /aria-label="Waiting for approval\."/);
     assert.match(html, />No cover</);
-    assert.match(html, /aria-label="Sort by"/);
     assert.match(html, /placeholder="Search albums and artists"/);
   });
 
-  await t.test('a search has no sort and says when nothing is found', () => {
+  await t.test('a search says when nothing is found', () => {
     globalThis.music = {search: {q: 'zzz'}, list: {...list, albums: []}};
     const html = m.music();
-    assert.doesNotMatch(html, /aria-label="Sort by"/);
     assert.match(html, /Nothing found for “zzz”/);
   });
 
@@ -179,13 +181,9 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     assert.match(m.music(), /Most new albums have no genre yet/);
   });
 
-  await t.test('the filter panel ticks common genres and lists the others as chips', () => {
-    const html = m.filters({types: ['ep'], genres: ['k-pop', 'trip hop']}).replaceAll('<!-- -->', '');
-    assert.equal(html.match(/aria-checked="true"/g).length, 2);
-    assert.match(html, />R&amp;B</);
-    assert.match(html, /aria-label="Remove Trip hop"/);
-    assert.doesNotMatch(html, /Remove K-pop/);
-    assert.match(html, /placeholder="Search genres, like trip hop"/);
+  await t.test('the common genres have cards, and so do others while they are picked', () => {
+    const html = m.filters({genres: ['k-pop', 'trip hop'], exclude_genres: ['zouk']}).replaceAll('<!-- -->', '');
+    for (const want of [/aria-label="R&amp;B"/, /aria-label="K-pop, shown"/, /aria-label="Trip hop, shown"/, /aria-label="Zouk, hidden"/, /placeholder="Search genres, like trip hop"/]) assert.match(html, want);
     assert.doesNotMatch(html, /genres can be picked/);
     assert.match(m.filters({genres: Array.from({length: 10}, (_, i) => `genre ${i}`)}).replaceAll('<!-- -->', ''), /Up to 10 genres can be picked/);
   });

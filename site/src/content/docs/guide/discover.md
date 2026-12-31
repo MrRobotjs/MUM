@@ -36,6 +36,18 @@ For each kind there is also an automatic approval permission. Requests from peop
 
 It works the same way on a phone. People can also [request titles in Discord](../discord-bot/#take-requests-in-discord), if you set up the bot.
 
+## Sort and filter
+
+**Movies**, **TV Shows** and **Music** have a filter button beside the search box. The number on it says how many filters are on.
+
+1. Choose the button, then pick a tab, such as **Sort**, **Genres** or **Release**. A dot marks the tabs you changed.
+2. Choose **Show Results**. Nothing on the page changes before that, and closing the dialog drops your picks.
+
+- **Genres:** pick a genre once to show it, twice to hide it and a third time to clear it. For movies and shows, a title must have all the genres you show. For music, one of them is enough.
+- **Release**, for movies and shows: **Out now** means the release date has passed, not that you can stream it. Pick a decade, or two to include everything between them, or set exact dates.
+
+**Clear All** takes off every filter and keeps the sort. While you search for music there is no **Sort** tab, because a search lists the most played albums first.
+
 ## Search by number
 
 Some titles share a name. To find exactly one, search for its number, or paste the address of its page:

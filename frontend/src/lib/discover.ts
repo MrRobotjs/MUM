@@ -1,4 +1,5 @@
 import { requestJson } from '../util/apiClient'
+import { RELEASE_STATUSES, releaseSpan, tidyRelease, type ReleaseDates } from './releaseDates'
 import { REQUEST_STAGE_LABELS, parseDownloadStage, requestStage, type DownloadStage, type RequestStage, type RequestStatus } from './requestStage'
 
 export type DiscoverMediaType = 'movie' | 'tv'
@@ -434,11 +435,10 @@ export const browseSorts = (type: DiscoverMediaType): { id: DiscoverSort; label:
 }
 
 /** What the Movies and TV Shows pages keep in their address: the sort and the filters. */
-export type DiscoverBrowseQuery = {
+export type DiscoverBrowseQuery = ReleaseDates & {
   sort?: DiscoverSort
-  from?: string; to?: string
   studio?: number
-  genres?: number[]; status?: number[]; keywords?: number[]; exclude_keywords?: number[]
+  genres?: number[]; exclude_genres?: number[]; status?: number[]; keywords?: number[]; exclude_keywords?: number[]
   language?: string[]
   rating?: string[]
   runtime_min?: number; runtime_max?: number
@@ -449,8 +449,8 @@ export type DiscoverBrowseQuery = {
   watch_region?: string
 }
 
-/** The query's keys in the order they are sent. */
-const BROWSE_KEYS = ['sort', 'from', 'to', 'studio', 'genres', 'status', 'keywords', 'exclude_keywords', 'language', 'rating',
+/** The query's keys in the order they are sent; Out now and Upcoming are sent as dates. */
+const BROWSE_KEYS = ['sort', 'from', 'to', 'studio', 'genres', 'exclude_genres', 'status', 'keywords', 'exclude_keywords', 'language', 'rating',
   'runtime_min', 'runtime_max', 'score_min', 'score_max', 'votes_min', 'votes_max', 'providers'] as const
 
 const browseDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
@@ -487,14 +487,18 @@ export const browseSearch = (search: Record<string, unknown>, type?: DiscoverMed
   if ((SORT_IDS as readonly unknown[]).includes(search.sort)) q.sort = search.sort as DiscoverSort
   if (browseDate(search.from)) q.from = search.from
   if (browseDate(search.to)) q.to = search.to
+  if (q.from && q.to && q.from > q.to) delete q.to
+  // A status that has run out, such as upcoming titles until a day now past, is dropped.
+  const status = RELEASE_STATUSES.find((s) => s.id === search.release)?.id
+  if (status && tidyRelease({ ...q, release: status }).release) q.release = status
   const studio = browseList(search.studio, 1, tmdbID)
   if (studio && type !== 'tv') q.studio = studio[0]
-  for (const key of ['genres', 'keywords', 'exclude_keywords', 'providers'] as const) {
+  for (const key of ['genres', 'exclude_genres', 'keywords', 'exclude_keywords', 'providers'] as const) {
     const list = browseList(search[key], 20, tmdbID)
     if (list) q[key] = list
   }
-  const status = browseList(search.status, 6, (n) => n >= 0 && n <= 5)
-  if (status && type !== 'movie') q.status = status
+  const showStatus = browseList(search.status, 6, (n) => n >= 0 && n <= 5)
+  if (showStatus && type !== 'movie') q.status = showStatus
   const language = browseCodes(search.language, 20, languageCode)
   if (language) q.language = language
   const rating = browseCodes(search.rating, 30, browseRating)
@@ -509,13 +513,12 @@ export const browseSearch = (search: Record<string, unknown>, type?: DiscoverMed
     if (low !== undefined) q[`${name}_min`] = low
     if (high !== undefined) q[`${name}_max`] = high
   }
-  if (q.from && q.to && q.from > q.to) delete q.to
   return q
 }
 
 /** How many filters are on: each range, and the streaming services, count once; the sort isn't a filter. */
 export const countActiveFilters = (q: DiscoverBrowseQuery) => {
-  const groups = [['from', 'to'], ['studio'], ['genres'], ['status'], ['keywords'], ['exclude_keywords'], ['language'], ['rating'],
+  const groups = [['release'], ['from', 'to'], ['studio'], ['genres'], ['exclude_genres'], ['status'], ['keywords'], ['exclude_keywords'], ['language'], ['rating'],
     ['runtime_min', 'runtime_max'], ['score_min', 'score_max'], ['votes_min', 'votes_max'], ['providers']] as const
   return groups.filter((keys) => keys.some((key) => q[key] !== undefined)).length
 }
@@ -523,8 +526,9 @@ export const countActiveFilters = (q: DiscoverBrowseQuery) => {
 /** A page of Movies or TV Shows; content ratings are for the viewer's region, streaming services for the picked country. */
 export const discoverBrowsePath = (type: DiscoverMediaType, query: DiscoverBrowseQuery, page: number, region = 'US') => {
   const search = new URLSearchParams()
+  const sent = { ...query, ...releaseSpan(query) }
   for (const key of BROWSE_KEYS) {
-    const value = query[key]
+    const value = sent[key]
     if (value === undefined) continue
     search.set(key, Array.isArray(value) ? value.join(',') : String(value))
   }
@@ -545,7 +549,15 @@ const choices = (v: unknown): DiscoverChoice[] => {
   return v.map((c) => ({ id: c.id, name: c.name }))
 }
 
-/** The filter panel's lookups, each strict about its shape. */
+/** A picture for each genre that has one, by the genre's ID. */
+export async function fetchGenrePictures(path: string): Promise<Map<number, string>> {
+  const { data } = await requestJson<{ data: { pictures?: unknown } }>(path)
+  const v = data?.pictures
+  if (!Array.isArray(v) || v.length > 100 || !v.every((p) => p && id(p.id) && image(p.image_url))) throw Error('Invalid genre pictures')
+  return new Map(v.flatMap((p) => (p.image_url ? [[p.id, p.image_url]] : [])))
+}
+
+/** The filters' lookups, each strict about its shape. */
 export async function fetchDiscoverChoices(path: string): Promise<DiscoverChoice[]> {
   const { data } = await requestJson<{ data: Record<string, unknown> }>(path)
   return choices(data?.genres ?? data?.companies ?? data?.keywords)

@@ -78,12 +78,12 @@ func TestBrowseFiltersReachTMDB(t *testing.T) {
 	owner, _ := bootstrapOwner(t, a)
 	tmdb := newTMDBFixture(t, a)
 	member := discoverMember(t, s, owner)
-	movie := "/api/discover/browse/movie?from=2020-01-01&to=2021-12-31&studio=420&genres=28,12&keywords=1,2&exclude_keywords=3&language=en,es" +
+	movie := "/api/discover/browse/movie?from=2020-01-01&to=2021-12-31&studio=420&genres=28,12&exclude_genres=27,53&keywords=1,2&exclude_keywords=3&language=en,es" +
 		"&rating=PG,PG-13&region=GB&watch_region=CA&runtime_min=60&runtime_max=180&score_min=6.5&score_max=10&votes_min=100&votes_max=5000&providers=8,9"
 	if w := apiRequest(a, "GET", movie, member, nil, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	want := map[string]string{"primary_release_date.gte": "2020-01-01", "primary_release_date.lte": "2021-12-31", "with_companies": "420", "with_genres": "28,12",
+	want := map[string]string{"primary_release_date.gte": "2020-01-01", "primary_release_date.lte": "2021-12-31", "with_companies": "420", "with_genres": "28,12", "without_genres": "27,53",
 		"with_keywords": "1,2", "without_keywords": "3", "with_original_language": "en|es", "certification": "PG|PG-13", "certification_country": "GB",
 		"with_runtime.gte": "60", "with_runtime.lte": "180", "vote_average.gte": "6.5", "vote_average.lte": "10", "vote_count.gte": "100", "vote_count.lte": "5000",
 		"with_watch_providers": "8|9", "watch_region": "CA", "include_adult": "false"}
@@ -116,7 +116,7 @@ func TestBrowseRejectsBadFilters(t *testing.T) {
 	}
 	for _, path := range []string{
 		"movie?from=2020-13-01", "movie?to=yesterday", "movie?runtime_max=401", "movie?runtime_min=-1", "movie?score_min=11", "movie?score_max=6.55",
-		"movie?votes_max=1000001", "movie?score_min=10.5", "movie?score_max=10.9", "movie?genres=" + many, "movie?genres=28,,12", "movie?genres=x", "movie?language=eng", "tv?studio=420", "movie?status=1",
+		"movie?votes_max=1000001", "movie?score_min=10.5", "movie?score_max=10.9", "movie?genres=" + many, "movie?genres=28,,12", "movie?exclude_genres=x", "tv?exclude_genres=" + many, "movie?genres=x", "movie?language=eng", "tv?studio=420", "movie?status=1",
 		"tv?status=6", "movie?rating=%3Cscript%3E", "movie?rating=PG,,R", "movie?language=en,eng", "movie?region=gb", "movie?providers=8&watch_region=ca", "movie?providers=8|9", "movie?runtime_min=120&runtime_max=60",
 		"movie?from=2022-01-01&to=2021-01-01", "movie?studio=1,2",
 	} {

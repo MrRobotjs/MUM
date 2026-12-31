@@ -234,7 +234,7 @@ var apiInviteDetails = map[string]apiDetail{
 		Answer: `{"id": 12, "revision": 1, "expires_at": "2027-06-30T00:00:00Z", "max_uses": 5, "current_uses": 1, "reserved_uses": 0,
  "servers": [{"id": 1, "name": "Home", "provider": "jellyfin", "color": null, "access_url": "https://watch.example.com", "libraries": [{"id": "1", "name": "Movies", "library_type": "movie", "item_count": 812}, {"id": "2", "name": "TV Shows", "library_type": "show", "item_count": null}], "status": "open"}],
  "accepting": true, "grants": [{"server_id": 1, "all_libraries": false, "library_ids": ["1", "2"], "allow_downloads": true, "allow_4k_transcode": false, "allow_live_tv": false}], "plans": [{` + apiExampleOffer + `, "pay_first": false, "full": false, "included_libraries": [{"server_id": 1, "name": "Movies", "library_type": "movie", "item_count": 812}, {"server_id": 1, "name": "TV Shows", "library_type": "show", "item_count": null}]}], "plan_id": 3,
- "discord": {"required": false, "requires_guild": false, "available": false, "invite_url": null}, "service_sign_in": true}`,
+ "discord": {"required": false, "requires_guild": false, "available": false, "invite_url": null, "adds_members": false}, "service_sign_in": true}`,
 		Errors: []apiError{{400, "INVALID_PLAN_CHOICE", "`plan` isn't one of the invite's plans."}, apiNoInvite, {409, "LIBRARY_UNAVAILABLE", "A library it gives is gone from its server."}, apiInvitePlaces, apiInviteGone, apiManyInvites},
 	},
 	"POST /api/public/invitations/{token}/redeem": {
@@ -297,7 +297,10 @@ var apiInviteDetails = map[string]apiDetail{
 			apiError{409, "PAYMENT_CONFIRMING", "It is paid for already, so it can't be cancelled."}, apiNotJSON, apiManyInvites),
 	},
 	"POST /api/public/invitations/{token}/discord-authorizations": {
-		Path: []apiField{apiCodePath}, Body: []apiField{apiInviteRev}, Example: `{"invitation_revision": 1}`, Status: 201,
+		Path: []apiField{apiCodePath}, Body: []apiField{apiInviteRev,
+			{Name: "joined_already", Type: "boolean", About: "`true` only checks that the person is on the Discord server, also when the invite says `adds_members`. Use it after they joined with `invite_url`."},
+			{Name: "window", Type: "boolean", About: "`true` when Discord opens in a window of its own. That window ends on a page that closes it."}},
+		Example: `{"invitation_revision": 1, "window": true}`, Status: 201,
 		Answer: `{"authorization_id": "` + apiExampleProof + `", "redirect_url": "https://discord.com/oauth2/authorize?client_id=123456789012345678&response_type=code", "expires_at": "2026-12-01T18:40:00Z"}`,
 		Errors: []apiError{apiBadBody, apiNoInvite, {409, "CONFLICT", "The invite changed since it was read."},
 			{409, "DISCORD_UNAVAILABLE", "The invite doesn't ask for Discord, or Discord sign-in isn't set up."}, apiInviteGone, apiNotJSON, apiManyInvites,

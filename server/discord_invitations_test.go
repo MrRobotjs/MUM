@@ -22,6 +22,11 @@ type discordOAuthFixture struct {
 	guilds    [][]string
 	exchanges int
 	onToken   func()
+	// The bot's side: what it may do in the server, and how adding someone is
+	// answered. added lists who was added.
+	permissions string
+	refuse      int
+	added       []string
 }
 
 func newDiscordOAuthFixture(t *testing.T) *discordOAuthFixture {
@@ -32,6 +37,10 @@ func newDiscordOAuthFixture(t *testing.T) *discordOAuthFixture {
 		user, scope, guilds, hook := f.user, f.scope, f.guilds, f.onToken
 		f.mu.Unlock()
 		if serveDiscordInvite(w, r) {
+			return
+		}
+		if r.Header.Get("Authorization") == "Bot "+botFixtureToken {
+			f.serveBot(t, w, r)
 			return
 		}
 		switch {
@@ -86,6 +95,36 @@ func newDiscordOAuthFixture(t *testing.T) *discordOAuthFixture {
 	}))
 	t.Cleanup(f.server.Close)
 	return f
+}
+
+func (f *discordOAuthFixture) serveBot(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	person, isMember := strings.CutPrefix(r.URL.Path, "/guilds/"+botGuild+"/members/")
+	switch {
+	case r.URL.Path == "/users/@me/guilds":
+		if f.permissions == "" {
+			_, _ = w.Write([]byte(`[{"id":"923456789012345678","name":"Another","permissions":"8"}]`))
+			return
+		}
+		_, _ = fmt.Fprintf(w, `[{"id":%q,"name":"Fixture Guild","permissions":%q}]`, botGuild, f.permissions)
+	case r.Method == "PUT" && isMember:
+		var body map[string]string
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 1 || body["access_token"] != "user-access-token-never-stored" {
+			t.Error("unexpected body for a new member")
+		}
+		if f.refuse != 0 {
+			w.WriteHeader(403)
+			_, _ = fmt.Fprintf(w, `{"message":"refused","code":%d}`, f.refuse)
+			return
+		}
+		f.added = append(f.added, person)
+		w.WriteHeader(201)
+		_, _ = w.Write([]byte(`{}`))
+	default:
+		t.Error("unexpected call by the bot", r.Method, r.URL.Path)
+		http.NotFound(w, r)
+	}
 }
 
 func (f *discordOAuthFixture) count() int {

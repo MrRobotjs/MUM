@@ -56,10 +56,10 @@ test('Discord-gated invitation wizard', async t => {
     for (const [redirect, ok] of [['https://discord.com/oauth2/authorize?client_id=1&state=s', true], ['https://evil.invalid/oauth2/authorize?state=s', false], ['http://discord.com/oauth2/authorize?state=s', false], ['https://discord.com/oauth2/authorize', false]]) {
       const calls = route({ 'GET /': () => Response.json({ data: invitation() }), 'POST /discord-authorizations': () => Response.json({ data: { authorization_id: proofID, redirect_url: redirect } }, { status: 201 }) });
       const draft = await loadPublicInvitation(token, storage());
-      if (ok) assert.equal(await draft.startDiscord(), redirect);
+      if (ok) assert.equal(await draft.startDiscord(true), redirect);
       else await assert.rejects(draft.startDiscord(), /Invalid Discord sign-in address/);
       const start = calls.find(c => c.path === '/discord-authorizations');
-      assert.deepEqual(start.body, { invitation_revision: 3 });
+      assert.deepEqual(start.body, { invitation_revision: 3, ...(ok ? { window: true } : {}), joined_already: true });
       assert.equal(start.credentials, 'same-origin');
     }
   });
@@ -78,7 +78,7 @@ test('Discord-gated invitation wizard', async t => {
   });
 
   await t.test('failed, expired or guild-less proofs keep the step incomplete with a fixed message', async () => {
-    for (const [proof, message] of [[{ ...verified(), status: 'failed', user: null, guild_verified: null, error_code: 'DISCORD_GUILD_REQUIRED' }, /Join the required Discord server/], [{ ...verified(), status: 'expired', user: null }, /expired/], [{ ...verified(), status: 'failed', user: null, error_code: 'SOMETHING_ELSE' }, /failed/]]) {
+    for (const [proof, message] of [[{ ...verified(), status: 'failed', user: null, guild_verified: null, error_code: 'DISCORD_GUILD_REQUIRED' }, /not in the Discord server yet/], [{ ...verified(), status: 'expired', user: null }, /expired/], [{ ...verified(), status: 'failed', user: null, error_code: 'SOMETHING_ELSE' }, /failed/]]) {
       route({ 'GET /': () => Response.json({ data: invitation() }), 'GET /discord-authorization': () => Response.json({ data: proof }) });
       const view = (await loadPublicInvitation(token, storage())).view();
       assert.equal(view.steps[0].completed, false);
@@ -86,6 +86,30 @@ test('Discord-gated invitation wizard', async t => {
     }
     route({ 'GET /': () => Response.json({ data: invitation() }), 'GET /discord-authorization': () => Response.json({ data: verified({ guild_verified: false }) }) });
     assert.equal((await loadPublicInvitation(token, storage())).view().steps[0].completed, false);
+  });
+
+  await t.test('an invite that adds people falls back to the invite link after a failed add', async () => {
+    let status = null;
+    const discord = { required: true, requires_guild: true, available: true, invite_url: 'https://discord.gg/fixture', adds_members: true };
+    const calls = route({ 'GET /': () => Response.json({ data: invitation(discord) }),
+      'GET /discord-authorization': () => status ? Response.json({ data: status }) : Response.json({ error: { code: 'NOT_FOUND' } }, { status: 404 }),
+      'POST /discord-authorizations': () => Response.json({ data: { authorization_id: proofID, redirect_url: 'https://discord.com/oauth2/authorize?client_id=1&state=s' } }, { status: 201 }) });
+    const starts = () => calls.filter(c => c.path === '/discord-authorizations').map(c => c.body);
+    const draft = await loadPublicInvitation(token, storage());
+    assert.equal(draft.view().discord.adds_members, true);
+    await draft.startDiscord(true);
+    assert.equal(await draft.checkDiscord(), 'pending', 'nothing is known yet');
+    // The answer about an earlier try says nothing about this one.
+    status = { ...verified({ authorization_id: '99999999-1234-1234-1234-123456789abc' }), status: 'failed', user: null, guild_verified: null, error_code: 'DISCORD_DENIED' };
+    assert.equal(await draft.checkDiscord(), 'pending');
+    status = { ...status, authorization_id: proofID, error_code: 'DISCORD_JOIN_FAILED' };
+    assert.equal(await draft.checkDiscord(), 'failed');
+    assert.equal(draft.view().discord.adds_members, false);
+    assert.match(draft.view().discord.guild_error, /Join it yourself/);
+    await draft.startDiscord(true);
+    status = verified();
+    assert.equal(await draft.checkDiscord(), 'verified');
+    assert.deepEqual(starts(), [{ invitation_revision: 3, window: true }, { invitation_revision: 3, window: true, joined_already: true }]);
   });
 
   await t.test('malformed requirements or proof records fail closed', async () => {

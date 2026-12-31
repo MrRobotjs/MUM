@@ -21,7 +21,7 @@ If you use [Subscriptions](../make-a-plan/), **What it gives** lets you offer **
 
 ## See what’s included
 
-Guests can see library names and counts before signing in to a media server. **Included libraries** shows the first five libraries on the Server Access step. Choose **Show all** to see the rest. This works with or without a subscription.
+Guests can see library names and counts before signing in to a media server. **Included libraries** shows the first five libraries on the server's step. Choose **Show all** to see the rest. This works with or without a subscription.
 
 When comparing plans, select a server on a plan card to see its libraries and the number of items in each. RomM lists platforms instead. Opening another server closes the first one on that card. You can keep a server open on each plan to compare them.
 
@@ -43,7 +43,7 @@ Under **Link**, a custom path such as `movie-night` replaces the long random one
 
 ## Ask for Discord
 
-With [Discord set up](../discord-community/), an invite can require the guest to link a Discord account, or to be a member of your Discord server.
+With [Discord set up](../discord-community/), an invite can require the guest to link a Discord account, or to be a member of your Discord server. MUM can [add them to it](../discord-community/#add-people-to-your-discord-server-automatically) while they sign in.
 
 ## Protect them from cleanups
 
@@ -51,9 +51,13 @@ With [Discord set up](../discord-community/), an invite can require the guest to
 
 ## What your guest sees
 
+At the top, the page says that they don't have access yet and which steps are left. It goes on saying so until the last step is done.
+
 1. They open the link and see what they'll get.
-2. They choose a username, email and password. One set can be used for every server, or a different one for each. For Plex they sign in with their Plex account.
-3. MUM sets up each server and shows how to open it. MUM can accept the Plex invitation for them when it can verify their account, the sender and the exact server. If the invitation stays pending, they can accept it in Plex or from Plex’s email. Tofa sends its own invitation by email, which they accept themselves.
+2. If the invite asks for Discord, they choose **Continue with Discord**. Discord opens in its own window, which closes by itself afterwards.
+3. They choose a username, email and password. One set can be used for every server, or a different one for each. For Plex they sign in with their Plex account instead, in a window that closes by itself. For Tofa they only give the email its invitation should go to.
+4. If Plex is all the invite gives, it finishes as soon as Plex is connected. Otherwise they choose **Get access**, or pay for their plan.
+5. MUM sets up each server and shows **You're all set** with a button to open it. MUM can accept the Plex invitation for them when it can verify their account, the sender and the exact server. If the invitation stays pending, they can accept it in Plex or from Plex’s email. Tofa sends its own invitation to the email they gave, and they get access once they accept it.
 
 They also get a MUM account. If you [let users sign in with their media server login](../open-to-others/#how-people-sign-in), they can use it to request titles, see their membership and more.
 

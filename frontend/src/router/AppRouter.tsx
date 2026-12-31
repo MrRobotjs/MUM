@@ -88,6 +88,7 @@ import SetupMediaServersPage from '../pages/SetupMediaServersPage';
 import SetupMediaServicePage from '../pages/SetupMediaServicePage';
 import SetupServerAddPage from '../pages/SetupServerAddPage';
 import { ApproveSignInPage, PhoneTestPage } from '../pages/ApproveSignInPage';
+import { SignInWindowPage } from '../pages/SignInWindowPage';
 import SetupFinishPage from '../pages/SetupFinishPage';
 import { PageTitle } from '../components/layout/PageTitle';
 
@@ -116,6 +117,8 @@ const userLoginRoute = createRoute({
 // Opened by QR codes on a phone. The first says itself when nobody is signed in.
 const approveRoute = createRoute({ getParentRoute: () => rootRoute, path: 'approve', component: ApproveSignInPage })
 const phoneTestRoute = createRoute({ getParentRoute: () => rootRoute, path: 'reach', component: PhoneTestPage })
+// Where a sign-in window ends.
+const signInWindowRoute = createRoute({ getParentRoute: () => rootRoute, path: 'sign-in-window', component: SignInWindowPage })
 
 // Admin layout wrapped with guard
 function AdminLayout() {
@@ -409,6 +412,7 @@ const routeTree = rootRoute.addChildren([
   userLoginRoute,
   approveRoute,
   phoneTestRoute,
+  signInWindowRoute,
   homeRoute.addChildren([homeIndex]),
   discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverMusic, discoverAlbum, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),

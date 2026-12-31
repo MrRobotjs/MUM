@@ -19,7 +19,21 @@ The same page has the defaults for new invites, and lets people sign in to MUM w
 
 ## Make the invite
 
-[Create an invite](../invite/) and require membership of your Discord server in its **Discord** section. Guests sign in with Discord, and MUM checks that they're a member. If they aren't, they see your server's invite link.
+[Create an invite](../invite/) and require membership of your Discord server in its **Discord** section. Guests join your Discord server with its invite link first. Then they go back to the invite and sign in with Discord, and MUM checks that they're a member.
+
+Some guests think they're done once they've joined the Discord server. The invite tells them they aren't, but you can also take that step away.
+
+### Add people to your Discord server automatically
+
+MUM's Discord bot can add guests to your Discord server while they sign in, so they never leave the invite.
+
+1. [Set up the bot](../discord-bot/#set-up-the-bot) with the same Discord application you use for signing in.
+2. Open **Settings → Integrations → Discord**. Under your server's invite link, turn on **Add people to the server automatically** and save.
+3. Read the line below the switch. If the bot is missing something, the button beside it adds the bot to your Discord server or gives it access. The bot needs Discord's **Create Invite** permission.
+
+**You should see** "Ready. People are added when they connect Discord."
+
+Discord asks guests to approve that they're added. If the bot can't add someone, that person gets your invite link instead. If Discord refuses the bot itself, all guests get the link for ten minutes, or until you fix it and open this page.
 
 Then set the limits:
 

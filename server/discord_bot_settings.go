@@ -213,10 +213,13 @@ func readDiscordChosen(ctx context.Context, tx *sql.Tx, table, column string) ([
 	return ids, rows.Err()
 }
 
-func discordBotInvite(application string, channels bool) string {
+func discordBotInvite(application string, channels, members bool) string {
 	access := discordBotAccess
 	if channels {
 		access |= discordChannelAccess
+	}
+	if members {
+		access |= discordCreateInvite
 	}
 	q := url.Values{"client_id": {application}, "scope": {"bot applications.commands"}, "permissions": {strconv.Itoa(access)}}
 	return "https://discord.com/oauth2/authorize?" + q.Encode()
@@ -272,7 +275,7 @@ func (a *App) discordBotAnswer(ctx context.Context, tx *sql.Tx) (discordBotView,
 		view.Requests.Review = &discordChannelName{s.ReviewChannelID, s.ReviewChannel}
 	}
 	if s.ApplicationID != "" {
-		view.InviteURL = text(discordBotInvite(s.ApplicationID, s.ChannelsEnabled))
+		view.InviteURL = text(discordBotInvite(s.ApplicationID, s.ChannelsEnabled, signIn.AddMembers))
 	}
 	if s.ChannelID != "" {
 		view.Live.Channel = &discordBotChannel{s.ChannelID, s.ChannelName, s.GuildID, s.GuildName}
@@ -425,6 +428,7 @@ func (a *App) setDiscordBotToken(w http.ResponseWriter, r *http.Request) {
 		// Only the bot that posted a message can edit it.
 		a.removeLiveMessage(r.Context(), before)
 	}
+	a.discordBot.resumeAdding()
 	a.discordBot.changed()
 	a.respondDiscordBot(w, r, p)
 }
@@ -590,6 +594,7 @@ func (a *App) updateDiscordBot(w http.ResponseWriter, r *http.Request) {
 	if !keeps {
 		a.removeLiveMessage(r.Context(), before)
 	}
+	a.discordBot.resumeAdding()
 	a.discordBot.changed()
 	a.respondDiscordBot(w, r, p)
 }

@@ -131,14 +131,23 @@ test('a confirmation runs its action from Confirm only, and cannot be dismissed 
 test('the settings page saves only what MUM supports, in a form the server accepts', async () => {
   const m = await load();
   const values = { enable_oauth: true, client_id: ' 123456789012345678 ', client_secret: '', server_invite_url: ' https://discord.gg/fixture ', guild_id: '',
-    default_require_discord_auth: false, default_require_discord_guild_membership: true, sign_in_enabled: false, sign_in_admins: true };
+    default_require_discord_auth: false, default_require_discord_guild_membership: true, sign_in_enabled: false, sign_in_admins: true, add_members: true };
   const body = m.discordSettingsPayload(values, 4);
   assert.deepEqual(body, { revision: 4, enable_oauth: true, client_id: '123456789012345678', client_secret: '', server_invite_url: 'https://discord.gg/fixture', guild_id: '',
-    default_require_discord_auth: true, default_require_discord_guild_membership: true, sign_in_enabled: false, sign_in_admins: false,
+    default_require_discord_auth: true, default_require_discord_guild_membership: true, sign_in_enabled: false, sign_in_admins: false, add_members: true,
     enable_membership_requirement: false, oauth_auth_url: '', redirect_uri_admin: '' });
   // Turning Discord off turns off what depends on it.
   const off = m.discordSettingsPayload({ ...values, enable_oauth: false, sign_in_enabled: true }, 4);
   assert.equal(off.default_require_discord_auth, false);
   assert.equal(off.default_require_discord_guild_membership, false);
   assert.equal(off.sign_in_enabled, false);
+  assert.equal(off.add_members, false);
+  assert.equal(m.discordSettingsPayload({ ...values, server_invite_url: ' ' }, 4).add_members, false, 'there is no server to add people to');
+});
+
+test('a bot that can’t add people says what to do about it', async () => {
+  const m = await load();
+  const about = problem => m.addMembersStatus({ problem, invite_url: null });
+  assert.deepEqual([null, 'no_bot', 'other_app', 'not_in_server', 'no_permission'].map(p => about(p).action), [null, 'set_up', null, 'add', 'give_access']);
+  assert.match(about(null).text, /^Ready/);
 });

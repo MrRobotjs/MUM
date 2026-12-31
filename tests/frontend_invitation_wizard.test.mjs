@@ -68,7 +68,11 @@ test('Tofa-only invitations need an email but no password', async t => {
   invite.servers = [{ ...invite.servers[0], provider: 'tofa' }];
   invite.grants = [invite.grants[0]];
   const draft = new InvitationDraft('token', invite, storagePort());
-  draft.saveAccount(account({ username: '', password: '', confirm_password: '' }));
+  assert.deepEqual(draft.view().steps.map(step => step.id), ['server_access_11'], 'the email is asked in the Tofa step');
+  assert.equal(draft.view().account.allowed, false);
+  assert.throws(() => draft.saveTofaEmail('not-an-email'), /valid email/);
+  draft.saveTofaEmail(' recipient@example.invalid ');
+  assert.equal(draft.view().tofa_email, 'recipient@example.invalid');
   assert.ok(draft.view().steps.every(step => step.completed));
   let submitted;
   globalThis.fetch = async (_url, options) => {
@@ -482,11 +486,12 @@ test('Tofa invitations require a valid email and omit per-server credentials', a
  assert.throws(() => new InvitationDraft('token', withDownloads, storagePort()), /download permissions/);
 
  const draft = new InvitationDraft('token', tofaInvite(), storagePort());
- assert.throws(() => draft.saveAccount(account({ email: '' })), /valid email/);
- assert.throws(() => draft.saveAccount(account({ email: 'not-an-email' })), /valid email/);
- draft.saveAccount(account());
- // Tofa has its own step, done once the account's email is valid, and no
- // credentials form.
+ // The login has no email, because the Tofa step asks for it.
+ draft.saveAccount(account({ email: '' }));
+ assert.equal(draft.view().account.asks_email, false);
+ assert.equal(draft.view().steps.find(s => s.id === 'server_access_12').completed, false);
+ await assert.rejects(draft.redeem(), /Complete every/);
+ draft.saveTofaEmail('recipient@example.invalid');
  const view = draft.view();
  assert.deepEqual(view.steps.map(s => s.id), ['user_account', 'server_access_11', 'server_access_12']);
  const tofaStep = view.steps.find(s => s.id === 'server_access_12');
@@ -512,6 +517,23 @@ test('Tofa invitations require a valid email and omit per-server credentials', a
  const result = await draft.redeem();
  assert.equal(result.status, 'completed');
  assert.equal(result.steps[1].tofa.state, 'queued');
+});
+
+test('an email that is also a login is asked once and can differ for Tofa', async () => {
+ const { InvitationDraft } = await loadModule();
+ const data = invitation();
+ data.servers[0] = { ...data.servers[0], provider: 'komga' };
+ data.servers[1] = { ...data.servers[1], provider: 'tofa' };
+ data.grants[1] = { ...data.grants[1], allow_downloads: false };
+ const draft = new InvitationDraft('token', data, storagePort());
+ assert.equal(draft.view().account.asks_email, true);
+ assert.throws(() => draft.saveAccount(account({ email: '' })), /valid email/);
+ draft.saveAccount(account());
+ assert.equal(draft.view().tofa_email, 'recipient@example.invalid');
+ assert.ok(draft.view().steps.every(step => step.completed));
+ draft.saveTofaEmail('other@example.invalid');
+ assert.equal(draft.view().tofa_email, 'other@example.invalid');
+ assert.equal(draft.view().servers[0].credentials.username, 'recipient@example.invalid');
 });
 
 // A full or unavailable server is explained and left out only after the

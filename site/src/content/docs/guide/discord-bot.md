@@ -16,6 +16,8 @@ The bot connects out to Discord. It also works when MUM can't be reached from th
 5. Choose **Add to Discord** and pick your Discord server. You need permission to manage that server.
 6. Back in MUM, choose **Turn on the bot**.
 
+The bot can also [add guests to your Discord server](../discord-community/#add-people-to-your-discord-server-automatically) when they use an invite.
+
 Treat the token like a password. Anyone who has it can use your bot.
 
 ## Turn on the live message

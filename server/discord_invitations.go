@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -83,6 +84,10 @@ func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Revision int64 `json:"invitation_revision"`
+		// JoinedAlready checks membership instead of adding the person.
+		JoinedAlready bool `json:"joined_already"`
+		// Window is set when Discord opens in a window of its own.
+		Window bool `json:"window"`
 	}
 	if !decodeStrictBody(w, r, &input) {
 		return
@@ -92,10 +97,15 @@ func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {
 		domainError(w, err)
 		return
 	}
+	bot, err := readDiscordBotSettings(r.Context(), a.store.reader)
+	if err != nil {
+		domainError(w, err)
+		return
+	}
 	redirect := a.discordRedirect(r.Context(), settings)
 	id, state, secret := newUUID(), randomToken(), randomToken()
 	expires := time.Now().Add(discordPendingTTL)
-	var requireGuild bool
+	var requireGuild, addMember bool
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		invite, err := readDiscordInvite(r.Context(), tx, tokenHash(token))
 		if err != nil {
@@ -114,6 +124,7 @@ func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {
 			return errDiscordUnavailable
 		}
 		requireGuild = invite.RequireGuild
+		addMember = requireGuild && !input.JoinedAlready && a.addsDiscordMembers(settings, bot)
 		now := utcTimestamp(time.Now())
 		if _, err := tx.ExecContext(r.Context(), "DELETE FROM invitation_discord_proofs WHERE status<>'consumed' AND julianday(expires_at)<julianday('now','-1 day')"); err != nil {
 			return err
@@ -125,8 +136,8 @@ func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {
 		if perInvite >= 20 || global >= 500 {
 			return errDiscordRate
 		}
-		_, err = tx.ExecContext(r.Context(), "INSERT INTO invitation_discord_proofs(id,invite_id,invitation_revision,settings_revision,require_guild,state_hash,browser_hash,status,created_at,expires_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,?,?)",
-			id, invite.ID, invite.Revision, current.Revision, invite.RequireGuild, tokenHash(state), tokenHash(secret), now, utcTimestamp(expires), now)
+		_, err = tx.ExecContext(r.Context(), "INSERT INTO invitation_discord_proofs(id,invite_id,invitation_revision,settings_revision,require_guild,add_member,in_window,state_hash,browser_hash,status,created_at,expires_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?)",
+			id, invite.ID, invite.Revision, current.Revision, invite.RequireGuild, addMember, input.Window, tokenHash(state), tokenHash(secret), now, utcTimestamp(expires), now)
 		return err
 	})
 	if err != nil {
@@ -134,7 +145,10 @@ func (a *App) startInvitationDiscord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := "identify"
-	if requireGuild {
+	switch {
+	case addMember:
+		scope += " guilds.join"
+	case requireGuild:
 		scope += " guilds"
 	}
 	query := url.Values{"response_type": {"code"}, "client_id": {settings.ClientID}, "scope": {scope}, "state": {state}, "redirect_uri": {redirect}, "prompt": {"consent"}}
@@ -195,10 +209,19 @@ func discordJSON(client *http.Client, req *http.Request, out any) error {
 	return nil
 }
 
+// discordGuildCheck is what to do about the configured guild.
+type discordGuildCheck int
+
+const (
+	discordGuildIgnored  discordGuildCheck = iota
+	discordGuildRequired                   // the person has to belong to it
+	discordGuildJoined                     // the bot adds the person
+)
+
 // readDiscordIdentity exchanges the one-time code, reads the user and, when
-// required, whether they belong to the configured guild. The access token
-// only lives in this function's memory.
-func (a *App) readDiscordIdentity(ctx context.Context, s discordSettings, redirect, code string, requireGuild bool) (discordIdentity, bool, error) {
+// asked, whether they belong to the configured guild or adds them to it. The
+// access token only lives in this function's memory.
+func (a *App) readDiscordIdentity(ctx context.Context, s discordSettings, redirect, code string, check discordGuildCheck) (discordIdentity, bool, error) {
 	client := a.discordHTTP()
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.discordBase()+"/oauth2/token", strings.NewReader(form.Encode()))
@@ -216,7 +239,7 @@ func (a *App) readDiscordIdentity(ctx context.Context, s discordSettings, redire
 		return discordIdentity{}, false, err
 	}
 	scopes := strings.Fields(grant.Scope)
-	if grant.AccessToken == "" || !strings.EqualFold(grant.TokenType, "Bearer") || !slices.Contains(scopes, "identify") || requireGuild && !slices.Contains(scopes, "guilds") {
+	if grant.AccessToken == "" || !strings.EqualFold(grant.TokenType, "Bearer") || !slices.Contains(scopes, "identify") || check == discordGuildRequired && !slices.Contains(scopes, "guilds") || check == discordGuildJoined && !slices.Contains(scopes, "guilds.join") {
 		return discordIdentity{}, false, errors.New("Discord did not grant the required scopes")
 	}
 	get := func(path string, out any) error {
@@ -242,8 +265,14 @@ func (a *App) readDiscordIdentity(ctx context.Context, s discordSettings, redire
 	if user.Avatar != nil && discordAvatarHash.MatchString(*user.Avatar) {
 		identity.Avatar = *user.Avatar
 	}
-	if !requireGuild {
+	switch check {
+	case discordGuildIgnored:
 		return identity, false, nil
+	case discordGuildJoined:
+		if err := a.addToDiscordServer(ctx, s, identity.ID, grant.AccessToken); err != nil {
+			return discordIdentity{}, false, err
+		}
+		return identity, true, nil
 	}
 	after := ""
 	for range discordGuildPages {
@@ -291,12 +320,12 @@ func (a *App) discordCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	var proof struct {
 		invite, revision, settings int64
-		guild                      bool
+		guild, addMember, window   bool
 		browser, status            string
 	}
 	var digest string
 	var sealed []byte
-	err := a.store.reader.QueryRowContext(r.Context(), `SELECT p.invite_id,p.invitation_revision,p.settings_revision,p.require_guild,p.browser_hash,p.status,i.token,s.ciphertext FROM invitation_discord_proofs p JOIN invites i ON i.id=p.invite_id JOIN invitation_secrets s ON s.invite_id=i.id WHERE p.id=? AND p.state_hash=?`, id, tokenHash(state)).Scan(&proof.invite, &proof.revision, &proof.settings, &proof.guild, &proof.browser, &proof.status, &digest, &sealed)
+	err := a.store.reader.QueryRowContext(r.Context(), `SELECT p.invite_id,p.invitation_revision,p.settings_revision,p.require_guild,p.add_member,p.in_window,p.browser_hash,p.status,i.token,s.ciphertext FROM invitation_discord_proofs p JOIN invites i ON i.id=p.invite_id JOIN invitation_secrets s ON s.invite_id=i.id WHERE p.id=? AND p.state_hash=?`, id, tokenHash(state)).Scan(&proof.invite, &proof.revision, &proof.settings, &proof.guild, &proof.addMember, &proof.window, &proof.browser, &proof.status, &digest, &sealed)
 	if err != nil || proof.browser != tokenHash(secret) {
 		back("/invite?discord=failed")
 		return
@@ -306,7 +335,14 @@ func (a *App) discordCallback(w http.ResponseWriter, r *http.Request) {
 		back("/invite?discord=failed")
 		return
 	}
-	wizard := "/invite/" + url.PathEscape(token)
+	// A window of its own leads to a page that closes it.
+	done := func(result string) {
+		if proof.window {
+			back("/sign-in-window?" + url.Values{"service": {"discord"}, "result": {result}, "invite": {token}}.Encode())
+			return
+		}
+		back("/invite/" + url.PathEscape(token) + "?discord=" + result)
+	}
 	// Claim the pending proof once; a replayed callback finds it no longer pending.
 	err = a.store.write(r.Context(), func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(r.Context(), "UPDATE invitation_discord_proofs SET status='exchanging',updated_at=? WHERE id=? AND status='pending' AND julianday(expires_at)>julianday('now')", utcTimestamp(time.Now()), id)
@@ -320,9 +356,9 @@ func (a *App) discordCallback(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if proof.status == "verified" {
-			back(wizard + "?discord=connected")
+			done("connected")
 		} else {
-			back(wizard + "?discord=failed")
+			done("failed")
 		}
 		return
 	}
@@ -357,10 +393,10 @@ func (a *App) discordCallback(w http.ResponseWriter, r *http.Request) {
 			return err
 		})
 		if err != nil || code != "" {
-			back(wizard + "?discord=failed")
+			done("failed")
 			return
 		}
-		back(wizard + "?discord=connected")
+		done("connected")
 	}
 	if query.Get("error") != "" || code == "" || len(code) > 512 {
 		finish(discordIdentity{}, false, "DISCORD_DENIED")
@@ -375,8 +411,18 @@ func (a *App) discordCallback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	stop := context.AfterFunc(a.provisionCtx, cancel)
 	defer stop()
-	identity, guild, err := a.readDiscordIdentity(ctx, settings, a.discordRedirect(r.Context(), settings), code, proof.guild)
+	check := discordGuildIgnored
 	switch {
+	case proof.addMember:
+		check = discordGuildJoined
+	case proof.guild:
+		check = discordGuildRequired
+	}
+	identity, guild, err := a.readDiscordIdentity(ctx, settings, a.discordRedirect(r.Context(), settings), code, check)
+	switch {
+	case errors.Is(err, errDiscordNotAdded):
+		slog.Warn("Discord didn't let the bot add someone to the Discord server", "error", err)
+		finish(discordIdentity{}, false, "DISCORD_JOIN_FAILED")
 	case err != nil:
 		finish(discordIdentity{}, false, "DISCORD_VERIFICATION_FAILED")
 	case proof.guild && !guild:

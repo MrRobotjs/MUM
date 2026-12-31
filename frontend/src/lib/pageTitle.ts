@@ -7,6 +7,7 @@ const TITLES: Record<string, string> = {
   '/login': 'Sign in',
   '/approve': 'Approve sign-in',
   '/reach': 'Phone test',
+  '/sign-in-window': 'Signed in',
   '/admin/api-docs': 'API Docs',
   '/admin/settings/general': 'General settings',
   '/admin/settings/users/general': 'User settings',

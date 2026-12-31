@@ -31,6 +31,14 @@ description: Fixes for the things that most often go wrong.
 - The Redirect URL in Discord's developer portal must be exactly the one MUM shows.
 - Set **Public Address** under **Settings → System → Network**. It has to start with `https://`.
 
+## People join Discord but never get access
+
+Joining your Discord server is only one step of an invite that asks for it. Ask them to open the invite again and follow the step marked **Do this now**. To spare the next guests that step, let MUM [add them to your Discord server](../discord-community/#add-people-to-your-discord-server-automatically).
+
+## A guest can't be added to the Discord server
+
+Open **Settings → Integrations → Discord** and read the line under **Add people to the server automatically**. If it says **Ready**, the problem is with that person: Discord refuses people who are banned there or are in too many Discord servers.
+
 ## The Discord bot doesn't show anything
 
 Open **Settings → Integrations → Discord → Bot**. MUM says there what's wrong. See [what to do about it](../discord-bot/#if-it-doesnt-work).

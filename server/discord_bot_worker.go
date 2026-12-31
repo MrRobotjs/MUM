@@ -57,8 +57,10 @@ type discordBotRuntime struct {
 	// requestsProblem is why requests don't work.
 	requestsProblem string
 	updatedAt       time.Time
-	nonceFor        int64
-	nonceText       string
+	// addingPausedUntil is set when Discord didn't let the bot add someone.
+	addingPausedUntil time.Time
+	nonceFor          int64
+	nonceText         string
 }
 
 func newDiscordBotRuntime() *discordBotRuntime {

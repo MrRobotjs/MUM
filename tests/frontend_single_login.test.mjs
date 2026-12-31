@@ -16,9 +16,9 @@ test('both guards use ordered current-session decisions and canonical redirects'
 });
 test('real TanStack tree keeps shared pages and removes split login routes',async()=>{
  globalThis.self=globalThis; globalThis.window={addEventListener(){},removeEventListener(){},scrollTo(){}};
- const m=await loadFrontend(`export {default as AppRouter} from './src/router/AppRouter';`,{mock:{filter:/pages\/|\.\/AdminGuard$|\.\/SignedInGuard$|\.\/AppShell$|^@tanstack\/history$/,module:s=>s==='@tanstack/history'?`export * from '${new URL('../frontend/node_modules/@tanstack/history/dist/esm/index.js',import.meta.url).pathname.replace(/^\/([A-Z]:)/,'$1')}'; export {createMemoryHistory as createBrowserHistory} from '${new URL('../frontend/node_modules/@tanstack/history/dist/esm/index.js',import.meta.url).pathname.replace(/^\/([A-Z]:)/,'$1')}';`:`export default function Stub(){return null}; export const ApproveSignInPage=Stub,PhoneTestPage=Stub,EpisodeDetailPage=Stub; export const AdminSettingsMediaServerAddPage=Stub;export const AdminSettingsMediaServerEditPage=Stub;`}});
+ const m=await loadFrontend(`export {default as AppRouter} from './src/router/AppRouter';`,{mock:{filter:/pages\/|\.\/AdminGuard$|\.\/SignedInGuard$|\.\/AppShell$|^@tanstack\/history$/,module:s=>s==='@tanstack/history'?`export * from '${new URL('../frontend/node_modules/@tanstack/history/dist/esm/index.js',import.meta.url).pathname.replace(/^\/([A-Z]:)/,'$1')}'; export {createMemoryHistory as createBrowserHistory} from '${new URL('../frontend/node_modules/@tanstack/history/dist/esm/index.js',import.meta.url).pathname.replace(/^\/([A-Z]:)/,'$1')}';`:`export default function Stub(){return null}; export const ApproveSignInPage=Stub,PhoneTestPage=Stub,SignInWindowPage=Stub,EpisodeDetailPage=Stub; export const AdminSettingsMediaServerAddPage=Stub;export const AdminSettingsMediaServerEditPage=Stub;`}});
  const router=m.AppRouter().props.router;
- for(const path of ['/login','/approve','/reach','/home','/account','/admin/users','/admin/dashboard'])assert.equal(router.matchRoutes(path).at(-1).pathname.replace(/\/$/,''),path);
+ for(const path of ['/login','/approve','/reach','/sign-in-window','/home','/account','/admin/users','/admin/dashboard'])assert.equal(router.matchRoutes(path).at(-1).pathname.replace(/\/$/,''),path);
  for(const path of ['/admin/login','/admin/home','/admin/account','/user/dashboard'])assert.equal(router.matchRoutes(path).at(-1).routeId,path.startsWith('/admin/')?'/admin/$':'/$');
  const account=router.matchRoutes('/account',{tab:'credentials'}).at(-1);assert.equal(account.search.tab,'credentials');
  for(const tab of ['overview','credentials','linked-accounts','preferences'])assert.equal(router.matchRoutes('/account',{tab}).at(-1).search.tab,tab);
@@ -59,7 +59,7 @@ test('password and Plex sign-in wait for fresh authority and fails closed on sta
  assert.equal(globalThis.__login.events[3]?.href,want??undefined);
  }
  const findPlex=e=>{if(!e||typeof e!=='object')return null;if(e.props?.onClick?.name==='handlePlexSSO')return e;for(const c of [e.props?.children].flat(Infinity)){const f=findPlex(c);if(f)return f}return null};
- const originalTimeout=globalThis.setTimeout;globalThis.setTimeout=f=>{f();return 0};globalThis.window={open:()=>({closed:false,location:{},close(){this.closed=true}})};
+ const originalTimeout=globalThis.setTimeout;globalThis.setTimeout=f=>{f();return 0};globalThis.window={location:{origin:'https://mum.example'},open:()=>({closed:false,location:{},close(){this.closed=true}})};
  try {for(const [admin,reject,want] of [[false,false,'/home'],[true,false,'/admin/users?x=1#z'],[true,true,null]]){globalThis.__login={events:[],admin,reject};await findPlex(m.Login()).props.onClick();assert.deepEqual(globalThis.__login.events.slice(0,2),['token','fresh']);assert.equal(globalThis.__login.events[2]?.href,want??undefined);}}finally{globalThis.setTimeout=originalTimeout;delete globalThis.window;}
  globalThis.__login={events:[],admin:false,reject:false,next:'/account?tab=credentials#security'};await findForm(m.Login()).props.onSubmit({preventDefault(){}});assert.deepEqual(globalThis.__login.events[3],{href:'/account?tab=credentials#security',replace:true});
  delete globalThis.__login;
@@ -79,7 +79,7 @@ test('obsolete password and Plex responses never replace newer credentials',asyn
  return `export const useNavigate=()=>p=>globalThis.__race.nav.push(p);export const useLocation=()=>({state:{}});export const useSearch=()=>({next:'/account?tab=credentials#z'});`;
  }}});
  const find=(e,p)=>{if(!e||typeof e!=='object')return null;if(p(e))return e;for(const c of [e.props?.children].flat(Infinity)){const f=find(c,p);if(f)return f}return null};
- const timer=globalThis.setTimeout;globalThis.setTimeout=f=>{f();return 0};globalThis.window={innerWidth:0,sessionStorage:{getItem(){return null}},open:()=>({closed:false,location:{},close(){this.closed=true}})};
+ const timer=globalThis.setTimeout;globalThis.setTimeout=f=>{f();return 0};globalThis.window={innerWidth:0,location:{origin:'https://mum.example'},sessionStorage:{getItem(){return null}},open:()=>({closed:false,location:{},close(){this.closed=true}})};
  try{
  for(const method of ['password','plex'])for(const interruption of ['unmount','logout','switch','compete','during-session']){
   m.clearAccessToken();globalThis.__race={effects:[],nav:[],password:deferred(),poll:deferred(),fresh:deferred()};const f=globalThis.__race;const page=m.Login();const cleanups=f.effects.map(e=>e()).filter(e=>typeof e==='function');
@@ -109,7 +109,7 @@ test('both login methods accept own session rotation and always release latest l
  return `export const useNavigate=()=>p=>globalThis.__rotation.nav.push(p);export const useLocation=()=>({state:{}});export const useSearch=()=>({next:'/admin/users'});`;
  }}});
  const find=(e,p)=>{if(!e||typeof e!=='object')return null;if(p(e))return e;for(const c of [e.props?.children].flat(Infinity)){const f=find(c,p);if(f)return f}return null};
- const timer=globalThis.setTimeout,fetch=globalThis.fetch;globalThis.setTimeout=f=>{f();return 0};globalThis.window={open:()=>({closed:false,location:{},close(){}})};
+ const timer=globalThis.setTimeout,fetch=globalThis.fetch;globalThis.setTimeout=f=>{f();return 0};globalThis.window={location:{origin:'https://mum.example'},open:()=>({closed:false,location:{},close(){}})};
  try{for(const method of ['password','plex'])for(const mode of ['success','failedRefresh','repeated401','concurrent','externalLogout','externalSwitch']){
  m.clearAccessToken();globalThis.__rotation={state:[],nav:[],reads:0,mode,rotate:()=>m.refreshAccessToken(),invalidate:()=>mode==='externalLogout'?m.clearAccessToken():m.setAccessToken('newer')};const f=globalThis.__rotation;
  globalThis.fetch=async()=>({ok:mode!=='failedRefresh',json:async()=>({data:{access_token:f.reads>1?'newer':'rotated'}})});

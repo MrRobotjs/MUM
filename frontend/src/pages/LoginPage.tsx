@@ -1,3 +1,4 @@
+import { openSignInWindow, plexWindowAddress } from '../lib/signInWindow';
 import { getAuthSnapshot, type AuthSnapshot } from '../store/authStore';
 import { readFreshSession, useSession } from '../hooks/useSession';
 import { postLoginPath, safeNextPath, LOGIN_PATH } from '../router/routePaths';
@@ -235,18 +236,13 @@ const LoginPage = () => {
     const auth = getAuthSnapshot();
     setSubmitting(false);
     // Opened during the click so the browser does not block it.
-    const popup = window.open('', 'mum-plex-sign-in', 'width=600,height=750');
+    const popup = openSignInWindow('plex');
     setPlexLoading(true);
     setError(null);
     try {
       const started = await startPlexSignIn(rememberMe);
-      if (!currentAttempt(attempt, auth)) { if (popup && !popup.closed) popup.close(); return; }
-      if (popup && !popup.closed) {
-        popup.opener = null;
-        popup.location.href = started.authorizationUrl;
-      } else {
-        window.open(started.authorizationUrl, '_blank', 'noopener');
-      }
+      if (!currentAttempt(attempt, auth)) { popup.close(); return; }
+      popup.go(plexWindowAddress(started.authorizationUrl));
       const deadline = Math.min(Date.parse(started.expiresAt), Date.now() + 15 * 60 * 1000);
       while (Date.now() < deadline && currentAttempt(attempt, auth)) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -261,18 +257,18 @@ const LoginPage = () => {
         }
         if (!currentAttempt(attempt, auth)) return;
         if (result.status !== 'pending') {
-          if (popup && !popup.closed) popup.close();
+          popup.close();
           await finishSignIn(result, attempt);
           return;
         }
-        if (popup && popup.closed) {
+        if (popup.abandoned()) {
           setError('Plex sign-in was closed before it finished. Try again.');
           return;
         }
       }
       if (currentAttempt(attempt, auth)) setError('Plex sign-in expired. Try again.');
     } catch (err) {
-      if (popup && !popup.closed) popup.close();
+      popup.close();
       if (attempt === loginAttempt.current) setError(err instanceof Error && err.message ? err.message : 'Plex sign-in failed. Try again.');
     } finally {
       if (attempt === loginAttempt.current) setPlexLoading(false);

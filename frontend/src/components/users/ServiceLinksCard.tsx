@@ -1,3 +1,4 @@
+import { openSignInWindow, plexWindowAddress } from '../../lib/signInWindow';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { useAlerts } from '../../contexts';
@@ -121,20 +122,19 @@ export const ServiceLinksCard = () => {
 
   const linkPlex = async () => {
     const run = ++plexRun.current;
-    const popup = window.open('', 'mum-plex-connect', 'width=600,height=750');
+    const popup = openSignInWindow('plex');
     setBusy(true); setError(null);
     let confirming = false;
     try {
       let attempt = await startPlexAccountLink();
       if (run !== plexRun.current) return;
-      if (popup && !popup.closed) { popup.opener = null; popup.location.href = attempt.authorization_url!; }
-      else window.open(attempt.authorization_url!, '_blank', 'noopener');
+      popup.go(plexWindowAddress(attempt.authorization_url!));
       while (attempt.status === 'pending') {
         await new Promise(resolve => window.setTimeout(resolve, 2100));
         if (run !== plexRun.current) return;
         if (Date.parse(attempt.expires_at) <= Date.now()) throw new Error('Plex authorization expired. Try again.');
         attempt = await pollPlexAccountLink(attempt);
-        if (attempt.status === 'pending' && popup?.closed) throw new Error('The Plex window was closed before approval.');
+        if (attempt.status === 'pending' && popup.abandoned()) throw new Error('The Plex window was closed before approval.');
       }
       if (run !== plexRun.current) return;
       confirming = true;
@@ -149,7 +149,7 @@ export const ServiceLinksCard = () => {
         } else setError(message(err));
       }
     } finally {
-      if (popup && !popup.closed) popup.close();
+      popup.close();
       if (run === plexRun.current) setBusy(false);
     }
   };

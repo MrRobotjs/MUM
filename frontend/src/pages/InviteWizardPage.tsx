@@ -1,5 +1,8 @@
 import { IncludedLibraries } from '../components/invites/IncludedLibraries';
 import { joinTerms, type PlanPrice } from '../lib/plans';
+import { AccessNotice, ConnectDiscord, ConnectPlex, GetAccess, InviteDone, InviteStepList, TofaEmail, type InviteStep } from '../components/invites/InviteSteps';
+import { finishesWithPlex, groupsServers, inviteTitle, isServerStep, stepName, stepStatus } from '../lib/inviteSteps';
+import { onSignInReturn, openSignInWindow, plexWindowAddress } from '../lib/signInWindow';
 import { ChoosePlan, InvitePayment, PayForPlan } from '../components/invites/InvitePlanSteps';
 import { formatDisplayTimestamp } from '../lib/accountDisplay';
 import { invitationServerLimits } from '../lib/invitationConstraints';
@@ -14,6 +17,7 @@ import { Label } from '../components/ui/label';
 import { Checkbox } from '../components/ui/checkbox';
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../components/ui/collapsible';
+import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { Skeleton } from '../components/ui/skeleton';
 import { useAlerts } from '../contexts/AlertContext';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
@@ -22,14 +26,11 @@ import {
   faArrowRight,
   faCalendar,
   faCheck,
-  faCircleCheck,
   faCircleInfo,
   faCreditCard,
   faCircleXmark,
   faChevronDown,
   faDownload,
-  faEnvelopeOpenText,
-  faExternalLinkAlt,
   faFilm,
   faHouseUser,
   faInfo,
@@ -57,6 +58,14 @@ import { serverColorStyle } from '@/lib/serverColor'
 import { InvitationDraft, loadPublicInvitation, serviceSignInNotice, type RedemptionReceipt } from '../lib/invitationWizard';
 import type { WizardStep, WizardServer, WizardState, CompletionResponse } from '../lib/invitationWizardTypes';
 import {passwordLimitText} from '../lib/textLimits';
+
+const joinedKey = (token: string) => `mum.invitation.discord-joined.${token}`;
+const readJoined = (token: string) => {
+  try { return window.sessionStorage.getItem(joinedKey(token)) === '1'; } catch { return false; }
+};
+const saveJoined = (token: string, joined: boolean) => {
+  try { window.sessionStorage.setItem(joinedKey(token), joined ? '1' : ''); } catch { /* Storage is optional. */ }
+};
 
 type AccountFormState = {
   username: string;
@@ -98,6 +107,10 @@ const renderStepIcon = (step: WizardStep): ReactElement => {
     return <FontAwesomeIcon icon={faDiscord} className="text-xs" />;
   }
 
+  if (step.icon === 'credit-card') {
+    return <FontAwesomeIcon icon={faCreditCard} className="text-xs" />;
+  }
+
   if (step.icon.includes('user-plus')) {
     return <FontAwesomeIcon icon={faUserPlus} className="text-xs" />;
   }
@@ -108,9 +121,6 @@ const renderStepIcon = (step: WizardStep): ReactElement => {
 
   return <FontAwesomeIcon icon={faServer} className="text-xs" />;
 };
-
-const isServerAccessStepId = (stepId: string | null | undefined): boolean =>
-  Boolean(stepId && (stepId === 'plex' || stepId.startsWith('server_access_')));
 
 type ServerAccessDetailsProps = {
   server: WizardServer;
@@ -309,9 +319,14 @@ export const InviteWizardPage = () => {
   const [serverForms, setServerForms] = useState<Record<number, ServerFormState>>({});
   const [savingAccount, setSavingAccount] = useState(false);
   const [savingServerId, setSavingServerId] = useState<number | null>(null);
-  const [startingPlex, setStartingPlex] = useState(false);
+  const [connectingPlex, setConnectingPlex] = useState(false);
   const plexAttempt = useRef(0);
-  const [startingDiscord, setStartingDiscord] = useState(false);
+  const [connectingDiscord, setConnectingDiscord] = useState(false);
+  const discordAttempt = useRef(0);
+  // They opened the link to the Discord server. A phone can reload this page
+  // while they are away, so the tab remembers it.
+  const [joinedDiscord, setJoinedDiscord] = useState(() => readJoined(token));
+  const [finishProblem, setFinishProblem] = useState<string | null>(null);
   const [completing, setCompleting] = useState(false);
   const [pickingPlan, setPickingPlan] = useState(false);
   // Stripe sends them back here after paying.
@@ -408,64 +423,114 @@ export const InviteWizardPage = () => {
     }
   };
 
-  // Plex sign-in opens in a separate window (typed details stay in this tab) and
-  // is checked every 2 seconds until the invitee approves it in Plex.
-  const handleStartPlex = async () => {
-    if (!draft.current || startingPlex) return;
-    if (state?.invite.is_paused) {
-      showError('This invite is temporarily unavailable because all servers are disabled.');
-      return;
-    }
+  // Plex opens in a window of its own (typed details stay in this tab), and MUM
+  // asks every 2 seconds whether it is approved. Starting again replaces it.
+  const connectPlex = async () => {
+    const current = draft.current;
+    if (!current) return;
     const attempt = ++plexAttempt.current;
-    // Opened during the click so the browser does not block it.
-    const popup = window.open('', 'mum-plex-sign-in', 'width=600,height=750');
-    setStartingPlex(true);
+    const live = () => attempt === plexAttempt.current && draft.current === current;
+    const popup = openSignInWindow('plex');
+    setConnectingPlex(true);
     try {
-      const url = await draft.current.startPlex();
-      if (popup && !popup.closed) {
-        popup.opener = null;
-        popup.location.href = url;
-      } else {
-        window.open(url, '_blank', 'noopener');
-      }
+      popup.go(plexWindowAddress(await current.startPlex()));
+      if (!live()) return;
+      setFinishProblem(null);
+      setState(current.view());
       const deadline = Date.now() + 15 * 60 * 1000;
-      while (Date.now() < deadline && attempt === plexAttempt.current && draft.current) {
+      while (Date.now() < deadline && live()) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
-        if (attempt !== plexAttempt.current || !draft.current) return;
+        if (!live()) return;
         let status: 'pending' | 'confirmed';
         try {
-          status = await draft.current.pollPlex();
+          status = await current.pollPlex();
         } catch (err) {
           // Polling too fast is answered with 429; wait and check again.
           if ((err as { status?: number }).status === 429) continue;
           throw err;
         }
-        setState(draft.current.view());
+        if (!live()) return;
         if (status === 'confirmed') {
-          if (popup && !popup.closed) popup.close();
-          success('Plex account connected');
+          popup.close();
+          const next = current.view();
+          setState(next);
+          setConnectingPlex(false);
+          setSelectedStepId(null);
+          if (finishesWithPlex(next)) await handleComplete();
+          else success('Plex is connected');
           return;
         }
-        if (popup && popup.closed) {
-          showError('Plex sign-in was closed before it finished. Try again.');
+        if (popup.abandoned()) {
+          showError('The Plex window was closed before it finished. Try again.');
           return;
         }
       }
     } catch (err) {
-      if (popup && !popup.closed) popup.close();
-      showError('Plex login failed: ' + (err as Error).message);
+      popup.close();
+      if (live()) showError('Connecting Plex failed: ' + (err as Error).message);
     } finally {
-      if (attempt === plexAttempt.current) setStartingPlex(false);
+      if (attempt === plexAttempt.current) setConnectingPlex(false);
     }
   };
-  useEffect(() => () => { ++plexAttempt.current; }, []);
-  const handleResolvePlex = async (_action: 'link_existing' | 'use_different') => showError('Plex invitation authentication is not available yet.');
-  // The browser leaves for Discord and returns to this page; nothing typed is lost because this step comes first.
-  const handleStartDiscord = async () => {
-    if (!draft.current || startingDiscord) return;
-    setStartingDiscord(true);
-    try { window.location.assign(await draft.current.startDiscord()); }
-    catch (err) { showError((err as Error).message || 'Discord sign-in could not start'); setStartingDiscord(false); }
+  useEffect(() => () => { ++plexAttempt.current; ++discordAttempt.current; }, []);
+
+  const rememberJoined = (joined: boolean) => {
+    setJoinedDiscord(joined);
+    saveJoined(token, joined);
+  };
+
+  // Discord opens in a window of its own too. Where the browser doesn't allow
+  // one, this page goes there and comes back.
+  const connectDiscord = async () => {
+    const current = draft.current;
+    if (!current) return;
+    const attempt = ++discordAttempt.current;
+    const live = () => attempt === discordAttempt.current && draft.current === current;
+    const popup = openSignInWindow('discord');
+    let checkNow: () => void = () => undefined;
+    const stopListening = onSignInReturn('discord', () => checkNow());
+    setConnectingDiscord(true);
+    let leaving = false;
+    try {
+      const address = await current.startDiscord(popup.opened);
+      if (!live()) { popup.close(); return; }
+      if (!popup.opened) {
+        leaving = true;
+        window.location.assign(address);
+        return;
+      }
+      popup.go(address);
+      const deadline = Date.now() + 10 * 60 * 1000;
+      while (Date.now() < deadline && live()) {
+        await new Promise<void>((resolve) => { checkNow = resolve; setTimeout(resolve, 8000); });
+        if (!live()) return;
+        let status: 'pending' | 'verified' | 'failed';
+        try {
+          status = await current.checkDiscord();
+        } catch (err) {
+          if ((err as { status?: number }).status === 429) continue;
+          throw err;
+        }
+        if (!live()) return;
+        if (status !== 'pending') {
+          popup.close();
+          const next = current.view();
+          setState(next);
+          if (status === 'verified') setSelectedStepId(null);
+          else if (next.discord.invite_url && next.discord.requires_guild) rememberJoined(false);
+          return;
+        }
+        // Discord's own sign-in page makes its window look closed while it is
+        // open, so the button comes back but MUM keeps looking.
+        if (popup.abandoned()) setConnectingDiscord(false);
+      }
+    } catch (err) {
+      popup.close();
+      if (live()) showError((err as Error).message || 'Discord sign-in could not start');
+    } finally {
+      stopListening();
+      if (attempt === discordAttempt.current && !leaving) setConnectingDiscord(false);
+    }
   };
 
   const updateServerForm = (serverId: number, field: keyof ServerFormState, value: string) => {
@@ -491,6 +556,14 @@ export const InviteWizardPage = () => {
     } finally {
       setSavingServerId(null);
     }
+  };
+
+  const saveTofaEmail = (email: string) => {
+    const current = draft.current;
+    if (!current) return;
+    current.saveTofaEmail(email);
+    setState(current.view());
+    setSelectedStepId(null);
   };
 
   const handleAgreeToSkip = () => {
@@ -527,9 +600,9 @@ export const InviteWizardPage = () => {
   };
 
   const finish = (current: InvitationDraft, receipt: RedemptionReceipt) => {
-    if (receipt.status === 'failed') throw new Error(`Provisioning requires administrator review. Reference: ${receipt.id}. Completed upstream accounts may already have access.`);
-    if (receipt.status === 'cancelled') throw new Error(`This provisioning job was cancelled by an administrator. Reference: ${receipt.id}. Contact the administrator before starting again.`);
-    if (receipt.status !== 'completed') throw new Error(`Provisioning is in progress. Check again using this tab. Reference: ${receipt.id}.`);
+    if (receipt.status === 'failed') throw new Error(`Your access couldn’t be set up completely. Give the person who invited you this reference: ${receipt.id}. Parts of it may work already.`);
+    if (receipt.status === 'cancelled') throw new Error(`This was cancelled by an administrator. Give the person who invited you this reference: ${receipt.id}.`);
+    if (receipt.status !== 'completed') throw new Error(`Your access is still being set up. Keep this page open and try again in a moment. Reference: ${receipt.id}.`);
     const finalState = current.view();
     setState(finalState);
     setCompletion({ username: finalState.account.data?.username ?? '', servers: finalState.servers, state: finalState });
@@ -545,8 +618,14 @@ export const InviteWizardPage = () => {
     const revision = loadRevision.current;
     let leaving = false;
     setCompleting(true);
+    setFinishProblem(null);
     try {
-      const receipt = await current.redeem(every);
+      let receipt = await current.redeem(every);
+      for (let checks = 0; receipt.status === 'running' && !current.paying && checks < 20; checks++) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        if (revision !== loadRevision.current) return;
+        receipt = await current.redeem();
+      }
       if (revision !== loadRevision.current) return;
       if (receipt.status === 'awaiting_payment') {
         const page = await current.openPayment();
@@ -572,7 +651,8 @@ export const InviteWizardPage = () => {
       if ((err as { code?: string }).code === 'PLAN_FULL' && (state?.plans.length ?? 0) > 1) await handlePickPlan(null);
       // Their place is kept once the sign-up was sent, so the page follows that.
       if (current.paying) setState(current.view());
-      showError('Invite not ready: ' + (err as Error).message);
+      setFinishProblem((err as Error).message);
+      showError((err as Error).message);
     } finally {
       if (revision === loadRevision.current && !leaving) setCompleting(false);
     }
@@ -595,7 +675,7 @@ export const InviteWizardPage = () => {
     // The plan comes first: it decides the servers.
     if (state.plans.length > 1 && !state.invite.plan) return 'plan';
 
-    // Discord sign-in leaves the page, and typed credentials are kept only in
+    // Discord sign-in can leave the page, and typed credentials are kept only in
     // memory, so a required Discord step comes before account details.
     const discordStepVisible = state.discord.oauth_enabled && !state.discord.authenticated;
     if (discordStepVisible) return 'discord';
@@ -624,106 +704,13 @@ export const InviteWizardPage = () => {
     return Number.isNaN(parsedId) ? null : parsedId;
   }, [currentStepId]);
 
-  const accountStep = useMemo(
-    () => state?.steps.find((step) => step.id === 'user_account') ?? null,
-    [state]
-  );
-  const discordStep = useMemo(
-    () => state?.steps.find((step) => step.id === 'discord') ?? null,
-    [state]
-  );
-  const serverAccessSteps = useMemo(
-    () =>
-      state?.steps.filter(
-        (step) => step.id === 'plex' || step.id.startsWith('server_access_')
-      ) ?? [],
-    [state]
-  );
+  const accountStep = state?.steps.find((step) => step.id === 'user_account') ?? null;
+  const tofaServer = state?.servers.find((server) => server.id === activeServerId && server.service_type === 'TOFA') ?? null;
+  const serverSteps = state?.steps.filter((step) => isServerStep(step.id)) ?? [];
   const plexServer = useMemo(
     () => state?.servers.find((server) => server.service_type === 'PLEX') ?? null,
     [state]
   );
-  const plexServerName = plexServer?.name ?? 'Plex';
-  const serverAccessCompletedCount = useMemo(
-    () => serverAccessSteps.filter((step) => step.completed).length,
-    [serverAccessSteps]
-  );
-  const serverAccessTargetStepId = useMemo(() => {
-    if (isServerAccessStepId(currentStepId)) return currentStepId;
-    if (isServerAccessStepId(activeStepId)) return activeStepId;
-    return serverAccessSteps.find((step) => step.completed)?.id ?? null;
-  }, [currentStepId, activeStepId, serverAccessSteps]);
-  const groupedProgressSteps = useMemo(() => {
-    const steps: Array<{
-      id: string;
-      name: string;
-      required: boolean;
-      completed: boolean;
-      isActive: boolean;
-      canSelect: boolean;
-      targetStepId: string | null;
-      meta?: string;
-      icon: ReactElement;
-    }> = [];
-
-    const planSteps = (id: 'plan' | 'pay') => state?.steps.filter((step) => step.id === id).map((step) => ({
-      id: step.id, name: step.name, required: step.required, completed: step.completed, isActive: currentStepId === step.id,
-      canSelect: step.completed || step.id === activeStepId, targetStepId: step.id, icon: <FontAwesomeIcon icon={faCreditCard} className="text-xs" />,
-    })) ?? [];
-    steps.push(...planSteps('plan'));
-
-    if (accountStep) {
-      steps.push({
-        id: 'user_account',
-        name: accountStep.name,
-        required: accountStep.required,
-        completed: accountStep.completed,
-        isActive: currentStepId === accountStep.id,
-        canSelect: accountStep.completed || accountStep.id === activeStepId,
-        targetStepId: accountStep.id,
-        icon: <FontAwesomeIcon icon={faUserPlus} className="text-xs" />,
-      });
-    }
-
-    if (discordStep) {
-      steps.push({
-        id: 'discord',
-        name: 'Discord',
-        required: discordStep.required,
-        completed: discordStep.completed,
-        isActive: currentStepId === discordStep.id,
-        canSelect: discordStep.completed || discordStep.id === activeStepId,
-        targetStepId: discordStep.id,
-        icon: <FontAwesomeIcon icon={faDiscord} className="text-xs" />,
-      });
-    }
-
-    if (serverAccessSteps.length > 0) {
-      steps.push({
-        id: 'server_access',
-        name: `Server Access (${serverAccessCompletedCount}/${serverAccessSteps.length})`,
-        required: serverAccessSteps.some((step) => step.required),
-        completed: serverAccessSteps.every((step) => step.completed),
-        isActive: isServerAccessStepId(currentStepId),
-        canSelect: Boolean(serverAccessTargetStepId),
-        targetStepId: serverAccessTargetStepId,
-        icon: <FontAwesomeIcon icon={faServer} className="text-xs" />,
-      });
-    }
-
-    steps.push(...planSteps('pay'));
-    return steps;
-  }, [
-    state,
-    accountStep,
-    discordStep,
-    currentStepId,
-    activeStepId,
-    serverAccessSteps,
-    serverAccessTargetStepId,
-    serverAccessCompletedCount,
-  ]);
-
   const navigableStepIds = useMemo(() => {
     if (!state?.steps) return [];
     return state.steps
@@ -740,6 +727,8 @@ export const InviteWizardPage = () => {
   const nextStepId = navigableIndex >= 0 && navigableIndex < navigableStepIds.length - 1
     ? navigableStepIds[navigableIndex + 1]
     : null;
+
+  const isFormStep = currentStepId === 'user_account' || currentStepId?.startsWith('server_access_') === true;
 
   const selectStep = useCallback((stepId: string | null) => {
     if (!stepId) return;
@@ -758,15 +747,25 @@ export const InviteWizardPage = () => {
     }
   }, [selectedStepId, state]);
 
-  const completedCount = useMemo(() => {
-    if (!state?.steps) return 0;
-    return state.steps.filter((step) => step.completed).length;
-  }, [state]);
-
   const allStepsComplete = useMemo(() => {
     if (!state?.steps) return false;
     return state.steps.every((step) => step.completed || !step.required);
   }, [state]);
+
+  const select = (step: WizardStep) => (step.completed || step.id === activeStepId ? () => selectStep(step.id) : undefined);
+  // In a long invite, several servers are one step here and listed below it.
+  const grouped = state ? groupsServers(state.steps) : false;
+  const steps: InviteStep[] = !state ? [] : state.steps.flatMap((step): InviteStep[] => {
+    if (!grouped || !isServerStep(step.id)) {
+      return [{ id: step.id, name: stepName(step), status: stepStatus(step, step.id === activeStepId), completed: step.completed, isActive: step.id === currentStepId, isNext: step.id === activeStepId, onSelect: select(step), icon: renderStepIcon(step) }];
+    }
+    if (step.id !== serverSteps[0].id) return [];
+    const done = serverSteps.filter((one) => one.completed).length;
+    const target = serverSteps.find((one) => one.id === activeStepId) ?? serverSteps.find((one) => one.completed);
+    const ready = done === serverSteps.length;
+    return [{ id: 'server_access', name: `Set up servers (${done}/${serverSteps.length})`, status: ready ? (serverSteps.some((one) => one.server_type === 'TOFA') ? 'Details added' : 'Done') : isServerStep(activeStepId) ? 'Do this now' : 'Not done yet', completed: ready, isActive: isServerStep(currentStepId), isNext: isServerStep(activeStepId),
+      onSelect: target && select(target), icon: <FontAwesomeIcon icon={faServer} className="text-xs" /> }];
+  });
 
   if (loading) {
     return (
@@ -845,102 +844,11 @@ export const InviteWizardPage = () => {
   }
 
   if (completion) {
+    const servers = completion.state.servers;
     return (
       <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <div className="w-full max-w-2xl">
-          <div className="bg-linear-to-br from-success/10 to-primary/10 border border-green-200 dark:border-green-500/20 rounded-xl p-8 shadow-lg">
-            <div className="text-center mb-8">
-              <div className="w-20 h-20 rounded-full bg-green-100/20 flex items-center justify-center mx-auto mb-6">
-              <FontAwesomeIcon icon={faCircleCheck} className="text-green-600 dark:text-green-400 text-3xl" />
-              </div>
-              <h2 className="text-3xl font-bold text-green-600 dark:text-green-400 mb-3">{completion.username ? `Welcome, ${completion.username}!` : 'Setup complete!'}</h2>
-              <p className="text-muted-foreground text-lg">Your invitation has been completed successfully</p>
-              {completion.state.invite.plan ? <p className="text-muted-foreground mt-2">You’re on the {completion.state.invite.plan.values.name} plan.</p> : null}
-              {completion.state.meta.service_sign_in && serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM', 'TOFA'].includes(server.service_type))) ? (
-                <p className="text-muted-foreground mt-2">{serviceSignInNotice(completion.servers.filter(server => ['PLEX', 'JELLYFIN', 'EMBY', 'AUDIOBOOKSHELF', 'KAVITA', 'KOMGA', 'ROMM', 'TOFA'].includes(server.service_type)))}</p>
-              ) : (
-                <p className="text-muted-foreground mt-2">Your media access is separate from signing in to MUM. Contact your administrator if you need access to MUM.</p>
-              )}
-            </div>
-
-            {state.plex.authenticated || state.discord.authenticated ? (
-              <div className="space-y-3 mb-8">
-                {state.plex.authenticated && state.plex.user && (
-                  <div className="bg-[#e5a00d]/10 border border-[#e5a00d]/20 rounded-lg p-4">
-                    <div className="flex items-start gap-3">
-                      <div className="w-6 h-6 rounded-full bg-[#e5a00d]/20 flex items-center justify-center shrink-0 mt-0.5">
-                        <FontAwesomeIcon icon={faRightToBracket} className="text-[#e5a00d] text-xs" />
-                      </div>
-                      <div>
-                        <h4 className="font-medium text-[#e5a00d] mb-1">Plex Account Connected</h4>
-                        <p className="text-sm text-foreground/80">
-                          Authenticated as <strong>{state.plex.user.username}</strong>
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {state.discord.authenticated && state.discord.user && (
-                  <div className="bg-[#5865F2]/10 border border-[#5865F2]/20 rounded-lg p-4">
-                    <div className="flex items-start gap-3">
-                      <Avatar className="size-6 mt-0.5">
-                        {discordAvatarUrl ? (
-                          <AvatarImage
-                            src={discordAvatarUrl}
-                            alt={`${state.discord.user.username ?? 'Discord'} avatar`}
-                          />
-                        ) : (
-                          <AvatarFallback className="bg-[#5865F2]/20">
-                            <FontAwesomeIcon icon={faDiscord} className="text-[#5865F2] text-xs" />
-                          </AvatarFallback>
-                        )}
-                      </Avatar>
-                      <div>
-                        <h4 className="font-medium text-[#5865F2] mb-1">Discord Account Connected</h4>
-                        <p className="text-sm text-foreground/80">
-                          Linked as <strong>{state.discord.user.username}</strong>
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : null}
-
-            <div className="bg-muted/50 border rounded-lg p-6 mb-8">
-              <div className="flex items-center justify-center gap-3 mb-4">
-                <div className="w-8 h-8 rounded-full bg-green-100/20 flex items-center justify-center">
-                  <FontAwesomeIcon icon={faServer} className="text-green-600 dark:text-green-400 text-sm" />
-                </div>
-                <h3 className="font-medium text-foreground text-lg">Media Server Access</h3>
-              </div>
-              <div className="space-y-2">
-                {completion.servers.map((server) => (
-                  <div key={server.name} className="flex items-center justify-between gap-2 text-sm bg-surface rounded-lg p-3">
-                    <div className="flex items-center gap-2">
-                      <div className="w-4 h-4 rounded-full bg-green-100/20 flex items-center justify-center">
-                        <FontAwesomeIcon icon={faCheck} className="text-green-600 dark:text-green-400 text-xs" />
-                      </div>
-                      <span className="font-medium">{server.name}</span>
-                      <span className="text-xs text-muted-foreground">({server.service_type})</span>
-                    </div>
-                    {server.access_url && (
-                      <Button asChild variant="ghost" size="sm">
-                        <a href={server.access_url} target="_blank" rel="noreferrer" className="gap-1">
-                          Open
-                          <FontAwesomeIcon icon={faExternalLinkAlt} className="text-xs" />
-                        </a>
-                      </Button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="text-center text-sm text-muted-foreground">
-              <p>You can now access all the servers listed above with your credentials</p>
-            </div>
-          </div>
+        <div className="w-full max-w-2xl bg-surface border rounded-xl p-5 sm:p-8 shadow-lg">
+          <InviteDone servers={servers} state={completion.state} signIn={completion.state.meta.service_sign_in ? serviceSignInNotice(servers) : ''} />
         </div>
       </div>
     );
@@ -952,17 +860,16 @@ export const InviteWizardPage = () => {
         <div className="bg-surface border rounded-xl shadow-lg overflow-hidden">
           {/* Header */}
           <div className="bg-linear-to-r from-primary/10 to-secondary/10 p-6 text-center border-b border">
-            <div className="w-16 h-16 rounded-full bg-primary/20 flex items-center justify-center mx-auto mb-4">
-              <FontAwesomeIcon icon={faEnvelopeOpenText} className="text-primary text-2xl" />
-            </div>
-            <h1 className="text-2xl font-bold text-foreground mb-2">You're Invited!</h1>
-            <p className="text-muted-foreground text-sm">
-              Join <strong className="text-primary">{state.meta.server_label}</strong> and start streaming
+            <h1 className="text-2xl font-bold text-foreground wrap-anywhere">{inviteTitle(state.servers)}</h1>
+            <p className="mt-1 text-muted-foreground text-sm wrap-anywhere">
+              {state.invite.plan
+                ? <>Your invite, on the {state.invite.plan.values.name} plan. {joinTerms(state.invite.plan.values)}{state.invite.plan.pay_first ? '. You pay at the end, before your access is set up.' : ''}</>
+                : 'Your invite'}
             </p>
           </div>
 
           {/* Content */}
-          <div className="p-6 sm:p-8">
+          <div className="p-4 sm:p-8">
             {draft.current?.paying && state.invite.plan ? (
               <InvitePayment draft={draft.current} plan={state.invite.plan} returned={returned} onStartOver={startOver}
                 onCompleted={(receipt) => { if (draft.current) finish(draft.current, receipt); }} />
@@ -1051,176 +958,26 @@ export const InviteWizardPage = () => {
                 ) : null}
 
                 {state.meta.needs_skip_choice ? null : (<>
-                {state.invite.plan && currentStepId !== 'plan' && currentStepId !== 'pay' ? (
-                  <div className="mb-6 flex items-center gap-3 rounded-xl border bg-muted/40 p-4">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/20"><FontAwesomeIcon icon={faCreditCard} className="size-4 text-primary" /></span>
-                    <div className="min-w-0">
-                      <p className="font-medium wrap-break-word">You’re joining the {state.invite.plan.values.name} plan</p>
-                      <p className="text-sm text-muted-foreground">{joinTerms(state.invite.plan.values)}{state.invite.plan.pay_first ? '. You pay at the end, before your access is set up.' : ''}</p>
-                    </div>
-                  </div>
-                ) : null}
-                {/* Progress Steps */}
-                {state.steps.length > 0 && (
-                  <div className="mb-8">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="font-medium text-foreground">Setup Progress</h2>
-                    <span className="text-sm text-muted-foreground">
-                      {completedCount} of {state.steps.length} completed
-                    </span>
-                  </div>
-                  <div className="flex flex-col gap-3">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    {groupedProgressSteps.map((step, index) => {
+                {(completing || finishProblem) && allStepsComplete ? null : <AccessNotice state={state} />}
+                <InviteStepList steps={steps} />
+                {grouped ? (
+                  <ul aria-label="Servers" className="mb-6 grid max-h-48 grid-cols-1 gap-2 overflow-y-auto rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
+                    {serverSteps.map((step) => {
+                      const onSelect = select(step), now = step.id === activeStepId && !step.completed;
                       return (
-                        <div key={step.id} className="flex items-center w-full sm:flex-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (step.canSelect && step.targetStepId) {
-                                selectStep(step.targetStepId);
-                              }
-                            }}
-                          disabled={!step.canSelect}
-                          className={cn(
-                            'flex items-center gap-2 p-3 rounded-lg transition-colors flex-1',
-                            'disabled:cursor-not-allowed disabled:opacity-60',
-                            step.completed
-                              ? 'bg-primary/10 border border-primary/20'
-                              : step.isActive
-                              ? 'bg-amber-50 dark:bg-amber-400/10 border border-amber-200 dark:border-amber-500/20'
-                              : 'bg-muted/50 border'
-                          )}
-                        >
-                          <div
-                            className={cn(
-                              'w-6 h-6 rounded-full flex items-center justify-center shrink-0',
-                              step.completed
-                                ? 'bg-primary text-primary-content'
-                                : step.isActive
-                                ? 'bg-amber-100 text-amber-600 dark:text-amber-400-content'
-                                : 'bg-muted text-muted-foreground'
-                            )}
-                          >
-                            {step.completed ? (
-                              <FontAwesomeIcon icon={faCheck} className="text-xs" />
-                            ) : (
-                              step.icon
-                            )}
-                          </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className={cn(
-                                    'text-xs font-medium truncate',
-                                    step.completed
-                                      ? 'text-primary'
-                                      : step.isActive
-                                      ? 'text-amber-600 dark:text-amber-400'
-                                      : 'text-muted-foreground'
-                                  )}
-                                >
-                                  {step.name}
-                                </span>
-                                {!step.required && (
-                                  <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                    Optional
-                                  </span>
-                                )}
-                              </div>
-                              {step.meta ? (
-                                <p className="text-[10px] text-muted-foreground mt-0.5">{step.meta}</p>
-                              ) : null}
-                            </div>
-                        </button>
-                        {index < groupedProgressSteps.length - 1 && (
-                          <div
-                            className={cn(
-                              'hidden sm:block w-3 h-0.5 mx-1',
-                              step.completed ? 'bg-primary' : 'bg-muted'
-                            )}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                    </div>
-                    {serverAccessSteps.length > 0 ? (
-                      <div className="rounded-lg border bg-muted/30 p-3">
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                            Server Access Steps
-                          </span>
-                          <span className="text-xs text-muted-foreground">
-                            {serverAccessCompletedCount}/{serverAccessSteps.length} completed
-                          </span>
-                        </div>
-                        <div className="max-h-48 overflow-y-auto pr-1">
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            {serverAccessSteps.map((step) => {
-                              const canSelectStep = step.completed || step.id === activeStepId;
-                              const isActiveServerStep = step.id === currentStepId;
-                              return (
-                                <button
-                                  key={step.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (canSelectStep) selectStep(step.id);
-                                  }}
-                                  disabled={!canSelectStep}
-                                  className={cn(
-                                    'flex items-center justify-between rounded-md border px-3 py-2 text-left transition-colors',
-                                    'disabled:cursor-not-allowed disabled:opacity-60',
-                                    step.completed
-                                      ? 'bg-primary/10 border-primary/20'
-                                      : isActiveServerStep
-                                      ? 'bg-amber-50 dark:bg-amber-400/10 border-amber-200 dark:border-amber-500/20'
-                                      : 'bg-background/60 border-border'
-                                  )}
-                                >
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <div
-                                      className={cn(
-                                        'w-5 h-5 rounded-full flex items-center justify-center shrink-0',
-                                        step.completed
-                                          ? 'bg-primary text-primary-content'
-                                          : isActiveServerStep
-                                          ? 'bg-amber-100 text-amber-600 dark:text-amber-400-content'
-                                          : 'bg-muted text-muted-foreground'
-                                      )}
-                                    >
-                                      {step.completed ? (
-                                        <FontAwesomeIcon icon={faCheck} className="text-[10px]" />
-                                      ) : (
-                                        renderStepIcon(step)
-                                      )}
-                                    </div>
-                                    <span className="text-xs font-medium truncate">
-                                      {step.server_name ?? step.name}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={cn(
-                                      'text-[10px] font-medium ml-2 shrink-0',
-                                      step.completed
-                                        ? 'text-primary'
-                                        : isActiveServerStep
-                                        ? 'text-amber-600 dark:text-amber-400'
-                                        : 'text-muted-foreground'
-                                    )}
-                                  >
-                                    {step.completed ? 'Done' : isActiveServerStep ? 'Current' : 'Pending'}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    ) : null}
-                </div>
-              </div>
-            )}
+                        <li key={step.id} className="flex min-w-0">
+                          <button type="button" onClick={onSelect} disabled={!onSelect} aria-current={step.id === currentStepId ? 'step' : undefined}
+                            className={cn('flex min-w-0 flex-1 items-center gap-2 rounded-md border px-3 py-2 text-left text-xs transition-colors',
+                              step.completed ? 'border-primary/20 bg-primary/10' : now ? 'border-amber-200 bg-amber-50 dark:border-amber-500/20 dark:bg-amber-400/10' : 'bg-background/60')}>
+                            <span aria-hidden className="flex w-5 shrink-0 justify-center">{step.completed ? <FontAwesomeIcon icon={faCheck} className="text-primary" /> : renderStepIcon(step)}</span>
+                            <span className="min-w-0 flex-1 font-medium wrap-anywhere">{stepName(step)}</span>
+                            <span className={cn('shrink-0', step.completed ? 'text-primary dark:text-blue-400' : now ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>{stepStatus(step, now)}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : null}
 
             {/* Step Content */}
             <div className="step-content space-y-6">
@@ -1235,16 +992,16 @@ export const InviteWizardPage = () => {
                       <FontAwesomeIcon icon={faUserPlus} className="text-primary text-lg" />
                     </div>
                     <div>
-                      <h2 className="text-xl font-semibold text-foreground mb-1">{accountStep?.name}</h2>
+                      <h2 className="text-xl font-semibold text-foreground mb-1">{accountStep ? stepName(accountStep) : null}</h2>
                       <p className="text-sm text-muted-foreground">
-                        {state.servers.some(server => server.service_type !== 'PLEX' && server.service_type !== 'TOFA') ? 'Choose credentials for your media server accounts. These are not a MUM password.' : 'Enter the email address where Tofa should send its invitation.'}
+                        Choose credentials for your media server accounts. These are not a MUM password.
                       </p>
                     </div>
                   </div>
 
                   <form onSubmit={handleAccountSubmit} className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {state.servers.some(server => server.service_type !== 'PLEX' && server.service_type !== 'TOFA') && <div className="space-y-2">
+                      <div className="space-y-2">
                         <Label htmlFor="username">Username</Label>
                         <Input
                           id="username"
@@ -1256,9 +1013,9 @@ export const InviteWizardPage = () => {
                         {accountErrors.username && (
                           <p className="text-xs text-red-600 dark:text-red-400">{accountErrors.username.join(', ')}</p>
                         )}
-                      </div>}
+                      </div>
 
-                      <div className="space-y-2">
+                      {state.account.asks_email ? <div className="space-y-2">
                         <Label htmlFor="email">Email</Label>
                         <Input
                           id="email"
@@ -1271,9 +1028,8 @@ export const InviteWizardPage = () => {
                         {accountErrors.email && (
                           <p className="text-xs text-red-600 dark:text-red-400">{accountErrors.email.join(', ')}</p>
                         )}
-                      </div>
+                      </div> : null}
 
-                      {state.servers.some(server => server.service_type !== 'PLEX' && server.service_type !== 'TOFA') && <>
                       <div className="space-y-2">
                         <Label htmlFor="password">Password</Label>
                         <Input
@@ -1303,12 +1059,10 @@ export const InviteWizardPage = () => {
                           <p className="text-xs text-red-600 dark:text-red-400">{accountErrors.confirm_password.join(', ')}</p>
                         )}
                       </div>
-                      </>}
                     </div>
 
                     {/* Shared credentials only apply to servers where an account is created
                         for the invitee; Plex access comes from their own Plex sign-in. */}
-                    {state.servers.some((server) => server.service_type !== 'PLEX' && server.service_type !== 'TOFA') && (
                     <div className="bg-blue-50 dark:bg-blue-400/10 border border-blue-200 dark:border-blue-500/20 rounded-lg p-4 mt-6">
                       <div className="flex items-start gap-3 mb-4">
                         <div className="w-6 h-6 rounded-full bg-blue-100/20 flex items-center justify-center shrink-0 mt-0.5">
@@ -1338,7 +1092,7 @@ export const InviteWizardPage = () => {
                           </div>
                         </label>
 
-                        <label className="flex items-center gap-3 cursor-pointer">
+                        {state.account.asks_email ? <label className="flex items-center gap-3 cursor-pointer">
                           <Checkbox
                             checked={accountForm.use_same_email}
                             onCheckedChange={(checked) =>
@@ -1351,7 +1105,7 @@ export const InviteWizardPage = () => {
                               This email will be used for applicable media servers
                             </p>
                           </div>
-                        </label>
+                        </label> : null}
 
                         <label className="flex items-center gap-3 cursor-pointer">
                           <Checkbox
@@ -1369,7 +1123,6 @@ export const InviteWizardPage = () => {
                         </label>
                       </div>
                     </div>
-                    )}
 
                     <div className="pt-4">
                       <Button type="submit" className="w-full h-12" disabled={savingAccount}>
@@ -1390,7 +1143,7 @@ export const InviteWizardPage = () => {
                 </div>
               )}
 
-              {state.discord.authenticated && state.discord.user && (
+              {currentStepId === 'discord' && state.discord.authenticated && state.discord.user && (
                 <div className="mb-8 rounded-lg border border-[#5865F2]/20 bg-[#5865F2]/10 p-4">
                   <div className="flex items-start gap-3">
                     <Avatar className="mt-0.5">
@@ -1406,7 +1159,7 @@ export const InviteWizardPage = () => {
                       )}
                     </Avatar>
                     <div>
-                      <h3 className="font-medium text-[#5865F2] mb-1">Discord Account Linked</h3>
+                      <h3 className="font-medium text-[#5865F2] mb-1">Discord is connected</h3>
                       <p className="text-sm text-foreground/80">
                         Linked as <strong>{state.discord.user.username}</strong>
                       </p>
@@ -1421,234 +1174,28 @@ export const InviteWizardPage = () => {
                 </div>
               )}
 
-              {/* Discord Step */}
               {state.discord.oauth_enabled && currentStepId === 'discord' && !state.discord.authenticated && (
-                <div className="bg-muted/50 border rounded-lg p-6">
-                  <div className="flex items-center gap-3 mb-6">
-                    <div className="w-10 h-10 rounded-full bg-[#5865F2]/20 flex items-center justify-center shrink-0">
-                      <FontAwesomeIcon icon={faDiscord} className="text-[#5865F2] text-lg" />
-                    </div>
-                    <div>
-                      <h2 className="text-xl font-semibold text-foreground mb-1">Discord Authentication</h2>
-                      <div className='flex items-center gap-2 min-w-0'>
-                        <p className="text-sm text-muted-foreground">
-                          {state.discord.requires_auth ? 'Required to continue with your invite' : 'Connect your Discord account'}
-                        </p>
-                        {!state.discord.requires_auth && (
-                          <span className="inline-flex items-center px-2 py-1 rounded-full text-xs bg-muted/50 text-muted-foreground mt-1">
-                            Optional
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {state.discord.guild_error && (
-                    <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 mb-6">
-                      <div className="flex items-start gap-3">
-                        <div className="w-6 h-6 rounded-full bg-destructive/20 flex items-center justify-center shrink-0 mt-0.5">
-                          <FontAwesomeIcon icon={faTriangleExclamation} className="text-destructive text-xs" />
-                        </div>
-                        <div>
-                          <h4 className="font-medium text-destructive mb-1">Discord Server Membership Required</h4>
-                          <p className="text-sm text-foreground/80">{state.discord.guild_error}</p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {state.discord.requires_guild && (
-                    <div className="bg-[#5865F2]/10 border border-[#5865F2]/20 rounded-lg p-4 mb-6">
-                      <div className="flex items-start gap-3">
-                        <div className="w-6 h-6 rounded-full bg-[#5865F2]/20 flex items-center justify-center shrink-0 mt-0.5">
-                          <FontAwesomeIcon icon={faInfo} className="text-[#5865F2] text-xs" />
-                        </div>
-                        <div>
-                          <h4 className="font-medium text-[#5865F2] mb-1">Discord Server Required</h4>
-                          <p className="text-sm text-foreground/80 mb-3">
-                            You must be a member of our Discord server to accept this invite.
-                          </p>
-                          {state.discord.invite_url && (
-                            <Button
-                              asChild
-                              size="sm"
-                              className="bg-[#5865F2] text-white hover:bg-[#4752C4]"
-                            >
-                              <a href={state.discord.invite_url} target="_blank" rel="noopener noreferrer" className="gap-2">
-                                <FontAwesomeIcon icon={faDiscord} />
-                                Join Discord Server First
-                                <FontAwesomeIcon icon={faExternalLinkAlt} className="text-xs" />
-                              </a>
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-          <Button
-            onClick={handleStartDiscord}
-            disabled={startingDiscord}
-            className="w-full h-12 bg-[#5865F2] hover:bg-[#4752C4] text-white"
-          >
-            {startingDiscord ? (
-              <>
-                <Spinner className="mr-2 size-3" />
-                Preparing...
-              </>
-                    ) : (
-                      <>
-                        <FontAwesomeIcon icon={faDiscord} className="mr-2" />
-                        Continue with Discord
-                      </>
-                    )}
-                  </Button>
-                </div>
+                <ConnectDiscord state={state} waiting={connectingDiscord} joined={joinedDiscord} onJoined={rememberJoined} onConnect={() => void connectDiscord()} />
               )}
 
-              {/* Plex Step */}
-              {state.plex.has_plex_servers && currentStepId === 'plex' && (
-                <div className="bg-muted/50 border rounded-lg p-6">
-                  {state.plex.authenticated ? (
-                    <div className="flex items-center gap-3 mb-6">
-                      <div className="w-10 h-10 rounded-full bg-[#e5a00d]/20 flex items-center justify-center shrink-0">
-                        <svg className="w-5 h-5 text-[#e5a00d]" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
-                          <path d="M22 25.5h48L116 94l-46 68.5H22L68.5 94Zm109.8 56L108 46l14-20.5h48zm-.3 23.5c10.979 17.625 25.52 38.875 38.5 49.5-11.149 13.635-34.323 32.278-62.5-14z" />
-                        </svg>
-                      </div>
-                      <div>
-                        <h2 className="text-xl font-semibold text-foreground mb-1">{plexServerName} Connected</h2>
-                        <p className="text-sm text-muted-foreground">
-                          {state.plex.user?.username ? (
-                            <>
-                              Authenticated as <strong>{state.plex.user.username}</strong>
-                            </>
-                          ) : (
-                            'Your Plex account is linked.'
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center gap-3 mb-6">
-                        <div className="w-10 h-10 rounded-full bg-[#e5a00d]/20 flex items-center justify-center shrink-0">
-                          <svg className="w-5 h-5 text-[#e5a00d]" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
-                            <path d="M22 25.5h48L116 94l-46 68.5H22L68.5 94Zm109.8 56L108 46l14-20.5h48zm-.3 23.5c10.979 17.625 25.52 38.875 38.5 49.5-11.149 13.635-34.323 32.278-62.5-14z" />
-                          </svg>
-                        </div>
-                        <div>
-                          <h2 className="text-xl font-semibold text-foreground mb-1">{plexServerName} Authentication</h2>
-                          <p className="text-sm text-muted-foreground">
-                            Sign in with {plexServerName} to get access to shared libraries
-                          </p>
-                        </div>
-                      </div>
+              {currentStepId === 'discord' && !state.discord.oauth_enabled ? (
+                <Alert variant="warning"><FontAwesomeIcon icon={faTriangleExclamation} /><AlertTitle>Discord sign-in isn’t available right now</AlertTitle><AlertDescription>This invite needs it. Tell the person who invited you, or try again later.</AlertDescription></Alert>
+              ) : null}
 
-                      {plexServer && <IncludedLibraries key={plexServer.id} libraries={plexServer.libraries} service={plexServer.service_type} />}
+              {state.plex.has_plex_servers && currentStepId === 'plex' ? (
+                <ConnectPlex state={state} waiting={connectingPlex} busy={completing} finishes={finishesWithPlex(state)} onConnect={() => void connectPlex()}>
+                  {plexServer ? <>
+                    <IncludedLibraries key={plexServer.id} libraries={plexServer.libraries} service={plexServer.service_type} />
+                    <div className="mb-5"><ServerAccessDetails server={plexServer} invite={state.invite} /></div>
+                  </> : null}
+                </ConnectPlex>
+              ) : null}
 
-                      {state.plex.conflict && (
-                        <div className="bg-amber-50 dark:bg-amber-400/10 border border-amber-200 dark:border-amber-500/20 rounded-lg p-4 mb-6">
-                          {state.plex.conflict.type === 'can_link' ? (
-                            <div className="space-y-3">
-                              <div className="flex items-start gap-3">
-                                <FontAwesomeIcon icon={faTriangleExclamation} className="text-amber-600 dark:text-amber-400 mt-0.5" />
-                                <div>
-                                  <p className="text-sm">
-                                    We found an existing local account for <strong>{state.plex.conflict.plex_username}</strong>.
-                                    You can link it or use a different Plex account.
-                                  </p>
-                                </div>
-                              </div>
-                              <div className="flex gap-2">
-                                <Button
-                                  variant="default"
-                                  size="sm"
-                                  onClick={() => handleResolvePlex('link_existing')}
-                                >
-                                  Link Existing
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleResolvePlex('use_different')}
-                                >
-                                  Use Different Account
-                                </Button>
-                              </div>
-                            </div>
-                          ) : (
-                            <p className="text-sm">
-                              {state.plex.conflict.message ?? 'Plex account conflict detected. Please try a different account.'}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <Button
-                        onClick={handleStartPlex}
-                        disabled={startingPlex}
-                        className="w-full h-12 bg-[#e5a00d] hover:bg-[#cc8f0a] text-white"
-                      >
-                        {startingPlex ? (
-                          <>
-                            <Spinner className="mr-2 size-3" />
-                            Preparing...
-                          </>
-                        ) : (
-                          <>
-                            <svg className="w-4 h-4 mr-2" viewBox="0 0 192 192" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
-                              <path d="M22 25.5h48L116 94l-46 68.5H22L68.5 94Zm109.8 56L108 46l14-20.5h48zm-.3 23.5c10.979 17.625 25.52 38.875 38.5 49.5-11.149 13.635-34.323 32.278-62.5-14z" />
-                            </svg>
-                            Continue with {plexServerName}
-                          </>
-                        )}
-                      </Button>
-                      <p className="mt-2 text-center text-xs text-muted-foreground">
-                        Once your invite is complete, the {plexServerName} invitation is accepted for you automatically.
-                      </p>
-                    </>
-                  )}
-
-                  {state.plex.authenticated && plexServer && <IncludedLibraries key={plexServer.id} libraries={plexServer.libraries} service={plexServer.service_type} />}
-                  {/* Plex Server Access Details */}
-                  {plexServer ? (
-                    <ServerAccessDetails
-                      server={plexServer}
-                      invite={state.invite}
-                    />
-                  ) : null}
-                </div>
-              )}
-
-              {/* Tofa: it emails its own invitation to the account's email, where
-                  the invitee signs in to Tofa or creates a Tofa account. */}
-              {(() => {
-                const tofa = state.servers.find((s) => s.id === activeServerId && s.service_type === 'TOFA');
-                if (!tofa) return null;
-                const email = state.account.data?.email;
-                return (
-                  <div key={tofa.id} className="bg-muted/50 border rounded-lg p-6">
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center shrink-0">
-                        <ServiceIcon serviceType="tofa" className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <h2 className="text-xl font-semibold text-foreground mb-1">{tofa.name}</h2>
-                        <p className="text-sm text-muted-foreground">Tofa sends its own invitation by email.</p>
-                      </div>
-                    </div>
-                    <IncludedLibraries libraries={tofa.libraries} service={tofa.service_type} />
-                    <p className="text-sm text-muted-foreground mb-4">
-                      When you finish, {tofa.name}&apos;s invitation goes to {email ? <strong className="text-foreground">{email}</strong> : 'the email in your account'}. Open it to sign in to Tofa, or create a Tofa account, and accept.
-                    </p>
-                    <Button variant="outline" size="sm" onClick={() => selectStep('user_account')}>
-                      <FontAwesomeIcon icon={faUserPlus} />
-                      Change email
-                    </Button>
-                  </div>
-                );
-              })()}
+              {tofaServer ? (
+                <TofaEmail key={tofaServer.id} email={state.tofa_email} onSave={saveTofaEmail}>
+                  <IncludedLibraries libraries={tofaServer.libraries} service={tofaServer.service_type} />
+                </TofaEmail>
+              ) : null}
 
               {/* Server Credentials */}
               {(() => {
@@ -1761,67 +1308,14 @@ export const InviteWizardPage = () => {
                 );
               })()}
 
-              {state.steps.length > 0 && (
+              {previousStepId && (selectedStepId || isFormStep) || nextStepId ? (
                 <div className="flex items-center justify-between gap-3 pt-2">
-                  {previousStepId ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => selectStep(previousStepId)}
-                    >
-                      <FontAwesomeIcon icon={faArrowLeft} className="mr-2" />
-                      Previous
-                    </Button>
-                  ) : (
-                    <span />
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => selectStep(nextStepId)}
-                    disabled={!nextStepId}
-                  >
-                    Next
-                    <FontAwesomeIcon icon={faArrowRight} className="ml-2" />
-                  </Button>
+                  {previousStepId ? <Button type="button" variant="outline" onClick={() => selectStep(previousStepId)}><FontAwesomeIcon icon={faArrowLeft} />Previous</Button> : <span />}
+                  {nextStepId ? <Button type="button" variant="outline" onClick={() => selectStep(nextStepId)}>Next<FontAwesomeIcon icon={faArrowRight} /></Button> : null}
                 </div>
-              )}
+              ) : null}
 
-              {/* Complete Button */}
-              {allStepsComplete && (
-                <div className="bg-linear-to-br from-success/10 to-primary/10 border border-green-200 dark:border-green-500/20 rounded-lg p-8">
-                  <div className="text-center mb-8">
-                    <div className="w-20 h-20 rounded-full bg-green-100/20 flex items-center justify-center mx-auto mb-6">
-                      <FontAwesomeIcon icon={faCircleCheck} className="text-green-600 dark:text-green-400 text-3xl" />
-                    </div>
-                    <h2 className="text-2xl font-bold text-green-600 dark:text-green-400 mb-3">Ready to Complete Setup!</h2>
-                    <p className="text-muted-foreground text-lg">
-                      All steps completed - ready to create your accounts and grant access
-                    </p>
-                  </div>
-
-                  <Button
-                    onClick={() => void handleComplete()}
-                    disabled={completing}
-                    className="w-full h-14 text-lg"
-                  >
-                    {completing ? (
-                      <>
-                        <Spinner className="mr-2 size-4" />
-                        Finalizing...
-                      </>
-                    ) : (
-                      <>
-                        <FontAwesomeIcon icon={faCheck} className="mr-2" />
-                        Create All Accounts & Complete Setup
-                      </>
-                    )}
-                  </Button>
-                  <p className="text-xs text-muted-foreground text-center mt-4">
-                    This will set up your media server access and a MUM profile without a password.
-                  </p>
-                </div>
-              )}
+              {allStepsComplete ? <GetAccess state={state} busy={completing} problem={finishProblem} onFinish={() => void handleComplete()} onOtherPlex={currentStepId === 'plex' ? undefined : () => void connectPlex()} /> : null}
             </div>
                 </>)}
           </>

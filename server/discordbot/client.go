@@ -24,8 +24,11 @@ const (
 
 // Error codes of Discord's API that MUM tells apart.
 const (
-	UnknownChannel = 10003
-	UnknownMessage = 10008
+	UnknownChannel     = 10003
+	UnknownGuild       = 10004
+	UnknownMessage     = 10008
+	MissingAccess      = 50001
+	MissingPermissions = 50013
 )
 
 var (
@@ -62,6 +65,8 @@ type Application struct {
 type Guild struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Permissions is what the bot may do there. Only Guilds reads it.
+	Permissions string `json:"permissions"`
 }
 
 type Channel struct {
@@ -229,6 +234,15 @@ func (c *Client) Guild(ctx context.Context, id string) (Guild, error) {
 	var g Guild
 	err := c.call(ctx, http.MethodGet, "/guilds/"+id, nil, &g)
 	return g, err
+}
+
+// AddMember adds someone to a server with the access token they gave the bot's
+// application. Discord answers success for someone who is there already.
+func (c *Client) AddMember(ctx context.Context, guild, user, accessToken string) error {
+	body := struct {
+		AccessToken string `json:"access_token"`
+	}{accessToken}
+	return c.call(ctx, http.MethodPut, "/guilds/"+guild+"/members/"+user, body, nil)
 }
 
 func (c *Client) Channel(ctx context.Context, id string) (Channel, error) {

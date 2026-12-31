@@ -43,7 +43,7 @@ It always talks to the servers and Arr apps you add. The rest depends on what yo
 | TMDB and TheTVDB | Discover is on, for movies and shows | Searches and the titles people open, but not who they are. |
 | MusicBrainz, ListenBrainz, Cover Art Archive and Lidarr's picture service | Discover is on, for music | Searches and the albums people open, but not who they are. |
 | Seerr | You [import from it](../import-from-seerr/) | Nothing about anyone. MUM reads its people, requests and issues, and doesn't keep the API key. |
-| Discord | You set up signing in, destinations or the [bot](../discord-bot/) | Sign-ins, the messages you chose to post, and what the bot answers to requests and reports. |
+| Discord | You set up signing in, destinations or the [bot](../discord-bot/) | Sign-ins, the messages you chose to post, and what the bot answers to requests and reports. If you let the bot add guests to your Discord server, MUM also asks Discord to add them. |
 | Stripe | You take payments | What's needed to sell a plan. Card details go straight to Stripe. |
 | CARTO | You turn on the Live User Map | Which part of the map to draw. |
 

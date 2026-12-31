@@ -10,6 +10,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { faDiscord } from '@fortawesome/free-brands-svg-icons'
 import { useDiscordSettings, type DiscordSettings } from '../hooks/useSettings'
+import { AddMembersStatus } from '../components/integrations/AddMembersStatus'
 import { DiscordSettingsHeader } from '../components/integrations/DiscordSettingsHeader'
 import { appPaths } from '../router/appLinks'
 import { requestJson } from '../util/apiClient'
@@ -58,6 +59,7 @@ const buildDiscordFormState = (settings: DiscordSettings | null): DiscordFormSta
     default_require_discord_guild_membership: settings?.default_require_discord_guild_membership ?? false,
     sign_in_enabled: settings?.sign_in_enabled ?? false,
     sign_in_admins: settings?.sign_in_admins ?? false,
+    add_members: settings?.add_members ?? false,
   },
   meta: {
     revision: settings?.revision ?? 0,
@@ -91,7 +93,7 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
   }
 
   const handleToggle = (
-    field: 'enable_oauth' | 'default_require_discord_auth' | 'default_require_discord_guild_membership' | 'sign_in_enabled' | 'sign_in_admins',
+    field: 'enable_oauth' | 'default_require_discord_auth' | 'default_require_discord_guild_membership' | 'sign_in_enabled' | 'sign_in_admins' | 'add_members',
     value: boolean
   ) => {
     setFormValues((prev) => {
@@ -383,6 +385,23 @@ const DiscordSettingsForm = ({ initialState, refresh }: DiscordSettingsFormProps
                     </p>
                   </div>
                 )}
+
+                <div className="space-y-2 border-t pt-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <Label htmlFor="add_members">Add people to the server automatically</Label>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        When an invite requires your Discord server, people join it by signing in, without leaving the invite. Uses MUM's Discord bot. When this is off, they join with your invite link.
+                      </p>
+                    </div>
+                    <Switch id="add_members" checked={formValues.add_members && serverKnown} onCheckedChange={(checked) => handleToggle('add_members', checked)} disabled={oauthDisabled || !serverKnown} />
+                  </div>
+                  {formValues.add_members && serverKnown && !oauthDisabled && (
+                    formMeta.guild_id && formValues.server_invite_url === initialState.values.server_invite_url && formValues.guild_id === initialState.values.guild_id
+                      ? <AddMembersStatus />
+                      : <p className="text-xs text-muted-foreground">Save to check the bot in this Discord server.</p>
+                  )}
+                </div>
               </div>
             </div>
 

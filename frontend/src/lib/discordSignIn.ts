@@ -78,10 +78,27 @@ export function discordRedirectHint(problem: string | null | undefined): string 
   return null;
 }
 
+export const DISCORD_ADD_MEMBERS_PATH = '/api/settings/discord/add-members';
+
+// Whether MUM's bot can add people to the Discord server, and the link that
+// gives it what is missing.
+export type DiscordAddMembers = { problem: 'no_bot' | 'other_app' | 'not_in_server' | 'no_permission' | null; invite_url: string | null };
+
+// What to do about a bot that can't add people.
+export function addMembersStatus({ problem }: DiscordAddMembers): { text: string; action: 'set_up' | 'add' | 'give_access' | null } {
+  switch (problem) {
+    case null: return { text: 'Ready. People are added when they connect Discord.', action: null };
+    case 'no_bot': return { text: 'This needs MUM’s Discord bot. It’s optional.', action: 'set_up' };
+    case 'other_app': return { text: 'The bot and Discord sign-in have to use the same Discord app.', action: null };
+    case 'not_in_server': return { text: 'The bot isn’t in this Discord server yet.', action: 'add' };
+    default: return { text: 'The bot isn’t allowed to invite people yet.', action: 'give_access' };
+  }
+}
+
 // What the Discord settings page edits.
 export type DiscordSettingsValues = {
   enable_oauth: boolean; client_id: string; client_secret: string; server_invite_url: string; guild_id: string;
-  default_require_discord_auth: boolean; default_require_discord_guild_membership: boolean; sign_in_enabled: boolean; sign_in_admins: boolean;
+  default_require_discord_auth: boolean; default_require_discord_guild_membership: boolean; sign_in_enabled: boolean; sign_in_admins: boolean; add_members: boolean;
 };
 
 // discordSettingsPayload is the save body: requiring
@@ -95,6 +112,7 @@ export function discordSettingsPayload(v: DiscordSettingsValues, revision: numbe
     revision, enable_oauth: on, client_id: v.client_id.trim(), client_secret: v.client_secret, server_invite_url: v.server_invite_url.trim(), guild_id: v.guild_id.trim(),
     default_require_discord_auth: on && (v.default_require_discord_auth || guild), default_require_discord_guild_membership: guild,
     sign_in_enabled: signIn, sign_in_admins: signIn && v.sign_in_admins,
+    add_members: on && v.add_members && (v.server_invite_url.trim() !== '' || v.guild_id.trim() !== ''),
     enable_membership_requirement: false, oauth_auth_url: '', redirect_uri_admin: '',
   };
 }

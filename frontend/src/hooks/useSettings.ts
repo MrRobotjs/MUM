@@ -1,5 +1,6 @@
 import { BACKUPS_PATH, fetchBackups, type Backups } from '../lib/backups';
 import useSWR from 'swr';
+import { DISCORD_ADD_MEMBERS_PATH, type DiscordAddMembers } from '../lib/discordSignIn';
 import { requestJson } from '../util/apiClient';
 import type { NetworkSettings } from '../lib/networkSettings';
 
@@ -26,6 +27,8 @@ export type DiscordSettings = {
   redirect_problem?: 'missing' | 'not_https' | null;
   sign_in_enabled?: boolean;
   sign_in_admins?: boolean;
+  // Invites add people to the Discord server when they connect Discord.
+  add_members?: boolean;
   // Someone who isn't an administrator changed the application: Discord isn't
   // used until an administrator allows it.
   sign_in_waiting?: boolean;
@@ -79,6 +82,16 @@ export const useBackups = () => {
     refreshInterval: (latest) => (latest?.data.making || latest?.data.restore?.state === 'checking' ? 1000 : latest?.data.restore?.state === 'ready' ? 5000 : 60000),
   });
   return { data: data?.data ?? null, loading: isLoading, error, refresh: mutate };
+};
+
+/** Whether MUM's bot can add people to the Discord server. MUM asks Discord each time, also when someone comes back to this page. */
+export const useDiscordAddMembers = (enabled: boolean) => {
+  const { data, error, isValidating, mutate } = useSWR<{ data: DiscordAddMembers }>(
+    enabled ? DISCORD_ADD_MEMBERS_PATH : null,
+    (url: string) => requestJson<{ data: DiscordAddMembers }>(url),
+    { shouldRetryOnError: false }
+  );
+  return { status: data?.data ?? null, error, checking: isValidating, check: () => mutate() };
 };
 
 /** How Discord is set up. Off (enabled false) reads nothing. */

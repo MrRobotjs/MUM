@@ -30,9 +30,9 @@ If the list is empty, MUM may still be reading the server. If it stays empty, op
 1. Click the link on the invite to copy it.
 2. Open a private window in your browser and paste the link. In a private window MUM doesn't know you're the owner.
 3. Fill in the form with a name you'll recognize, such as `test-guest`, and a password of at least 12 characters.
-4. Go through the remaining steps and choose **Create All Accounts & Complete Setup**.
+4. Go through the remaining steps and choose **Get access** at the end.
 
-**You should see** a green page that welcomes your guest by name and lists the server.
+**You should see** a page that says **You're all set**, with a button that opens the server.
 
 :::note[The link doesn't open?]
 The link starts with your **Public Address**, if you set one under **Settings → System → Network**. Check that this address works, or see [Open MUM to other people](../open-to-others/).

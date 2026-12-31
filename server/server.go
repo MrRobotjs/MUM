@@ -417,6 +417,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/settings/discord", a.getDiscordSettings)
 	handle("PATCH /api/settings/discord", a.saveDiscordSettings)
 	handle("POST /api/settings/discord/test", a.testDiscordSettings)
+	handle("GET /api/settings/discord/add-members", a.discordAddMembers)
 	handle("GET /api/settings/discord-bot", a.getDiscordBot)
 	handle("PUT /api/settings/discord-bot", a.updateDiscordBot)
 	handle("PUT /api/settings/discord-bot/token", a.setDiscordBotToken)

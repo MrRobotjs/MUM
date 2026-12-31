@@ -67,6 +67,8 @@ export type DisabledServer = {
 
 export type WizardAccount = {
   allowed: boolean;
+  /** The login has an email field. */
+  asks_email: boolean;
   completed: boolean;
   data: {
     username?: string | null;
@@ -117,6 +119,8 @@ export type WizardState = {
     oauth_enabled: boolean;
     requires_auth: boolean;
     requires_guild: boolean;
+    /** Connecting Discord also adds them to the Discord server. */
+    adds_members: boolean;
     authenticated: boolean;
     user: {
       username?: string;
@@ -131,6 +135,8 @@ export type WizardState = {
     guild_error?: string | null;
   };
   account: WizardAccount;
+  /** Where Tofa sends its invitation, or '' before they say. */
+  tofa_email: string;
   servers: WizardServer[];
   disabled_servers?: DisabledServer[];
   meta: {

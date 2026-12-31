@@ -292,7 +292,7 @@ func (a *App) discordAuthCallback(w http.ResponseWriter, r *http.Request) bool {
 	defer cancel()
 	stop := context.AfterFunc(a.provisionCtx, cancel)
 	defer stop()
-	identity, _, err := a.readDiscordIdentity(ctx, settings, a.discordRedirect(r.Context(), settings), code, false)
+	identity, _, err := a.readDiscordIdentity(ctx, settings, a.discordRedirect(r.Context(), settings), code, discordGuildIgnored)
 	if err != nil {
 		finish("failed", nil)
 		return true

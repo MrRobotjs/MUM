@@ -8,7 +8,7 @@ const (
 	apiExampleNetNow   = `{` + apiExampleNetwork + `, "running_listen": "0.0.0.0:5699", "https_detected": false, "connected_from": "172.18.0.1", "proxy_trust": "after_restart", "docker": true, "fixed_by": {"listen": "MUM_LISTEN", "trusted_proxies": null, "secure_cookies": null}, "restart_needed": ["trusted_proxies"]}`
 	apiExampleSignIn   = `{"passwordless_accounts": 2, "passwordless_admins": 1, "service_sign_in": true, "service_sign_in_admins": false, "authenticator_required_for": "administrators", "authenticators_missing": {"administrators": 1, "admin_roles": 3, "everyone": 24}, "own_authenticator": true}`
 	apiExampleDiscord  = `"enable_oauth": true, "client_id": "123456789012345678", "guild_id": "223456789012345678", "server_invite_url": "https://discord.gg/example", "redirect_uri_invite": "https://mum.example.com/api/discord/callback", "default_require_discord_auth": false,
- "default_require_discord_guild_membership": false, "sign_in_enabled": true, "sign_in_admins": false`
+ "default_require_discord_guild_membership": false, "sign_in_enabled": true, "sign_in_admins": false, "add_members": true`
 	apiExampleDiscordNow = `{` + apiExampleDiscord + `, "revision": 2, "sign_in_waiting": false, "client_secret_set": true, "guild_name": "My server", "verified_at": "2026-12-20T10:00:00Z", "invite_ready": true, "membership_ready": true, "redirect_problem": null,
  "enable_membership_requirement": false, "oauth_auth_url": null, "redirect_uri_admin": null, "admin_linked": false, "admin_user": null}`
 	apiExampleTMDB          = `{"built_in": true, "revision": 2, "source": "own", "updated_at": "2026-12-20T10:00:00Z"}`
@@ -203,12 +203,18 @@ var apiSettingDetails = map[string]apiDetail{
 			{Name: "server_invite_url", Type: "string", About: "An invite link to your Discord server that never expires."}, {Name: "redirect_uri_invite", Type: "string or null", About: "Where Discord sends people back to: this MUM's address with `/api/discord/callback`."},
 			{Name: "default_require_discord_auth", Type: "boolean", About: "New invites ask for a Discord account."}, {Name: "default_require_discord_guild_membership", Type: "boolean", About: "New invites also ask people to be on your Discord server."},
 			{Name: "sign_in_enabled", Type: "boolean", About: "People can sign in with Discord."}, {Name: "sign_in_admins", Type: "boolean", About: "People with admin roles can too. Changing it needs Administrator."},
+			{Name: "add_members", Type: "boolean", About: "Invites that ask for your Discord server add people to it when they connect Discord. It needs an invite link, and MUM's Discord bot with the same application. While the bot can't do it, people join with the invite link."},
 			{Name: "allow_sign_in", Type: "boolean", About: "`true` lets MUM use an application that waits (`sign_in_waiting`). Only for administrators."}},
 		Example: `{"revision": 1, ` + apiExampleDiscord + `, "client_secret": "the client secret"}`, Answer: apiExampleDiscordNow,
 		Errors: []apiError{apiBadBody, {400, "DISCORD_REVISION_REQUIRED", "The revision is missing."}, {400, "INVALID_DISCORD_SETTINGS", "An ID, a link or the secret isn't valid."}, {400, "DISCORD_CREDENTIALS_REQUIRED", "Discord needs a client ID and secret to be turned on."},
-			{400, "DISCORD_OAUTH_REQUIRED", "The other choices need Discord to be on."}, {403, "FORBIDDEN", "A permission is missing. Changing who can sign in with Discord also needs Sign-in Settings, and `allow_sign_in` needs Administrator."}, {403, "ADMINISTRATOR_ONLY", "You change `sign_in_admins` without being an administrator."}, {400, "DISCORD_GUILD_REQUIRED", "Asking for membership needs an invite link."}, apiSettingsStale, apiNotJSON,
+			{400, "DISCORD_OAUTH_REQUIRED", "The other choices need Discord to be on."}, {403, "FORBIDDEN", "A permission is missing. Changing who can sign in with Discord also needs Sign-in Settings, and `allow_sign_in` needs Administrator."}, {403, "ADMINISTRATOR_ONLY", "You change `sign_in_admins` without being an administrator."}, {400, "DISCORD_GUILD_REQUIRED", "Asking for membership, or adding people, needs an invite link."}, apiSettingsStale, apiNotJSON,
 			{422, "DISCORD_FEATURE_UNAVAILABLE", "Something was sent that MUM doesn't have, such as its own authorize address."}, {422, "DISCORD_INVITE_EXPIRES", "The invite link expires."}, {422, "DISCORD_INVITE_INVALID", "Discord doesn't know the invite link."},
 			{502, "DISCORD_VERIFICATION_FAILED", "Discord refused the client ID and secret, or couldn't check them."}, {502, "DISCORD_UNREACHABLE", "Discord couldn't be reached to check the invite link."}},
+	},
+	"GET /api/settings/discord/add-members": {
+		Answer: `{"problem": "no_permission", "invite_url": "https://discord.com/oauth2/authorize?client_id=123456789012345678&permissions=19457&scope=bot+applications.commands&guild_id=223456789012345678"}`,
+		Errors: []apiError{{409, "DISCORD_GUILD_REQUIRED", "No invite link to your Discord server is saved."}, {409, "DISCORD_KEY_LOST", "The file `discord.key` is gone, so the bot's token can't be read."},
+			{422, "DISCORD_TOKEN_REFUSED", "Discord doesn't accept the bot's token."}, {502, "DISCORD_UNREACHABLE", "Discord couldn't be reached."}},
 	},
 	"POST /api/settings/discord/test": {
 		Body: []apiField{{Name: "type", Type: "string", About: "What to test.", Values: []string{"oauth"}}}, Example: `{"type": "oauth"}`, Answer: `{"success": true, "message": "Discord accepted the client ID and secret, and the invite link works"}`,

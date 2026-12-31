@@ -18,7 +18,7 @@ type Step = 'loading' | 'question' | 'approved' | 'wrong' | 'not_me' | 'ended' |
 const stepOf = (error: unknown): Step => ({ APPROVAL_ENDED: 'ended', APPROVAL_OTHER_ACCOUNT: 'other_account', APPROVAL_NEEDS_CODE: 'needs_code' } as const)[errorCode(error)] ?? 'failed';
 
 /** A step with nothing left to pick: what happened and what to do next. */
-export const SignInOutcome = ({ icon, tone, title, children, actions }: { icon: IconDefinition; tone?: 'default' | 'destructive'; title: string; children: ReactNode; actions?: ReactNode }) => (
+export const SignInOutcome = ({ icon, tone, title, children, actions }: { icon: IconDefinition; tone?: 'default' | 'success' | 'destructive'; title: string; children: ReactNode; actions?: ReactNode }) => (
   <div className="flex flex-col items-center gap-4 py-2 text-center">
     <IconCircle icon={icon} tone={tone} className="size-14 text-2xl" />
     <div className="space-y-2">

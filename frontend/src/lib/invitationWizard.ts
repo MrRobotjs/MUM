@@ -19,7 +19,7 @@ export type PublicInvitation = {
   // At least one invited server is open.
   accepting: boolean;
   grants: { server_id: number; all_libraries: boolean; library_ids: string[]; allow_downloads: boolean; allow_4k_transcode?: boolean; invite_to_plex_home?: boolean }[];
-  discord: { required: boolean; requires_guild: boolean; available: boolean; invite_url: string | null };
+  discord: { required: boolean; requires_guild: boolean; available: boolean; invite_url: string | null; adds_members?: boolean };
   // Invitees sign in to MUM with their media server login (SERVICE_SIGN_IN).
   service_sign_in?: boolean;
   // The plans to pick from, and the picked or only one. Servers and grants are
@@ -117,9 +117,9 @@ function publicSnapshot(value: unknown): PublicInvitation {
     return { server_id: g.server_id, all_libraries: g.all_libraries, library_ids: [...g.library_ids], allow_downloads: g.allow_downloads, allow_4k_transcode: g.allow_4k_transcode !== false, invite_to_plex_home: g.invite_to_plex_home === true };
   });
   const d = (v as { discord?: unknown }).discord as PublicInvitation['discord'] | undefined;
-  if (!d || typeof d.required !== 'boolean' || typeof d.requires_guild !== 'boolean' || typeof d.available !== 'boolean' || d.requires_guild && !d.required ||
+  if (!d || typeof d.required !== 'boolean' || typeof d.requires_guild !== 'boolean' || typeof d.available !== 'boolean' || d.adds_members !== undefined && typeof d.adds_members !== 'boolean' || d.requires_guild && !d.required ||
       d.invite_url !== null && !(typeof d.invite_url === 'string' && /^https:\/\/(discord\.gg\/|discord\.com\/invite\/)[A-Za-z0-9-]+$/.test(d.invite_url))) throw new Error('Invalid invitation Discord requirement');
-  const discord = { required: d.required, requires_guild: d.requires_guild, available: d.available, invite_url: d.invite_url };
+  const discord = { required: d.required, requires_guild: d.requires_guild, available: d.available, invite_url: d.invite_url, adds_members: d.adds_members === true };
   const serviceSignIn = (v as { service_sign_in?: unknown }).service_sign_in;
   if (serviceSignIn !== undefined && typeof serviceSignIn !== 'boolean') throw new Error('Invalid invitation sign-in setting');
   const plans = invitedPlansData(v.plans);
@@ -157,7 +157,8 @@ function plexProof(value: unknown): PlexProof {
   if ((p.status !== 'pending') !== (account !== null)) throw new Error('Invalid Plex sign-in status');
   return { id: p.id, status: p.status, account };
 }
-const discordMessages: Record<string, string> = { DISCORD_GUILD_REQUIRED: 'Join the required Discord server, then sign in again.', DISCORD_DENIED: 'Discord sign-in was cancelled.',
+const discordMessages: Record<string, string> = { DISCORD_GUILD_REQUIRED: 'You’re not in the Discord server yet. Join it, then continue here.', DISCORD_DENIED: 'Discord sign-in was cancelled. Try again.',
+  DISCORD_JOIN_FAILED: 'You couldn’t be added to the Discord server. Join it yourself, then continue here.',
   INVITATION_CHANGED: 'The invitation changed during sign-in. Sign in again.' };
 
 function savedAttempt(token: string, storage?: StoragePort): SavedAttempt | undefined {
@@ -251,6 +252,8 @@ async function loadWithPlan(token: string, storage: StoragePort | undefined): Pr
 
 export class InvitationDraft {
   private account?: DraftAccount;
+  // Where Tofa sends its invitation, once they typed it in Tofa's step.
+  private tofaEmail?: string;
   private credentials = new Map<number, Credentials>();
   private frozen?: RedemptionRequest;
   private pending?: Promise<RedemptionReceipt>;
@@ -273,6 +276,7 @@ export class InvitationDraft {
 
 	private uncertain: boolean;
   private discord: DiscordProof | null = null;
+  private startedDiscord: string | null = null;
   private plex: PlexProof | null = null;
   // The invitee chose to continue without the full or unavailable servers.
   private skipAgreed = false;
@@ -294,13 +298,32 @@ export class InvitationDraft {
     catch (error) { if ((error as { status?: number }).status === 404) this.discord = null; else throw error; }
   }
 
-  // Starting sends the browser to Discord; it is offered before any details are typed.
-  async startDiscord(): Promise<string> {
+  // Connecting Discord also adds them to the Discord server, unless that failed
+  // before: then they join with the invite link.
+  private addsMember() {
+    return this.invitation.discord.requires_guild && this.invitation.discord.adds_members === true && this.discord?.error_code !== 'DISCORD_JOIN_FAILED';
+  }
+
+  // Waits for the sign-in in the other window: verified, or why it didn't work.
+  async checkDiscord(): Promise<'pending' | 'verified' | 'failed'> {
+    const before = this.startedDiscord;
+    await this.refreshDiscord();
+    if (this.discordVerified()) return 'verified';
+    if (!this.discord || before && this.discord.authorization_id !== before) return 'pending';
+    return ['pending', 'exchanging'].includes(this.discord.status) ? 'pending' : 'failed';
+  }
+
+  // Returns Discord's address. inWindow: it opens in a window of its own, which closes afterwards.
+  async startDiscord(inWindow = false): Promise<string> {
     this.mutable();
     if (!this.invitation.discord.required || !this.invitation.discord.available) throw new Error('Discord sign-in is not available for this invitation');
-    const started = await publicRequest<{ authorization_id: string; redirect_url: string }>(this.token, '/discord-authorizations', { invitation_revision: this.invitation.revision }, true);
+    const started = await publicRequest<{ authorization_id: string; redirect_url: string }>(this.token, '/discord-authorizations', {
+      invitation_revision: this.invitation.revision, ...(inWindow ? { window: true } : {}),
+      ...(this.invitation.discord.requires_guild && !this.addsMember() ? { joined_already: true } : {}),
+    }, true);
     const url = new URL(started.redirect_url);
     if (url.protocol !== 'https:' || url.host !== 'discord.com' || url.pathname !== '/oauth2/authorize' || !url.searchParams.get('state')) throw new Error('Invalid Discord sign-in address');
+    this.startedDiscord = started.authorization_id;
     return url.href;
   }
 
@@ -376,6 +399,20 @@ export class InvitationDraft {
     return this.openServers().some(server => server.provider !== 'plex' && server.provider !== 'tofa');
   }
 
+  // Tofa's step asks for the email, so the login asks only where the email is
+  // itself a login (Komga) or no step after it does.
+  private loginAsksEmail() {
+    return this.needsServerCredentials() && (!this.hasTofa() || this.emailIsLogin());
+  }
+
+  private emailIsLogin() {
+    return this.openServers().some(server => server.provider === 'komga');
+  }
+
+  private tofaAddress() {
+    return this.tofaEmail ?? (this.emailIsLogin() ? this.account?.email ?? '' : '');
+  }
+
   private plexConfirmed() {
     return this.plex?.status === 'confirmed' && this.plex.account !== null;
   }
@@ -419,7 +456,7 @@ export class InvitationDraft {
 
   private checkAccount(account: DraftAccount) {
     if (this.needsServerCredentials() && !validUsername(account.username)) throw new Error('Enter a username of 1 to 255 characters');
-    if (this.hasTofa() && !validInviteEmail(account.email.trim())) throw new Error('Enter a valid email address for Tofa invitations');
+    if (this.hasTofa() && this.emailIsLogin() && !validInviteEmail(account.email.trim())) throw new Error('Enter a valid email address');
     if (this.needsServerCredentials() && !validPassword(account.password)) throw new Error('The password must be 12 to 1024 characters');
     if (this.needsServerCredentials() && account.password !== account.confirm_password) throw new Error('Passwords do not match');
   }
@@ -430,6 +467,13 @@ export class InvitationDraft {
     this.account = { ...account, username: account.username.trim(), email: account.email.trim() };
     // Changing shared choices invalidates prepared per-server details.
     this.credentials.clear();
+  }
+
+  saveTofaEmail(value: string) {
+    this.mutable();
+    const email = value.trim();
+    if (!validInviteEmail(email)) throw new Error('Enter a valid email address');
+    this.tofaEmail = email;
   }
 
   formFor(serverID: number): Credentials {
@@ -461,22 +505,21 @@ export class InvitationDraft {
       const grant = this.invitation.grants.find(g => g.server_id === s.id)!;
       const credentials = this.formFor(s.id);
       // Plex access comes from the invitee's Plex sign-in, not a username/password.
-      // Tofa sends an onboarding invite to the account's validated email.
+      // Tofa sends its own invitation to the email they give in its step.
       const plex = s.provider === 'plex';
       const tofa = s.provider === 'tofa';
       return { id: s.id, name: s.name, service_type: s.provider.toUpperCase(), color: s.color, access_url: s.access_url,
-        completed: plex ? this.plexConfirmed() : tofa ? Boolean(a && validInviteEmail(a.email)) : Boolean(a && !invitationCredentialError(s.provider, credentials.username, credentials.password)), all_libraries: grant.all_libraries,
+        completed: plex ? this.plexConfirmed() : tofa ? validInviteEmail(this.tofaAddress()) : Boolean(a && !invitationCredentialError(s.provider, credentials.username, credentials.password)), all_libraries: grant.all_libraries,
         credentials: a && !plex && !tofa ? { username: credentials.username, email: ['kavita','audiobookshelf','romm'].includes(s.provider) ? '' : credentials.email } : null, libraries: grant.all_libraries ? s.libraries : s.libraries.filter(l => grant.library_ids.includes(l.id)),
         features: { allow_downloads: grant.allow_downloads, invite_to_plex_home: grant.invite_to_plex_home === true, allow_live_tv: false, allow_4k_transcode: grant.allow_4k_transcode !== false } };
     });
     const discordRequired = this.invitation.discord.required;
     const steps = [...(plans.length > 1 ? [{ id: 'plan', name: 'Plan', icon: 'credit-card', required: true, completed: !unpicked }] : []),
       ...(discordRequired ? [{ id: 'discord', name: 'Discord', icon: 'discord', required: true, completed: this.discordVerified() }] : []),
-      ...(!unpicked && (this.needsServerCredentials() || this.hasTofa()) ? [{ id: 'user_account', name: this.needsServerCredentials() ? 'Server credentials' : 'Email', icon: 'user-plus', required: true, completed: Boolean(a) }] : []),
+      ...(!unpicked && this.needsServerCredentials() ? [{ id: 'user_account', name: 'Server credentials', icon: 'user-plus', required: true, completed: Boolean(a) }] : []),
       // One Plex sign-in step covers the invitation's Plex server; every other
-      // server has its own step, named after the server. A Tofa step only
-      // shows where its emailed invitation goes, so it is done once the
-      // account has a valid email.
+      // server has its own step, named after the server. Tofa's step asks where
+      // its emailed invitation goes.
       ...(!unpicked && this.hasPlex() ? [{ id: 'plex', name: servers.find(s => s.service_type === 'PLEX')!.name, icon: 'plex', required: true, completed: this.plexConfirmed() }] : []),
       ...servers.filter(s => s.service_type !== 'PLEX').map(s => ({ id: `server_access_${s.id}`, name: s.name, icon: 'server', required: true, completed: s.completed, server_id: s.id, server_name: s.name, server_type: s.service_type, server_color: s.color })),
       ...(plan?.pay_first ? [{ id: 'pay', name: 'Pay', icon: 'credit-card', required: true, completed: false }] : [])];
@@ -490,12 +533,13 @@ export class InvitationDraft {
       plans: plans.map(p => ({ ...p, servers: p.servers.map(s => ({ ...s, color: this.invitation.servers.find(o => o.id === s.id)?.color })) })),
       steps, next_step_id: steps.find(s => !s.completed)?.id ?? null,
       plex: { has_plex_servers: !unpicked && this.hasPlex(), authenticated: this.plexConfirmed(), user: this.plexConfirmed() && this.plex?.account ? { username: this.plex.account.username } : null, conflict: null },
-      discord: { oauth_enabled: discordRequired && this.invitation.discord.available, requires_auth: discordRequired, requires_guild: this.invitation.discord.requires_guild,
+      discord: { oauth_enabled: discordRequired && this.invitation.discord.available, requires_auth: discordRequired, requires_guild: this.invitation.discord.requires_guild, adds_members: this.addsMember(),
         authenticated: this.discordVerified(), user: this.discordVerified() && this.discord?.user ? { id: this.discord.user.id, username: this.discord.user.username, avatar: this.discord.user.avatar } : null,
         invite_url: this.discord?.invite_url ?? this.invitation.discord.invite_url, guild_verified: this.discord?.guild_verified ?? null,
         guild_error: this.discord?.status === 'failed' ? discordMessages[this.discord.error_code ?? ''] ?? 'Discord sign-in failed. Try again.' : this.discord?.status === 'expired' ? 'Discord sign-in expired. Sign in again.' : null },
-      account: { allowed: !unpicked && (this.needsServerCredentials() || this.hasTofa()), completed: Boolean(a), data: a ? { username: a.username, email: a.email } : null,
+      account: { allowed: !unpicked && this.needsServerCredentials(), asks_email: this.loginAsksEmail(), completed: Boolean(a), data: a ? { username: a.username, email: a.email } : null,
         preferences: { use_same_username: a?.use_same_username ?? true, use_same_email: a?.use_same_email ?? true, use_same_password: a?.use_same_password ?? true } },
+      tofa_email: this.tofaAddress(),
       servers,
       disabled_servers: (unpicked ? [] : this.closedServers()).map(s => ({ id: s.id, name: s.name, service_type: s.provider.toUpperCase(), is_active: s.status !== 'unavailable', service_enabled: true, effective_active: false, reason: s.status })),
       meta: { server_label: !unpicked && servers.length === 1 ? 'server' : 'servers', has_multiple_servers: servers.length > 1, service_sign_in: this.invitation.service_sign_in === true,
@@ -557,7 +601,7 @@ export class InvitationDraft {
       const skipped = this.closedServers().map(s => s.id);
       const plan = this.plan();
       this.every = plan?.pay_first ? every : undefined;
-      this.frozen = { ...(this.visitorID ? { visitor_id: this.visitorID } : {}), invitation_revision: this.invitation.revision, request_id: this.requestID, username: this.account?.username ?? '', password: this.account?.password ?? '', email: this.account?.email ?? '',
+      this.frozen = { ...(this.visitorID ? { visitor_id: this.visitorID } : {}), invitation_revision: this.invitation.revision, request_id: this.requestID, username: this.account?.username ?? '', password: this.account?.password ?? '', email: this.hasTofa() ? this.tofaAddress() : this.account?.email ?? '',
         server_credentials: this.openServers().filter(s => s.provider !== 'plex' && s.provider !== 'tofa').map(s => { const c = this.formFor(s.id); return { server_id: s.id, username: c.username, password: c.password }; }),
         ...(skipped.length ? { skipped_server_ids: skipped } : {}),
         ...(this.invitation.discord.required && this.discord ? { discord_authorization_id: this.discord.authorization_id } : {}),

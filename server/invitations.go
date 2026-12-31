@@ -580,7 +580,7 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 		}
 		servers = append(servers, map[string]any{"id": s.ID, "name": s.Name, "provider": s.Type, "color": s.Color, "access_url": s.PublicURL, "libraries": libraries, "status": "open"})
 	}
-	discord := map[string]any{"required": requireDiscord, "requires_guild": requireGuild, "available": false, "invite_url": nil}
+	discord := map[string]any{"required": requireDiscord, "requires_guild": requireGuild, "available": false, "invite_url": nil, "adds_members": false}
 	if requireDiscord {
 		settings, err := readDiscordSettings(r.Context(), a.store.reader)
 		if err != nil {
@@ -590,6 +590,14 @@ func (a *App) publicInvitation(w http.ResponseWriter, r *http.Request) {
 		discord["available"] = a.discordLinkable(r.Context(), settings) && (!requireGuild || settings.GuildID != "")
 		if requireGuild && settings.InviteURL != "" {
 			discord["invite_url"] = settings.InviteURL
+		}
+		if requireGuild && settings.AddMembers {
+			bot, err := readDiscordBotSettings(r.Context(), a.store.reader)
+			if err != nil {
+				domainError(w, err)
+				return
+			}
+			discord["adds_members"] = a.addsDiscordMembers(settings, bot)
 		}
 	}
 	// Invitees are users: they sign in with their media login when users may.

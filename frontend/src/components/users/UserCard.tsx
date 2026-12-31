@@ -5,7 +5,7 @@ import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { appLinks, buildUserProfilePath } from '../../router/appLinks';
-import type { UserRow, SelectionModifiers } from './UsersTable';
+import type { UserRow, SelectionModifiers } from '../../lib/userRow';
 import { Checkbox } from '../ui/checkbox';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardFooter } from '../ui/card';
@@ -79,6 +79,8 @@ interface UserCardProps {
   onOpenProfile?: () => void;
   /** Show when the person last signed in to MUM; a server's Users page leaves it out. */
   showMumSignIn?: boolean;
+  /** Show whose server account it is and their other ones; a panel of one person's servers leaves them out. */
+  showPerson?: boolean;
 }
 
 interface UserDisplaySettings {
@@ -88,12 +90,10 @@ interface UserDisplaySettings {
   show_streamed_section: boolean;
   show_libraries_section: boolean;
   show_roles_section: boolean;
-  preferred_view: 'cards' | 'table';
-  auto_sync_users: boolean;
 }
 
 
-export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlaying, onLibraryChanged, onEdit, onOpenProfile, showMumSignIn = true }: UserCardProps) => {
+export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlaying, onLibraryChanged, onEdit, onOpenProfile, showMumSignIn = true, showPerson = true }: UserCardProps) => {
   const { formatTimestamp, current: displaySettings } = useAccountDisplay();
   const navigate = useNavigate();
   const { success, error } = useAlerts();
@@ -133,9 +133,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
     show_added_section: true,
     show_streamed_section: true,
     show_libraries_section: true,
-    show_roles_section: true,
-    preferred_view: 'cards',
-    auto_sync_users: false
+    show_roles_section: true
   });
 
   useEffect(() => {
@@ -177,7 +175,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   };
 
   // Removing a library goes through the same prepared Edit operation as the
-  // Users page Edit dialog (prepare, run once, read the result).
+  // People page Edit dialog (prepare, run once, read the result).
   const editClient = useRef(new EditOperationsClient());
   const handleRemoveLibrary = async (libraryName: string, libraryKey: string) => {
     if (!isService) return;
@@ -347,7 +345,7 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
   const playbackInfo = nowPlaying ? getPlaybackInfo(nowPlaying.state) : null;
   // A server account shows the owner's other server accounts, and the owner
   // itself when it has its own card (a MUM username).
-  const linkedAccounts = isService ? user.linked_accounts ?? [] : [];
+  const linkedAccounts = isService && showPerson ? user.linked_accounts ?? [] : [];
   // Linked by id: a profile made without a password has no username, only a display name.
   const linkedOwner = isService && user.linked_local_user?.uuid ? user.linked_local_user : null;
   const linkedOwnerName = linkedOwner ? linkedOwner.username || linkedOwner.display_name || 'MUM account' : '';
@@ -411,17 +409,17 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
           <UserAvatar user={user} size="md" showLoadingSkeleton />
 
           <div className="flex-1 min-w-0 flex flex-col justify-center">
-            <h2 className="text-lg font-bold leading-tight truncate tracking-tight mb-1" title={user.display_name || user.username}>
+            <h2 className="text-lg font-bold leading-tight truncate tracking-tight" title={user.display_name || user.username}>
               {user.display_name || user.username || 'Unnamed User'}
             </h2>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">
               <PendingBadge account={user} />
               {isService ? (<>
                 <Badge color={palette.avatar} icon={<ServiceIcon serviceType={serviceType} />} maxLabelWidth="120px" hover={false}>
                   {user.server_nickname || 'Service Account'}
                 </Badge>
-                {linkedOwner ? (
+                {!showPerson ? null : linkedOwner ? (
                   <Link {...appLinks.user(linkedOwner.uuid)} className={badgeLinkClass} title={`Open ${linkedOwnerName}'s MUM profile`}>
                     <Badge color="bg-primary" icon={faUser} maxLabelWidth="120px" hover="fill">{linkedOwnerName}</Badge>
                   </Link>
@@ -434,12 +432,9 @@ export const UserCard = ({ user, isSelected = false, onToggleSelection, nowPlayi
               </>) : user.user_type.toLowerCase() === 'owner' ? (
                 <OwnerBadge />
               ) : (
-                <>
-                  <Badge color="bg-primary" icon={faUser} hover={false}>MUM account</Badge>
-                  {user.no_server_access && (
-                    <Badge color="bg-amber-600" icon={faUserClock} hover={false} title="Removed from every server they were on">No server access</Badge>
-                  )}
-                </>
+                user.no_server_access && (
+                  <Badge color="bg-amber-600" icon={faUserClock} hover={false} title="Removed from every server they were on">No server access</Badge>
+                )
               )}
             </div>
           </div>

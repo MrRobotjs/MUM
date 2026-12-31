@@ -3,6 +3,7 @@ import type { DescribedTitleRef, TitleRef } from '../lib/requests'
 // Shared destinations keep route templates and their parameters together.
 // Server arguments are already-resolved URL nicknames, never numeric IDs.
 export const appPaths = {
+  people: '/admin/settings/people',
   user: '/admin/users/$uuid',
   server: '/admin/servers/$serverType/$serverId',
   serverUsers: '/admin/servers/$serverType/$serverId/users',

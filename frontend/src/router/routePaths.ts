@@ -50,7 +50,7 @@ export const adminPagePermissions = (pathname: string): readonly string[] => {
   const path = pathname.replace(/\/+$/, '');
   const within = (page: string) => path === page || path.startsWith(`${page}/`);
   if (path === '/admin/dashboard') return ['view_logs'];
-  if (within('/admin/users')) return ['view_users'];
+  if (within('/admin/users') || path === '/admin/settings/people') return ['view_users'];
   if (path === '/admin/settings/roles/new') return ['create_roles'];
   if (within('/admin/settings/roles')) return ['view_roles'];
   if (path === '/admin/invites') return ['view_invites'];

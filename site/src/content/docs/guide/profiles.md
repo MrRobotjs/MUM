@@ -56,4 +56,4 @@ Administrators, and helpers whose role allows it, can always see plays and reque
 
 ## Turn profiles off for everyone
 
-If you run MUM and don't want profiles, open **Settings → Users → General** and turn off **Let people have a profile**. Nobody can open one then, and **View Profile** and **Privacy** disappear. What people chose is kept in case you turn it on again.
+If you run MUM and don't want profiles, open **Settings → Users & Access → General** and turn off **Let people have a profile**. Nobody can open one then, and **View Profile** and **Privacy** disappear. What people chose is kept in case you turn it on again.

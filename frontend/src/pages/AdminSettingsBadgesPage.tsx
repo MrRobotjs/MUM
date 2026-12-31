@@ -1,3 +1,4 @@
+import { appPaths } from '../router/appLinks';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faTags, faTriangleExclamation } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
@@ -45,7 +46,7 @@ const ServerBadgesCard = ({ server }: { server: ServerBadges }) => (
               </div>
               {badge.count > 0 ? (
                 <PageLink
-                  to="/admin/users"
+                  to={appPaths.people}
                   search={{ badge: badgeFilterValue(server.serviceType, badge.badge), server: String(server.serverId) }}
                   className="inline-flex shrink-0 items-center gap-2 rounded-md px-2 py-1 text-sm font-medium hover:bg-accent"
                   title={`Show the ${plural(badge.count)} on ${server.serverNickname} with this badge`}

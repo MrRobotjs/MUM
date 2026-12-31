@@ -9,7 +9,7 @@ People who join with an invite are linked from the start. For accounts that alre
 
 ## Start with Review
 
-Open **Users** and choose **Review**. It lists decisions that wait for you:
+Open **Settings → Users & Access → People** and choose **Review**. It lists decisions that wait for you:
 
 - **Possible matches:** accounts that share an email address with someone. Choose **Link** if it's the same person, **Not them** if it isn't.
 - **Your accounts:** accounts on your servers that are probably yours. **Link to me** or **Not me**.
@@ -19,7 +19,7 @@ Nothing changes until you choose, and dismissed matches can be restored.
 
 ## Link by hand
 
-1. Open the person's page from **Users**.
+1. Open the person's page from **Settings → Users & Access → People**.
 2. Choose **Add a server account**.
 3. Pick the server, then the account.
 
@@ -27,7 +27,7 @@ Nothing changes until you choose, and dismissed matches can be restored.
 
 If the account belongs to someone else, MUM shows what will move before anything happens. Use **Move to another account** to go the other way, or **Unlink** to separate an account again.
 
-For several people at once, select them on **Users**, choose **Edit Users** and open **Linked accounts**.
+For several people at once, select them on **People**, choose **Edit Users** and open **Linked accounts**.
 
 :::caution[A linked account can sign in as that person]
 If people may sign in with their media server login, a linked account opens the MUM account it's linked to. Link accounts only when you're sure they belong to the same person.

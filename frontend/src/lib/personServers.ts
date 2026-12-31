@@ -13,6 +13,8 @@ export type PersonServer = {
   access_expires_at: string | null;
   access_state?: AccessState | null;
   last_streamed_at: string | null;
+  /** What was watched last with it, for who can see history. */
+  last_played: { title: string; parent_title: string | null } | null;
   libraries: string[];
   has_all_libraries: boolean;
   badges: AccountBadge[];
@@ -24,6 +26,12 @@ const fail = (): never => { throw new Error('Unexpected servers'); };
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : fail());
 const text = (v: unknown): string => (typeof v === 'string' ? v : fail());
 const optional = (v: unknown): string | null => (v === null || v === undefined ? null : text(v));
+
+const lastPlayed = (v: unknown): PersonServer['last_played'] => {
+  if (v === null || v === undefined) return null;
+  const play = record(v);
+  return { title: text(play.title), parent_title: optional(play.parent_title) };
+};
 
 /** Checks the servers list a person's row carries; a row without one has none. */
 export function parsePersonServers(value: unknown): PersonServer[] {
@@ -39,7 +47,7 @@ export function parsePersonServers(value: unknown): PersonServer[] {
     return {
       uuid, server_id: v.server_id as number, server_nickname: text(v.server_nickname), service_type: serviceType, username: text(v.username),
       email: optional(v.email), service_join_date: optional(v.service_join_date), access_expires_at: optional(v.access_expires_at),
-      last_streamed_at: optional(v.last_streamed_at), libraries: (v.libraries as unknown[]).map(text), has_all_libraries: v.has_all_libraries as boolean, badges,
+      last_streamed_at: optional(v.last_streamed_at), last_played: lastPlayed(v.last_played), libraries: (v.libraries as unknown[]).map(text), has_all_libraries: v.has_all_libraries as boolean, badges,
       avatar_url: optional(v.avatar_url), access_state: accessState(v.access_state),
     };
   });
@@ -51,13 +59,11 @@ const time = (value: string) => { const t = Date.parse(value); return Number.isN
 export function personSummary(servers: readonly PersonServer[]) {
   let earliestJoin: string | null = null;
   let soonestExpiry: { at: string; server: string } | null = null;
-  let libraryCount = 0;
   for (const server of servers) {
     if (server.service_join_date && (earliestJoin === null || time(server.service_join_date) < time(earliestJoin))) earliestJoin = server.service_join_date;
     if (server.access_expires_at && (soonestExpiry === null || time(server.access_expires_at) < time(soonestExpiry.at))) soonestExpiry = { at: server.access_expires_at, server: server.server_nickname };
-    libraryCount += server.libraries.length;
   }
-  return { earliestJoin, soonestExpiry, libraryCount };
+  return { earliestJoin, soonestExpiry };
 }
 
 type SelectableUser = {

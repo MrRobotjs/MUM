@@ -7,7 +7,7 @@ A role is a set of permissions you can give to people. Roles also decide who is 
 
 ## Make a role
 
-1. Open **Settings → Users → Roles** and create a role.
+1. Open **Settings → Users & Access → Roles** and create a role.
 2. Give it a name and color.
 3. Open a category and turn on only the permissions the job needs. **Find a permission** searches all of them.
 4. Give the role to people from the role or from their own page.

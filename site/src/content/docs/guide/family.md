@@ -8,7 +8,7 @@ You have one or two servers and a few people who should just be able to watch. Y
 ## Set it up
 
 1. [Install MUM](../install/) and [add your servers](../add-a-server/).
-2. Open **Users**, choose **Review** and [link accounts](../link-accounts/) that belong to the same person.
+2. Open **Settings → Users & Access → People**, choose **Review** and [link accounts](../link-accounts/) that belong to the same person.
 3. Turn on **Purge protection** for everyone, so a cleanup never catches them.
 
 ## Add someone new
@@ -24,10 +24,10 @@ For children, choose only the libraries they should see. On Plex you can also us
 ## Let them ask for things
 
 1. [Turn on Discover](../discover/) and connect Radarr or Sonarr.
-2. Under **Settings → Users → Roles**, let **@everyone** request movies and series.
+2. Under **Settings → Users & Access → Roles**, let **@everyone** request movies and series.
 3. If you trust them to choose well, turn on automatic approval too.
 
-They need a way to sign in: turn on **Allow users to sign in with their media server login** under **Settings → Users → General**.
+They need a way to sign in: turn on **Allow users to sign in with their media server login** under **Settings → Users & Access → General**.
 
 ## Leave these off
 

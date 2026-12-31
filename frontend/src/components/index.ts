@@ -10,7 +10,6 @@ export * from './common/Tabs';
 export * from './common/Pagination';
 export * from './forms/FormField';
 export * from './forms/TextInput';
-export * from './users/UsersTable';
 export * from './users';
 export * from './invites/InvitesTable';
 export * from './invites/InviteModal';

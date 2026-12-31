@@ -19,7 +19,7 @@ test('a person shows their servers as one stack that opens the servers panel', (
   assert.match(card, /const serviceType = user\.service_type\?\.toLowerCase\(\);/);
   assert.match(card, /if \(!isService\) \{\s*return 'bg-linear-to-br from-surface to-primary\/20';/);
   assert.match(card, /case 'plex':\s*return 'bg-linear-to-br from-surface to-plex\/20';/);
-  assert.match(card, />MUM account<\/Badge>/);
+  assert.doesNotMatch(card, />MUM account<\/Badge>/, 'every card on People is a MUM account');
   assert.doesNotMatch(card, /Linked Services|Local User/);
   // The panel sits outside the card so its clicks never select or open the card.
   assert.ok(card.indexOf('<PersonServersPanel') > card.indexOf('</Card>'));
@@ -28,14 +28,12 @@ test('a person shows their servers as one stack that opens the servers panel', (
 test('the servers panel slides up on a phone', () => {
   const pieces = source('components/users/PersonServers.tsx');
   assert.match(pieces, /<ResponsiveDialog[\s\S]*sheetSide="bottom"/);
+  // The panel is about one person, so its cards don't repeat who they are or their other accounts.
+  assert.match(pieces, /<UserCard key=\{user\.uuid\} user=\{user\} showPerson=\{false\} showMumSignIn=\{false\}/);
   assert.match(pieces, /aria-label=\{label\}\s*aria-expanded=\{expanded\}\s*className="inline-flex min-h-11/);
   // Stack circles are tinted and outlined like badges, not solid fills.
   assert.match(pieces, /badgeTintVariables\(getServicePalette\(server\.service_type\)\.avatar\)/);
   assert.match(source('components/common/Badge.tsx'), /\.\.\.badgeTintVariables\(color, hexColor\)/);
-  // "All Libraries" sits in a row like the folder badges, so it never stretches across the grid.
-  assert.match(pieces, /<div className="flex flex-wrap items-center gap-1\.5">\s*<Badge color=\{color\} icon=\{faLayerGroup\}/);
-  // All libraries opens to the library names, like a server account's card.
-  assert.match(pieces, /aria-expanded=\{open\}[\s\S]{0,160}?<Badge color=\{color\} hover=\{false\}>\{open \? '-' : '\+'\}\{server\.libraries\.length\}/);
 });
 
 test('now playing names the person\'s server they are watching on', async () => {
@@ -45,23 +43,38 @@ test('now playing names the person\'s server they are watching on', async () => 
   assert.equal(result.get('person').serverName, 'Media Box');
 });
 
-test('the table has one row per person with a Servers column and open rows', () => {
-  const table = source('components/users/UsersTable.tsx');
-  assert.match(table, /\{ id: 'servers', header: 'Servers'/);
-  assert.match(table, /<ServerStack servers=\{user\.servers\}/);
-  assert.doesNotMatch(table, /Linked Services|id: 'linked'/);
-  assert.match(table, /\{count\} \{count === 1 \? 'library' : 'libraries'\} · \{servers\.length\} servers/);
-  assert.match(table, /personSummary\(user\.servers\)\.earliestJoin/);
-  assert.match(table, /aria-expanded=\{expandedPeople\.has\(user\.uuid\)\}/);
-  assert.match(table, /expandedPeople\.has\(row\.original\.uuid\) && \(row\.original\.servers \?\? \[\]\)\.map/);
-  const page = source('pages/UsersListPage.tsx');
-  assert.match(page, /\{ key: 'servers', label: 'Servers' \}/);
-  assert.match(page, /<SelectItem value="local">MUM accounts<\/SelectItem>/);
-  assert.match(page, /<SelectItem value="service">Server accounts not linked<\/SelectItem>/);
+test('the table has one row per person that opens to a line for each server account', () => {
+  const table = source('components/users/PeopleTable.tsx');
+  assert.match(table, /<ServerStack servers=\{person\.servers\}/);
+  assert.match(table, /openPeople\.has\(row\.original\.uuid\) && \(row\.original\.servers \?\? \[\]\)\.map/);
+  assert.match(table, /\{shown\.map\(\(column\) => <TableCell key=\{column\.id\} className=\{column\.className\}>\{column\.account\?\.\(server\)\}<\/TableCell>\)\}/, 'in the same columns');
+  // A person's roles are MUM's; what a server says about an account is on that account's line.
+  assert.match(table, /person\.roles\.map\(\(role\) => <RoleBadge/);
+  assert.match(table, /server\.badges\.map\(\(badge\) => <ServiceBadge/);
+  assert.doesNotMatch(table, /person\.badges/);
+  // Roles and Added give way first where there is less room.
+  assert.match(table, /const wideOnly = 'hidden @min-\[70rem\]:table-cell'/);
+  assert.match(table, /header: 'MUM sign-in', className: mediumOnly/);
+  assert.match(table, /<div className="@container /);
+  assert.equal((table.match(/className: (`\$\{)?wideOnly/g) ?? []).length, 2);
+});
+
+test('People lists MUM accounts only, and shows them as a grid or a table like Issues', () => {
+  const page = source('pages/PeoplePage.tsx');
+  assert.match(page, /userType: 'mum'/);
+  assert.match(page, /useListView\('mum\.people\.view'\)/, 'the choice is remembered');
+  assert.doesNotMatch(page, /isMobile/, 'a phone can switch too');
+  assert.match(page, /viewButtons\('sm:hidden'\)[\s\S]*viewButtons\('ml-auto hidden sm:inline-flex'\)/);
+  assert.match(page, /<ViewButtons label="People view"/);
+  assert.match(source('pages/IssuesPage.tsx'), /<ViewButtons label="Issue view"/);
+  // Syncing and purging belong to each server's page.
+  assert.doesNotMatch(page, /Purge|syncServerUsers|syncAllUsers|useSyncStatus/);
+  const server = source('components/servers/ServerUsersCard.tsx');
+  assert.match(server, /Sync users/); assert.match(server, /<PurgeUsersModal server=/);
 });
 
 test('bulk edits act on each account a ticked person stands for, with no tick list', () => {
-  const page = source('pages/UsersListPage.tsx');
+  const page = source('pages/PeoplePage.tsx');
   assert.match(page, /expandPersonSelection\(users, editUserIds\)/);
   assert.match(page, /selectedUserIds=\{editSelection\.ids\}/);
   const modal = source('components/users/EditUsersModal.tsx');
@@ -81,10 +94,12 @@ test('bulk edits act on each account a ticked person stands for, with no tick li
   assert.match(choice, /'Delete their MUM accounts too'/);
 });
 
-test('the users search is kept in the address so a refresh keeps it', () => {
+test('the people search is kept in the address so a refresh keeps it', () => {
   const router = source('router/AppRouter.tsx');
-  assert.match(router, /path: 'users',\s*component: UsersListPage,[\s\S]*?validateSearch: \(search\): \{ search\?: string; badge\?: string; server\?: string \}/);
-  const page = source('pages/UsersListPage.tsx');
+  assert.match(router, /path: 'settings\/people', component: PeoplePage, validateSearch: peopleSearch/);
+  // The address people's pages are under leads there with the same search.
+  assert.match(router, /path: 'users',\s*validateSearch: peopleSearch,\s*beforeLoad: \(\{ search \}\) => \{ throw redirect\(\{ to: appPaths\.people, search, replace: true \}\) \}/);
+  const page = source('pages/PeoplePage.tsx');
   assert.match(page, /useState\(urlSearch\)/);
   assert.match(page, /search: search \|\| undefined \}\), replace: true/);
   // Only the search box: filters and sort stay out of the address (a badge
@@ -134,30 +149,14 @@ test('review folds a change\'s accounts by MUM accounts and by server', () => {
   assert.match(source('components/users/EditUsersModal.tsx'), /aria-label="Find an account"/);
 });
 
-test('the table shows libraries in their server colour, and open rows like the cards', () => {
-  const table = source('components/users/UsersTable.tsx');
-  assert.doesNotMatch(table, /All libraries on|color="bg-blue-500"/);
-  assert.match(table, /<ServerLibraries server=\{\{ service_type: user\.service_type \?\? '', server_id: user\.server_id/);
+test('an opened person shows each server account with its picture and its server in its colour', () => {
+  const table = source('components/users/PeopleTable.tsx');
   assert.match(table, /<UserAvatar user=\{\{ avatar_url: server\.avatar_url/);
   assert.match(table, /<ServerBadge server=\{server\} label=\{server\.server_nickname\} \/>/);
-  assert.match(table, /<ServerLibraries server=\{server\} max=\{3\} \/>/);
-  assert.match(source('components/users/PersonServers.tsx'), /export const ServerLibraries = [\s\S]*?style=\{colorFor\(server\)\}/);
 });
 
-test('the users table puts Servers after User, drops Type and lines opened rows up with the columns', () => {
-  const table = source('components/users/UsersTable.tsx');
-  assert.ok(table.indexOf("{ id: 'servers', header: 'Servers'") > table.indexOf("{ id: 'name', header: 'User'"));
-  assert.ok(table.indexOf("{ id: 'servers', header: 'Servers'") < table.indexOf("{ id: 'email', header: 'Email'"));
-  assert.doesNotMatch(table, /id: 'type'|type: boolean/);
-  assert.match(table, /\{visibleColumns\.map\(column => <TableCell key=\{column\.id\} className=\{column\.columnDef\.meta\?\.cellClassName\}>\{children\[column\.id as UserColumnId\]\?\.\(server\)\}<\/TableCell>\)\}/);
-  assert.doesNotMatch(table, /colSpan=\{visibleColumns\.length \|\| 1\}>\s*<div className="flex flex-wrap items-center gap-x-6/);
-  const page = source('pages/UsersListPage.tsx');
-  assert.doesNotMatch(page, /key: 'type'|\btype: true/);
-});
-
-test('the sidebar counts people, like the Users page header', () => {
-  const hook = source('hooks/useUserTotal.ts');
-  assert.match(hook, /serverId \? `&server_id=\$\{serverId\}&user_type=service` : '&people=true'/);
+test('the sidebar counts each server\'s accounts', () => {
+  assert.match(source('hooks/useUserTotal.ts'), /&server_id=\$\{serverId\}&user_type=service`/);
 });
 
 test('a server account links to its MUM profile even when that profile has no username', () => {
@@ -165,4 +164,10 @@ test('a server account links to its MUM profile even when that profile has no us
   assert.match(card, /const linkedOwner = isService && user\.linked_local_user\?\.uuid \? user\.linked_local_user : null;/);
   assert.match(card, /const linkedOwnerName = linkedOwner \? linkedOwner\.username \|\| linkedOwner\.display_name \|\| 'MUM account' : '';/);
   assert.match(card, /title=\{`Open \$\{linkedOwnerName\}'s MUM profile`\}>\s*<Badge color="bg-primary" icon=\{faUser\} maxLabelWidth="120px" hover="fill">\{linkedOwnerName\}<\/Badge>/);
+});
+
+test('the clear button takes the search button\'s place on Issues', () => {
+  const page = source('pages/IssuesPage.tsx');
+  assert.match(page, /\{draft \|\| search\s*\? <Button key="clear" type="button"[^\n]*aria-label="Clear issue search"[^\n]*\s*: <Button key="search" type="submit"/);
+  assert.match(page, /enterKeyHint="search"/, 'Enter runs the search');
 });

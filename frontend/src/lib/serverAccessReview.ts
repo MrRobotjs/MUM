@@ -1,7 +1,7 @@
 import { requestJson } from '../util/apiClient';
 
 // People removed from every server they were on. Their MUM accounts are never
-// deleted for that: the Users page lists them so an administrator keeps or
+// deleted for that: the People page lists them so an administrator keeps or
 // deletes each one. Kept people stay listed as kept and can be put back to
 // waiting. Deleting uses the usual Delete users edit.
 

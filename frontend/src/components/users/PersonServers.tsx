@@ -1,7 +1,6 @@
-import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faChevronDown, faFolder, faLayerGroup, faServer } from '@fortawesome/free-solid-svg-icons';
+import { faChevronDown, faServer } from '@fortawesome/free-solid-svg-icons';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
 import { Button } from '../ui/button';
 import { Badge, badgeTintClasses, badgeTintVariables } from '../common/Badge';
@@ -100,49 +99,6 @@ export const ServerStack = ({ servers, more = 0, label, onOpen, expanded }: { se
   );
 };
 
-/** One server's libraries, in that server's colour: badges folded after a
- * few, or All Libraries that opens to their names. Cards and the table use it. */
-export const ServerLibraries = ({ server, max }: { server: ColoredServer & { libraries: readonly string[]; has_all_libraries: boolean }; max: number }) => {
-  const colorFor = useServerColor();
-  return <div className="contents" style={colorFor(server)}><ServerLibraryBadges server={server} max={max} /></div>;
-};
-
-const ServerLibraryBadges = ({ server, max }: { server: ColoredServer & { libraries: readonly string[]; has_all_libraries: boolean }; max: number }) => {
-  const [open, setOpen] = useState(false);
-  const color = getServicePalette(server.service_type).avatar;
-  // Always inside a wrapping row, so a lone badge keeps its own width in the
-  // grid. All libraries opens to their names, as a server account's card does.
-  if (server.has_all_libraries) return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Badge color={color} icon={faLayerGroup} hover={false}>All Libraries</Badge>
-        {server.libraries.length > 0 && (
-          <button type="button" className="inline-flex" aria-expanded={open} onClick={(event) => { stop(event); setOpen((value) => !value); }}>
-            <Badge color={color} hover={false}>{open ? '-' : '+'}{server.libraries.length}</Badge>
-          </button>
-        )}
-      </div>
-      {open && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          {server.libraries.map((library) => <Badge key={library} color={color} icon={<FontAwesomeIcon icon={faFolder} />} hover={false}>{library}</Badge>)}
-        </div>
-      )}
-    </div>
-  );
-  if (server.libraries.length === 0) return <span className="text-[10px] text-muted-foreground italic">No libraries shared</span>;
-  const shown = open ? server.libraries : server.libraries.slice(0, max);
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      {shown.map((library) => <Badge key={library} color={color} icon={<FontAwesomeIcon icon={faFolder} />} hover={false}>{library}</Badge>)}
-      {server.libraries.length > max && (
-        <button type="button" className="inline-flex" onClick={(event) => { stop(event); setOpen((value) => !value); }}>
-          <Badge color={color} hover={false}>{open ? '-' : '+'}{server.libraries.length - max}</Badge>
-        </button>
-      )}
-    </div>
-  );
-};
-
 /**
  * A person's server accounts as full user cards, loaded when the panel opens,
  * in the order their own card lists them.
@@ -153,7 +109,7 @@ const PersonServerCards = ({ person, servers, onChanged }: { person: string; ser
   if (error) return <p className="text-sm text-destructive">Could not load these server accounts. Close and open the panel to try again.</p>;
   const order = new Map(servers.map((server, index) => [server.uuid, index]));
   const cards = [...users].sort((a, b) => (order.get(a.uuid) ?? Infinity) - (order.get(b.uuid) ?? Infinity));
-  return <>{cards.map((user) => <UserCard key={user.uuid} user={user} onLibraryChanged={() => { void mutate(); onChanged?.(); }} />)}</>;
+  return <>{cards.map((user) => <UserCard key={user.uuid} user={user} showPerson={false} showMumSignIn={false} onLibraryChanged={() => { void mutate(); onChanged?.(); }} />)}</>;
 };
 
 /** Every server account a person owns, opened from the stack or the table. */

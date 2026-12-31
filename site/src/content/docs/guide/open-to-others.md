@@ -80,13 +80,13 @@ People stay signed in there only if both share a domain, such as `dashboard.exam
 
 ## How people sign in
 
-Under **Settings → Users → General**:
+Under **Settings → Users & Access → General**:
 
 - **Allow users to sign in with their media server login:** people use the name and password they already have, or their Plex account. Turn this on if you want invited people to use MUM.
 - **Allow people with admin roles to sign in with their media server login:** they can then manage MUM without a MUM password. While it's off, they need their MUM password for that. If you turn it on, also require an authenticator app for them, so a stolen media server password isn't enough. Only the owner and administrators can change it.
 - **Authenticator app:** choose who also has to enter a code from an app on their phone. Only the owner can change it. See [Use an authenticator app](../authenticator-app/#choose-who-has-to-use-one).
 
-**Sign out after inactivity** and **Maximum sign-in length** decide how long people stay signed in. Both are under **Settings → Users → General**.
+**Sign out after inactivity** and **Maximum sign-in length** decide how long people stay signed in. Both are under **Settings → Users & Access → General**.
 
 ## Put it on a phone
 

@@ -28,11 +28,11 @@ import { UserAvatar } from './UserAvatar';
 // notice explaining why it matters, with a link to the Plex servers on Media
 // Servers, where each server card imports its history. Preview is never
 // blocked: someone who has run MUM for a long time may not need it.
-const PlexHistoryNotices = ({ serverId }: { serverId?: number }) => {
+const PlexHistoryNotices = ({ serverId }: { serverId: number }) => {
   const { servers } = useServers({ serviceType: 'plex' });
   const { current: display } = useAccountDisplay();
   const [statuses, setStatuses] = useState<Record<number, PlayHistoryStatus>>({});
-  const active = servers.filter(server => server.service_type.toLowerCase() === 'plex' && server.effective_active !== false && server.is_active && (serverId === undefined || server.id === serverId));
+  const active = servers.filter(server => server.service_type.toLowerCase() === 'plex' && server.effective_active !== false && server.is_active && server.id === serverId);
   const ids = active.map(server => server.id).join(',');
 
   useEffect(() => {
@@ -80,12 +80,11 @@ const PlexHistoryNotices = ({ serverId }: { serverId?: number }) => {
 interface PurgeUsersModalProps {
   onClose: () => void;
   onPurgeComplete?: () => void;
-  /** Only this Plex server's users; every Plex server when left out. */
-  server?: { id: number; name: string };
+  /** The Plex server whose users are checked. */
+  server: { id: number; name: string };
 }
 
 export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsersModalProps) => {
-  const where = server ? server.name : 'your Plex server';
   const [step, setStep] = useState<'criteria' | 'preview' | 'confirm'>('criteria');
   const [loading, setLoading] = useState(false);
   const [purging, setPurging] = useState(false);
@@ -115,7 +114,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
   const handlePreview = async () => {
     setLoading(true);
     try {
-      const users = await readPurgeCandidates(rule(), server?.id);
+      const users = await readPurgeCandidates(rule(), server.id);
       setEligibleUsers(users);
 
       // Select all users by default
@@ -225,11 +224,11 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
         <Alert variant="warning">
           <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
           <AlertDescription>
-            This removes the selected users from {where} and deletes their server accounts and play history from MUM. This action cannot be undone.
+            This removes the selected users from {server.name} and deletes their server accounts and play history from MUM. This action cannot be undone.
           </AlertDescription>
         </Alert>
 
-        <PlexHistoryNotices serverId={server?.id} />
+        <PlexHistoryNotices serverId={server.id} />
 
         {section(faClock, 'Inactivity', 'Users who haven’t played anything in this many days.', (
           <div className="space-y-2">
@@ -329,11 +328,11 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
           <FontAwesomeIcon icon={faTriangleExclamation} className="h-4 w-4" />
           <AlertTitle>Final confirmation</AlertTitle>
           <AlertDescription>
-            You are about to remove {plural(selectedUserUuids.size, 'user')} from {where}. This action cannot be undone.
+            You are about to remove {plural(selectedUserUuids.size, 'user')} from {server.name}. This action cannot be undone.
           </AlertDescription>
         </Alert>
 
-        {section(faUsers, 'Selected users', `These users lose access to ${where}.`, (
+        {section(faUsers, 'Selected users', `These users lose access to ${server.name}.`, (
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex -space-x-2">
               {selectedUsers.slice(0, shownAvatars).map(user => (
@@ -385,7 +384,7 @@ export const PurgeUsersModal = ({ onClose, onPurgeComplete, server }: PurgeUsers
 
   const stepDescriptions = {
     criteria: 'Configure the criteria for selecting users to purge based on inactivity and other factors.',
-    preview: `Review and select which users you want to remove from ${where}.`,
+    preview: `Review and select which users you want to remove from ${server.name}.`,
     confirm: 'Final confirmation before removing the selected users.'
   };
 

@@ -62,6 +62,10 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
 
     // People, libraries and their titles are addressed by ID: the open page
     // gives the name, and until it has loaded the crumb says what it is.
+    if (paths[0] === 'users' && index === 0) {
+      breadcrumbs.push({ label: 'People', href: '/admin/settings/people' });
+      return;
+    }
     if (paths[0] === 'users' && index === 1) {
       breadcrumbs.push({ label: names.user ?? 'User', href: currentPath });
       return;
@@ -84,6 +88,12 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
     }
     if (paths[0] === 'settings' && paths[1] === 'media-servers' && paths[3] === 'servers' && index >= 3) {
       if (index === paths.length - 1) breadcrumbs.push({ label: segment === 'add' ? 'Add Server' : names.server ?? 'Server', href: currentPath });
+      return;
+    }
+
+    // Users & Access is a part of the Settings menu, without a page of its own.
+    if (paths[0] === 'settings' && paths[1] === 'users' && index === 1) {
+      breadcrumbs.push({ label: 'Users & Access', href: '/admin/settings/users/general' });
       return;
     }
 

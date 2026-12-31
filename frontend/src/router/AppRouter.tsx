@@ -2,6 +2,7 @@ import {
   Outlet,
   RouterProvider,
   Navigate,
+  redirect,
   createRouter,
   createRoute,
   createRootRoute,
@@ -34,7 +35,8 @@ import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
 import IssuePage from '../pages/IssuePage';
 import IssuesPage from '../pages/IssuesPage';
 import NewIssuePage from '../pages/NewIssuePage';
-import UsersListPage from '../pages/UsersListPage';
+import { appPaths } from './appLinks';
+import PeoplePage from '../pages/PeoplePage';
 import UserDetailPage from '../pages/UserDetailPage';
 import StreamingPage from '../pages/StreamingPage';
 import HistoryPage from '../pages/HistoryPage';
@@ -222,17 +224,20 @@ const adminArrAppsOverview = createRoute({ getParentRoute: () => adminRoute, pat
 const adminArrApp = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId', component: ArrAppPage })
 const adminArrAppKeepSearching = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId/keep-searching', component: ArrAppKeepSearchingPage })
 const adminArrAppStuckDownloads = createRoute({ getParentRoute: () => adminRoute, path: 'arr-apps/$appId/stuck-downloads', component: ArrAppStuckDownloadsPage })
+// The search box, so a refresh or a shared link keeps it. The Badges page
+// links with a badge and server to filter by.
+const peopleSearch = (search: Record<string, unknown>): { search?: string; badge?: string; server?: string } => ({
+  search: typeof search.search === 'string' && search.search !== '' ? search.search : undefined,
+  badge: typeof search.badge === 'string' && search.badge !== '' ? search.badge : undefined,
+  server: typeof search.server === 'string' || typeof search.server === 'number' ? String(search.server) : undefined,
+})
+const adminPeople = createRoute({ getParentRoute: () => adminRoute, path: 'settings/people', component: PeoplePage, validateSearch: peopleSearch })
+// Each person's page is below this address, so it leads to the list of them.
 const adminUsers = createRoute({
   getParentRoute: () => adminRoute,
   path: 'users',
-  component: UsersListPage,
-  // The search box, so a refresh or a shared link keeps it. The Badges page
-  // links with a badge and server to filter by.
-  validateSearch: (search): { search?: string; badge?: string; server?: string } => ({
-    search: typeof search.search === 'string' && search.search !== '' ? search.search : undefined,
-    badge: typeof search.badge === 'string' && search.badge !== '' ? search.badge : undefined,
-    server: typeof search.server === 'string' || typeof search.server === 'number' ? String(search.server) : undefined,
-  }),
+  validateSearch: peopleSearch,
+  beforeLoad: ({ search }) => { throw redirect({ to: appPaths.people, search, replace: true }) },
 })
 const userTabs = ['profile', 'history', 'settings', 'linked-accounts', 'security'] as const
 type UserTab = typeof userTabs[number]
@@ -430,6 +435,7 @@ const routeTree = rootRoute.addChildren([
     adminArrApp,
     adminArrAppKeepSearching,
     adminArrAppStuckDownloads,
+    adminPeople,
     adminUsers,
     adminUserByUuid,
     adminInvites,

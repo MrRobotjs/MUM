@@ -22,7 +22,7 @@ test('a person\'s servers are checked before use', async () => {
     assert.throws(() => parsePersonServers(bad), /Unexpected servers/);
 });
 
-test('the card combines dates and libraries across servers', async () => {
+test('the card combines dates across servers', async () => {
   const {personSummary} = await load();
   const summary = personSummary([
     server({service_join_date: '2026-10-02T00:00:00Z', access_expires_at: '2027-03-01T00:00:00Z', libraries: ['Movies', 'TV']}),
@@ -30,8 +30,7 @@ test('the card combines dates and libraries across servers', async () => {
   ]);
   assert.equal(summary.earliestJoin, '2026-08-14T00:00:00Z');
   assert.deepEqual(summary.soonestExpiry, {at: '2027-01-15T00:00:00Z', server: 'Home Plex'});
-  assert.equal(summary.libraryCount, 3);
-  assert.deepEqual(personSummary([]), {earliestJoin: null, soonestExpiry: null, libraryCount: 0});
+  assert.deepEqual(personSummary([]), {earliestJoin: null, soonestExpiry: null});
 });
 
 test('ticking a person selects them and each of their server accounts', async () => {
@@ -50,8 +49,8 @@ test('ticking a person selects them and each of their server accounts', async ()
   assert.ok(expandPersonSelection(users, new Set(['elsewhere'])).ids.has('elsewhere'));
 });
 
-test('the Users page asks for one card per person and the server page does not', () => {
+test('the People page asks for one card per person and the server page does not', () => {
   assert.match(source('hooks/useUsersPaginated.ts'), /if \(filters\.people\) params\.set\('people', 'true'\)/);
-  assert.match(source('pages/UsersListPage.tsx'), /people: true/);
+  assert.match(source('pages/PeoplePage.tsx'), /people: true/);
   assert.doesNotMatch(source('pages/ServerDetailPage.tsx'), /people: true/);
 });

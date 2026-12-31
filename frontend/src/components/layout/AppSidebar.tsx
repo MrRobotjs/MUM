@@ -17,8 +17,6 @@ import {
   faDesktop,
   faGear,
   faUserTag,
-  faRotate,
-  faCheck,
   faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons"
 import { useLocation } from "@tanstack/react-router"
@@ -38,10 +36,8 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar"
 import { useAuth } from "@/contexts/AuthContext"
-import { useAlerts } from "@/contexts/AlertContext"
-import { syncAllUsers, userSyncNotices } from "@/lib/userSync"
 import { useSyncStatus } from "@/hooks/useSyncStatus"
-import { USER_TOTAL_KEY_PREFIX, useUserTotal } from "@/hooks/useUserTotal"
+import { USER_TOTAL_KEY_PREFIX } from "@/hooks/useUserTotal"
 import { SidebarCount } from "@/components/layout/SidebarCount"
 import { useRequestCounts } from "@/hooks/useRequestReview"
 import { useOpenIssueCount } from "@/hooks/useIssues"
@@ -58,28 +54,20 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const { isAdministrator, hasPermission, hasAnyPermission } = useAuth()
   const appName = useAppName()
   const { discover } = useDiscoverFeature()
-  const canSyncUsers = hasPermission('edit_media_servers')
   const canViewStreams = hasPermission('view_streams')
   const subscriptions = useSubscriptionsFeature()
   const { apps: arrApps } = useArrApps(hasPermission('view_arr_apps'))
   const { isMobile, setOpenMobile } = useSidebar()
-  const { success, error } = useAlerts()
-  const { syncStatus } = useSyncStatus({ enabled: canSyncUsers })
+  const { syncStatus } = useSyncStatus({ enabled: hasPermission('edit_media_servers') })
   // Count only fresh observations for the sidebar stream badge.
   const { summary: observationSummary } = useStreamingSummary('all', canViewStreams)
   const observedCount = observationSummary?.servers.some(s => s.freshness === 'fresh') ? observationSummary.fresh_current_observations : null
-  const [isStartingSync, setIsStartingSync] = React.useState(false)
-  const [showSyncComplete, setShowSyncComplete] = React.useState(false)
-  const userTotal = useUserTotal({ enabled: hasPermission('view_users') })
   const waitingRequests = useRequestCounts(hasPermission('view_requests') && discover)?.pending
   // Issues shows for anyone who may report or read them; Review Issues holders see the open count.
   const issues = hasAnyPermission('view_issues', 'report_issues')
   const openIssues = useOpenIssueCount(hasPermission('review_issues'))
-  // A finished user sync refreshes every sidebar user count.
+  // A finished user sync refreshes the user count of each server.
   const { mutate } = useSWRConfig()
-  const refreshUserTotals = React.useCallback(() => {
-    void mutate((key) => typeof key === "string" && key.startsWith(USER_TOTAL_KEY_PREFIX))
-  }, [mutate])
   const previousSyncingRef = React.useRef(syncStatus.is_syncing)
   const location = useLocation()
 
@@ -89,79 +77,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     }
   }
 
-  const handleSyncUsers = async () => {
-    if (isStartingSync || syncStatus.is_syncing) return
-
-    setIsStartingSync(true)
-    try {
-      // The request returns once the sync has finished, with its results.
-      const { results, summary } = await syncAllUsers()
-      for (const notice of userSyncNotices(results, summary)) {
-        (notice.ok ? success : error)(notice.text)
-      }
-      refreshUserTotals()
-    } catch (err: any) {
-      if (err.status === 409) {
-        error(err.message || 'A sync is already in progress')
-      } else {
-        error('Failed to sync users')
-      }
-    } finally {
-      setIsStartingSync(false)
-    }
-  }
-
-  React.useEffect(() => {
-    if (syncStatus.is_syncing) {
-      setIsStartingSync(false)
-    }
-  }, [syncStatus.is_syncing])
-
-
   React.useEffect(() => {
     const wasSyncing = previousSyncingRef.current
-    const isSyncingNow = syncStatus.is_syncing
-
-    previousSyncingRef.current = isSyncingNow
-
-    if (!isSyncingNow && wasSyncing) {
-      refreshUserTotals()
-      setShowSyncComplete(true)
-      const timeout = window.setTimeout(() => setShowSyncComplete(false), 3000)
-      return () => window.clearTimeout(timeout)
-    }
-
-    if (isSyncingNow) {
-      setShowSyncComplete(false)
-    }
-  }, [syncStatus.is_syncing, refreshUserTotals])
-
-  React.useEffect(() => {
-    if (!isStartingSync) {
-      return
-    }
-
-    const timeout = window.setTimeout(() => {
-      setIsStartingSync(false)
-    }, 6000)
-
-    return () => {
-      window.clearTimeout(timeout)
-    }
-  }, [isStartingSync])
-
-  const syncInProgress = syncStatus.is_syncing || isStartingSync
-
-  // How a user sync goes, for whoever may start one.
-  const syncStatusIndicator = canSyncUsers
-    ? (
-        syncInProgress ? (
-          <FontAwesomeIcon icon={faRotate} className="size-4 text-primary animate-spin" />
-        ) : showSyncComplete ? (
-          <FontAwesomeIcon icon={faCheck} className="size-4 text-emerald-500" />
-        ) : null
-      )
-    : null
+    previousSyncingRef.current = syncStatus.is_syncing
+    if (wasSyncing && !syncStatus.is_syncing) void mutate((key) => typeof key === "string" && key.startsWith(USER_TOTAL_KEY_PREFIX))
+  }, [syncStatus.is_syncing, mutate])
 
   const streamBadgeIndicator = canViewStreams && observedCount !== null && BigInt(observedCount) > 0n
     ? (
@@ -176,8 +96,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     // Exact match for most pages
     if (location.pathname === url) return true
 
-    // For Users page, also match user detail pages
-    if (url === '/admin/users' && location.pathname.startsWith('/admin/users/')) return true
+    // For People, also match each person's page
+    if (url === appPaths.people && location.pathname.startsWith('/admin/users/')) return true
 
     // For Issues, also match an issue and the new-issue page
     if (url === appPaths.issues && location.pathname.startsWith(`${appPaths.issues}/`)) return true
@@ -223,22 +143,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
     icon: faChartLine,
     isActive: isNavItemActive('/admin/dashboard'),
   }
-  const usersItem = {
-    title: 'Users',
-    url: '/admin/users',
+  const peopleItem = {
+    title: 'People',
+    url: appPaths.people,
     icon: faUsers,
-    isActive: isNavItemActive('/admin/users'),
-    actions: canSyncUsers ? [
-      {
-        label: 'Sync Users',
-        icon: faRotate,
-        iconClassName: syncInProgress ? 'animate-spin text-primary' : undefined,
-        onClick: handleSyncUsers,
-        disabled: syncInProgress,
-      }
-    ] : undefined,
-    count: userTotal !== null ? <SidebarCount value={userTotal} singular="user" plural="users" /> : null,
-    statusIndicator: syncStatusIndicator,
+    isActive: isNavItemActive(appPaths.people),
   }
   const invitesItem = {
     title: 'Invites',
@@ -276,17 +185,17 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   // Every Admin page in the sidebar, in order.
   const adminItems = [
     dashboardItem,
-    usersItem,
     invitesItem,
     ...(subscriptions ? [subscriptionsItem] : []),
     streamingItem,
     ...historyItems,
   ]
-  // Others see the pages their roles open.
+  // Others see the pages their roles open, with People and Roles beside them
+  // since Settings may stay closed to them.
   const canSeeDashboard = canOpenPage('/admin/dashboard', hasPermission)
   const heldItems = [
     ...(canSeeDashboard ? [dashboardItem] : []),
-    ...(hasPermission('view_users') ? [usersItem] : []),
+    ...(hasPermission('view_users') ? [peopleItem] : []),
     ...(hasPermission('view_invites') ? [invitesItem] : []),
     ...(subscriptions && hasPermission('view_subscriptions') ? [subscriptionsItem] : []),
     ...(canViewStreams ? [streamingItem] : []),

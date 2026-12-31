@@ -103,7 +103,7 @@ export function badgeFilterGroups(catalog: BadgeCatalog | undefined): { serviceT
   return groups;
 }
 
-/** The Users page filter value for one service's badge. */
+/** The People page filter value for one service's badge. */
 export const badgeFilterValue = (serviceType: string, badge: BadgeKind) => `${serviceType}.${badge}`;
 
 export function parseBadgeFilter(value: string): { serviceType: string; badge: BadgeKind } | null {

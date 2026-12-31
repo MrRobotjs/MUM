@@ -9,15 +9,29 @@ A helper needs the [permission](../roles/) for it: **Edit Users** for most chang
 
 ## Review an unconfirmed change
 
-If MUM lost the server's answer, it pauses sync to protect the affected accounts. Sign in as the admin who made the change, select a person in **Users** and open **Edit Users**. The previous changes appear before you can make another edit. Check the names in the review, which may include people outside your current selection.
+If MUM lost the server's answer, it pauses sync to protect the affected accounts. Sign in as the admin who made the change, select a person in **Settings → Users & Access → People** and open **Edit Users**. The previous changes appear before you can make another edit. Check the names in the review, which may include people outside your current selection.
 
 Choose **Check again** to ask the server what happened without sending the change again. **Refresh status** reloads the results MUM has recorded.
 
 If you have checked the server yourself and want to resume sync, choose **Ignore**, review the count and choose **Confirm ignore**. This ends review for all unconfirmed results shown and keeps an audit record. MUM won't repeat or undo the changes. Choose **Continue** to return to editing. The next sync can update accounts to match what happened on the server.
 
+## Find someone
+
+**Settings → Users & Access → People** lists everyone with a MUM account once, with the servers they use. The search also finds the usernames and email addresses they have on your servers.
+
+**Filters** narrows the list:
+
+- **Account type:** people with a MUM username, or people who only sign in through a media server.
+- **Signed in to MUM:** people who have signed in, or never have.
+- **Server**, **Role**, **Badge** and **Discord**.
+
+The two buttons beside **Filters**, or beside the search box on a phone, switch between a grid of cards and a table. MUM remembers your choice in this browser. In the table, the arrow beside a name opens the person's account on each server, and the menu with more options chooses the columns. On a narrow screen some columns hide, and you can swipe the table sideways to see the rest.
+
+To see the accounts of one server only, open that server and choose **Users**.
+
 ## Change it
 
-1. Open **Users** and select one or more people.
+1. Open **Settings → Users & Access → People** and select one or more people.
 2. Choose **Edit Users**.
 3. Pick what to change, then save.
 
@@ -61,4 +75,4 @@ There are two dates on a person's page:
 
 ## Add someone who isn't on a server
 
-**Users → Add User** makes a MUM account without any server, for example for a helper. Give it a password and [a role](../roles/).
+**Add Person** on **People** makes a MUM account without any server, for example for a helper. Give it a password and [a role](../roles/).

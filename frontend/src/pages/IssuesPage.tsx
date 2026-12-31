@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBarsStaggered, faChevronDown, faLayerGroup, faMagnifyingGlass, faPlus, faXmark } from '@fortawesome/free-solid-svg-icons'
@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { IssueResults } from '../components/issues/IssueList'
 import { ISSUE_CLOSE_ICONS, ISSUE_PROGRESS_ICONS } from '../components/issues/issueIcons'
 import { PageHeader } from '../components/common/PageHeader'
+import { ViewButtons } from '../components/common/ViewButtons'
 import { useIssueCounts, useIssueList, useRefreshIssues } from '../hooks/useIssues'
 import { markIssues, type BulkIssueStatus, type IssueCounts, type IssueFilter } from '../lib/issues'
 import { appLinks } from '../router/appLinks'
@@ -40,6 +41,7 @@ export const IssuesPage = () => {
   const [view, setView] = useState<'list' | 'cards'>('list')
   const [sort, setSort] = useState<NonNullable<IssueFilter['sort']>>('newest')
   const [draft, setDraft] = useState('')
+  const searchBox = useRef<HTMLInputElement>(null)
   const [search, setSearch] = useState('')
   const [checked, setChecked] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState(false)
@@ -91,10 +93,12 @@ export const IssuesPage = () => {
         clear()
         setSearch(draft.trim())
       }}>
-        <Input type="text" aria-label="Search issues by subject, title or number" placeholder="Search issues" className="border-0 bg-transparent shadow-none dark:bg-transparent" value={draft}
+        <Input ref={searchBox} type="text" enterKeyHint="search" aria-label="Search issues by subject, title or number" placeholder="Search issues" className="border-0 bg-transparent shadow-none dark:bg-transparent" value={draft}
           onChange={event => setDraft(event.target.value)} maxLength={300} />
-        {draft || search ? <Button type="button" size="icon-sm" variant="ghost" aria-label="Clear issue search" onClick={() => { clear(); setDraft(''); setSearch('') }}><FontAwesomeIcon icon={faXmark} /></Button> : null}
-        <Button type="submit" size="icon-sm" variant="secondary" aria-label="Search issues"><FontAwesomeIcon icon={faMagnifyingGlass} /></Button>
+        {/* Enter searches, so the clear button can take the search button's place. */}
+        {draft || search
+          ? <Button key="clear" type="button" size="icon-sm" variant="secondary" aria-label="Clear issue search" onClick={() => { clear(); setDraft(''); setSearch(''); searchBox.current?.focus() }}><FontAwesomeIcon icon={faXmark} /></Button>
+          : <Button key="search" type="submit" size="icon-sm" variant="secondary" aria-label="Search issues"><FontAwesomeIcon icon={faMagnifyingGlass} /></Button>}
       </form>
       <section aria-label="Issue results" className="overflow-hidden rounded-xl border bg-surface">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-surface-raised px-3 py-2">
@@ -127,13 +131,8 @@ export const IssuesPage = () => {
               <SelectTrigger size="sm" aria-label="Sort issues"><SelectValue /></SelectTrigger>
               <SelectContent><SelectItem value="newest">Newest</SelectItem><SelectItem value="oldest">Oldest</SelectItem></SelectContent>
             </Select>}
-            <div role="group" aria-label="Issue view" className="inline-flex gap-0.5 rounded-lg border bg-surface p-0.5">
-              {([{ id: 'list', label: 'List view', icon: faBarsStaggered }, { id: 'cards', label: 'Card view', icon: faLayerGroup }] as const).map(option => (
-                <Button key={option.id} type="button" size="icon-sm" variant={view === option.id ? 'secondary' : 'ghost'} aria-pressed={view === option.id} aria-label={option.label} title={option.label} onClick={() => { if (view !== option.id) clear(); setView(option.id) }}>
-                  <FontAwesomeIcon icon={option.icon} />
-                </Button>
-              ))}
-            </div>
+            <ViewButtons label="Issue view" view={view} onChange={next => { if (view !== next) clear(); setView(next === 'cards' ? 'cards' : 'list') }}
+              views={[{ id: 'list', label: 'List view', icon: faBarsStaggered }, { id: 'cards', label: 'Card view', icon: faLayerGroup }]} />
           </div>
         </div>
         {counts.error ? <p role="status" className="px-4 pt-3 text-sm text-muted-foreground">Issue counts are unavailable.</p> : null}

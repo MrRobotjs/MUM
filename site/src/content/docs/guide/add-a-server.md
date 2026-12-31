@@ -13,7 +13,7 @@ MUM works with Plex, Jellyfin, Emby, Tofa, Audiobookshelf, Kavita, Komga and Rom
 4. Choose **Test Connection**. The button changes to **Connection Successful**.
 5. Choose **Add Server**.
 
-MUM then reads the server's people and libraries. **You should see** them under **Users** and on the server's own page. With a large server this can take a while.
+MUM then reads the server's people and libraries. **You should see** them under **Settings → Users & Access → People** and on the server's own page. With a large server this can take a while.
 
 | Field | What to enter |
 | --- | --- |

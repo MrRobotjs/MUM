@@ -2,18 +2,18 @@ import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import test from 'node:test';
 
-// Users → Add User creates MUM accounts; the old administrator page is gone.
+// People → Add Person creates MUM accounts; the old administrator page is gone.
 const path = file => new URL(`../frontend/src/${file}`, import.meta.url);
 const source = file => readFileSync(path(file), 'utf8');
 
-test('the Users page offers Add User to people who may create users', () => {
-  const page = source('pages/UsersListPage.tsx');
+test('the People page offers Add Person to people who may create users', () => {
+  const page = source('pages/PeoplePage.tsx');
   assert.match(page, /hasPermission\('create_users'\) && \(\s*<Button size="sm" onClick=\{\(\) => setShowAddUser\(true\)\}>/);
-  assert.match(page, /<AddUserDialog open=\{showAddUser\} onOpenChange=\{setShowAddUser\} onAdded=\{\(\) => mutate\(\)\} \/>/);
+  assert.match(page, /<AddPersonDialog open=\{showAddUser\} onOpenChange=\{setShowAddUser\} onAdded=\{\(\) => mutate\(\)\} \/>/);
 });
 
-test('Add User posts to the users endpoint with roles only when chosen', () => {
-  const dialog = source('components/users/AddUserDialog.tsx');
+test('Add Person posts to the users endpoint with roles only when chosen', () => {
+  const dialog = source('components/users/AddPersonDialog.tsx');
   assert.match(dialog, /requestJson\('\/api\/users', \{\s*method: 'POST'/);
   assert.match(dialog, /chosen\.length > 0 \? \{ username: username\.trim\(\), password, role_ids: chosen, snapshot_revision: catalog\?\.snapshot_revision \} : \{ username: username\.trim\(\), password \}/);
   // Only roles the signed-in admin may hand out are offered.

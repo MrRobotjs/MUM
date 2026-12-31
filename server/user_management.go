@@ -77,7 +77,8 @@ var userProjection = `SELECT i.id,i.uuid,i.kind,coalesce(u.local_username,a.exte
  LEFT JOIN user_accounts parent ON parent.uuid=owner.user_uuid`
 
 func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
-	if _, ok := a.require(w, r, "view_users"); !ok {
+	actor, ok := a.require(w, r, "view_users")
+	if !ok {
 		return
 	}
 	page, size := 1, 50
@@ -129,12 +130,50 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 		args = append(args, parent)
 	}
 	if kind := r.URL.Query().Get("user_type"); kind != "" {
-		if kind != "owner" && kind != "local" && kind != "service" {
+		switch kind {
+		case "mum":
+			// Everyone with a MUM account, the owner included.
+			where.WriteString(" AND i.kind<>'service'")
+		case "owner", "local", "service":
+			where.WriteString(" AND i.kind=?")
+			args = append(args, kind)
+		default:
 			fail(w, 400, "INVALID_USER_TYPE", "Invalid user type")
 			return
 		}
-		where.WriteString(" AND i.kind=?")
-		args = append(args, kind)
+	}
+	// These three are about MUM accounts, so none of them lists a server
+	// account on its own.
+	mumOnly := func(condition string) { fmt.Fprintf(&where, " AND i.kind<>'service' AND %s", condition) }
+	switch query.Get("account_type") {
+	case "":
+	case "username":
+		mumOnly("u.local_username IS NOT NULL")
+	case "server":
+		mumOnly("u.local_username IS NULL")
+	default:
+		fail(w, 400, "INVALID_ACCOUNT_TYPE", "Use the account type username or server")
+		return
+	}
+	switch query.Get("signed_in") {
+	case "":
+	case "true":
+		mumOnly(lastSignInSQL("u") + " IS NOT NULL")
+	case "false":
+		mumOnly(lastSignInSQL("u") + " IS NULL")
+	default:
+		fail(w, 400, "INVALID_SIGNED_IN", "Use true or false for signed_in")
+		return
+	}
+	switch query.Get("discord") {
+	case "":
+	case "linked":
+		mumOnly("coalesce(u.discord_user_id,'')<>''")
+	case "not_linked":
+		mumOnly("coalesce(u.discord_user_id,'')=''")
+	default:
+		fail(w, 400, "INVALID_DISCORD_FILTER", "Use linked or not_linked for discord")
+		return
 	}
 	if raw := r.URL.Query().Get("server_id"); raw != "" {
 		id, err := strconv.ParseInt(raw, 10, 64)
@@ -347,9 +386,11 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	if people {
 		var persons []string
+		var personItems []map[string]any
 		for _, item := range items {
 			if kind := item["user_type"]; kind == "owner" || kind == "local" {
 				persons = append(persons, item["uuid"].(string))
+				personItems = append(personItems, item)
 			}
 		}
 		servers, pictures, err := readPersonServers(r.Context(), tx, persons, names)
@@ -362,15 +403,17 @@ func (a *App) listUsers(w http.ResponseWriter, r *http.Request) {
 			domainError(w, err)
 			return
 		}
-		for _, item := range items {
-			if kind := item["user_type"]; kind == "owner" || kind == "local" {
-				list := servers[item["uuid"].(string)]
-				if list == nil {
-					list = []map[string]any{}
-				}
-				item["servers"] = list
-				item["no_server_access"] = lost[item["uuid"].(string)]
+		if err := addPersonPlays(r.Context(), tx, personItems, servers, actor.can("view_history"), actor.can("see_ip_addresses")); err != nil {
+			domainError(w, err)
+			return
+		}
+		for _, item := range personItems {
+			list := servers[item["uuid"].(string)]
+			if list == nil {
+				list = []map[string]any{}
 			}
+			item["servers"] = list
+			item["no_server_access"] = lost[item["uuid"].(string)]
 		}
 		avatarRows = append(avatarRows, pictures...)
 	}

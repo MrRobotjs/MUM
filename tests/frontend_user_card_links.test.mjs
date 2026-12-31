@@ -8,7 +8,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 async function load(touch = false) {
   return loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {UserCard} from './src/components/users/UserCard';
-export const render=(user,onEdit)=>renderToString(React.createElement(UserCard,{user,onEdit}));
+export const render=(user,onEdit,more)=>renderToString(React.createElement(UserCard,{user,onEdit,...more}));
 `, {mock: {
     filter: s => /hooks\/useAccountDisplay$/.test(s) || s === '@tanstack/react-router' || /contexts(\/(AlertContext|AuthContext))?$/.test(s) || touch && /mediaQueryStore$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const useNavigate=()=>()=>{};export const Link=({to,params,children,...rest})=>React.createElement('a',{...rest,href:to.replace('$uuid',params.uuid)},children);"
@@ -80,6 +80,17 @@ test('server account cards show MUM sign-in and linked accounts', async t => {
     const html = m.render({...base, linked_local_user: {uuid: '22222222-2222-4222-8222-222222222222', username: 'jelly-mum', display_name: 'jelly-mum'}, linked_accounts: []});
     assert.match(html, /<a [^>]*title="Open jelly-mum&#x27;s MUM profile"[^>]*href="\/admin\/users\/22222222-2222-4222-8222-222222222222"[^>]*>[\s\S]*?jelly-mum<\/span>[\s\S]*?<\/a>/);
     assert.doesNotMatch(html, /Linked to|MUM account|Signed in:/);
+  });
+  await t.test("a card in one person's servers panel leaves out who they are and their other accounts", () => {
+    const html = m.render({...base, mum_last_login_at: '2026-11-15T10:00:00Z',
+      linked_local_user: {uuid: '22222222-2222-4222-8222-222222222222', username: 'jelly-mum', display_name: 'jelly-mum'},
+      linked_accounts: [{uuid: '33333333-3333-4333-8333-333333333333', service_type: 'plex', server_nickname: 'Plex++', username: 'jelly_plex'}]}, undefined, {showPerson: false, showMumSignIn: false});
+    assert.match(html, />Jelly\+\+</);
+    assert.doesNotMatch(html, /jelly-mum|jelly_plex|Signed in:/);
+  });
+  await t.test("a person's card has no MUM account badge", () => {
+    assert.doesNotMatch(m.render({...base, user_type: 'local', servers: []}), /MUM account/);
+    assert.match(m.render({...base, user_type: 'local', servers: [], no_server_access: true}), /No server access/);
   });
   await t.test('profile badge uses the MUM username, not display name', () => {
     const html = m.render({...base, mum_last_login_at: '2026-11-15T10:00:00Z', linked_local_user: {uuid: '22222222-2222-4222-8222-222222222222', username: 'admin', display_name: 'Administrator'}});

@@ -3,7 +3,7 @@ import { UserCard } from './UserCard';
 import { Pagination } from '../common/Pagination';
 import { useActivityCurrent } from '../../hooks/useActivityHistory';
 import { userNowPlaying } from '../../lib/userNowPlaying';
-import type { UserRow, SelectionModifiers } from './UsersTable';
+import type { UserRow, SelectionModifiers } from '../../lib/userRow';
 import { Skeleton } from '../ui/skeleton';
 import { Card, CardContent } from '../ui/card';
 
@@ -62,7 +62,7 @@ export const UserCardsGrid = ({
     <div className="space-y-4">
       {users.length === 0 && !loading ? (
         <div className="rounded-xl border bg-surface p-12 text-center">
-          <p className="text-sm text-muted-foreground">No users match the current filters.</p>
+          <p className="text-sm text-muted-foreground">No people match the current filters.</p>
         </div>
       ) : (
         <>

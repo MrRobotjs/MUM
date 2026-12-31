@@ -76,7 +76,7 @@ You're then signed in. Your other devices are signed out.
 
 Running low? Choose **New recovery codes**. The earlier ones stop working.
 
-**No recovery codes left?** The owner can turn it off for you: on your page under **Users**, in the **Security** tab, with **Turn off** next to **Authenticator app**. You're signed out everywhere and can set it up again. Administrators can't do this for each other.
+**No recovery codes left?** The owner can turn it off for you: on your page under **Settings → Users & Access → People**, in the **Security** tab, with **Turn off** next to **Authenticator app**. You're signed out everywhere and can set it up again. Administrators can't do this for each other.
 
 If you're the owner, follow [Locked out](../locked-out/).
 
@@ -87,7 +87,7 @@ If you're the owner, follow [Locked out](../locked-out/).
 Only the owner can change this.
 
 1. Set up your own authenticator app first. You can't require one without it.
-2. Open **Settings → Users → General**.
+2. Open **Settings → Users & Access → General**.
 3. Under **Authenticator app**, choose who has to use one, then save:
 
 | Choice | Who that is |

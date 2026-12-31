@@ -9,11 +9,11 @@ async function load() {
   return loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';
 import {InvitesTable} from './src/components/invites/InvitesTable';
-import {UsersTable} from './src/components/users/UsersTable';
+import {PeopleTable} from './src/components/users/PeopleTable';
 import {ActivityTable} from './src/components/library/ActivityTable';
 import {useRememberedColumns} from './src/components/table/DataTable';
 export const invites=props=>renderToString(React.createElement(InvitesTable,props));
-export const users=props=>renderToString(React.createElement(UsersTable,props));
+export const people=props=>renderToString(React.createElement(PeopleTable,props));
 export const activity=props=>renderToString(React.createElement(ActivityTable,props));
 export const remembered=(key,scope,fixed,change,unset)=>{let out,handler;const Probe=()=>{const [state,onChange]=useRememberedColumns(key,scope,fixed,unset);out=state;handler=onChange;return null;};renderToString(React.createElement(Probe));if(change)handler(change);return out;};
 `, {mock: {
@@ -23,17 +23,14 @@ export const remembered=(key,scope,fixed,change,unset)=>{let out,handler;const P
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({user:{uuid:"me"},isOwner:true,isAdministrator:true,hasPermission:()=>true,hasAnyPermission:()=>true});'
       : /contexts(\/AlertContext)?$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
       : /UserAvatar$/.test(s) ? "import React from 'react';export const UserAvatar=p=>React.createElement('span',{className:'avatar'},p.user.uuid);"
-      : "export const useAccountDisplay=()=>({formatTimestamp:(v,style,fallback)=>v?'AT:'+v:(fallback??'')});",
+      : "export const useAccountDisplay=()=>({formatTimestamp:(v,style,fallback)=>v?'AT:'+v:(fallback??''),formatRelative:v=>'AGO:'+v});",
   }});
 }
 
 const headers = html => [...html.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(h => h[1].replace(/<[^>]+>/g, '').replace(/<!-- -->/g, ''));
 const rows = html => [...html.matchAll(/<tr[^>]*>.*?<\/tr>/g)].slice(1).map(r => r[0]);
 
-const allColumns = {name: true, email: true, serviceJoinDate: false, lastKnownIp: false, totalPlays: true, totalDuration: false, type: false, roles: false, libraries: false,
-  lastStreamed: false, mumAddedDate: false, lastPlayed: false, lastPlatform: false, lastPlayer: false, servers: false, lastLogin: false, actions: true};
-const user = (uuid, name, extra = {}) => ({uuid, username: name, display_name: name, email: `${name}@example.test`, user_type: 'service', is_active: true, roles: [],
-  linked_service_count: 0, total_plays: 7, ...extra});
+const person = (uuid, name, extra = {}) => ({uuid, username: name, display_name: name, email: `${name}@example.test`, user_type: 'local', is_active: true, roles: [], servers: [], linked_service_count: 0, plays: 7, ...extra});
 
 test('shared data tables', async t => {
   const Original = globalThis.MessageChannel, channels = [];
@@ -55,21 +52,24 @@ test('shared data tables', async t => {
     assert.match(m.invites({invites: [], empty: 'Every invite works.', selectedIds: new Set(), onToggleSelect() {}, onSelectAll() {}}), /Every invite works\./);
   });
 
-  await t.test('users: the page’s columns and selection', () => {
-    const list = [user('u1', 'alpha'), user('u2', 'beta')];
-    const plain = m.users({users: list, columns: allColumns});
-    assert.deepEqual(headers(plain), ['', 'User', 'Email', 'Total Plays', 'Actions']);
+  await t.test('people: the page’s columns and selection', () => {
+    const people = [person('u1', 'alpha'), person('u2', 'beta', {username: '', servers: [], mum_last_login_at: '2026-12-01T00:00:00Z', last_streamed_at: '2026-12-02T00:00:00Z', last_played: {title: 'Pilot', parent_title: 'A Show'}})];
+    const plain = m.people({people, columns: ['signIn', 'lastStreamed', 'totalPlays']});
+    assert.deepEqual(headers(plain), ['Person', 'MUM sign-in', 'Last streamed', 'Total plays', '']);
     assert.doesNotMatch(plain, /data-state="(un)?checked"/);
-    const selecting = m.users({users: list, columns: {...allColumns, email: false}, selectedUserIds: new Set(['u2']), onToggleSelection() {}, onToggleSelectAll() {}, selectAllState: 'some'});
-    assert.deepEqual(headers(selecting).slice(1), ['', 'User', 'Total Plays', 'Actions']);
+    const [alpha, beta] = rows(plain);
+    assert.match(alpha, /alpha@example\.test/); assert.match(alpha, />MUM username</); assert.match(alpha, />Never signed in</); assert.match(alpha, />Never</);
+    assert.match(beta, />No sign-in</); assert.match(beta, /AGO:2026-12-01T00:00:00Z/); assert.match(beta, /AGO:2026-12-02T00:00:00Z/); assert.match(beta, />A Show · Pilot</);
+    const selecting = m.people({people, columns: ['totalPlays'], selectedUserIds: new Set(['u2']), onToggleSelection() {}, onToggleSelectAll() {}, selectAllState: 'some'});
+    assert.deepEqual(headers(selecting).slice(1), ['Person', 'Total plays', '']);
     const [first, second] = rows(selecting);
     assert.doesNotMatch(first, /bg-primary\/10/);
     assert.match(second, /bg-primary\/10/);
     assert.match(second, /beta/);
-    const loading = m.users({users: [], columns: allColumns, loading: true});
+    const loading = m.people({people: [], columns: ['totalPlays'], loading: true});
     assert.equal(rows(loading).length, 5);
-    assert.equal((rows(loading)[0].match(/<td/g) ?? []).length, 5);
-    assert.match(m.users({users: [], columns: allColumns}), /colSpan="5"[^>]*>No users match the current filters\./);
+    assert.equal((rows(loading)[0].match(/<td/g) ?? []).length, 3);
+    assert.match(m.people({people: [], columns: ['totalPlays']}), /colSpan="3"[^>]*>No people match the current filters\./);
   });
 
   await t.test('activity: the History tab layout, one row per play', () => {

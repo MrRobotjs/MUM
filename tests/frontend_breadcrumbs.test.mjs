@@ -30,8 +30,11 @@ test('breadcrumbs name people, libraries, titles, roles and servers instead of s
  const {generateBreadcrumbs:b}=await loadFrontend("export * from './src/components/layout/breadcrumbs';");
  const labels=(path,names)=>b(path,names).map(c=>c.label);
  const person='/admin/users/11111111-1111-4111-8111-111111111111';
- assert.deepEqual(labels(person,{user:'jelly_plex'}),['Users','jelly_plex']);
- assert.deepEqual(labels(person),['Users','User'],'no ID while the name loads');
+ assert.deepEqual(labels(person,{user:'jelly_plex'}),['People','jelly_plex']);
+ assert.deepEqual(labels(person),['People','User'],'no ID while the name loads');
+ assert.equal(b(person)[0].href,'/admin/settings/people');
+ assert.deepEqual(labels('/admin/settings/people'),['Settings','People']);
+ assert.deepEqual(b('/admin/settings/users/general').slice(1),[{label:'Users & Access',href:'/admin/settings/users/general'},{label:'General',href:'/admin/settings/users/general'}]);
  assert.equal(labels('/admin/servers/plex/home/users/jelly%20fan')[4],'jelly fan','the address already holds the username');
  assert.equal(labels('/admin/servers/plex/home/users/100%')[4],'100%','an address that cannot be decoded is shown as it is');
  const episode='/admin/servers/plex/home/libraries/9/12/episodes/40';
@@ -57,7 +60,7 @@ test('the browser tab names the open page, then this MUM',async()=>{
  const title=(path,names={})=>pageTitle(path,names,'Movie Club');
  for(const [path,expected] of [
   ['/home','Home'],['/login','Sign in'],['/invite/abc','Invitation'],['/setup/account','Setup'],['/account','Account Settings'],
-  ['/admin/users','Users'],['/admin/settings/backups','Backups'],['/admin/settings/backups/','Backups'],['/admin/settings/api-debug','API Debug'],['/admin/api-docs','API Docs'],
+  ['/admin/settings/people','People'],['/admin/settings/backups','Backups'],['/admin/settings/backups/','Backups'],['/admin/settings/api-debug','API Debug'],['/admin/api-docs','API Docs'],
   ['/discover','Discover'],['/admin/settings/discover','Discover settings'],['/admin/settings/subscriptions','Subscription settings'],
   ['/admin/settings/general','General settings'],['/admin/settings/users/general','User settings'],['/issues/12','Issue #12'],
   ['/admin/servers/plex/attic','Attic'],['/admin/servers/plex/attic/graphs','Graphs - Attic'],

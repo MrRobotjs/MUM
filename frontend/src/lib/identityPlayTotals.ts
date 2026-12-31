@@ -88,6 +88,10 @@ export function watchTime(seconds: string): [string, string][] {
   return out;
 }
 
+/** Watch time in one line, or a dash when it isn't known. */
+export const watchTimeText = (seconds: number | null | undefined) =>
+  seconds === null || seconds === undefined ? '—' : watchTime(String(seconds)).map(([value, unit]) => `${value} ${unit}`).join(' ');
+
 const serviceNames: Readonly<Record<string, string>> = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', audiobookshelf: 'Audiobookshelf', kavita: 'Kavita', komga: 'Komga', romm: 'RomM', tofa: 'Tofa' };
 
 export type NowPlaying = Readonly<{

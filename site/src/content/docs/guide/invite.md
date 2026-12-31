@@ -75,7 +75,7 @@ They also get a MUM account. If you [let users sign in with their media server l
 
 ## When a Plex invitation is pending
 
-In **Users**, a **Pending** badge means the person still needs to accept a server invitation. Open their server account to see which invitation is pending. The badge clears after the person accepts and MUM syncs the server. Their MUM sign-in can already be active.
+In **Settings → Users & Access → People**, a **Pending** badge means the person still needs to accept a server invitation. Open their server account to see which invitation is pending. The badge clears after the person accepts and MUM syncs the server. Their MUM sign-in can already be active.
 
 Plex sometimes shows only the server name and library count on a pending invitation. MUM then looks up which server it is in your list of pending shares on Plex. If Plex doesn't give a clear answer there either, the invitation stays pending. Other people can still sign up, and you can still check whether a different account was removed.
 

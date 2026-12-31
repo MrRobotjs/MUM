@@ -32,7 +32,7 @@ MUM opens its dashboard and reads the users and libraries from your servers. Wit
 
 A good order from here:
 
-1. Open **Users** and check that everyone is there.
+1. Open **Settings → Users & Access → People** and check that everyone is there.
 2. Try [Your first invite](../first-invite/) to see how it all works.
 3. [Link accounts together](../link-accounts/) for people who use more than one server.
 4. [Open MUM to other people](../open-to-others/) if they should use it too.

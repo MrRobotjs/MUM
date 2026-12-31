@@ -230,3 +230,97 @@ func TestPeopleViewServerPictures(t *testing.T) {
 		t.Fatalf("an account without a picture got %v", pictures[f.plexAccount])
 	}
 }
+
+// Account type, sign-in and Discord choose among MUM accounts only.
+func TestPeopleViewAccountFilters(t *testing.T) {
+	f := newPeopleFixture(t)
+	activityExec(t, f.s, "UPDATE user_accounts SET last_login_at='2026-12-01T00:00:00Z',discord_user_id='80351110224678912' WHERE uuid=?", f.signedIn)
+	for query, want := range map[string]map[string]bool{
+		"user_type=mum":         {f.person: true, f.signedIn: true, f.unlinked: false},
+		"account_type=username": {f.person: true, f.signedIn: false, f.unlinked: false},
+		"account_type=server":   {f.person: false, f.signedIn: true, f.unlinked: false},
+		"signed_in=true":        {f.person: false, f.signedIn: true, f.unlinked: false},
+		"signed_in=false":       {f.person: true, f.signedIn: false, f.unlinked: false},
+		"discord=linked":        {f.person: false, f.signedIn: true, f.unlinked: false},
+		"discord=not_linked":    {f.person: true, f.signedIn: false, f.unlinked: false},
+	} {
+		found, total := f.list(t, "?people=true&page_size=100&"+query)
+		for uuid, listed := range want {
+			if (found[uuid] != nil) != listed {
+				t.Errorf("%s: %s listed %v, want %v", query, uuid, !listed, listed)
+			}
+		}
+		if int(total) != len(found) {
+			t.Error(query, "counts", total, "and lists", len(found))
+		}
+	}
+	for query, code := range map[string]string{"account_type=plex": "INVALID_ACCOUNT_TYPE", "signed_in=yes": "INVALID_SIGNED_IN", "discord=yes": "INVALID_DISCORD_FILTER", "user_type=all": "INVALID_USER_TYPE"} {
+		if w := apiRequest(f.a, "GET", "/api/users?people=true&"+query, f.owner, nil, nil); w.Code != 400 || !strings.Contains(w.Body.String(), code) {
+			t.Error(query, w.Code, w.Body.String())
+		}
+	}
+}
+
+// A person's plays are those MUM saw and those imported for any of their
+// accounts; each server account names its own latest title.
+func TestPeopleViewPlays(t *testing.T) {
+	f := newPeopleFixture(t)
+	play := func(server int64, service, title, at, until, ip string) {
+		activityExec(t, f.s, `INSERT INTO media_activity_history(server_id,external_session_id,service_uuid,owner_uuid,item_id,media_type,title,parent_title,parent_item_id,first_seen_at,last_seen_at,paused,ip_address) VALUES(?,?,?,?,'item','episode',?,'A Show','show',?,?,0,?)`,
+			server, title, service, f.person, title, at, until, ip)
+	}
+	play(f.first, f.jellyAccount, "Older", "2026-12-01T10:00:00.000000000Z", "2026-12-01T10:10:00.000000000Z", "192.0.2.1")
+	play(f.first, f.jellyAccount, "Newer", "2026-12-02T10:00:00.000000000Z", "2026-12-02T10:05:00.000000000Z", "192.0.2.2")
+	activityExec(t, f.s, `INSERT INTO history_imports(server_id,entry_key,imported_at,account_id,item_id,title,media_type,viewed_at) SELECT server_id,'k','2026-12-09T00:00:00.000000000Z',external_user_id,'m','A Film','movie','2026-12-03T00:00:00.000000000Z' FROM service_accounts WHERE uuid=?`, f.plexAccount)
+	found, _ := f.list(t, "?people=true&page_size=100")
+	person := found[f.person]
+	last, _ := person["last_played"].(map[string]any)
+	if person["plays"] != 3.0 || person["watch_seconds"] != 900.0 || person["last_ip"] != "192.0.2.2" || last["title"] != "A Film" || last["parent_title"] != nil {
+		t.Fatal(person["plays"], person["watch_seconds"], person["last_ip"], last)
+	}
+	titles := map[string]any{}
+	for _, raw := range person["servers"].([]any) {
+		account := raw.(map[string]any)
+		last, _ := account["last_played"].(map[string]any)
+		titles[account["uuid"].(string)] = last["title"]
+	}
+	if titles[f.jellyAccount] != "Newer" || titles[f.plexAccount] != "A Film" {
+		t.Fatal(titles)
+	}
+	if quiet := found[f.signedIn]; quiet["plays"] != 0.0 || quiet["watch_seconds"] != 0.0 || quiet["last_played"] != nil || quiet["last_ip"] != nil {
+		t.Fatal(quiet)
+	}
+}
+
+// Without View History and See IP Addresses the list keeps quiet about what
+// people watched and from where.
+func TestPeopleViewPlaysNeedPermission(t *testing.T) {
+	f := newDelegateFixture(t)
+	list := func(token string) map[string]any {
+		t.Helper()
+		code, body := f.call("GET", "/api/users?people=true&user_type=owner", token, nil)
+		var out struct {
+			Data []map[string]any `json:"data"`
+		}
+		if code != 200 || json.Unmarshal([]byte(body), &out) != nil || len(out.Data) != 1 {
+			t.Fatal(code, body)
+		}
+		return out.Data[0]
+	}
+	server := seedServer(t, f.s)
+	service := seedService(t, f.s, server)
+	activityExec(t, f.s, `INSERT INTO media_activity_history(server_id,external_session_id,service_uuid,owner_uuid,item_id,media_type,title,first_seen_at,last_seen_at,paused,ip_address)
+ SELECT ?,'s',?,uuid,'item','movie','A Film','2026-12-01T10:00:00.000000000Z','2026-12-01T10:10:00.000000000Z',0,'192.0.2.1' FROM user_accounts WHERE kind='owner'`, server, service)
+	plain, _ := f.holder(t, "plain", "view_users")
+	watcher, _ := f.holder(t, "watcher", "view_users", "view_history")
+	locator, _ := f.holder(t, "locator", "view_users", "see_ip_addresses")
+	if got := list(plain); got["plays"] != nil || got["watch_seconds"] != nil || got["last_played"] != nil || got["last_ip"] != nil {
+		t.Error("View Users alone shows", got["plays"], got["last_played"], got["last_ip"])
+	}
+	if got := list(watcher); got["plays"] != 1.0 || got["last_played"] == nil || got["last_ip"] != nil {
+		t.Error("View History shows", got["plays"], got["last_played"], got["last_ip"])
+	}
+	if got := list(locator); got["plays"] != nil || got["last_played"] != nil || got["last_ip"] != "192.0.2.1" {
+		t.Error("See IP Addresses shows", got["plays"], got["last_played"], got["last_ip"])
+	}
+}

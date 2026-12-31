@@ -62,21 +62,21 @@ test('the Users page filter names one service badge', async () => {
   assert.equal(parseBadgeFilter('downloads'), null);
 });
 
-test('Badges sits just above Roles in Settings and has its pages', () => {
+test('Badges sits just below Roles in Settings and has its pages', () => {
   const nav = source('components/layout/NavSettings.tsx');
-  assert.ok(nav.indexOf("url: '/admin/settings/badges'") > 0 && nav.indexOf("url: '/admin/settings/badges'") < nav.indexOf("url: '/admin/settings/roles'"));
+  assert.ok(nav.indexOf("url: '/admin/settings/roles'") > 0 && nav.indexOf("url: '/admin/settings/roles'") < nav.indexOf("url: '/admin/settings/badges'"));
   const router = source('router/AppRouter.tsx');
   assert.match(router, /path: 'settings\/badges', component: AdminSettingsBadgesPage/);
   assert.doesNotMatch(router, /AdminSettingsBadgeEditPage|settings\/badges\/\$serviceType/);
 });
 
-test('the Badges page shows each server in its colour with counts that open Users', () => {
+test('the Badges page shows each server in its colour with counts that open People', () => {
   const page = source('pages/AdminSettingsBadgesPage.tsx');
   assert.match(page, /<Card style=\{serverColorStyle\(server\.serviceType, server\.color\)\}>/);
   assert.match(page, /color: server\.color, service_type: server\.serviceType/);
   assert.match(page, /search=\{\{ badge: badgeFilterValue\(server\.serviceType, badge\.badge\), server: String\(server\.serverId\) \}\}/);
   assert.doesNotMatch(page, /Edit|changeBadgeLook|navigate\(/);
-  const users = source('pages/UsersListPage.tsx');
+  const users = source('pages/PeoplePage.tsx');
   assert.match(users, /useState\(\(\) => \(urlParams\.badge && parseBadgeFilter\(urlParams\.badge\) \? urlParams\.badge : ''\)\)/);
   assert.match(users, /search: \(prev\) => \(\{ \.\.\.prev, badge: undefined, server: undefined \}\)/);
 });

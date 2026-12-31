@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faGear,
   faUsers,
+  faUserGroup,
   faShield,
   faTags,
   faServer,
@@ -20,6 +21,8 @@ import {
 } from '@fortawesome/free-solid-svg-icons';
 import { PageHeader } from '../components';
 import { Card, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
+import { Badge } from '../components/ui/badge';
+import { usePeopleReview } from '../components/users/PeopleReview';
 import { useAuth } from '../contexts/AuthContext';
 import { appPaths } from '../router/appLinks';
 import { canOpenPage } from '../router/routePaths';
@@ -29,11 +32,13 @@ interface SettingsCategoryProps {
   description: string;
   icon: React.ReactNode;
   href: string;
+  /** How many things wait for a decision there. */
+  count?: number;
   /** Opens in a new tab: the page has no sidebar to come back with. */
   newTab?: boolean;
 }
 
-const SettingsCategory = ({ title, description, icon, href, newTab }: SettingsCategoryProps) => {
+const SettingsCategory = ({ title, description, icon, href, count, newTab }: SettingsCategoryProps) => {
   const { hasPermission } = useAuth();
   if (!canOpenPage(href, hasPermission)) return null;
   return (
@@ -48,6 +53,7 @@ const SettingsCategory = ({ title, description, icon, href, newTab }: SettingsCa
               <div>
                 <CardTitle className="text-lg font-semibold transition-colors group-hover:text-primary">
                   {title}
+                  {count ? <Badge className="ml-2" title={`${count} to review`}>{count}</Badge> : null}
                 </CardTitle>
                 <CardDescription className="mt-1 text-sm">
                   {description}
@@ -63,6 +69,7 @@ const SettingsCategory = ({ title, description, icon, href, newTab }: SettingsCa
 };
 
 export const AdminSettingsPage = () => {
+  const waiting = usePeopleReview().total;
   return (
     <div className="space-y-6">
       <PageHeader
@@ -79,12 +86,13 @@ export const AdminSettingsPage = () => {
           href="/admin/settings/general"
         />
 
-        {/* User Settings */}
+        {/* People */}
         <SettingsCategory
-          title="User Settings"
-          description="Set how people sign in, how long they stay signed in, and profiles"
-          icon={<FontAwesomeIcon icon={faUsers} className="size-6" />}
-          href="/admin/settings/users/general"
+          title="People"
+          description="Everyone with a MUM account, and the servers they use"
+          icon={<FontAwesomeIcon icon={faUserGroup} className="size-6" />}
+          href={appPaths.people}
+          count={waiting}
         />
 
         {/* Roles */}
@@ -103,6 +111,13 @@ export const AdminSettingsPage = () => {
           href="/admin/settings/badges"
         />
 
+        {/* User Settings */}
+        <SettingsCategory
+          title="User Settings"
+          description="Set how people sign in, how long they stay signed in, and profiles"
+          icon={<FontAwesomeIcon icon={faUsers} className="size-6" />}
+          href="/admin/settings/users/general"
+        />
 
         {/* Media Servers */}
         <SettingsCategory

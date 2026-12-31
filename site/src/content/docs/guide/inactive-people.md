@@ -17,7 +17,7 @@ Turn on **Purge protection** for people who should always stay, such as family.
 
 ## Run a purge
 
-1. Open **Users**, open the menu with more options and choose **Purge**.
+1. Open your Plex server in MUM, open its **Users** page and choose **Purge**.
 2. **Criteria:** enter the number of days without a play. Then choose who is left out:
    - **Exclude users who share back** keeps people who share their own Plex server with you.
    - **Exclude whitelisted users** keeps people with purge protection.
@@ -29,4 +29,4 @@ Nothing is removed before the last step, so you can use the first two just to lo
 
 ## On other servers
 
-Purges work with Plex only. For other servers, look at when people were last seen on **Users** and [turn their access off](../change-access/#turn-access-off-for-a-while).
+Purges work with Plex only. For other servers, look at when people were last seen on **Settings → Users & Access → People** and [turn their access off](../change-access/#turn-access-off-for-a-while).

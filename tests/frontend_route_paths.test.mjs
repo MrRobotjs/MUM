@@ -23,7 +23,7 @@ test('canonical return paths and guard precedence', async()=>{
 
 test('each page behind Admin asks for the permission its content needs', async () => {
   const m = await loadFrontend("export * from './src/router/routePaths'");
-  for (const [path, permission] of [['/admin/users', 'view_users'], ['/admin/users/', 'view_users'], ['/admin/users/11111111-1111-4111-8111-111111111111', 'view_users'], ['/admin/usersx', 'administrator'],
+  for (const [path, permission] of [['/admin/settings/people', 'view_users'], ['/admin/users', 'view_users'], ['/admin/users/', 'view_users'], ['/admin/users/11111111-1111-4111-8111-111111111111', 'view_users'], ['/admin/usersx', 'administrator'],
     ['/admin/settings/roles', 'view_roles'], ['/admin/settings/roles/everyone', 'view_roles'], ['/admin/settings/roles/mods/edit', 'view_roles'], ['/admin/settings/roles/new', 'create_roles'],
     ['/admin/invites', 'view_invites'], ['/admin/subscriptions', 'view_subscriptions'], ['/admin/subscriptions/plans/new', 'edit_plans'], ['/admin/subscriptions/plans/3', 'edit_plans'], ['/admin/settings/subscriptions', 'payment_settings'],
     ['/admin', 'administrator'], ['/admin/dashboard', 'view_logs'], ['/admin/settings/api-docs', 'administrator'], ['/admin/settings/later', 'administrator'],

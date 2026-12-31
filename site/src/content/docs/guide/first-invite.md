@@ -12,7 +12,7 @@ The quickest way to understand MUM is to invite yourself. You make an invite, us
 
 ## 1. Check your server
 
-Open **Users**. You should see the people who already have an account on your server.
+Open **Settings → Users & Access → People**. You should see the people who already have an account on your server.
 
 If the list is empty, MUM may still be reading the server. If it stays empty, open the server in MUM and choose **Sync users**. [Common problems](../common-problems/#mum-cant-connect-to-a-server) helps when MUM can't reach it.
 
@@ -40,16 +40,16 @@ The link starts with your **Public Address**, if you set one under **Settings �
 
 ## 4. Check the result
 
-1. In MUM, open **Users** and look for `test-guest`.
+1. In MUM, open **Settings → Users & Access → People** and look for `test-guest`.
 2. Open your media server and sign in with the new name and password.
 
 **You should see** only the library you picked. On **Invites**, the invite now counts one use, and the link no longer works.
 
 ## 5. Clean up
 
-1. On **Users**, select `test-guest` and choose **Edit Users**.
+1. On **People**, select `test-guest` and choose **Edit Users**.
 2. Under **Server access**, choose to delete the account and save. This also removes it from your media server.
-3. If the person is still listed in MUM, choose **Review** on **Users** and delete them under **No server access**.
+3. If the person is still listed in MUM, choose **Review** on **People** and delete them under **No server access**.
 
 Check the name twice before you delete. It can't be undone.
 

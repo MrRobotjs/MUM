@@ -18,7 +18,7 @@ import { answerYourAccount, readYourAccounts, type YourAccount } from '../../lib
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../../lib/editOperations';
 import { cn } from '@/lib/utils';
 
-// Everything on the Users page waiting for a decision, behind one Review
+// Everything on the People page waiting for a decision, behind one Review
 // button: server accounts that share an email with someone (Possible matches,
 // for Link Accounts), accounts that are probably the owner's own (Your
 // accounts, owner only) and people removed from every server (No server
@@ -35,7 +35,7 @@ const standingLabels: Record<YourAccount['standing'], string> = {
 };
 
 /** The three review lists, shared by the button and the dialog. */
-export function useUsersReview() {
+export function usePeopleReview() {
   const { isOwner, hasPermission } = useAuth();
   const canLink = hasPermission('link_accounts'), canDelete = hasPermission('delete_users');
   const matches = useSWR(canLink ? 'users/link-suggestions' : null, readLinkSuggestions);
@@ -51,15 +51,12 @@ export function useUsersReview() {
 }
 
 /** The header button; its badge counts what is waiting. */
-export function UsersReviewButton({ onOpen }: { onOpen: () => void }) {
-  const { total } = useUsersReview();
+export function PeopleReviewButton({ onOpen }: { onOpen: () => void }) {
+  const { total } = usePeopleReview();
   return (
-    <Button variant="ghost" size="icon" className="relative" onClick={onOpen} title="Review"
-      aria-label={total ? `Review: ${total} waiting` : 'Review'}>
-      <FontAwesomeIcon icon={faListCheck} className={cn('h-4 w-4', total > 0 && 'text-primary')} />
-      {total > 0 && (
-        <Badge className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs">{total}</Badge>
-      )}
+    <Button variant="outline" size="sm" onClick={onOpen} aria-label={total ? `Review: ${total} waiting` : 'Review'}>
+      <FontAwesomeIcon icon={faListCheck} />Review
+      {total > 0 && <Badge className="h-5 min-w-5 rounded-full px-1 text-xs">{total}</Badge>}
     </Button>
   );
 }
@@ -94,8 +91,8 @@ function Row({ title, detail, actions }: { title: ReactNode; detail: ReactNode; 
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 
-export function UsersReviewDialog({ onOpenChange, onChanged }: { onOpenChange: (open: boolean) => void; onChanged?: () => void }) {
-  const review = useUsersReview();
+export function PeopleReviewDialog({ onOpenChange, onChanged }: { onOpenChange: (open: boolean) => void; onChanged?: () => void }) {
+  const review = usePeopleReview();
   const { formatTimestamp } = useAccountDisplay();
   const { success, error } = useAlerts();
   const [busy, setBusy] = useState<string | null>(null);
@@ -189,7 +186,7 @@ export function UsersReviewDialog({ onOpenChange, onChanged }: { onOpenChange: (
     <ResponsiveDialog size="lg" open onOpenChange={onOpenChange}
       icon={faListCheck}
       title="Review"
-      description="Decisions waiting on the Users page. Nothing changes until you choose."
+      description="Decisions waiting on the People page. Nothing changes until you choose."
       footer={<Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>}>
       <Tabs value={tab} onValueChange={next => setTab(next as Tab)} className="space-y-3">
         <TabsList className="max-w-full justify-start overflow-x-auto">

@@ -19,13 +19,13 @@ People who already have an account on the new server don't need an invite. [Link
 
 ## 3. Check that it worked
 
-Open **Users**. Each person should now have an account on both servers. If the same person appears twice, choose **Review** and link the two.
+Open **Settings → Users & Access → People**. Each person should now have an account on both servers. If the same person appears twice, choose **Review** and link the two.
 
 Then wait until everyone has watched something on the new server. **History** shows this when you filter by server.
 
 ## 4. Turn off the old access
 
-1. Select the people on **Users** and choose **Edit Users**.
+1. Select the people on **People** and choose **Edit Users**.
 2. Under **Server access**, choose **Disable** for the old server.
 3. If nobody misses it after some time, delete those accounts.
 

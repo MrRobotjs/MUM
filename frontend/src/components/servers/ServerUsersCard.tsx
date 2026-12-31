@@ -16,7 +16,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { getAuthSnapshot, subscribeToAuthStore } from '../../store/authStore';
 import { fetchServerAccounts, serverAccountPageSizes, serverAccountSort, type ServerAccount, type ServerAccountColumn, type ServerAccountPageSize } from '../../lib/serverAccounts';
-import { watchTime } from '../../lib/identityPlayTotals';
+import { watchTimeText } from '../../lib/identityPlayTotals';
 import type { TimelineRecords } from '../../lib/identityTimeline';
 import { PageLink } from '../common/PageLink';
 import { TabHeading } from '../users/AccountSettings';
@@ -25,7 +25,7 @@ import { UserCard } from '../users/UserCard';
 import { PendingBadge } from '../users/PendingBadge';
 import { EditUsersModal } from '../users/EditUsersModal';
 import { PurgeUsersModal } from '../users/PurgeUsersModal';
-import type { SelectionModifiers } from '../users/UsersTable';
+import type { SelectionModifiers } from '../../lib/userRow';
 import { nextUserSelection } from '../../lib/userSelection';
 import { useActivityCurrent } from '../../hooks/useActivityHistory';
 import { userNowPlaying } from '../../lib/userNowPlaying';
@@ -140,7 +140,6 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
   const shownColumns = useMemo(() => allColumns.filter(id => (mumColumns || !mumOnly.includes(id)) && (seesPlaces || id !== 'lastIp') && (seesPlays || id !== 'lastPlayed')), [mumColumns, seesPlaces, seesPlays]);
 
   const columns = useMemo(() => {
-    const watch = (seconds: number | null) => seconds === null ? '—' : watchTime(String(seconds)).map(([value, unit]) => `${value} ${unit}`).join(' ');
     const cell = (column: Column, account: ServerAccount) => {
       switch (column) {
         case 'user': return <span className="inline-flex items-center gap-2"><PageLink {...(account.username && account.username !== '.' && account.username !== '..' ? {...appLinks.serverUser(serverSlug, account.username), search: account.duplicate_username ? {id: account.uuid} : {}} : appLinks.user(account.uuid))} className="account-profile-link font-medium">
@@ -155,7 +154,7 @@ export function ServerUsersCard({ serverId, serverSlug, serviceType, onSync, syn
         case 'lastPlatform': return account.last_platform ?? '—';
         case 'lastPlayer': return account.last_player ?? '—';
         case 'plays': return account.plays.toLocaleString();
-        case 'watch': return watch(account.watch_seconds);
+        case 'watch': return watchTimeText(account.watch_seconds);
         case 'libraries': return <span title={account.libraries.join(', ')}>{!account.library_policy_known ? 'Library access unavailable' : account.has_all_libraries ? 'All libraries' : `${account.libraries.length} selected`}</span>;
         case 'expires': return account.access_expires_at ? formatTimestamp(account.access_expires_at, 'date') : 'Never';
       }

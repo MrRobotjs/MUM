@@ -54,13 +54,14 @@ test('link suggestions adapter', async t => {
   });
 });
 
-test('the Users page gathers reviews behind one Review button instead of banners', () => {
-  const page = readFileSync(new URL('../frontend/src/pages/UsersListPage.tsx', import.meta.url), 'utf8');
-  assert.match(page, /\(canLink \|\| canDelete\) && <UsersReviewButton /);
-  assert.match(page, /<DropdownMenuItem onSelect=\{\(\) => setShowReview\(true\)\}>/);
+test('the People page gathers reviews behind one Review button instead of banners', () => {
+  const page = readFileSync(new URL('../frontend/src/pages/PeoplePage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /\(canLink \|\| canDelete\) && <PeopleReviewButton /);
   assert.doesNotMatch(page, /<LinkSuggestions|<ServerAccessReview/);
-  const review = readFileSync(new URL('../frontend/src/components/users/UsersReview.tsx', import.meta.url), 'utf8');
+  const review = readFileSync(new URL('../frontend/src/components/users/PeopleReview.tsx', import.meta.url), 'utf8');
   // Your accounts are the owner's alone; dismissed items stay reachable.
   assert.match(review, /isOwner && <TabsTrigger value="yours"/);
   assert.match(review, /<DismissedList/);
+  // Settings counts what waits there.
+  assert.match(readFileSync(new URL('../frontend/src/components/layout/NavSettings.tsx', import.meta.url), 'utf8'), /const waiting = usePeopleReview\(\)\.total/);
 });

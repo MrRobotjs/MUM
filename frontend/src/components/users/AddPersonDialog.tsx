@@ -26,7 +26,7 @@ const passwordProblem = (password: string, confirm: string) => {
  * who isn't on any of your servers (a moderator, say). Roles are optional and
  * saved together with the account.
  */
-export const AddUserDialog = ({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (open: boolean) => void; onAdded: () => void }) => {
+export const AddPersonDialog = ({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (open: boolean) => void; onAdded: () => void }) => {
   const { success, error: showError } = useAlerts()
   const { roles, catalog } = useRoles()
   const canAssign = useAuth().hasPermission('assign_roles')
@@ -70,7 +70,7 @@ export const AddUserDialog = ({ open, onOpenChange, onAdded }: { open: boolean; 
       onOpenChange(false)
       onAdded()
     } catch (err) {
-      showError(`Couldn't add the user: ${err instanceof Error ? err.message : 'Unknown error'}`)
+      showError(`Couldn't add the person: ${err instanceof Error ? err.message : 'Unknown error'}`)
     } finally {
       setSaving(false)
     }
@@ -81,30 +81,30 @@ export const AddUserDialog = ({ open, onOpenChange, onAdded }: { open: boolean; 
       size="sm"
       open={open}
       onOpenChange={close}
-      title="Add User"
+      title="Add Person"
       description="Create a MUM account for someone who isn't on any of your servers. They sign in with this username and password."
       footer={[
         <Button key="cancel" variant="outline" onClick={() => close(false)} disabled={saving}>
           Cancel
         </Button>,
-        <Button key="submit" type="submit" form="add-user-form" disabled={!ready || saving}>
+        <Button key="submit" type="submit" form="add-person-form" disabled={!ready || saving}>
           {saving ? <Spinner className="size-4" /> : <FontAwesomeIcon icon={faUserPlus} />}
-          Add User
+          Add Person
         </Button>,
       ]}
     >
-      <form id="add-user-form" onSubmit={submit} className="space-y-4">
+      <form id="add-person-form" onSubmit={submit} className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="add-user-username">Username</Label>
-          <Input id="add-user-username" autoComplete="off" maxLength={255} value={username} onChange={(e) => setUsername(e.target.value)} required />
+          <Label htmlFor="add-person-username">Username</Label>
+          <Input id="add-person-username" autoComplete="off" maxLength={255} value={username} onChange={(e) => setUsername(e.target.value)} required />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="add-user-password">Password</Label>
-          <Input id="add-user-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Label htmlFor="add-person-password">Password</Label>
+          <Input id="add-person-password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="add-user-confirm">Confirm password</Label>
-          <Input id="add-user-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-invalid={problem ? true : undefined} required />
+          <Label htmlFor="add-person-confirm">Confirm password</Label>
+          <Input id="add-person-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-invalid={problem ? true : undefined} required />
           <p className={problem ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
             {problem ?? 'At least 12 characters. They can change it from their profile.'}
           </p>
@@ -131,4 +131,4 @@ export const AddUserDialog = ({ open, onOpenChange, onAdded }: { open: boolean; 
   )
 }
 
-export default AddUserDialog
+export default AddPersonDialog

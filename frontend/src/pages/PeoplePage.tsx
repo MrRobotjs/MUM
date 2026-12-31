@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { expandPersonSelection } from '../lib/personServers';
-import { UsersTable, UserCardsGrid, PurgeUsersModal, PageHeader } from '../components';
+import { PeopleTable, UserCardsGrid, PageHeader } from '../components';
 import { UserDisplaySettingsModal } from '../components/users/UserDisplaySettingsModal';
 import { EditUsersModal } from '../components/users/EditUsersModal';
 import { nextUserSelection } from '../lib/userSelection';
-import { AddUserDialog } from '../components/users/AddUserDialog';
-import { UsersReviewButton, UsersReviewDialog } from '../components/users/UsersReview';
+import { AddPersonDialog } from '../components/users/AddPersonDialog';
+import { PeopleReviewButton, PeopleReviewDialog } from '../components/users/PeopleReview';
 import { EditOperationsClient, editOutcomeMessage, runEditOperation } from '../lib/editOperations';
 import { useUsersPaginated } from '../hooks/useUsersPaginated';
 import { useUserServers } from '../hooks/useUserServers';
@@ -14,19 +14,18 @@ import { serverColorStyle } from '../lib/serverColor';
 import { useRoles } from '../hooks/useRoles';
 import { useBadgeCatalog, serviceLabel } from '../hooks/useBadgeCatalog';
 import { badgeFilterGroups, badgeFilterValue, parseBadgeFilter } from '../lib/serviceBadges';
-import { countUserFilters, userFiltersLabel } from '../lib/usersListFilters';
-import { useSyncStatus } from '../hooks/useSyncStatus';
+import { accountTypeChoices, countPeopleFilters, discordChoices, peopleFiltersLabel, signedInChoices } from '../lib/peopleFilters';
+import { extraPeopleColumns, peopleColumns, type PeopleColumn } from '../lib/peopleColumns';
+import { useListView } from '../components/common/ViewSwitch';
+import { ViewButtons } from '../components/common/ViewButtons';
+import { useRememberedColumns } from '../components/table/DataTable';
 import { useAuth } from '../contexts/AuthContext';
 import { useSubscriptionsFeature } from '../hooks/usePlans';
 import { showSubscriptions, shownMessage } from '../lib/planMembers';
 import { useAlerts } from '../contexts/AlertContext';
-import type { UserColumns } from '../components/users/UsersTable';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
-import { Badge } from '../components/ui/badge';
-import { syncAllUsers, syncServerUsers, userSyncChanges, userSyncNotices } from '../lib/userSync';
-import { cn } from '@/lib/utils';
 import {
   Select,
   SelectContent,
@@ -44,30 +43,22 @@ import {
   DropdownMenuTrigger,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuPortal,
-  DropdownMenuSub,
-  DropdownMenuSubTrigger,
-  DropdownMenuSubContent,
 } from '../components/ui/dropdown-menu';
 import { Card, CardContent } from '../components/ui/card';
-import { Progress } from '../components/ui/progress';
-import { Spinner } from '@/components/ui/spinner'
 import { ServiceIcon } from '@/components/services/ServiceIcon';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faCog,
-  faList,
+  faTableList,
   faTableCellsLarge,
   faFilter,
   faSort,
   faListOl,
-  faListCheck,
   faServer,
-  faUsers,
   faUserTag,
   faTags,
-  faUserClock,
+  faIdCard,
+  faRightToBracket,
   faPenToSquare,
   faTrash,
   faSquare,
@@ -75,46 +66,23 @@ import {
   faSquareMinus,
   faEllipsis,
   faUserPlus,
-  faRotate,
   faCreditCard,
   faEye,
   faEyeSlash,
 } from '@fortawesome/free-solid-svg-icons';
-import type { SelectionModifiers } from '../components/users/UsersTable';
+import { faDiscord } from '@fortawesome/free-brands-svg-icons';
+import type { SelectionModifiers } from '../lib/userRow';
 
-export const UsersListPage = () => {
-  const getPreferredView = () => {
-    if (typeof window === 'undefined') {
-      return 'cards' as const;
-    }
-    try {
-      const savedSettings = localStorage.getItem('userDisplaySettings');
-      if (savedSettings) {
-        const parsed = JSON.parse(savedSettings) as { preferred_view?: 'cards' | 'table' };
-        if (parsed?.preferred_view === 'table') {
-          return 'table' as const;
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load preferred user view:', err);
-    }
-    return 'cards' as const;
-  };
-
-  const [preferredView, setPreferredView] = useState<'table' | 'cards'>(getPreferredView);
-  const [view, setView] = useState<'table' | 'cards'>(preferredView);
-  const [showPurgeModal, setShowPurgeModal] = useState(false);
+export const PeoplePage = () => {
+  const [view, setView] = useListView('mum.people.view');
   const [showReview, setShowReview] = useState(false);
   const [showDisplaySettingsModal, setShowDisplaySettingsModal] = useState(false);
   const [showAddUser, setShowAddUser] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [singleEditUserId, setSingleEditUserId] = useState<string | null>(null);
   const [showFilterDrawer, setShowFilterDrawer] = useState(false);
-  const [syncingServerId, setSyncingServerId] = useState<number | null>(null);
   const [selectionAnchorUserId, setSelectionAnchorUserId] = useState<string | null>(null);
   const { hasPermission } = useAuth();
-  const canSyncUsers = hasPermission('edit_media_servers');
-  const { syncStatus } = useSyncStatus({ enabled: canSyncUsers });
   const canLink = hasPermission('link_accounts');
   const canDelete = hasPermission('delete_users');
   const canManageMembers = hasPermission('manage_members');
@@ -130,24 +98,26 @@ export const UsersListPage = () => {
   // The search box lives in the URL (?search=), so a refresh keeps it. Typing
   // replaces the history entry rather than adding one per keystroke.
   const navigate = useNavigate();
-  const urlParams = useSearch({ from: '/admin/users' });
+  const urlParams = useSearch({ from: '/admin/settings/people' });
   const urlSearch = urlParams.search ?? '';
   const [search, setSearch] = useState(urlSearch);
   const wrote = useRef({ value: urlSearch, pending: false });
   useEffect(() => {
     if (search === wrote.current.value) return;
     wrote.current = { value: search, pending: true };
-    navigate({ to: '/admin/users', search: (prev) => ({ ...prev, search: search || undefined }), replace: true });
+    navigate({ to: '/admin/settings/people', search: (prev) => ({ ...prev, search: search || undefined }), replace: true });
   }, [search, navigate]);
   useEffect(() => {
     // The URL catching up to what was typed is not a change; anything else
-    // (the Users link, a pasted address) replaces the box once writes settle.
+    // (the People link, a pasted address) replaces the box once writes settle.
     if (urlSearch === wrote.current.value) { wrote.current.pending = false; return; }
     if (wrote.current.pending) return;
     wrote.current.value = urlSearch;
     setSearch(urlSearch);
   }, [urlSearch]);
-  const [userType, setUserType] = useState('all');
+  const [accountType, setAccountType] = useState('all');
+  const [signedIn, setSignedIn] = useState('all');
+  const [discord, setDiscord] = useState('all');
   const [role, setRole] = useState('');
   // The Badges page links here with a badge and server picked; they set the
   // filters once and leave the address, as filters are not kept in it.
@@ -155,32 +125,28 @@ export const UsersListPage = () => {
   const [serverId, setServerId] = useState(() => (urlParams.server && /^[1-9][0-9]*$/.test(urlParams.server) ? urlParams.server : 'all'));
   useEffect(() => {
     if (urlParams.badge !== undefined || urlParams.server !== undefined) {
-      navigate({ to: '/admin/users', search: (prev) => ({ ...prev, badge: undefined, server: undefined }), replace: true });
+      navigate({ to: '/admin/settings/people', search: (prev) => ({ ...prev, badge: undefined, server: undefined }), replace: true });
     }
   }, [urlParams.badge, urlParams.server, navigate]);
-  const [filterType, setFilterType] = useState('none');
   const [sort, setSort] = useState('username_asc');
   const [pageSize, setPageSize] = useState(50);
-
-  useEffect(() => {
-    if (showDisplaySettingsModal) return;
-    setPreferredView(getPreferredView());
-  }, [showDisplaySettingsModal]);
 
   const filters = useMemo(
     () => ({
       page,
       search,
-      userType: userType === 'all' ? undefined : userType,
+      userType: 'mum',
+      accountType: accountType === 'all' ? undefined : accountType,
+      signedIn: signedIn === 'all' ? undefined : signedIn,
+      discord: discord === 'all' ? undefined : discord,
       role: role || undefined,
       badge: badge || undefined,
       serverId,
-      filterType: filterType === 'none' ? undefined : filterType,
       sort,
       pageSize,
       people: true
     }),
-    [page, search, userType, role, badge, serverId, filterType, sort, pageSize]
+    [page, search, accountType, signedIn, discord, role, badge, serverId, sort, pageSize]
   );
 
   const { users, loading, error: fetchError, pagination, mutate } = useUsersPaginated(filters);
@@ -190,34 +156,15 @@ export const UsersListPage = () => {
   const servers = useMemo(() => allServers.filter((server) => server.effective_active), [allServers]);
   const { roles } = useRoles();
   const { data: badgeCatalog } = useBadgeCatalog();
-  const [columns, setColumns] = useState<UserColumns>({
-    name: true,
-    servers: true,
-    email: true,
-    serviceJoinDate: true,
-    lastKnownIp: true,
-    totalPlays: true,
-    totalDuration: true,
-    roles: true,
-    libraries: true,
-    lastStreamed: true,
-    mumAddedDate: true,
-    lastPlayed: true,
-    lastPlatform: true,
-    lastPlayer: true,
-    lastLogin: true,
-    actions: true
-  });
-
-  const toggleColumn = (key: keyof UserColumns) => {
-    setColumns((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
+  const available = peopleColumns(hasPermission);
+  const [columnVisibility, setColumnVisibility] = useRememberedColumns('mum.people.columns', undefined, [], extraPeopleColumns);
+  const showsColumn = (id: PeopleColumn) => columnVisibility[id] !== false;
 
   useEffect(() => {
     setPage(1);
     setSelectedUserIds(new Set());
     setSelectionAnchorUserId(null);
-  }, [search, userType, role, badge, serverId, filterType, sort]);
+  }, [search, accountType, signedIn, discord, role, badge, serverId, sort]);
 
   // Selection handlers
   const toggleUserSelection = (userId: string, modifiers?: SelectionModifiers) => {
@@ -252,50 +199,12 @@ export const UsersListPage = () => {
       ? 'all'
       : 'some';
 
-  const handleSync = async () => {
-    if (syncStatus.is_syncing || syncingServerId !== null) {
-      return;
-    }
-    try {
-      const { results, summary } = await syncAllUsers();
-      for (const notice of userSyncNotices(results, summary)) {
-        (notice.ok ? success : error)(notice.text);
-      }
-      // Refresh the user list
-      mutate();
-    } catch (err) {
-      error(`Failed to sync users: ${err instanceof Error ? err.message : 'Unknown error'}`);
-    }
-  };
-
-  const handleSyncSingleServer = async (targetServerId: number) => {
-    if (syncStatus.is_syncing || syncingServerId !== null) {
-      return;
-    }
-
-    const server = servers.find((item) => item.id === targetServerId);
-    const serverLabel = server?.server_nickname || 'Server';
-    setSyncingServerId(targetServerId);
-
-    try {
-      success(`Synced ${serverLabel}: ${userSyncChanges(await syncServerUsers(targetServerId))}`);
-      mutate();
-    } catch (err) {
-      error(`Failed to sync ${serverLabel}: ${err instanceof Error ? err.message : 'Unknown error'}`);
-    } finally {
-      setSyncingServerId(null);
-    }
-  };
-
-  const isAnySyncing = syncStatus.is_syncing || syncingServerId !== null;
-  const hasMultipleEnabledServers = servers.length > 1;
-
-  // As in Flask: confirm, delete, report. The server prepares and runs the
+  // Confirm, delete, report. The server prepares and runs the
   // delete once and reports skipped users with a reason.
   const handleDeleteSelected = async () => {
     if (selectedUserIds.size === 0) return;
     const count = selectedUserIds.size;
-    if (!confirm(`Are you sure you want to delete ${count} user(s)? This action cannot be undone.`)) {
+    if (!confirm(`Are you sure you want to delete ${count} ${count === 1 ? 'person' : 'people'}? This action cannot be undone.`)) {
       return;
     }
     try {
@@ -305,11 +214,11 @@ export const UsersListPage = () => {
         error(`Delete completed with issues: ${problem}`);
       } else {
         const deleted = receipt.summary.deleted;
-        success(`Deleted ${deleted} user${deleted !== 1 ? 's' : ''}.`);
+        success(`Deleted ${deleted} account${deleted !== 1 ? 's' : ''}.`);
       }
       setSelectedUserIds(new Set());
     } catch (err) {
-      error(`Failed to delete users: ${err instanceof Error ? err.message : 'Unknown error'}`);
+      error(`Failed to delete people: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
       mutate();
     }
@@ -327,188 +236,43 @@ export const UsersListPage = () => {
 
   const headerActions = (
     <>
-    {(canLink || canDelete) && <UsersReviewButton onOpen={() => setShowReview(true)} />}
+    {(canLink || canDelete) && <PeopleReviewButton onOpen={() => setShowReview(true)} />}
     {hasPermission('create_users') && (
       <Button size="sm" onClick={() => setShowAddUser(true)}>
-        <FontAwesomeIcon icon={faUserPlus} />Add User
+        <FontAwesomeIcon icon={faUserPlus} />Add Person
       </Button>
     )}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" type="button" title="More options">
+        <Button variant="ghost" size="sm" type="button" title="More options" aria-label="More options">
           <FontAwesomeIcon icon={faEllipsis} className="h-4 w-4" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuPortal>
-        <DropdownMenuContent
-          className="w-56 rounded-lg"
-          align="end"
-          side="bottom"
-          sideOffset={8}
-          collisionPadding={8}
-        >
+      <DropdownMenuContent className="w-56" align="end" collisionPadding={8}>
+        {view === 'cards' ? (
           <DropdownMenuItem onSelect={() => setShowDisplaySettingsModal(true)}>
-            <FontAwesomeIcon icon={faCog} fixedWidth className="mr-2" />
+            <FontAwesomeIcon icon={faCog} fixedWidth />
             Display Settings
           </DropdownMenuItem>
-
-          {(canSyncUsers || canLink || canDelete) && <><DropdownMenuSeparator /><DropdownMenuLabel>Maintenance</DropdownMenuLabel></>}
-          {canSyncUsers && (
-            hasMultipleEnabledServers ? (
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger disabled={isAnySyncing}>
-                  <FontAwesomeIcon
-                    icon={faRotate}
-                    className={cn(
-                      'mr-2 size-4',
-                      isAnySyncing && 'animate-spin text-primary'
-                    )}
-                  />
-                  {isAnySyncing ? 'Syncing...' : 'Sync Users'}
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-64">
-                  <DropdownMenuItem
-                    disabled={isAnySyncing}
-                    onSelect={() => {
-                      if (isAnySyncing) return;
-                      handleSync();
-                    }}
-                    className="cursor-pointer"
-                  >
-                    <FontAwesomeIcon
-                      icon={faRotate}
-                      className={cn(
-                        'mr-2 size-4',
-                        syncStatus.is_syncing && 'animate-spin text-primary'
-                      )}
-                    />
-                    Sync All Servers
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  {servers.map((server) => {
-                    const isSyncingThisServer = syncingServerId === server.id;
-                    return (
-                      <DropdownMenuItem
-                        key={server.id}
-                        style={serverColorStyle(server.service_type, server.color)}
-                        disabled={isAnySyncing}
-                        onSelect={() => {
-                          if (isAnySyncing) return;
-                          handleSyncSingleServer(server.id);
-                        }}
-                        className="cursor-pointer"
-                      >
-                        <ServiceIcon
-                          serviceType={server.service_type}
-                          className={cn(
-                            'mr-2 h-4 w-4',
-                            isSyncingThisServer && 'animate-spin'
-                          )}
-                        />
-                        {`Sync ${server.server_nickname}`}
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            ) : (
-              <DropdownMenuItem
-                disabled={isAnySyncing}
-                onSelect={() => {
-                  if (isAnySyncing) return;
-                  handleSync();
-                }}
-                className="cursor-pointer"
+        ) : (
+          <>
+            <DropdownMenuLabel>
+              Table Columns
+              <span className="block text-xs font-normal text-muted-foreground">Some hide when there is no room.</span>
+            </DropdownMenuLabel>
+            {available.map(({ id, label }) => (
+              <DropdownMenuCheckboxItem
+                key={id}
+                checked={showsColumn(id)}
+                onCheckedChange={(shown) => setColumnVisibility((current) => ({ ...current, [id]: shown === true }))}
+                onSelect={(event) => event.preventDefault()}
               >
-                <FontAwesomeIcon
-                  icon={faRotate}
-                  className={cn(
-                    'mr-2 size-4',
-                    isAnySyncing && 'animate-spin text-primary'
-                  )}
-                />
-                {isAnySyncing ? 'Syncing...' : 'Sync All Users'}
-              </DropdownMenuItem>
-            )
-          )}
-          {(canLink || canDelete) && (
-            <DropdownMenuItem onSelect={() => setShowReview(true)}>
-              <FontAwesomeIcon icon={faListCheck} fixedWidth className="mr-2" />
-              Review…
-            </DropdownMenuItem>
-          )}
-          {canDelete && (
-            <DropdownMenuItem
-              onSelect={() => {
-                setShowPurgeModal(true);
-              }}
-              className="cursor-pointer text-amber-600 dark:text-amber-400"
-            >
-              <FontAwesomeIcon icon={faUserClock} className="mr-2 text-amber-600 dark:text-amber-400" />
-              Purge
-            </DropdownMenuItem>
-          )}
-
-          <DropdownMenuSeparator />
-          <DropdownMenuLabel>View Mode</DropdownMenuLabel>
-          <DropdownMenuItem
-            onSelect={() => setView('table')}
-            className={cn('mb-0.5', view === 'table' && 'bg-accent text-accent-foreground')}
-          >
-            <FontAwesomeIcon icon={faList} fixedWidth className="mr-2" />
-            <span className="flex-1">Table View</span>
-            {preferredView === 'table' && (
-              <Badge variant="secondary" className="text-xs bg-primary">Default</Badge>
-            )}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => setView('cards')}
-            className={view === 'cards' ? 'bg-accent text-accent-foreground' : ''}
-          >
-            <FontAwesomeIcon icon={faTableCellsLarge} fixedWidth className="mr-2" />
-            <span className="flex-1">Card View</span>
-            {preferredView === 'cards' && (
-              <Badge variant="secondary" className="text-xs bg-primary">Default</Badge>
-            )}
-          </DropdownMenuItem>
-
-          {view === 'table' && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel>Table Columns</DropdownMenuLabel>
-              {(
-                [
-                  { key: 'name', label: 'Name' },
-                  { key: 'servers', label: 'Servers' },
-                  { key: 'email', label: 'Email' },
-                  { key: 'serviceJoinDate', label: 'Service Join Date' },
-                  { key: 'lastKnownIp', label: 'Last Known IP' },
-                  { key: 'totalPlays', label: 'Total Plays' },
-                  { key: 'totalDuration', label: 'Total Duration' },
-                  { key: 'roles', label: 'Roles' },
-                  { key: 'libraries', label: 'Libraries' },
-                  { key: 'lastStreamed', label: 'Last Streamed' },
-                  { key: 'mumAddedDate', label: 'MUM Added Date' },
-                  { key: 'lastPlayed', label: 'Last Played' },
-                  { key: 'lastPlatform', label: 'Last Platform' },
-                  { key: 'lastPlayer', label: 'Last Player' },
-                  { key: 'lastLogin', label: 'Last login' },
-                  { key: 'actions', label: 'Actions' }
-                ] as Array<{ key: keyof UserColumns; label: string }>
-              ).map(({ key, label }) => (
-                <DropdownMenuCheckboxItem
-                  key={key}
-                  checked={columns[key]}
-                  onCheckedChange={() => toggleColumn(key)}
-                  onSelect={(e) => e.preventDefault()}
-                >
-                  {label}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenuPortal>
+                {label}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </>
+        )}
+      </DropdownMenuContent>
     </DropdownMenu>
     </>
   );
@@ -539,39 +303,51 @@ export const UsersListPage = () => {
         </Select>
       </>
     ),
-    userType: (
+    accountType: (
       <>
-        <Label htmlFor="userType">
-          <FontAwesomeIcon icon={faUsers} className="mr-2" />
-          User Type
+        <Label htmlFor="accountType">
+          <FontAwesomeIcon icon={faIdCard} className="mr-2" />
+          Account type
         </Label>
-        <Select value={userType} onValueChange={setUserType}>
-          <SelectTrigger id="userType" className="w-full">
+        <Select value={accountType} onValueChange={setAccountType}>
+          <SelectTrigger id="accountType" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Users</SelectItem>
-            <SelectItem value="owner">Owner</SelectItem>
-            <SelectItem value="local">MUM accounts</SelectItem>
-            <SelectItem value="service">Server accounts not linked</SelectItem>
+            {accountTypeChoices.map((choice) => <SelectItem key={choice.value} value={choice.value}>{choice.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {accountTypeChoices.map((choice) => choice.value === accountType && choice.about ? <p key={choice.value} className="text-xs text-muted-foreground">{choice.about}</p> : null)}
+      </>
+    ),
+    signedIn: (
+      <>
+        <Label htmlFor="signedIn">
+          <FontAwesomeIcon icon={faRightToBracket} className="mr-2" />
+          Signed in to MUM
+        </Label>
+        <Select value={signedIn} onValueChange={setSignedIn}>
+          <SelectTrigger id="signedIn" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {signedInChoices.map((choice) => <SelectItem key={choice.value} value={choice.value}>{choice.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </>
     ),
-    filterType: (
+    discord: (
       <>
-        <Label htmlFor="filterType">
-          <FontAwesomeIcon icon={faFilter} className="mr-2" />
-          Filter by
+        <Label htmlFor="discord">
+          <FontAwesomeIcon icon={faDiscord} className="mr-2" />
+          Discord
         </Label>
-        <Select value={filterType} onValueChange={setFilterType}>
-          <SelectTrigger id="filterType" className="w-full">
+        <Select value={discord} onValueChange={setDiscord}>
+          <SelectTrigger id="discord" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">All Users</SelectItem>
-            <SelectItem value="has_discord">Discord Linked</SelectItem>
-            <SelectItem value="no_discord">No Discord Linked</SelectItem>
+            {discordChoices.map((choice) => <SelectItem key={choice.value} value={choice.value}>{choice.label}</SelectItem>)}
           </SelectContent>
         </Select>
       </>
@@ -580,7 +356,7 @@ export const UsersListPage = () => {
       <>
         <Label htmlFor="role">
           <FontAwesomeIcon icon={faUserTag} className="mr-2" />
-          Filter by Role
+          Role
         </Label>
         <Select value={role || 'all'} onValueChange={(val) => setRole(val === 'all' ? '' : val)}>
           <SelectTrigger id="role" className="w-full">
@@ -601,7 +377,7 @@ export const UsersListPage = () => {
       <>
         <Label htmlFor="badge">
           <FontAwesomeIcon icon={faTags} className="mr-2" />
-          Filter by Badge
+          Badge
         </Label>
         <Select value={badge || 'all'} onValueChange={(val) => setBadge(val === 'all' ? '' : val)}>
           <SelectTrigger id="badge" className="w-full">
@@ -625,83 +401,54 @@ export const UsersListPage = () => {
     )
   };
 
+  // Beside the search box on a phone, where the row of choices is full.
+  const viewButtons = (className: string) => (
+    <ViewButtons label="People view" className={className} view={view} onChange={(next) => setView(next === 'table' ? 'table' : 'cards')}
+      views={[{ id: 'cards', label: 'Grid view', icon: faTableCellsLarge }, { id: 'table', label: 'Table view', icon: faTableList }]} />
+  );
+
   const clearFilters = () => {
-    setUserType('all');
+    setAccountType('all');
+    setSignedIn('all');
+    setDiscord('all');
     setRole('');
     setBadge('');
     setServerId('all');
-    setFilterType('none');
   };
-  const activeFilters = countUserFilters({ userType, role, badge, serverId, filterType });
-  const filtersLabel = userFiltersLabel(activeFilters);
+  const activeFilters = countPeopleFilters({ accountType, signedIn, role, badge, serverId, discord });
+  const filtersLabel = peopleFiltersLabel(activeFilters);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Managed Users (${pagination?.total_items || 0})`}
-        description="View and manage all users across your media services"
+        title={`People (${pagination?.total_items ?? 0})`}
+        description="Everyone with a MUM account, and the servers they use"
         actions={headerActions}
       />
 
-      {/* Sync Progress Bar */}
-      {syncStatus.is_syncing && (
-        <Card className="border-primary/50 bg-primary/5">
-          <CardContent>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2">
-                  <Spinner className="h-4 w-4 text-primary" />
-                  <span className="font-medium">
-                    {syncStatus.progress.current_server_name
-                      ? `Syncing ${syncStatus.progress.current_server_name}...`
-                      : 'Syncing users from all servers...'}
-                  </span>
-                </div>
-                <span className="text-xs text-muted-foreground">
-                  {syncStatus.progress.current_server} / {syncStatus.progress.total_servers} servers
-                </span>
-              </div>
-              <Progress
-                value={syncStatus.progress.total_servers > 0
-                  ? (syncStatus.progress.current_server / syncStatus.progress.total_servers) * 100
-                  : 0
-                }
-                className="h-2"
-              />
-              <div className="flex items-center justify-between">
-                <p className="text-xs text-muted-foreground">
-                  {syncStatus.started_by_username && `Started by ${syncStatus.started_by_username}`}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  This may take a few moments...
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-
       {/* Search, sort, page size and the filter panel */}
       <Card className="mb-6">
-        <CardContent className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            type="text"
-            aria-label="Search users"
-            placeholder="Search by name, email or notes..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="flex-1"
-          />
+        <CardContent className="flex flex-col gap-2 xl:flex-row">
+          <div className="flex gap-2 xl:flex-1">
+            <Input
+              type="text"
+              aria-label="Search people"
+              placeholder="Search by name, email or notes..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="min-w-0 flex-1"
+            />
+            {viewButtons('sm:hidden')}
+          </div>
           <div className="flex gap-2">
             <Select value={sort} onValueChange={setSort}>
-              <SelectTrigger aria-label="Sort by" className="min-w-0 flex-1 justify-start sm:w-52 sm:flex-none [&>svg:last-child]:ml-auto">
+              <SelectTrigger aria-label="Sort by" className="min-w-0 flex-1 justify-start sm:w-52 sm:flex-initial [&>svg:last-child]:ml-auto">
                 <span className="hidden text-muted-foreground sm:inline-flex"><FontAwesomeIcon icon={faSort} /></span>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="username_asc">Username (A-Z)</SelectItem>
-                <SelectItem value="username_desc">Username (Z-A)</SelectItem>
+                <SelectItem value="username_asc">Name (A-Z)</SelectItem>
+                <SelectItem value="username_desc">Name (Z-A)</SelectItem>
                 <SelectItem value="created_desc">Date Added (Newest)</SelectItem>
                 <SelectItem value="created_asc">Date Added (Oldest)</SelectItem>
                 <SelectItem value="last_streamed_desc">Last Streamed (Recent)</SelectItem>
@@ -709,15 +456,15 @@ export const UsersListPage = () => {
               </SelectContent>
             </Select>
             <Select value={String(pageSize)} onValueChange={(val) => setPageSize(Number(val))}>
-              <SelectTrigger aria-label="Users per page" className="shrink-0">
+              <SelectTrigger aria-label="People per page" className="shrink-0">
                 <span className="hidden text-muted-foreground sm:inline-flex"><FontAwesomeIcon icon={faListOl} /></span>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="10">10 users</SelectItem>
-                <SelectItem value="20">20 users</SelectItem>
-                <SelectItem value="50">50 users</SelectItem>
-                <SelectItem value="100">100 users</SelectItem>
+                <SelectItem value="10">10 people</SelectItem>
+                <SelectItem value="20">20 people</SelectItem>
+                <SelectItem value="50">50 people</SelectItem>
+                <SelectItem value="100">100 people</SelectItem>
               </SelectContent>
             </Select>
             <Button variant="secondary" aria-label={filtersLabel} aria-haspopup="dialog" className="shrink-0" onClick={() => setShowFilterDrawer(true)}>
@@ -726,13 +473,15 @@ export const UsersListPage = () => {
             </Button>
             <FilterDrawer open={showFilterDrawer} onOpenChange={setShowFilterDrawer} active={activeFilters} onClear={clearFilters}>
               <div className="space-y-5">
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.accountType}</div>
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.signedIn}</div>
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.server}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.userType}</div>
-                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.filterType}</div>
                 {hasPermission('view_roles') && <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.role}</div>}
                 <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.badge}</div>
+                <div className="space-y-2 rounded-lg border bg-muted/30 p-3">{filterFields.discord}</div>
               </div>
             </FilterDrawer>
+            {viewButtons('ml-auto hidden sm:inline-flex')}
           </div>
         </CardContent>
       </Card>
@@ -788,16 +537,16 @@ export const UsersListPage = () => {
         </Card>
       )}
 
-      {/* Users Display */}
+      {/* The people */}
       {fetchError ? (
         <div className="rounded border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-          Failed to load users: {(fetchError as Error).message}
+          Failed to load people: {(fetchError as Error).message}
         </div>
       ) : view === 'table' ? (
-        <UsersTable
-          users={users}
+        <PeopleTable
+          people={users}
           loading={loading}
-          columns={columns}
+          columns={available.map(({ id }) => id).filter(showsColumn)}
           currentPage={pagination?.page || 1}
           totalPages={pagination?.total_pages || 1}
           onPageChange={setPage}
@@ -805,6 +554,7 @@ export const UsersListPage = () => {
           onToggleSelection={canSelect ? toggleUserSelection : undefined}
           onToggleSelectAll={toggleSelectAll}
           selectAllState={selectAllState}
+          onEdit={canChange ? (userId) => { setSingleEditUserId(userId); setShowEditModal(true); } : undefined}
         />
       ) : (
         <UserCardsGrid
@@ -822,17 +572,9 @@ export const UsersListPage = () => {
         />
       )}
 
-      {showReview && <UsersReviewDialog onOpenChange={setShowReview} onChanged={() => void mutate()} />}
-      {showPurgeModal && (
-        <PurgeUsersModal
-          onClose={() => setShowPurgeModal(false)}
-          onPurgeComplete={() => {
-            mutate();
-          }}
-        />
-      )}
+      {showReview && <PeopleReviewDialog onOpenChange={setShowReview} onChanged={() => void mutate()} />}
 
-      <AddUserDialog open={showAddUser} onOpenChange={setShowAddUser} onAdded={() => mutate()} />
+      <AddPersonDialog open={showAddUser} onOpenChange={setShowAddUser} onAdded={() => mutate()} />
 
       <UserDisplaySettingsModal
         isOpen={showDisplaySettingsModal}
@@ -852,4 +594,4 @@ export const UsersListPage = () => {
   );
 };
 
-export default UsersListPage;
+export default PeoplePage;

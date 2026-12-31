@@ -7,6 +7,7 @@ import {
   faGear,
   faSliders,
   faUsers,
+  faUserGroup,
   faUserCircle,
   faTags,
   faServer,
@@ -29,6 +30,8 @@ import { Link, useLocation } from "@tanstack/react-router"
 import { useAuth } from '../../contexts/AuthContext'
 import { appPaths } from '../../router/appLinks'
 import { canOpenPage } from '../../router/routePaths'
+import { usePeopleReview } from '../users/PeopleReview'
+import { SidebarCount } from './SidebarCount'
 
 import {
   Collapsible,
@@ -52,6 +55,8 @@ type NavItem = {
   title: string
   url: string
   icon: IconDefinition
+  /** What waits for a decision there, shown after the title. */
+  count?: React.ReactNode
   /** Opens in a new tab: the page has no sidebar to come back with. */
   newTab?: boolean
 }
@@ -76,6 +81,7 @@ function SettingsPageLink({ page, onNavigate, ...props }: { page: NavItem; onNav
     <>
       <FontAwesomeIcon icon={page.icon} className="h-4 w-4" />
       <span>{page.title}</span>
+      {page.count}
     </>
   )
   return page.newTab
@@ -88,6 +94,8 @@ export function NavSettings() {
   const { isMobile, setOpenMobile } = useSidebar()
   const location = useLocation()
   const { hasPermission } = useAuth()
+  const waiting = usePeopleReview().total
+  const reviews = waiting ? <SidebarCount value={waiting} singular="account to review" plural="accounts to review" /> : null
 
   const handleNavLinkClick = () => {
     if (isMobile) {
@@ -115,13 +123,19 @@ export function NavSettings() {
       icon: faSliders,
     },
     {
-      title: 'Users',
+      title: 'Users & Access',
       icon: faUsers,
       items: [
         {
-          title: 'General',
-          url: '/admin/settings/users/general',
-          icon: faGear,
+          title: 'People',
+          url: appPaths.people,
+          icon: faUserGroup,
+          count: reviews,
+        },
+        {
+          title: 'Roles',
+          url: '/admin/settings/roles',
+          icon: faUserCircle,
         },
         {
           title: 'Badges',
@@ -129,9 +143,9 @@ export function NavSettings() {
           icon: faTags,
         },
         {
-          title: 'Roles',
-          url: '/admin/settings/roles',
-          icon: faUserCircle,
+          title: 'General',
+          url: '/admin/settings/users/general',
+          icon: faGear,
         },
       ],
     },
@@ -237,6 +251,7 @@ export function NavSettings() {
                       <SidebarMenuButton tooltip={item.title} isActive={highlighted}>
                         <FontAwesomeIcon icon={item.icon} className="h-4 w-4" />
                         <span>{item.title}</span>
+                        {open ? null : item.items.find((subItem) => subItem.count)?.count}
                         <FontAwesomeIcon
                           icon={faChevronRight}
                           className="text-[11px] ml-auto h-4 w-4 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 group-data-[state=open]/menu-item:rotate-90"

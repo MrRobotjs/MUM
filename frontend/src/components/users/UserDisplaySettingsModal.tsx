@@ -4,7 +4,6 @@ import { Switch } from '../ui/switch';
 import { Label } from '../ui/label';
 import { Button } from '../ui/button';
 import { ResponsiveDialog } from '../ui/responsive-dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core';
 import { Spinner } from '@/components/ui/spinner'
@@ -15,8 +14,6 @@ import {
   faPlay,
   faFolder,
   faUserTag,
-  faEye,
-  faSync,
   faSave,
   faSliders
 } from '@fortawesome/free-solid-svg-icons';
@@ -28,8 +25,6 @@ interface UserDisplaySettings {
   show_streamed_section: boolean;
   show_libraries_section: boolean;
   show_roles_section: boolean;
-  preferred_view: 'cards' | 'table';
-  auto_sync_users: boolean;
 }
 
 interface UserDisplaySettingsModalProps {
@@ -49,8 +44,6 @@ export const UserDisplaySettingsModal = ({ isOpen, onClose }: UserDisplaySetting
   const [showStreamedSection, setShowStreamedSection] = useState(true);
   const [showLibrariesSection, setShowLibrariesSection] = useState(true);
   const [showRolesSection, setShowRolesSection] = useState(true);
-  const [preferredView, setPreferredView] = useState<'cards' | 'table'>('cards');
-  const [autoSyncUsers, setAutoSyncUsers] = useState(false);
 
   // Load settings when modal opens
   useEffect(() => {
@@ -71,8 +64,6 @@ export const UserDisplaySettingsModal = ({ isOpen, onClose }: UserDisplaySetting
         setShowStreamedSection(settings.show_streamed_section ?? true);
         setShowLibrariesSection(settings.show_libraries_section ?? true);
         setShowRolesSection(settings.show_roles_section ?? true);
-        setPreferredView(settings.preferred_view ?? 'cards');
-        setAutoSyncUsers(settings.auto_sync_users ?? false);
       }
     } catch (err) {
       console.error('Failed to load settings from localStorage:', err);
@@ -90,14 +81,12 @@ export const UserDisplaySettingsModal = ({ isOpen, onClose }: UserDisplaySetting
         show_added_section: showAddedSection,
         show_streamed_section: showStreamedSection,
         show_libraries_section: showLibrariesSection,
-        show_roles_section: showRolesSection,
-        preferred_view: preferredView,
-        auto_sync_users: autoSyncUsers
+        show_roles_section: showRolesSection
       };
 
       localStorage.setItem('userDisplaySettings', JSON.stringify(settings));
 
-      success('User display settings have been updated. Refresh the page to see changes.');
+      success('Display settings saved. Refresh the page to see the changes.');
 
       onClose();
     } catch (err) {
@@ -243,45 +232,6 @@ export const UserDisplaySettingsModal = ({ isOpen, onClose }: UserDisplaySetting
           onChange={setShowRolesSection}
         />
 
-        {/* Preferred View */}
-        <div className="rounded-lg border bg-muted/50 p-4 transition-colors hover:bg-muted/70">
-          <div className="flex items-center justify-between">
-            <div className="flex-1">
-              <div className="flex justify-between mb-1 items-center">
-                <div className="flex items-center gap-2">
-                  <FontAwesomeIcon icon={faEye} className="text-secondary text-sm" />
-                  <h5 className="font-medium text-foreground">Preferred Default View</h5>
-                </div>
-                <Select value={preferredView} onValueChange={(value) => setPreferredView(value as 'cards' | 'table')}>
-                  <SelectTrigger className="h-9 w-32">
-                    <SelectValue placeholder="Select view" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cards">Cards</SelectItem>
-                    <SelectItem value="table">Table</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Choose how users are displayed by default when loading the page
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Behavior Settings */}
-      <div className="space-y-3">
-        <h4 className="mb-3 text-lg font-medium text-foreground">Behavior Settings</h4>
-
-        <ToggleOption
-          icon={faSync}
-          iconColor="text-green-600 dark:text-green-400"
-          label="Auto-sync Users on Page Load"
-          description="Automatically sync users from all services when visiting this page"
-          checked={autoSyncUsers}
-          onChange={setAutoSyncUsers}
-        />
       </div>
     </div>
   );
@@ -290,8 +240,8 @@ export const UserDisplaySettingsModal = ({ isOpen, onClose }: UserDisplaySetting
     <ResponsiveDialog icon={faSliders} size="md"
       open={isOpen}
       onOpenChange={handleOpenChange}
-      title="User Display Settings"
-      description="Configure how the user interface displays information and behaves to match your preferences."
+      title="Display Settings"
+      description="Choose what the cards show in this browser."
       footer={footer}
       bodyClassName="px-0"
     >

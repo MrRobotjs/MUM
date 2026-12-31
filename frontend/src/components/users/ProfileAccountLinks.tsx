@@ -143,7 +143,7 @@ export function ProfileAccountLinks({user,refreshUser}:{user:UserDetail;refreshU
       if(!current())return;
       setOffer(null);
       if(problem){setNotice({context,text:`${offer.leftover.name} was not deleted: ${problem}`});return;}
-      if(offer.uuid===target){void navigate({to:'/admin/users'});return;}
+      if(offer.uuid===target){void navigate({to:'/admin/settings/people'});return;}
       setNotice({context,text:`${offer.leftover.name} was deleted.`});
     }catch(error){if(current())setNotice({context,text:String(error instanceof Error?error.message:error)});}
     finally{context.running=false;if(current())redraw(x=>x+1);}

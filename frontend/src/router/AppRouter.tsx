@@ -29,7 +29,7 @@ import DiscoverMoviesPage from '../pages/DiscoverMoviesPage';
 import DiscoverTvShowsPage from '../pages/DiscoverTvShowsPage';
 import DiscoverMusicPage from '../pages/DiscoverMusicPage';
 import DiscoverAlbumPage from '../pages/DiscoverAlbumPage';
-import { browseSearch } from '../lib/discover';
+import { browseSearch, genreSearch } from '../lib/discover';
 import { discoverSearchAddress } from '../lib/discoverSearch';
 import { albumId, musicSearch } from '../lib/music';
 import DiscoverCreditsPage from '../pages/DiscoverCreditsPage';
@@ -193,8 +193,8 @@ const discoverKeyword = createRoute({
 const discoverPerson = createRoute({ getParentRoute: () => discoverRoute, path: 'person/$personId', component: DiscoverPersonPage })
 const discoverMovies = createRoute({ getParentRoute: () => discoverRoute, path: 'movies', component: DiscoverMoviesPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'movie') })
 const discoverTvShows = createRoute({ getParentRoute: () => discoverRoute, path: 'tv', component: DiscoverTvShowsPage, validateSearch: (search: Record<string, unknown>) => browseSearch(search, 'tv') })
-const discoverMovieGenre = createRoute({ getParentRoute: () => discoverRoute, path: 'movies/genre/$genreId', component: () => <DiscoverGenrePage type="movie" /> })
-const discoverTvGenre = createRoute({ getParentRoute: () => discoverRoute, path: 'tv/genre/$genreId', component: () => <DiscoverGenrePage type="tv" /> })
+const discoverMovieGenre = createRoute({ getParentRoute: () => discoverRoute, path: 'movies/genre/$genreId', component: () => <DiscoverGenrePage type="movie" />, validateSearch: genreSearch })
+const discoverTvGenre = createRoute({ getParentRoute: () => discoverRoute, path: 'tv/genre/$genreId', component: () => <DiscoverGenrePage type="tv" />, validateSearch: genreSearch })
 const discoverMusic = createRoute({ getParentRoute: () => discoverRoute, path: 'music', component: DiscoverMusicPage, validateSearch: musicSearch })
 const discoverAlbum = createRoute({ getParentRoute: () => discoverRoute, path: 'music/$albumId', component: DiscoverAlbumPage })
 const discoverList = createRoute({ getParentRoute: () => discoverRoute, path: 'list/$listId', component: DiscoverListPage })
@@ -505,6 +505,10 @@ declare module '@tanstack/react-router' {
     userUuid?: string
     /** Opens Movies or TV Shows with the filters dialog open. */
     filtering?: boolean
+    /** The visit started on Movies or TV Shows, so the search box above a title's page searches there. */
+    searchIn?: 'movie' | 'tv'
+    /** Opens Movies or TV Shows with the cursor in the search box, to keep typing. */
+    searching?: boolean
   }
 }
 

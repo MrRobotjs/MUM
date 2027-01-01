@@ -2,6 +2,7 @@ import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { DISCOVER_GRID, PersonCard } from '../components/discover/DiscoverPosters'
+import { DiscoverLink } from '../components/discover/DiscoverLink'
 import { DiscoverSearchBar } from '../components/discover/DiscoverSearch'
 import { Poster } from '../components/library/LibraryOverview'
 import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
@@ -48,9 +49,9 @@ export const DiscoverCreditsPage = () => {
             <Poster url={details.poster_url} title={details.title} className="aspect-2/3 w-16 shrink-0 shadow-md" />
             <div className="min-w-0 space-y-1">
               <h1 className="text-2xl font-bold wrap-break-word sm:text-3xl">{heading}</h1>
-              <Link {...appLinks.discoverTitle(details)} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              <DiscoverLink {...appLinks.discoverTitle(details)} className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
                 {details.title}{details.year ? ` (${details.year})` : ''}
-              </Link>
+              </DiscoverLink>
             </div>
           </div>
           {people.length ? (

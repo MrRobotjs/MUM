@@ -45,7 +45,7 @@ export const DiscoverKeywordPage = () => {
                 <FontAwesomeIcon icon={faTag} className="size-5 text-muted-foreground" />{name} {TYPE_LABELS[type]}
               </h1>
             ) : <Skeleton className="h-9 w-64" />}
-            <Tabs value={type} onValueChange={(next) => navigate({ ...appLinks.discoverKeyword(id, next as DiscoverMediaType), replace: true })}>
+            <Tabs value={type} onValueChange={(next) => navigate({ ...appLinks.discoverKeyword(id, next as DiscoverMediaType), state: true, replace: true })}>
               <TabsList>
                 <TabsTrigger value="movie">Movies</TabsTrigger>
                 <TabsTrigger value="tv">TV Shows</TabsTrigger>

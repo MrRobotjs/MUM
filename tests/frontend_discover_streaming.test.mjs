@@ -10,13 +10,12 @@ test('Popular on streaming', async t => {
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverBrowse} from './src/components/discover/DiscoverBrowse';import {DiscoverGenrePage} from './src/pages/DiscoverGenrePage';
 export const renderGenre=(type)=>renderToString(React.createElement(DiscoverGenrePage,{type})).replaceAll('<!-- -->','');
 export * from './src/lib/streamingServices';
-import {SearchExamples} from './src/components/discover/SearchExamples';export {describeTitles,SEARCH_EXAMPLES} from './src/lib/describedTitles';
+import {SearchExamples} from './src/components/discover/SearchExamples';export {describeTitles,SEARCH_EXAMPLES,GENRE_SEARCH_EXAMPLES} from './src/lib/describedTitles';
 export const renderExamples=(examples)=>renderToString(React.createElement(SearchExamples,{id:'hint',examples,onPick(){}}));
 export const render=(type)=>renderToString(React.createElement(DiscoverBrowse,{type})).replaceAll('<!-- -->','');
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /hooks\/useDiscover$|discover\/DiscoverSearch$|\/DiscoverFilters$|contexts\/AuthContext$/.test(s),
+    filter: s => s === '@tanstack/react-router' || /\/useDiscover$|\/DiscoverFilters$|contexts\/AuthContext$/.test(s),
     module: s => s === '@tanstack/react-router' ? "import React from 'react';export const useSearch=()=>globalThis.address??{};export const useNavigate=()=>()=>{};export const useLocation=o=>o.select({state:globalThis.visit??{}});export const useParams=()=>({genreId:'35',...globalThis.params});export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],className:p.className,'data-to':p.to+(p.params?.genreId??''),'data-search':p.search?JSON.stringify(p.search):undefined,'data-state':p.state?JSON.stringify(p.state):undefined},p.children);"
-      : /DiscoverSearch$/.test(s) ? 'export const DiscoverSearchBar=()=>null;'
       : /DiscoverFilters$/.test(s) ? "import React from 'react';export const DiscoverFilters=p=>React.createElement('i',{'data-filters':JSON.stringify([p.open,p.query])});"
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:false,hasPermission:()=>false});'
       : `const none=()=>undefined;export const useDiscoverDetails=()=>({});
@@ -166,6 +165,31 @@ export const useDiscoverStreamingServices=()=>globalThis.services;export const u
     assert.match(html, /data-search="\{&quot;genres&quot;:\[35\]\}" data-state="\{&quot;filtering&quot;:true\}">Sort and filter</);
     assert.deepEqual([...html.matchAll(/aria-label="See all: ([^"]+)"/g)].map(x => x[1]), ['Dark comedies'], 'trending has no longer list');
     assert.deepEqual(asked, ['tv']);
+    assert.match(html, /aria-label="Search Comedy TV Shows"/);
+
+    const search = (address, type = 'tv') => { globalThis.searched = globalThis.browsed = undefined; globalThis.address = address; return m.renderGenre(type); };
+    let found = search({q: 'up'});
+    assert.deepEqual(globalThis.searched, ['up', 'tv', {genres: [35]}], 'a title is searched inside the genre');
+    assert.doesNotMatch(found, /Trending|Dark comedies|All Comedy TV Shows/);
+    globalThis.found = {titles: []};
+    assert.match(search({q: 'zzz'}), /Nothing found for “zzz” in Comedy TV Shows\..*Search all TV shows/s);
+    globalThis.found = {titles: [], hasMore: true};
+    assert.match(search({q: 'zzz'}), /None of the 60 closest results for “zzz” are Comedy TV Shows\..*Keep looking/s);
+    globalThis.found = undefined;
+    found = search({q: 'shows from the 2000s'});
+    assert.deepEqual([globalThis.searched, globalThis.browsed.genres, globalThis.browsed.from, globalThis.browsed.to], [undefined, [35], '2000-01-01', '2009-12-31'], 'a description lists the genre');
+    assert.match(found, /Understood as.*2000s/s);
+    assert.doesNotMatch(found, /Trending/);
+    search({q: 'shows with no comedy'});
+    assert.equal(globalThis.searched?.[0], 'shows with no comedy', 'a description never leaves the genre');
+    globalThis.genrePage = {page: {genre: {id: 210024, name: 'Anime'}, rows: []}};
+    search({q: 'up'});
+    assert.deepEqual(globalThis.searched, ['up', 'tv', {anime: 'only'}]);
+    search({q: 'shows rated 8+ no anime'});
+    assert.deepEqual(globalThis.searched?.[2], {anime: 'only'});
+    for (const [type, examples] of Object.entries(m.GENRE_SEARCH_EXAMPLES)) for (const e of examples) assert.ok(m.describeTitles(e, type) && !m.describeTitles(e, type).name, e);
+    globalThis.address = {};
+
     globalThis.genrePage = {error: new Error('TMDB can’t be reached right now')};
     assert.match(m.renderGenre('movie'), /This genre can’t be shown.*TMDB can’t be reached right now.*Try again.*All movies/s);
     globalThis.genrePage = {};

@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { searchText } from '../../lib/discover'
 import { appPaths } from '../../router/appLinks'
+import { useSearchPlace } from './DiscoverLink'
 import { SearchExamples } from './SearchExamples'
 import { Spinner } from '@/components/ui/spinner'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -48,16 +49,24 @@ export const SearchProgress = ({ retries }: { retries: number }) => (
   </div>
 )
 
+const PLACES = {
+  movie: { to: appPaths.discoverMovies, label: 'Search movies' },
+  tv: { to: appPaths.discoverTvShows, label: 'Search TV shows' },
+} as const
+
 /**
  * The search box above a title or collection page: typing carries on the
- * search on Discover, so you can keep looking without going back first.
+ * search on Movies, TV Shows or Discover, whichever the visit started on, so
+ * you can keep looking without going back first.
  */
 export const DiscoverSearchBar = () => {
+  const searchIn = useSearchPlace()
+  const place = searchIn ? PLACES[searchIn] : null
   const [input, setInput] = useState('')
   const navigate = useNavigate()
   const go = (text: string) => {
     const q = searchText(text)
-    if (q) void navigate({ to: appPaths.discover, search: { q } })
+    if (q) void navigate({ to: place?.to ?? appPaths.discover, search: { q }, state: { searching: true } })
   }
   const goLater = useEffectEvent(go)
   useEffect(() => {
@@ -65,5 +74,5 @@ export const DiscoverSearchBar = () => {
     const timer = window.setTimeout(() => goLater(input), 600)
     return () => window.clearTimeout(timer)
   }, [input])
-  return <DiscoverSearchField value={input} onChange={setInput} onSubmit={() => go(input)} />
+  return <DiscoverSearchField value={input} onChange={setInput} onSubmit={() => go(input)} label={place?.label} />
 }

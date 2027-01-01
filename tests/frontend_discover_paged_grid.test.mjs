@@ -12,7 +12,7 @@ import React from 'react';import {renderToString} from 'react-dom/server';import
 export const render=(props)=>renderToString(React.createElement(DiscoverPagedGrid,{loading:false,loadingMore:false,hasMore:true,loadMore(){},retry(){},empty:'Nothing here.',...props}));
 `, {mock: {
     filter: s => s === '@tanstack/react-router' || /contexts\/AuthContext$/.test(s),
-    module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label']},p.children);"
+    module: s => s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label']},p.children);export const useLocation=o=>o.select({pathname:'/discover',state:{}});"
       : 'export const useAuth=()=>({isAdministrator:false,hasPermission:()=>false});',
   }});
   const titles = [{media_type: 'movie', tmdb_id: 1, title: 'First', year: 2020, availability: []}, {media_type: 'tv', tmdb_id: 2, title: 'Second', year: 2021, availability: []}];

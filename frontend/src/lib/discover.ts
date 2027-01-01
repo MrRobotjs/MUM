@@ -598,6 +598,12 @@ export const withAnime = (genres: readonly DiscoverChoice[]) => genres.flatMap((
 /** What shows a genre on Movies or TV Shows; anime is a filter of its own. */
 export const genreFilter = (genre: number): DiscoverBrowseQuery => (genre === ANIME.id ? { anime: 'only' } : { genres: [genre] })
 
+/** What is typed on a genre's page, kept in its address. */
+export const genreSearch = (search: Record<string, unknown>): Pick<DiscoverBrowseQuery, 'q' | 'exact'> => {
+  const { q, exact } = browseSearch(search)
+  return { ...(q ? { q } : {}), ...(exact ? { exact } : {}) }
+}
+
 /** "Comedy Movies"; one of TMDB's genres is already called TV Movie. */
 export const genrePageTitle = (type: DiscoverMediaType, genre: string) => (type === 'tv' ? `${genre} TV Shows` : genre === 'TV Movie' ? 'TV Movies' : `${genre} Movies`)
 
@@ -656,4 +662,16 @@ export async function fetchDiscoverStreamingServices(path: string): Promise<Disc
   const v = data?.providers
   if (!Array.isArray(v) || v.length > 500 || !v.every((p) => p && id(p.id) && text(p.name, 80) && p.name !== '' && image(p.logo_url))) throw Error('Invalid streaming services')
   return v.map((p) => ({ id: p.id, name: p.name, logo_url: p.logo_url }))
+}
+
+/**
+ * Where the search box above a page searches: Movies and TV Shows, with their
+ * genre pages, search their own kind, and the pages opened from them keep to
+ * it. Nothing means all of Discover.
+ */
+export const searchPlace = (pathname: string, searchIn: unknown): DiscoverMediaType | undefined => {
+  if (/^\/discover\/movies(\/|$)/.test(pathname)) return 'movie'
+  if (/^\/discover\/tv(\/genre\/.*|\/?)$/.test(pathname)) return 'tv'
+  if (/^\/discover\/?$/.test(pathname)) return undefined
+  return searchIn === 'movie' || searchIn === 'tv' ? searchIn : undefined
 }

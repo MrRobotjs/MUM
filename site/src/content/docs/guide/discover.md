@@ -40,13 +40,15 @@ It works the same way on a phone. People can also [request titles in Discord](..
 
 The search box on **Discover** looks through movies, shows and music together. On **Movies**, **TV Shows** and **Music** it looks only through that page's titles.
 
+The box above a movie, show or person's page searches where you came from. Opened from **Movies** or **TV Shows**, it says so and takes you back there with your search. Otherwise it searches all of Discover.
+
 On **Movies** and **TV Shows**, a search keeps these filters: genres, release dates, score, number of votes and original language. The others, and the sort, are dimmed until you clear the search. The closest matches always come first.
 
 With a strict filter there may be few matches. MUM checks the closest 60 titles, or up to 100 when the search has no more than that, then asks whether to look further.
 
 ### Describe what you want
 
-On **Movies** and **TV Shows** you can also type what you're looking for instead of a title. Click the empty search box to see three examples, and pick one to try it. More you can type:
+On **Movies**, **TV Shows** and the page of a genre you can also type what you're looking for instead of a title. Click the empty search box to see three examples, and pick one to try it. More you can type:
 
 | Type | To find |
 |---|---|
@@ -68,6 +70,8 @@ At the top of **Movies** and **TV Shows** is a row of genres. Choose one to open
 - new titles with good ratings
 - smaller styles, such as heists or haunted houses
 - the highest rated of all time
+
+The search box at the top of the page looks only inside the genre, and the results take the place of the rows. You can type a title or [describe what you want](#describe-what-you-want), such as `movies from the 90s`. If the genre doesn't have it, choose **Search all movies** or **Search all TV shows**.
 
 **See all** beside a row opens its whole list on **Movies** or **TV Shows**, where you can sort and filter it further. A row with nothing in it is left out.
 

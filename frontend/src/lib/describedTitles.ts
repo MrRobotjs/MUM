@@ -17,6 +17,12 @@ export const SEARCH_EXAMPLES: Record<DiscoverMediaType, readonly string[]> = {
   tv: ['korean dramas', 'kids shows from the 2010s', 'crime series rated 8+'],
 }
 
+/** The same on a genre's page, where the genre is already known. */
+export const GENRE_SEARCH_EXAMPLES: Record<DiscoverMediaType, readonly string[]> = {
+  movie: ['movies from the 90s', 'movies rated 8+', 'movies under 90 minutes'],
+  tv: ['shows from the 2000s', 'shows rated 8+', 'shows since 2020'],
+}
+
 type Genre = { words: string; label: string; movie?: number; tv?: number }
 
 // TMDB's genres by what people call them. Shows have fewer, some of them joined.

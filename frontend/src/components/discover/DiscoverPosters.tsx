@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
-import { Link, type LinkProps } from '@tanstack/react-router'
+import type { LinkProps } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCompactDisc, faFilm, faUser } from '@fortawesome/free-solid-svg-icons'
 import { MEDIA_TYPE_LABELS, availabilityLabel, posterStatus, type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
@@ -8,6 +8,7 @@ import type { DiscoverAlbum } from '../../lib/music'
 import { requestableAlbum, type RequestableTitle } from '../../lib/requests'
 import { appLinks } from '../../router/appLinks'
 import { useAuth } from '../../contexts/AuthContext'
+import { DiscoverLink } from './DiscoverLink'
 import { PosterBlockButton, PosterRequestButton } from './PosterActions'
 import { AlbumTypeBadge, MediaTypeBadge, StatusIcon, statusAbout } from './StatusBadges'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -92,7 +93,7 @@ const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, ti
   return (
     <div className={cn('group text-left', className)} onPointerEnter={onActive} onFocus={onActive}>
       <div className={cn('relative overflow-hidden rounded-lg bg-accent shadow-md ring-1 ring-border transition-all duration-300 group-hover:scale-105 group-hover:shadow-xl group-hover:ring-foreground/30', square ? 'aspect-square' : 'aspect-2/3')}>
-        <Link {...link} aria-label={label}
+        <DiscoverLink {...link} aria-label={label}
           className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
           {caption ? (
             <span className="flex h-full flex-col">
@@ -100,7 +101,7 @@ const PosterFrame = ({ link, label, picture, pictureName, icon, square, year, ti
               {caption}
             </span>
           ) : image}
-        </Link>
+        </DiscoverLink>
         <div className={cn('pointer-events-none absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/95 via-black/75 to-black/40 p-2.5 text-white', ON_HOVER)}>
           {year ? <span className="text-xs font-medium text-white/80">{year}</span> : null}
           <span className="line-clamp-3 text-sm font-bold leading-tight">{title}</span>
@@ -214,6 +215,6 @@ export const PersonCard = ({ personId, name, role, photo, className }: { personI
   )
   // Music artists and people an Arr app names have no TMDB page to open.
   return personId > 0
-    ? <Link {...appLinks.discoverPerson(personId)} className={cn('group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)} title={role ? `${name} · ${role}` : name}>{card}</Link>
+    ? <DiscoverLink {...appLinks.discoverPerson(personId)} className={cn('group block rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)} title={role ? `${name} · ${role}` : name}>{card}</DiscoverLink>
     : <div className={cn('group', className)} title={role ? `${name} · ${role}` : name}>{card}</div>
 }

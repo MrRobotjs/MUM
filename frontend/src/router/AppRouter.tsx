@@ -503,6 +503,8 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     from?: string
     userUuid?: string
+    /** Opens Movies or TV Shows with the filters dialog open. */
+    filtering?: boolean
   }
 }
 

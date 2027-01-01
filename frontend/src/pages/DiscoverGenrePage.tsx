@@ -2,6 +2,7 @@ import { Link, useParams } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components/common/PageHeader'
+import { AllTitles } from '../components/discover/AllTitles'
 import { DISCOVER_ROW_ITEM, DiscoverRowItem } from '../components/discover/DiscoverPosters'
 import { PopularOnStreaming } from '../components/discover/PopularOnStreaming'
 import { DiscoverRow } from '../components/discover/DiscoverRow'
@@ -29,7 +30,7 @@ const LoadingRow = () => (
   </div>
 )
 
-/** One genre's movies or TV shows: what is trending, streaming and new, its smaller styles and the best of them. */
+/** One genre's movies or TV shows: what is trending, streaming and new, its smaller styles, the best of them and then all of them. */
 export const DiscoverGenrePage = ({ type }: { type: DiscoverMediaType }) => {
   const { genreId = '' } = useParams({ strict: false }) as { genreId?: string }
   const valid = /^[1-9]\d{0,9}$/.test(genreId)
@@ -57,11 +58,17 @@ export const DiscoverGenrePage = ({ type }: { type: DiscoverMediaType }) => {
 
   return (
     <div className="space-y-8">
-      <PageHeader title={title} description={`Popular, new and top rated ${type === 'tv' ? 'shows' : 'movies'} to browse and request.`}
-        actions={<Button variant="outline" asChild><Link to={LISTS[type]} search={genreFilter(page.genre.id)}>See all {title}</Link></Button>} />
+      <PageHeader title={title} description={`Popular, new and top rated ${type === 'tv' ? 'shows' : 'movies'} to browse and request.`} />
       {trending ? <GenreRow type={type} row={trending} /> : null}
       <PopularOnStreaming type={type} genre={page.genre.id} />
       {page.rows.filter((row) => row !== trending).map((row) => <GenreRow key={row.id} type={type} row={row} />)}
+      <section aria-labelledby="all-titles" className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="all-titles" className="min-w-0 text-xl font-semibold">All {title}</h2>
+          <Button variant="ghost" className="shrink-0" asChild><Link to={LISTS[type]} search={genreFilter(page.genre.id)} state={{ filtering: true }}>Sort and filter</Link></Button>
+        </div>
+        <AllTitles type={type} query={genreFilter(page.genre.id)} name={title} empty={`TMDB lists no ${title} right now.`} />
+      </section>
       <p className="border-t pt-4 text-xs text-muted-foreground">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
     </div>
   )

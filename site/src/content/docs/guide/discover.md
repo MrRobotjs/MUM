@@ -71,6 +71,8 @@ At the top of **Movies** and **TV Shows** is a row of genres. Choose one to open
 
 **See all** beside a row opens its whole list on **Movies** or **TV Shows**, where you can sort and filter it further. A row with nothing in it is left out.
 
+Below the rows is everything in the genre, most popular first. More loads as you scroll. Choose **Sort and filter** to open the same list on **Movies** or **TV Shows**, with the sort and filters ready to change.
+
 ## Popular on streaming
 
 Below the genres is a top 10 for each streaming service, starting with Netflix. Pick another service to change the row.

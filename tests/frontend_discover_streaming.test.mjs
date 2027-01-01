@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 test('Popular on streaming', async t => {
   const Original = globalThis.MessageChannel, channels = [];
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
-  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } for (const k of ['services', 'ranking', 'address', 'searched', 'browsed', 'topic', 'found', 'genres', 'genrePage', 'params']) delete globalThis[k]; });
+  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } for (const k of ['services', 'ranking', 'address', 'searched', 'browsed', 'topic', 'found', 'genres', 'genrePage', 'params', 'visit']) delete globalThis[k]; });
   const m = await loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverBrowse} from './src/components/discover/DiscoverBrowse';import {DiscoverGenrePage} from './src/pages/DiscoverGenrePage';
 export const renderGenre=(type)=>renderToString(React.createElement(DiscoverGenrePage,{type})).replaceAll('<!-- -->','');
@@ -14,9 +14,10 @@ import {SearchExamples} from './src/components/discover/SearchExamples';export {
 export const renderExamples=(examples)=>renderToString(React.createElement(SearchExamples,{id:'hint',examples,onPick(){}}));
 export const render=(type)=>renderToString(React.createElement(DiscoverBrowse,{type})).replaceAll('<!-- -->','');
 `, {mock: {
-    filter: s => s === '@tanstack/react-router' || /hooks\/useDiscover$|discover\/DiscoverSearch$|contexts\/AuthContext$/.test(s),
-    module: s => s === '@tanstack/react-router' ? "import React from 'react';export const useSearch=()=>globalThis.address??{};export const useNavigate=()=>()=>{};export const useParams=()=>({genreId:'35',...globalThis.params});export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],className:p.className,'data-to':p.to+(p.params?.genreId??''),'data-search':p.search?JSON.stringify(p.search):undefined},p.children);"
+    filter: s => s === '@tanstack/react-router' || /hooks\/useDiscover$|discover\/DiscoverSearch$|\/DiscoverFilters$|contexts\/AuthContext$/.test(s),
+    module: s => s === '@tanstack/react-router' ? "import React from 'react';export const useSearch=()=>globalThis.address??{};export const useNavigate=()=>()=>{};export const useLocation=o=>o.select({state:globalThis.visit??{}});export const useParams=()=>({genreId:'35',...globalThis.params});export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],className:p.className,'data-to':p.to+(p.params?.genreId??''),'data-search':p.search?JSON.stringify(p.search):undefined,'data-state':p.state?JSON.stringify(p.state):undefined},p.children);"
       : /DiscoverSearch$/.test(s) ? 'export const DiscoverSearchBar=()=>null;'
+      : /DiscoverFilters$/.test(s) ? "import React from 'react';export const DiscoverFilters=p=>React.createElement('i',{'data-filters':JSON.stringify([p.open,p.query])});"
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:false,hasPermission:()=>false});'
       : `const none=()=>undefined;export const useDiscoverDetails=()=>({});
 export const useTopicKeyword=t=>t?globalThis.topic:undefined;export const useDiscoverBrowse=(type,query)=>({asked:globalThis.browsed=query,titles:[],error:undefined,loading:false,loadingMore:false,hasMore:false,loadMore(){},retry(){}});
@@ -148,13 +149,21 @@ export const useDiscoverStreamingServices=()=>globalThis.services;export const u
     assert.doesNotMatch(m.render('movie'), /Browse by genre/);
   });
 
+  await t.test('the filters are open right away when that is what was chosen', () => {
+    globalThis.address = {genres: [35]};
+    assert.doesNotMatch(m.render('tv'), /data-filters/);
+    globalThis.visit = {filtering: true};
+    assert.match(m.render('tv'), /data-filters="\[true,\{&quot;genres&quot;:\[35\]\}\]"/);
+    globalThis.visit = globalThis.address = {};
+  });
+
   await t.test('a genre’s page shows its rows, each with its whole list', () => {
     const asked = [];
     globalThis.ranking = (service, type) => { asked.push(type); return {titles}; };
     globalThis.genrePage = {page: {genre: {id: 35, name: 'Comedy'}, rows: [{id: 'trending', title: 'Trending', browse: null, results: titles}, {id: 'dark-comedies', title: 'Dark comedies', browse: {genres: [35], keywords: [10123]}, results: titles}]}};
     const html = m.renderGenre('tv');
-    assert.match(html, /<h1[^>]*>Comedy TV Shows<\/h1>.*Trending.*Popular on streaming.*Dark comedies/s);
-    assert.match(html, /data-search="\{&quot;genres&quot;:\[35\]\}">See all Comedy TV Shows</);
+    assert.match(html, /<h1[^>]*>Comedy TV Shows<\/h1>.*Trending.*Popular on streaming.*Dark comedies.*All Comedy TV Shows/s);
+    assert.match(html, /data-search="\{&quot;genres&quot;:\[35\]\}" data-state="\{&quot;filtering&quot;:true\}">Sort and filter</);
     assert.deepEqual([...html.matchAll(/aria-label="See all: ([^"]+)"/g)].map(x => x[1]), ['Dark comedies'], 'trending has no longer list');
     assert.deepEqual(asked, ['tv']);
     globalThis.genrePage = {error: new Error('TMDB can’t be reached right now')};

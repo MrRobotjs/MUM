@@ -1,15 +1,16 @@
-import { useState } from 'react'
-import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../common/PageHeader'
+import { AllTitles } from './AllTitles'
 import { BrowseByGenre } from './BrowseByGenre'
 import { DiscoverFilters } from './DiscoverFilters'
 import { DiscoverPagedGrid } from './DiscoverPagedGrid'
 import { FilterButton } from './FilterButton'
 import { DiscoverSearchField } from './DiscoverSearch'
 import { PopularOnStreaming } from './PopularOnStreaming'
-import { useDiscoverBrowse, useDiscoverSearchPages, useTopicKeyword } from '../../hooks/useDiscover'
+import { useDiscoverSearchPages, useTopicKeyword } from '../../hooks/useDiscover'
 import { useDiscoverSearchInput } from '../../hooks/useDiscoverSearchInput'
 import { describeTitles, mergeFilters, SEARCH_EXAMPLES } from '../../lib/describedTitles'
 import { browseSearch, countActiveFilters, searchableFilters, withoutSearchableFilters, type DiscoverBrowseQuery, type DiscoverMediaType } from '../../lib/discover'
@@ -27,7 +28,6 @@ const TMDBNotice = () => <p className="border-t pt-4 text-xs text-muted-foregrou
 
 /** Everything TMDB has, sorted and filtered. */
 const BrowseList = ({ type, query }: { type: DiscoverMediaType; query: DiscoverBrowseQuery }) => {
-  const { titles, error, loading, loadingMore, hasMore, loadMore, retry } = useDiscoverBrowse(type, query)
   return (
     <>
       {/* Filters are for finding something in the whole list, so it moves to the top. */}
@@ -38,15 +38,7 @@ const BrowseList = ({ type, query }: { type: DiscoverMediaType; query: DiscoverB
           <h2 className="text-xl font-semibold">{type === 'movie' ? 'All movies' : 'All TV shows'}</h2>
         </>
       ) : null}
-      {error && !titles?.length ? (
-        <Alert variant="destructive">
-          <FontAwesomeIcon icon={faCircleExclamation} className="h-4 w-4" />
-          <AlertTitle>{PAGES[type].title} can’t be shown</AlertTitle>
-          <AlertDescription>{(error as Error).message}</AlertDescription>
-        </Alert>
-      ) : (
-        <DiscoverPagedGrid titles={titles} loading={loading} loadingMore={loadingMore} hasMore={hasMore} loadMore={loadMore} error={error} retry={retry} empty={countActiveFilters(query) ? PAGES[type].noMatch : PAGES[type].none} />
-      )}
+      <AllTitles type={type} query={query} name={PAGES[type].title} empty={countActiveFilters(query) ? PAGES[type].noMatch : PAGES[type].none} />
       <TMDBNotice />
     </>
   )
@@ -93,9 +85,15 @@ export const DiscoverBrowse = ({ type }: { type: DiscoverMediaType }) => {
   const page = PAGES[type]
   const query = browseSearch(useSearch({ strict: false }) as Record<string, unknown>, type)
   const navigate = useNavigate()
-  const [filtering, setFiltering] = useState(false)
+  // A link such as a genre's Sort and filter opens the page with the dialog already open.
+  const openFilters = useLocation({ select: (location) => location.state.filtering === true })
+  const [filtering, setFiltering] = useState(openFilters)
   // The dialog is mounted the first time it is opened, and anew each time, so it starts from what the page shows.
-  const [opened, setOpened] = useState(0)
+  const [opened, setOpened] = useState(openFilters ? 1 : 0)
+  // Only on arriving: Back and a reload show the page without it.
+  useEffect(() => {
+    if (openFilters) void navigate({ to: page.path, search: true, replace: true, resetScroll: false })
+  }, [openFilters, navigate, page.path])
   const input = useDiscoverSearchInput(query.q, (q) => void navigate({ to: page.path, search: browseSearch({ ...query, q, exact: undefined }, type), replace: true }), 400)
   // Words such as "80s horror" stand for filters, which show more than a search for a title with them in it.
   const described = query.q && !query.exact ? describeTitles(query.q, type) : null

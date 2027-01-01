@@ -48,7 +48,7 @@ import React from 'react';import {renderToString} from 'react-dom/server';import
 export const render=(type)=>renderToString(React.createElement(DiscoverBrowse,{type}));
 `, {mock: {
     filter: s => s === '@tanstack/react-router' || /hooks\/useDiscover$|discover\/DiscoverSearch$/.test(s),
-    module: s => s === '@tanstack/react-router' ? 'export const useSearch=()=>({genres:[18]});export const useNavigate=()=>()=>{};export const Link=()=>null;'
+    module: s => s === '@tanstack/react-router' ? 'export const useSearch=()=>({genres:[18]});export const useNavigate=()=>()=>{};export const useLocation=o=>o.select({state:{}});export const Link=()=>null;'
       : /DiscoverSearch$/.test(s) ? 'export const DiscoverSearchBar=()=>null;'
       : `const ask=(name)=>(...args)=>{(globalThis.lookups??=[]).push(name);return undefined};
 export const useDiscoverDetails=()=>({});

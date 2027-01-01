@@ -703,7 +703,12 @@ func TestAPISignInExamplesMatchRealAnswers(t *testing.T) {
 	home, _, _ := homeStreamFixture(t)
 	activityExec(t, home.store, "UPDATE media_servers SET public_url='https://media.example.com',color='#7c3aed'")
 	call(home.app, "GET /api/account/watching", home.token, nil, nil)
-	seedWatch(t, home, "earlier", "earlier", "Movie", "Another film", time.Now().Add(-24*time.Hour), 60)
+	// Most watched counts from January 1, so on that day yesterday is too early.
+	watched := time.Now().Add(-24 * time.Hour)
+	if newYear := time.Date(time.Now().Year(), 1, 1, 0, 0, 0, 0, time.Local); watched.Before(newYear) {
+		watched = newYear
+	}
+	seedWatch(t, home, "earlier", "earlier", "Movie", "Another film", watched, 60)
 	addHomeLibraries(t, home)
 	if w := apiRequest(home.app, "PUT", "/api/settings/home-message", home.ownerToken, map[string]any{"title": "Maintenance", "text": "Off on Saturday."}, nil); w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())

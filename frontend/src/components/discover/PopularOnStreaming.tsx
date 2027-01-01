@@ -4,7 +4,8 @@ import { DiscoverPoster } from './DiscoverPosters'
 import { useCarousel } from '../../hooks/useCarousel'
 import { useDiscoverStreamingServices, usePopularOnStreaming } from '../../hooks/useDiscover'
 import { scrollRowFade } from '../../hooks/useScrollRow'
-import { viewerRegion, type DiscoverTitle } from '../../lib/discover'
+import { useAccountDisplay } from '../../hooks/useAccountDisplay'
+import { type DiscoverMediaType, type DiscoverTitle } from '../../lib/discover'
 import { popularServicesIn, type PopularService } from '../../lib/streamingServices'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,10 +23,10 @@ const Place = ({ place, title }: { place: number; title?: DiscoverTitle }) => (
   </li>
 )
 
-const Ranking = ({ services }: { services: PopularService[] }) => {
+const Ranking = ({ type, genre, services }: { type: DiscoverMediaType; genre?: number; services: PopularService[] }) => {
   const [picked, setPicked] = useState(services[0])
   const service = services.includes(picked) ? picked : services[0]
-  const { titles, error } = usePopularOnStreaming(service)
+  const { titles, error } = usePopularOnStreaming(type, service, genre)
   const { row, edges, measure, scroll } = useCarousel(titles)
   return (
     <section aria-labelledby="popular-on-streaming">
@@ -37,16 +38,16 @@ const Ranking = ({ services }: { services: PopularService[] }) => {
         <div className="flex shrink-0 items-center gap-1"><ScrollButtons label="popular on streaming" edges={edges} scroll={scroll} /></div>
       </div>
       <Tabs value={service.id} onValueChange={(id) => setPicked(services.find((s) => s.id === id) ?? service)} className="mt-3 gap-0">
-        <TabsList aria-label="Streaming service" className="-mx-1 flex h-auto w-auto justify-start gap-2 overflow-x-auto rounded-none bg-transparent p-1 [scrollbar-width:none]">
+        <TabsList aria-label="Streaming service" className="-mx-1 flex h-auto w-auto justify-start gap-2 overflow-x-auto overflow-y-hidden rounded-none bg-transparent p-1 [scrollbar-width:none]">
           {services.map(({ id, name }) => (
             <TabsTrigger key={id} value={id} className="h-11 flex-none rounded-lg bg-muted px-3.5 text-foreground hover:bg-muted-foreground/25 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground md:h-9 dark:text-foreground dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground">{name}</TabsTrigger>
           ))}
         </TabsList>
         <TabsContent key={service.id} value={service.id}>
           {error || titles?.length === 0 ? (
-            <p className="py-6 text-sm text-muted-foreground">{error ? `What’s popular on ${service.name} can’t be loaded right now.` : `TMDB lists no movies on ${service.name} in your country.`}</p>
+            <p className="py-6 text-sm text-muted-foreground">{error ? `What’s popular on ${service.name} can’t be loaded right now.` : `TMDB lists no ${genre ? 'such ' : ''}${type === 'movie' ? 'movies' : 'TV shows'} on ${service.name} in your country.`}</p>
           ) : (
-            <div ref={row} data-more={edges} onScroll={measure} className={cn('snap-x snap-proximity overflow-x-auto scroll-smooth motion-reduce:scroll-auto py-4 [scrollbar-width:none]', scrollRowFade)}>
+            <div ref={row} data-more={edges} onScroll={measure} className={cn('snap-x snap-proximity overflow-x-auto overflow-y-hidden scroll-smooth motion-reduce:scroll-auto py-4 [scrollbar-width:none]', scrollRowFade)}>
               <ol className="flex w-max gap-3 pr-2">
                 {Array.from({ length: titles?.length ?? PLACES }, (_, i) => <Place key={titles?.[i].tmdb_id ?? `place-${i}`} place={i + 1} title={titles?.[i]} />)}
               </ol>
@@ -58,9 +59,9 @@ const Ranking = ({ services }: { services: PopularService[] }) => {
   )
 }
 
-/** The ten most popular movies on a streaming service in the viewer's country, with a tab per service. */
-export const PopularOnStreaming = () => {
-  const available = useDiscoverStreamingServices('movie', viewerRegion())
+/** The ten most popular movies or TV shows on a streaming service in the viewer's country, with a tab per service; of one genre on its page. */
+export const PopularOnStreaming = ({ type, genre }: { type: DiscoverMediaType; genre?: number }) => {
+  const available = useDiscoverStreamingServices(type, useAccountDisplay().country)
   const services = popularServicesIn(available ?? [])
-  return services.length ? <Ranking services={services} /> : null
+  return services.length ? <Ranking type={type} genre={genre} services={services} /> : null
 }

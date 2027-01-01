@@ -46,7 +46,7 @@ With a strict filter there may be few matches. MUM checks the closest 60 titles,
 
 ### Describe what you want
 
-On **Movies** and **TV Shows** you can also type what you're looking for instead of a title:
+On **Movies** and **TV Shows** you can also type what you're looking for instead of a title. Click the empty search box to see three examples, and pick one to try it. More you can type:
 
 | Type | To find |
 |---|---|
@@ -59,13 +59,37 @@ On **Movies** and **TV Shows** you can also type what you're looking for instead
 
 A line above the results says what MUM understood. If you meant a title, choose **Search for these exact words**. Filters you picked stay on, and the sort works too unless you typed a title. MUM only knows English words here.
 
+## Browse by genre
+
+At the top of **Movies** and **TV Shows** is a row of genres. Choose one to open its page, with rows for:
+
+- what is trending this week
+- the top 10 on each streaming service
+- new titles with good ratings
+- smaller styles, such as heists or haunted houses
+- the highest rated of all time
+
+**See all** beside a row opens its whole list on **Movies** or **TV Shows**, where you can sort and filter it further. A row with nothing in it is left out.
+
 ## Popular on streaming
 
-At the top of **Movies** is a top 10 for each streaming service, starting with Netflix. Pick another service to change the row.
+Below the genres is a top 10 for each streaming service, starting with Netflix. Pick another service to change the row.
 
-- The order is how popular each movie is on TMDB, so it can differ from a service's own top 10.
-- MUM shows the services of your country, which it takes from your browser's language. A service without movies in your country has no tab.
+- The order is how popular each title is on TMDB, so it can differ from a service's own top 10.
+- MUM shows the services of [your country](#your-country). A service that has none in your country has no tab.
 - The row is hidden while you search or filters are on.
+
+## Your country
+
+Your country decides which streaming services and age ratings Discover shows. MUM takes it from your timezone, which follows your device unless you picked another one.
+
+To choose it yourself:
+
+1. Open **Account Settings → Preferences**.
+2. Under **Time & region**, pick your **Country**. **Automatic** goes back to your timezone's country.
+3. Choose **Save**.
+
+A timezone without a country, such as UTC, counts as the United States.
 
 ## Sort and filter
 

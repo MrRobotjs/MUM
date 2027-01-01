@@ -15,7 +15,7 @@ const (
 	apiExampleRecoveryCodes = `{"recovery_codes": ["k7mq-2xhd", "9wpt-c4vb", "h3nr-8yfg", "b6zs-m2qk", "x4dj-7tcw", "p8vf-3hnm", "r2kb-9gxs", "c5yt-w6zd", "n7qh-4mpj", "f3sx-8bkr"]}`
 
 	apiExampleAvatar      = `{"user_uuid": "` + apiExamplePerson + `", "avatar_revision": 2, "avatar_character": 1, "avatar_color": "#8B83F6"}`
-	apiExampleDisplay     = `{"user_uuid": "` + apiExamplePerson + `", "profile_revision": 4, "display": {"mode": "named", "time_format": "24", "time_zone": "Europe/Paris"}}`
+	apiExampleDisplay     = `{"user_uuid": "` + apiExamplePerson + `", "profile_revision": 4, "display": {"mode": "named", "time_format": "24", "time_zone": "Europe/Paris", "country": null}}`
 	apiExamplePreferences = `{"user_uuid": "` + apiExamplePerson + `", "profile_revision": 5, "sync_enabled": true, "preferences": {"stream_counter": true}}`
 )
 
@@ -280,10 +280,11 @@ var apiSignInDetails = map[string]apiDetail{
 		Body: []apiField{apiMyUUID, apiMyRevision, {Name: "display", Type: "object", Required: true, About: "How times are shown.", Fields: []apiField{
 			{Name: "mode", Type: "string", Required: true, About: "The time zone to use: this device's, UTC, or the one in `time_zone`.", Values: []string{"device", "utc", "named"}},
 			{Name: "time_format", Type: "string", Required: true, About: "A 12-hour or 24-hour clock.", Values: []string{"12", "24"}},
-			{Name: "time_zone", Type: "string or null", Required: true, About: "For `named`: a time zone such as `Europe/Paris`. `null` otherwise."}}}},
-		Example: `{"expected_user_uuid": "` + apiExamplePerson + `", "profile_revision": 3, "display": {"mode": "named", "time_format": "24", "time_zone": "Europe/Paris"}}`,
+			{Name: "time_zone", Type: "string or null", Required: true, About: "For `named`: a time zone such as `Europe/Paris`. `null` otherwise."},
+			{Name: "country", Type: "string or null", About: "Your country as two capital letters, such as `DE`. `null` takes it from the time zone. Leave it out to keep the saved one."}}}},
+		Example: `{"expected_user_uuid": "` + apiExamplePerson + `", "profile_revision": 3, "display": {"mode": "named", "time_format": "24", "time_zone": "Europe/Paris", "country": null}}`,
 		Answer:  apiExampleDisplay,
-		Errors:  []apiError{apiBadBody, {400, "INVALID_DISPLAY", "Something is missing, or there is no such time zone."}, {403, "FORBIDDEN", "`expected_user_uuid` isn't your own account."}, apiMyConflict, apiNotJSON},
+		Errors:  []apiError{apiBadBody, {400, "INVALID_DISPLAY", "Something is missing, there is no such time zone, or the country isn't two capital letters."}, {403, "FORBIDDEN", "`expected_user_uuid` isn't your own account."}, apiMyConflict, apiNotJSON},
 	},
 	"GET /api/account/preferences": {Answer: apiExamplePreferences, Errors: []apiError{apiForbidden}},
 	"PUT /api/account/preferences": {

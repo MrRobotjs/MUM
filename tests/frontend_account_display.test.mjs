@@ -5,10 +5,10 @@ import {loadFrontend} from './frontendLoader.mjs';
 const directory = fileURLToPath(new URL('../frontend/', import.meta.url));
 async function load() {
   
-  return loadFrontend("export * from './src/lib/accountDisplay'; export {setAccessToken,getAccessToken} from './src/store/authStore';");
+  return loadFrontend("export * from './src/lib/accountDisplay'; export * from './src/lib/timeZoneCountries'; export {setAccessToken,getAccessToken} from './src/store/authStore';");
 }
 const user = '12345678-1234-1234-1234-123456789abc', other = '87654321-1234-1234-1234-123456789abc';
-const values = (mode = 'device', time_format = '12', time_zone = null) => ({ mode, time_format, time_zone });
+const values = (mode = 'device', time_format = '12', time_zone = null, country = null) => ({ mode, time_format, time_zone, country });
 const state = (revision = 1, display = values()) => ({ user_uuid: user, profile_revision: revision, display });
 
 test('account display adapters and timestamp consumers', async t => {
@@ -40,6 +40,18 @@ test('account display adapters and timestamp consumers', async t => {
     assert.equal(a.formatInDisplayZone('2026-01-31T23:30:00Z', values('named', '24', 'Asia/Tokyo'), options, '-', 'en-US'), 'February 2026');
     assert.equal(a.formatInDisplayZone('2026-01-31T23:30:00Z', undefined, options, '-'), '-');
     assert.equal(a.formatInDisplayZone('2026-01-31', values('utc'), options, '-'), '-');
+  });
+  await t.test('the country is the chosen one, else the timezone\u2019s, else the US', async () => {
+    const a = await load(), named = (zone, country) => a.displayCountry(values('named', '24', zone, country));
+    assert.deepEqual(['Europe/Berlin', 'America/Chicago', 'Asia/Tokyo', 'Asia/Calcutta', 'Europe/Kiev'].map(z => named(z)), ['DE', 'US', 'JP', 'IN', 'UA']);
+    assert.equal(named('Europe/Berlin', 'FR'), 'FR');
+    assert.equal(a.displayCountry(values('utc')), 'US');
+    assert.equal(a.displayCountry(values('device')), a.countryOfTimeZone(a.deviceTimeZone()) ?? 'US');
+    assert.equal(a.countryOfTimeZone('UTC'), null);
+    for (const bad of ['de', 'DEU', '', 4]) assert.throws(() => a.displayValues({ ...values(), country: bad }));
+    // Every timezone in the settings list has a country, so Automatic never guesses for one.
+    assert.deepEqual(a.timeZoneChoices().filter(z => z.includes('/') && !z.startsWith('Etc/') && !a.countryOfTimeZone(z)), []);
+    assert.ok(a.COUNTRY_CODES.every(c => /^[A-Z]{2}$/.test(c)) && new Set(a.COUNTRY_CODES).size === a.COUNTRY_CODES.length);
   });
   await t.test('UTC rollover, named winter/summer DST and 12/24 clocks affect real instants', async () => {
     const a = await load(), format = (instant, v, style = 'datetime') => a.formatDisplayTimestamp(instant, v, style, 'missing', 'en-US');

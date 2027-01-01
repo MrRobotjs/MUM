@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../common/PageHeader'
+import { BrowseByGenre } from './BrowseByGenre'
 import { DiscoverFilters } from './DiscoverFilters'
 import { DiscoverPagedGrid } from './DiscoverPagedGrid'
 import { FilterButton } from './FilterButton'
@@ -10,7 +11,7 @@ import { DiscoverSearchField } from './DiscoverSearch'
 import { PopularOnStreaming } from './PopularOnStreaming'
 import { useDiscoverBrowse, useDiscoverSearchPages, useTopicKeyword } from '../../hooks/useDiscover'
 import { useDiscoverSearchInput } from '../../hooks/useDiscoverSearchInput'
-import { describeTitles, mergeFilters } from '../../lib/describedTitles'
+import { describeTitles, mergeFilters, SEARCH_EXAMPLES } from '../../lib/describedTitles'
 import { browseSearch, countActiveFilters, searchableFilters, withoutSearchableFilters, type DiscoverBrowseQuery, type DiscoverMediaType } from '../../lib/discover'
 import { appPaths } from '../../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -30,10 +31,11 @@ const BrowseList = ({ type, query }: { type: DiscoverMediaType; query: DiscoverB
   return (
     <>
       {/* Filters are for finding something in the whole list, so it moves to the top. */}
-      {type === 'movie' && !countActiveFilters(query) ? (
+      {!countActiveFilters(query) ? (
         <>
-          <PopularOnStreaming />
-          <h2 className="text-xl font-semibold">All movies</h2>
+          <BrowseByGenre type={type} />
+          <PopularOnStreaming type={type} />
+          <h2 className="text-xl font-semibold">{type === 'movie' ? 'All movies' : 'All TV shows'}</h2>
         </>
       ) : null}
       {error && !titles?.length ? (
@@ -115,8 +117,8 @@ export const DiscoverBrowse = ({ type }: { type: DiscoverMediaType }) => {
       <div className={query.q ? 'hidden md:block' : undefined}>
         <PageHeader title={page.title} description={page.description} />
       </div>
-      <div className="flex gap-2">
-        <div className="min-w-0 flex-1"><DiscoverSearchField {...input} label={page.search} /></div>
+      <div className="relative flex gap-2">
+        <div className="min-w-0 flex-1"><DiscoverSearchField {...input} label={page.search} examples={SEARCH_EXAMPLES[type]} /></div>
         {/* A search uses only some of the filters; the others are back once it is cleared. */}
         <FilterButton active={countActiveFilters(searchedFor ? searchableFilters(query) : query)} onClick={() => { setOpened(opened + 1); setFiltering(true) }} />
       </div>

@@ -6,7 +6,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 test('Discover filters', async t => {
   const Original = globalThis.MessageChannel, channels = [];
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
-  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.servicesRegion; delete globalThis.dialog; delete globalThis.filterTab; delete globalThis.applied; });
+  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.servicesRegion; delete globalThis.ownCountry; delete globalThis.dialog; delete globalThis.filterTab; delete globalThis.applied; });
   const m = await loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverFilters} from './src/components/discover/DiscoverFilters';import {MusicFilters} from './src/components/discover/MusicFilters';
 const props=(tab,query)=>{globalThis.filterTab=tab;return {query,open:true,onOpenChange(){},onApply(next){globalThis.applied=next}}};
@@ -17,12 +17,13 @@ export const dialog=(p)=>renderToString(React.createElement(FiltersDialog,{open:
 import {FiltersDialog} from './src/components/discover/FiltersDialog';import {faFilter} from '@fortawesome/free-solid-svg-icons';
 export const tab=(over)=>({id:'one',label:'One',icon:faFilter,on:false,content:'Body one',...over});
 `, {mock: {
-    filter: s => /hooks\/useDiscover$|components\/ui\/responsive-dialog$|\/FiltersDialog$/.test(s) && !s.startsWith('./src/'),
+    filter: s => /hooks\/useDiscover$|hooks\/useAccountDisplay$|components\/ui\/responsive-dialog$|\/FiltersDialog$/.test(s) && !s.startsWith('./src/'),
     module: s => /responsive-dialog$/.test(s)
       ? "import React from 'react';export const ResponsiveDialog=(p)=>React.createElement('div',null,p.title,p.description,p.children,p.footer);"
+      : /useAccountDisplay$/.test(s) ? "export const useAccountDisplay=()=>({country:globalThis.ownCountry??'US'});"
       : /FiltersDialog$/.test(s)
       ? "import React from 'react';export const FiltersDialog=(p)=>{globalThis.dialog=p;const t=p.tabs.find(t=>t.id===globalThis.filterTab);return React.createElement('div',null,t.content)};export const SortChoices=(p)=>React.createElement('div',{'data-sort':p.value},p.sorts.length);"
-      : `export const useDiscoverGenres=()=>[{id:28,name:'Action'},{id:12,name:'Adventure'},{id:37,name:'Western'}];export const useGenrePictures=()=>new Map([[28,'/api/discover/images?p=a']]);
+      : `export const useDiscoverGenres=()=>({data:[{id:28,name:'Action'},{id:12,name:'Adventure'},{id:37,name:'Western'}]});export const useGenrePictures=()=>new Map([[28,'/api/discover/images?p=a']]);
 export const useMusicGenres=()=>({genres:[],loading:false});export const useMusicGenrePictures=()=>undefined;export const useDiscoverFind=()=>({found:undefined,searching:false});
 export const useDiscoverLanguages=()=>[{code:'en',name:'English'},{code:'es',name:'Spanish'},{code:'fr',name:'French'}];
 export const useDiscoverRatings=()=>[{code:'NR',order:0},{code:'G',order:1},{code:'PG',order:2}];
@@ -43,6 +44,15 @@ export const useDiscoverStreamingServices=(type,region)=>{globalThis.servicesReg
     assert.match(html, /aria-pressed="true"[^>]*>PG</);
     assert.match(html, /aria-pressed="false"[^>]*>G</);
     assert.match(html, /aria-pressed="false"[^>]*>NR</);
+  });
+
+  await t.test('streaming services are for the account’s own country until another is picked', () => {
+    globalThis.ownCountry = 'CA';
+    m.render('streaming', {});
+    assert.equal(globalThis.servicesRegion, 'CA');
+    m.render('streaming', {watch_region: 'US'});
+    assert.equal(globalThis.servicesRegion, 'US');
+    delete globalThis.ownCountry;
   });
 
   await t.test('streaming services are for the picked country, the rest behind Show More', () => {

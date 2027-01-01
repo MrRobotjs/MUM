@@ -276,17 +276,6 @@ export async function fetchDiscoverSeason(path: string): Promise<DiscoverSeasonD
   return parseDiscoverSeason(data?.season)
 }
 
-/** The viewer's country for streaming services, from the browser's language ("en-GB" → "GB"); US when it names none. */
-export function viewerRegion(languages: readonly string[] = typeof navigator === 'undefined' ? [] : navigator.languages) {
-  for (const language of languages) {
-    try {
-      const region = new Intl.Locale(language).maximize().region
-      if (region && /^[A-Z]{2}$/.test(region)) return region
-    } catch { /* not a language tag */ }
-  }
-  return 'US'
-}
-
 /** "English" for "en"; the code itself when the browser has no name for it. */
 export function languageName(code: string) {
   if (!code) return null
@@ -416,8 +405,8 @@ export const discoverListTitle = (list: string) => DISCOVER_LISTS.find((l) => l.
 /** Which Discover page the sidebar marks: Movies, TV Shows, Music, or Discover itself for every other Discover page. */
 export const discoverNav = (pathname: string) => {
   const inDiscover = pathname === '/discover' || pathname.startsWith('/discover/')
-  const movies = inDiscover && /^\/discover\/movies\/?$/.test(pathname)
-  const tv = inDiscover && /^\/discover\/tv\/?$/.test(pathname)
+  const movies = inDiscover && /^\/discover\/movies(\/genre\/[^/]+)?\/?$/.test(pathname)
+  const tv = inDiscover && /^\/discover\/tv(\/genre\/[^/]+)?\/?$/.test(pathname)
   const music = inDiscover && /^\/discover\/music\/?$/.test(pathname)
   return { inDiscover, home: inDiscover && !movies && !tv && !music, movies, tv, music }
 }
@@ -601,6 +590,42 @@ export async function fetchGenrePictures(path: string): Promise<Map<number, stri
   const v = data?.pictures
   if (!Array.isArray(v) || v.length > 100 || !v.every((p) => p && id(p.id) && image(p.image_url))) throw Error('Invalid genre pictures')
   return new Map(v.flatMap((p) => (p.image_url ? [[p.id, p.image_url]] : [])))
+}
+
+/** TMDB's genres with anime after animation. */
+export const withAnime = (genres: readonly DiscoverChoice[]) => genres.flatMap((genre) => (genre.name === 'Animation' ? [genre, ANIME] : [genre]))
+
+/** What shows a genre on Movies or TV Shows; anime is a filter of its own. */
+export const genreFilter = (genre: number): DiscoverBrowseQuery => (genre === ANIME.id ? { anime: 'only' } : { genres: [genre] })
+
+/** "Comedy Movies"; one of TMDB's genres is already called TV Movie. */
+export const genrePageTitle = (type: DiscoverMediaType, genre: string) => (type === 'tv' ? `${genre} TV Shows` : genre === 'TV Movie' ? 'TV Movies' : `${genre} Movies`)
+
+/** A row on a genre's page. */
+export type DiscoverGenreRow = {
+  id: string
+  title: string
+  /** What lists everything in the row on Movies or TV Shows; null when no list does. */
+  browse: DiscoverBrowseQuery | null
+  results: DiscoverTitle[]
+}
+export type DiscoverGenrePage = { genre: DiscoverChoice; rows: DiscoverGenreRow[] }
+
+/** What a row's name leaves open; the smaller styles speak for themselves. */
+export const genreRowNote = (type: DiscoverMediaType, row: string) =>
+  ({ trending: 'What people are looking at this week', 'best-new': `Well rated and ${type === 'tv' ? 'started' : 'out'} in the last year`, 'top-rated': 'The highest rated of all time' } as Record<string, string>)[row]
+
+/** A genre's page; the rows' queries are read like an address, so only filters the pages have come through. */
+export function parseDiscoverGenre(value: unknown, type: DiscoverMediaType): DiscoverGenrePage {
+  const data = value as { genre?: unknown; rows?: unknown } | null
+  const [genre] = choices([data?.genre])
+  const rows = data?.rows
+  if (!Array.isArray(rows) || rows.length > 20 || !rows.every((r) => r && text(r.id, 60) && text(r.title, 120) && (r.browse === null || typeof r.browse === 'object') && Array.isArray(r.results) && r.results.length <= 40)) throw Error('Invalid genre')
+  return { genre, rows: rows.map((r) => ({ id: r.id, title: r.title, browse: r.browse && browseSearch({ ...r.browse, genre_match: 'all' }, type), results: r.results.map(parseDiscoverTitle) })) }
+}
+
+export async function fetchDiscoverGenre([path, type]: readonly [string, DiscoverMediaType]): Promise<DiscoverGenrePage> {
+  return parseDiscoverGenre((await requestJson<{ data: unknown }>(path)).data, type)
 }
 
 /** The filters' lookups, each strict about its shape. */

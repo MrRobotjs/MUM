@@ -36,6 +36,12 @@ export const generateBreadcrumbs = (pathname: string, names: BreadcrumbNames = {
       if (index === 2) breadcrumbs.push({ label: discoverListTitle(segment) ?? label, href: currentPath });
       return;
     }
+    // A genre's page follows the list it is a part of.
+    if (paths[0] === 'discover' && paths[2] === 'genre' && paths.length === 4 && index >= 1) {
+      if (index === 1) breadcrumbs.push({ label: segment === 'tv' ? 'TV Shows' : label, href: currentPath });
+      if (index === 3) breadcrumbs.push({ label: names.title ?? 'Genre', href: currentPath });
+      return;
+    }
     if (paths[0] === 'discover' && (paths.length === 3 || paths.length === 4) && index >= 1) {
       if (index === 2) breadcrumbs.push({ label: names.title ?? ({ tv: 'Show', collection: 'Collection', keyword: 'Tag', person: 'Person', music: 'Album' } as Record<string, string>)[paths[1]] ?? 'Movie', href: currentPath });
       if (index === 3) breadcrumbs.push({ label: segment === 'cast' ? 'Full Cast' : 'Full Crew', href: currentPath });

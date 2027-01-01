@@ -8,10 +8,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { useAccountDisplay } from '../../hooks/useAccountDisplay';
 import { useAlerts } from '../../contexts/AlertContext';
 import { getAccessToken } from '../../store/authStore';
-import { deviceTimeZone, saveOwnDisplay, timeZoneChoices, type DisplayValues } from '../../lib/accountDisplay';
+import { deviceTimeZone, displayCountry, saveOwnDisplay, timeZoneChoices, type DisplayValues } from '../../lib/accountDisplay';
+import { COUNTRY_CODES } from '../../lib/timeZoneCountries';
 
 // The timezone list's value for following this device.
 const DEVICE = 'device';
+// The country list's value for taking it from the timezone.
+const AUTOMATIC = 'automatic';
+
+const countryName = (code: string) => {
+  try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) ?? code; } catch { return code; }
+};
 
 // "America/New York (GMT-5)": the zone's name and its offset today.
 function zoneLabel(zone: string): string {
@@ -75,14 +82,16 @@ export function AccountDisplayCard() {
     if (saved && !list.includes(saved)) list.push(saved);
     return list.map(value => ({ value, label: zoneLabel(value) }));
   }, [saved]);
+  const countries = useMemo(() => COUNTRY_CODES.map(code => ({ code, name: countryName(code) })).sort((a, b) => a.name.localeCompare(b.name)), []);
   const chosen = !values || values.mode === 'device' ? DEVICE : values.mode === 'utc' ? 'UTC' : values.time_zone ?? DEVICE;
   const choose = (value: string) => values && edit(value === DEVICE ? { ...values, mode: 'device', time_zone: null }
     : value === 'UTC' ? { ...values, mode: 'utc', time_zone: null } : { ...values, mode: 'named', time_zone: value });
   return (
     <Card>
-      <SettingHeader title="Time & timezone" info={<>
+      <SettingHeader title="Time & region" info={<>
         <p>Choose how dates and times appear throughout MUM. These settings are saved to your account.</p>
         <p>This device's timezone follows the browser you are using. Choosing a timezone from the list keeps the same time display on every device.</p>
+        <p>Discover shows the streaming services and age ratings of your country. Automatic takes it from your timezone, and uses the United States when the timezone has no country, such as UTC.</p>
       </>} />
       <CardContent>
         <form className="space-y-5" onSubmit={e => void submit(e)}>
@@ -93,6 +102,16 @@ export function AccountDisplayCard() {
               <SelectContent className="max-h-72">
                 <SelectItem value={DEVICE}>{zone ? `This Device's Timezone (${zone.replaceAll('_', ' ')})` : "This Device's Timezone"}</SelectItem>
                 {zones.map(z => <SelectItem key={z.value} value={z.value}>{z.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="display-country">Country</Label>
+            <Select disabled={disabled} value={values?.country ?? AUTOMATIC} onValueChange={country => values && edit({ ...values, country: country === AUTOMATIC ? null : country })}>
+              <SelectTrigger id="display-country" className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent className="max-h-72">
+                <SelectItem value={AUTOMATIC}>{values ? `Automatic (${countryName(displayCountry({ ...values, country: null }))})` : 'Automatic'}</SelectItem>
+                {countries.map(c => <SelectItem key={c.code} value={c.code}>{c.name}</SelectItem>)}
               </SelectContent>
             </Select>
           </div>

@@ -350,6 +350,7 @@ var apiGroups = []apiGroup{
 		{"GET /api/discover/music/{album}/more", forMembers, "List more albums by the artist", "Other albums by the first artist an album is credited to, the most played first, and where each already is."},
 		{"GET /api/discover/genres/{kind}", forMembers, "List genres", "The genres movies or shows can be filtered by."},
 		{"GET /api/discover/genres/{kind}/pictures", forMembers, "List genre pictures", "A wide picture for each genre, from a well-known title that has it."},
+		{"GET /api/discover/genres/{kind}/{genre}", forMembers, "Get a genre's rows", "What is trending, new and best in a genre of movies or shows, and its smaller styles, each where it already is."},
 		{"GET /api/discover/certifications/{kind}", forMembers, "List age ratings", "The age ratings used in a region, mildest first."},
 		{"GET /api/discover/providers/{kind}", forMembers, "List streaming services", "The streaming services in a region, best known first."},
 		{"GET /api/discover/regions", forMembers, "List regions", "The countries streaming services are known for."},

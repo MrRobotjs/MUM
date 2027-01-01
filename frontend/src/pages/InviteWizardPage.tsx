@@ -138,7 +138,7 @@ const ServerAccessDetails = ({ server, invite }: ServerAccessDetailsProps) => {
   };
 
   // Public expiry metadata uses this device's zone without reading private account settings.
-  const formatExpiry = (expiresAt: string | null) => expiresAt ? formatDisplayTimestamp(expiresAt, { mode: 'device', time_format: '12', time_zone: null }) : 'Never';
+  const formatExpiry = (expiresAt: string | null) => expiresAt ? formatDisplayTimestamp(expiresAt, { mode: 'device', time_format: '12', time_zone: null, country: null }) : 'Never';
 
   return (
     <Collapsible open={isOpen} onOpenChange={setIsOpen} className="mt-6">

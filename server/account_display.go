@@ -17,6 +17,8 @@ type accountDisplayValues struct {
 	Mode       string  `json:"mode"`
 	TimeFormat string  `json:"time_format"`
 	TimeZone   *string `json:"time_zone"`
+	// Country is the chosen one; nil takes it from the time zone.
+	Country *string `json:"country"`
 }
 
 type accountDisplayRecord struct {
@@ -26,6 +28,9 @@ type accountDisplayRecord struct {
 }
 
 func validDisplayShape(v accountDisplayValues) bool {
+	if v.Country != nil && !browseRegion.MatchString(*v.Country) {
+		return false
+	}
 	if v.TimeFormat != "12" && v.TimeFormat != "24" {
 		return false
 	}
@@ -71,6 +76,7 @@ func readAccountDisplay(ctx context.Context, tx *sql.Tx, user string) (accountDi
 		Mode       string          `json:"mode"`
 		TimeFormat string          `json:"time_format"`
 		TimeZone   json.RawMessage `json:"time_zone"`
+		Country    *string         `json:"country"`
 	}
 	d := json.NewDecoder(strings.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -81,7 +87,7 @@ func readAccountDisplay(ctx context.Context, tx *sql.Tx, user string) (accountDi
 	if d.Decode(&extra) != io.EOF || json.Unmarshal(fields.TimeZone, &p.Display.TimeZone) != nil {
 		return p, raw, ErrConflict
 	}
-	p.Display.Mode, p.Display.TimeFormat = fields.Mode, fields.TimeFormat
+	p.Display.Mode, p.Display.TimeFormat, p.Display.Country = fields.Mode, fields.TimeFormat, fields.Country
 	if !validDisplayShape(p.Display) {
 		return p, raw, ErrConflict
 	}
@@ -170,6 +176,7 @@ func (a *App) saveAccountDisplay(w http.ResponseWriter, r *http.Request) {
 			Mode       string          `json:"mode"`
 			TimeFormat string          `json:"time_format"`
 			TimeZone   json.RawMessage `json:"time_zone"`
+			Country    json.RawMessage `json:"country"`
 		} `json:"display"`
 	}
 	if !decodeStrictBody(w, r, &input) {
@@ -183,8 +190,9 @@ func (a *App) saveAccountDisplay(w http.ResponseWriter, r *http.Request) {
 	if input.Display != nil {
 		v.Mode, v.TimeFormat = input.Display.Mode, input.Display.TimeFormat
 	}
-	if input.Revision < 1 || input.Display == nil || len(input.Display.TimeZone) == 0 || json.Unmarshal(input.Display.TimeZone, &v.TimeZone) != nil || validateDisplayZone(v) != nil {
-		fail(w, 400, "INVALID_DISPLAY", "Provide the current revision, device/utc/named mode, 12/24 time format and explicit null or valid IANA time_zone")
+	if input.Revision < 1 || input.Display == nil || len(input.Display.TimeZone) == 0 || json.Unmarshal(input.Display.TimeZone, &v.TimeZone) != nil ||
+		len(input.Display.Country) > 0 && json.Unmarshal(input.Display.Country, &v.Country) != nil || validateDisplayZone(v) != nil {
+		fail(w, 400, "INVALID_DISPLAY", "Provide the current revision, device/utc/named mode, 12/24 time format, explicit null or valid IANA time_zone, and null or a two-letter country")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -197,6 +205,9 @@ func (a *App) saveAccountDisplay(w http.ResponseWriter, r *http.Request) {
 	if prior.Revision != input.Revision {
 		domainError(w, ErrConflict)
 		return
+	}
+	if len(input.Display.Country) == 0 {
+		v.Country = prior.Display.Country
 	}
 	prepared := preparedAccountDisplay{actor.UUID, input.Revision, raw, v}
 	var result accountDisplayRecord

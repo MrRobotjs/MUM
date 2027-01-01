@@ -331,7 +331,7 @@ const AccountSettingsPage = () => {
         </section>}
 
         {activeTab === "preferences" && <section className="space-y-8 rounded-xl border bg-surface p-6 text-surface-foreground shadow-sm">
-          <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you" />
+          <TabHeading icon={faSliders} title="Preferences" description="How dates and times appear for you, and your country" />
           <div className="account-settings-panels">
             <AccountDisplayCard />
           </div>

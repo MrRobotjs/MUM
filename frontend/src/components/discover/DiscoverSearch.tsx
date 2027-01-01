@@ -1,16 +1,43 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { searchText } from '../../lib/discover'
 import { appPaths } from '../../router/appLinks'
+import { SearchExamples } from './SearchExamples'
 import { Spinner } from '@/components/ui/spinner'
 import { SearchInput } from '@/components/common/SearchInput'
 
+type DiscoverSearchFieldProps = {
+  value: string
+  onChange: (next: string) => void
+  onSubmit: () => void
+  autoFocus?: boolean
+  label?: string
+  size?: 'default' | 'lg'
+  /** Searches to offer while the box is used and still empty. On a phone they're as wide as the positioned element around the box. */
+  examples?: readonly string[]
+}
+
 /** Discover's search box: for everything on Discover unless the label says otherwise. */
-export const DiscoverSearchField = ({ value, onChange, onSubmit, autoFocus, label = 'Search Discover', size = 'lg' }: { value: string; onChange: (next: string) => void; onSubmit: () => void; autoFocus?: boolean; label?: string; size?: 'default' | 'lg' }) => (
-  <form role="search" onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="w-full">
-    <SearchInput size={size} placeholder={label} aria-label={label} value={value} onChange={onChange} autoFocus={autoFocus} />
-  </form>
-)
+export const DiscoverSearchField = ({ value, onChange, onSubmit, autoFocus, label = 'Search Discover', size = 'lg', examples }: DiscoverSearchFieldProps) => {
+  const [active, setActive] = useState(false)
+  const hint = useId()
+  const showExamples = Boolean(examples && active && !value)
+  return (
+    <form role="search" onSubmit={(e) => { e.preventDefault(); onSubmit() }} className="w-full md:relative"
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setActive(false) }}
+      onKeyDown={(e) => { if (e.key === 'Escape') setActive(false) }}>
+      <SearchInput size={size} placeholder={label} aria-label={label} value={value} autoFocus={autoFocus} aria-describedby={showExamples ? hint : undefined}
+        onFocus={() => setActive(true)} onClick={() => setActive(true)} onChange={(next) => { setActive(true); onChange(next) }} />
+      {examples && showExamples ? (
+        <SearchExamples id={hint} examples={examples} onPick={(example) => {
+          onChange(example)
+          // Puts a phone's keyboard away, so the results can be seen.
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+        }} />
+      ) : null}
+    </form>
+  )
+}
 
 /** Says that a music search is still going on, and how often MusicBrainz was asked again. */
 export const SearchProgress = ({ retries }: { retries: number }) => (

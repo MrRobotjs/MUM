@@ -2,7 +2,8 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'rea
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowDown, faArrowDownWideShort, faArrowUp, faCalendarDays, faChevronDown, faCircleInfo, faMasksTheater, faStar, faTags, faTv, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useDiscoverCountries, useDiscoverFind, useDiscoverGenres, useDiscoverLanguages, useDiscoverRatings, useDiscoverStreamingServices, useGenrePictures } from '../../hooks/useDiscover'
-import { ANIME, browseSorts, countActiveFilters, languageName, searchableFilters, withoutSearchableFilters, viewerRegion, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
+import { useAccountDisplay } from '../../hooks/useAccountDisplay'
+import { ANIME, browseSorts, countActiveFilters, languageName, searchableFilters, withAnime, withoutSearchableFilters, type DiscoverBrowseQuery, type DiscoverChoice, type DiscoverLanguage, type DiscoverMediaType } from '../../lib/discover'
 import { describeGenres } from '../../lib/genrePicks'
 import { RELEASE_STATUSES, decadesOn, describeDates, pickDecade, pickRelease, releaseDecades, tidyRelease, type ReleaseDates } from '../../lib/releaseDates'
 import { FilterCheckList, FilterChip, FilterSection, FilterToggle } from './FilterParts'
@@ -159,9 +160,6 @@ const BrowsingOnly = ({ searching, children }: { searching: boolean; children: R
   </div>
 ) : children
 
-/** TMDB's genres with anime after animation. */
-const withAnime = (genres: readonly DiscoverChoice[]) => genres.flatMap((genre) => (genre.name === 'Animation' ? [genre, ANIME] : [genre]))
-
 /** "R" for one pick, "3 ratings" for more. */
 const describePicks = <T,>(picks: readonly T[] | undefined, many: string, name?: (pick: T) => string | null) => {
   if (!picks?.length) return ''
@@ -178,12 +176,12 @@ export const DiscoverFilters = ({ type, query, searching, open, onOpenChange, on
   /** The page shows a search, which can't use every filter. */
   searching: boolean; open: boolean; onOpenChange: (open: boolean) => void; onApply: (next: DiscoverBrowseQuery) => void
 }) => {
-  const genres = useDiscoverGenres(type)
+  const genres = useDiscoverGenres(type).data
   const genrePictures = useGenrePictures(type)
   const languages = useDiscoverLanguages()
   const ratings = useDiscoverRatings(type)
   const countries = useDiscoverCountries()
-  const home = viewerRegion()
+  const home = useAccountDisplay().country
   const [draft, setDraft] = useState(query)
   const country = draft.watch_region ?? home
   const services = useDiscoverStreamingServices(type, country)
@@ -338,10 +336,10 @@ export const DiscoverFilters = ({ type, query, searching, open, onOpenChange, on
       content: (
         <BrowsingOnly searching={searching}><FilterSection title="Streaming Services">
           {/* Another country's services replace the ones picked. */}
-          <Select value={country} onValueChange={(code) => { setMoreServices(false); set({ watch_region: code === home ? undefined : code, providers: undefined }) }}>
+          <Select value={country ?? ''} onValueChange={(code) => { setMoreServices(false); set({ watch_region: code === home ? undefined : code, providers: undefined }) }}>
             <SelectTrigger className="w-full" aria-label="Streaming country"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {(countries?.some((c) => c.code === country) ? countries : [{ code: country, name: country }, ...(countries ?? [])]).map((c) => (
+              {(countries?.some((c) => c.code === country) ? countries : [...(country ? [{ code: country, name: country }] : []), ...(countries ?? [])]).map((c) => (
                 <SelectItem key={c.code} value={c.code}>{c.name}</SelectItem>
               ))}
             </SelectContent>

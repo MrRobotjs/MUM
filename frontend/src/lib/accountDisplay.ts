@@ -1,8 +1,15 @@
 import { requestJson } from '../util/apiClient';
 import { getAccessToken } from '../store/authStore';
 import { parseCalendarDate, parseOffsetTimestamp } from '../util/calendarDates';
+import { countryOfTimeZone } from './timeZoneCountries';
 
-export type DisplayValues = { mode: 'device' | 'utc' | 'named'; time_format: '12' | '24'; time_zone: string | null };
+export type DisplayValues = {
+  mode: 'device' | 'utc' | 'named';
+  time_format: '12' | '24';
+  time_zone: string | null;
+  /** The chosen country; null takes it from the timezone. */
+  country: string | null;
+};
 export type AccountDisplay = { user_uuid: string; profile_revision: number; display: DisplayValues };
 
 export function displayValues(value: unknown): DisplayValues {
@@ -12,7 +19,9 @@ export function displayValues(value: unknown): DisplayValues {
     if (typeof v.time_zone !== 'string' || v.time_zone.length > 128 || v.time_zone === 'Local' || v.time_zone.startsWith('/') || v.time_zone.includes('..') || !/^[A-Za-z0-9/_+-]+$/.test(v.time_zone)) throw Error('Choose a valid IANA timezone');
     try { new Intl.DateTimeFormat(undefined, { timeZone: v.time_zone }); } catch { throw Error('This browser does not support that timezone'); }
   } else if (v.time_zone !== null) throw Error('Device and UTC modes require a null timezone');
-  return { mode: v.mode, time_format: v.time_format, time_zone: v.time_zone };
+  const country = v.country ?? null;
+  if (country !== null && !/^[A-Z]{2}$/.test(country)) throw Error('Choose a country from the list');
+  return { mode: v.mode, time_format: v.time_format, time_zone: v.time_zone, country };
 }
 
 export function displayRecord(value: unknown, user: string): AccountDisplay {
@@ -63,6 +72,9 @@ export function displayTimeZone(settings: DisplayValues | undefined): string | n
   if (!settings) return null;
   try { return intlZone(displayValues(settings)) ?? deviceTimeZone() ?? 'UTC'; } catch { return null; }
 }
+
+/** The account's country: the chosen one, else the timezone's, else the US for a timezone of no country. */
+export const displayCountry = (settings: DisplayValues) => settings.country ?? countryOfTimeZone(displayTimeZone(settings)) ?? 'US';
 
 /** Every timezone this browser can show, UTC first, for the preferences list. */
 export function timeZoneChoices(): string[] {

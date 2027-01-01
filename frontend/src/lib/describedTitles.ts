@@ -11,6 +11,12 @@ export type DescribedTitles = {
   topic?: string
 }
 
+/** Descriptions offered under an empty search box. */
+export const SEARCH_EXAMPLES: Record<DiscoverMediaType, readonly string[]> = {
+  movie: ['80s horror rated 7+', 'korean thrillers since 2015', 'movies about time travel'],
+  tv: ['korean dramas', 'kids shows from the 2010s', 'crime series rated 8+'],
+}
+
 type Genre = { words: string; label: string; movie?: number; tv?: number }
 
 // TMDB's genres by what people call them. Shows have fewer, some of them joined.

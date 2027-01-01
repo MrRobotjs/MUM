@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import useSWR from 'swr'
 import useSWRInfinite from 'swr/infinite'
-import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, viewerRegion, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, countActiveFilters, filteredSearchPath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries, fetchGenrePictures } from '../lib/discover'
+import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetchDiscoverPerson, type DiscoverKeywordPage, type DiscoverMediaType, discoverCollectionPath, discoverSeasonPath, fetchDiscoverSeason, discoverDetailsPath, discoverListPath, discoverSearchPath, fetchDiscoverCollection, fetchDiscoverDetails, fetchDiscoverSearch, type DiscoverListId, type DiscoverTitle, discoverBrowsePath, countActiveFilters, filteredSearchPath, type DiscoverBrowseQuery, type DiscoverSearch, fetchDiscoverChoices, fetchDiscoverLanguages, fetchDiscoverRatings, fetchDiscoverStreamingServices, fetchDiscoverCountries, fetchGenrePictures, fetchDiscoverGenre, genreFilter } from '../lib/discover'
+import { useAccountDisplay } from './useAccountDisplay'
 import { topicKeyword } from '../lib/describedTitles'
 import type { PopularService } from '../lib/streamingServices'
 import { MUSIC_GENRES_PATH, MUSIC_GENRE_PICTURES_PATH, fetchMusicGenrePictures, albumArtistsPath, countMusicFilters, discoverAlbumPath, discoverMusicPath, fetchAlbumArtists, fetchDiscoverAlbum, fetchDiscoverAlbums, fetchMoreAlbums, fetchMusicGenres, moreAlbumsPath, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
@@ -19,8 +20,9 @@ export const useDiscoverSearch = (query: string | null, page: number) => {
 
 /** One title's details for its page, with streaming services for the viewer's country. */
 export const useDiscoverDetails = (title: (Pick<DiscoverTitle, 'media_type' | 'tmdb_id'> & { tvdb_id?: number | null }) | null) => {
-  const { data, error, isLoading } = useSWR(title ? discoverDetailsPath(title, viewerRegion()) : null, fetchDiscoverDetails, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
-  return { details: data, error, loading: isLoading }
+  const { country } = useAccountDisplay()
+  const { data, error, isLoading } = useSWR(title && country ? discoverDetailsPath(title, country) : null, fetchDiscoverDetails, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+  return { details: data, error, loading: isLoading || Boolean(title && !country) }
 }
 
 /** One Discover row (Trending, Popular movies, …); lists change slowly, so they only refresh on focus once image links approach expiry. */
@@ -82,11 +84,12 @@ export const useTopicKeyword = (topic: string | undefined) => {
 
 /** Every movie or TV show TMDB has, sorted as asked, a page at a time. A new sort starts again at page 1. */
 export const useDiscoverBrowse = (type: DiscoverMediaType, query: DiscoverBrowseQuery) => {
+  const { country } = useAccountDisplay()
   const { data, error, isLoading, isValidating, size, setSize } = useSWRInfinite(
-    (index: number, previous: DiscoverSearch | null) => (previous && previous.page >= previous.total_pages ? null : discoverBrowsePath(type, query, index + 1, viewerRegion())),
+    (index: number, previous: DiscoverSearch | null) => (!country || (previous && previous.page >= previous.total_pages) ? null : discoverBrowsePath(type, query, index + 1, country)),
     fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, revalidateFirstPage: false, shouldRetryOnError: false },
   )
-  return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading }
+  return { ...pagedTitles(data, isValidating, size, setSize), error, loading: isLoading || !country }
 }
 
 /** The Music page's albums, sorted or searched, a page at a time. A search counts its retries while MusicBrainz is busy. Null asks for nothing. */
@@ -145,8 +148,14 @@ export const useMoreAlbums = (id: string) => {
 // The filter panel's choices change rarely: once fetched, they are reused for the rest of the session.
 const LOOKUP_OPTIONS = { revalidateOnFocus: false, revalidateIfStale: false, shouldRetryOnError: false } as const
 
-/** Genres for the filters. */
-export const useDiscoverGenres = (type: DiscoverMediaType) => useSWR(`/api/discover/genres/${type}`, fetchDiscoverChoices, LOOKUP_OPTIONS).data
+/** The genres of movies or TV shows. */
+export const useDiscoverGenres = (type: DiscoverMediaType) => useSWR(`/api/discover/genres/${type}`, fetchDiscoverChoices, LOOKUP_OPTIONS)
+
+/** Everything on a genre's page in one answer. */
+export const useDiscoverGenre = (type: DiscoverMediaType, genre: string | null) => {
+  const { data, error, mutate } = useSWR(genre ? [`/api/discover/genres/${type}/${genre}`, type] as const : null, fetchDiscoverGenre, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+  return { page: data, error, retry: () => void mutate() }
+}
 
 /** The genre cards' pictures. Their links are signed, so they refresh like posters. */
 export const useGenrePictures = (type: DiscoverMediaType) =>
@@ -165,19 +174,23 @@ export const useMusicGenres = (wanted: boolean) => {
 /** Original languages for the filters, by name. */
 export const useDiscoverLanguages = () => useSWR('/api/discover/languages', fetchDiscoverLanguages, LOOKUP_OPTIONS).data
 
-/** Content ratings in the viewer's region, mildest first. */
-export const useDiscoverRatings = (type: DiscoverMediaType) => useSWR(`/api/discover/certifications/${type}?region=${viewerRegion()}`, fetchDiscoverRatings, LOOKUP_OPTIONS).data
+/** Content ratings in the viewer's country, mildest first. */
+export const useDiscoverRatings = (type: DiscoverMediaType) => {
+  const { country } = useAccountDisplay()
+  return useSWR(country ? `/api/discover/certifications/${type}?region=${country}` : null, fetchDiscoverRatings, LOOKUP_OPTIONS).data
+}
 
 /** The countries streaming services can be picked for, by name. */
 export const useDiscoverCountries = () => useSWR('/api/discover/regions', fetchDiscoverCountries, LOOKUP_OPTIONS).data
 
 /** Streaming services in a country, the most shown first. Their logos are signed links, so they refresh like posters. */
-export const useDiscoverStreamingServices = (type: DiscoverMediaType, region: string) =>
-  useSWR(`/api/discover/providers/${type}?region=${region}`, fetchDiscoverStreamingServices, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
+export const useDiscoverStreamingServices = (type: DiscoverMediaType, country: string | null) =>
+  useSWR(country ? `/api/discover/providers/${type}?region=${country}` : null, fetchDiscoverStreamingServices, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
 
-/** The ten most popular movies on a streaming service in the viewer's country. */
-export const usePopularOnStreaming = (service: PopularService) => {
-  const { data, error } = useSWR(discoverBrowsePath('movie', { providers: service.providers }, 1, viewerRegion()), fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+/** The ten most popular movies or TV shows on a streaming service in the viewer's country, of one genre when asked. */
+export const usePopularOnStreaming = (type: DiscoverMediaType, service: PopularService, genre?: number) => {
+  const { country } = useAccountDisplay()
+  const { data, error } = useSWR(country ? discoverBrowsePath(type, { ...(genre ? genreFilter(genre) : {}), providers: service.providers }, 1, country) : null, fetchDiscoverSearch, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
   return { titles: data?.results.slice(0, 10), error }
 }
 

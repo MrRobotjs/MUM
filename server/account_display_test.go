@@ -48,6 +48,47 @@ func TestAccountDisplayDefaultsModesAndIndependentCounter(t *testing.T) {
 	}
 }
 
+func TestAccountDisplayCountry(t *testing.T) {
+	a, s := testApp(t)
+	token, _ := bootstrapOwner(t, a)
+	owner, _ := s.Authenticate(t.Context(), token)
+	revision := int64(1)
+	country := func() any {
+		p := responseData(t, apiRequest(a, "GET", "/api/account/display", token, nil, nil))
+		saved, ok := p["display"].(map[string]any)["country"]
+		if !ok {
+			t.Fatal("country left out", p)
+		}
+		return saved
+	}
+	save := func(change func(map[string]any), want int) {
+		t.Helper()
+		body := displayBody(owner.UUID, revision, "utc", "24", nil)
+		change(body["display"].(map[string]any))
+		if w := apiRequest(a, "PUT", "/api/account/display", token, body, nil); w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		if want == 200 {
+			revision++
+		}
+	}
+	if got := country(); got != nil {
+		t.Fatal("a saved setting without a country has one", got)
+	}
+	save(func(v map[string]any) { v["country"] = "DE" }, 200)
+	for _, bad := range []any{"de", "DEU", "", 4, "D1"} {
+		save(func(v map[string]any) { v["country"] = bad }, 400)
+	}
+	save(func(map[string]any) {}, 200)
+	if got := country(); got != "DE" {
+		t.Fatal("a change without the country lost it", got)
+	}
+	save(func(v map[string]any) { v["country"] = nil }, 200)
+	if got := country(); got != nil {
+		t.Fatal("country not cleared", got)
+	}
+}
+
 func TestAccountDisplayStrictInputAndOrdinaryScope(t *testing.T) {
 	a, s := testApp(t)
 	admin, _ := bootstrapOwner(t, a)

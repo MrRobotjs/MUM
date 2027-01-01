@@ -24,6 +24,21 @@ test('Discover adapters', async t => {
     assert.equal(a.parseDiscoverTitle(title({availability: [place({color: '#22C55E'})]})).availability[0].color, '#22C55E');
   });
 
+  await t.test('a genre’s page is strict, and its lists keep only filters the pages have', () => {
+    const parse = (...rows) => a.parseDiscoverGenre({genre: {id: 35, name: 'Comedy'}, rows}, 'movie');
+    const row = (extra = {}) => ({id: 'satire', title: 'Satire', browse: {genres: '35,10749', keywords: '8201', votes_min: '200', other: 'x'}, results: [title()], ...extra});
+    const page = parse(row({id: 'trending', browse: null}), row());
+    assert.deepEqual(page.genre, {id: 35, name: 'Comedy'});
+    assert.deepEqual(page.rows.map(r => r.browse), [null, {genre_match: 'all', genres: [35, 10749], keywords: [8201], votes_min: 200}]);
+    for (const bad of [row({title: 5}), row({browse: 'x'}), row({results: null}), row({results: [{}]})]) assert.throws(() => parse(bad));
+  });
+
+  await t.test('a genre’s page is named and marked as part of its list', () => {
+    assert.deepEqual([a.genrePageTitle('movie', 'Comedy'), a.genrePageTitle('movie', 'TV Movie'), a.genrePageTitle('tv', 'Anime')], ['Comedy Movies', 'TV Movies', 'Anime TV Shows']);
+    assert.deepEqual([a.genreFilter(35), a.genreFilter(210024)], [{genres: [35]}, {anime: 'only'}]);
+    assert.deepEqual([a.discoverNav('/discover/movies/genre/35').movies, a.discoverNav('/discover/tv/genre/35').tv, a.discoverNav('/discover/tv/35').tv], [true, true, false]);
+  });
+
   await t.test('details accept only safe links', () => {
     assert.deepEqual(a.parseDiscoverDetails(details()), details());
     // Administrators see why a title is blocked.
@@ -69,10 +84,6 @@ test('Discover adapters', async t => {
     for (const bad of [details({keywords: Array(31).fill({id: 1, name: 'x'})}), details({keywords: ['hacker']}), details({keywords: [{id: 0, name: 'x'}]}), details({original_language: 'english'}), details({countries: 'US'}), details({collection: {id: 0, name: 'x', backdrop_url: null}}),
       details({streaming: [{name: 'Netflix', logo_url: 'https://image.tmdb.org/nf.png'}]}), details({streaming: undefined})])
       assert.throws(() => a.parseDiscoverDetails(bad));
-    assert.equal(a.viewerRegion(['en-GB', 'en']), 'GB');
-    assert.equal(a.viewerRegion(['de']), 'DE');
-    assert.equal(a.viewerRegion(['not a tag!']), 'US');
-    assert.equal(a.viewerRegion([]), 'US');
     assert.equal(a.languageName('en'), 'English');
     assert.equal(a.languageName(''), null);
     assert.equal(a.tmdbScore(8.24), '82%');

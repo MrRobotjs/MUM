@@ -183,6 +183,11 @@ var apiDiscoverDetails = map[string]apiDetail{
 		Path: []apiField{apiKindPath}, Answer: `{"pictures": [{"id": 28, "image_url": "/api/discover/images?…"}]}`,
 		Errors: []apiError{apiDiscoverOff, apiBadKind, apiTooMany, apiNeedsTMDB},
 	},
+	"GET /api/discover/genres/{kind}/{genre}": {
+		Path:   []apiField{apiKindPath, {Name: "genre", Type: "integer", Required: true, About: "A genre's ID from **List genres**, or `210024` for anime."}},
+		Answer: `{"genre": {"id": 35, "name": "Comedy"}, "rows": [{"id": "trending", "title": "Trending", "browse": null, "results": [{` + apiExampleTitle + `}]}, {"id": "dark-comedies", "title": "Dark comedies", "browse": {"genres": "35", "keywords": "10123", "votes_min": "200"}, "results": [{` + apiExampleTitle + `}]}]}`,
+		Errors: []apiError{apiDiscoverOff, apiBadKind, {404, "GENRE_NOT_FOUND", "TMDB has no such genre for this kind."}, apiTooMany, apiNeedsTMDB},
+	},
 	"GET /api/discover/certifications/{kind}": {
 		Path: []apiField{apiKindPath}, Query: []apiField{apiRegion}, Answer: `{"certifications": [{"code": "PG-13", "order": 3}]}`,
 		Errors: []apiError{apiBadRegion, apiDiscoverOff, apiBadKind, apiTooMany, apiNeedsTMDB},

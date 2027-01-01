@@ -5,7 +5,7 @@ import {loadFrontend} from './frontendLoader.mjs';
 test('Popular on streaming', async t => {
   const Original = globalThis.MessageChannel, channels = [];
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
-  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } for (const k of ['services', 'ranking', 'address', 'searched', 'browsed', 'topic', 'found', 'genres', 'genrePage', 'params', 'visit']) delete globalThis[k]; });
+  t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } for (const k of ['services', 'ranking', 'address', 'searched', 'browsed', 'topic', 'found', 'genres', 'genrePage', 'params', 'visit', 'browses', 'newTitles']) delete globalThis[k]; });
   const m = await loadFrontend(`
 import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverBrowse} from './src/components/discover/DiscoverBrowse';import {DiscoverGenrePage} from './src/pages/DiscoverGenrePage';
 export const renderGenre=(type)=>renderToString(React.createElement(DiscoverGenrePage,{type})).replaceAll('<!-- -->','');
@@ -19,7 +19,7 @@ export const render=(type)=>renderToString(React.createElement(DiscoverBrowse,{t
       : /DiscoverFilters$/.test(s) ? "import React from 'react';export const DiscoverFilters=p=>React.createElement('i',{'data-filters':JSON.stringify([p.open,p.query])});"
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:false,hasPermission:()=>false});'
       : `const none=()=>undefined;export const useDiscoverDetails=()=>({});
-export const useTopicKeyword=t=>t?globalThis.topic:undefined;export const useDiscoverBrowse=(type,query)=>({asked:globalThis.browsed=query,titles:[],error:undefined,loading:false,loadingMore:false,hasMore:false,loadMore(){},retry(){}});
+export const useTopicKeyword=t=>t?globalThis.topic:undefined;export const useDiscoverBrowse=(type,query)=>({asked:(globalThis.browsed=query,globalThis.browses?.push([type,query])),titles:query.votes_min?globalThis.newTitles??[]:[],error:undefined,loading:false,loadingMore:false,hasMore:false,loadMore(){},retry(){}});
 export const useGenrePictures=()=>new Map([[16,'/genre.jpg']]);export const useDiscoverGenres=()=>globalThis.genres??{};export const useDiscoverGenre=()=>globalThis.genrePage;export const useDiscoverLanguages=none;export const useDiscoverRatings=none;export const useDiscoverCountries=none;export const useDiscoverFind=()=>({});
 export const useDiscoverSearchPages=(q,type,filters)=>({titles:globalThis.ranking({}).titles,source:'tmdb',loading:false,loadingMore:false,hasMore:false,searchedPages:3,loadMore(){},retry(){},...globalThis.found,asked:globalThis.searched=[q,type,filters]});
 export const useDiscoverStreamingServices=()=>globalThis.services;export const usePopularOnStreaming=(type,service)=>globalThis.ranking(service,type);`,
@@ -129,6 +129,26 @@ export const useDiscoverStreamingServices=()=>globalThis.services;export const u
     assert.equal(shown('movie'), true);
     globalThis.services = undefined;
     assert.equal(shown('movie'), false);
+  });
+
+  await t.test('the best new releases are under the streaming row', () => {
+    globalThis.newTitles = titles;
+    globalThis.address = {};
+    globalThis.services = [{id: 8}];
+    for (const [type, votes, note] of [['movie', 300, 'Well rated and out in the last year'], ['tv', 100, 'Well rated and started in the last year']]) {
+      globalThis.browses = [];
+      const html = m.render(type);
+      assert.match(html, new RegExp(`Popular on streaming.*Best new releases.*${note}.*First \\(2020\\).*All `, 's'));
+      const query = globalThis.browses.find(b => b[1].votes_min)[1];
+      assert.deepEqual({...query, from: undefined}, {from: undefined, release: 'out', score_min: 7, votes_min: votes});
+      assert.ok(Math.abs(Date.now() - Date.parse(query.from) - 365 * 864e5) < 2 * 864e5, query.from);
+      assert.ok(html.includes(`data-search="${JSON.stringify(query).replaceAll('"', '&quot;')}"`), 'See all lists the same titles');
+    }
+    globalThis.address = {genres: [18]};
+    assert.doesNotMatch(m.render('movie'), /Best new releases/, 'not among filtered titles');
+    globalThis.address = {};
+    globalThis.newTitles = [];
+    assert.doesNotMatch(m.render('movie'), /Best new releases/, 'not without titles');
   });
 
   await t.test('genres are above the streaming row and open their own pages', () => {

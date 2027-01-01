@@ -1,5 +1,5 @@
 import { requestJson } from '../util/apiClient'
-import { RELEASE_STATUSES, releaseSpan, tidyRelease, type ReleaseDates } from './releaseDates'
+import { RELEASE_STATUSES, localDay, releaseSpan, tidyRelease, type ReleaseDates } from './releaseDates'
 import { REQUEST_STAGE_LABELS, parseDownloadStage, requestStage, type DownloadStage, type RequestStage, type RequestStatus } from './requestStage'
 
 export type DiscoverMediaType = 'movie' | 'tv'
@@ -616,6 +616,12 @@ export type DiscoverGenreRow = {
   results: DiscoverTitle[]
 }
 export type DiscoverGenrePage = { genre: DiscoverChoice; rows: DiscoverGenreRow[] }
+
+/**
+ * Movies and TV Shows' best new releases: out in the last year and well rated
+ * by enough people. Shows get fewer votes than movies.
+ */
+export const bestNewReleases = (type: DiscoverMediaType): DiscoverBrowseQuery => ({ from: localDay(-365), release: 'out', score_min: 7, votes_min: type === 'tv' ? 100 : 300 })
 
 /** What a row's name leaves open; the smaller styles speak for themselves. */
 export const genreRowNote = (type: DiscoverMediaType, row: string) =>

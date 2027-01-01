@@ -85,6 +85,12 @@ Below the genres is a top 10 for each streaming service, starting with Netflix. 
 - MUM shows the services of [your country](#your-country). A service that has none in your country has no tab.
 - The row is hidden while you search or filters are on.
 
+## Best new releases
+
+Under the streaming row are the best new movies or shows, most popular first. They came out in the last year and have a score of 7 or more on TMDB, from at least 300 votes for a movie or 100 for a show.
+
+**See all** opens the whole list with those filters on, so you can change them. To go back to all movies or shows, choose the filter button, then **Clear All** and **Show Results**.
+
 ## Your country
 
 Your country decides which streaming services and age ratings Discover shows. MUM takes it from your timezone, which follows your device unless you picked another one.

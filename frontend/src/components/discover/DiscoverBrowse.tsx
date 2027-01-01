@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { PageHeader } from '../common/PageHeader'
 import { AllTitles } from './AllTitles'
+import { BestNewReleases } from './BestNewReleases'
 import { BrowseByGenre } from './BrowseByGenre'
 import { DiscoverFilters } from './DiscoverFilters'
 import { FilterButton } from './FilterButton'
@@ -28,6 +29,7 @@ const BrowseList = ({ type, query }: { type: DiscoverMediaType; query: DiscoverB
         <>
           <BrowseByGenre type={type} />
           <PopularOnStreaming type={type} />
+          <BestNewReleases type={type} />
           <h2 className="text-xl font-semibold">{type === 'movie' ? 'All movies' : 'All TV shows'}</h2>
         </>
       ) : null}

@@ -27,6 +27,11 @@ func TestMusicFilters(t *testing.T) {
 		"types=ep&exclude_genres=k-pop":           "",
 		"types=ep&exclude_genres=jazz":            "Album 5",
 		"query=anything&types=ep":                 "",
+		"genres=rock&years=2010-2019":             "Album 120",
+		"genres=rock&years=2016-":                 "Album 120",
+		"genres=rock&years=2017-":                 "",
+		"genres=rock&years=-2015":                 "",
+		"query=anything&years=1990-1999":          "OK Computer",
 		"query=anything&genres=alternative+r%26b": "Blonde",
 	} {
 		albums, pages := musicPage(t, a, member, query)
@@ -45,7 +50,7 @@ func TestMusicFilters(t *testing.T) {
 	if all, _ := musicPage(t, a, member, ""); len(all) != 20 || f.hits("/lb/explore/fresh-releases/") != 1 {
 		t.Error("a filter changed the shared list", len(all))
 	}
-	for _, bad := range []string{"types=single", "types=album,album", "types=,", "genres=,", "exclude_genres=,", "exclude_genres=" + strings.Repeat("a,", 10) + "a", "genres=" + strings.Repeat("x", 61), "genres=" + strings.Repeat("a,", 10) + "a"} {
+	for _, bad := range []string{"types=single", "types=album,album", "types=,", "years=-", "years=2016", "years=2019-2010", "years=16-20", "years=1799-", "years=2010-2019-", "genres=,", "exclude_genres=,", "exclude_genres=" + strings.Repeat("a,", 10) + "a", "genres=" + strings.Repeat("x", 61), "genres=" + strings.Repeat("a,", 10) + "a"} {
 		if w := apiRequest(a, "GET", "/api/discover/music?"+bad, member, nil, nil); w.Code != 400 {
 			t.Error(bad, w.Code)
 		}

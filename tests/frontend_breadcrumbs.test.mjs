@@ -35,6 +35,7 @@ test('breadcrumbs name people, libraries, titles, roles and servers instead of s
  assert.equal(b(person)[0].href,'/admin/settings/people');
  assert.deepEqual(labels('/admin/settings/people'),['Settings','People']);
  assert.deepEqual(b('/discover/tv/genre/35',{title:'Comedy'}).slice(1),[{label:'TV Shows',href:'/discover/tv'},{label:'Comedy',href:'/discover/tv/genre/35'}]);
+ assert.deepEqual(b('/discover/music/genre/rock',{title:'Rock'}).slice(1).map(c=>c.label),['Music','Rock']);
  assert.deepEqual(labels('/discover/movies/genre/35'),['Discover','Movies','Genre']);
  assert.deepEqual(b('/admin/settings/users/general').slice(1),[{label:'Users & Access',href:'/admin/settings/users/general'},{label:'General',href:'/admin/settings/users/general'}]);
  assert.equal(labels('/admin/servers/plex/home/users/jelly%20fan')[4],'jelly fan','the address already holds the username');

@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router'
 import { PageHeader } from '../common/PageHeader'
 import { AllTitles } from './AllTitles'
@@ -10,6 +9,7 @@ import { DiscoverSearchField } from './DiscoverSearch'
 import { PopularOnStreaming } from './PopularOnStreaming'
 import { TMDBNotice, TypedResults } from './TypedResults'
 import { useDiscoverSearchInput } from '../../hooks/useDiscoverSearchInput'
+import { useFiltersDialog } from '../../hooks/useFiltersDialog'
 import { useTypedSearch } from '../../hooks/useTypedSearch'
 import { SEARCH_EXAMPLES } from '../../lib/describedTitles'
 import { browseSearch, countActiveFilters, searchableFilters, withoutSearchableFilters, type DiscoverBrowseQuery, type DiscoverMediaType } from '../../lib/discover'
@@ -44,16 +44,8 @@ export const DiscoverBrowse = ({ type }: { type: DiscoverMediaType }) => {
   const page = PAGES[type]
   const query = browseSearch(useSearch({ strict: false }) as Record<string, unknown>, type)
   const navigate = useNavigate()
-  // A link such as a genre's Sort and filter opens the page with the dialog already open.
-  const openFilters = useLocation({ select: (location) => location.state.filtering === true })
+  const { filtering, setFiltering, opened, openFilters } = useFiltersDialog(page.path)
   const typing = useLocation({ select: (location) => location.state.searching === true })
-  const [filtering, setFiltering] = useState(openFilters)
-  // The dialog is mounted the first time it is opened, and anew each time, so it starts from what the page shows.
-  const [opened, setOpened] = useState(openFilters ? 1 : 0)
-  // Only on arriving: Back and a reload show the page without it.
-  useEffect(() => {
-    if (openFilters) void navigate({ to: page.path, search: true, replace: true, resetScroll: false })
-  }, [openFilters, navigate, page.path])
   const input = useDiscoverSearchInput(query.q, (q) => void navigate({ to: page.path, search: browseSearch({ ...query, q, exact: undefined }, type), replace: true }), 400)
   const typed = useTypedSearch(type, query)
   // What is shown is a step Back can undo.
@@ -72,7 +64,7 @@ export const DiscoverBrowse = ({ type }: { type: DiscoverMediaType }) => {
       <div className="relative flex gap-2">
         <div className="min-w-0 flex-1"><DiscoverSearchField {...input} autoFocus={typing} label={page.search} examples={SEARCH_EXAMPLES[type]} /></div>
         {/* A search uses only some of the filters; the others are back once it is cleared. */}
-        <FilterButton active={countActiveFilters(typed.name ? searchableFilters(query) : query)} onClick={() => { setOpened(opened + 1); setFiltering(true) }} />
+        <FilterButton active={countActiveFilters(typed.name ? searchableFilters(query) : query)} onClick={openFilters} />
       </div>
       {opened ? <DiscoverFilters key={opened} type={type} query={query} searching={Boolean(typed.name)} open={filtering} onOpenChange={setFiltering} onApply={show} /> : null}
       <TypedResults type={type} typed={typed} onExact={() => show({ ...query, exact: true })} elsewhere={countActiveFilters(searchableFilters(query)) ? { label: 'Clear filters', open: () => show(withoutSearchableFilters(query)) } : undefined}>

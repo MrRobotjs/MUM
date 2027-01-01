@@ -77,6 +77,19 @@ The search box at the top of the page looks only inside the genre, and the resul
 
 Below the rows is everything in the genre, most popular first. More loads as you scroll. Choose **Sort and filter** to open the same list on **Movies** or **TV Shows**, with the sort and filters ready to change.
 
+### Music genres
+
+**Music** has the same row of genres at the top. A genre's page has rows for:
+
+- the most played albums of this week
+- new ones: out since last year and played the most this year
+- the favourites of all time
+- each decade with at least 10 albums, such as 90s rock
+
+Below them is every album of the genre among the 1,000 most played releases of this week. **See all** beside a row and **Sort and filter** open the list on **Music**, and the search box looks only inside the genre.
+
+The first genre opened after MUM starts fills in row by row and can take a minute or two, because MUM reads ListenBrainz's charts slowly to stay within its limit. After that, genres open quickly. Genres with few albums in the charts, such as country, have fewer rows. Reggae and Latin have too few for a page, but you can still pick them in the [filters](#sort-and-filter).
+
 ## Popular on streaming
 
 Below the genres is a top 10 for each streaming service, starting with Netflix. Pick another service to change the row.
@@ -113,6 +126,7 @@ A timezone without a country, such as UTC, counts as the United States.
 - **Genres:** pick a genre once to show it, twice to hide it and a third time to clear it. A title with at least one of the genres you show is enough. For movies and shows, choose **All** under **Match** to see only titles that have every one of them.
 - **Anime** is among the genres of movies and shows. TMDB has no such genre, so MUM shows animation made in Japanese. Hiding it leaves out what TMDB marks as anime, so a lesser-known title can still slip through.
 - **Release**, for movies and shows: **Out now** means the release date has passed, not that you can stream it. Pick a decade, or two to include everything between them, or set exact dates.
+- **Release**, for music: pick a decade, or two to include everything between them.
 
 **Clear All** takes off every filter and keeps the sort. While you search for music there is no **Sort** tab, because a search lists the most played albums first.
 

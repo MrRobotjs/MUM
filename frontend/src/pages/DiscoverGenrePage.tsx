@@ -3,10 +3,10 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { PageHeader } from '../components/common/PageHeader'
 import { AllTitles } from '../components/discover/AllTitles'
-import { DISCOVER_ROW_ITEM, DiscoverRowItem } from '../components/discover/DiscoverPosters'
+import { DiscoverRowItem } from '../components/discover/DiscoverPosters'
 import { DiscoverSearchField } from '../components/discover/DiscoverSearch'
 import { PopularOnStreaming } from '../components/discover/PopularOnStreaming'
-import { DiscoverRow } from '../components/discover/DiscoverRow'
+import { DiscoverRow, LoadingRow } from '../components/discover/DiscoverRow'
 import { TMDBNotice, TypedResults } from '../components/discover/TypedResults'
 import { useBreadcrumbNames } from '../hooks/useBreadcrumbNames'
 import { useDiscoverGenre } from '../hooks/useDiscover'
@@ -18,7 +18,6 @@ import { appLinks, appPaths } from '../router/appLinks'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
 
 const LISTS = { movie: appPaths.discoverMovies, tv: appPaths.discoverTvShows } as const
 
@@ -28,13 +27,6 @@ const GenreRow = ({ type, row }: { type: DiscoverMediaType; row: DiscoverGenreRo
   <DiscoverRow title={row.title} description={genreRowNote(type, row.id)} all={row.browse ? { to: LISTS[type], search: row.browse } : undefined}>
     {row.results.map((title) => <DiscoverRowItem key={title.tmdb_id} title={title} />)}
   </DiscoverRow>
-)
-
-const LoadingRow = () => (
-  <div className="space-y-4" aria-hidden>
-    <Skeleton className="h-7 w-48" />
-    <div className="flex gap-3 overflow-hidden">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className={cn(DISCOVER_ROW_ITEM, 'aspect-2/3 rounded-lg')} />)}</div>
-  </div>
 )
 
 /** The genre's rows and everything in it, or what a search inside the genre finds. */

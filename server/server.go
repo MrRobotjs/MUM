@@ -455,6 +455,7 @@ func NewApp(store *Store, queue *LogQueue, assets fs.FS) (*App, error) {
 	handle("GET /api/discover/music", a.discoverMusic)
 	handle("GET /api/discover/music/genres", a.discoverMusicGenres)
 	handle("GET /api/discover/music/genres/pictures", a.discoverMusicGenrePictures)
+	handle("GET /api/discover/music/genres/{genre}/rows", a.discoverMusicGenre)
 	handle("GET /api/discover/music/{album}", a.discoverAlbumHandler)
 	handle("GET /api/discover/music/{album}/artists", a.discoverAlbumArtists)
 	handle("GET /api/discover/music/{album}/more", a.discoverMoreAlbums)

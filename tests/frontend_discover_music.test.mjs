@@ -31,10 +31,33 @@ test('Music adapters', async t => {
     assert.equal(a.countMusicFilters({sort: 'popular-all'}), 0);
   });
 
+  await t.test('the years are kept as they are asked for', () => {
+    for (const years of ['1990-1999', '2026-', '-1949']) {
+      assert.deepEqual(a.musicSearch({years}), {years});
+      assert.equal(a.spanYears(a.yearsSpan(years)), years);
+    }
+    for (const years of ['-', '1999-1990', '1990', 'x-', 1990, '1500-', '-9999']) assert.deepEqual(a.musicSearch({years}), {}, String(years));
+    assert.deepEqual(a.yearsSpan('1990-'), {from: '1990-01-01'});
+    assert.equal(a.spanYears({}), undefined);
+    assert.equal(a.discoverMusicPath({genres: ['rock'], years: '1990-1999'}, 1), '/api/discover/music?sort=popular-week&genres=rock&years=1990-1999&page=1');
+    assert.equal(a.countMusicFilters({years: '1990-1999'}), 1);
+  });
+
+  await t.test('a genre’s rows are read strictly', () => {
+    const row = {id: '1990s', title: '90s rock', browse: {genres: 'rock', sort: 'popular-all', years: '1990-1999', junk: 'x'}, results: [album()]};
+    const read = a.parseMusicGenreRows({genre: 'rock', rows: [row], complete: false});
+    assert.deepEqual(read, {rows: [{...row, browse: {sort: 'popular-all', genres: ['rock'], years: '1990-1999'}}], complete: false});
+    for (const bad of [{}, {rows: [row]}, {rows: [{...row, browse: null}], complete: true}, {rows: [{...row, results: [{}]}], complete: true}]) assert.throws(() => a.parseMusicGenreRows(bad), /Invalid/);
+    assert.equal(a.musicGenreRowsPath('r&b'), '/api/discover/music/genres/r%26b/rows');
+    assert.deepEqual(['hip hop', 'Rock', 'a,b', ''].map(a.readMusicGenre), ['hip hop', null, null, null]);
+    assert.ok(!a.GENRES_WITH_PAGE.includes('latin') && a.GENRES_WITH_PAGE.includes('rock'));
+  });
+
   await t.test('typing finds genres, those that start with it first', () => {
     assert.deepEqual(a.findGenres(['acid jazz', 'jazz', 'jazz fusion', 'rock'], ' Jazz ', ['jazz']), ['jazz fusion', 'acid jazz']);
     assert.deepEqual(a.findGenres(['rock'], ' ', []), []);
     assert.deepEqual(['trip hop', 'r&b'].map(a.genreName), ['Trip hop', 'R&B']);
+    assert.deepEqual(['trip hop', 'r&b', 'k-pop'].map(a.musicGenreTitle), ['Trip Hop Albums', 'R&B Albums', 'K-pop Albums']);
   });
 
   await t.test('an artist’s card says what they are or play', () => {
@@ -136,11 +159,12 @@ test('Music screens', async t => {
   globalThis.MessageChannel = class extends Original { constructor() { super(); channels.push(this); } };
   t.after(() => { globalThis.MessageChannel = Original; for (const c of channels) { c.port1.close(); c.port2.close(); } delete globalThis.music; });
   const m = await loadFrontend(`
-import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverMusicPage} from './src/pages/DiscoverMusicPage';import {DiscoverAlbumPage} from './src/pages/DiscoverAlbumPage';import {MusicFilters} from './src/components/discover/MusicFilters';
+import React from 'react';import {renderToString} from 'react-dom/server';import {DiscoverMusicPage} from './src/pages/DiscoverMusicPage';import {DiscoverAlbumPage} from './src/pages/DiscoverAlbumPage';import {MusicFilters} from './src/components/discover/MusicFilters';import {DiscoverMusicGenrePage} from './src/pages/DiscoverMusicGenrePage';
+export const genre=()=>renderToString(React.createElement(DiscoverMusicGenrePage)).replaceAll('<!-- -->','');
 export const music=()=>renderToString(React.createElement(DiscoverMusicPage));export const album=()=>renderToString(React.createElement(DiscoverAlbumPage));export const filters=query=>renderToString(React.createElement(MusicFilters,{query,open:true,onOpenChange(){},onApply(){}}));
 `, {mock: {
     filter: s => s === '@tanstack/react-router' || /hooks\/(useDiscover|useIssues|useRequestReview|useRequests)$|contexts\/(Auth|Alert)Context$|hooks\/useRequestAllowance$|components\/ui\/sheet$|\/FiltersDialog$/.test(s),
-    module: s => /FiltersDialog$/.test(s) ? "import React from 'react';export const FiltersDialog=p=>React.createElement('div',null,p.tabs.find(t=>t.id==='genres').content);export const SortChoices=()=>null;" : s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=()=>({pathname:'/'});"
+    module: s => /FiltersDialog$/.test(s) ? "import React from 'react';export const FiltersDialog=p=>React.createElement('div',null,p.tabs.find(t=>t.id==='genres').content);export const SortChoices=()=>null;" : s === '@tanstack/react-router' ? "import React from 'react';export const Link=p=>React.createElement('a',{'aria-label':p['aria-label'],'data-to':p.to+(p.params?.genre??''),'data-search':p.search?JSON.stringify(p.search):undefined,'data-state':p.state?JSON.stringify(p.state):undefined},p.children);export const useSearch=()=>globalThis.music.search;export const useParams=()=>globalThis.music.params;export const useNavigate=()=>()=>{};export const useLocation=o=>{const l={pathname:'/',state:globalThis.music.visit??{}};return o?.select?o.select(l):l};"
       : /sheet$/.test(s) ? "import React from 'react';const Box=(p)=>React.createElement('div',null,p.children);export const Sheet=Box,SheetContent=Box,SheetHeader=Box,SheetTitle=Box,SheetDescription=Box,SheetClose=Box,SheetFooter=Box,SheetTrigger=Box;"
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:!!globalThis.music.admin,session:{feature_flags:{discover:true,request_music:globalThis.music.takes!==false}},hasPermission:p=>!!globalThis.music.admin||(globalThis.music.may??[]).includes(p),hasAnyPermission:(...p)=>p.some(x=>(globalThis.music.may??[]).includes(x))});'
       : /AlertContext$/.test(s) ? 'export const useAlerts=()=>({success(){},error(){}});'
@@ -148,7 +172,7 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
       : /useIssues$/.test(s) ? 'export const useIssueList=filter=>({issues:filter?.album_id?globalThis.music.issues:undefined});export const useRefreshIssues=()=>()=>{};'
       : /useRequestReview$/.test(s) ? 'export const useTitleRequests=()=>[];export const useRequestArrPage=()=>({});export const useRefreshRequestReview=()=>()=>{};'
       : /useRequests$/.test(s) ? 'export const useRefreshRequests=()=>()=>{};'
-      : 'export const useDiscoverMusic=()=>globalThis.music.list;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});export const useMusicGenrePictures=()=>undefined;export const useMusicGenres=()=>({});export const useAlbumArtists=()=>globalThis.music.artists??{};export const useMoreAlbums=()=>({more:globalThis.music.more});',
+      : 'export const useDiscoverMusic=q=>(globalThis.music.asked=q,globalThis.music.list);export const useMusicGenreRows=()=>globalThis.music.rows;export const useDiscoverGenres=()=>({});export const useGenrePictures=()=>undefined;export const useDiscoverAlbum=()=>globalThis.music.one;export const useDiscoverDetails=()=>({});export const useMusicGenrePictures=()=>undefined;export const useMusicGenres=()=>({});export const useAlbumArtists=()=>globalThis.music.artists??{};export const useMoreAlbums=()=>({more:globalThis.music.more});',
   }});
   const list = {albums: [album({availability: [{server: 'Home', service_type: 'plex', color: '', library: 'Music', link: null, is_4k: false}]}), album({id: ID.replace('0da', '2da'), title: 'Endless', request: {status: 'pending', seasons: [], mine: false, following: false}}), album({id: ID.replace('0da', '1da'), title: 'Bare', year: null, cover_url: null, type: 'EP'})], loading: false, loadingMore: false, hasMore: false, loadMore() {}, retry() {}};
 
@@ -161,6 +185,42 @@ export const music=()=>renderToString(React.createElement(DiscoverMusicPage));ex
     assert.match(html, /aria-label="Waiting for approval\."/);
     assert.match(html, />No cover</);
     assert.match(html, /placeholder="Search albums and artists"/);
+  });
+
+  await t.test('the genres are above all albums until something is searched or filtered', () => {
+    globalThis.music = {search: {sort: 'popular-all'}, list};
+    const html = m.music();
+    assert.match(html, /Browse by genre.*data-to="[^"]*genre\/\$genrer&amp;b".*All albums/s);
+    assert.doesNotMatch(html, />Reggae<|>Latin</);
+    for (const search of [{q: 'x'}, {genres: ['soul']}, {years: '1990-1999'}]) {
+      globalThis.music = {search, list};
+      assert.doesNotMatch(m.music(), /Browse by genre|All albums/);
+    }
+  });
+
+  await t.test('a genre’s page has its rows, then all of it', () => {
+    const rows = [{id: 'new', title: 'New and popular', browse: {sort: 'popular-year', genres: ['rock'], years: '2026-'}, results: [album({title: 'Fresh'})]}, {id: '1990s', title: '90s rock', browse: {sort: 'popular-all', genres: ['rock'], years: '1990-1999'}, results: [album({title: 'Old'})]}];
+    globalThis.music = {search: {}, params: {genre: 'rock'}, list, rows: {rows, more: false}};
+    const html = m.genre();
+    assert.match(html, /<h1[^>]*>Rock Albums<.*Search Rock Albums.*New and popular.*Fresh.*90s rock.*Old.*All Rock Albums.*Endless/s);
+    assert.match(html, /data-search="[^"]*1990-1999[^"]*"[^>]*>See all|aria-label="See all: 90s rock"[^>]*data-search="[^"]*1990-1999/);
+    assert.match(html, /data-state="[^"]*filtering/);
+    assert.deepEqual(globalThis.music.asked, {genres: ['rock']});
+    assert.doesNotMatch(html, /minute or two/);
+    globalThis.music.rows = {rows: rows.slice(0, 1), more: true};
+    assert.match(m.genre(), /Loading more rows\. This can take a minute or two/);
+    globalThis.music.rows = {more: false, error: Error('Not now')};
+    assert.match(m.genre(), /The rows can’t be shown.*Not now.*All Rock Albums/s);
+  });
+
+  await t.test('a search on a genre’s page stays inside it', () => {
+    globalThis.music = {search: {q: 'blonde'}, params: {genre: 'r&b'}, list: {...list, albums: []}, rows: {more: true}};
+    const html = m.genre();
+    assert.deepEqual(globalThis.music.asked, {q: 'blonde', genres: ['r&b']});
+    assert.match(html, /Nothing found for “blonde” in R&amp;B Albums\..*Search all music/s);
+    assert.doesNotMatch(html, /Loading/);
+    globalThis.music = {search: {}, params: {genre: 'a,b'}};
+    assert.match(m.genre(), /There is no such genre/);
   });
 
   await t.test('a search says when nothing is found', () => {

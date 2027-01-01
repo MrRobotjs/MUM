@@ -3,7 +3,9 @@ import { Link, type LinkProps } from '@tanstack/react-router'
 import { ScrollButtons } from '../common/ScrollButtons'
 import { useCarousel } from '../../hooks/useCarousel'
 import { scrollRowFade } from '../../hooks/useScrollRow'
+import { DISCOVER_ROW_ITEM } from './DiscoverPosters'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 /** A named row that scrolls sideways on the page itself, with a link to everything in it when there is a page for that. */
@@ -26,3 +28,11 @@ export const DiscoverRow = ({ title, description, all, children }: { title: stri
     </section>
   )
 }
+
+/** Holds the place of a row of posters, or square covers, still being loaded. */
+export const LoadingRow = ({ square }: { square?: boolean }) => (
+  <div className="space-y-4" aria-hidden>
+    <Skeleton className="h-7 w-48" />
+    <div className="flex gap-3 overflow-hidden">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className={cn(DISCOVER_ROW_ITEM, 'rounded-lg', square ? 'aspect-square' : 'aspect-2/3')} />)}</div>
+  </div>
+)

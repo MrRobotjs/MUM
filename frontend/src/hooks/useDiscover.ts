@@ -5,7 +5,7 @@ import { discoverKeywordPath, discoverPersonPath, fetchDiscoverKeywordPage, fetc
 import { useAccountDisplay } from './useAccountDisplay'
 import { topicKeyword } from '../lib/describedTitles'
 import type { PopularService } from '../lib/streamingServices'
-import { MUSIC_GENRES_PATH, MUSIC_GENRE_PICTURES_PATH, fetchMusicGenrePictures, albumArtistsPath, countMusicFilters, discoverAlbumPath, discoverMusicPath, fetchAlbumArtists, fetchDiscoverAlbum, fetchDiscoverAlbums, fetchMoreAlbums, fetchMusicGenres, moreAlbumsPath, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
+import { MUSIC_GENRES_PATH, MUSIC_GENRE_PICTURES_PATH, fetchMusicGenrePictures, albumArtistsPath, countMusicFilters, discoverAlbumPath, discoverMusicPath, fetchAlbumArtists, fetchDiscoverAlbum, fetchDiscoverAlbums, fetchMoreAlbums, fetchMusicGenreRows, fetchMusicGenres, moreAlbumsPath, musicGenreRowsPath, searchAlbums, type DiscoverAlbums, type MusicQuery } from '../lib/music'
 
 // Signed Discover image links expire after 10-15 minutes; revalidating on
 // focus after 10 minutes refreshes stale URLs when returning to an idle tab.
@@ -164,6 +164,24 @@ export const useGenrePictures = (type: DiscoverMediaType) =>
 /** The music genre cards' covers. */
 export const useMusicGenrePictures = () =>
   useSWR(MUSIC_GENRE_PICTURES_PATH, fetchMusicGenrePictures, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false }).data
+
+// Reading the charts for the first time takes a minute or two, and each
+// answer waits a few seconds for more of them.
+const GENRE_ROWS_RETRIES = 30
+const GENRE_ROWS_RETRY_MS = 1000
+
+/** A music genre's rows; those still being put together are asked for again. */
+export const useMusicGenreRows = (genre: string) => {
+  const [tried, setTried] = useState(0)
+  const { data, error, mutate } = useSWR(musicGenreRowsPath(genre), fetchMusicGenreRows, { focusThrottleInterval: DISCOVER_FOCUS_THROTTLE_MS, shouldRetryOnError: false })
+  const again = data?.complete === false && !error && tried < GENRE_ROWS_RETRIES
+  useEffect(() => {
+    if (!again) return
+    const timer = setTimeout(() => { void mutate().catch(() => {}).finally(() => setTried((n) => n + 1)) }, GENRE_ROWS_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [again, tried, mutate])
+  return { rows: data?.rows, more: !error && (!data || again), error, retry: () => { setTried(0); void mutate() } }
+}
 
 /** Every genre music can be filtered by; asked for once somebody searches them. */
 export const useMusicGenres = (wanted: boolean) => {

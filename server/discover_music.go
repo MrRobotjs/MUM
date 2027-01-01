@@ -147,7 +147,7 @@ func (a *App) discoverAlbums(ctx context.Context, actor Principal, session strin
 
 // discoverMusic serves GET /api/discover/music?sort=&page= and, for a
 // search, ?query=&page=. Search results are ordered by plays, not by sort.
-// ?types=, ?genres= and ?exclude_genres= leave only some of either.
+// ?types=, ?genres=, ?exclude_genres= and ?years= leave only some of either.
 func (a *App) discoverMusic(w http.ResponseWriter, r *http.Request) {
 	actor, session, ok := a.discoverPrincipal(w, r)
 	if !ok {

@@ -75,9 +75,13 @@ export const useDiscoverStreamingServices=(type,region)=>{globalThis.servicesReg
     m.render('sort', {status: [0, 3]}, 'tv');
     assert.equal(marks().release, '•2 show statuses');
     m.music('genres', {types: ['ep'], exclude_genres: ['pop']});
-    assert.deepEqual(marks(), {sort: 'Popular This Week', type: '•EP', genres: '•1 hidden'});
+    assert.deepEqual(marks(), {sort: 'Popular This Week', type: '•EP', genres: '•1 hidden', release: ''});
+    assert.match(m.music('release', {years: '1990-1999'}), /aria-pressed="true"[^>]*>1990s</);
+    assert.equal(marks().release, '•1990–1999');
+    m.music('release', {years: '2026-'});
+    assert.equal(marks().release, '•From 2026');
     m.music('genres', {q: 'blonde'});
-    assert.deepEqual(Object.keys(marks()), ['type', 'genres'], 'a search has no sort');
+    assert.deepEqual(Object.keys(marks()), ['type', 'genres', 'release'], 'a search has no sort');
   });
 
   await t.test('genres are picture cards that say whether they are shown or hidden', () => {

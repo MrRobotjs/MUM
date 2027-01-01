@@ -45,6 +45,8 @@ type musicFixture struct {
 	memberless bool
 	// chart is how many albums the charts rank.
 	chart int
+	// rock are albums made rock, by ID, with their release date.
+	rock map[string]string
 }
 
 func newMusicFixture(t *testing.T, a *App) *musicFixture {
@@ -133,6 +135,9 @@ func (f *musicFixture) serve(w http.ResponseWriter, r *http.Request) {
 			case albumNumber(5):
 				tags["release_group"] = []map[string]any{{"tag": "k-pop", "genre_mbid": someEdition}, {"tag": "rock"}}
 				group["type"] = "EP"
+			}
+			if date := f.rock[id]; date != "" {
+				group["date"], tags["release_group"] = date, []map[string]any{{"tag": "rock", "genre_mbid": someEdition}}
 			}
 			out[id] = map[string]any{"release_group": group, "tag": tags}
 		}

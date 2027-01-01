@@ -1,5 +1,6 @@
 import { ApiError, requestJson } from '../util/apiClient'
 import { addressSearch, isDiscoverImage, parseAvailability, parseRequestState, type DiscoverAvailability, type DiscoverRequestState } from './discover'
+import type { DateSpan } from './releaseDates'
 
 /** An album on the Music page, by its MusicBrainz release group ID. */
 export type DiscoverAlbum = {
@@ -72,21 +73,37 @@ export type AlbumType = typeof ALBUM_TYPES[number]['id']
 /** The genres offered without searching, named as MusicBrainz does. */
 export const COMMON_GENRES: readonly string[] = ['pop', 'rock', 'hip hop', 'r&b', 'electronic', 'k-pop', 'indie', 'metal', 'jazz', 'soul', 'country', 'folk', 'classical', 'punk', 'reggae', 'latin']
 export const MUSIC_GENRES_MAX = 10
+/** The common genres with a page of their own; the charts have only a handful of reggae and latin albums. */
+export const GENRES_WITH_PAGE: readonly string[] = COMMON_GENRES.filter((genre) => genre !== 'reggae' && genre !== 'latin')
 
 /** A genre as it's shown: "Trip hop", "R&B". */
 export const genreName = (genre: string) => (genre === 'r&b' ? 'R&B' : genre.charAt(0).toUpperCase() + genre.slice(1))
 
-/** What the Music page keeps in its address: a sort, a search and the filters, which narrow both. */
-export type MusicQuery = { sort?: MusicSort; q?: string; types?: AlbumType[]; genres?: string[]; exclude_genres?: string[] }
+/** The name of a genre's page: "Hip Hop Albums". */
+export const musicGenreTitle = (genre: string) => `${genre.split(' ').map(genreName).join(' ')} Albums`
+
+/** What the Music page keeps in its address: a sort, a search and the filters, which narrow both. The years are "1990-1999", or one end of it. */
+export type MusicQuery = { sort?: MusicSort; q?: string; types?: AlbumType[]; genres?: string[]; exclude_genres?: string[]; years?: string }
 
 const isMusicSort = (v: unknown): v is MusicSort => MUSIC_SORTS.some((s) => s.id === v)
 const isAlbumType = (v: unknown): v is AlbumType => ALBUM_TYPES.some((t) => t.id === v)
 // A comma separates the genres when they're asked for.
 const isGenre = (v: unknown): v is string => typeof v === 'string' && v.length <= 60 && v === v.trim().toLowerCase() && v !== '' && !v.includes(',')
+const isYears = (v: unknown): v is string => {
+  const [, from, to] = (typeof v === 'string' && /^(\d{4})?-(\d{4})?$/.exec(v)) || []
+  return Boolean(from || to) && (from ?? '1870') >= '1870' && (to ?? '2200') <= '2200' && (from ?? '1870') <= (to ?? '2200')
+}
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? [...new Set(v)] : [])
 
-/** How many types are picked, and genres shown or hidden. */
-export const countMusicFilters = (query: MusicQuery) => (query.types?.length ?? 0) + (query.genres?.length ?? 0) + (query.exclude_genres?.length ?? 0)
+/** The years as the days they cover, and back. */
+export const yearsSpan = (years: string | undefined): DateSpan => {
+  const [from, to] = (years ?? '').split('-')
+  return { ...(from ? { from: `${from}-01-01` } : {}), ...(to ? { to: `${to}-12-31` } : {}) }
+}
+export const spanYears = ({ from, to }: DateSpan) => (from || to ? `${from?.slice(0, 4) ?? ''}-${to?.slice(0, 4) ?? ''}` : undefined)
+
+/** How many types are picked, and genres shown or hidden; the years count once. */
+export const countMusicFilters = (query: MusicQuery) => (query.types?.length ?? 0) + (query.genres?.length ?? 0) + (query.exclude_genres?.length ?? 0) + (query.years ? 1 : 0)
 
 /** Genres with the typed text, the ones that start with it first, without those already picked. */
 export const findGenres = (genres: string[], typed: string, picked: string[]) => {
@@ -102,7 +119,7 @@ export const musicSearch = (search: Record<string, unknown>): MusicQuery => {
   const types = listOf(search.types).filter(isAlbumType)
   const genres = listOf(search.genres).filter(isGenre).slice(0, MUSIC_GENRES_MAX)
   const hidden = listOf(search.exclude_genres).filter(isGenre).filter((genre) => !genres.includes(genre)).slice(0, MUSIC_GENRES_MAX)
-  return { ...(isMusicSort(search.sort) && search.sort !== 'popular-week' ? { sort: search.sort } : {}), ...(q ? { q } : {}), ...(types.length ? { types } : {}), ...(genres.length ? { genres } : {}), ...(hidden.length ? { exclude_genres: hidden } : {}) }
+  return { ...(isMusicSort(search.sort) && search.sort !== 'popular-week' ? { sort: search.sort } : {}), ...(q ? { q } : {}), ...(types.length ? { types } : {}), ...(genres.length ? { genres } : {}), ...(hidden.length ? { exclude_genres: hidden } : {}), ...(isYears(search.years) ? { years: search.years } : {}) }
 }
 
 export const albumId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v)
@@ -110,13 +127,26 @@ export const albumId = (v: unknown): v is string => typeof v === 'string' && /^[
 export const discoverMusicPath = (query: MusicQuery, page: number) =>
   `/api/discover/music?${new URLSearchParams({ ...(query.q ? { query: query.q } : { sort: query.sort ?? 'popular-week' }),
     ...(query.types?.length ? { types: query.types.join(',') } : {}), ...(query.genres?.length ? { genres: query.genres.join(',') } : {}),
-    ...(query.exclude_genres?.length ? { exclude_genres: query.exclude_genres.join(',') } : {}), page: String(page) })}`
+    ...(query.exclude_genres?.length ? { exclude_genres: query.exclude_genres.join(',') } : {}), ...(query.years ? { years: query.years } : {}), page: String(page) })}`
 
 export const discoverAlbumPath = (id: string) => `/api/discover/music/${id}`
 export const albumArtistsPath = (id: string) => `${discoverAlbumPath(id)}/artists`
 export const moreAlbumsPath = (id: string) => `${discoverAlbumPath(id)}/more`
 export const MUSIC_GENRES_PATH = '/api/discover/music/genres'
 export const MUSIC_GENRE_PICTURES_PATH = `${MUSIC_GENRES_PATH}/pictures?${new URLSearchParams({ genres: COMMON_GENRES.join(',') })}`
+
+/** A row on a music genre's page; `browse` lists everything in it on Music. */
+export type MusicGenreRow = { id: string; title: string; browse: MusicQuery; results: DiscoverAlbum[] }
+/** A genre's rows; not complete while the charts are still being read. */
+export type MusicGenreRows = { rows: MusicGenreRow[]; complete: boolean }
+
+/** A genre as it is in an address, or nothing when it can't be one. */
+export const readMusicGenre = (v: unknown) => (isGenre(v) ? v : null)
+export const musicGenreRowsPath = (genre: string) => `${MUSIC_GENRES_PATH}/${encodeURIComponent(genre)}/rows`
+
+/** What a row's name leaves open; the decades speak for themselves. */
+export const musicRowNote = (row: string) =>
+  ({ 'popular-week': 'The most played this week', new: 'Out since last year and played the most this year', 'all-time': 'The most played of all time' } as Record<string, string>)[row]
 
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max
 const texts = (v: unknown, count: number): v is string[] => Array.isArray(v) && v.length <= count && v.every((s) => text(s, 200) && s !== '')
@@ -172,6 +202,17 @@ export async function fetchMoreAlbums(path: string): Promise<MoreAlbums> {
   if (!data || !(data.artist === null || text(data.artist, 600)) || !Array.isArray(data.results) || data.results.length > 40) throw Error('Invalid albums')
   return { artist: data.artist, results: data.results.map(parseAlbum) }
 }
+
+/** A genre's rows; their queries are read like an address, so only filters Music has come through. */
+export function parseMusicGenreRows(value: unknown): MusicGenreRows {
+  const v = value as { rows?: unknown; complete?: unknown } | null
+  const rows = v?.rows
+  if (!Array.isArray(rows) || rows.length > 30 || typeof v?.complete !== 'boolean' ||
+    !rows.every((r) => r && text(r.id, 60) && text(r.title, 120) && r.browse && text(r.browse.genres, 60) && Array.isArray(r.results) && r.results.length <= 40)) throw Error('Invalid genre')
+  return { rows: rows.map((r) => ({ id: r.id, title: r.title, browse: musicSearch({ ...r.browse, genres: [r.browse.genres] }), results: r.results.map(parseAlbum) })), complete: v.complete }
+}
+
+export const fetchMusicGenreRows = async (path: string) => parseMusicGenreRows((await requestJson<{ data: unknown }>(path)).data)
 
 /** A cover for each common genre that has one, by the genre's name. */
 export async function fetchMusicGenrePictures(path: string): Promise<Map<string, string>> {

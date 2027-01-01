@@ -149,7 +149,8 @@ type musicCatalogue struct {
 	http                      *http.Client
 	// brainzTurns and listenTurns space the requests to each service.
 	brainzTurns, listenTurns musicTurns
-	pause, chartTime         time.Duration
+	// chartTime and rowsTime are how long a chart and a genre's rows are waited for.
+	pause, chartTime, rowsTime time.Duration
 
 	mu      sync.Mutex
 	answers map[string]*musicAnswer
@@ -169,7 +170,7 @@ func newMusicCatalogue() *musicCatalogue {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSHandshakeTimeout = 3 * time.Second
 	return &musicCatalogue{
-		musicBrainz: musicBrainzAPI, listenBrainz: listenBrainzAPI, pause: listenBrainzPause, chartTime: chartTime,
+		musicBrainz: musicBrainzAPI, listenBrainz: listenBrainzAPI, pause: listenBrainzPause, chartTime: chartTime, rowsTime: genreRowsTime,
 		brainzTurns: musicTurns{gap: musicBrainzGap}, listenTurns: musicTurns{gap: listenBrainzGap},
 		http:    &http.Client{Timeout: 15 * time.Second, CheckRedirect: refuse, Transport: transport},
 		answers: map[string]*musicAnswer{},

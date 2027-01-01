@@ -407,7 +407,7 @@ export const discoverNav = (pathname: string) => {
   const inDiscover = pathname === '/discover' || pathname.startsWith('/discover/')
   const movies = inDiscover && /^\/discover\/movies(\/genre\/[^/]+)?\/?$/.test(pathname)
   const tv = inDiscover && /^\/discover\/tv(\/genre\/[^/]+)?\/?$/.test(pathname)
-  const music = inDiscover && /^\/discover\/music\/?$/.test(pathname)
+  const music = inDiscover && /^\/discover\/music(\/genre\/[^/]+)?\/?$/.test(pathname)
   return { inDiscover, home: inDiscover && !movies && !tv && !music, movies, tv, music }
 }
 

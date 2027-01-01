@@ -20,7 +20,7 @@ export const render=(type)=>renderToString(React.createElement(DiscoverBrowse,{t
       : /AuthContext$/.test(s) ? 'export const useAuth=()=>({isAdministrator:false,hasPermission:()=>false});'
       : `const none=()=>undefined;export const useDiscoverDetails=()=>({});
 export const useTopicKeyword=t=>t?globalThis.topic:undefined;export const useDiscoverBrowse=(type,query)=>({asked:(globalThis.browsed=query,globalThis.browses?.push([type,query])),titles:query.votes_min?globalThis.newTitles??[]:[],error:undefined,loading:false,loadingMore:false,hasMore:false,loadMore(){},retry(){}});
-export const useGenrePictures=()=>new Map([[16,'/genre.jpg']]);export const useDiscoverGenres=()=>globalThis.genres??{};export const useDiscoverGenre=()=>globalThis.genrePage;export const useDiscoverLanguages=none;export const useDiscoverRatings=none;export const useDiscoverCountries=none;export const useDiscoverFind=()=>({});
+export const useMusicGenrePictures=none;export const useGenrePictures=()=>new Map([[16,'/genre.jpg']]);export const useDiscoverGenres=()=>globalThis.genres??{};export const useDiscoverGenre=()=>globalThis.genrePage;export const useDiscoverLanguages=none;export const useDiscoverRatings=none;export const useDiscoverCountries=none;export const useDiscoverFind=()=>({});
 export const useDiscoverSearchPages=(q,type,filters)=>({titles:globalThis.ranking({}).titles,source:'tmdb',loading:false,loadingMore:false,hasMore:false,searchedPages:3,loadMore(){},retry(){},...globalThis.found,asked:globalThis.searched=[q,type,filters]});
 export const useDiscoverStreamingServices=()=>globalThis.services;export const usePopularOnStreaming=(type,service)=>globalThis.ranking(service,type);`,
   }});

@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { faArrowDownWideShort, faCompactDisc, faMasksTheater } from '@fortawesome/free-solid-svg-icons'
+import { faArrowDownWideShort, faCalendarDays, faCompactDisc, faMasksTheater } from '@fortawesome/free-solid-svg-icons'
 import { useMusicGenrePictures, useMusicGenres } from '../../hooks/useDiscover'
 import { describeGenres } from '../../lib/genrePicks'
-import { ALBUM_TYPES, COMMON_GENRES, MUSIC_GENRES_MAX, MUSIC_SORTS, countMusicFilters, findGenres, genreName, type MusicQuery } from '../../lib/music'
-import { FilterCheckList, FilterSection } from './FilterParts'
+import { ALBUM_TYPES, COMMON_GENRES, MUSIC_GENRES_MAX, MUSIC_SORTS, countMusicFilters, findGenres, genreName, spanYears, yearsSpan, type MusicQuery } from '../../lib/music'
+import { decadesOn, describeDates, pickDecade, releaseDecades } from '../../lib/releaseDates'
+import { FilterCheckList, FilterSection, FilterToggle } from './FilterParts'
 import { FiltersDialog, SortChoices, type FilterTab } from './FiltersDialog'
 import { GenreCards } from './GenreCards'
 import { SearchInput } from '@/components/common/SearchInput'
@@ -41,6 +42,7 @@ export const MusicFilters = ({ query, open, onOpenChange, onApply }: { query: Mu
   // A genre that isn't a common one has a card while it is picked.
   const cards = [...COMMON_GENRES, ...chosen.filter((genre) => !COMMON_GENRES.includes(genre)).sort()].map((id) => ({ id, name: genreName(id) }))
   const sort = draft.sort ?? 'popular-week'
+  const released = yearsSpan(draft.years), decades = releaseDecades(), decadeOn = decadesOn(released, decades)
   const tabs: FilterTab[] = [
     // A search lists its most played albums first; the sorts are for browsing.
     ...(query.q ? [] : [{
@@ -65,6 +67,16 @@ export const MusicFilters = ({ query, open, onOpenChange, onApply }: { query: Mu
           <MoreGenres chosen={chosen} full={picks.shown.length >= MUSIC_GENRES_MAX} onPick={(genre) => setDraft({ ...draft, genres: [...picks.shown, genre] })} />
         </FilterSection>
       </>,
+    },
+    {
+      id: 'release', label: 'Release', icon: faCalendarDays, on: Boolean(draft.years), summary: describeDates(released),
+      content: (
+        <FilterSection title="Decades">
+          <div className="flex flex-wrap gap-2">
+            {decades.map((d, i) => <FilterToggle key={d.label} on={decadeOn[i]} onClick={() => setDraft({ ...draft, years: spanYears(pickDecade(released, decades, i)) })}>{d.label}</FilterToggle>)}
+          </div>
+        </FilterSection>
+      ),
     },
   ]
   return (

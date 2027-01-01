@@ -142,7 +142,8 @@ var apiDiscoverDetails = map[string]apiDetail{
 			{Name: "query", Type: "string", About: "Searches for albums instead, up to 200 characters. The MusicBrainz ID of an album or one of its editions, or the address of its page there or at ListenBrainz, finds only that album."},
 			{Name: "types", Type: "string", About: "Only albums of these types, separated by commas: `album`, `ep` or both."},
 			{Name: "genres", Type: "string", About: "Only albums with one of these genres, up to 10 separated by commas, such as `hip hop,soul`. A genre includes its kinds: `rock` also finds `indie rock`. An album nobody gave a genre isn't found, which is true of most new ones."},
-			{Name: "exclude_genres", Type: "string", About: "Leaves out albums with any of these genres or a kind of them, up to 10 separated by commas. An album nobody gave a genre stays."}, apiPage,
+			{Name: "exclude_genres", Type: "string", About: "Leaves out albums with any of these genres or a kind of them, up to 10 separated by commas. An album nobody gave a genre stays."},
+			{Name: "years", Type: "string", About: "Only albums released in these years, such as `1990-1999`. Leave out one end for no limit on that side: `2020-` or `-1979`."}, apiPage,
 		},
 		Answer: `{"page": 1, "total_pages": 20, "results": [{` + apiExampleAlbumEntry + `}]}`,
 		Errors: []apiError{apiBadBrowse, apiDiscoverOff, apiTooMany, apiNeedsMusic,
@@ -163,6 +164,12 @@ var apiDiscoverDetails = map[string]apiDetail{
 		Answer: `{"pictures": [{"genre": "hip hop", "image_url": "/api/discover/images?…"}, {"genre": "soul", "image_url": null}]}`,
 		Errors: []apiError{{400, "INVALID_GENRES", "`genres` is missing, or a name in it isn't valid."}, apiDiscoverOff, apiTooMany, apiNeedsMusic,
 			{503, "MUSIC_BUSY", "Reading the chart takes longer than usual. Send the same request again after the seconds in `Retry-After`."}},
+	},
+	"GET /api/discover/music/genres/{genre}/rows": {
+		Path: []apiField{{Name: "genre", Type: "string", Required: true, About: "A genre's name, such as `rock` or `r%26b`. It includes its kinds: `rock` also finds `indie rock`."}},
+		Answer: `{"genre": "rock", "rows": [{"id": "popular-week", "title": "Popular this week", "browse": {"genres": "rock"}, "results": [{` + apiExampleAlbumEntry + `}]},
+ {"id": "1990s", "title": "90s rock", "browse": {"genres": "rock", "sort": "popular-all", "years": "1990-1999"}, "results": [{` + apiExampleAlbumEntry + `}]}], "complete": true}`,
+		Errors: []apiError{apiDiscoverOff, {404, "GENRE_NOT_FOUND", "The name isn't valid. A genre without albums isn't an error: it has no rows."}, apiTooMany, apiNeedsMusic},
 	},
 	"GET /api/discover/music/{album}/artists": {
 		Path: []apiField{apiAlbumPath},

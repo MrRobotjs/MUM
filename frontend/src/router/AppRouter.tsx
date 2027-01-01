@@ -22,6 +22,7 @@ import DiscoverPage from '../pages/DiscoverPage';
 import DiscoverTitlePage from '../pages/DiscoverTitlePage';
 import DiscoverCollectionPage from '../pages/DiscoverCollectionPage';
 import DiscoverGenrePage from '../pages/DiscoverGenrePage';
+import DiscoverMusicGenrePage from '../pages/DiscoverMusicGenrePage';
 import DiscoverKeywordPage from '../pages/DiscoverKeywordPage';
 import DiscoverPersonPage from '../pages/DiscoverPersonPage';
 import DiscoverListPage from '../pages/DiscoverListPage';
@@ -196,6 +197,15 @@ const discoverTvShows = createRoute({ getParentRoute: () => discoverRoute, path:
 const discoverMovieGenre = createRoute({ getParentRoute: () => discoverRoute, path: 'movies/genre/$genreId', component: () => <DiscoverGenrePage type="movie" />, validateSearch: genreSearch })
 const discoverTvGenre = createRoute({ getParentRoute: () => discoverRoute, path: 'tv/genre/$genreId', component: () => <DiscoverGenrePage type="tv" />, validateSearch: genreSearch })
 const discoverMusic = createRoute({ getParentRoute: () => discoverRoute, path: 'music', component: DiscoverMusicPage, validateSearch: musicSearch })
+const discoverMusicGenre = createRoute({
+  getParentRoute: () => discoverRoute,
+  path: 'music/genre/$genre',
+  component: DiscoverMusicGenrePage,
+  validateSearch: (search: Record<string, unknown>): { q?: string } => {
+    const { q } = musicSearch({ q: search.q })
+    return q ? { q } : {}
+  },
+})
 const discoverAlbum = createRoute({ getParentRoute: () => discoverRoute, path: 'music/$albumId', component: DiscoverAlbumPage })
 const discoverList = createRoute({ getParentRoute: () => discoverRoute, path: 'list/$listId', component: DiscoverListPage })
 const discoverTitle = createRoute({
@@ -422,7 +432,7 @@ const routeTree = rootRoute.addChildren([
   phoneTestRoute,
   signInWindowRoute,
   homeRoute.addChildren([homeIndex]),
-  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverMovieGenre, discoverTvGenre, discoverMusic, discoverAlbum, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
+  discoverRoute.addChildren([discoverIndex, discoverMovies, discoverTvShows, discoverMovieGenre, discoverTvGenre, discoverMusic, discoverMusicGenre, discoverAlbum, discoverList, discoverCollection, discoverKeyword, discoverPerson, discoverTitle, discoverCredits]),
   issuesRoute.addChildren([issuesIndex, newIssue, issueThread]),
   requestsRoute.addChildren([requestsIndex]),
   accountRoute.addChildren([accountIndex]),
@@ -503,7 +513,7 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     from?: string
     userUuid?: string
-    /** Opens Movies or TV Shows with the filters dialog open. */
+    /** Opens Movies, TV Shows or Music with the filters dialog open. */
     filtering?: boolean
     /** The visit started on Movies or TV Shows, so the search box above a title's page searches there. */
     searchIn?: 'movie' | 'tv'

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -25,14 +26,19 @@ const (
 // albumTypes are the types that can be asked for, by their name in the query.
 var albumTypes = map[string]string{"album": "Album", "ep": "EP"}
 
+// albumYears is "1990-1999"; either end can be left out.
+var albumYears = regexp.MustCompile(`^(\d{4})?-(\d{4})?$`)
+
 // albumFilter leaves albums of one of the types and with one of the genres,
-// and none with a genre in without; an empty list leaves all.
+// and none with a genre in without; an empty list leaves all. from and to are
+// the years of release, 0 for no limit.
 type albumFilter struct {
 	types, genres, without []string
+	from, to               int
 }
 
 // albumFilterFrom reads ?types=, ?genres= and ?exclude_genres=, each
-// separated by commas.
+// separated by commas, and ?years=.
 func albumFilterFrom(query url.Values) (albumFilter, bool) {
 	var f albumFilter
 	if raw := query.Get("types"); raw != "" {
@@ -47,6 +53,25 @@ func albumFilterFrom(query url.Values) (albumFilter, bool) {
 	genres, ok := genreNames(query.Get("genres"), genreFilterMax)
 	without, withoutOK := genreNames(query.Get("exclude_genres"), genreFilterMax)
 	f.genres, f.without = genres, without
+	if raw := query.Get("years"); raw != "" {
+		ends := albumYears.FindStringSubmatch(raw)
+		if ends == nil || ends[1] == "" && ends[2] == "" {
+			return f, false
+		}
+		for i, end := range []*int{&f.from, &f.to} {
+			if ends[i+1] == "" {
+				continue
+			}
+			year := releaseYear(ends[i+1])
+			if year == nil {
+				return f, false
+			}
+			*end = *year
+		}
+		if f.to > 0 && f.from > f.to {
+			return f, false
+		}
+	}
 	return f, ok && withoutOK
 }
 
@@ -54,7 +79,7 @@ func validGenreName(name string) bool {
 	return name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= genreNameMax
 }
 
-func (f albumFilter) on() bool { return len(f.types)+len(f.genres)+len(f.without) > 0 }
+func (f albumFilter) on() bool { return len(f.types)+len(f.genres)+len(f.without)+f.from+f.to > 0 }
 
 // pick returns the albums that pass, leaving the list it is given alone.
 func (f albumFilter) pick(albums []catalogueAlbum) []catalogueAlbum {
@@ -63,11 +88,21 @@ func (f albumFilter) pick(albums []catalogueAlbum) []catalogueAlbum {
 	}
 	picked := []catalogueAlbum{}
 	for _, album := range albums {
-		if (len(f.types) == 0 || slices.Contains(f.types, album.Type)) && (len(f.genres) == 0 || slices.ContainsFunc(f.genres, album.isGenre)) && !slices.ContainsFunc(f.without, album.isGenre) {
+		if (len(f.types) == 0 || slices.Contains(f.types, album.Type)) && (len(f.genres) == 0 || slices.ContainsFunc(f.genres, album.isGenre)) && !slices.ContainsFunc(f.without, album.isGenre) && f.inYears(album.Date) {
 			picked = append(picked, album)
 		}
 	}
 	return picked
+}
+
+// inYears is whether a release date is within the filter's years. An album
+// without a year only passes when there is no limit.
+func (f albumFilter) inYears(date string) bool {
+	if f.from+f.to == 0 {
+		return true
+	}
+	year := releaseYear(date)
+	return year != nil && *year >= f.from && (f.to == 0 || *year <= f.to)
 }
 
 // isGenre is whether the album has the genre or a kind of it: "indie rock" and
